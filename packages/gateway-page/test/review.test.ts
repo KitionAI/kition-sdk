@@ -28,8 +28,8 @@ describe('the gateway page: the draft review', () => {
   })
 
   it('says why a kit without an object model is compared by its pictures', () => {
-    const view = renderComparison({ ...base, previews: {}, diffUnavailable: 'a copy of the file has no replica history to compare' })
-    expect(view.querySelector('[data-testid="draft-no-model"]')?.textContent).toContain('no replica history')
+    const view = renderComparison({ ...base, previews: {}, diffUnavailable: 'a copy of the file has no KDM state history to compare' })
+    expect(view.querySelector('[data-testid="draft-no-model"]')?.textContent).toContain('no KDM state history')
     expect(view.querySelectorAll('img')).toHaveLength(0)
     expect(shown(undefined)).toBe('—')
   })

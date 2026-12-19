@@ -16,7 +16,7 @@ function fakeEngine() {
     height: 0,
     disposed: false,
     exported: [] as ArrayBuffer[],
-    replicaExport: vi.fn(async (since: ArrayBuffer) => {
+    kdmStateExport: vi.fn(async (since: ArrayBuffer) => {
       engine.exported.push(since)
       return { changes: new Uint8Array([7]).buffer, blobs: new ArrayBuffer(0) }
     }),
@@ -106,7 +106,7 @@ describe('KitDraft', () => {
     await draft.engine(true)
     // The scratch engine for the picture starts its change log after the draft's base.
     host.mergedPreview = vi.fn(async () => {
-      throw new Error('drawing replica: stale: the version is older than this replica\'s change log')
+      throw new Error('drawing KDM state: stale: the version is older than this KDM state\'s change log')
     })
     await expect(draft.compare(256)).resolves.toEqual({ summary, before: 'before', after: null })
     expect(host.compare).toHaveBeenCalledTimes(1)

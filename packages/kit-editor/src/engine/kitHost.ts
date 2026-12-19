@@ -3,11 +3,11 @@ import type { KitFonts } from './kitEngine'
 
 export type { KitCheckpoint, KitCheckpointRequest, KitViewState }
 
-/** A document's KDM replica (snapshot and blobs) and the stamp of the file it was saved with. */
-export type KitStoredReplica = { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }
+/** A document's KDM state (snapshot and blobs) and the stamp of the file it was saved with. */
+export type KitStoredKdmState = { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }
 
-/** A replica as a save writes it: the stored replica and `version`, the replica version its snapshot holds, taken with it (UI-R6). */
-export type KitWrittenReplica = KitStoredReplica & { version: ArrayBuffer }
+/** A KDM state as a save writes it: the stored KDM state and `version`, the KDM state version its snapshot holds, taken with it (UI-R6). */
+export type KitWrittenKdmState = KitStoredKdmState & { version: ArrayBuffer }
 
 /** The host's checkpoints of a document (the Kit UI protocol's `checkpoints` capability, section 7m). */
 export type KitCheckpoints = {
@@ -38,16 +38,16 @@ export type KitHost = {
   /** Replaces the file with `bytes` only if `expected` still matches; answers the new stamp. */
   write: (path: string, bytes: Uint8Array, expected?: string | null) => Promise<string | null | void>
   /**
-   * The document's replica as the host stored it at the last save (the Kit UI protocol's `replica`
-   * capability), whatever the file's stamp since, or null. Absent: the host keeps no replicas.
+   * The document's KDM state as the host stored it at the last save (the Kit UI protocol's `kdm-state`
+   * capability), whatever the file's stamp since, or null. Absent: the host keeps no KDM states.
    */
-  replicaRead?: (path: string) => Promise<KitStoredReplica | null>
+  kdmStateRead?: (path: string) => Promise<KitStoredKdmState | null>
   /**
-   * Stores the document's replica with the stamp of the file it belongs to; with `checkpoint` (and
-   * `checkpoints`) records a checkpoint keeping this snapshot, at `replica.version` (the version
+   * Stores the document's KDM state with the stamp of the file it belongs to; with `checkpoint` (and
+   * `checkpoints`) records a checkpoint keeping this snapshot, at `kdmState.version` (the version
    * the snapshot holds), in the same step and answers it.
    */
-  replicaWrite?: (path: string, replica: KitWrittenReplica, checkpoint?: KitCheckpointRequest) => Promise<KitCheckpoint | null | void>
+  kdmStateWrite?: (path: string, kdmState: KitWrittenKdmState, checkpoint?: KitCheckpointRequest) => Promise<KitCheckpoint | null | void>
   /** The host's checkpoints of the document. Absent: the host keeps none (the kit keeps versions for the session only). */
   checkpoints?: KitCheckpoints
   /** The person's view state of the document. Absent: the host keeps none (the kit keeps it for the session only). */

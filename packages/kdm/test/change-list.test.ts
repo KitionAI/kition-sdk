@@ -1,6 +1,6 @@
 /**
  * readChangeList reads a change list as a kit engine exports it (`exportChanges`, the Rust
- * `Replica::export_changes`): who made each change, and its operations, without a kit test
+ * `KdmState::export_changes`): who made each change, and its operations, without a kit test
  * parsing the JSON by hand.
  */
 import { describe, expect, it } from 'vitest'

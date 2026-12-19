@@ -49,7 +49,7 @@ export type EmbedServerConfig = {
   embedDir?: string
   /** A session's life, seconds (default 8 hours). */
   sessionTtl?: number
-  /** The largest document or replica a page may write, bytes (default 256 MiB). */
+  /** The largest document or KDM state a page may write, bytes (default 256 MiB). */
   maxBytes?: number
   fetch?: typeof fetch
   now?: () => number
@@ -165,27 +165,27 @@ export function createEmbedServer(config: EmbedServerConfig) {
     if (request.method === 'PUT' && (path === '/v1/file' || path === '/v1/replica')) {
       if (!writes) throw new Refusal(403, 'this session is read-only')
       const payload = await body(request, maxBytes)
-      const replica = path === '/v1/replica'
+      const kdmState = path === '/v1/replica'
       const headers: Record<string, string> = {}
       const match = request.headers['if-match']
-      if (!replica && typeof match === 'string') headers['if-match'] = match
+      if (!kdmState && typeof match === 'string') headers['if-match'] = match
       const stamp = request.headers['x-kition-file-stamp']
-      if (replica && typeof stamp === 'string') headers['x-kition-file-stamp'] = stamp
-      const written = await callback(session, 'PUT', replica ? '/replica' : '', payload, headers)
+      if (kdmState && typeof stamp === 'string') headers['x-kition-file-stamp'] = stamp
+      const written = await callback(session, 'PUT', kdmState ? '/replica' : '', payload, headers)
       if (written.status === 409) {
         response.writeHead(409, { [VERSION_HEADER]: written.headers.get(VERSION_HEADER) ?? '' })
         response.end()
         return
       }
-      if (replica && written.status === 501) throw new Refusal(501, 'the integrator keeps no replicas')
+      if (kdmState && written.status === 501) throw new Refusal(501, 'the integrator keeps no KDM states')
       if (!written.ok) throw new Refusal(502, `the integrator answered ${written.status}`)
-      const answer = replica ? {} : ((await written.json().catch(() => ({}))) as { version?: unknown })
-      if (!replica && typeof (answer as { version?: unknown }).version !== 'string') throw new Refusal(502, 'the integrator answered no version')
-      return json(response, 200, replica ? {} : { version: (answer as { version: string }).version })
+      const answer = kdmState ? {} : ((await written.json().catch(() => ({}))) as { version?: unknown })
+      if (!kdmState && typeof (answer as { version?: unknown }).version !== 'string') throw new Refusal(502, 'the integrator answered no version')
+      return json(response, 200, kdmState ? {} : { version: (answer as { version: string }).version })
     }
     if (request.method === 'GET' && path === '/v1/replica') {
       const read = await callback(session, 'GET', '/replica', null)
-      if (read.status === 404 || read.status === 501) throw new Refusal(read.status, 'no replica')
+      if (read.status === 404 || read.status === 501) throw new Refusal(read.status, 'no KDM state')
       if (!read.ok) throw new Refusal(502, `the integrator answered ${read.status}`)
       response.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-kition-file-stamp': read.headers.get('x-kition-file-stamp') ?? '' })
       response.end(Buffer.from(await read.arrayBuffer()))

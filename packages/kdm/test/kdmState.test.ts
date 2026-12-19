@@ -1,10 +1,10 @@
 /**
- * The read-only replica: loading content and snapshots with the content encoding's rules, the
- * reads with the Rust `Replica`'s answers, and snapshot imports. Changes are in
+ * The read-only KDM state: loading content and snapshots with the content encoding's rules, the
+ * reads with the Rust `KdmState`'s answers, and snapshot imports. Changes are in
  * `cross-language.test.ts`, on the fixture the Rust KDM writes.
  */
 import { describe, expect, it } from 'vitest'
-import { KdmError, parseSchema, Replica, Version } from '../src/index'
+import { KdmError, parseSchema, KdmState, Version } from '../src/index'
 import { bytes, contentSchema, reasonOf } from './fixtures'
 
 const DOC = '0193a5c4-0000-7000-8000-000000000001'
@@ -20,7 +20,7 @@ function content(objects: string[], options: { version?: string; header?: string
   return `{"kdm":1,"kit":"kit.content","docId":"${options.docId ?? DOC}"${version}${options.header ?? ''},"schemaVersion":${options.schemaVersion ?? 2},"objects":{\n${objects.join(',\n')}${objects.length ? '\n' : ''}}}\n`
 }
 
-const load = (text: string) => Replica.load(contentSchema(), bytes(text))
+const load = (text: string) => KdmState.load(contentSchema(), bytes(text))
 
 const board = `"${A1}":{"$type":"Board","outline":[[0,"${B1}"],[1,"${B2}"],[0,"${B3}"]],"pages":["${B1}","${B2}","${B3}"],"title":"Q4","vars":{"gap":8,"zoom":1.5}}`
 const pages = [
@@ -30,39 +30,39 @@ const pages = [
 ]
 const doc = () => load(content([board, ...pages]))
 
-describe('a replica reads', () => {
+describe('a KDM state reads', () => {
   it('registers, with null for a field it does not hold', () => {
-    const replica = doc()
-    expect(replica.docId).toBe(DOC)
-    expect(replica.kit).toBe('kit.content')
-    expect(replica.minSchemaVersion()).toBe(2)
-    expect(replica.objectType(B1)).toBe('Page')
-    expect(replica.get(A1, 'title')).toBe('Q4')
-    expect(replica.get(B1, 'count')).toBe(3)
-    expect(replica.get(B1, 'next')).toBe(B2)
-    expect(replica.get(B2, 'count')).toBeNull()
-    expect(replica.get(B3, 'box')).toEqual({ b: [1, { a: -1.5, z: 0 }] })
-    expect(Object.keys((replica.get(B3, 'box') as { b: [number, object] }).b[1])).toEqual(['a', 'z'])
+    const kdmState = doc()
+    expect(kdmState.docId).toBe(DOC)
+    expect(kdmState.kit).toBe('kit.content')
+    expect(kdmState.minSchemaVersion()).toBe(2)
+    expect(kdmState.objectType(B1)).toBe('Page')
+    expect(kdmState.get(A1, 'title')).toBe('Q4')
+    expect(kdmState.get(B1, 'count')).toBe(3)
+    expect(kdmState.get(B1, 'next')).toBe(B2)
+    expect(kdmState.get(B2, 'count')).toBeNull()
+    expect(kdmState.get(B3, 'box')).toEqual({ b: [1, { a: -1.5, z: 0 }] })
+    expect(Object.keys((kdmState.get(B3, 'box') as { b: [number, object] }).b[1])).toEqual(['a', 'z'])
   })
 
   it('texts as strings and runs, positions in UTF-16', () => {
-    const replica = doc()
-    expect(replica.text(B1, 'body')).toBe('Ship it 😀')
-    expect(replica.textLength(B1, 'body')).toBe(10)
-    expect(replica.textDelta(B1, 'body')).toEqual([{ insert: 'Ship ' }, { insert: 'it 😀', attributes: { bold: true } }])
-    expect(replica.textDelta(B3, 'body')).toEqual([{ insert: 'plain' }])
-    expect(replica.text(B2, 'body')).toBe('')
-    expect(replica.textDelta(B2, 'body')).toEqual([])
-    expect(replica.text(A1, 'notes')).toBe('')
+    const kdmState = doc()
+    expect(kdmState.text(B1, 'body')).toBe('Ship it 😀')
+    expect(kdmState.textLength(B1, 'body')).toBe(10)
+    expect(kdmState.textDelta(B1, 'body')).toEqual([{ insert: 'Ship ' }, { insert: 'it 😀', attributes: { bold: true } }])
+    expect(kdmState.textDelta(B3, 'body')).toEqual([{ insert: 'plain' }])
+    expect(kdmState.text(B2, 'body')).toBe('')
+    expect(kdmState.textDelta(B2, 'body')).toEqual([])
+    expect(kdmState.text(A1, 'notes')).toBe('')
   })
 
   it('lists, maps and trees, empty when not held', () => {
-    const replica = doc()
-    expect(replica.list(A1, 'pages')).toEqual([B1, B2, B3])
-    expect(replica.mapGet(A1, 'vars', 'zoom')).toBe(1.5)
-    expect(replica.mapGet(A1, 'vars', 'none')).toBeNull()
-    expect(replica.mapEntries(A1, 'vars')).toEqual([['gap', 8], ['zoom', 1.5]])
-    const tree = replica.tree(A1, 'outline')
+    const kdmState = doc()
+    expect(kdmState.list(A1, 'pages')).toEqual([B1, B2, B3])
+    expect(kdmState.mapGet(A1, 'vars', 'zoom')).toBe(1.5)
+    expect(kdmState.mapGet(A1, 'vars', 'none')).toBeNull()
+    expect(kdmState.mapEntries(A1, 'vars')).toEqual([['gap', 8], ['zoom', 1.5]])
+    const tree = kdmState.tree(A1, 'outline')
     expect(tree.map((entry) => entry.object)).toEqual([B1, B2, B3])
     expect(tree[0].parent).toBeNull()
     expect(tree[1].parent?.equals(tree[0].node)).toBe(true)
@@ -74,11 +74,11 @@ describe('a replica reads', () => {
   })
 
   it('objects of a type, sorted, and whether one exists', () => {
-    const replica = doc()
-    expect(replica.objectsOfType('Page')).toEqual([B1, B2, B3])
-    expect(replica.objectsOfType('Nothing')).toEqual([])
-    expect(replica.exists(B2)).toBe(true)
-    expect(replica.exists('0193a5c4-0000-7000-8000-0000000000ee')).toBe(false)
+    const kdmState = doc()
+    expect(kdmState.objectsOfType('Page')).toEqual([B1, B2, B3])
+    expect(kdmState.objectsOfType('Nothing')).toEqual([])
+    expect(kdmState.exists(B2)).toBe(true)
+    expect(kdmState.exists('0193a5c4-0000-7000-8000-0000000000ee')).toBe(false)
   })
 
   it('the canonical state, every schema field written', () => {
@@ -94,25 +94,25 @@ describe('a replica reads', () => {
   })
 
   it('an object of a type the schema does not declare as its type only', () => {
-    const replica = load(content([`"${A1}":{"$type":"Later","x":1}`]))
-    expect((replica.stateJson() as { objects: Record<string, unknown> }).objects[A1]).toEqual({ $type: 'Later' })
-    expect(reasonOf(() => replica.get(A1, 'x'))).toBe('unknown-type')
+    const kdmState = load(content([`"${A1}":{"$type":"Later","x":1}`]))
+    expect((kdmState.stateJson() as { objects: Record<string, unknown> }).objects[A1]).toEqual({ $type: 'Later' })
+    expect(reasonOf(() => kdmState.get(A1, 'x'))).toBe('unknown-type')
   })
 
   it('refuses what the schema does not declare, with the Rust reasons', () => {
-    const replica = doc()
-    expect(reasonOf(() => replica.get(B1, 'nothing'))).toBe('unknown-field')
-    expect(reasonOf(() => replica.get(B1, 'body'))).toBe('invalid-value')
-    expect(reasonOf(() => replica.text(B1, 'name'))).toBe('invalid-value')
-    expect(reasonOf(() => replica.list(A1, 'vars'))).toBe('invalid-value')
-    expect(reasonOf(() => replica.objectType('0193a5c4-0000-7000-8000-0000000000ee'))).toBe('not-found')
-    expect(reasonOf(() => replica.get('0193a5c4-0000-7000-8000-0000000000ee', 'name'))).toBe('not-found')
+    const kdmState = doc()
+    expect(reasonOf(() => kdmState.get(B1, 'nothing'))).toBe('unknown-field')
+    expect(reasonOf(() => kdmState.get(B1, 'body'))).toBe('invalid-value')
+    expect(reasonOf(() => kdmState.text(B1, 'name'))).toBe('invalid-value')
+    expect(reasonOf(() => kdmState.list(A1, 'vars'))).toBe('invalid-value')
+    expect(reasonOf(() => kdmState.objectType('0193a5c4-0000-7000-8000-0000000000ee'))).toBe('not-found')
+    expect(reasonOf(() => kdmState.get('0193a5c4-0000-7000-8000-0000000000ee', 'name'))).toBe('not-found')
   })
 })
 
 describe('loading', () => {
   it('refuses a document of another kit, of another KDM version, or of a newer schema', () => {
-    expect(reasonOf(() => Replica.load(parseSchema({ kdm: 1, kit: 'kit.other', schemaVersion: 2, root: 'A', types: { A: { fields: {} } } }), bytes(content([]))))).toBe('schema')
+    expect(reasonOf(() => KdmState.load(parseSchema({ kdm: 1, kit: 'kit.other', schemaVersion: 2, root: 'A', types: { A: { fields: {} } } }), bytes(content([]))))).toBe('schema')
     expect(reasonOf(() => load(content([]).replace('"kdm":1', '"kdm":2')))).toBe('schema')
     expect(reasonOf(() => load(content([], { schemaVersion: 3 })))).toBe('newer-schema')
   })
@@ -124,7 +124,7 @@ describe('loading', () => {
     expect(reasonOf(() => load(content([`"${A1}":{"$type":"Board","title":"a","vars":{"k":{"x":1,"x":1}}}`])))).toBe('encoding')
     expect(reasonOf(() => load(content([`"${A1}":{"$type":"Board","title":"a"}`, `"${A1}":{"$type":"Board","title":"b"}`])))).toBe('encoding')
     expect(reasonOf(() => load(`﻿${content([])}`))).toBe('encoding')
-    expect(reasonOf(() => Replica.load(contentSchema(), new Uint8Array([0x7b, 0xff, 0x7d])))).toBe('encoding')
+    expect(reasonOf(() => KdmState.load(contentSchema(), new Uint8Array([0x7b, 0xff, 0x7d])))).toBe('encoding')
   })
 
   it('refuses unknown header keys, ids not in lowercase hyphenated UUID form, and fields holding null', () => {
@@ -178,14 +178,14 @@ describe('loading', () => {
   })
 
   it('tolerates number forms, key order, escaped keys and empty containers (C15), and refuses a key repeated through an escape', () => {
-    const replica = load(content([`"${B1}":{"name":"a","$type":"Page","count":5.0,"scale":1E2,"box":[-0,1.50],"body":""}`, `"${A1}":{"$type":"Board","\u0074itle":"t","pages":[],"vars":{},"outline":[],"notes":""}`]))
-    expect(replica.get(B1, 'count')).toBe(5)
-    expect(replica.get(B1, 'scale')).toBe(100)
-    expect(replica.get(B1, 'box')).toEqual([0, 1.5])
-    expect(Object.is((replica.get(B1, 'box') as number[])[0], 0)).toBe(true)
-    expect(replica.textDelta(B1, 'body')).toEqual([])
-    expect(replica.get(A1, 'title')).toBe('t')
-    expect(replica.stateText()).toContain(`"${A1}":{"$type":"Board","notes":"","outline":[],"pages":[],"title":"t","vars":{}}`)
+    const kdmState = load(content([`"${B1}":{"name":"a","$type":"Page","count":5.0,"scale":1E2,"box":[-0,1.50],"body":""}`, `"${A1}":{"$type":"Board","\u0074itle":"t","pages":[],"vars":{},"outline":[],"notes":""}`]))
+    expect(kdmState.get(B1, 'count')).toBe(5)
+    expect(kdmState.get(B1, 'scale')).toBe(100)
+    expect(kdmState.get(B1, 'box')).toEqual([0, 1.5])
+    expect(Object.is((kdmState.get(B1, 'box') as number[])[0], 0)).toBe(true)
+    expect(kdmState.textDelta(B1, 'body')).toEqual([])
+    expect(kdmState.get(A1, 'title')).toBe('t')
+    expect(kdmState.stateText()).toContain(`"${A1}":{"$type":"Board","notes":"","outline":[],"pages":[],"title":"t","vars":{}}`)
     expect(reasonOf(() => load(content([`"${A1}":{"$type":"Board","title":"a","\u0074itle":"b"}`])))).toBe('encoding')
   })
 
@@ -198,8 +198,8 @@ describe('loading', () => {
 
   it('refuses runs with other keys, and reads empty, null and adjacent equal runs as one text', () => {
     expect(reasonOf(() => load(content([`"${B1}":{"$type":"Page","body":[{"insert":"a","size":2}],"name":"a"}`])))).toBe('encoding')
-    const replica = load(content([`"${B1}":{"$type":"Page","body":[{"insert":""},{"attributes":{},"insert":"a"},{"attributes":{"bold":null},"insert":"b"},{"attributes":{"bold":true},"insert":"c"},{"attributes":{"bold":true},"insert":"d"}],"name":"a"}`]))
-    expect(replica.textDelta(B1, 'body')).toEqual([{ insert: 'ab' }, { insert: 'cd', attributes: { bold: true } }])
+    const kdmState = load(content([`"${B1}":{"$type":"Page","body":[{"insert":""},{"attributes":{},"insert":"a"},{"attributes":{"bold":null},"insert":"b"},{"attributes":{"bold":true},"insert":"c"},{"attributes":{"bold":true},"insert":"d"}],"name":"a"}`]))
+    expect(kdmState.textDelta(B1, 'body')).toEqual([{ insert: 'ab' }, { insert: 'cd', attributes: { bold: true } }])
   })
 
   it('accepts whitespace, escapes and a missing final newline', () => {
@@ -217,29 +217,29 @@ describe('snapshots', () => {
   const snapshot = (seq: number, title: string, line = LINE) => bytes(content([`"${A1}":{"$type":"Board","title":"${title}"}`], { version: `{"lineage":"${line}","seq":${seq}}` }))
 
   it('replace the state when they are ahead on the line, answering what changed', () => {
-    const replica = Replica.load(contentSchema(), snapshot(3, 'a'))
-    expect(replica.version().equals(Version.decode(replica.version().encode()))).toBe(true)
-    expect(replica.importChanges(snapshot(3, 'a'))).toEqual([])
-    expect(replica.importChanges(snapshot(5, 'b'))).toEqual([A1])
-    expect(replica.get(A1, 'title')).toBe('b')
-    expect(replica.version().seq).toBe(5)
+    const kdmState = KdmState.load(contentSchema(), snapshot(3, 'a'))
+    expect(kdmState.version().equals(Version.decode(kdmState.version().encode()))).toBe(true)
+    expect(kdmState.importChanges(snapshot(3, 'a'))).toEqual([])
+    expect(kdmState.importChanges(snapshot(5, 'b'))).toEqual([A1])
+    expect(kdmState.get(A1, 'title')).toBe('b')
+    expect(kdmState.version().seq).toBe(5)
   })
 
-  it('are refused behind the replica, on another line, or of another document', () => {
-    const replica = Replica.load(contentSchema(), snapshot(5, 'a'))
-    expect(reasonOf(() => replica.importChanges(snapshot(4, 'b')))).toBe('stale')
-    expect(reasonOf(() => replica.importChanges(snapshot(6, 'b', '0193a5c4-0000-7000-8000-0000000000aa')))).toBe('stale')
-    expect(reasonOf(() => replica.importChanges(bytes(content([]))))).toBe('stale')
-    expect(reasonOf(() => replica.importChanges(bytes(content([], { docId: '0193a5c4-0000-7000-8000-000000000009', version: `{"lineage":"${LINE}","seq":9}` }))))).toBe('wrong-document')
-    expect(reasonOf(() => replica.importChanges(bytes(`{"docId":"${DOC}"}`)))).toBe('encoding')
-    expect(replica.get(A1, 'title')).toBe('a')
+  it('are refused behind the KDM state, on another line, or of another document', () => {
+    const kdmState = KdmState.load(contentSchema(), snapshot(5, 'a'))
+    expect(reasonOf(() => kdmState.importChanges(snapshot(4, 'b')))).toBe('stale')
+    expect(reasonOf(() => kdmState.importChanges(snapshot(6, 'b', '0193a5c4-0000-7000-8000-0000000000aa')))).toBe('stale')
+    expect(reasonOf(() => kdmState.importChanges(bytes(content([]))))).toBe('stale')
+    expect(reasonOf(() => kdmState.importChanges(bytes(content([], { docId: '0193a5c4-0000-7000-8000-000000000009', version: `{"lineage":"${LINE}","seq":9}` }))))).toBe('wrong-document')
+    expect(reasonOf(() => kdmState.importChanges(bytes(`{"docId":"${DOC}"}`)))).toBe('encoding')
+    expect(kdmState.get(A1, 'title')).toBe('a')
   })
 })
 
 describe('versions', () => {
   it('are 0 or 24 bytes: the lineage, then seq big-endian', () => {
     expect(Version.empty().encode()).toEqual(new Uint8Array(0))
-    const version = Replica.load(contentSchema(), bytes(content([], { version: `{"lineage":"${LINE}","seq":258}` }))).version()
+    const version = KdmState.load(contentSchema(), bytes(content([], { version: `{"lineage":"${LINE}","seq":258}` }))).version()
     const encoded = version.encode()
     expect(encoded.length).toBe(24)
     expect([...encoded.subarray(16)]).toEqual([0, 0, 0, 0, 0, 0, 1, 2])
@@ -249,7 +249,7 @@ describe('versions', () => {
   })
 
   it('include the empty version and earlier ones of their line', () => {
-    const at = (seq: number, line = LINE) => Replica.load(contentSchema(), bytes(content([], { version: `{"lineage":"${line}","seq":${seq}}` }))).version()
+    const at = (seq: number, line = LINE) => KdmState.load(contentSchema(), bytes(content([], { version: `{"lineage":"${line}","seq":${seq}}` }))).version()
     expect(at(3).includes(Version.empty())).toBe(true)
     expect(at(3).includes(at(2))).toBe(true)
     expect(at(2).includes(at(3))).toBe(false)

@@ -19,7 +19,7 @@ export type SaveRunOptions = {
    * the `authors` of the changes up to `seq` as shown here, and the `trigger`. Answers the version.
    */
   write: (save: { seq: number; authors: SaveAuthor[]; trigger: SaveTrigger; receipt: string }) => Promise<string>
-  /** After a saved version: keeps the replica as the file's checkpoint for `version` (CK1). A failure here does not undo the save. */
+  /** After a saved version: keeps the KDM state as the file's checkpoint for `version` (CK1). A failure here does not undo the save. */
   checkpoint?: (save: { seq: number; version: string }) => Promise<void>
   /** Why `write` failed: `conflict` for a stale or refused version (SV3), `corrupted`, else `failed`. */
   classify?: (error: unknown) => SaveFailure

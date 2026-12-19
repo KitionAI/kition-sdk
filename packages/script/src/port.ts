@@ -55,6 +55,6 @@ export interface ModelPort extends DocumentEventSource {
  */
 export interface KitModel {
   describe(schema: object): Promise<Record<string, unknown>>
-  /** `version` is the kit's replica version after the batch, when it has one. */
+  /** `version` is the kit's KDM state version after the batch, when it has one. */
   batch(request: BatchRequest, schema: object): Promise<BatchResult & { version?: Uint8Array | null }>
 }

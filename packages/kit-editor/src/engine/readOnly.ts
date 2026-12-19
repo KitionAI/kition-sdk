@@ -8,13 +8,13 @@
  * commands as edits, so the viewing families below run whatever their flag; the selection family
  * (`select.*`) follows the flag, as a selection command may write a mask, a channel or a layer
  * (Photo's `select.edgeRefine`). Whatever the rules let through runs under a backstop: a call that
- * still commits to the replica (or, for an engine without one, makes the document unsaved) is
+ * still commits to the KDM state (or, for an engine without one, makes the document unsaved) is
  * undone and refused.
  *
  * Kits: audit your catalog against `READ_ONLY_RULES`. A command a viewer needs that the rules
  * refuse belongs in `viewingCommands` (or its family in `viewingGroups`); a command in a viewing
- * family that writes to the replica belongs in `documentSettings` (else the backstop undoes and
- * refuses it after the editor offered it), and view state stays out of the replica.
+ * family that writes to the KDM state belongs in `documentSettings` (else the backstop undoes and
+ * refuses it after the editor offered it), and view state stays out of the KDM state.
  *
  * A commenter's session (`document.comments.canComment` on a read-only document) runs the kit's
  * comment commands as well (`commentCommands`), under a backstop of their own: a comment command

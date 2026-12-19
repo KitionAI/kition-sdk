@@ -34,7 +34,7 @@ async function mount(extra: Partial<KitHostHandlers>, readOnly = false) {
     kit = new KitPeer(port, 'k')
     kit.handle('ui/initialize', (init) => {
       offered = init.capabilities
-      return { kit: { id: 'kit.design', version: '0.1.0' }, capabilities: ['ai', 'replica'] }
+      return { kit: { id: 'kit.design', version: '0.1.0' }, capabilities: ['ai', 'kdm-state'] }
     })
   })
   const connection = await mountKit(frame, {
@@ -73,11 +73,11 @@ function store() {
     { id: 'c-old', time: 3, origin: 'kit', label: 'Older one', version: 'Aw==' },
   ]
   const calls: string[] = []
-  const replicas: unknown[] = []
+  const kdmStates: unknown[] = []
   const handlers: Partial<KitHostHandlers> = {
-    replicaRead: () => null,
-    replicaWrite: ({ checkpoint, ...replica }) => {
-      replicas.push(replica)
+    kdmStateRead: () => null,
+    kdmStateWrite: ({ checkpoint, ...kdmState }) => {
+      kdmStates.push(kdmState)
       if (!checkpoint) return
       const made: KitCheckpoint = { id: `c-${checkpoints.length}`, time: 9, origin: checkpoint.origin ?? 'kit', version: 'BA==', ...(checkpoint.label ? { label: checkpoint.label } : {}), ...(checkpoint.description ? { description: checkpoint.description } : {}) }
       checkpoints.push(made)
@@ -106,23 +106,23 @@ function store() {
       },
     },
   }
-  return { checkpoints, calls, replicas, handlers }
+  return { checkpoints, calls, kdmStates, handlers }
 }
 
-const replica = () => ({ path: PATH, snapshot: new Uint8Array([1]).buffer, blobs: new Uint8Array([2]).buffer, fileStamp: 'v2', version: new Uint8Array([4]).buffer })
+const kdmState = () => ({ path: PATH, snapshot: new Uint8Array([1]).buffer, blobs: new Uint8Array([2]).buffer, fileStamp: 'v2', version: new Uint8Array([4]).buffer })
 
 describe('checkpoints (capability checkpoints)', () => {
-  it('is offered only with the embedder\'s handlers, and only with the replica', async () => {
+  it('is offered only with the embedder\'s handlers, and only with the KDM state', async () => {
     const { handlers } = store()
     const served = await mount(handlers)
-    expect(served.offered).toEqual(expect.arrayContaining(['replica', 'checkpoints']))
+    expect(served.offered).toEqual(expect.arrayContaining(['kdm-state', 'checkpoints']))
     served.connection.close()
-    const withoutReplica = await mount({ checkpoints: handlers.checkpoints })
-    expect(withoutReplica.offered).not.toContain('checkpoints')
-    expect(await refusal(withoutReplica.kit.request('host/checkpointList', { path: PATH }))).toBe(-32601)
-    withoutReplica.connection.close()
-    const plain = await mount({ replicaRead: handlers.replicaRead, replicaWrite: handlers.replicaWrite })
-    expect(plain.offered).toContain('replica')
+    const withoutKdmState = await mount({ checkpoints: handlers.checkpoints })
+    expect(withoutKdmState.offered).not.toContain('checkpoints')
+    expect(await refusal(withoutKdmState.kit.request('host/checkpointList', { path: PATH }))).toBe(-32601)
+    withoutKdmState.connection.close()
+    const plain = await mount({ kdmStateRead: handlers.kdmStateRead, kdmStateWrite: handlers.kdmStateWrite })
+    expect(plain.offered).toContain('kdm-state')
     expect(plain.offered).not.toContain('checkpoints')
     for (const method of ['host/checkpointList', 'host/checkpointUpdate', 'host/checkpointDelete', 'host/checkpointRead'] as const) {
       expect(await refusal(plain.kit.request(method, { path: PATH, id: 'c-kit' } as never)), method).toBe(-32601)
@@ -130,39 +130,39 @@ describe('checkpoints (capability checkpoints)', () => {
     plain.connection.close()
   })
 
-  it('records a checkpoint in the replica write, and none on a host without them', async () => {
-    const { checkpoints, replicas, handlers } = store()
+  it('records a checkpoint in the KDM state write, and none on a host without them', async () => {
+    const { checkpoints, kdmStates, handlers } = store()
     const { kit, connection } = await mount(handlers)
-    const answer = await kit.request('host/replicaWrite', { ...replica(), checkpoint: { label: 'Sent to print', description: 'the version the printer got' } })
+    const answer = await kit.request('host/kdmStateWrite', { ...kdmState(), checkpoint: { label: 'Sent to print', description: 'the version the printer got' } })
     expect(answer.checkpoint).toMatchObject({ origin: 'kit', label: 'Sent to print', description: 'the version the printer got' })
     expect(checkpoints).toHaveLength(4)
-    expect(replicas).toHaveLength(1)
+    expect(kdmStates).toHaveLength(1)
     connection.close()
 
-    // A host without checkpoints stores the replica and never sees the request.
+    // A host without checkpoints stores the KDM state and never sees the request.
     let seen: unknown = 'none'
     const plain = await mount({
-      replicaRead: () => null,
-      replicaWrite: (params) => {
+      kdmStateRead: () => null,
+      kdmStateWrite: (params) => {
         seen = params
       },
     })
-    expect(await plain.kit.request('host/replicaWrite', { ...replica(), checkpoint: { label: 'x' } })).toEqual({})
+    expect(await plain.kit.request('host/kdmStateWrite', { ...kdmState(), checkpoint: { label: 'x' } })).toEqual({})
     expect(seen).not.toHaveProperty('checkpoint')
     plain.connection.close()
   })
 
   it('hands the handler the version the write carries, and refuses a write without one (UI-R6)', async () => {
-    const { replicas, checkpoints, handlers } = store()
+    const { kdmStates, checkpoints, handlers } = store()
     const { kit, connection } = await mount(handlers)
-    await kit.request('host/replicaWrite', { ...replica(), checkpoint: { label: 'Saved' } })
-    expect(new Uint8Array((replicas[0] as { version: ArrayBuffer }).version)).toEqual(new Uint8Array([4]))
+    await kit.request('host/kdmStateWrite', { ...kdmState(), checkpoint: { label: 'Saved' } })
+    expect(new Uint8Array((kdmStates[0] as { version: ArrayBuffer }).version)).toEqual(new Uint8Array([4]))
     // Without the version the snapshot holds, nothing is stored and no checkpoint is recorded.
-    const { version: _dropped, ...unversioned } = replica()
-    expect(await refusal(kit.request('host/replicaWrite', { ...unversioned, checkpoint: { label: 'Later' } } as never))).toBe(-32602)
-    expect(await refusal(kit.request('host/replicaWrite', unversioned as never))).toBe(-32602)
-    expect(await refusal(kit.request('host/replicaWrite', { ...replica(), version: 'BA==' } as never))).toBe(-32602)
-    expect(replicas).toHaveLength(1)
+    const { version: _dropped, ...unversioned } = kdmState()
+    expect(await refusal(kit.request('host/kdmStateWrite', { ...unversioned, checkpoint: { label: 'Later' } } as never))).toBe(-32602)
+    expect(await refusal(kit.request('host/kdmStateWrite', unversioned as never))).toBe(-32602)
+    expect(await refusal(kit.request('host/kdmStateWrite', { ...kdmState(), version: 'BA==' } as never))).toBe(-32602)
+    expect(kdmStates).toHaveLength(1)
     expect(checkpoints).toHaveLength(4)
     connection.close()
   })
@@ -183,8 +183,8 @@ describe('checkpoints (capability checkpoints)', () => {
     const { calls, checkpoints, handlers } = store()
     const { kit, connection } = await mount(handlers)
     // too-long: label, description, in a record and in an update.
-    expect(await refusal(kit.request('host/replicaWrite', { ...replica(), checkpoint: { label: 'x'.repeat(CHECKPOINT_LABEL_LIMIT + 1) } }))).toBe('too-long')
-    expect(await refusal(kit.request('host/replicaWrite', { ...replica(), checkpoint: { description: 'x'.repeat(CHECKPOINT_DESCRIPTION_LIMIT + 1) } }))).toBe('too-long')
+    expect(await refusal(kit.request('host/kdmStateWrite', { ...kdmState(), checkpoint: { label: 'x'.repeat(CHECKPOINT_LABEL_LIMIT + 1) } }))).toBe('too-long')
+    expect(await refusal(kit.request('host/kdmStateWrite', { ...kdmState(), checkpoint: { description: 'x'.repeat(CHECKPOINT_DESCRIPTION_LIMIT + 1) } }))).toBe('too-long')
     expect(await refusal(kit.request('host/checkpointUpdate', { path: PATH, id: 'c-kit', label: 'x'.repeat(CHECKPOINT_LABEL_LIMIT + 1) }))).toBe('too-long')
     expect((await kit.request('host/checkpointUpdate', { path: PATH, id: 'c-kit', label: 'x'.repeat(CHECKPOINT_LABEL_LIMIT) })).checkpoint.label).toHaveLength(CHECKPOINT_LABEL_LIMIT)
     // A label counts characters, not UTF-16 units.
@@ -196,7 +196,7 @@ describe('checkpoints (capability checkpoints)', () => {
     // read-only: another origin's checkpoint, a record of another origin.
     expect(await refusal(kit.request('host/checkpointUpdate', { path: PATH, id: 'c-save', label: 'Mine now' }))).toBe('read-only')
     expect(await refusal(kit.request('host/checkpointDelete', { path: PATH, id: 'c-save' }))).toBe('read-only')
-    expect(await refusal(kit.request('host/replicaWrite', { ...replica(), checkpoint: { origin: 'save' as never } }))).toBe('read-only')
+    expect(await refusal(kit.request('host/kdmStateWrite', { ...kdmState(), checkpoint: { origin: 'save' as never } }))).toBe('read-only')
     expect(checkpoints.find((checkpoint) => checkpoint.id === 'c-save')).toEqual({ id: 'c-save', time: 1, origin: 'save', version: 'AQ==' })
     expect(calls).toEqual(['update c-kit', 'update c-kit'])
     connection.close()
@@ -224,7 +224,7 @@ describe('checkpoints (capability checkpoints)', () => {
     const { kit, connection } = await mount(handlers, true)
     expect(await refusal(kit.request('host/checkpointUpdate', { path: PATH, id: 'c-kit', label: 'x' }))).toBe('read-only')
     expect(await refusal(kit.request('host/checkpointDelete', { path: PATH, id: 'c-kit' }))).toBe('read-only')
-    expect(await refusal(kit.request('host/replicaWrite', { ...replica(), checkpoint: { label: 'x' } }))).toBe('read-only')
+    expect(await refusal(kit.request('host/kdmStateWrite', { ...kdmState(), checkpoint: { label: 'x' } }))).toBe('read-only')
     expect((await kit.request('host/checkpointList', { path: PATH })).checkpoints).toHaveLength(3)
     expect((await kit.request('host/checkpointRead', { path: PATH, id: 'c-kit' })).checkpoint.id).toBe('c-kit')
     expect(calls).toEqual(['list false 200', 'read c-kit'])

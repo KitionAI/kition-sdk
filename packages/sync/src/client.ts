@@ -47,7 +47,7 @@ import type { SaveFailure, SaveState, SaveTrigger } from './saveMachine'
 export type { ConnectionState } from './transport'
 
 /**
- * How a client with no replica of a document starts (protocol 1.8): `shallow: true` asks for a
+ * How a client with no KDM state of a document starts (protocol 1.8): `shallow: true` asks for a
  * shallow snapshot of the room's latest state (standard 2.0 rule M16a), `prefer: 'shallow'` lets
  * the server choose one for a large document. A server before 1.8 answers a full snapshot.
  */
@@ -60,7 +60,7 @@ export type SyncClientOptions = {
   /**
    * The start `snapshot` and a `join` with `since: null` ask for unless they are given their own
    * (protocol 1.8; omitted: full snapshots). History reads go to the server either way
-   * (`history`, `historyAt`), so a shallow replica never needs its own.
+   * (`history`, `historyAt`), so a shallow KDM state never needs its own.
    */
   start?: SnapshotStart
   random?: () => number
@@ -231,9 +231,9 @@ export class SyncClient {
    * `seq` until `more` is `false`, combining every page's `changes` into the one result this
    * resolves with. `presence` and `role` are from the last page.
    *
-   * A join with `since: null` (a client with no replica yet) may start from a shallow snapshot
+   * A join with `since: null` (a client with no KDM state yet) may start from a shallow snapshot
    * (protocol 1.8): `start` (else the client's `start` option) asks for one. The result then says
-   * `snapshot` and `shallow`, and `changes[0]` is the shallow snapshot to load as a new replica.
+   * `snapshot` and `shallow`, and `changes[0]` is the shallow snapshot to load as a new KDM state.
    */
   async join(docId: string, since?: number | null, start: SnapshotStart = this.options.start ?? {}): Promise<RoomJoinResult> {
     let nextSince = since === undefined ? this.lastSeq.get(docId) ?? null : since
@@ -242,7 +242,7 @@ export class SyncClient {
     let shallow = false
     let page: RoomJoinResult
     do {
-      // Only a client with no replica may start shallow: a shallow snapshot never imports into one.
+      // Only a client with no KDM state may start shallow: a shallow snapshot never imports into one.
       const params = nextSince === null ? { docId, since: nextSince, ...startParams(start) } : { docId, since: nextSince }
       page = await this.request<RoomJoinResult>('room/join', () => params, (value, bins) => ({
         changes: readBins(value.changes, bins),
@@ -327,7 +327,7 @@ export class SyncClient {
   }
 
   /**
-   * The room's snapshot, for a client with no replica yet, and the `seq` it reflects; `join` with
+   * The room's snapshot, for a client with no KDM state yet, and the `seq` it reflects; `join` with
    * that `seq` next. `start` (else the client's `start` option) may ask for a shallow one
    * (protocol 1.8), which the result then says (`shallow`).
    */

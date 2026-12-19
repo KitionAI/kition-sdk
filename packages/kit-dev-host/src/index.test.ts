@@ -7,12 +7,12 @@ const mounted = vi.hoisted(() => ({ calls: [] as Array<{ options: MountOptions; 
 vi.mock('@kition/kit-host', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@kition/kit-host')>()),
   mountKit: async (_frame: HTMLIFrameElement, options: MountOptions) => {
-    // `replica.version` answers the kit's replica version, as `replica/version` does; `replica.restore` notes what `replica/restore` carried.
+    // `kdmState.version` answers the kit's KDM state version, as `kdmState/version` does; `kdmState.restore` notes what `kdmState/restore` carried.
     const restore = async (snapshot: ArrayBuffer, blobs: ArrayBuffer, origin: unknown) => {
       mounted.restores.push({ snapshot: [...new Uint8Array(snapshot)], blobs: [...new Uint8Array(blobs)], origin })
       return { damage: { kind: 'full' } }
     }
-    const connection = { kit: { id: 'kit.test', version: '1' }, capabilities: [], close: vi.fn(), configure: vi.fn(), setTheme: vi.fn(), peersChanged: vi.fn(), replica: { version: async () => new Uint8Array(mounted.version).buffer, restore } }
+    const connection = { kit: { id: 'kit.test', version: '1' }, capabilities: [], close: vi.fn(), configure: vi.fn(), setTheme: vi.fn(), peersChanged: vi.fn(), kdmState: { version: async () => new Uint8Array(mounted.version).buffer, restore } }
     mounted.calls.push({ options, connection })
     return connection
   },
@@ -240,63 +240,63 @@ describe('startDevHost', () => {
     expect(window.devHost.checkNoPaths()).toEqual([{ method: 'files/create', at: 'suggestedName', value: 'exports/Out.pdf' }])
   })
 
-  it('serves no replica, checkpoints or view state by default; with ?checkpoints=1&view-state=1 keeps them across a reload, and open starts a file alone', async () => {
+  it('serves no KDM state, checkpoints or view state by default; with ?checkpoints=1&view-state=1 keeps them across a reload, and open starts a file alone', async () => {
     page()
     startDevHost()
     await window.devHost.open('a.test', new ArrayBuffer(1))
     const plain = mounted.calls[0]!.options.handlers
-    expect([plain.replicaRead, plain.replicaWrite, plain.checkpoints, plain.viewState]).toEqual([undefined, undefined, undefined, undefined])
+    expect([plain.kdmStateRead, plain.kdmStateWrite, plain.checkpoints, plain.viewState]).toEqual([undefined, undefined, undefined, undefined])
     page('?replica=1')
     startDevHost()
     await window.devHost.open('a.test', new ArrayBuffer(1))
-    const replicaOnly = mounted.calls[1]!.options.handlers
-    expect(replicaOnly.replicaRead).toBeTypeOf('function')
-    expect(replicaOnly.checkpoints).toBeUndefined()
+    const kdmStateOnly = mounted.calls[1]!.options.handlers
+    expect(kdmStateOnly.kdmStateRead).toBeTypeOf('function')
+    expect(kdmStateOnly.checkpoints).toBeUndefined()
 
     page('?checkpoints=1&view-state=1')
     startDevHost()
     const path = 'art/Poster.kdesign'
     await window.devHost.open(path, new ArrayBuffer(1))
     const first = mounted.calls[2]!.options.handlers
-    expect(first.replicaRead).toBeTypeOf('function')
+    expect(first.kdmStateRead).toBeTypeOf('function')
     expect(first.checkpoints).toBeDefined()
     expect(first.viewState).toBeDefined()
-    // The kit saves the file, then its replica (with the version taken with it) and a checkpoint, then its view state.
+    // The kit saves the file, then its KDM state (with the version taken with it) and a checkpoint, then its view state.
     mounted.version = [7]
     const written = await first.write({ path, bytes: new ArrayBuffer(2), mode: 'save' })
-    const answer = await first.replicaWrite!({ path, snapshot: new Uint8Array([1]).buffer, blobs: new Uint8Array([2]).buffer, fileStamp: written.version, version: new Uint8Array([7]).buffer, checkpoint: { origin: 'kit', label: 'V1' } })
+    const answer = await first.kdmStateWrite!({ path, snapshot: new Uint8Array([1]).buffer, blobs: new Uint8Array([2]).buffer, fileStamp: written.version, version: new Uint8Array([7]).buffer, checkpoint: { origin: 'kit', label: 'V1' } })
     expect(answer).toMatchObject({ checkpoint: { origin: 'kit', label: 'V1', version: 'Bw==' } })
     await first.viewState!.write({ path, state: { v: 1, page: 2 } })
     // The host's own checkpoint at a later version.
     mounted.version = [8]
     expect(await window.devHost.recordCheckpoint({ origin: 'save' })).toMatchObject({ origin: 'save', version: 'CA==' })
-    // Reloaded: the file as saved, its replica, checkpoints and view state.
+    // Reloaded: the file as saved, its KDM state, checkpoints and view state.
     await window.devHost.reload()
     const again = mounted.calls[3]!.options
     expect(again.document).toMatchObject({ path, version: '2' })
     expect(again.document.bytes!.byteLength).toBe(2)
-    expect(await again.handlers.replicaRead!({ path })).toMatchObject({ fileStamp: '2' })
+    expect(await again.handlers.kdmStateRead!({ path })).toMatchObject({ fileStamp: '2' })
     const listed = await again.handlers.checkpoints!.list({ path })
     expect(listed.checkpoints.map((checkpoint) => checkpoint.origin)).toEqual(['save', 'kit'])
     expect(await again.handlers.viewState!.read({ path })).toEqual({ state: { v: 1, page: 2 } })
-    // Changed outside the editor and reopened: new bytes at a new version, the replica handed
+    // Changed outside the editor and reopened: new bytes at a new version, the KDM state handed
     // over under its earlier stamp (UI-R1).
     await window.devHost.reopenChanged(new Uint8Array([5, 6, 7]).buffer)
     const changed = mounted.calls[4]!.options
     expect((mounted.calls[3]!.connection as unknown as { close: ReturnType<typeof vi.fn> }).close).toHaveBeenCalled()
     expect(changed.document).toMatchObject({ path, version: '3' })
     expect([...new Uint8Array(changed.document.bytes!)]).toEqual([5, 6, 7])
-    expect(await changed.handlers.replicaRead!({ path })).toMatchObject({ fileStamp: '2' })
-    await changed.handlers.replicaWrite!({ path, snapshot: new Uint8Array([3]).buffer, blobs: new Uint8Array([4]).buffer, fileStamp: '3', version: new Uint8Array([9]).buffer })
+    expect(await changed.handlers.kdmStateRead!({ path })).toMatchObject({ fileStamp: '2' })
+    await changed.handlers.kdmStateWrite!({ path, snapshot: new Uint8Array([3]).buffer, blobs: new Uint8Array([4]).buffer, fileStamp: '3', version: new Uint8Array([9]).buffer })
     expect(window.devHost.history.checkpoints(path).map((checkpoint) => checkpoint.origin)).toEqual(['save', 'kit'])
     // Restoring the kit's checkpoint hands its snapshot and blobs to the kit as one step of the person.
     const kept = window.devHost.history.checkpoints(path).find((checkpoint) => checkpoint.origin === 'kit')!
     expect(await window.devHost.restoreCheckpoint(kept.id)).toEqual({ damage: { kind: 'full' } })
     expect(mounted.restores).toEqual([{ snapshot: [1], blobs: [2], origin: { kind: 'person', principal: 'person:dev', label: 'Restore' } }])
     expect(await changed.handlers.viewState!.read({ path })).toEqual({ state: { v: 1, page: 2 } })
-    // Opened alone: no replica; the checkpoints and the person's view state stay.
+    // Opened alone: no KDM state; the checkpoints and the person's view state stay.
     await window.devHost.open(path, new ArrayBuffer(1))
-    expect(window.devHost.history.replica(path)).toBeNull()
+    expect(window.devHost.history.kdmState(path)).toBeNull()
     expect(window.devHost.history.checkpoints(path)).toHaveLength(2)
     expect(window.devHost.history.viewState(path)).toEqual({ state: { v: 1, page: 2 } })
   })

@@ -21,7 +21,7 @@ vi.mock('./kitEngine', () => ({
     },
   },
 }))
-vi.mock('./replica', () => ({ replicaToOpen: async () => null, writeWithReplica: async () => null }))
+vi.mock('./kdmState', () => ({ kdmStateToOpen: async () => null, writeWithKdmState: async () => null }))
 
 function fakeEngine() {
   const engine = {
@@ -282,7 +282,7 @@ describe('useKitDocument save over a file changed on disk', () => {
       refused = await current.session!.save().catch((error: unknown) => error)
     })
     expect(isFileChangedError(refused)).toBe(true)
-    // Nothing was taken to write (the file module, `writeWithReplica`, is a stub here).
+    // Nothing was taken to write (the file module, `writeWithKdmState`, is a stub here).
     expect((engine as unknown as { serialize: ReturnType<typeof vi.fn> }).serialize).not.toHaveBeenCalled()
     expect(current.session!.conflict).toBe(true)
 

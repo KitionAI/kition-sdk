@@ -57,7 +57,7 @@ function connectForTest(kit: Parameters<typeof connectHost>[0], capabilities: st
 
 describe('connectHost', () => {
   it('offers checkpoints and view state only when the host lists them (Kit UI protocol sections 7m, 7n)', async () => {
-    const plain = connectForTest({ id: 'kit.test', version: '2', capabilities: ['ai', 'replica'] }, ['replica'])
+    const plain = connectForTest({ id: 'kit.test', version: '2', capabilities: ['ai', 'kdm-state'] }, ['kdm-state'])
     const without = await plain.connectionPromise
     without.opened()
     await plain.initPromise
@@ -66,24 +66,24 @@ describe('connectHost', () => {
     without.close()
     plain.hostPeer.close()
 
-    // Checkpoints only for a kit that keeps its replica with the host.
-    const noReplica = connectForTest({ id: 'kit.test', version: '2', capabilities: ['ai'] }, ['replica', 'checkpoints', 'view-state'])
-    const partial = await noReplica.connectionPromise
+    // Checkpoints only for a kit that keeps its KDM state with the host.
+    const noKdmState = connectForTest({ id: 'kit.test', version: '2', capabilities: ['ai'] }, ['kdm-state', 'checkpoints', 'view-state'])
+    const partial = await noKdmState.connectionPromise
     partial.opened()
-    await noReplica.initPromise
+    await noKdmState.initPromise
     expect(partial.files.checkpoints).toBeUndefined()
     expect(partial.files.viewState).toBeDefined()
     partial.close()
-    noReplica.hostPeer.close()
+    noKdmState.hostPeer.close()
 
-    const { hostPeer, connectionPromise, initPromise } = connectForTest({ id: 'kit.test', version: '2', capabilities: ['ai', 'replica'] }, ['replica', 'checkpoints', 'view-state'])
+    const { hostPeer, connectionPromise, initPromise } = connectForTest({ id: 'kit.test', version: '2', capabilities: ['ai', 'kdm-state'] }, ['kdm-state', 'checkpoints', 'view-state'])
     const connection = await connectionPromise
     connection.opened()
     await initPromise
     const checkpoint = { id: 'c1', time: 1, origin: 'kit', label: 'Sent', version: 'AQ==' }
     const asked: unknown[] = []
     const versions: number[][] = []
-    hostPeer.handle('host/replicaWrite', (params) => {
+    hostPeer.handle('host/kdmStateWrite', (params) => {
       versions.push([...new Uint8Array(params.version)])
       asked.push(params.checkpoint)
       return params.checkpoint ? { checkpoint } : {}
@@ -103,9 +103,9 @@ describe('connectHost', () => {
       return {}
     })
     try {
-      const replica = { snapshot: new ArrayBuffer(1), blobs: new ArrayBuffer(1), fileStamp: 'v2', version: new Uint8Array([7]).buffer }
-      expect(await connection.files.replicaWrite!('a.psd', replica, { label: 'Sent' })).toEqual(checkpoint)
-      expect(await connection.files.replicaWrite!('a.psd', { snapshot: new ArrayBuffer(1), blobs: new ArrayBuffer(1), fileStamp: 'v3', version: new Uint8Array([8]).buffer })).toBeNull()
+      const kdmState = { snapshot: new ArrayBuffer(1), blobs: new ArrayBuffer(1), fileStamp: 'v2', version: new Uint8Array([7]).buffer }
+      expect(await connection.files.kdmStateWrite!('a.psd', kdmState, { label: 'Sent' })).toEqual(checkpoint)
+      expect(await connection.files.kdmStateWrite!('a.psd', { snapshot: new ArrayBuffer(1), blobs: new ArrayBuffer(1), fileStamp: 'v3', version: new Uint8Array([8]).buffer })).toBeNull()
       // The version taken with the snapshot travels with the write (UI-R6).
       expect(versions).toEqual([[7], [8]])
       expect(await connection.files.checkpoints!.list('a.psd', { labelled: true })).toEqual({ checkpoints: [checkpoint], more: false })
@@ -273,7 +273,7 @@ describe('connectHost', () => {
     const cases: Array<[string[] | undefined, string[], boolean]> = [
       [['ai', 'comment-anchors'], ['comment-anchors'], true],
       // The host keeps threads, but the kit keeps them in its document (no `comment-anchors`).
-      [['ai', 'replica'], ['comment-anchors'], false],
+      [['ai', 'kdm-state'], ['comment-anchors'], false],
       [undefined, ['comment-anchors'], false],
       // The kit anchors host threads, but this host keeps none.
       [['ai', 'comment-anchors'], [], false],

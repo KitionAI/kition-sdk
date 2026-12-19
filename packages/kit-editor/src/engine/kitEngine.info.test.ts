@@ -56,7 +56,7 @@ function fakeDocument() {
 async function open() {
   const made = fakeDocument()
   fake.doc = made.doc
-  await handle({ method: 'open', manifest, name: 'a.md', bytes: new ArrayBuffer(1), lent: null, replica: null })
+  await handle({ method: 'open', manifest, name: 'a.md', bytes: new ArrayBuffer(1), lent: null, kdmState: null })
   return made.state
 }
 

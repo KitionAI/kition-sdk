@@ -3,7 +3,7 @@
  * enough of a server to join rooms, push and pull changes, carry presence, keep blobs, and open a
  * room by its share link. `fakeTransport` wires each client's socket to the shared `FakeServer`.
  * Catch-up throughout is by the room's own server sequence (`seq`/`since`), never a KDM version,
- * so `FakeServer` never needs a replica of its own.
+ * so `FakeServer` never needs a KDM state of its own.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { SyncClient, type SyncClientOptions } from '../src/client'

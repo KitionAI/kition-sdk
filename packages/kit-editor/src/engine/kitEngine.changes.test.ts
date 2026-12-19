@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Receipts on the live document (C3b): the engine worker answers the replica's version and the
+ * Receipts on the live document (C3b): the engine worker answers the KDM state's version and the
  * change set since a version (the engine's `changesSince`), as a headless kit answers Kit Process
  * Protocol's `model.version` and `model.changes`, so the agent's write in the open editor says
  * what it changed. The edit and its change set are shared with the Rust server's tests
@@ -34,8 +34,8 @@ const NOTHING = { created: [], changed: [], moved: [], deleted: [] }
  * and `changesSince` answers the shared change set since version 0, none since the version now,
  * and no change set for a version its log does not hold. `changesSince: false` leaves the member out.
  */
-function engine(options: { replica?: boolean; changesSince?: boolean } = {}) {
-  const { replica = true, changesSince = true } = options
+function engine(options: { kdmState?: boolean; changesSince?: boolean } = {}) {
+  const { kdmState = true, changesSince = true } = options
   const state = { seq: 0, asked: [] as number[][] }
   let revision = 0n
   const doc = {
@@ -58,18 +58,18 @@ function engine(options: { replica?: boolean; changesSince?: boolean } = {}) {
     save: () => new Uint8Array([1]),
     markSaved: () => undefined,
     free: () => undefined,
-    ...(replica
+    ...(kdmState
       ? {
           version: () => new Uint8Array([state.seq]),
           exportChanges: () => new Uint8Array(),
           importChanges: () => '{"kind":"full"}',
         }
       : {}),
-    ...(replica && changesSince
+    ...(kdmState && changesSince
       ? {
           changesSince: (since: Uint8Array) => {
             state.asked.push([...since])
-            if (since.byteLength !== 1 || since[0]! > state.seq) return JSON.stringify({ changes: null, unavailable: 'the version is not in this replica' })
+            if (since.byteLength !== 1 || since[0]! > state.seq) return JSON.stringify({ changes: null, unavailable: 'the version is not in this KDM state' })
             return JSON.stringify({ changes: since[0] === state.seq ? NOTHING : shared.changes })
           },
         }
@@ -83,21 +83,21 @@ const manifest = { kitId: 'kit.test', module: 'kit_test', documentClass: 'TestDo
 const open = async () => (await handle({ method: 'open', manifest, name: 'a.kit', bytes: new ArrayBuffer(1), lent: null })).value as KitEngineInfo
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
 
-describe('the replica version and change set of the live document (C3b)', () => {
+describe('the KDM state version and change set of the live document (C3b)', () => {
   it('tells the page the engine can say what changed only when it answers changesSince', async () => {
     engine()
     expect((await open()).changes).toBe(true)
-    engine({ replica: false })
+    engine({ kdmState: false })
     expect((await open()).changes).toBeUndefined()
     engine({ changesSince: false })
     expect((await open()).changes).toBeUndefined()
   })
 
-  it('establishes the first live journal version on a newly opened document with a lazy replica', async () => {
+  it('establishes the first live journal version on a newly opened document with a lazy KDM state', async () => {
     engine()
     const doc = fake.doc as KitModuleDocument
     let initialized = false
-    Object.defineProperty(doc, 'hasReplica', { get: () => initialized })
+    Object.defineProperty(doc, 'hasKdmState', { get: () => initialized })
     const version = doc.version!.bind(doc)
     doc.version = () => {
       initialized = true
@@ -130,7 +130,7 @@ describe('the replica version and change set of the live document (C3b)', () => 
     await open()
     const answer = (await handle({ method: 'modelChanges', since: base64(new Uint8Array([9, 9, 9])) })).value as { changes: unknown; unavailable: string; version: string }
     expect(answer.changes).toBeNull()
-    expect(answer.unavailable).toContain('not in this replica')
+    expect(answer.unavailable).toContain('not in this KDM state')
     expect(typeof answer.version).toBe('string')
   })
 

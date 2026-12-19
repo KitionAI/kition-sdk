@@ -19,7 +19,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const fake = vi.hoisted(() => ({ engine: null as unknown }))
 vi.mock('./kitEngine', () => ({ KitEngine: { open: async () => fake.engine } }))
-vi.mock('./replica', () => ({ replicaToOpen: async () => null, writeWithReplica: async () => null }))
+vi.mock('./kdmState', () => ({ kdmStateToOpen: async () => null, writeWithKdmState: async () => null }))
 
 const NOTHING: RasterRect = { x0: 0, y0: 0, x1: 0, y1: 0 }
 const A: RasterRect = { x0: 10, y0: 10, x1: 20, y1: 20 }

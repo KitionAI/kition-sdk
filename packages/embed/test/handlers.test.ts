@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { KitRpcError } from '@kition/kit-host'
 import { createHandlers, normalizePath, type DocumentFiles } from '../src/handlers'
 import { EmbedConflictError } from '../src/errors'
-import { memoryReplicaStore } from '../src/replicaStore'
+import { memoryKdmStateStore } from '../src/kdmStateStore'
 import { memoryStorage } from './memoryStorage'
 
 const encode = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer
@@ -13,7 +13,7 @@ function setUp(overrides: Partial<DocumentFiles> = {}) {
   const onSaved = vi.fn()
   const onChanged = vi.fn()
   const version = { current: 'v1' }
-  const handlers = createHandlers({ file: { id: 'f1', name: 'Launch.pptx' }, storage: files.storage, replicas: null, readOnly: false, version, onSaved, onChanged, ...overrides })
+  const handlers = createHandlers({ file: { id: 'f1', name: 'Launch.pptx' }, storage: files.storage, kdmStates: null, readOnly: false, version, onSaved, onChanged, ...overrides })
   return { files, handlers, onSaved, onChanged, version }
 }
 
@@ -180,35 +180,35 @@ describe('new files', () => {
   it('refuses them without storage.create', async () => {
     const { files } = setUp()
     const { create: _create, ...withoutCreate } = files.storage
-    const handlers = createHandlers({ file: { id: 'f1', name: 'Launch.pptx' }, storage: withoutCreate, replicas: null, readOnly: false, version: { current: 'v1' }, onSaved: () => undefined, onChanged: () => undefined })
+    const handlers = createHandlers({ file: { id: 'f1', name: 'Launch.pptx' }, storage: withoutCreate, kdmStates: null, readOnly: false, version: { current: 'v1' }, onSaved: () => undefined, onChanged: () => undefined })
     expect((await refusal(handlers.write({ path: 'Launch.pdf', bytes: encode('pdf'), mode: 'export' }))).reason).toBe('not-allowed')
   })
 })
 
 describe('capabilities', () => {
-  it('serves no replica without a replica store, and only the document’s with one', async () => {
-    expect(setUp().handlers.replicaRead).toBeUndefined()
-    expect(setUp().handlers.replicaWrite).toBeUndefined()
+  it('serves no KDM state without a KDM state store, and only the document’s with one', async () => {
+    expect(setUp().handlers.kdmStateRead).toBeUndefined()
+    expect(setUp().handlers.kdmStateWrite).toBeUndefined()
     expect(setUp().handlers.pick).toBeUndefined()
     expect(setUp().handlers.openAgent).toBeUndefined()
 
-    const replicas = memoryReplicaStore()
-    const { handlers } = setUp({ replicas })
-    expect(await handlers.replicaRead!({ path: 'Launch.pptx' })).toBeNull()
-    await handlers.replicaWrite!({ path: 'Launch.pptx', snapshot: encode('s'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1) })
-    expect(await replicas.read('f1')).toMatchObject({ fileStamp: 'v1' })
-    expect(decode((await handlers.replicaRead!({ path: 'Launch.pptx' }))!.snapshot)).toBe('s')
-    expect((await refusal(handlers.replicaRead!({ path: 'Other.pptx' }))).reason).toBe('not-allowed')
+    const kdmStates = memoryKdmStateStore()
+    const { handlers } = setUp({ kdmStates })
+    expect(await handlers.kdmStateRead!({ path: 'Launch.pptx' })).toBeNull()
+    await handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('s'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1) })
+    expect(await kdmStates.read('f1')).toMatchObject({ fileStamp: 'v1' })
+    expect(decode((await handlers.kdmStateRead!({ path: 'Launch.pptx' }))!.snapshot)).toBe('s')
+    expect((await refusal(handlers.kdmStateRead!({ path: 'Other.pptx' }))).reason).toBe('not-allowed')
   })
 
-  it('keeps the replica a read-only document’s commenter writes without saving the file, and gives it back (comments-by-hand-1216 shared-2)', async () => {
-    const replicas = memoryReplicaStore()
-    const { handlers, files, onSaved } = setUp({ replicas, readOnly: true })
-    await handlers.replicaWrite!({ path: 'Launch.pptx', snapshot: encode('comments'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(24) })
+  it('keeps the KDM state a read-only document’s commenter writes without saving the file, and gives it back (comments-by-hand-1216 shared-2)', async () => {
+    const kdmStates = memoryKdmStateStore()
+    const { handlers, files, onSaved } = setUp({ kdmStates, readOnly: true })
+    await handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('comments'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(24) })
     expect(onSaved).not.toHaveBeenCalled()
     expect(new TextDecoder().decode((await files.storage.read('f1')).bytes)).toBe('hello world')
-    const again = setUp({ replicas, readOnly: true })
-    expect(decode((await again.handlers.replicaRead!({ path: 'Launch.pptx' }))!.snapshot)).toBe('comments')
+    const again = setUp({ kdmStates, readOnly: true })
+    expect(decode((await again.handlers.kdmStateRead!({ path: 'Launch.pptx' }))!.snapshot)).toBe('comments')
   })
 
   it('reports the document’s changes', () => {

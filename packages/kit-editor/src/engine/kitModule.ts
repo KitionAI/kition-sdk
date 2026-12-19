@@ -153,22 +153,22 @@ export interface KitModuleDocument {
   /** Records that the bytes from the last `save` reached the file. */
   markSaved(): void
   free(): void
-  // Engine contract 2's replica members (optional): the document as a KDM replica.
-  /** Whether the document has made its replica yet (it makes one lazily); absent: it always has one. */
-  readonly hasReplica?: boolean
-  /** The replica's version; makes the replica if there is none yet. */
+  // Engine contract 2's KDM state members (optional): the document as a KDM state.
+  /** Whether the document has made its KDM state yet (it makes one lazily); absent: it always has one. */
+  readonly hasKdmState?: boolean
+  /** The KDM state's version; makes the KDM state if there is none yet. */
   version?(): Uint8Array
   exportChanges?(since: Uint8Array): Uint8Array
   /** Answers the damage as JSON. Add the changes' blobs first. */
   importChanges?(changes: Uint8Array): string
   snapshot?(): Uint8Array
-  /** Every blob the replica references, for `addBlobs`. */
+  /** Every blob the KDM state references, for `addBlobs`. */
   blobs?(): Uint8Array
   /** Only the blobs new changes since `since` may need, when the engine can tell; narrower than
    * `blobs()` for a client that already has most of them. */
   blobsSince?(since: Uint8Array): Uint8Array
   addBlobs?(blobs: Uint8Array): void
-  /** The replica's own id (a sync room's `docId`), when the engine's document is tied to one.
+  /** The KDM state's own id (a sync room's `docId`), when the engine's document is tied to one.
    * Absent (not merely empty) means the engine has none. */
   readonly docId?: string
   /** Undo and redo of the engine's own history (contract 2); `undo()` answers `{"done", "damage"}`. */
@@ -176,10 +176,10 @@ export interface KitModuleDocument {
   canRedo?(): boolean
   /** Runs a command as `origin`, the KDM's commit form `[kind, principal, label]` (contract 2). */
   executeAs?(command: string, params: string, origin: string): string
-  /** The schema version the replica reads (its kit's `model.schemaVersion`). */
+  /** The schema version the KDM state reads (its kit's `model.schemaVersion`). */
   schemaVersion?(): number
   /**
-   * The newest schema version any of the replica's changes was written under (KitModel
+   * The newest schema version any of the KDM state's changes was written under (KitModel
    * rule M5a); `null` or `undefined` when none records one. Above `schemaVersion()`, a newer kit
    * edited the document: the editor tells its host (`document/schema`).
    */
@@ -190,7 +190,7 @@ export interface KitModuleDocument {
    */
   modelDescribe?(): string
   modelBatch?(request: string): string
-  /** Ordered edits on the active replica. An empty export has zero bytes. */
+  /** Ordered edits on the active KDM state. An empty export has zero bytes. */
   startLive?(seq: bigint): void
   touchedObjects?(batches: Uint8Array[]): string
   exportLive?(): Uint8Array
@@ -215,7 +215,7 @@ export interface KitModuleDocument {
    * ids, KitObjectModel OM9); the document keeps its own ids.
    */
   modelReply?(value: string): string
-  /** What changed since the version `since`: `{"changes": StateDiff}`, or `{"changes": null, "unavailable"}` when the replica's log does not hold it. */
+  /** What changed since the version `since`: `{"changes": StateDiff}`, or `{"changes": null, "unavailable"}` when the KDM state's log does not hold it. */
   changesSince?(since: Uint8Array): string
   /**
    * The editor state that is not the document (selection, current part, current time), as JSON
@@ -232,20 +232,20 @@ export interface KitModuleDocument {
   forkForPremises?(): KitModuleDocument
 }
 
-/** A stored replica to open a file with: a snapshot and its blobs. */
-export type KitModuleReplica = {
+/** A stored KDM state to open a file with: a snapshot and its blobs. */
+export type KitModuleKdmState = {
   snapshot: ArrayBuffer
   blobs: ArrayBuffer
   /**
-   * The file is as it was when this replica was stored (its stamp is the stored `fileStamp`): the
-   * replica's comment threads are the document's, also where the file lacks them (a commenter's,
-   * Kit UI protocol UI-R7). Passed to `openWithReplica` as its fifth argument.
+   * The file is as it was when this KDM state was stored (its stamp is the stored `fileStamp`): the
+   * KDM state's comment threads are the document's, also where the file lacks them (a commenter's,
+   * Kit UI protocol UI-R7). Passed to `openWithKdmState` as its fifth argument.
    */
   fileUnchanged?: boolean
 }
 
-/** A replica a save took with the file's bytes: its snapshot, its blobs, and the version the snapshot holds (UI-R6). */
-export type KitSavedReplica = KitModuleReplica & { version: ArrayBuffer }
+/** A KDM state a save took with the file's bytes: its snapshot, its blobs, and the version the snapshot holds (UI-R6). */
+export type KitSavedKdmState = KitModuleKdmState & { version: ArrayBuffer }
 
 type KitModuleExports = {
   default: (input?: { module_or_path?: string | URL }) => Promise<unknown>
@@ -295,12 +295,12 @@ export function kitModuleLazyFonts(manifest: KitModuleManifest): LazyFonts | nul
 type KitModuleClass = {
   open?: (name: string, bytes: Uint8Array) => KitModuleDocument
   /**
-   * Opens a file with the replica stored for it (a file format that cannot hold one, like PSD).
-   * `fileUnchanged`: the file has not changed since the replica was stored, so the engine keeps
-   * the replica's comment threads (`kition_kit::session::take_file_keeping_comments`); an engine
+   * Opens a file with the KDM state stored for it (a file format that cannot hold one, like PSD).
+   * `fileUnchanged`: the file has not changed since the KDM state was stored, so the engine keeps
+   * the KDM state's comment threads (`kition_kit::session::take_file_keeping_comments`); an engine
    * that takes four arguments ignores it.
    */
-  openWithReplica?: (name: string, bytes: Uint8Array, snapshot: Uint8Array, blobs: Uint8Array, fileUnchanged?: boolean) => KitModuleDocument
+  openWithKdmState?: (name: string, bytes: Uint8Array, snapshot: Uint8Array, blobs: Uint8Array, fileUnchanged?: boolean) => KitModuleDocument
   create?: (name: string, width: number, height: number) => KitModuleDocument
   contractVersion?: () => number
   /** Adds lent font files all at once (engine contract E9b): the files one after another, each one's length, and each file's face indices in turn, each list ended by -1 (`[-1]`: every face). */
@@ -327,31 +327,31 @@ export function kitModuleFontHooks(module: KitModuleExports, manifest: KitModule
   }
 }
 
-/** Opens file bytes with a loaded SDK's document class, with their stored replica when given and the SDK takes one. */
-export function openKitModuleDocument(module: KitModuleExports, manifest: KitModuleManifest, name: string, bytes: Uint8Array, replica: KitModuleReplica | null = null) {
+/** Opens file bytes with a loaded SDK's document class, with their stored KDM state when given and the SDK takes one. */
+export function openKitModuleDocument(module: KitModuleExports, manifest: KitModuleManifest, name: string, bytes: Uint8Array, kdmState: KitModuleKdmState | null = null) {
   const documentClass = documentClassOf(module, manifest)
-  if (replica && typeof documentClass.openWithReplica === 'function') {
-    return documentClass.openWithReplica(name, bytes, new Uint8Array(replica.snapshot), new Uint8Array(replica.blobs), replica.fileUnchanged === true)
+  if (kdmState && typeof documentClass.openWithKdmState === 'function') {
+    return documentClass.openWithKdmState(name, bytes, new Uint8Array(kdmState.snapshot), new Uint8Array(kdmState.blobs), kdmState.fileUnchanged === true)
   }
   return documentClass.open!(name, bytes)
 }
 
-/** Reopen the current replica for a premise plan when the live session cannot fork with its undo history. */
-export function forkKitModuleReplica(module: KitModuleExports, manifest: KitModuleManifest, name: string, source: KitModuleDocument) {
+/** Reopen the current KDM state for a premise plan when the live session cannot fork with its undo history. */
+export function forkKitModuleKdmState(module: KitModuleExports, manifest: KitModuleManifest, name: string, source: KitModuleDocument) {
   const documentClass = documentClassOf(module, manifest)
-  if (!documentClass.openWithReplica || !source.snapshot || !source.version) throw new Error('the kit cannot reopen its replica for premise planning')
+  if (!documentClass.openWithKdmState || !source.snapshot || !source.version) throw new Error('the kit cannot reopen its KDM state for premise planning')
   const before = source.version()
   const snapshot = source.snapshot()
   const blobs = source.blobsSince?.(new Uint8Array()) ?? source.blobs?.() ?? new Uint8Array()
   // A premise fork starts at the exact snapshot. Passing file bytes also asks the kit
   // to import any differences introduced by saving to the interchange format.
-  const openWithReplica = documentClass.openWithReplica.bind(documentClass)
+  const openWithKdmState = documentClass.openWithKdmState.bind(documentClass)
   const reopen = (bytes: Uint8Array) => {
-    const copy = openWithReplica(name, bytes, snapshot, blobs)
+    const copy = openWithKdmState(name, bytes, snapshot, blobs)
     try {
       const version = copy.version?.()
       if (copy.docId !== source.docId || version?.length !== before.length || !before.every((byte, index) => byte === version[index])) {
-        throw new Error('premise plan did not reopen the current replica')
+        throw new Error('premise plan did not reopen the current KDM state')
       }
       return copy
     } catch (error) {

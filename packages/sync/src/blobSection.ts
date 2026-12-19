@@ -1,11 +1,11 @@
 /**
- * The blobs a kit's replica exports alongside its changes (Kit UI protocol `replica/export`), and
+ * The blobs a kit's KDM state exports alongside its changes (Kit UI protocol `kdmState/export`), and
  * how a receiving side finds the blobs a pushed change needs.
  *
  * A blob section is `(64-hex SHA-256 as ASCII, u64 little-endian length, bytes)*`.
  *
  * The sync server relays KDM change bytes only, never a blob list, so the side that imports a
- * change finds its blobs in the change itself: a replica references a blob by its hash, which a
+ * change finds its blobs in the change itself: a KDM state references a blob by its hash, which a
  * KDM change export (Loro updates) carries as plain text. Every 64-hex run in the bytes is a
  * candidate; the server answers which of them it holds (`blob/has`), and those are fetched. A
  * candidate the server does not hold is not a blob (or a blob no one uploaded), and is skipped.

@@ -2,11 +2,11 @@
  * The Kit UI protocol's host calls (`host/*`) answered with the integrator's providers. The kit
  * sees one file, its document, under the file's name: it reads, stamps, and saves only that
  * (UI-H2); what it writes under another name (an export, a new file) becomes a new file through
- * `storage.create`; and it keeps its replica (capability `replica`) only when the editor serves one.
+ * `storage.create`; and it keeps its KDM state (capability `kdm-state`) only when the editor serves one.
  */
-import { isOpenableUrl, KitRpcError, type KitHostHandlers, type StoredReplica } from '@kition/kit-host'
+import { isOpenableUrl, KitRpcError, type KitHostHandlers, type StoredKdmState } from '@kition/kit-host'
 import { EmbedConflictError } from './errors'
-import type { DocumentChange, EmbedNotice, ReplicaStore, StorageProvider } from './types'
+import type { DocumentChange, EmbedNotice, KdmStateStore, StorageProvider } from './types'
 
 /** The document once named: by the page, or by the storage's `info`. */
 export type NamedFile = { id: string; name: string }
@@ -14,8 +14,8 @@ export type NamedFile = { id: string; name: string }
 export type DocumentFiles = {
   file: NamedFile
   storage: StorageProvider
-  /** Where the document's replica is kept; `null`: the editor serves no `replica` capability. */
-  replicas: ReplicaStore | null
+  /** Where the document's KDM state is kept; `null`: the editor serves no `kdm-state` capability. */
+  kdmStates: KdmStateStore | null
   readOnly: boolean
   /** The file's version as the editor last read or wrote it, shared by every mount of the editor. */
   version: DocumentVersion
@@ -80,12 +80,12 @@ export async function stampOf(storage: StorageProvider, fileId: string): Promise
   throw new Error('the storage answers neither stamp nor info')
 }
 
-function storedReplica(replica: StoredReplica): StoredReplica {
-  return { snapshot: toArrayBuffer(replica.snapshot), blobs: toArrayBuffer(replica.blobs), fileStamp: replica.fileStamp }
+function storedKdmState(kdmState: StoredKdmState): StoredKdmState {
+  return { snapshot: toArrayBuffer(kdmState.snapshot), blobs: toArrayBuffer(kdmState.blobs), fileStamp: kdmState.fileStamp }
 }
 
 export function createHandlers(files: DocumentFiles): KitHostHandlers {
-  const { file, storage, replicas, version } = files
+  const { file, storage, kdmStates, version } = files
   const documentPath = normalizePath(file.name)
   const isDocument = (path: string) => normalizePath(path) === documentPath
   const ownDocument = (path: string) => {
@@ -193,16 +193,16 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       },
     }
   }
-  if (replicas) {
-    handlers.replicaRead = async ({ path }) => {
+  if (kdmStates) {
+    handlers.kdmStateRead = async ({ path }) => {
       ownDocument(path)
-      // The stored replica whatever its stamp (UI-R1): the kit opens with it.
-      const stored = await replicas.read(file.id)
-      return stored ? storedReplica(stored) : null
+      // The stored KDM state whatever its stamp (UI-R1): the kit opens with it.
+      const stored = await kdmStates.read(file.id)
+      return stored ? storedKdmState(stored) : null
     }
-    handlers.replicaWrite = async ({ path, ...replica }) => {
+    handlers.kdmStateWrite = async ({ path, ...kdmState }) => {
       ownDocument(path)
-      await replicas.write(file.id, storedReplica(replica))
+      await kdmStates.write(file.id, storedKdmState(kdmState))
     }
   }
   return handlers

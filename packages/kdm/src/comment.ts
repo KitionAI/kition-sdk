@@ -21,7 +21,7 @@
  */
 import { KdmError } from './errors'
 import type { ObjectId } from './ids'
-import type { Replica } from './replica'
+import type { KdmState } from './kdmState'
 
 export const COMMENT_THREAD_TYPE = 'CommentThread'
 export const COMMENT_TYPE = 'Comment'
@@ -73,7 +73,7 @@ export function isCommentType(ty: string): boolean {
  * it, and shows the thread when the anchor is gone), and `label` a short name of the place.
  * Where a kit has them: `area` a rectangle in the units of `point` (a selection's bounds), `time`
  * a time on the composition's or sequence's time in ticks (`kdm.Tick`), and `node` a node of the
- * kit's own tree by its number, when no object of the replica stands for it.
+ * kit's own tree by its number, when no object of the KDM state stands for it.
  * An anchor names `ids`, a `page`, or both.
  */
 export type CommentAnchor = {
@@ -131,30 +131,30 @@ export function commentMentions(value: unknown): CommentMention[] {
  * The document's comment threads, oldest first (by their first comment's `created`, a thread whose
  * first comment has no time first, then id), with their live comments in order. Empty for a schema without the comment types.
  */
-export function commentThreads(replica: Replica): CommentThread[] {
-  const types = replica.schema.types
+export function commentThreads(kdmState: KdmState): CommentThread[] {
+  const types = kdmState.schema.types
   if (!Object.hasOwn(types, COMMENT_THREAD_TYPE) || !Object.hasOwn(types, COMMENT_TYPE)) return []
   // Mentions are read only where the schema declares them (a kit that keeps mentions).
   const mentioning = Object.hasOwn(types[COMMENT_TYPE].fields, 'mentions')
   const threads: CommentThread[] = []
-  for (const id of replica.objectsOfType(COMMENT_THREAD_TYPE)) {
+  for (const id of kdmState.objectsOfType(COMMENT_THREAD_TYPE)) {
     const comments: Comment[] = []
-    for (const item of replica.list(id, 'comments')) {
+    for (const item of kdmState.list(id, 'comments')) {
       // A deleted comment a list still names is not shown.
-      if (!replica.exists(item) || replica.objectType(item) !== COMMENT_TYPE) continue
-      const name = optionalString(replica.get(item, 'name'))
-      const created = optionalString(replica.get(item, 'created'))
-      const mentions = mentioning ? commentMentions(replica.get(item, 'mentions')) : []
+      if (!kdmState.exists(item) || kdmState.objectType(item) !== COMMENT_TYPE) continue
+      const name = optionalString(kdmState.get(item, 'name'))
+      const created = optionalString(kdmState.get(item, 'created'))
+      const mentions = mentioning ? commentMentions(kdmState.get(item, 'mentions')) : []
       comments.push({
         id: item,
-        author: optionalString(replica.get(item, 'author')) ?? '',
+        author: optionalString(kdmState.get(item, 'author')) ?? '',
         ...(name === undefined ? {} : { name }),
-        body: replica.text(item, 'body'),
+        body: kdmState.text(item, 'body'),
         ...(created === undefined ? {} : { created }),
         ...(mentions.length ? { mentions } : {}),
       })
     }
-    threads.push({ id, anchor: asAnchor(replica.get(id, 'anchor')), resolved: replica.get(id, 'resolved') === true, comments })
+    threads.push({ id, anchor: asAnchor(kdmState.get(id, 'anchor')), resolved: kdmState.get(id, 'resolved') === true, comments })
   }
   const opened = (thread: CommentThread) => thread.comments[0]?.created ?? ''
   return threads.sort((a, b) => (opened(a) < opened(b) ? -1 : opened(a) > opened(b) ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))

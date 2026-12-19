@@ -8,12 +8,12 @@
  * - `host/write`: a save writes its own document only, through `PUT /api/v1/kits/files`, atomically
  *   and only over the version the editor holds (`expected`), answering the new version; a new file
  *   or an export goes under a name not taken yet;
- * - `host/replicaRead`, `host/replicaWrite`: the replica the editor keeps beside its document
+ * - `host/kdmStateRead`, `host/kdmStateWrite`: the KDM state the editor keeps beside its document
  *   (`/api/v1/kits/replicas`); the gateway keeps no checkpoints (no capability `checkpoints`);
  * - `host/viewStateRead`, `host/viewStateWrite`: the person's view state of the document, in the
  *   gateway's own data outside the workspace (`/api/v1/kits/view-state`).
  */
-import { KitRpcError, type KitHostHandlers, type KitViewState, type StoredReplica } from '@kition/kit-host'
+import { KitRpcError, type KitHostHandlers, type KitViewState, type StoredKdmState } from '@kition/kit-host'
 import { cleanPath, encodePath, type Gateway, GatewayError, read } from './gateway'
 
 /** A version stamp from an answer's headers: its `ETag`, or its time and size. */
@@ -71,16 +71,16 @@ export async function writeFile(gateway: Gateway, path: string, bytes: ArrayBuff
   return answer?.version ?? (await stampFile(gateway, path)) ?? ''
 }
 
-/** A stored replica as the gateway keeps it: the snapshot's length (8 bytes, little-endian), the snapshot, the blobs. */
-export function packReplica(replica: { snapshot: ArrayBuffer; blobs: ArrayBuffer }) {
-  const out = new Uint8Array(8 + replica.snapshot.byteLength + replica.blobs.byteLength)
-  new DataView(out.buffer).setBigUint64(0, BigInt(replica.snapshot.byteLength), true)
-  out.set(new Uint8Array(replica.snapshot), 8)
-  out.set(new Uint8Array(replica.blobs), 8 + replica.snapshot.byteLength)
+/** A stored KDM state as the gateway keeps it: the snapshot's length (8 bytes, little-endian), the snapshot, the blobs. */
+export function packKdmState(kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer }) {
+  const out = new Uint8Array(8 + kdmState.snapshot.byteLength + kdmState.blobs.byteLength)
+  new DataView(out.buffer).setBigUint64(0, BigInt(kdmState.snapshot.byteLength), true)
+  out.set(new Uint8Array(kdmState.snapshot), 8)
+  out.set(new Uint8Array(kdmState.blobs), 8 + kdmState.snapshot.byteLength)
   return out.buffer
 }
 
-export function unpackReplica(bytes: ArrayBuffer, fileStamp: string): StoredReplica | null {
+export function unpackKdmState(bytes: ArrayBuffer, fileStamp: string): StoredKdmState | null {
   if (bytes.byteLength < 8) return null
   const length = Number(new DataView(bytes).getBigUint64(0, true))
   if (length > bytes.byteLength - 8) return null
@@ -115,7 +115,7 @@ export function unpackViewState(packed: ArrayBuffer): KitViewState {
 }
 
 /** The host handlers for the kit `kit` editing `document`, read-only or not. */
-export function hostHandlers(gateway: Gateway, kit: string, document: string, readOnly: boolean, held: { version: string | null }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'replicaRead' | 'replicaWrite' | 'viewState'> {
+export function hostHandlers(gateway: Gateway, kit: string, document: string, readOnly: boolean, held: { version: string | null }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'kdmStateRead' | 'kdmStateWrite' | 'viewState'> {
   const own = (wanted: string) => {
     const path = cleanPath(wanted)
     if (path !== document) throw new Error(`${wanted} is not this editor's document`)
@@ -149,20 +149,20 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
       const path = await unusedPath(gateway, checked)
       return { path, version: await writeFile(gateway, path, bytes, null) }
     },
-    replicaRead: async ({ path: wanted }) => {
+    kdmStateRead: async ({ path: wanted }) => {
       const path = own(wanted)
       const response = await gateway.fetch(`api/v1/kits/replicas?${new URLSearchParams({ path, kit })}`)
       if (response.status === 204 || response.status === 404) return null
       if (!response.ok) await read(response)
-      return unpackReplica(await response.arrayBuffer(), response.headers.get('kition-file-stamp') ?? '')
+      return unpackKdmState(await response.arrayBuffer(), response.headers.get('kition-file-stamp') ?? '')
     },
-    replicaWrite: async ({ path: wanted, snapshot, blobs, fileStamp }) => {
+    kdmStateWrite: async ({ path: wanted, snapshot, blobs, fileStamp }) => {
       if (readOnly) return
       const path = own(wanted)
       const response = await gateway.fetch(`api/v1/kits/replicas?${new URLSearchParams({ path, kit })}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/octet-stream', 'Kition-File-Stamp': fileStamp },
-        body: packReplica({ snapshot, blobs }),
+        body: packKdmState({ snapshot, blobs }),
       })
       await read(response)
     },

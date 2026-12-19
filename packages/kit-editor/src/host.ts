@@ -56,7 +56,7 @@ export type HostConnection = {
   historyAuthors?: ReturnType<typeof historyAuthors>
   peer: KitSidePeer
   init: InitializeParams
-  /** The document's file, through the host; with its stored replica when `replica`. */
+  /** The document's file, through the host; with its stored KDM state when `kdm-state`. */
   files: KitHost
   /**
    * Files beyond the document, through handles the host grants (KitFiles 1.2, protocol section
@@ -70,8 +70,8 @@ export type HostConnection = {
    * does not list the action, so the kit falls back (`policy` answers empty).
    */
   hostActions: KitHostActionsClient
-  /** The host keeps replicas and the kit declared `replica`: it serves `replica/*` too. */
-  replica: boolean
+  /** The host keeps KDM states and the kit declared `kdm-state`: it serves `kdmState/*` too. */
+  kdmState: boolean
   /**
    * The document is read-only for this session (`document.readOnly`): the kit refuses edits
    * with the reason `read-only`. It never changes; a host reopens the kit to change it. Absent: false.
@@ -235,9 +235,9 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
         new Promise((answer, refuse) => {
           // The document's own bytes come with the request; the first read of its path uses them.
           let initial: ArrayBuffer | null = init.document.bytes ?? null
-          const replica = init.capabilities.includes('replica') && (kit.capabilities ?? []).includes('replica')
-          // Checkpoints name versions of the stored replica: only for a kit that keeps one there.
-          const checkpoints = replica && init.capabilities.includes('checkpoints')
+          const kdmState = init.capabilities.includes('kdm-state') && (kit.capabilities ?? []).includes('kdm-state')
+          // Checkpoints name versions of the stored KDM state: only for a kit that keeps one there.
+          const checkpoints = kdmState && init.capabilities.includes('checkpoints')
           const files: KitHost = {
             read: async (path) => {
               if (initial && path === init.document.path) {
@@ -261,13 +261,13 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
               match: async (fontFamilies) => (await peer.request('host/matchFonts', { fontFamilies })).faces ?? [],
             }
           }
-          if (replica) {
-            files.replicaRead = async (path) => {
-              const stored = await peer.request('host/replicaRead', { path })
+          if (kdmState) {
+            files.kdmStateRead = async (path) => {
+              const stored = await peer.request('host/kdmStateRead', { path })
               return stored && stored.snapshot instanceof ArrayBuffer && stored.blobs instanceof ArrayBuffer && typeof stored.fileStamp === 'string' ? stored : null
             }
-            files.replicaWrite = async (path, stored, checkpoint) => {
-              const answer = await peer.request('host/replicaWrite', { path, ...stored, ...(checkpoint && checkpoints ? { checkpoint } : {}) }, { transfer: true })
+            files.kdmStateWrite = async (path, stored, checkpoint) => {
+              const answer = await peer.request('host/kdmStateWrite', { path, ...stored, ...(checkpoint && checkpoints ? { checkpoint } : {}) }, { transfer: true })
               return answer?.checkpoint ?? null
             }
             if (checkpoints) {
@@ -328,7 +328,7 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             files,
             kitFiles: createFilesClient(peer, init.capabilities, permissions.export),
             hostActions: createHostActionsClient(peer, permissions.export ? init.capabilities : init.capabilities.filter((cap) => !cap.startsWith('action:print.'))),
-            replica,
+            kdmState,
             ...(init.document.readOnly && init.capabilities.includes('history-authors') && kit.capabilities?.includes('history-authors')
               ? { historyAuthors: historyAuthors(peer) } : {}),
             readOnly: init.document.readOnly === true,

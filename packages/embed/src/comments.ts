@@ -1,15 +1,15 @@
 /**
  * The document's comment threads for the page (`comments` events, `KitEmbed 1.1`; their mentions
- * and `commentChanged`, `KitEmbed 1.10`), read from the kit's replica. Comment threads are objects of the reserved types `CommentThread` and `Comment`
- * (KitModel rule M23), the same in every kit, so a copy of the replica read with a schema of
+ * and `commentChanged`, `KitEmbed 1.10`), read from the kit's KDM state. Comment threads are objects of the reserved types `CommentThread` and `Comment`
+ * (KitModel rule M23), the same in every kit, so a copy of the KDM state read with a schema of
  * only those two types finds them without knowing the kit. The copy is read-only: it loads the
- * kit's snapshot and follows the replica's changes (`replica/export` since its version), and is
+ * kit's snapshot and follows the KDM state's changes (`kdmState/export` since its version), and is
  * made only while someone listens.
  */
-import { COMMENT_MENTIONS_DEF, COMMENT_THREAD_TYPE, COMMENT_THREAD_TYPE_DEF, COMMENT_TYPE, COMMENT_TYPE_DEF, Replica, commentThreads, parseSchema, type CommentThread, type Schema } from '@kition/kdm'
+import { COMMENT_MENTIONS_DEF, COMMENT_THREAD_TYPE, COMMENT_THREAD_TYPE_DEF, COMMENT_TYPE, COMMENT_TYPE_DEF, KdmState, commentThreads, parseSchema, type CommentThread, type Schema } from '@kition/kdm'
 import type { EmbedComment, EmbedCommentChange, EmbedCommentThread } from './types'
 
-/** The replica as the copy reads it: the kit's `replica/export`. */
+/** The KDM state as the copy reads it: the kit's `kdmState/export`. */
 export type CommentSource = {
   exportChanges: (since: ArrayBuffer) => Promise<{ changes: ArrayBuffer }>
 }
@@ -32,16 +32,16 @@ export function commentSchema(kit: string): Schema {
   })
 }
 
-/** Follows one kit's replica and answers its comment threads. */
+/** Follows one kit's KDM state and answers its comment threads. */
 export class CommentReader {
   private readonly schema: Schema
-  private copy: Replica | null = null
+  private copy: KdmState | null = null
 
   constructor(kit: string) {
     this.schema = commentSchema(kit)
   }
 
-  /** The threads as the replica holds them now. */
+  /** The threads as the KDM state holds them now. */
   async threads(source: CommentSource): Promise<CommentThread[]> {
     if (this.copy) {
       try {
@@ -49,12 +49,12 @@ export class CommentReader {
         if (changes.byteLength) this.copy.importChanges(new Uint8Array(changes))
         return commentThreads(this.copy)
       } catch {
-        // Another replica, or changes this copy cannot follow: start over from the kit's snapshot.
+        // Another KDM state, or changes this copy cannot follow: start over from the kit's snapshot.
         this.copy = null
       }
     }
     const { changes } = await source.exportChanges(new ArrayBuffer(0))
-    this.copy = Replica.load(this.schema, new Uint8Array(changes))
+    this.copy = KdmState.load(this.schema, new Uint8Array(changes))
     return commentThreads(this.copy)
   }
 

@@ -1039,7 +1039,7 @@ describe('comments by hand, the second batch: the place held, select without mov
     expect(comments!.canComment).toBe(true)
   })
 
-  it('tells a commenter once that a host that keeps no replica keeps no comments', async () => {
+  it('tells a commenter once that a host that keeps no KDM state keeps no comments', async () => {
     const info = vi.spyOn(toast, 'info').mockImplementation(() => '')
     const fake = fakeEditor()
     ;(fake.editor as unknown as { host: { readOnly: boolean } }).host.readOnly = true
@@ -1052,9 +1052,9 @@ describe('comments by hand, the second batch: the place held, select without mov
     info.mockClear()
     for (const root of roots) act(() => root.unmount())
     roots = []
-    // A host that keeps the replica keeps them (the frame writes it, useKitDocument).
+    // A host that keeps the KDM state keeps them (the frame writes it, useKitDocument).
     const kept = fakeEditor()
-    Object.assign((kept.editor as unknown as { host: object }).host, { readOnly: true, replica: true })
+    Object.assign((kept.editor as unknown as { host: object }).host, { readOnly: true, kdmState: true })
     ;(kept.editor as unknown as { comments: ReadonlySet<string> }).comments = new Set(['comment.add'])
     render(withOptions(kept.editor, {}))
     await flush()

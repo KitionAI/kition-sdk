@@ -75,7 +75,7 @@ export class ChangeAudit {
     return this.lineage === null ? Version.empty() : Version.at(this.lineage, this.seq)
   }
 
-  /** Takes changes the document already holds without looking at them (another replica's, an undo). */
+  /** Takes changes the document already holds without looking at them (another KDM state's, an undo). */
   follow(changes: Uint8Array): void {
     this.take(changes)
   }
@@ -98,8 +98,8 @@ export class ChangeAudit {
       return { objects: new Map(), fields: new Map(), made: new Set(), outside: true }
     }
     const list = parseChangeList(record, NO_SCHEMA)
-    if (list.lineage !== this.lineage) throw errors.stale("the changes continue another line of changes (another replica's history)")
-    if (list.after > this.seq) throw errors.stale(`the changes follow version ${list.after}; this replica is at ${this.seq}`)
+    if (list.lineage !== this.lineage) throw errors.stale("the changes continue another line of changes (another KDM state's history)")
+    if (list.after > this.seq) throw errors.stale(`the changes follow version ${list.after}; this KDM state is at ${this.seq}`)
     const fresh: Change[] = []
     let seq = this.seq
     for (const change of list.changes) {

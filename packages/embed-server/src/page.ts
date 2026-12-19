@@ -36,7 +36,7 @@ const auth = { authorization: 'Bearer ' + config.session }
 async function failed(response) {
   throw new Error('the embed server answered ' + response.status)
 }
-const replica = {
+const kdmState = {
   read: async () => {
     const response = await fetch('/v1/replica', { headers: auth })
     if (response.status === 404 || response.status === 501) return null
@@ -72,7 +72,7 @@ const storage = {
     if (!response.ok) return failed(response)
     return await response.json()
   },
-  replica,
+  replica: kdmState,
 }
 const editor = await KitionEmbed.mount(document.getElementById('editor'), {
   kit: config.kit,

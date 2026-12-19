@@ -24,7 +24,7 @@ type Stored = { bytes: Uint8Array; version: number; name: string }
 /** A fake integrator: files in memory; every callback must verify, or it answers 401. */
 async function integrator() {
   const files = new Map<string, Stored>([['res-1', { bytes: new TextEncoder().encode('hello'), version: 1, name: 'Plan.md' }]])
-  const replicas = new Map<string, { body: Uint8Array; stamp: string }>()
+  const kdmStates = new Map<string, { body: Uint8Array; stamp: string }>()
   const seen: Array<{ method: string; path: string; subject: string; docKey: string; ifMatch?: string }> = []
   const read = async (request: IncomingMessage) => {
     const chunks: Buffer[] = []
@@ -48,10 +48,10 @@ async function integrator() {
     const id = decodeURIComponent(match[1]!)
     if (match[2]) {
       if (request.method === 'PUT') {
-        replicas.set(id, { body, stamp: String(request.headers['x-kition-file-stamp']) })
+        kdmStates.set(id, { body, stamp: String(request.headers['x-kition-file-stamp']) })
         response.writeHead(200).end()
       } else {
-        const kept = replicas.get(id)
+        const kept = kdmStates.get(id)
         if (!kept) response.writeHead(404).end()
         else response.writeHead(200, { 'x-kition-file-stamp': kept.stamp }).end(Buffer.from(kept.body))
       }
@@ -70,7 +70,7 @@ async function integrator() {
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   closers.push(() => new Promise((resolve) => server.close(resolve)))
-  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}/cb`, files, replicas, seen }
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}/cb`, files, kdmStates, seen }
 }
 
 async function keyPair() {
@@ -153,12 +153,12 @@ describe('the embed server (URL embedding, L8)', () => {
     expect(stale.status).toBe(409)
     expect(stale.headers.get('x-kition-version')).toBe('v2')
     expect(new TextDecoder().decode(fake.files.get('res-1')!.bytes)).toBe('hello there')
-    // The replica, kept next to the file by the integrator.
+    // The KDM state, kept next to the file by the integrator.
     expect((await fetch(`${service.url}/v1/replica`, { headers: auth })).status).toBe(404)
     await fetch(`${service.url}/v1/replica`, { method: 'PUT', headers: { ...auth, 'x-kition-file-stamp': 'v2' }, body: new Uint8Array([0, 0, 0, 1, 9, 8]) })
-    const replica = await fetch(`${service.url}/v1/replica`, { headers: auth })
-    expect(replica.headers.get('x-kition-file-stamp')).toBe('v2')
-    expect([...new Uint8Array(await replica.arrayBuffer())]).toEqual([0, 0, 0, 1, 9, 8])
+    const kdmState = await fetch(`${service.url}/v1/replica`, { headers: auth })
+    expect(kdmState.headers.get('x-kition-file-stamp')).toBe('v2')
+    expect([...new Uint8Array(await kdmState.arrayBuffer())]).toEqual([0, 0, 0, 1, 9, 8])
   })
 
   it('keeps a viewer`s session read-only, and refuses calls without a valid session', async () => {

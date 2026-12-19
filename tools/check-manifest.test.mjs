@@ -240,7 +240,7 @@ describe('check-manifest engine contract 2 (platform K10 to K14)', () => {
       import fs from 'node:fs'
       let ready = false
       export default async function prepare({ base, read }) { ready = (await read('data.bin')).length === 3 && base.startsWith('file:') }
-      export class ${v2.engine.class} { static contractVersion() { if (!ready) throw new Error('not prepared'); return 1 } static openWithReplica() {} ${members} ${extra} }
+      export class ${v2.engine.class} { static contractVersion() { if (!ready) throw new Error('not prepared'); return 1 } static openWithKdmState() {} ${members} ${extra} }
     `
     const files = (extra = '') => ({ 'model/schema.json': schema, [`engine/${v2.engine.module}.js`]: engine(extra), 'engine/data.bin': 'abc' })
     const extras = Object.keys(v2.extras ?? {}).map((name) => `${name}() {}`).join(' ')
@@ -254,7 +254,7 @@ describe('check-manifest engine contract 2 (platform K10 to K14)', () => {
   it('refuses a contract 2 module without the drafts, restore, receipt and object-model members (K3a)', () => {
     const tsWorker = { ...v2, distribution: 'default', capabilities: ['kdm'], engine: { ...v2.engine, runtime: 'ts-worker' } }
     const exchange = ['version', 'exportChanges', 'importChanges', 'snapshot', 'executeAs']
-    const engine = (names) => `export class ${v2.engine.class} { static contractVersion() { return 2 } static openWithReplica() {} ${names.map((name) => `${name}() {}`).join(' ')} }`
+    const engine = (names) => `export class ${v2.engine.class} { static contractVersion() { return 2 } static openWithKdmState() {} ${names.map((name) => `${name}() {}`).join(' ')} }`
     const extras = Object.keys(v2.extras ?? {})
     const handWritten = checkFolder(tsWorker, { 'model/schema.json': schema, [`engine/${v2.engine.module}.js`]: engine([...exchange, ...extras, 'modelBatch', 'modelDescribe']) }, ['--module', '$DIR/engine'])
     expect(handWritten.code).toBe(1)

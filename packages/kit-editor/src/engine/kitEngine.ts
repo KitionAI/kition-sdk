@@ -1,4 +1,4 @@
-import type { KitCommand, KitModuleManifest, KitModuleReplica, KitSavedReplica } from './kitModule'
+import type { KitCommand, KitModuleManifest, KitModuleKdmState, KitSavedKdmState } from './kitModule'
 import type { KitFontFamilyEntry, KitFontUse, KitLentFace, LiveExport } from '@kition/kit-ui-protocol'
 import type { LentFiles } from './lentFiles'
 import type { RasterPins } from './rasterViewport'
@@ -19,8 +19,8 @@ export type KitEngineInfo = {
   canRedo: boolean
   /** The SDK's `inspect()` JSON; each kit's editor reads its own fields from it. */
   inspected: Record<string, unknown>
-  /** The replica's version, when the engine follows its replica and has made one. */
-  replica?: Uint8Array | null
+  /** The KDM state's version, when the engine follows its KDM state and has made one. */
+  kdmState?: Uint8Array | null
   /** How the engine answers the object model (`kitModel.ts`); absent or null: it does not. */
   model?: KitModelSupport
   /**
@@ -43,7 +43,7 @@ export type KitEngineInfo = {
    */
   context?: boolean
   /**
-   * Whether the engine says what changed since a version of its replica (`version`,
+   * Whether the engine says what changed since a version of its KDM state (`version`,
    * `changesSince`), so the agent's write is answered with what it changed (`modelChanges`);
    * absent: it does not.
    */
@@ -53,7 +53,7 @@ export type KitEngineInfo = {
   touchedObjects?: boolean
   liveEditing?: boolean
   /**
-   * The schema version the engine's replica reads and the newest one its changes were written
+   * The schema version the engine's KDM state reads and the newest one its changes were written
    * under (KitModel rule M5a), read when the document opens and after imports; absent or
    * null for an engine that does not answer them.
    */
@@ -80,14 +80,14 @@ export type KitAgentStep = { state: KitAgentState; set: KitCallContext | null }
 /** What `modelChanges` answers: the change set and the version now, or no change set and why. */
 export type KitModelChanges = { changes: StateDiff; version: string } | { changes: null; unavailable: string; version: string }
 
-/** A replica's schema versions: what it reads, and the newest its changes name (`null`: none). */
+/** A KDM state's schema versions: what it reads, and the newest its changes name (`null`: none). */
 export type KitEngineSchema = { reads: number; newestAuthor: number | null }
 
-/** How a document opens with a replica: a stored one to open with, and whether `info` follows it. */
-export type KitEngineReplica = { stored: KitModuleReplica | null; follow: boolean }
+/** How a document opens with a KDM state: a stored one to open with, and whether `info` follows it. */
+export type KitEngineKdmState = { stored: KitModuleKdmState | null; follow: boolean }
 
 export type KitEngineRequest =
-  | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; replica?: KitEngineReplica | null; readOnly?: boolean; canComment?: boolean; lendsFonts?: boolean }
+  | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; kdmState?: KitEngineKdmState | null; readOnly?: boolean; canComment?: boolean; lendsFonts?: boolean }
   | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; readOnly?: boolean; lendsFonts?: boolean }
   | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null } }
   | { method: 'render'; x: number; y: number; scale: number; width: number; height: number }
@@ -105,20 +105,20 @@ export type KitEngineRequest =
   | { method: 'fonts' }
   | { method: 'invoke'; name: string; args: unknown[] }
   | { method: 'tool'; name: KitToolMethod; args: unknown[]; settled: boolean; quiet?: boolean }
-  | { method: 'saveWithReplica' }
-  | { method: 'replicaSnapshot' }
-  | { method: 'replicaVersion' }
-  | { method: 'replicaExport'; since: ArrayBuffer }
-  | { method: 'replicaImport'; changes: ArrayBuffer; blobs: ArrayBuffer }
+  | { method: 'saveWithKdmState' }
+  | { method: 'kdmStateSnapshot' }
+  | { method: 'kdmStateVersion' }
+  | { method: 'kdmStateExport'; since: ArrayBuffer }
+  | { method: 'kdmStateImport'; changes: ArrayBuffer; blobs: ArrayBuffer }
   | { method: 'touchedObjects'; batches: ArrayBuffer[] }
   | { method: 'liveExport' }
   | { method: 'liveStart'; seq: number }
   | ({ method: 'liveReceive'; seq: number } & LiveExport)
   | { method: 'liveAccept'; seq: number; changes: ArrayBuffer }
-  | { method: 'replicaDocId' }
-  | { method: 'replicaMerge'; changes: ArrayBuffer; blobs: ArrayBuffer; origin: Origin }
-  | { method: 'replicaCompare'; changes: ArrayBuffer }
-  | { method: 'replicaRestore'; snapshot: ArrayBuffer; blobs: ArrayBuffer; origin: RestoreOrigin }
+  | { method: 'kdmStateDocId' }
+  | { method: 'kdmStateMerge'; changes: ArrayBuffer; blobs: ArrayBuffer; origin: Origin }
+  | { method: 'kdmStateCompare'; changes: ArrayBuffer }
+  | { method: 'kdmStateRestore'; snapshot: ArrayBuffer; blobs: ArrayBuffer; origin: RestoreOrigin }
   | { method: 'modelVersion' }
   | { method: 'modelChanges'; since: string }
   | { method: 'modelDescribe' }
@@ -198,20 +198,20 @@ export class KitEngine {
   /**
    * Starts a worker and opens the file's bytes in it with the kit's SDK; the bytes move to the
    * worker. `lent` is where the document's other files (media) are read from, if anywhere;
-   * `replica` the stored replica to open them with, and whether `info` follows the replica.
+   * `kdmState` the stored KDM state to open them with, and whether `info` follows the KDM state.
    * `readOnly` opens it for viewing: the worker refuses edits (`ReadOnlyError`, see `readOnly.ts`);
    * with `canComment` (a commenter), it still runs the manifest's `commentCommands`, as long as
    * they change only comment objects.
    */
-  static async open(manifest: KitModuleManifest, name: string, bytes: ArrayBuffer, lent: LentFiles | null = null, replica: KitEngineReplica | null = null, readOnly = false, canComment = false, fonts: KitFonts | null = null) {
+  static async open(manifest: KitModuleManifest, name: string, bytes: ArrayBuffer, lent: LentFiles | null = null, kdmState: KitEngineKdmState | null = null, readOnly = false, canComment = false, fonts: KitFonts | null = null) {
     const worker = new Worker(new URL('./kitEngine.worker.ts', import.meta.url), { type: 'module' })
     const engine = new KitEngine(worker, CLOSED_INFO)
     engine.fonts = fonts
     worker.onmessage = (event: MessageEvent<KitEngineResponse | KitEngineEvent>) => engine.settle(event.data)
     worker.onerror = (event) => engine.fail(new Error(event.message || 'the kit engine stopped'))
     try {
-      const stored = replica?.stored
-      engine.info = (await engine.call({ method: 'open', manifest, name, bytes, lent, replica, readOnly, canComment, lendsFonts: fonts !== null }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo
+      const stored = kdmState?.stored
+      engine.info = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, lendsFonts: fonts !== null }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo
       return engine
     } catch (error) {
       engine.dispose()
@@ -392,39 +392,39 @@ export class KitEngine {
   }
 
   /**
-   * The document as file bytes with its replica and the replica's version taken at the same
-   * moment (null when the engine has none to give), so the stored replica holds exactly what the
+   * The document as file bytes with its KDM state and the KDM state's version taken at the same
+   * moment (null when the engine has none to give), so the stored KDM state holds exactly what the
    * file does and a checkpoint names exactly that version (UI-R6), and the revision they hold (see
-   * `serialize`). `replicaError` when the engine keeps a replica but failed to take it: the bytes
-   * still save, and no replica is kept with them.
+   * `serialize`). `kdmStateError` when the engine keeps a KDM state but failed to take it: the bytes
+   * still save, and no KDM state is kept with them.
    */
-  async saveWithReplica() {
-    const saved = (await this.call({ method: 'saveWithReplica' })) as { bytes: ArrayBuffer; replica: KitSavedReplica | null; revision: number; replicaError?: string }
-    return { bytes: new Uint8Array(saved.bytes), replica: saved.replica, revision: saved.revision, ...(saved.replicaError !== undefined ? { replicaError: saved.replicaError } : {}) }
+  async saveWithKdmState() {
+    const saved = (await this.call({ method: 'saveWithKdmState' })) as { bytes: ArrayBuffer; kdmState: KitSavedKdmState | null; revision: number; kdmStateError?: string }
+    return { bytes: new Uint8Array(saved.bytes), kdmState: saved.kdmState, revision: saved.revision, ...(saved.kdmStateError !== undefined ? { kdmStateError: saved.kdmStateError } : {}) }
   }
 
   /**
-   * The replica alone (its snapshot, blobs and the version the snapshot holds), without the file's
+   * The KDM state alone (its snapshot, blobs and the version the snapshot holds), without the file's
    * bytes: what a commenter's comments are kept in, since a read-only document is not saved. Null
-   * when the engine keeps no replica; rejects when it keeps one and failed to take it.
+   * when the engine keeps no KDM state; rejects when it keeps one and failed to take it.
    */
-  async replicaSnapshot() {
-    return (await this.call({ method: 'replicaSnapshot' })) as KitSavedReplica | null
+  async kdmStateSnapshot() {
+    return (await this.call({ method: 'kdmStateSnapshot' })) as KitSavedKdmState | null
   }
 
-  /** The replica's version; the engine makes its replica now if it has none yet. */
-  async replicaVersion() {
-    return (await this.call({ method: 'replicaVersion' })) as ArrayBuffer
+  /** The KDM state's version; the engine makes its KDM state now if it has none yet. */
+  async kdmStateVersion() {
+    return (await this.call({ method: 'kdmStateVersion' })) as ArrayBuffer
   }
 
-  /** The replica's changes since `since` (empty: all of them) and every blob they may need. */
-  async replicaExport(since: ArrayBuffer) {
-    return (await this.call({ method: 'replicaExport', since })) as { changes: ArrayBuffer; blobs: ArrayBuffer }
+  /** The KDM state's changes since `since` (empty: all of them) and every blob they may need. */
+  async kdmStateExport(since: ArrayBuffer) {
+    return (await this.call({ method: 'kdmStateExport', since })) as { changes: ArrayBuffer; blobs: ArrayBuffer }
   }
 
-  /** Imports another replica's changes (and their blobs) into the document; answers the damage. */
-  async replicaImport(changes: ArrayBuffer, blobs: ArrayBuffer) {
-    const { damage, info } = (await this.call({ method: 'replicaImport', changes, blobs })) as { damage: unknown; info: KitEngineInfo }
+  /** Imports another KDM state's changes (and their blobs) into the document; answers the damage. */
+  async kdmStateImport(changes: ArrayBuffer, blobs: ArrayBuffer) {
+    const { damage, info } = (await this.call({ method: 'kdmStateImport', changes, blobs })) as { damage: unknown; info: KitEngineInfo }
     this.info = info
     return damage
   }
@@ -443,9 +443,9 @@ export class KitEngine {
     return damage
   }
 
-  /** The replica's own id (the kit module's `docId`), or `null` when the engine has none. */
-  async replicaDocId() {
-    return (await this.call({ method: 'replicaDocId' })) as string | null
+  /** The KDM state's own id (the kit module's `docId`), or `null` when the engine has none. */
+  async kdmStateDocId() {
+    return (await this.call({ method: 'kdmStateDocId' })) as string | null
   }
 
   /**
@@ -454,29 +454,29 @@ export class KitEngine {
    * `mergeChanges`. Answers what changed. A refusal rejects with a `KitModelError`; an engine
    * without `mergeChanges` refuses (`unsupported`).
    */
-  async replicaMerge(changes: ArrayBuffer, blobs: ArrayBuffer, origin: Origin) {
-    const { summary, info } = (await this.call({ method: 'replicaMerge', changes, blobs, origin })) as { summary: DraftSummary; info: KitEngineInfo }
+  async kdmStateMerge(changes: ArrayBuffer, blobs: ArrayBuffer, origin: Origin) {
+    const { summary, info } = (await this.call({ method: 'kdmStateMerge', changes, blobs, origin })) as { summary: DraftSummary; info: KitEngineInfo }
     this.info = info
     return summary
   }
 
   /** What merging a draft's changes would change in the document now (the engine's `compareChanges`). */
-  async replicaCompare(changes: ArrayBuffer) {
-    return (await this.call({ method: 'replicaCompare', changes })) as DraftSummary
+  async kdmStateCompare(changes: ArrayBuffer) {
+    return (await this.call({ method: 'kdmStateCompare', changes })) as DraftSummary
   }
 
   /**
    * Writes the state `snapshot` holds (a checkpoint's) over the document as one change of
-   * `origin`, one step of the person's undo (`replica/restore`, the engine's `restoreState`), after
+   * `origin`, one step of the person's undo (`kdmState/restore`, the engine's `restoreState`), after
    * adding `blobs`. Answers the damage.
    */
-  async replicaRestore(snapshot: ArrayBuffer, blobs: ArrayBuffer, origin: RestoreOrigin) {
-    const { damage, info } = (await this.call({ method: 'replicaRestore', snapshot, blobs, origin })) as { damage: unknown; info: KitEngineInfo }
+  async kdmStateRestore(snapshot: ArrayBuffer, blobs: ArrayBuffer, origin: RestoreOrigin) {
+    const { damage, info } = (await this.call({ method: 'kdmStateRestore', snapshot, blobs, origin })) as { damage: unknown; info: KitEngineInfo }
     this.info = info
     return damage
   }
 
-  /** The replica's version, base64 (C3b): what `modelChanges` takes back. */
+  /** The KDM state's version, base64 (C3b): what `modelChanges` takes back. */
   async modelVersion() {
     return (await this.call({ method: 'modelVersion' })) as string
   }
@@ -494,8 +494,8 @@ export class KitEngine {
   }
 
   /**
-   * What changed since the replica version `since` (base64), with the version now: a change set,
-   * or `null` and why when the replica's history does not hold `since` (C3b, as Kit Process
+   * What changed since the KDM state version `since` (base64), with the version now: a change set,
+   * or `null` and why when the KDM state's history does not hold `since` (C3b, as Kit Process
    * Protocol's `model.changes`), through the engine's `changesSince`.
    */
   async modelChanges(since: string) {
@@ -516,7 +516,7 @@ export class KitEngine {
   }
 
   /**
-   * `model/batch`: answers `{ refs, results, loaded, version }`, `version` the replica's after it
+   * `model/batch`: answers `{ refs, results, loaded, version }`, `version` the KDM state's after it
    * (null when there is none). A refused batch rejects with a `KitModelError`.
    */
   async modelBatch(request: Record<string, unknown>) {

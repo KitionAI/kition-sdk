@@ -1,21 +1,21 @@
 // @vitest-environment jsdom
 /**
- * Drafts, restores and opening with a stored replica go through the kit's engine (Kit UI protocol
- * sections 7, 7d; `replica/restore`): the worker hands a draft's changes to the engine's
+ * Drafts, restores and opening with a stored KDM state go through the kit's engine (Kit UI protocol
+ * sections 7, 7d; `kdmState/restore`): the worker hands a draft's changes to the engine's
  * `mergeChanges` and `compareChanges`, a stored state to its `restoreState`, and opens a file
  * plainly when the engine cannot read the stored snapshot (UI-R1). An engine without these members
  * still opens and edits; the features are refused as unsupported.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { moveRectangle, type AxisMove, type CellRect, type LiveExport } from '@kition/kit-ui-protocol'
-import type { KitModuleDocument, KitModuleManifest, KitModuleReplica } from './kitModule'
+import type { KitModuleDocument, KitModuleManifest, KitModuleKdmState } from './kitModule'
 import { KitModelError } from './kitModel'
 
-const fake = vi.hoisted(() => ({ doc: null as unknown, opened: [] as Array<KitModuleReplica | null>, unreadable: false }))
+const fake = vi.hoisted(() => ({ doc: null as unknown, opened: [] as Array<KitModuleKdmState | null>, unreadable: false }))
 vi.mock('./kitModule', async (actual) => ({
   ...(await actual<typeof import('./kitModule')>()),
   loadKitModule: async () => ({}),
-  openKitModuleDocument: (_module: unknown, _manifest: unknown, _name: string, _bytes: Uint8Array, stored: KitModuleReplica | null = null) => {
+  openKitModuleDocument: (_module: unknown, _manifest: unknown, _name: string, _bytes: Uint8Array, stored: KitModuleKdmState | null = null) => {
     fake.opened.push(stored)
     if (stored && fake.unreadable) throw new Error('not KDM content')
     return fake.doc
@@ -71,8 +71,8 @@ function engine(members: Partial<KitModuleDocument> = {}) {
 }
 
 const manifest = { kitId: 'kit.test' } as KitModuleManifest
-const open = (readOnly = false, stored: KitModuleReplica | null = null) =>
-  handle({ method: 'open', manifest, name: 'a.kit', bytes: new ArrayBuffer(1), lent: null, readOnly, replica: stored ? { stored, follow: true } : null })
+const open = (readOnly = false, stored: KitModuleKdmState | null = null) =>
+  handle({ method: 'open', manifest, name: 'a.kit', bytes: new ArrayBuffer(1), lent: null, readOnly, kdmState: stored ? { stored, follow: true } : null })
 const changes = () => new Uint8Array([7, 8]).buffer
 /** A stored state, as a checkpoint keeps it: content JSON. */
 const snapshot = () => new TextEncoder().encode('{"kdm":1,"kit":"kit.test","objects":{}}').buffer as ArrayBuffer
@@ -93,7 +93,7 @@ describe('a draft through the engine', () => {
   it('merges through mergeChanges as the agent\'s origin, blobs first, and answers the summary and info', async () => {
     const { calls } = engine()
     await open()
-    const answer = (await handle({ method: 'replicaMerge', changes: changes(), blobs: new Uint8Array([3]).buffer, origin: agent })).value as { summary: unknown; info: { revision: number } }
+    const answer = (await handle({ method: 'kdmStateMerge', changes: changes(), blobs: new Uint8Array([3]).buffer, origin: agent })).value as { summary: unknown; info: { revision: number } }
     expect(calls).toEqual([['addBlobs', [3]], ['mergeChanges', [7, 8], '["agent","agent:writer","Draft"]']])
     expect(answer.summary).toEqual(SUMMARY)
     expect(answer.info.revision).toBe(1)
@@ -102,7 +102,7 @@ describe('a draft through the engine', () => {
   it('compares through compareChanges, changing nothing', async () => {
     const { calls, state } = engine()
     await open()
-    expect((await handle({ method: 'replicaCompare', changes: changes() })).value).toEqual(SUMMARY)
+    expect((await handle({ method: 'kdmStateCompare', changes: changes() })).value).toEqual(SUMMARY)
     expect(calls).toEqual([['compareChanges', [7, 8]]])
     expect(state.revision).toBe(0)
   })
@@ -117,23 +117,23 @@ describe('a draft through the engine', () => {
       },
     })
     await open()
-    for (const request of [{ method: 'replicaMerge', changes: changes(), blobs: new ArrayBuffer(0), origin: agent }, { method: 'replicaCompare', changes: changes() }] as const) {
+    for (const request of [{ method: 'kdmStateMerge', changes: changes(), blobs: new ArrayBuffer(0), origin: agent }, { method: 'kdmStateCompare', changes: changes() }] as const) {
       const error = await handle(request).catch((failure: unknown) => failure)
       expect(error).toBeInstanceOf(KitModelError)
       expect((error as KitModelError).data).toEqual({ code: 'invalid-value', index: null, message: 'the draft does not merge: stale: the draft and the document both changed root.title' })
     }
     const { calls } = engine()
     await open(true)
-    expect(await refusal(handle({ method: 'replicaMerge', changes: changes(), blobs: new ArrayBuffer(0), origin: agent }))).toBe('read-only')
+    expect(await refusal(handle({ method: 'kdmStateMerge', changes: changes(), blobs: new ArrayBuffer(0), origin: agent }))).toBe('read-only')
     expect(calls).toEqual([])
   })
 })
 
-describe('a restore through the engine (replica/restore)', () => {
+describe('a restore through the engine (kdmState/restore)', () => {
   it('writes the stored state with restoreState as the person, blobs first, and answers the damage and info', async () => {
     const { calls } = engine()
     await open()
-    const answer = (await handle({ method: 'replicaRestore', snapshot: snapshot(), blobs: new Uint8Array([4]).buffer, origin: person })).value as { damage: unknown; info: { revision: number } }
+    const answer = (await handle({ method: 'kdmStateRestore', snapshot: snapshot(), blobs: new Uint8Array([4]).buffer, origin: person })).value as { damage: unknown; info: { revision: number } }
     expect(calls).toEqual([['addBlobs', [4]], ['restoreState', '{"kdm":1,"kit":"kit.test","objects":{}}', '["person","user:ann","Restore"]']])
     expect(answer.damage).toEqual({ kind: 'full' })
     expect(answer.info.revision).toBe(1)
@@ -142,7 +142,7 @@ describe('a restore through the engine (replica/restore)', () => {
   it('refuses a read-only document\'s restore', async () => {
     const { calls } = engine()
     await open(true)
-    expect(await refusal(handle({ method: 'replicaRestore', snapshot: snapshot(), blobs: new ArrayBuffer(0), origin: person }))).toBe('read-only')
+    expect(await refusal(handle({ method: 'kdmStateRestore', snapshot: snapshot(), blobs: new ArrayBuffer(0), origin: person }))).toBe('read-only')
     expect(calls).toEqual([])
   })
 })
@@ -154,13 +154,13 @@ describe('an engine without the members', () => {
     expect(opened.model).toBeNull()
     await handle({ method: 'execute', command: 'edit.thing', params: {} })
     expect(calls).toEqual([['execute', 'edit.thing']])
-    expect(await refusal(handle({ method: 'replicaMerge', changes: changes(), blobs: new ArrayBuffer(0), origin: agent }))).toBe('unsupported')
-    expect(await refusal(handle({ method: 'replicaCompare', changes: changes() }))).toBe('unsupported')
-    expect(await refusal(handle({ method: 'replicaRestore', snapshot: snapshot(), blobs: new ArrayBuffer(0), origin: person }))).toBe('unsupported')
+    expect(await refusal(handle({ method: 'kdmStateMerge', changes: changes(), blobs: new ArrayBuffer(0), origin: agent }))).toBe('unsupported')
+    expect(await refusal(handle({ method: 'kdmStateCompare', changes: changes() }))).toBe('unsupported')
+    expect(await refusal(handle({ method: 'kdmStateRestore', snapshot: snapshot(), blobs: new ArrayBuffer(0), origin: person }))).toBe('unsupported')
   })
 })
 
-describe('opening with the stored replica (UI-R1)', () => {
+describe('opening with the stored KDM state (UI-R1)', () => {
   it('opens with the stored snapshot, and plainly when the engine cannot read it', async () => {
     const stored = { snapshot: snapshot(), blobs: new ArrayBuffer(0) }
     engine()
@@ -239,11 +239,11 @@ describe('ordered live editing', () => {
     expect(events).toEqual([8n, [9n, 7, 8], [10n, 7, 8], '{"anchor":2,"focus":4}'])
     await expect(handle({ method: 'liveStart', seq: -1 })).rejects.toThrow('invalid live sequence')
     delete doc.startLive
-    await expect(handle({ method: 'liveStart', seq: 0 })).rejects.toThrow('no live replica')
+    await expect(handle({ method: 'liveStart', seq: 0 })).rejects.toThrow('no live KDM state')
   })
 
   it('sends with each batch only the blobs added since the last accepted batch', async () => {
-    // A replica whose version is its edit count; the base file's blob (9) came with the seed and
+    // A KDM state whose version is its edit count; the base file's blob (9) came with the seed and
     // is never logged, a picture's blob is logged at the edit that added it.
     const edits: Array<number | null> = []
     let agreed = 0

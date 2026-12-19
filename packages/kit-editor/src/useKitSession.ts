@@ -170,7 +170,7 @@ async function namedCreated(engine: KitEngine, since: string | null, result: unk
   }
 }
 
-/** The replica version before a named step, to read what it created; null for a step without a name or an engine that does not say what changed. */
+/** The KDM state version before a named step, to read what it created; null for a step without a name or an engine that does not say what changed. */
 async function namedSince(engine: KitEngine, name: string | null): Promise<string | null> {
   if (name === null || engine.info.changes !== true) return null
   try {
@@ -404,7 +404,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     setEditedBy(edit)
   }, [])
   const answered = useRef(false)
-  /** The replica version the host last heard of, per open document. */
+  /** The KDM state version the host last heard of, per open document. */
   const heardVersion = useRef<{ doc: KitEngine | null; version: string | null }>({ doc: null, version: null })
 
   /**
@@ -438,10 +438,10 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // `draft-model`: object-model batches also run on the agent's draft (section 7d).
       // `check`: `document/check` answers the engine's diagnostics (none from an engine without them).
       // `context`: agent steps run in an editor state of the agent's own, with their call context.
-      // `changes`: the replica's version and what changed since one (`ai/version`, `ai/changes`).
+      // `changes`: the KDM state's version and what changed since one (`ai/version`, `ai/changes`).
       host.opened([
-        ...(host.replica && doc.info.touchedObjects ? ['touched-objects'] : []),
-        ...(host.replica && host.init.capabilities.includes('live-editing') && doc.info.liveEditing ? ['live-editing'] : []),
+        ...(host.kdmState && doc.info.touchedObjects ? ['touched-objects'] : []),
+        ...(host.kdmState && host.init.capabilities.includes('live-editing') && doc.info.liveEditing ? ['live-editing'] : []),
         ...(doc.info.model ? ['model', 'draft', 'draft-model', 'check'] : ['check']),
         ...(doc.info.context ? ['context'] : []),
         ...(doc.info.changes ? ['changes'] : []),
@@ -480,18 +480,18 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     host.peer.notify('document/schema', { reads: schemaReads, newestAuthor })
   }, [host, newestAuthor, schemaReads])
 
-  const screenVersion = doc?.info.replica?.join(',')
+  const screenVersion = doc?.info.kdmState?.join(',')
 
-  // The replica's version after every edit that moved it (capability `replica`); a document just
+  // The KDM state's version after every edit that moved it (capability `kdm-state`); a document just
   // opened starts from the version it opened with.
   useEffect(() => {
-    if (!host.replica || !doc) return
-    const bytes = doc.info.replica ?? null
+    if (!host.kdmState || !doc) return
+    const bytes = doc.info.kdmState ?? null
     const version = bytes ? bytes.join(',') : null
     const heard = heardVersion.current
     heardVersion.current = { doc, version }
     if (heard.doc !== doc || !bytes || version === heard.version) return
-    host.peer.notify('replica/changed', { version: bytes.slice().buffer })
+    host.peer.notify('kdmState/changed', { version: bytes.slice().buffer })
   }, [doc, host, revision, screenVersion])
 
   useEffect(() => {
@@ -854,15 +854,15 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       }
     }
     peer.handle('model/describe', () => modelCall(() => latest.current.model.describe()))
-    // What an agent's write changed (capability `changes`, C3b): the replica's version before it,
+    // What an agent's write changed (capability `changes`, C3b): the KDM state's version before it,
     // and the change set since that version after it, as Kit Process Protocol's `model.version` and
     // `model.changes` answer them on the headless path.
-    const replicaCall = <R,>(call: () => Promise<R>) => {
-      if (opened().info.changes !== true) throw new KitRpcError(-32601, "the kit's engine keeps no replica, so it cannot say what changed")
+    const kdmStateCall = <R,>(call: () => Promise<R>) => {
+      if (opened().info.changes !== true) throw new KitRpcError(-32601, "the kit's engine keeps no KDM state, so it cannot say what changed")
       return call()
     }
-    peer.handle('ai/version', () => replicaCall(async () => ({ version: await latest.current.model.version() })))
-    peer.handle('ai/changes', (params) => replicaCall(() => latest.current.model.changes(String(params?.since ?? ''))))
+    peer.handle('ai/version', () => kdmStateCall(async () => ({ version: await latest.current.model.version() })))
+    peer.handle('ai/changes', (params) => kdmStateCall(() => latest.current.model.changes(String(params?.since ?? ''))))
     peer.handle('ai/premise', async ({ method, params }) => {
       try {
         return await opened().premiseRead(method, params)
@@ -897,28 +897,28 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     const stopHeld = peer.on('document/held', (params) => {
       if (typeof params?.version === 'string') void latest.current.holdFile(params.version)
     })
-    if (host.replica) {
+    if (host.kdmState) {
       if (host.init.capabilities.includes('live-editing')) {
-        peer.handle('replica/liveStart', async ({ seq }) => {
-          await latest.current.replica.liveUpdate({ method: 'liveStart', seq })
+        peer.handle('kdmState/liveStart', async ({ seq }) => {
+          await latest.current.kdmState.liveUpdate({ method: 'liveStart', seq })
           return {}
         })
-        peer.handle('replica/liveExport', () => latest.current.replica.liveExport())
-        peer.handle('replica/liveReceive', async (params) => ({ damage: await latest.current.replica.liveUpdate({ ...params, method: 'liveReceive' }) }))
-        peer.handle('replica/liveAccept', async ({ seq, changes }) => {
-          await latest.current.replica.liveUpdate({ method: 'liveAccept', seq, changes })
+        peer.handle('kdmState/liveExport', () => latest.current.kdmState.liveExport())
+        peer.handle('kdmState/liveReceive', async (params) => ({ damage: await latest.current.kdmState.liveUpdate({ ...params, method: 'liveReceive' }) }))
+        peer.handle('kdmState/liveAccept', async ({ seq, changes }) => {
+          await latest.current.kdmState.liveUpdate({ method: 'liveAccept', seq, changes })
           return {}
         })
       }
-      peer.handle('replica/touchedObjects', async ({ batches }) => {
+      peer.handle('kdmState/touchedObjects', async ({ batches }) => {
         if (!Array.isArray(batches) || !batches.every(isArrayBuffer)) throw new KitRpcError(-32602, 'Expected an array of change buffers')
-        return { objects: await latest.current.replica.touchedObjects(batches) }
+        return { objects: await latest.current.kdmState.touchedObjects(batches) }
       })
-      peer.handle('replica/version', async () => ({ version: await latest.current.replica.version() }))
-      peer.handle('replica/export', ({ since }) => latest.current.replica.exportChanges(since))
-      peer.handle('replica/import', async ({ changes, blobs }) => ({ damage: await latest.current.replica.importChanges(changes, blobs) }))
-      peer.handle('replica/restore', async ({ snapshot, blobs, origin }) => ({ damage: await latest.current.replica.restore(snapshot, blobs, origin) }))
-      peer.handle('replica/info', async () => ({ docId: await latest.current.replica.docId() }))
+      peer.handle('kdmState/version', async () => ({ version: await latest.current.kdmState.version() }))
+      peer.handle('kdmState/export', ({ since }) => latest.current.kdmState.exportChanges(since))
+      peer.handle('kdmState/import', async ({ changes, blobs }) => ({ damage: await latest.current.kdmState.importChanges(changes, blobs) }))
+      peer.handle('kdmState/restore', async ({ snapshot, blobs, origin }) => ({ damage: await latest.current.kdmState.restore(snapshot, blobs, origin) }))
+      peer.handle('kdmState/info', async () => ({ docId: await latest.current.kdmState.docId() }))
     }
     return () => {
       stopFileChanged()

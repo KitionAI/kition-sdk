@@ -44,7 +44,7 @@ function scratchDir(): string {
 async function fakeService() {
   const dir = scratchDir()
   const ran: Array<{ id: string; origin: Origin }> = []
-  const replica = new FakeKitModel(schema, 'page', { title: 'One' }, {
+  const kdmState = new FakeKitModel(schema, 'page', { title: 'One' }, {
     commands: [{ id: 'page.clear', title: 'Clear', mutates: true, enabled: true }],
     command: (id, _params, origin, kit) => {
       ran.push({ id, origin })
@@ -75,11 +75,11 @@ async function fakeService() {
         dirty = true
         return { changed: true, result: { origin: params.origin }, document: state() }
       case 'model.describe':
-        return replica.describe()
+        return kdmState.describe()
       case 'model.batch': {
         const { kit: _, documentId: __, ...request } = params
         try {
-          const answer = await replica.batch(request as BatchRequest)
+          const answer = await kdmState.batch(request as BatchRequest)
           if (((request.ops as unknown[] | undefined)?.length ?? 0) > 0) dirty = true
           return answer
         } catch (error) {
@@ -125,7 +125,7 @@ async function fakeService() {
     cleanups.push(() => connection.close())
     return KitsService.connect(connection, dir)
   }
-  return { dir, replica, ran, calls, open, conflictNext: () => (conflict = true) }
+  return { dir, kdmState, ran, calls, open, conflictNext: () => (conflict = true) }
 }
 
 describe('@kition/script/node headless kits (kition-kits serve)', () => {
@@ -151,7 +151,7 @@ describe('@kition/script/node headless kits (kition-kits serve)', () => {
       return { id: shape.id, label: shape.label.toString(), x: shape.x, title: context.root.title, count: context.root.shapes.length }
     })
     expect(answer).toMatchObject({ label: 'Hi', x: 3, title: '', count: 1 })
-    expect(fake.replica.text(answer.id, 'label')).toBe('Hi')
+    expect(fake.kdmState.text(answer.id, 'label')).toBe('Hi')
     expect(fake.ran).toEqual([{ id: 'page.clear', origin: { kind: 'extension', principal: 'test:headless' } }])
     expect(events).toEqual(['local'])
     expect(file.state.dirty).toBe(true)

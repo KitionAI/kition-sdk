@@ -1,6 +1,6 @@
 import { errors } from './errors'
 
-/** The stable identity of one object in a document, unique across all replicas. */
+/** The stable identity of one object in a document, unique across all KDM states. */
 export type ObjectId = string
 
 function hex(bytes: Uint8Array): string {
@@ -99,7 +99,7 @@ export const newDocId = (): string => uuidV7()
 const CONSTRUCT = Symbol('NodeRef')
 
 /**
- * A node of a tree field, as `Replica.tree` lists it: it names the object that is the node (one
+ * A node of a tree field, as `KdmState.tree` lists it: it names the object that is the node (one
  * node per object in a tree). Handles compare with `equals`; they cannot be constructed outside
  * the KDM.
  */
@@ -109,7 +109,7 @@ export class NodeRef {
 
   /** @internal */
   constructor(token: symbol, id: string) {
-    if (token !== CONSTRUCT) throw new TypeError('NodeRef handles come from Replica.tree')
+    if (token !== CONSTRUCT) throw new TypeError('NodeRef handles come from KdmState.tree')
     Object.defineProperty(this, 'id', { value: id, enumerable: true, writable: false, configurable: false })
   }
 
@@ -121,7 +121,7 @@ export class NodeRef {
 /** @internal The handle of the node of object `id`. */
 export const nodeOf = (id: string): NodeRef => new NodeRef(CONSTRUCT, id)
 
-/** One node of a tree field, as `Replica.tree` lists it. */
+/** One node of a tree field, as `KdmState.tree` lists it. */
 export interface TreeEntry {
   node: NodeRef
   /** The object the node names. */

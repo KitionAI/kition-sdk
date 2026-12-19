@@ -1,17 +1,17 @@
 /**
  * The dev host's store of what a host keeps beside a document (Kit UI protocol sections 7, 7m and
- * 7n), in memory for one page load, per workspace path: the replica (`host/replicaRead`,
- * `host/replicaWrite`), its checkpoints (`host/checkpoint*`) and the person's view state
+ * 7n), in memory for one page load, per workspace path: the KDM state (`host/kdmStateRead`,
+ * `host/kdmStateWrite`), its checkpoints (`host/checkpoint*`) and the person's view state
  * (`host/viewState*`). `mountKit` checks every rule a kit can break (lengths, origin, read-only
  * documents, unknown ids, sizes) before these handlers run; the store keeps the rest: which
  * checkpoints exist and the state each keeps.
  *
- * A checkpoint keeps the snapshot and blobs of the replica write that recorded it, so
+ * A checkpoint keeps the snapshot and blobs of the KDM state write that recorded it, so
  * `host/checkpointRead` answers them whatever was written since; its `version` is the one that
- * write carries (base64, UI-R6). The store hands the stored replica over whatever its `fileStamp`
+ * write carries (base64, UI-R6). The store hands the stored KDM state over whatever its `fileStamp`
  * (UI-R1): the kit opens with it and records a file that differs as one `import` change.
  */
-import { KitRpcError, KIT_CHECKPOINT_ORIGIN, type KitCheckpoint, type KitHostHandlers, type KitViewState, type StoredReplica } from '@kition/kit-host'
+import { KitRpcError, KIT_CHECKPOINT_ORIGIN, type KitCheckpoint, type KitHostHandlers, type KitViewState, type StoredKdmState } from '@kition/kit-host'
 
 /** The most unlabelled checkpoints kept per document; older ones are thinned. Labelled ones are kept apart. */
 export const DEV_UNLABELLED_CHECKPOINTS = 100
@@ -34,9 +34,9 @@ export function base64(bytes: ArrayBuffer) {
   return btoa(text)
 }
 
-/** The replica, its checkpoints and the view state of every document of one dev-host page load. */
+/** The KDM state, its checkpoints and the view state of every document of one dev-host page load. */
 export class DevHistory {
-  private replicas = new Map<string, StoredReplica>()
+  private kdmStates = new Map<string, StoredKdmState>()
   private entries = new Map<string, Entry[]>()
   private views = new Map<string, KitViewState>()
   private nextId = 1
@@ -54,14 +54,14 @@ export class DevHistory {
     return this.lastTime
   }
 
-  /** The file at `path` was opened alone (or replaced): its replica is dropped; its checkpoints keep their states. */
+  /** The file at `path` was opened alone (or replaced): its KDM state is dropped; its checkpoints keep their states. */
   forget(path: string) {
-    this.replicas.delete(path)
+    this.kdmStates.delete(path)
   }
 
-  /** The stored replica of `path`, or `null`. */
-  replica(path: string): StoredReplica | null {
-    const stored = this.replicas.get(path)
+  /** The stored KDM state of `path`, or `null`. */
+  kdmState(path: string): StoredKdmState | null {
+    const stored = this.kdmStates.get(path)
     return stored ? { snapshot: stored.snapshot.slice(0), blobs: stored.blobs.slice(0), fileStamp: stored.fileStamp } : null
   }
 
@@ -77,13 +77,13 @@ export class DevHistory {
   }
 
   /**
-   * Records a checkpoint at `version` of the stored replica (UI-C1): at the version of the newest
+   * Records a checkpoint at `version` of the stored KDM state (UI-C1): at the version of the newest
    * checkpoint it answers that one, and a request with a label upgrades it: it takes the label and
    * description and the request's origin (a kit's request makes it the kit's, origin `kit`, so the
-   * person can rename or delete it); otherwise a new one. `null` without a stored replica.
+   * person can rename or delete it); otherwise a new one. `null` without a stored KDM state.
    */
   record(path: string, version: string, request: DevCheckpointRecord): KitCheckpoint | null {
-    const stored = this.replicas.get(path)
+    const stored = this.kdmStates.get(path)
     if (!stored) return null
     const list = this.entries.get(path) ?? []
     this.entries.set(path, list)
@@ -123,11 +123,11 @@ export class DevHistory {
   }
 
   /**
-   * The `mountKit` handlers of a document. `replicaRead` answers the stored replica whatever its
+   * The `mountKit` handlers of a document. `kdmStateRead` answers the stored KDM state whatever its
    * `fileStamp` (UI-R1). A checkpoint keeps the write's snapshot and blobs, at the `version` the
    * write carries (UI-R6).
    */
-  handlers(): Required<Pick<KitHostHandlers, 'replicaRead' | 'replicaWrite' | 'checkpoints' | 'viewState'>> {
+  handlers(): Required<Pick<KitHostHandlers, 'kdmStateRead' | 'kdmStateWrite' | 'checkpoints' | 'viewState'>> {
     const entry = (wanted: string, id: string) => {
       const found = (this.entries.get(wanted) ?? []).find((candidate) => candidate.checkpoint.id === id)
       // mountKit found it a moment ago: gone now is someone else's change.
@@ -135,9 +135,9 @@ export class DevHistory {
       return found
     }
     return {
-      replicaRead: ({ path: wanted }) => this.replica(wanted),
-      replicaWrite: ({ path: wanted, snapshot, blobs, fileStamp, version, checkpoint }) => {
-        this.replicas.set(wanted, { snapshot: snapshot.slice(0), blobs: blobs.slice(0), fileStamp })
+      kdmStateRead: ({ path: wanted }) => this.kdmState(wanted),
+      kdmStateWrite: ({ path: wanted, snapshot, blobs, fileStamp, version, checkpoint }) => {
+        this.kdmStates.set(wanted, { snapshot: snapshot.slice(0), blobs: blobs.slice(0), fileStamp })
         if (!checkpoint) return
         const recorded = this.record(wanted, base64(version), { ...checkpoint, origin: KIT_CHECKPOINT_ORIGIN })
         return recorded ? { checkpoint: recorded } : {}

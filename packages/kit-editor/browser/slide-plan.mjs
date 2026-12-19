@@ -61,7 +61,7 @@ try {
     try {
       await call('create', { manifest, name, width: 960, height: 540 })
       const { bytes } = await call('save')
-      await call('open', { manifest, name, bytes, lent: null, replica: { follow: true, stored: null } })
+      await call('open', { manifest, name, bytes, lent: null, kdmState: { follow: true, stored: null } })
       // A newline in one text run round-trips differently through PPTX. The edit also creates undo history.
       await execute({
         command: 'drawing.insert',
@@ -95,7 +95,7 @@ try {
   assert.ok(result.canUndo, 'the saved document still has undo history')
   assert.ok(result.token)
   assert.ok(result.before)
-  assert.equal(result.afterPlan, result.before, 'planning leaves the live replica at its inspected version')
+  assert.equal(result.afterPlan, result.before, 'planning leaves the live KDM state at its inspected version')
   assert.notEqual(result.after, result.before)
   assert.equal(result.slide.background.color.rgb.toUpperCase(), '#102B36')
   console.log('PASS', workers[0], 'planned and applied slide.new + slide.background')

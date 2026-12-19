@@ -156,12 +156,12 @@ it('commits opaque grid batches with other sessions’ ranges and delivers each 
         side = new KitPeer(ports[0], 'k')
         side.handle('ui/initialize', init => {
           expect(init.capabilities).toContain('live-editing')
-          return { kit: { id: 'kit.grid', version: '1' }, capabilities: ['replica', 'live-editing', 'lease'] }
+          return { kit: { id: 'kit.grid', version: '1' }, capabilities: ['kdm-state', 'live-editing', 'lease'] }
         })
-        side.handle('replica/liveStart', ({ seq }) => { cursor = seq; return {} })
-        side.handle('replica/liveExport', () => batch)
-        side.handle('replica/liveAccept', ({ seq }) => { expect(seq).toBe(cursor + 1); cursor = seq; return {} })
-        side.handle('replica/liveReceive', ({ seq, axisMoves }) => {
+        side.handle('kdmState/liveStart', ({ seq }) => { cursor = seq; return {} })
+        side.handle('kdmState/liveExport', () => batch)
+        side.handle('kdmState/liveAccept', ({ seq }) => { expect(seq).toBe(cursor + 1); cursor = seq; return {} })
+        side.handle('kdmState/liveReceive', ({ seq, axisMoves }) => {
           expect(seq).toBe(cursor + 1)
           for (const m of axisMoves ?? []) {
             if (own) own = moveRectangle(own, m)

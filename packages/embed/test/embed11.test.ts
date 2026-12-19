@@ -7,10 +7,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MountOptions } from '@kition/kit-host'
 import { encodeBlobSection, decodeBlobSection } from '@kition/sync'
-import { blobBackedReplicas } from '../src/blobs'
+import { blobBackedKdmStates } from '../src/blobs'
 import { supports } from '../../script/src/capabilities'
 import { EMBED_CAPABILITY_SETS, lendLocation, mountEmbed } from '../src/mount'
-import { memoryReplicaStore } from '../src/replicaStore'
+import { memoryKdmStateStore } from '../src/kdmStateStore'
 import type { BlobStore, EmbedCommentThread, EmbedOptions, IdentityProvider } from '../src/types'
 import { kitUiConfig, strictestMode } from '../src/ui'
 import { fakeKit, NOTE_SCHEMA } from './fakeKit'
@@ -188,48 +188,48 @@ describe('KitEmbed 1.1', () => {
     expect(() => lendLocation('file:///etc/')).toThrow(/http/)
   })
 
-  it('keeps the replica’s blobs in the blob store, and the stored replica only names them', async () => {
+  it('keeps the KDM state’s blobs in the blob store, and the stored KDM state only names them', async () => {
     const { store, blobs } = memoryBlobs()
-    const replicas = memoryReplicaStore()
-    const backed = blobBackedReplicas(replicas, store)
+    const kdmStates = memoryKdmStateStore()
+    const backed = blobBackedKdmStates(kdmStates, store)
     const picture = new TextEncoder().encode('a picture')
     const hash = await sha256(picture)
     const encoded = encodeBlobSection([{ hash, data: picture }])
-    const replica = { snapshot: new Uint8Array([1, 2, 3]).buffer as ArrayBuffer, blobs: encoded.slice().buffer as ArrayBuffer, fileStamp: 'v2' }
-    await backed.write('f1', replica)
-    await backed.write('f1', replica)
+    const kdmState = { snapshot: new Uint8Array([1, 2, 3]).buffer as ArrayBuffer, blobs: encoded.slice().buffer as ArrayBuffer, fileStamp: 'v2' }
+    await backed.write('f1', kdmState)
+    await backed.write('f1', kdmState)
     expect(store.writes).toEqual([hash])
-    const stored = await replicas.read('f1')
+    const stored = await kdmStates.read('f1')
     expect(section(stored!.blobs)).toEqual([{ hash, text: '' }])
     const read = await backed.read('f1')
     expect(section(read!.blobs)).toEqual([{ hash, text: 'a picture' }])
     expect(read!.fileStamp).toBe('v2')
     // A blob the store lost, or answers with other bytes, is left out rather than handed over wrong.
     blobs.set(hash, new TextEncoder().encode('tampered'))
-    const fresh = blobBackedReplicas(replicas, store)
+    const fresh = blobBackedKdmStates(kdmStates, store)
     expect(section((await fresh.read('f1'))!.blobs)).toEqual([])
-    // A replica stored before the blob store (its blobs inside) reads as it was.
-    await replicas.write('f2', replica)
-    expect(await fresh.read('f2')).toEqual(replica)
+    // A KDM state stored before the blob store (its blobs inside) reads as it was.
+    await kdmStates.write('f2', kdmState)
+    expect(await fresh.read('f2')).toEqual(kdmState)
   })
 
-  it('serves an editor’s replica through the blob store', async () => {
+  it('serves an editor’s KDM state through the blob store', async () => {
     const { store } = memoryBlobs()
-    const replicas = memoryReplicaStore()
-    const { editor, mounted } = setUp({ storage: { ...memoryStorage({ f1: 'x' }).storage, replica: replicas, blob: store } })
+    const kdmStates = memoryKdmStateStore()
+    const { editor, mounted } = setUp({ storage: { ...memoryStorage({ f1: 'x' }).storage, replica: kdmStates, blob: store } })
     await (await editor).ready()
     const picture = new TextEncoder().encode('media')
     const hash = await sha256(picture)
-    await mounted().handlers.replicaWrite!({ path: 'Notes.note', snapshot: new ArrayBuffer(4), blobs: encodeBlobSection([{ hash, data: picture }]).slice().buffer as ArrayBuffer, fileStamp: 'v1', version: new ArrayBuffer(1) })
+    await mounted().handlers.kdmStateWrite!({ path: 'Notes.note', snapshot: new ArrayBuffer(4), blobs: encodeBlobSection([{ hash, data: picture }]).slice().buffer as ArrayBuffer, fileStamp: 'v1', version: new ArrayBuffer(1) })
     expect(store.writes).toEqual([hash])
-    expect(section((await replicas.read('f1'))!.blobs)).toEqual([{ hash, text: '' }])
-    const read = await mounted().handlers.replicaRead!({ path: 'Notes.note' })
+    expect(section((await kdmStates.read('f1'))!.blobs)).toEqual([{ hash, text: '' }])
+    const read = await mounted().handlers.kdmStateRead!({ path: 'Notes.note' })
     expect(section(read!.blobs)).toEqual([{ hash, text: 'media' }])
   })
 
   it('reports the comment threads with their authors as the page names them', async () => {
     const users = vi.fn(async (ids: string[]) => ids.filter((id) => id === 'u1').map((id) => ({ id, name: 'Ann Lee', avatar: 'https://example.com/ann.png' })))
-    const { editor: pending, kit } = setUp({ storage: { ...memoryStorage({ f1: 'hello' }).storage, replica: memoryReplicaStore() }, identity: { user: () => ({ id: 'u1', name: 'Ann' }), users } })
+    const { editor: pending, kit } = setUp({ storage: { ...memoryStorage({ f1: 'hello' }).storage, replica: memoryKdmStateStore() }, identity: { user: () => ({ id: 'u1', name: 'Ann' }), users } })
     const editor = await pending
     await editor.ready()
     const heard: EmbedCommentThread[][] = []

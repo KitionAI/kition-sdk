@@ -50,12 +50,12 @@ async function open() {
 const edit = () => handle({ method: 'execute', command: 'edit.thing', params: {} })
 
 describe('the engine worker saving', () => {
-  it('answers the revision it serialized, with or without the replica', async () => {
+  it('answers the revision it serialized, with or without the KDM state', async () => {
     fakeDocument()
     await open()
     await edit()
     expect((await handle({ method: 'save' })).value).toMatchObject({ revision: 1 })
-    expect((await handle({ method: 'saveWithReplica' })).value).toMatchObject({ revision: 1, replica: null })
+    expect((await handle({ method: 'saveWithKdmState' })).value).toMatchObject({ revision: 1, kdmState: null })
   })
 
   it('marks the document saved only at the revision it was saved at', async () => {
@@ -87,9 +87,9 @@ describe('the engine worker saving', () => {
     await handle({ method: 'save' })
     expect(calls).toEqual(['save'])
     calls.length = 0
-    const saved = (await handle({ method: 'saveWithReplica' })).value as { replica: { snapshot: ArrayBuffer } | null }
+    const saved = (await handle({ method: 'saveWithKdmState' })).value as { kdmState: { snapshot: ArrayBuffer } | null }
     expect(calls).toEqual(['save', 'snapshot', 'blobs', 'version'])
-    expect(new Uint8Array(saved.replica!.snapshot)).toEqual(new Uint8Array([7]))
+    expect(new Uint8Array(saved.kdmState!.snapshot)).toEqual(new Uint8Array([7]))
   })
 
   it('takes the version the snapshot holds in the same step as the bytes (UI-R6)', async () => {
@@ -101,11 +101,11 @@ describe('the engine worker saving', () => {
     })
     await open()
     await edit()
-    const saved = (await handle({ method: 'saveWithReplica' })).value as { bytes: ArrayBuffer; replica: { snapshot: ArrayBuffer; version: ArrayBuffer } }
+    const saved = (await handle({ method: 'saveWithKdmState' })).value as { bytes: ArrayBuffer; kdmState: { snapshot: ArrayBuffer; version: ArrayBuffer } }
     // An edit after the save moves the document on; the save's version stays the saved one.
     await edit()
     expect(new Uint8Array(saved.bytes)).toEqual(new Uint8Array([1]))
-    expect(new Uint8Array(saved.replica.snapshot)).toEqual(new Uint8Array([1]))
-    expect(new Uint8Array(saved.replica.version)).toEqual(new Uint8Array([101]))
+    expect(new Uint8Array(saved.kdmState.snapshot)).toEqual(new Uint8Array([1]))
+    expect(new Uint8Array(saved.kdmState.version)).toEqual(new Uint8Array([101]))
   })
 })

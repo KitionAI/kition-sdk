@@ -10,22 +10,22 @@ function peers() {
   return { host, kit }
 }
 
-describe('replica/info and replica/changed', () => {
-  it('answers replica/info with the replica\'s own id, or null when it has none', async () => {
+describe('kdmState/info and kdmState/changed', () => {
+  it('answers kdmState/info with the KDM state\'s own id, or null when it has none', async () => {
     const { host, kit } = peers()
-    kit.handle('replica/info', () => ({ docId: 'room-1' }))
-    expect(await host.request('replica/info', {})).toEqual({ docId: 'room-1' })
-    kit.handle('replica/info', () => ({ docId: null }))
-    expect(await host.request('replica/info', {})).toEqual({ docId: null })
+    kit.handle('kdmState/info', () => ({ docId: 'room-1' }))
+    expect(await host.request('kdmState/info', {})).toEqual({ docId: 'room-1' })
+    kit.handle('kdmState/info', () => ({ docId: null }))
+    expect(await host.request('kdmState/info', {})).toEqual({ docId: null })
     host.close()
     kit.close()
   })
 
-  it('carries replica/changed as a notification, not a request', async () => {
+  it('carries kdmState/changed as a notification, not a request', async () => {
     const { host, kit } = peers()
     const heard: ArrayBuffer[] = []
-    host.on('replica/changed', (params) => heard.push(params.version))
-    kit.notify('replica/changed', { version: new Uint8Array([4, 2]).buffer })
+    host.on('kdmState/changed', (params) => heard.push(params.version))
+    kit.notify('kdmState/changed', { version: new Uint8Array([4, 2]).buffer })
     await vi.waitFor(() => expect(heard).toHaveLength(1))
     expect(new Uint8Array(heard[0])).toEqual(new Uint8Array([4, 2]))
     host.close()

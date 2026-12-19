@@ -386,7 +386,7 @@ if (moduleDir && manifest.engine) {
     const accepted = manifest.engine.contract === 2 ? [1, 2] : [manifest.engine.contract]
     if (!accepted.includes(version)) fail('engine.contract', `the module implements contract ${version} ${PLATFORM('K3')}`)
     if (manifest.engine.contract === 2) {
-      if (typeof Document.openWithReplica !== 'function') fail('engine.contract', `a contract 2 module has a static openWithReplica ${PLATFORM('K3')}`)
+      if (typeof Document.openWithKdmState !== 'function') fail('engine.contract', `a contract 2 module has a static openWithKdmState ${PLATFORM('K3')}`)
       for (const member of ['version', 'exportChanges', 'importChanges', 'snapshot', 'executeAs']) {
         if (typeof Document.prototype[member] !== 'function') fail('engine.contract', `a contract 2 module has ${member} ${PLATFORM('K3')}`)
       }

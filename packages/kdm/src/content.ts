@@ -1,6 +1,6 @@
 /**
  * Reading the content encoding (data model, "The content encoding"): a file's `content.json`, or
- * with a `version` a replica's snapshot. Only the Rust KDM writes it; this reads it with the
+ * with a `version` a KDM state's snapshot. Only the Rust KDM writes it; this reads it with the
  * Rust `content::decode` rules. The objects' fields are read by the store (`store.ts`), which
  * knows their kinds from the schema.
  */

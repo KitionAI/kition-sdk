@@ -1,6 +1,6 @@
 /**
- * A replica's version (plan 2026-11-24, section 1.3): its line of changes (`lineage`, a UUID) and
- * how many changes of that line its state holds (`seq`). Two replicas at one version hold one
+ * A KDM state's version (plan 2026-11-24, section 1.3): its line of changes (`lineage`, a UUID) and
+ * how many changes of that line its state holds (`seq`). Two KDM states at one version hold one
  * state. The same bytes as the Rust `Version::encode`: none for the empty version, else the 16
  * lineage bytes and `seq` as 8 bytes big-endian.
  */

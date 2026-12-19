@@ -16,7 +16,7 @@ it.each([
   { name: '34 steps with all-slide background', steps: calls[14] },
   { name: '32 steps with numeric ids and onSlide', steps: calls[16] },
   { name: '14 steps with persistent ids', steps: calls[17] },
-])('plans $name on the current replica when undo history prevents a direct fork', async ({ steps, needsFile }) => {
+])('plans $name on the current KDM state when undo history prevents a direct fork', async ({ steps, needsFile }) => {
   class Counter {
     width = 1
     height = 1
@@ -26,7 +26,7 @@ it.each([
     get revision() { return BigInt(this.value) }
     get docId() { return 'counter' }
     static open() { return live }
-    static openWithReplica(_name: string, bytes: Uint8Array, snapshot: Uint8Array, blobs: Uint8Array) {
+    static openWithKdmState(_name: string, bytes: Uint8Array, snapshot: Uint8Array, blobs: Uint8Array) {
       expect(Array.from(blobs)).toEqual([42])
       if (needsFile && !bytes.length) throw new Error('file bytes required')
       // Reopening exported file bytes records an import on top of the snapshot.

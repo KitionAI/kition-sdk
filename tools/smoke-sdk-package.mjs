@@ -23,7 +23,7 @@
 //      emits the editor's worker as an asset of its own with nothing inlined
 //      (tools/smoke-sdk-worker.mjs runs it in Chromium).
 //      A page importing @kition/sdk/kdm, /sync, /script and /extensions together holds exactly one
-//      KDM; a page of @kition/sdk/script/standalone alone holds its own one; /kdm exports Replica
+//      KDM; a page of @kition/sdk/script/standalone alone holds its own one; /kdm exports KdmState
 //      and /extensions/runtime WORKER_RUNTIME.
 //   4. Sizes: the archive, the unpacked files and the largest ones, beside the ten packages'
 //      archives in target/npm-pack when they are there; the /script library entry beside
@@ -179,17 +179,17 @@ try {
   fs.writeFileSync(exportsCheck, `
 const kdm = await import('${SDK}/kdm')
 const runtime = await import('${SDK}/extensions/runtime')
-console.log(JSON.stringify({ replica: typeof kdm.Replica?.load, parseSchema: typeof kdm.parseSchema, runtime: typeof runtime.WORKER_RUNTIME, runtimeLength: runtime.WORKER_RUNTIME?.length ?? 0, sandbox: typeof runtime.SANDBOX_HTML, panel: typeof runtime.PANEL_HTML }))
+console.log(JSON.stringify({ kdmState: typeof kdm.KdmState?.load, parseSchema: typeof kdm.parseSchema, runtime: typeof runtime.WORKER_RUNTIME, runtimeLength: runtime.WORKER_RUNTIME?.length ?? 0, sandbox: typeof runtime.SANDBOX_HTML, panel: typeof runtime.PANEL_HTML }))
 `)
   const exportsRan = spawnSync(process.execPath, [exportsCheck], { cwd: consumer, encoding: 'utf8' })
   assert.equal(exportsRan.status, 0, exportsRan.stderr)
   const exported = JSON.parse(exportsRan.stdout.trim().split('\n').pop())
-  assert.deepEqual({ ...exported, runtimeLength: exported.runtimeLength > 1000 }, { replica: 'function', parseSchema: 'function', runtime: 'string', runtimeLength: true, sandbox: 'string', panel: 'string' }, `${SDK}/kdm's Replica.load and parseSchema, and ${SDK}/extensions/runtime's WORKER_RUNTIME, SANDBOX_HTML and PANEL_HTML`)
+  assert.deepEqual({ ...exported, runtimeLength: exported.runtimeLength > 1000 }, { kdmState: 'function', parseSchema: 'function', runtime: 'string', runtimeLength: true, sandbox: 'string', panel: 'string' }, `${SDK}/kdm's KdmState.load and parseSchema, and ${SDK}/extensions/runtime's WORKER_RUNTIME, SANDBOX_HTML and PANEL_HTML`)
   for (const page of ['sandbox.html', 'panel.html']) {
     const file = fileURLToPath(spawnSync(process.execPath, ['--input-type=module', '-e', `console.log(import.meta.resolve('${SDK}/extensions/${page}'))`], { cwd: consumer, encoding: 'utf8' }).stdout.trim())
     assert.ok(fs.readFileSync(file, 'utf8').startsWith('<!doctype html>'), `${SDK}/extensions/${page} resolves to a page (${file})`)
   }
-  pass(`${SDK}/kdm exports Replica.load and parseSchema; ${SDK}/extensions/runtime exports WORKER_RUNTIME (${exported.runtimeLength} characters), SANDBOX_HTML and PANEL_HTML; /extensions/sandbox.html and /extensions/panel.html resolve to files a host copies`)
+  pass(`${SDK}/kdm exports KdmState.load and parseSchema; ${SDK}/extensions/runtime exports WORKER_RUNTIME (${exported.runtimeLength} characters), SANDBOX_HTML and PANEL_HTML; /extensions/sandbox.html and /extensions/panel.html resolve to files a host copies`)
 
   // Side effects: only the files package.json's sideEffects names register anything on load (each
   // kit module of /script/kits registers its schema).
@@ -254,7 +254,7 @@ console.log(JSON.stringify({ replica: typeof kdm.Replica?.load, parseSchema: typ
   // A host app's page (as Kition Desktop's) importing the KDM, sync, the object model and the
   // extension host together: one KDM, counted by a schema error each copy of its code has once.
   const kdms = (files) => files.map(({ text }) => text).join('\n').split(KDM_MARKER).length - 1
-  const host = await bundle('page-host', `import { Replica } from '${SDK}/kdm'\nimport { SyncClient } from '${SDK}/sync'\nimport { openDocument, portFromConnection } from '${SDK}/script'\nimport '${SDK}/script/kits'\nimport { ExtensionHost, iframeSandbox } from '${SDK}/extensions'\nimport { WORKER_RUNTIME } from '${SDK}/extensions/runtime'\nwindow.used = { Replica, SyncClient, openDocument, portFromConnection, ExtensionHost, iframeSandbox, WORKER_RUNTIME }\n`)
+  const host = await bundle('page-host', `import { KdmState } from '${SDK}/kdm'\nimport { SyncClient } from '${SDK}/sync'\nimport { openDocument, portFromConnection } from '${SDK}/script'\nimport '${SDK}/script/kits'\nimport { ExtensionHost, iframeSandbox } from '${SDK}/extensions'\nimport { WORKER_RUNTIME } from '${SDK}/extensions/runtime'\nwindow.used = { KDM state, SyncClient, openDocument, portFromConnection, ExtensionHost, iframeSandbox, WORKER_RUNTIME }\n`)
   assert.equal(kdms(host), 1, `a page importing ${SDK}/kdm, /sync, /script, /script/kits, /extensions and /extensions/runtime holds one KDM`)
   const hostBytes = host.reduce((sum, { text }) => sum + Buffer.byteLength(text), 0)
   pass(`a page importing ${SDK}/kdm, /sync, /script, /script/kits, /extensions and /extensions/runtime: one KDM (${(hostBytes / 1e6).toFixed(2)} MB of JavaScript in ${host.length} files)`)

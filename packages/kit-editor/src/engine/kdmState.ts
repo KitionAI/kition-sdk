@@ -1,74 +1,74 @@
 /**
- * A document's KDM replica kept by the host next to its file (the Kit UI protocol's `replica`
- * capability), for files that cannot hold a replica themselves, such as PSD. The file stays the
- * document: the engine opens it with the stored replica and records a file that differs as one
+ * A document's KDM state kept by the host next to its file (the Kit UI protocol's `kdm-state`
+ * capability), for files that cannot hold a KDM state themselves, such as PSD. The file stays the
+ * document: the engine opens it with the stored KDM state and records a file that differs as one
  * `import` change (UI-R1); every failure here degrades to opening the file plainly, never to
  * losing or blocking it.
  *
  * A failure is never silent, though: for a file whose format has no place for comments (`.md`,
- * `.html`, `.dxf`) and for a commenter (UI-R7), the stored replica is the only copy of the comment
- * threads. A stored replica the host could not read (`replicaToOpen`'s `unreadable`) is therefore
+ * `.html`, `.dxf`) and for a commenter (UI-R7), the stored KDM state is the only copy of the comment
+ * threads. A stored KDM state the host could not read (`kdmStateToOpen`'s `unreadable`) is therefore
  * not overwritten for the rest of that document session (the file still saves), so a retry or a
- * newer kit can still read it; and a replica the host could not store (`writeWithReplica`'s
+ * newer kit can still read it; and a KDM state the host could not store (`writeWithKdmState`'s
  * `unkept`) is reported. The editor tells the person of both (`useKitDocument`'s `dataProblem`).
  */
 import type { KitCheckpoint, KitCheckpointRequest, KitHost, KitViewState } from './kitHost'
-import type { KitModuleReplica, KitSavedReplica } from './kitModule'
+import type { KitModuleKdmState, KitSavedKdmState } from './kitModule'
 
 /**
- * The stored replica to open `path` with: the host's, whatever the file's stamp (UI-R1). None
- * when nothing is stored: the file opens plainly, and the next save stores the replica the engine
+ * The stored KDM state to open `path` with: the host's, whatever the file's stamp (UI-R1). None
+ * when nothing is stored: the file opens plainly, and the next save stores the KDM state the engine
  * makes. None too when the host failed to read what it stores, but then `unreadable` is called
  * (with the error, also logged): the file still opens plainly (UI-R1), and the caller must not
- * write a replica over the stored one in that session, since it may be the only copy of the
+ * write a KDM state over the stored one in that session, since it may be the only copy of the
  * document's comments. A snapshot the engine cannot read counts as none (the worker opens the
  * file plainly then). `fileUnchanged` when `stamp`, the stamp of the file as read now, is the one
- * the replica was stored under: the file is as it was then, so the stored replica's comments are
+ * the KDM state was stored under: the file is as it was then, so the stored KDM state's comments are
  * the document's (a commenter's live there alone, UI-R7) and the engine keeps them.
  */
-export async function replicaToOpen(host: KitHost, path: string, stamp?: string | null, unreadable?: (error: unknown) => void): Promise<KitModuleReplica | null> {
-  if (!host.replicaRead) return null
+export async function kdmStateToOpen(host: KitHost, path: string, stamp?: string | null, unreadable?: (error: unknown) => void): Promise<KitModuleKdmState | null> {
+  if (!host.kdmStateRead) return null
   try {
-    const stored = await host.replicaRead(path)
+    const stored = await host.kdmStateRead(path)
     return stored ? { snapshot: stored.snapshot, blobs: stored.blobs, fileUnchanged: typeof stamp === 'string' && stored.fileStamp === stamp } : null
   } catch (error) {
-    console.warn('[kit] could not read the stored document replica; it is not overwritten in this session', error)
+    console.warn('[kit] could not read the stored document KDM state; it is not overwritten in this session', error)
     unreadable?.(error)
     return null
   }
 }
 
-/** What a save stores beside the file: a checkpoint at the replica's version, the person's view state. */
+/** What a save stores beside the file: a checkpoint at the KDM state's version, the person's view state. */
 export type SaveExtras = {
-  /** Records a checkpoint with the replica write (capability `checkpoints`); without it, none is recorded. */
+  /** Records a checkpoint with the KDM state write (capability `checkpoints`); without it, none is recorded. */
   checkpoint?: KitCheckpointRequest
-  /** Hears the checkpoint recorded, or `null` when none was (no capability, no replica, refused). */
+  /** Hears the checkpoint recorded, or `null` when none was (no capability, no KDM state, refused). */
   recorded?: (checkpoint: KitCheckpoint | null) => void
   /** The person's view state, written after the file (capability `view-state`); a failure is only logged. */
   viewState?: KitViewState | null
-  /** Hears that the host failed to store the replica (the error is also logged); the file is saved all the same. */
+  /** Hears that the host failed to store the KDM state (the error is also logged); the file is saved all the same. */
   unkept?: (error: unknown) => void
 }
 
 /**
- * Writes the file, then `replica` (taken with the file's bytes, with the version its snapshot
+ * Writes the file, then `kdmState` (taken with the file's bytes, with the version its snapshot
  * holds) under the stamp the write answered, or the file's stamp after it, with
- * `extras.checkpoint` recorded in the same replica write at that version (UI-R6): edits made while
+ * `extras.checkpoint` recorded in the same KDM state write at that version (UI-R6): edits made while
  * the writes are pending are not in it. A
- * replica the host cannot store is left out: the file is saved, the failure goes to
- * `extras.unkept`, and the replica stored before (if any) is what opens next time.
+ * KDM state the host cannot store is left out: the file is saved, the failure goes to
+ * `extras.unkept`, and the KDM state stored before (if any) is what opens next time.
  * Then the view state: a failed write never fails the save. Answers the file's new stamp.
  */
-export async function writeWithReplica(host: KitHost, path: string, bytes: Uint8Array, replica: KitSavedReplica | null, expected?: string | null, extras: SaveExtras = {}): Promise<string | null> {
+export async function writeWithKdmState(host: KitHost, path: string, bytes: Uint8Array, kdmState: KitSavedKdmState | null, expected?: string | null, extras: SaveExtras = {}): Promise<string | null> {
   const written = await host.write(path, bytes, expected)
   const stamp = written || (await host.stamp(path).catch(() => null))
   let recorded: KitCheckpoint | null = null
-  if (replica && stamp && host.replicaWrite) {
+  if (kdmState && stamp && host.kdmStateWrite) {
     try {
-      const answer = await host.replicaWrite(path, { ...replica, fileStamp: stamp }, extras.checkpoint && host.checkpoints ? extras.checkpoint : undefined)
+      const answer = await host.kdmStateWrite(path, { ...kdmState, fileStamp: stamp }, extras.checkpoint && host.checkpoints ? extras.checkpoint : undefined)
       recorded = (extras.checkpoint && answer) || null
     } catch (error) {
-      console.warn('[kit] could not store the document replica', error)
+      console.warn('[kit] could not store the document KDM state', error)
       extras.unkept?.(error)
     }
   }

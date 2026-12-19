@@ -5,14 +5,14 @@
  */
 import type { CommentAnchor, CommentMention, Origin } from '@kition/kdm'
 import type { AgentPort, AgentPortOptions } from './agent'
-import type { AiRunResult, DraftComparison, DraftInfo, DraftSummary, KitCommentAnchor, KitDiagnostic, KitDocumentPermissions, KitHostService, KitHostServices, KitLinkRef, KitNotifications, KitSchemaReport, KitShownThread, KitTheme, KitUiConfig, KitUiHostButton, KitView, KitViewState, StoredReplica } from '@kition/kit-ui-protocol'
+import type { AiRunResult, DraftComparison, DraftInfo, DraftSummary, KitCommentAnchor, KitDiagnostic, KitDocumentPermissions, KitHostService, KitHostServices, KitLinkRef, KitNotifications, KitSchemaReport, KitShownThread, KitTheme, KitUiConfig, KitUiHostButton, KitView, KitViewState, StoredKdmState } from '@kition/kit-ui-protocol'
 // The object model, bundled with the editor and loaded only by `editor.document()`.
 import type { ModelDocument } from '../../script/src/document'
 import type { CommandMap, ModelObject } from '../../script/src/proxy'
 import type { EmbedConflictError } from './errors'
 
 export type { AgentPort, AgentPortOptions, AgentRelayTransport, AgentTool, AgentErrorCode, JsonRpcMessage } from './agent'
-export type { CommandMap, CommentAnchor, CommentMention, DraftComparison, DraftInfo, DraftSummary, KitLinkRef, KitUiHostButton, KitView, ModelDocument, ModelObject, Origin, StoredReplica }
+export type { CommandMap, CommentAnchor, CommentMention, DraftComparison, DraftInfo, DraftSummary, KitLinkRef, KitUiHostButton, KitView, ModelDocument, ModelObject, Origin, StoredKdmState }
 
 /** The kit package to show: its id (`kit.json` `id`) and the base URL it is served from. */
 export type EmbedKit = {
@@ -50,9 +50,9 @@ export type StoredFile = { bytes: ArrayBuffer | Uint8Array; version: string }
 export type FileInfo = { name: string; version: string; size?: number; mime?: string }
 
 /**
- * Blobs by their content hash (lowercase hex SHA-256), as a kit's replica references them
- * (`KitEmbed 1.1`). With one, the replica's blobs (pictures, media) are kept here instead of
- * inside the stored replica (`storage.replica`, or this browser's IndexedDB).
+ * Blobs by their content hash (lowercase hex SHA-256), as a kit's KDM state references them
+ * (`KitEmbed 1.1`). With one, the KDM state's blobs (pictures, media) are kept here instead of
+ * inside the stored KDM state (`storage.replica`).
  */
 export type BlobStore = {
   /** The blob's bytes, or `null` when the store does not hold it. */
@@ -80,18 +80,18 @@ export type StorageProvider = {
   /** Makes a new file (an export, a saved copy); without it, the kit's exports are refused. */
   create?: (name: string, bytes: Uint8Array) => Promise<{ fileId: string; name?: string; version?: string }>
   /**
-   * Keeps the document's replica next to its file (Kit UI protocol capability `replica`). Without
+   * Keeps the document's KDM state next to its file (Kit UI protocol capability `kdm-state`). Without
    * it the kit keeps none; with it the page hears the document's comment threads (`comments`).
    */
-  replica?: ReplicaStore
+  replica?: KdmStateStore
   /**
    * Keeps the person's view state of a document (Kit UI protocol capability `view-state`, section
    * 7n): where they were, the zoom, open panels. Per file and per person or device, in the
-   * integrator's own data, never in the file or the replica. Without it the kit keeps it for the
+   * integrator's own data, never in the file or the KDM state. Without it the kit keeps it for the
    * session only. The embed offers no checkpoints (capability `checkpoints`).
    */
   viewState?: ViewStateStore
-  /** Keeps the replica's blobs by hash (`KitEmbed 1.1`); without it they stay inside the stored replica. */
+  /** Keeps the KDM state's blobs by hash (`KitEmbed 1.1`); without it they stay inside the stored KDM state. */
   blob?: BlobStore
   /**
    * The URL the files the document links (media, linked pictures, fonts) are read from in ranges
@@ -126,9 +126,9 @@ export type ViewStateStore = {
   write: (fileId: string, value: KitViewState) => Promise<void>
 }
 
-export type ReplicaStore = {
-  read: (fileId: string) => Promise<StoredReplica | null>
-  write: (fileId: string, replica: StoredReplica) => Promise<void>
+export type KdmStateStore = {
+  read: (fileId: string) => Promise<StoredKdmState | null>
+  write: (fileId: string, kdmState: StoredKdmState) => Promise<void>
 }
 
 export type EmbedUser = { id: string; name: string; avatar?: string }
@@ -311,7 +311,7 @@ export type EmbedEvents = {
   newerKit: KitSchemaReport
   /**
    * The document's comment threads, oldest first, whenever they change (`KitEmbed 1.1`), first
-   * when a listener is added. Heard only from an editor that keeps a replica (`storage.replica`)
+   * when a listener is added. Heard only from an editor that keeps a KDM state (`storage.replica`)
    * of a kit that keeps comments.
    */
   comments: EmbedCommentThread[]
@@ -389,10 +389,10 @@ export type EmbedEditor = {
     run: (id: string, params?: Record<string, unknown>, options?: EmbedRunOptions) => Promise<AiRunResult['completed'][number]>
   }
   /**
-   * The document's replica version (its KDM version's bytes), or `null` when the kit keeps no
-   * replica (an editor without `storage.replica`).
+   * The document's KDM state version (its KDM version's bytes), or `null` when the kit keeps no
+   * KDM state (an editor without `storage.replica`).
    */
-  replicaVersion: () => Promise<Uint8Array | null>
+  kdmStateVersion: () => Promise<Uint8Array | null>
   /**
    * The document as the object model reaches it (`@kition/script`: `openDocument(editor)` calls
    * this): the kit's own object model and its commands. Needs a kit that answers the object model

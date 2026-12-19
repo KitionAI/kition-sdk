@@ -46,11 +46,11 @@ function fakeSlide() {
 const text = (value: unknown) => new TextDecoder().decode((value as { bytes: ArrayBuffer }).bytes)
 
 describe('the engine worker saving in the opened format', () => {
-  it('saves a .pptx it opened as .pptx, with or without the replica', async () => {
+  it('saves a .pptx it opened as .pptx, with or without the KDM state', async () => {
     const names = fakeSlide()
     await handle({ method: 'open', manifest, name: 'Quarterly.pptx', bytes: new ArrayBuffer(1), lent: null })
     expect(text((await handle({ method: 'save' })).value)).toBe('pptx')
-    expect(text((await handle({ method: 'saveWithReplica' })).value)).toBe('pptx')
+    expect(text((await handle({ method: 'saveWithKdmState' })).value)).toBe('pptx')
     expect(names).toEqual(['Quarterly.pptx', 'Quarterly.pptx'])
   })
 

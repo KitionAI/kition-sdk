@@ -56,7 +56,7 @@ export type RoomResolvedParams = { docId: string }
 
 /**
  * Catch-up is by the room's own server sequence, not a KDM version, so the server never needs a
- * replica of its own to answer it. `since` is the highest `seq` the caller already has (`null`:
+ * KDM state of its own to answer it. `since` is the highest `seq` the caller already has (`null`:
  * none, catch up from the room's snapshot). A room can have more changes than fit in one
  * message's binary frames, so the result pages: `limit` caps how many changes come back (a
  * server may cap it lower still; omitted asks for the server's own default). When `more` is
@@ -69,7 +69,7 @@ export type RoomJoinParams = { docId: string; since: number | null; limit?: numb
  * so `changes[0]` is a snapshot of the document (imported like any change set) and the rest follow it.
  * `shallow` (protocol 1.8): answered to a `since: null` join that asked for a shallow start;
  * `changes[0]` is a shallow snapshot of the room's latest state, which the client loads as a new
- * replica (`Replica.load`), never imports into an existing one.
+ * KDM state (`KdmState.load`), never imports into an existing one.
  */
 export type RoomJoinResult = { changes: Uint8Array[]; seq: number; more: boolean; presence: Presence[]; role: Role; snapshot?: boolean; shallow?: boolean }
 

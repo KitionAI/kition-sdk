@@ -12,9 +12,9 @@ export type WorkspaceDraft = {
   /** The file's workspace path. */
   path: string
   kit: string
-  /** `replica`: a fork of the file's replica; `file`: a copy of the file. Either can have an object comparison. */
+  /** `replica`: a fork of the file's KDM state; `file`: a copy of the file. Either can have an object comparison. */
   mode: 'replica' | 'file'
-  /** In `file` mode: the kit's error that kept the draft from forking the file's replica. */
+  /** In `file` mode: the kit's error that kept the draft from forking the file's KDM state. */
   replicaError?: string
   state: 'open' | 'ready'
   /** The file's SHA-256 when the draft forked. */

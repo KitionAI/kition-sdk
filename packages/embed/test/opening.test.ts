@@ -17,7 +17,7 @@ function opening(overrides: Partial<StorageProvider> = {}) {
 }
 
 function handlersFor(storage: StorageProvider, overrides: Partial<DocumentFiles> = {}) {
-  return createHandlers({ file: { id: 'f1', name: 'Notes.md' }, storage, replicas: null, readOnly: false, version: { current: 'v1' }, onSaved: () => undefined, onChanged: () => undefined, ...overrides })
+  return createHandlers({ file: { id: 'f1', name: 'Notes.md' }, storage, kdmStates: null, readOnly: false, version: { current: 'v1' }, onSaved: () => undefined, onChanged: () => undefined, ...overrides })
 }
 
 async function refusal(promise: unknown) {
@@ -135,7 +135,7 @@ describe('the mounted editor', () => {
   it('marks the threads the page keeps, again in a kit opened again, and hears a marker clicked (EM30)', async () => {
     const element = document.createElement('div')
     document.body.append(element)
-    const kit = fakeKit('kit.note', ['ai', 'replica', 'comment-anchors'])
+    const kit = fakeKit('kit.note', ['ai', 'kdm-state', 'comment-anchors'])
     const activated = vi.fn()
     const editor = await mountEmbed(element, { kit: { id: 'kit.note', url: 'https://kits.example.com/note-ui' }, file: { id: 'f1', name: 'Notes.md' }, storage: memoryStorage({ f1: 'hello' }).storage, comments: { activated } }, { mountKit: kit.mountKit })
     const thread = { id: 't1', anchor: { ids: ['p1'], quote: 'hello' }, resolved: false, count: 2 }

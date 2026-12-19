@@ -5,12 +5,12 @@
  *
  * The frame comes from the kit package's own origin (`kit.url`), and the protocol's handshake is
  * bound to exactly that origin. The storage stays in this page; the kit sees only its document's
- * bytes and its replica (E5).
+ * bytes and its KDM state (E5).
  */
 import { KitRpcError, mountKit, type KitConnection, type KitDocumentInit, type KitUiElement, type MountOptions } from '@kition/kit-host'
 import { SERVICE_ERROR_REASONS } from '@kition/kit-ui-protocol'
 import { createAgentPort, type AgentPort } from './agent'
-import { blobBackedReplicas } from './blobs'
+import { blobBackedKdmStates } from './blobs'
 import type { CommentReader } from './comments'
 import { createHandlers, toArrayBuffer, type NamedFile } from './handlers'
 import { EmbedError } from './errors'
@@ -133,12 +133,12 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   const ports = new Set<AgentPort>()
   let destroyed = false
   const version = { current: null as string | null }
-  // The kit keeps a replica when the integrator stores one; with a blob store, the replica's blobs
-  // go there instead of inside the stored replica.
+  // The kit keeps a KDM state when the integrator stores one; with a blob store, the KDM state's blobs
+  // go there instead of inside the stored KDM state.
   const kept = storage.replica ?? null
-  const replicas = kept && storage.blob ? blobBackedReplicas(kept, storage.blob) : kept
-  // `replica/changed` of whichever frame is current, for the object model.
-  const replicaListeners = new Set<(version: Uint8Array | null) => void>()
+  const kdmStates = kept && storage.blob ? blobBackedKdmStates(kept, storage.blob) : kept
+  // `kdmState/changed` of whichever frame is current, for the object model.
+  const kdmStateListeners = new Set<(version: Uint8Array | null) => void>()
 
   function dropFrame() {
     frame?.remove()
@@ -187,7 +187,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         ...createHandlers({
           file,
           storage,
-          replicas,
+          kdmStates,
           readOnly,
           version,
           onSaved: (saved) => emit('saved', { version: saved }),
@@ -224,9 +224,9 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       mounted.close()
       throw new Error(`the kit at ${kit.url} is ${mounted.kit.id}, not ${kit.id}`)
     }
-    if (mounted.capabilities.includes('replica')) {
-      mounted.replica.onChanged((changed) => {
-        for (const listener of [...replicaListeners]) listener(new Uint8Array(changed))
+    if (mounted.capabilities.includes('kdm-state')) {
+      mounted.kdmState.onChanged((changed) => {
+        for (const listener of [...kdmStateListeners]) listener(new Uint8Array(changed))
         refreshComments()
       })
     }
@@ -249,7 +249,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     target.configure(kitUiConfig(ui, elements, personal) ?? {})
   }
 
-  // The document's comment threads, read from the kit's replica while the page listens (`comments`,
+  // The document's comment threads, read from the kit's KDM state while the page listens (`comments`,
   // `commentChanged`).
   let commentReader: CommentReader | null = null
   let commentTimer: ReturnType<typeof setTimeout> | null = null
@@ -270,11 +270,11 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
 
   async function readComments() {
     const current = connection
-    if (destroyed || !current || !replicas || !current.capabilities.includes('replica') || !hearingComments()) return
+    if (destroyed || !current || !kdmStates || !current.capabilities.includes('kdm-state') || !hearingComments()) return
     try {
       const { CommentReader, commentChanges } = await import('./comments')
       commentReader ??= new CommentReader(kit.id)
-      const threads = await people.threads(await commentReader.threads(current.replica))
+      const threads = await people.threads(await commentReader.threads(current.kdmState))
       const text = JSON.stringify(threads)
       if (destroyed) return
       const previous = commentsStale ? null : lastComments
@@ -410,10 +410,10 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       }
       return port
     },
-    replicaVersion: async () => {
+    kdmStateVersion: async () => {
       const current = await opened()
-      if (!replicas || !current.capabilities.includes('replica')) return null
-      return new Uint8Array(await current.replica.version())
+      if (!kdmStates || !current.capabilities.includes('kdm-state')) return null
+      return new Uint8Array(await current.kdmState.version())
     },
     modelPort: (): EmbedModelPort => {
       // The kit answers the object model itself when the editor open now lists `model`.
@@ -434,9 +434,9 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
           return () => undefined
         },
         onChanged: (listener) => {
-          replicaListeners.add(listener)
+          kdmStateListeners.add(listener)
           return () => {
-            replicaListeners.delete(listener)
+            kdmStateListeners.delete(listener)
           }
         },
         model: {
@@ -473,7 +473,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       connection = null
       dropFrame()
       listeners.clear()
-      replicaListeners.clear()
+      kdmStateListeners.clear()
     },
   }
   return editor

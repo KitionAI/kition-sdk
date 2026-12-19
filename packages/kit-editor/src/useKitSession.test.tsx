@@ -69,7 +69,7 @@ function fakeSession(hold: boolean) {
       draftEngine.info.revision += 1
       return '{"ok":true}'
     }),
-    replicaExport: vi.fn(async () => ({ changes: new Uint8Array([5]).buffer, blobs: new ArrayBuffer(0) })),
+    kdmStateExport: vi.fn(async () => ({ changes: new Uint8Array([5]).buffer, blobs: new ArrayBuffer(0) })),
     modelBatch: vi.fn(async (request: { ops?: unknown[] }) => ({ refs: {}, results: (request.ops ?? []).map(() => null), loaded: [], version: null })),
     check: vi.fn(async () => [{ code: 'test.draft', severity: 'info', target: {}, message: 'On the draft.' }]),
     dispose: vi.fn(),
@@ -508,14 +508,14 @@ describe('useKitSession', () => {
     expect((failure as Error).message).toBe('step 0 (`layer.new`) failed: `values` names no field `Nmae`')
   })
 
-  it('serves replica/info from the engine\'s docId when the host declares the replica capability', async () => {
+  it('serves kdmState/info from the engine\'s docId when the host declares the KDM state capability', async () => {
     const docId = vi.fn(async () => 'doc-77')
     const { session } = fakeSession(false)
-    fake.session = { ...session, replica: { docId } }
+    fake.session = { ...session, kdmState: { docId } }
 
     const channel = new MessageChannel()
     const hostPeer = new KitPeer(channel.port1, 'h') as HostPeer
-    const connection = connectHost({ id: 'kit.test', version: '1', capabilities: ['replica'] })
+    const connection = connectHost({ id: 'kit.test', version: '1', capabilities: ['kdm-state'] })
     window.dispatchEvent(new MessageEvent('message', { source: window, data: { kitionKitUi: 1, protocol: KIT_UI_PROTOCOL }, ports: [channel.port2] }))
     const initialized = hostPeer.request('ui/initialize', {
       protocol: KIT_UI_PROTOCOL,
@@ -524,7 +524,7 @@ describe('useKitSession', () => {
       theme: { colorScheme: 'light', tokens: {} },
       locale: 'en-US',
       shortcuts: [],
-      capabilities: ['replica'],
+      capabilities: ['kdm-state'],
     })
     const host = await connection
     const manifest = { kitId: 'kit.test' } as KitModuleManifest
@@ -536,7 +536,7 @@ describe('useKitSession', () => {
     await act(async () => root.render(<Probe connection={host} />))
     await initialized
 
-    expect(await hostPeer.request('replica/info', {})).toEqual({ docId: 'doc-77' })
+    expect(await hostPeer.request('kdmState/info', {})).toEqual({ docId: 'doc-77' })
     expect(docId).toHaveBeenCalled()
 
     act(() => root.unmount())
@@ -1018,8 +1018,8 @@ describe('useKitSession', () => {
   })
 
   /**
-   * Receipts on the live document (C3b): an engine that keeps a replica (`info.changes`) answers
-   * the replica's version and the change set since one, so the agent's write in the open editor
+   * Receipts on the live document (C3b): an engine that keeps a KDM state (`info.changes`) answers
+   * the KDM state's version and the change set since one, so the agent's write in the open editor
    * says what it changed, as on the headless path.
    */
   describe('what an agent write changed', () => {
@@ -1049,10 +1049,10 @@ describe('useKitSession', () => {
       expect(changes).toHaveBeenCalledWith('djE=')
     })
 
-    it('does not list changes for an engine without a replica, and refuses ai/changes', async () => {
+    it('does not list changes for an engine without a KDM state, and refuses ai/changes', async () => {
       const { hostPeer } = await mount()
       const failure = await hostPeer.request('ai/changes', { since: 'djE=' }).catch((error: unknown) => error)
-      expect((failure as Error).message).toContain('keeps no replica')
+      expect((failure as Error).message).toContain('keeps no KDM state')
     })
   })
 

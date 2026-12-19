@@ -17,7 +17,7 @@ function fakeKit(options: { readOnly?: boolean } = {}) {
     { id: 'page.shout', title: 'Shout', mutates: true, enabled: true },
     { id: 'page.count', title: 'Count', mutates: false, enabled: true },
   ]
-  const replica = new FakeKitModel(schema, 'page', { title: 'quarterly review' }, {
+  const kdmState = new FakeKitModel(schema, 'page', { title: 'quarterly review' }, {
     readOnly: options.readOnly,
     commands,
     command: (id, _params, origin, kit) => {
@@ -35,20 +35,20 @@ function fakeKit(options: { readOnly?: boolean } = {}) {
   const port: ModelPort = {
     kitId: 'kit.test',
     commands: async () => commands,
-    onChanged: (listener) => replica.onChanged(listener),
+    onChanged: (listener) => kdmState.onChanged(listener),
     model: {
-      describe: async () => replica.describe(),
+      describe: async () => kdmState.describe(),
       batch: async (request) => {
-        const before = replica.version()[3]
-        const result = await replica.batch(request)
-        if (replica.version()[3] !== before) writes.push(request.ops?.length ?? 0)
-        return { ...result, version: replica.version() }
+        const before = kdmState.version()[3]
+        const result = await kdmState.batch(request)
+        if (kdmState.version()[3] !== before) writes.push(request.ops?.length ?? 0)
+        return { ...result, version: kdmState.version() }
       },
     },
   }
   /** A person's edit in the editor. */
-  const personEdit = (title: string) => replica.edit((kit) => kit.set('page', 'title', title))
-  return { replica, port, ran, writes, personEdit, title: () => replica.get('page', 'title') }
+  const personEdit = (title: string) => kdmState.edit((kit) => kit.set('page', 'title', title))
+  return { kdmState, port, ran, writes, personEdit, title: () => kdmState.get('page', 'title') }
 }
 
 const cleanups: Array<() => void> = []
@@ -276,8 +276,8 @@ describe('ExtensionHost', () => {
     `
     const result = (await host.runScript({ source: script, name: 'add shape.mjs' }, 'Slide.test')) as { added: string; kit: string; readOnly: boolean }
     expect(result).toMatchObject({ kit: 'kit.test', readOnly: false })
-    expect(kit.replica.list('page', 'shapes')).toEqual([result.added])
-    expect(kit.replica.text(result.added, 'label')).toBe('From a script')
+    expect(kit.kdmState.list('page', 'shapes')).toEqual([result.added])
+    expect(kit.kdmState.text(result.added, 'label')).toBe('From a script')
     expect(started).toHaveLength(1)
     expect(started[0].disposed).toBe(true)
     await expect(host.runScript({ source: script }, 'Slide.test', ['model.read'])).rejects.toMatchObject({ code: 'permission-denied' })

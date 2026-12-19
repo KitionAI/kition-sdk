@@ -288,7 +288,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
     }
   }
 
-  /** The shell guards ai/run against replica changes. Its model/batch accepts only loads in a viewer. */
+  /** The shell guards ai/run against KDM state changes. Its model/batch accepts only loads in a viewer. */
   async function readBatchCommand(connection: KitConnection, op: Args, loads: Args[]) {
     const at = op.at as AiStep['context'] | undefined
     const context: NonNullable<AiStep['context']> = {}

@@ -2,7 +2,7 @@
 /**
  * The engine worker's read-only guard (`document.readOnly`), driven through its `handle` with a
  * fake kit module document: which calls it refuses by rule, and the backstop that undoes and refuses
- * an allowed call that still committed to the replica.
+ * an allowed call that still committed to the KDM state.
  *
  * The comment backstop reads what a change touched with `@kition/kdm`'s `ChangeAudit`; here the
  * fake engine's change exports are tokens (`{"after": seq}` or `{"snapshot": seq}`) and a stand-in
@@ -84,9 +84,9 @@ const CATALOG: Catalog = [
   { id: 'view.rulers', mutates: true },
 ]
 
-/** A document whose replica version moves on `commits` commands and on `undo`. */
-function fakeDocument(options: { replica?: boolean; commits?: string[]; dirties?: string[] } = {}) {
-  const replica = options.replica ?? true
+/** A document whose KDM state version moves on `commits` commands and on `undo`. */
+function fakeDocument(options: { kdmState?: boolean; commits?: string[]; dirties?: string[] } = {}) {
+  const kdmState = options.kdmState ?? true
   const state = { version: 1, dirty: false, ran: [] as string[], undone: 0, called: [] as string[] }
   const doc = {
     width: 10,
@@ -115,7 +115,7 @@ function fakeDocument(options: { replica?: boolean; commits?: string[]; dirties?
       state.dirty = false
     },
     free: () => undefined,
-    ...(replica
+    ...(kdmState
       ? {
           version: () => new Uint8Array([state.version]),
           undo: () => {
@@ -154,7 +154,7 @@ function fakeDocument(options: { replica?: boolean; commits?: string[]; dirties?
 const manifest = { kitId: 'kit.test', module: 'test', documentClass: 'TestDocument' } as KitModuleManifest
 
 async function open(readOnly: boolean) {
-  await handle({ method: 'open', manifest, name: 'a.pptx', bytes: new ArrayBuffer(1), lent: null, replica: null, readOnly })
+  await handle({ method: 'open', manifest, name: 'a.pptx', bytes: new ArrayBuffer(1), lent: null, kdmState: null, readOnly })
 }
 
 async function refusal(promise: Promise<unknown>) {
@@ -312,7 +312,7 @@ describe('the engine worker, read-only', () => {
     expect(state.ran).toEqual(['slide.go', 'view.zoomIn', 'playhead.set', 'sequence.open', 'file.exportPdf', 'kit.unlisted'])
   })
 
-  it('undoes and refuses an allowed command that committed to the replica anyway', async () => {
+  it('undoes and refuses an allowed command that committed to the KDM state anyway', async () => {
     const state = fakeDocument({ commits: ['view.rulers'] })
     await open(true)
     const error = await refusal(execute('view.rulers'))
@@ -334,8 +334,8 @@ describe('the engine worker, read-only', () => {
     expect(text()).toBe('Hello')
   })
 
-  it('without a replica, undoes and refuses an allowed command that made the document unsaved', async () => {
-    const state = fakeDocument({ replica: false, dirties: ['view.rulers', 'edit.undo'] })
+  it('without a KDM state, undoes and refuses an allowed command that made the document unsaved', async () => {
+    const state = fakeDocument({ kdmState: false, dirties: ['view.rulers', 'edit.undo'] })
     await open(true)
     expect(isReadOnlyError(await refusal(execute('view.rulers')))).toBe(true)
     // An engine without the session's undo is asked for its own Undo command.
@@ -357,7 +357,7 @@ describe('the engine worker, read-only', () => {
     await open(true)
     expect(isReadOnlyError(await refusal(handle({ method: 'markSaved' })))).toBe(true)
     await handle({ method: 'save' })
-    await handle({ method: 'replicaImport', changes: new ArrayBuffer(1), blobs: new ArrayBuffer(0) })
+    await handle({ method: 'kdmStateImport', changes: new ArrayBuffer(1), blobs: new ArrayBuffer(0) })
     expect(state.version).toBe(2)
     expect((await handle({ method: 'invoke', name: 'thumbnail', args: [] })).value).toBe('ok')
   })
@@ -366,11 +366,11 @@ describe('the engine worker, read-only', () => {
     const state = fakeDocument()
     await open(true)
     state.dirty = true
-    const imported = await handle({ method: 'replicaImport', changes: new ArrayBuffer(1), blobs: new ArrayBuffer(0) })
+    const imported = await handle({ method: 'kdmStateImport', changes: new ArrayBuffer(1), blobs: new ArrayBuffer(0) })
     expect((imported.value as { info: { dirty: boolean } }).info.dirty).toBe(false)
   })
 
-  it('refuses an extra that committed to the replica', async () => {
+  it('refuses an extra that committed to the KDM state', async () => {
     const state = fakeDocument()
     ;(fake.doc as Record<string, unknown>).nudge = () => {
       state.version += 1
@@ -413,11 +413,11 @@ const KDM_CATALOG: Catalog = [
 type Step = { apply: () => void; revert: () => void; types: string[] }
 
 /**
- * A document whose replica is a text and its comment threads, with a log of the object types each
+ * A document whose KDM state is a text and its comment threads, with a log of the object types each
  * change touched (`fake.log`) and an undo history of its own: `comment.add` opens a thread,
  * `comment.sneak` opens one and edits the text as well, `text.insert` edits the text; the session's
  * undo takes the last back. `ownerEdit` is another person's edit in the same history. `lazy`: the
- * replica is made when its version is first asked for, as an engine's is.
+ * KDM state is made when its version is first asked for, as an engine's is.
  */
 function kdmDocument(lazy = false) {
   fake.log = []
@@ -496,7 +496,7 @@ function kdmDocument(lazy = false) {
         write(made())
         state.dirty = true
       }
-      // The engine's own history, which holds this replica's edits.
+      // The engine's own history, which holds this KDM state's edits.
       if (command === 'edit.undo') undo()
       if (command === 'edit.redo') redo()
       return '{}'
@@ -508,7 +508,7 @@ function kdmDocument(lazy = false) {
       state.dirty = false
     },
     free: () => undefined,
-    get hasReplica() {
+    get hasKdmState() {
       return state.made
     },
     version: () => {
@@ -547,7 +547,7 @@ function kdmDocument(lazy = false) {
 const commenting = { ...manifest, commentCommands: ['comment.add', 'comment.sneak', 'edit.undo', 'file.save'] } as KitModuleManifest
 
 async function openAs(role: 'commenter' | 'viewer', declared: KitModuleManifest = commenting) {
-  await handle({ method: 'open', manifest: declared, name: 'a.pptx', bytes: new ArrayBuffer(1), lent: null, replica: null, readOnly: true, canComment: role === 'commenter' })
+  await handle({ method: 'open', manifest: declared, name: 'a.pptx', bytes: new ArrayBuffer(1), lent: null, kdmState: null, readOnly: true, canComment: role === 'commenter' })
 }
 
 describe('the engine worker, read-only for a commenter', () => {
@@ -566,7 +566,7 @@ describe('the engine worker, read-only for a commenter', () => {
     expect(isReadOnlyError(await refusal(handle({ method: 'markSaved' })))).toBe(true)
   })
 
-  it("makes the replica for a commenter's first comment, where comments live", async () => {
+  it("makes the KDM state for a commenter's first comment, where comments live", async () => {
     const { threads, state } = kdmDocument(true)
     await openAs('commenter')
     await execute('comment.add')
@@ -656,7 +656,7 @@ describe('the engine worker, read-only for a commenter', () => {
     expect(state.undone).toBe(1)
     expect(text()).toBe('Hello')
     expect(threads()).toBe(0)
-    // What came before (the undo, another replica's edits) is not held against the next comment.
+    // What came before (the undo, another KDM state's edits) is not held against the next comment.
     ownerEdit('> ')
     await execute('comment.add')
     expect(threads()).toBe(1)
@@ -738,11 +738,11 @@ describe('the engine worker, schema versions (KitModel rule M5a)', () => {
     kdmDocument()
     let author: number | null = null
     Object.assign(fake.doc as object, { schemaVersion: () => 1, authorSchemaVersion: () => author })
-    const opened = await handle({ method: 'open', manifest, name: 'a.pptx', bytes: new ArrayBuffer(1), lent: null, replica: null })
+    const opened = await handle({ method: 'open', manifest, name: 'a.pptx', bytes: new ArrayBuffer(1), lent: null, kdmState: null })
     expect((opened.value as { schema: unknown }).schema).toEqual({ reads: 1, newestAuthor: null })
     // A newer kit's change arrives from the room.
     author = 3
-    const imported = await handle({ method: 'replicaImport', changes: new Uint8Array([1]).buffer, blobs: new ArrayBuffer(0) })
+    const imported = await handle({ method: 'kdmStateImport', changes: new Uint8Array([1]).buffer, blobs: new ArrayBuffer(0) })
     expect((imported.value as { info: { schema: unknown } }).info.schema).toEqual({ reads: 1, newestAuthor: 3 })
     // The person's own edits do not read them again.
     author = 4
@@ -750,13 +750,13 @@ describe('the engine worker, schema versions (KitModel rule M5a)', () => {
     expect((edited.value as { info: { schema: unknown } }).info.schema).toEqual({ reads: 1, newestAuthor: 3 })
   })
 
-  it('has none for an engine that does not answer them, or has not made its replica', async () => {
+  it('has none for an engine that does not answer them, or has not made its KDM state', async () => {
     kdmDocument()
-    const opened = await handle({ method: 'open', manifest, name: 'a.pptx', bytes: new ArrayBuffer(1), lent: null, replica: null })
+    const opened = await handle({ method: 'open', manifest, name: 'a.pptx', bytes: new ArrayBuffer(1), lent: null, kdmState: null })
     expect((opened.value as { schema: unknown }).schema).toBeNull()
     kdmDocument(true)
     Object.assign(fake.doc as object, { schemaVersion: () => 1, authorSchemaVersion: () => 2 })
-    const lazy = await handle({ method: 'open', manifest, name: 'a.pptx', bytes: new ArrayBuffer(1), lent: null, replica: null })
+    const lazy = await handle({ method: 'open', manifest, name: 'a.pptx', bytes: new ArrayBuffer(1), lent: null, kdmState: null })
     expect((lazy.value as { schema: unknown }).schema).toBeNull()
   })
 })

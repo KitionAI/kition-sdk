@@ -1,7 +1,7 @@
 /**
- * A read-only replica of a document (plan 2026-11-24, section 4). The Rust KDM is the only writer:
- * a replica here loads its content or a snapshot, follows the changes it exports, in order, and
- * reads objects with the same answers as the Rust `Replica`.
+ * A read-only KDM state of a document (plan 2026-11-24, section 4). The Rust KDM is the only writer:
+ * a KDM state here loads its content or a snapshot, follows the changes it exports, in order, and
+ * reads objects with the same answers as the Rust `KdmState`.
  */
 import { canonical, canonicalText, compareKeys } from './canonical'
 import { docIdOf, parseChangeList } from './change'
@@ -18,10 +18,10 @@ import type { JsonValue } from './value'
 import { Version } from './version'
 
 /** What an import answers for changes of another line; the Rust crate says the same. */
-const OTHER_LINE = "the changes continue another line of changes (another replica's history)"
+const OTHER_LINE = "the changes continue another line of changes (another KDM state's history)"
 /** What an import answers for changes that went another way from the same version; the Rust crate says the same. */
-const DIVERGED = "the changes went another way from this replica's version"
-/** The changes whose actors a replica remembers, to tell a change it has from another of the same number. */
+const DIVERGED = "the changes went another way from this KDM state's version"
+/** The changes whose actors a KDM state remembers, to tell a change it has from another of the same number. */
 const ACTORS_KEPT = 10_000
 
 const isRecord = (value: unknown): value is Record<string, JsonValue> => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -30,7 +30,7 @@ function checkString(what: string, value: unknown): asserts value is string {
   if (typeof value !== 'string') throw new KdmError('invalid-value', `${what} must be a string, not ${value === null ? 'null' : typeof value}`)
 }
 
-/** The store of `content`, checked against `schema` (the Rust `Replica::checked_store`). */
+/** The store of `content`, checked against `schema` (the Rust `KdmState::checked_store`). */
 function checkedStore(schema: Schema, content: Content): Store {
   if (content.kit !== schema.kit) throw errors.schema(`the document belongs to "${content.kit}", not \`${schema.kit}\``)
   if (content.schemaVersion > schema.schemaVersion) throw errors.newerSchema(content.schemaVersion, schema.schemaVersion)
@@ -78,11 +78,11 @@ function objectText(object: StoredObject): string {
   return canonicalText(fields)
 }
 
-export class Replica {
+export class KdmState {
   private store: Store
   private lineage: string | null
   private seq: number
-  /** The actor of each change this replica applied, by its number (the newest `ACTORS_KEPT`). */
+  /** The actor of each change this KDM state applied, by its number (the newest `ACTORS_KEPT`). */
   private actors = new Map<number, string>()
 
   private constructor(
@@ -101,13 +101,13 @@ export class Replica {
    * of another KDM version, (`newer-schema`) one whose minimum schema version (rule M20) is newer
    * than `schema`'s, and (`encoding`) bytes that are not content.
    */
-  static load(schema: Schema, bytes: Uint8Array): Replica {
+  static load(schema: Schema, bytes: Uint8Array): KdmState {
     const value = readJson(bytes, 'not KDM content')
     if (isRecord(value) && value.changes !== undefined) throw errors.encoding('not a snapshot: these are changes only (load a snapshot or content)')
     const content = decodeContent(value)
     const store = checkedStore(schema, content)
     const version = content.version ? Version.at(content.version.lineage, content.version.seq) : Version.empty()
-    return new Replica(schema, store, version)
+    return new KdmState(schema, store, version)
   }
 
   get docId(): string {
@@ -129,14 +129,14 @@ export class Replica {
 
   /**
    * Applies changes or a snapshot the Rust KDM exported and answers the objects whose state
-   * changed, sorted (the Rust `Replica::import_changes`).
+   * changed, sorted (the Rust `KdmState::import_changes`).
    *
-   * Changes: those this replica has already are skipped, so importing twice is harmless; the first
-   * new one must follow this replica's version, else `stale` and nothing changes, as when an
+   * Changes: those this KDM state has already are skipped, so importing twice is harmless; the first
+   * new one must follow this KDM state's version, else `stale` and nothing changes, as when an
    * operation's precondition does not hold. A snapshot replaces the state when it is on this
-   * replica's line and not behind it (or when this replica has applied no change yet), else
+   * KDM state's line and not behind it (or when this KDM state has applied no change yet), else
    * `stale`. Bytes that are neither are `encoding`; another document's are `wrong-document`;
-   * changes that raise the minimum schema version above this replica's schema are
+   * changes that raise the minimum schema version above this KDM state's schema are
    * `newer-schema`. A refused import changes nothing.
    */
   importChanges(bytes: Uint8Array): ObjectId[] {
@@ -152,7 +152,7 @@ export class Replica {
   private importChangeList(value: Record<string, JsonValue>): ObjectId[] {
     const list = parseChangeList(value, this.schema)
     if (list.lineage !== this.lineage) throw errors.stale(OTHER_LINE)
-    if (list.after > this.seq) throw errors.stale(`the changes follow version ${list.after}; this replica is at ${this.seq}`)
+    if (list.after > this.seq) throw errors.stale(`the changes follow version ${list.after}; this KDM state is at ${this.seq}`)
     const mine = this.actors.get(list.after)
     if (list.afterActor !== null && mine !== undefined && mine !== list.afterActor) throw errors.stale(DIVERGED)
     const start = this.seq
@@ -203,7 +203,7 @@ export class Replica {
     if (!version) throw errors.stale('content without a version continues no line of changes')
     const fresh = this.seq === 0 && this.actors.size === 0
     if (!(fresh || (version.lineage === this.lineage && version.seq >= this.seq))) {
-      throw errors.stale(`the snapshot is not ahead of this replica on its line (it is at ${version.seq})`)
+      throw errors.stale(`the snapshot is not ahead of this KDM state on its line (it is at ${version.seq})`)
     }
     if (version.lineage === this.lineage && version.seq === this.seq) return []
     const store = checkedStore(this.schema, content)

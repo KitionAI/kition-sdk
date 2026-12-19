@@ -15,7 +15,7 @@ export async function mountViewer(element: HTMLElement, options: EmbedViewerOpti
   if (!file?.name) throw new TypeError('the viewer needs the file name: it picks the kit by its extension')
   // The viewer reads and stamps the file and nothing else: the kit's saves are refused in view
   // mode before they reach the storage, it is given no `create` (exports make no files), and it
-  // keeps no replica.
+  // keeps no KDM state.
   const storage: StorageProvider = {
     read: (fileId) => options.storage.read(fileId),
     stamp: (fileId) => options.storage.stamp(fileId),

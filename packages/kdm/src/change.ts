@@ -1,7 +1,7 @@
 /**
- * The change lists the Rust KDM exports (`Replica::export_changes`), read: `{kdm, docId, lineage,
+ * The change lists the Rust KDM exports (`KdmState::export_changes`), read: `{kdm, docId, lineage,
  * after: {seq, actor}, changes: [{seq, actor, origin, ops}]}`. Each change's operations are as the
- * exporting replica applied them. A change list travels between the replicas of one session; it
+ * exporting KDM state applied them. A change list travels between the KDM states of one session; it
  * is never written into a file.
  */
 import { checkUuid } from './content'
@@ -34,7 +34,7 @@ export function docIdOf(value: JsonValue): string {
   return checkUuid(value.docId, '`docId`')
 }
 
-/** The change list in `value` (the Rust `Replica::import_change_list` reading). */
+/** The change list in `value` (the Rust `KdmState::import_change_list` reading). */
 export function parseChangeList(value: Record<string, JsonValue>, schema: Schema): ChangeList {
   const bad = (what: string) => errors.encoding(`not KDM changes: no valid \`${what}\``)
   let lineage: string
@@ -77,7 +77,7 @@ const ANY_SCHEMA: Schema = { kdm: 1, kit: '', schemaVersion: 0, root: '', types:
 
 /**
  * Reads the change list in `bytes` (a kit engine's `exportChanges`, the Rust
- * `Replica::export_changes`): the document, the line and the version it follows, and each change
+ * `KdmState::export_changes`): the document, the line and the version it follows, and each change
  * with its number, actor, origin (`[kind, principal, label, schemaVersion]` read as an
  * {@link Origin}) and operations, checked as an import checks them. Kit tests read who made each
  * change with it instead of parsing the JSON. Bytes that are not KDM changes, or a snapshot (the

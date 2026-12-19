@@ -186,7 +186,7 @@ export type InitializeParams = {
   locale: string
   /** The host's own shortcuts, as `Cmd+N`; the kit forwards them (`host/shortcut`). */
   shortcuts: string[]
-  /** Optional host methods this host serves: `agent`, `pick-file`, `replica`, `checkpoints`, `view-state`, `customize`, `lease`, `presence`, `files`, `files-pick`, `files-open`, `print`, `generate`, `action:<id>`, `open-file`, `open-url`, `describe-file`, `links-pick`, `fetch-image`, `lend-fonts`. */
+  /** Optional host methods this host serves: `agent`, `pick-file`, `kdm-state`, `checkpoints`, `view-state`, `customize`, `lease`, `presence`, `files`, `files-pick`, `files-open`, `print`, `generate`, `action:<id>`, `open-file`, `open-url`, `describe-file`, `links-pick`, `fetch-image`, `lend-fonts`. */
   capabilities: string[]
   /**
    * The capability sets this host serves (Kition platform `docs/platform/index.md` section 3), such as
@@ -204,22 +204,22 @@ export type DocumentState = { dirty: boolean; revision: number; title: string }
 export type WriteMode = 'save' | 'export' | 'create'
 
 /**
- * A document's replica as the host stores it (capability `replica`, protocol section 7): the KDM
+ * A document's KDM state as the host stores it (capability `kdm-state`, protocol section 7): the KDM
  * snapshot (the document's content and its version, opaque bytes to the host), the blobs it
  * references, and the stamp of the file it was saved with.
  */
-export type StoredReplica = { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }
+export type StoredKdmState = { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }
 
 /**
- * A replica as the kit writes it (`host/replicaWrite`): the stored replica and `version`, the
- * version `snapshot` holds (UI-R6), as `replica/version` encodes it. A host fills a checkpoint's
+ * A KDM state as the kit writes it (`host/kdmStateWrite`): the stored KDM state and `version`, the
+ * version `snapshot` holds (UI-R6), as `kdmState/version` encodes it. A host fills a checkpoint's
  * `version` with it.
  */
-export type WrittenReplica = StoredReplica & { version: ArrayBuffer }
+export type WrittenKdmState = StoredKdmState & { version: ArrayBuffer }
 
 /**
  * A checkpoint of a document's history as the host keeps it (capability `checkpoints`, protocol
- * section 7m): one state of the document, kept as the snapshot of the replica write that recorded
+ * section 7m): one state of the document, kept as the snapshot of the KDM state write that recorded
  * it (`host/checkpointRead` answers it). `time` is in milliseconds since the Unix epoch; `origin`
  * is who made it (`kit` for the kit's own, the host's `save`, `agent`, ...); `version` is the
  * version that snapshot holds, base64, as `ai/version` answers it.
@@ -234,7 +234,7 @@ export type KitCheckpoint = {
   version: string
 }
 
-/** What a kit asks to record with `host/replicaWrite` (capability `checkpoints`): the write and the checkpoint are one step. */
+/** What a kit asks to record with `host/kdmStateWrite` (capability `checkpoints`): the write and the checkpoint are one step. */
 export type KitCheckpointRequest = { label?: string; description?: string; author?: string; origin?: typeof KIT_CHECKPOINT_ORIGIN }
 
 /** The origin of the checkpoints a kit makes: the only ones it may update or delete. */
@@ -252,7 +252,7 @@ export type KitCheckpointErrorReason = (typeof CHECKPOINT_ERROR_REASONS)[number]
 /**
  * A kit's per-document, per-person view state as the host keeps it (capability `view-state`,
  * protocol section 7n): where the person was, zoom, panels. Kept in the host's own data, never in
- * the workspace, the replica, or the file. `state` is the kit's JSON (versioned by the kit),
+ * the workspace, the KDM state, or the file. `state` is the kit's JSON (versioned by the kit),
  * `bytes` an optional binary part.
  */
 export type KitViewState = { state: Record<string, unknown> | null; bytes?: ArrayBuffer }
@@ -342,7 +342,7 @@ export type DocumentChangeBy = { by: 'person' | 'agent' } | { by: 'system'; orig
  */
 /** `draft: true` runs the batch on the agent's draft (capability `draft-model`, section 7d). */
 export type ModelBatchParams = { origin?: unknown; ops?: Array<Record<string, unknown>>; load?: Array<Record<string, unknown>>; schema?: object; draft?: boolean }
-/** `version` is the kit's replica version after the batch, when it has one. */
+/** `version` is the kit's KDM state version after the batch, when it has one. */
 export type ModelBatchResult = { refs: Record<string, string>; results: unknown[]; loaded: Array<{ id: string; type: string; fields: Record<string, unknown> }>; version?: ArrayBuffer | null }
 export type ModelErrorData = { code: 'invalid-op' | 'not-found' | 'invalid-value' | 'read-only' | 'command-failed'; index: number | null; message: string }
 
@@ -432,7 +432,7 @@ export function parsePeers(value: unknown): KitPeerPresence[] {
 
 /**
  * The schema versions of the kit's document (section 7f; standard 2.0 rule
- * M5a): `reads` is the schema version the kit's replica reads, `newestAuthor` the newest one its
+ * M5a): `reads` is the schema version the kit's KDM state reads, `newestAuthor` the newest one its
  * changes were written under, which is above `reads` when a newer kit edited the document.
  */
 export type KitSchemaReport = { reads: number; newestAuthor: number }
@@ -448,7 +448,7 @@ export function parseSchemaReport(value: unknown): KitSchemaReport | null {
 
 /**
  * An agent's draft of the document (capability `draft`, section 7d; standard 2.0 A12 to A15): a
- * fork of the document's replica the agent edits instead of the live document. `open` while the
+ * fork of the document's KDM state the agent edits instead of the live document. `open` while the
  * agent works on it, `ready` once it asks for review; `none` when there is no draft.
  */
 export type DraftState = 'none' | 'open' | 'ready'
@@ -467,7 +467,7 @@ export type DraftComparison = { summary: DraftSummary; before: string | null; af
 /** Who a merge is recorded as: the agent, on behalf of the person who started it. */
 export type DraftOrigin = { kind: 'agent'; principal: string; label?: string }
 
-/** Who restores an earlier state (`replica/restore`): the person, one step of their undo. */
+/** Who restores an earlier state (`kdmState/restore`): the person, one step of their undo. */
 export type RestoreOrigin = { kind: 'person'; principal: string; label?: string }
 
 /** What a diagnostic is about (KHP A21); none set means the whole document. Pages and slides count from 1. */
@@ -830,7 +830,7 @@ export const SERVICE_PEOPLE_LIMIT = 256
  * anchored text (shown when the anchor is gone), `label` a short name of the place ("B4", "Slide 3").
  * Where a kit has them: `area` a rectangle in the units of `point` (a selection's bounds in an
  * image), `time` a time on the composition's or sequence's time in ticks, and `node` a node of the
- * kit's own tree by its number, when no object of the replica stands for it (a design's layer).
+ * kit's own tree by its number, when no object of the KDM state stands for it (a design's layer).
  * An anchor names `ids`, a `page`, or both.
  */
 export type KitCommentAnchor = {
@@ -980,7 +980,7 @@ export function parseServiceParams(value: unknown): KitServiceParams | null {
  * Opening (capabilities `open-file` and `open-url`, section 7i; KitLinks 1.0
  * section 5): the kit asks the host to open a workspace file or a web address, only from a
  * person's gesture (OP1, OP6). `linkRef` names the target as the document stores it: a path
- * relative to the document's folder, a bare name the host resolves (LR4), or a replica id.
+ * relative to the document's folder, a bare name the host resolves (LR4), or a KDM state id.
  */
 export type KitLinkRef = { path?: string; name?: string; docId?: string }
 /** `host/open`: `view` is where to show the target (OP3); `create` makes a missing target first (OP4), with `kit` picking the kit when several create its extension. */
@@ -1191,7 +1191,7 @@ export type HostToKit = {
   'ai/inspect': [{ draft?: boolean; context?: AiStep['context']; part?: number; origin?: 'system'; times?: AiTimes }, Record<string, unknown>]
   'ai/commands': [{ query: string }, Array<Record<string, unknown>>]
   'ai/run': [AiRunParams, AiRunResult]
-  /** (2.9, capability `changes`) The replica's version, base64, as Kit Process Protocol's `model.version`. */
+  /** (2.9, capability `changes`) The KDM state's version, base64, as Kit Process Protocol's `model.version`. */
   'ai/version': [Record<string, never>, { version: string }]
   /** Read-only kit callbacks, in the agent's call context (capability `premises`). */
   'ai/premise': [{ method: string; params: Record<string, unknown> }, unknown]
@@ -1217,25 +1217,25 @@ export type HostToKit = {
   'ui/elements': [Record<string, never>, KitUiElement[]]
   'history/showAuthors': [KitHistoryAuthor[], Record<string, never>]
   'history/clearAuthors': [Record<string, never>, Record<string, never>]
-  'replica/touchedObjects': [{ batches: ArrayBuffer[] }, { objects: string[][] }]
-  'replica/liveStart': [{ seq: number }, Record<string, never>]
+  'kdmState/touchedObjects': [{ batches: ArrayBuffer[] }, { objects: string[][] }]
+  'kdmState/liveStart': [{ seq: number }, Record<string, never>]
   /** Ordered structural edits accompany exactly these bytes, including on retry. */
-  'replica/liveExport': [Record<string, never>, LiveExport]
+  'kdmState/liveExport': [Record<string, never>, LiveExport]
   /** Deliver the accepted move list once with its batch. */
-  'replica/liveReceive': [{ seq: number } & LiveExport, { damage: unknown }]
-  'replica/liveAccept': [{ seq: number; changes: ArrayBuffer }, Record<string, never>]
-  'replica/version': [Record<string, never>, { version: ArrayBuffer }]
-  'replica/export': [{ since: ArrayBuffer }, { changes: ArrayBuffer; blobs: ArrayBuffer }]
+  'kdmState/liveReceive': [{ seq: number } & LiveExport, { damage: unknown }]
+  'kdmState/liveAccept': [{ seq: number; changes: ArrayBuffer }, Record<string, never>]
+  'kdmState/version': [Record<string, never>, { version: ArrayBuffer }]
+  'kdmState/export': [{ since: ArrayBuffer }, { changes: ArrayBuffer; blobs: ArrayBuffer }]
   /** `damage` is what went stale on screen, as the kit's engine reports it. */
-  'replica/import': [{ changes: ArrayBuffer; blobs: ArrayBuffer }, { damage: unknown }]
-  /** The replica's own id, when the kit's engine has one; `null` otherwise. */
-  'replica/info': [Record<string, never>, { docId: string | null }]
+  'kdmState/import': [{ changes: ArrayBuffer; blobs: ArrayBuffer }, { damage: unknown }]
+  /** The KDM state's own id, when the kit's engine has one; `null` otherwise. */
+  'kdmState/info': [Record<string, never>, { docId: string | null }]
   /**
    * Writes the state `snapshot` holds (a checkpoint's, as `host/checkpointRead` answers it) over
    * the document as one change of `origin`, one step of the person's undo; `blobs` are the blobs
    * it needs. `damage` is what went stale on screen.
    */
-  'replica/restore': [{ snapshot: ArrayBuffer; blobs: ArrayBuffer; origin: RestoreOrigin }, { damage: unknown }]
+  'kdmState/restore': [{ snapshot: ArrayBuffer; blobs: ArrayBuffer; origin: RestoreOrigin }, { damage: unknown }]
   'model/describe': [{ schema?: object }, Record<string, unknown>]
   'model/batch': [ModelBatchParams, ModelBatchResult]
   /** Whether the kit finds each anchor in the document now (capability `comment-anchors`, section 7k). */
@@ -1247,7 +1247,7 @@ export type HostNotifications = {
   'document/fileChanged': { version: string }
   /**
    * The file is now `version`, and this session's document already holds what it holds (minor
-   * version 2.6): another session of a co-edited room saved a state this replica has. The kit takes
+   * version 2.6): another session of a co-edited room saved a state this KDM state has. The kit takes
    * `version` as the one it last read or wrote, keeps its unsaved mark, and raises no conflict.
    */
   'document/held': { version: string }
@@ -1275,13 +1275,13 @@ export type KitToHost = {
   'host/write': [{ path: string; bytes: ArrayBuffer; mode: WriteMode; expected?: string | null }, { path: string; version: string }]
   'host/pick': [{ purpose: string; accept: string[] }, { path: string | null }]
   'host/openAgent': [{ prompt?: string }, Record<string, never>]
-  'host/replicaRead': [{ path: string }, StoredReplica | null]
+  'host/kdmStateRead': [{ path: string }, StoredKdmState | null]
   /**
-   * Stores the replica, `version` the version its snapshot holds (UI-R6); with `checkpoint`
+   * Stores the KDM state, `version` the version its snapshot holds (UI-R6); with `checkpoint`
    * (capability `checkpoints`, section 7m) it also records a checkpoint at that `version`, in the
    * same step, and answers it.
    */
-  'host/replicaWrite': [{ path: string; checkpoint?: KitCheckpointRequest } & WrittenReplica, { checkpoint?: KitCheckpoint }]
+  'host/kdmStateWrite': [{ path: string; checkpoint?: KitCheckpointRequest } & WrittenKdmState, { checkpoint?: KitCheckpoint }]
   /** The document's checkpoints, newest first: only labelled ones with `labelled`, older than the checkpoint `before`, at most `limit` (capability `checkpoints`). */
   'host/checkpointList': [{ path: string; labelled?: boolean; before?: string; limit?: number }, { checkpoints: KitCheckpoint[]; more: boolean }]
   /** Renames or redescribes one of the kit's own checkpoints (`origin: "kit"`); an empty string removes the field. */
@@ -1380,7 +1380,7 @@ export type KitNotifications = {
   'document/changed': DocumentState & DocumentChangeBy
   'host/notify': { level: 'info' | 'success' | 'warning' | 'error'; title: string; description?: string; color?: string }
   'host/shortcut': { key: string; code: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }
-  'replica/changed': { version: ArrayBuffer }
+  'kdmState/changed': { version: ArrayBuffer }
   /** A host button was pressed (section 9). */
   'ui/action': { id: string; document: { path: string; dirty: boolean; revision: number } }
   /** A newer kit edited the document (section 7f): the host shows a notice that never blocks. */
@@ -1481,7 +1481,7 @@ export class KitPeer<
       try {
         const result = await handler(message.params as never)
         // Answers are copied: the answering side may still hold what it answered (a cached file).
-        // `null` is an answer (`host/replicaRead` with nothing stored); only no value becomes `{}`.
+        // `null` is an answer (`host/kdmStateRead` with nothing stored); only no value becomes `{}`.
         this.post({ jsonrpc: '2.0', id: message.id, result: result === undefined ? {} : result })
       } catch (error) {
         const failure = error instanceof KitRpcError ? error : new KitRpcError(-32000, error instanceof Error ? error.message : String(error))

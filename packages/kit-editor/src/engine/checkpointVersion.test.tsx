@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 /**
  * A labelled checkpoint names the document exactly as it was saved (Kit UI protocol UI-R6, UI-C1;
- * regressions/issue-checkpoint-version-at-save). `saveCheckpoint` takes the replica's version with
- * the saved bytes and sends it in the replica write, so an edit made while the file write and the
- * replica write are pending is not in the checkpoint: reading it back gives the saved content.
+ * regressions/issue-checkpoint-version-at-save). `saveCheckpoint` takes the KDM state's version with
+ * the saved bytes and sends it in the KDM state write, so an edit made while the file write and the
+ * KDM state write are pending is not in the checkpoint: reading it back gives the saved content.
  */
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { KitCheckpoint, KitHost, KitWrittenReplica } from './kitHost'
+import type { KitCheckpoint, KitHost, KitWrittenKdmState } from './kitHost'
 import type { KitModuleManifest } from './kitModule'
 import { useKitDocument } from './useKitDocument'
 
@@ -25,8 +25,8 @@ const decode = (bytes: ArrayBuffer | Uint8Array) => new TextDecoder().decode(byt
 const base64 = (bytes: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
 
 /**
- * An engine answering in order, as its worker does. Its replica's version is its revision, and it
- * keeps the content at every version, as a replica derives the content at a checkpoint's version.
+ * An engine answering in order, as its worker does. Its KDM state's version is its revision, and it
+ * keeps the content at every version, as a KDM state derives the content at a checkpoint's version.
  */
 function workerEngine() {
   const state = { edits: [] as string[], revision: 0, saved: 0 }
@@ -50,13 +50,13 @@ function workerEngine() {
       })
       return null
     }),
-    saveWithReplica: vi.fn(() =>
+    saveWithKdmState: vi.fn(() =>
       answer(() => {
         const content = state.edits.join(',')
-        return { bytes: encode(content), replica: { snapshot: encode(content).buffer as ArrayBuffer, blobs: new ArrayBuffer(0), version: version() }, revision: state.revision }
+        return { bytes: encode(content), kdmState: { snapshot: encode(content).buffer as ArrayBuffer, blobs: new ArrayBuffer(0), version: version() }, revision: state.revision }
       }),
     ),
-    replicaVersion: vi.fn(() => answer(version)),
+    kdmStateVersion: vi.fn(() => answer(version)),
     markSaved: vi.fn(async (revision?: number) => {
       engine.info = await answer(() => {
         if (revision == null || revision === state.revision) state.saved = state.revision
@@ -70,12 +70,12 @@ function workerEngine() {
 }
 
 /**
- * A host keeping replicas and checkpoints as the protocol says: it records a checkpoint keeping the
+ * A host keeping KDM states and checkpoints as the protocol says: it records a checkpoint keeping the
  * write's snapshot, at the version the write carries. Its file write waits for `release`.
  */
 function checkpointHost() {
   const files: string[] = []
-  const replicas: KitWrittenReplica[] = []
+  const kdmStates: KitWrittenKdmState[] = []
   const checkpoints: Array<{ checkpoint: KitCheckpoint; snapshot: ArrayBuffer }> = []
   let release = () => undefined as void
   const writing = new Promise<void>((resolve) => {
@@ -89,12 +89,12 @@ function checkpointHost() {
       await writing
       return 'v2'
     },
-    replicaRead: async () => null,
-    replicaWrite: async (_path, replica, request) => {
-      replicas.push(replica)
+    kdmStateRead: async () => null,
+    kdmStateWrite: async (_path, kdmState, request) => {
+      kdmStates.push(kdmState)
       if (!request) return null
-      const checkpoint: KitCheckpoint = { id: `c${checkpoints.length + 1}`, time: 1, origin: 'kit', ...(request.label ? { label: request.label } : {}), version: base64(replica.version) }
-      checkpoints.push({ checkpoint, snapshot: replica.snapshot.slice(0) })
+      const checkpoint: KitCheckpoint = { id: `c${checkpoints.length + 1}`, time: 1, origin: 'kit', ...(request.label ? { label: request.label } : {}), version: base64(kdmState.version) }
+      checkpoints.push({ checkpoint, snapshot: kdmState.snapshot.slice(0) })
       return checkpoint
     },
     checkpoints: {
@@ -107,7 +107,7 @@ function checkpointHost() {
       },
     },
   }
-  return { host, files, replicas, release }
+  return { host, files, kdmStates, release }
 }
 
 const manifest = { kitId: 'kit.test' } as KitModuleManifest
@@ -119,7 +119,7 @@ afterEach(() => {
 describe('saveCheckpoint names the saved state (UI-R6, issue-checkpoint-version-at-save)', () => {
   it('an edit made while the writes are pending is not in the labelled checkpoint', async () => {
     const { engine, contentAt } = workerEngine()
-    const { host, files, replicas, release } = checkpointHost()
+    const { host, files, kdmStates, release } = checkpointHost()
     const current = {} as { session: ReturnType<typeof useKitDocument<null>> }
     function Probe() {
       current.session = useKitDocument(host, manifest, 'a.kit', false, () => null)
@@ -138,13 +138,13 @@ describe('saveCheckpoint names the saved state (UI-R6, issue-checkpoint-version-
       await vi.waitFor(() => expect(files).toHaveLength(1))
       await current.session.run('edit.two', {})
       // The document is now past the saved state: a version asked now would name the edit.
-      expect(new Uint8Array(await engine.replicaVersion())).toEqual(new Uint8Array([2]))
+      expect(new Uint8Array(await engine.kdmStateVersion())).toEqual(new Uint8Array([2]))
       release()
       checkpoint = await saving
     })
 
     expect(files).toEqual(['edit.one'])
-    expect(replicas).toHaveLength(1)
+    expect(kdmStates).toHaveLength(1)
     const recorded = checkpoint as KitCheckpoint | null
     expect(recorded).toMatchObject({ label: 'Sent to print', version: base64(new Uint8Array([1]).buffer) })
     // Read back: the stored snapshot and the content at the checkpoint's version are the saved bytes'.

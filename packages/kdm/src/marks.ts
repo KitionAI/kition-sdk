@@ -6,7 +6,7 @@ import { canonicalText, compareKeys } from './canonical'
 import type { JsonValue } from './value'
 
 /**
- * One run of a text field: characters that carry the same marks. `Replica.textDelta` reads a
+ * One run of a text field: characters that carry the same marks. `KdmState.textDelta` reads a
  * text field as runs in order; adjacent runs differ in their marks, no run is empty, and
  * `attributes` holds only the field's declared marks, keys sorted, values in canonical form. A run
  * without marks has no `attributes`.

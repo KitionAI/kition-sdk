@@ -5,7 +5,7 @@ import type { KitModuleManifest } from './kitModule'
 import type { KitCheckpoint, KitCheckpointRequest, KitHost, KitViewState } from './kitHost'
 import { NOTHING, owedDamage } from './owedDamage'
 import type { RasterRect } from './rasterViewport'
-import { replicaToOpen, writeWithReplica } from './replica'
+import { kdmStateToOpen, writeWithKdmState } from './kdmState'
 import { ReadOnlyError } from './readOnly'
 import type { Origin } from '@kition/kdm'
 import type { AxisMove, RestoreOrigin } from '@kition/kit-ui-protocol'
@@ -181,7 +181,7 @@ export function orderCommands(tool: object, order: CommandOrder): () => void {
   }
 }
 
-/** How a document follows its file and its stored replica (`useKitDocument`). */
+/** How a document follows its file and its stored KDM state (`useKitDocument`). */
 export type KitDocumentOptions = {
   /** Move anchors owned by the page after a successful remote batch and before repaint. */
   remoteAxisMoves?: (moves: readonly AxisMove[]) => void
@@ -196,7 +196,7 @@ export type KitDocumentOptions = {
   followFile?: (engine: KitEngine, stamp: string) => boolean | Promise<boolean>
   /**
    * The person's view state to keep with the host after each save (Kit UI protocol section 7n,
-   * capability `view-state`): never in the file or the replica. A failed write never fails the
+   * capability `view-state`): never in the file or the KDM state. A failed write never fails the
    * save; without the capability nothing is written. Read it back with `readViewState`.
    */
   viewState?: () => KitViewState | null | undefined
@@ -227,12 +227,12 @@ export function isFileChangedError(error: unknown): error is FileChangedError {
 }
 
 /**
- * A problem with the document's data the host keeps beside its file (its replica), which the
+ * A problem with the document's data the host keeps beside its file (its KDM state), which the
  * person must be told of once per document session (`useKitDocument`'s `dataProblem`):
- * - `unreadable`: a replica is stored but the host could not read it. The document opened from its
- *   file without its comments and history, and no replica is written over the stored one for the
+ * - `unreadable`: a KDM state is stored but the host could not read it. The document opened from its
+ *   file without its comments and history, and no KDM state is written over the stored one for the
  *   rest of the session (the file still saves), so a retry or a newer kit can read it;
- * - `unkept`: the host could not store the replica (or the engine could not take it), so comments
+ * - `unkept`: the host could not store the KDM state (or the engine could not take it), so comments
  *   of a format without comments, or a commenter's (UI-R7), may not be kept.
  */
 export type KitDataProblem = 'unreadable' | 'unkept'
@@ -251,11 +251,11 @@ function errorText(error: unknown) {
  * While the tab is active it follows the file: when the agent saves a new
  * version the document reloads, unless there are unsaved edits, which raise
  * `conflict`. `describe` turns the engine's `inspect()` JSON into what the
- * kit's editor shows; `host` reads and writes the file, and keeps its replica when it can
- * (`replicaRead`, `replicaWrite`): the document then opens with the stored replica (UI-R1).
+ * kit's editor shows; `host` reads and writes the file, and keeps its KDM state when it can
+ * (`kdmStateRead`, `kdmStateWrite`): the document then opens with the stored KDM state (UI-R1).
  * `options.readOnly` opens it for viewing: the engine refuses edits and `save` refuses to write;
  * `options.canComment` (a commenter) lets the manifest's `commentCommands` through all the same.
- * `dataProblem` says the host's replica could not be read or kept (`KitDataProblem`): the editor
+ * `dataProblem` says the host's KDM state could not be read or kept (`KitDataProblem`): the editor
  * tells the person; it moves only to a problem not told yet in the session (the path).
  * See `KitDocumentOptions` for the rest.
  */
@@ -280,8 +280,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const [conflict, setConflict] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [dataProblem, setDataProblem] = useState<KitDataProblem | null>(null)
-  /** The stored replica could not be read in this session (the path): no replica is written over it. */
-  const replicaHeld = useRef(false)
+  /** The stored KDM state could not be read in this session (the path): no KDM state is written over it. */
+  const kdmStateHeld = useRef(false)
   const unkept = useCallback(() => setDataProblem((problem) => problem ?? 'unkept'), [])
   const repaintsRef = useRef<ReturnType<typeof repaintStore> | null>(null)
   repaintsRef.current ??= repaintStore()
@@ -329,18 +329,18 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       const { bytes, stamp } = await host.read(path)
       if (!isCurrent()) return
       let unreadable = false
-      const stored = await replicaToOpen(host, path, stamp, () => void (unreadable = true))
+      const stored = await kdmStateToOpen(host, path, stamp, () => void (unreadable = true))
       if (!isCurrent()) return
       const started = performance.now()
       const name = path.split('/').filter(Boolean).pop() || path
-      const next = await KitEngine.open(manifest, name, bytes, host.lend?.(path) ?? null, host.replicaWrite ? { stored, follow: true } : null, readOnly, canComment, host.fonts ?? null)
+      const next = await KitEngine.open(manifest, name, bytes, host.lend?.(path) ?? null, host.kdmStateWrite ? { stored, follow: true } : null, readOnly, canComment, host.fonts ?? null)
       setOpenMs(Math.round(performance.now() - started))
       if (!isCurrent()) {
         next.dispose()
         return
       }
       if (unreadable) {
-        replicaHeld.current = true
+        kdmStateHeld.current = true
         setDataProblem('unreadable')
       }
       const previous = docRef.current
@@ -369,7 +369,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   useEffect(() => () => {
     docRef.current?.dispose()
     docRef.current = null
-    replicaHeld.current = false
+    kdmStateHeld.current = false
     setDataProblem(null)
   }, [path])
 
@@ -545,7 +545,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    */
   const viewStateRef = useRef(options.viewState)
   viewStateRef.current = options.viewState
-  /** Saves; with `checkpoint`, records one with the replica write and answers it (`null` when none was). */
+  /** Saves; with `checkpoint`, records one with the KDM state write and answers it (`null` when none was). */
   const saveWith = useCallback(async (checkpoint?: KitCheckpointRequest): Promise<KitCheckpoint | null> => {
     const open = docRef.current
     if (!open) return null
@@ -561,17 +561,17 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         setConflict(true)
         throw new FileChangedError(path)
       }
-      // A stored replica that could not be read is not written over (`replicaHeld`): the file alone saves.
-      const keepsReplica = Boolean(host.replicaWrite) && !replicaHeld.current
-      const saved = await ordered(async () => (keepsReplica ? open.saveWithReplica() : { ...(await open.serialize()), replica: null }))
-      const { bytes, replica, revision } = saved
-      if ('replicaError' in saved && saved.replicaError !== undefined) {
-        console.warn('[kit] the engine could not take the document replica to store', saved.replicaError)
+      // A stored KDM state that could not be read is not written over (`kdmStateHeld`): the file alone saves.
+      const keepsKdmState = Boolean(host.kdmStateWrite) && !kdmStateHeld.current
+      const saved = await ordered(async () => (keepsKdmState ? open.saveWithKdmState() : { ...(await open.serialize()), kdmState: null }))
+      const { bytes, kdmState, revision } = saved
+      if ('kdmStateError' in saved && saved.kdmStateError !== undefined) {
+        console.warn('[kit] the engine could not take the document KDM state to store', saved.kdmStateError)
         unkept()
       }
       let recorded: KitCheckpoint | null = null
       const view = viewStateRef.current?.()
-      stampRef.current = await writeWithReplica(host, path, bytes, replica, known, {
+      stampRef.current = await writeWithKdmState(host, path, bytes, kdmState, known, {
         ...(checkpoint ? { checkpoint, recorded: (answer: KitCheckpoint | null) => void (recorded = answer) } : {}),
         ...(view !== undefined ? { viewState: view } : {}),
         unkept,
@@ -593,31 +593,31 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   }, [saveWith])
   /**
    * Saves and records a checkpoint of the version saved (a "saved version" the person named), in
-   * the same replica write (Kit UI protocol section 7m), at the version taken with the saved bytes
+   * the same KDM state write (Kit UI protocol section 7m), at the version taken with the saved bytes
    * (UI-R6): an edit made while the writes are pending is not in it. Answers it; `null` when the
    * host keeps no checkpoints (the file is saved all the same).
    */
   const saveCheckpoint = useCallback((checkpoint: KitCheckpointRequest = {}) => saveWith(checkpoint), [saveWith])
 
   // A commenter's comments (a read-only session's comment commands, `canComment`) are in the
-  // replica, and a read-only document is never saved, so no save writes them. Once one of their
-  // commands changed the replica, the replica alone is written (`host/replicaWrite`) under the stamp
+  // KDM state, and a read-only document is never saved, so no save writes them. Once one of their
+  // commands changed the KDM state, the KDM state alone is written (`host/kdmStateWrite`) under the stamp
   // of the file as it was read, and the file is not: the host gives it back on the next opening
   // (UI-R1), which shows the comments. Written as soon as the change is in (one write at a time, the
   // last change written after the one in flight), so it is kept before the document closes. Not
-  // when the host keeps the replica live (`replica/liveStart`, it has the comments), nor for a
-  // session that may edit, whose replica goes with each save as before. Nor over a stored replica
-  // that could not be read (`replicaHeld`). A failure is told to the person (`dataProblem`).
+  // when the host keeps the KDM state live (`kdmState/liveStart`, it has the comments), nor for a
+  // session that may edit, whose KDM state goes with each save as before. Nor over a stored KDM state
+  // that could not be read (`kdmStateHeld`). A failure is told to the person (`dataProblem`).
   const live = useRef(false)
-  /** The replica version the host holds for this document: the one opened with, then each written. */
+  /** The KDM state version the host holds for this document: the one opened with, then each written. */
   const kept = useRef<{ doc: KitEngine | null; version: string | null }>({ doc: null, version: null })
-  const replicaNow = info?.replica ? Array.from(info.replica).join(',') : null
-  if (kept.current.doc !== doc) kept.current = { doc, version: replicaNow }
-  const keepsComments = canComment && Boolean(host.replicaWrite)
+  const kdmStateNow = info?.kdmState ? Array.from(info.kdmState).join(',') : null
+  if (kept.current.doc !== doc) kept.current = { doc, version: kdmStateNow }
+  const keepsComments = canComment && Boolean(host.kdmStateWrite)
   const writing = useRef<{ running: Promise<void> | null; again: boolean }>({ running: null, again: false })
   const keepComments = useCallback(() => {
     const open = docRef.current
-    if (!open || !host.replicaWrite || live.current || replicaHeld.current) return
+    if (!open || !host.kdmStateWrite || live.current || kdmStateHeld.current) return
     const held = writing.current
     if (held.running) {
       held.again = true
@@ -625,13 +625,13 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     }
     held.running = (async () => {
       try {
-        const replica = await ordered(() => open.replicaSnapshot())
+        const kdmState = await ordered(() => open.kdmStateSnapshot())
         const stamp = stampRef.current ?? (await host.stamp(path).catch(() => null))
-        if (!replica || !stamp || docRef.current !== open) return
-        // Read before the write: the frame transfers the replica's buffers to the host, which
+        if (!kdmState || !stamp || docRef.current !== open) return
+        // Read before the write: the frame transfers the KDM state's buffers to the host, which
         // detaches them here.
-        const version = Array.from(new Uint8Array(replica.version)).join(',')
-        await host.replicaWrite!(path, { ...replica, fileStamp: stamp })
+        const version = Array.from(new Uint8Array(kdmState.version)).join(',')
+        await host.kdmStateWrite!(path, { ...kdmState, fileStamp: stamp })
         if (kept.current.doc === open) kept.current = { doc: open, version }
       } catch (error) {
         console.warn("[kit] could not keep the commenter's comments with the document", error)
@@ -646,12 +646,12 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     })()
   }, [host, ordered, path, unkept])
   useEffect(() => {
-    if (!keepsComments || replicaNow === null || replicaNow === kept.current.version) return
+    if (!keepsComments || kdmStateNow === null || kdmStateNow === kept.current.version) return
     keepComments()
-  }, [keepComments, keepsComments, replicaNow])
+  }, [keepComments, keepsComments, kdmStateNow])
 
-  /** The document's replica, for the host's `replica/*` (only when the host keeps replicas). */
-  const replica = useMemo(() => {
+  /** The document's KDM state, for the host's `kdmState/*` (only when the host keeps KDM states). */
+  const kdmState = useMemo(() => {
     const opened = () => {
       if (!docRef.current) throw new Error('the document is still opening')
       return docRef.current
@@ -661,7 +661,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       liveExport: () => ordered(() => opened().liveExport(), true),
       liveUpdate: (request: Parameters<KitEngine['liveUpdate']>[0]) => ordered(async () => {
         const open = opened()
-        // The host keeps this replica live: it has a commenter's comments, which are not written here.
+        // The host keeps this KDM state live: it has a commenter's comments, which are not written here.
         live.current = true
         const damage = await open.liveUpdate(request)
         if (docRef.current === open) {
@@ -673,26 +673,26 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         }
         return damage
       }, true),
-      version: () => opened().replicaVersion(),
-      exportChanges: (since: ArrayBuffer) => opened().replicaExport(since),
+      version: () => opened().kdmStateVersion(),
+      exportChanges: (since: ArrayBuffer) => opened().kdmStateExport(since),
       importChanges: async (changes: ArrayBuffer, blobs: ArrayBuffer) => {
         const open = opened()
-        const damage = await open.replicaImport(changes, blobs)
+        const damage = await open.kdmStateImport(changes, blobs)
         if (docRef.current === open) refresh()
         return damage
       },
-      /** Writes a stored state (a checkpoint's) over the document, one step of the person's undo (`replica/restore`). */
+      /** Writes a stored state (a checkpoint's) over the document, one step of the person's undo (`kdmState/restore`). */
       restore: (snapshot: ArrayBuffer, blobs: ArrayBuffer, origin: RestoreOrigin) =>
         ordered(async () => {
           const open = opened()
           if (readOnly) throw new ReadOnlyError('the restore')
           try {
-            return await open.replicaRestore(snapshot, blobs, origin)
+            return await open.kdmStateRestore(snapshot, blobs, origin)
           } finally {
             if (docRef.current === open) refresh()
           }
         }),
-      docId: () => opened().replicaDocId(),
+      docId: () => opened().kdmStateDocId(),
     }
   }, [ordered, readOnly, refresh])
 
@@ -707,7 +707,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     }
     return {
       describe: () => opened().modelDescribe(),
-      /** The replica's version (C3b), after the commands still on their way. */
+      /** The KDM state's version (C3b), after the commands still on their way. */
       version: () => ordered(() => opened().modelVersion()),
       /** What changed since the version `since`, after the commands still on their way (C3b). */
       changes: (since: string) => ordered(() => opened().modelChanges(since)),
@@ -725,7 +725,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
 
   /**
    * An agent's draft of the document (Kit UI protocol section 7d): `open` starts a second engine
-   * on a fork of the document's replica, `merge` takes the draft's changes into the document as one
+   * on a fork of the document's KDM state, `merge` takes the draft's changes into the document as one
    * undo step, and `compare` says what merging them would change. The draft engine is the caller's
    * to dispose of.
    */
@@ -734,22 +734,22 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (!docRef.current) throw new Error('the document is still opening')
       return docRef.current
     }
-    /** A second engine on the document as it is now, from its file and replica. */
+    /** A second engine on the document as it is now, from its file and KDM state. */
     const fork = async (open: KitEngine) => {
-      const { bytes, replica } = await open.saveWithReplica()
-      if (!replica) throw new Error("the kit's engine keeps no replica to draft on")
+      const { bytes, kdmState } = await open.saveWithKdmState()
+      if (!kdmState) throw new Error("the kit's engine keeps no KDM state to draft on")
       const name = path.split('/').filter(Boolean).pop() || path
       const owned = bytes.slice().buffer as ArrayBuffer
-      return KitEngine.open(manifest, name, owned, host.lend?.(path) ?? null, { stored: replica, follow: true }, false, false, host.fonts ?? null)
+      return KitEngine.open(manifest, name, owned, host.lend?.(path) ?? null, { stored: kdmState, follow: true }, false, false, host.fonts ?? null)
     }
     return {
       open: () =>
         ordered(async () => {
           const open = opened()
           if (readOnly) throw new ReadOnlyError('a draft')
-          // The version first: it makes the replica of an engine that makes it lazily. An edit that
+          // The version first: it makes the KDM state of an engine that makes it lazily. An edit that
           // lands between the two is in both the draft and the document, and merges as a no-op.
-          const base = await open.replicaVersion()
+          const base = await open.kdmStateVersion()
           const engine = await fork(open)
           return { engine, base }
         }),
@@ -762,7 +762,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       mergedPreview: async (changes: ArrayBuffer, blobs: ArrayBuffer, maxSize: number) => {
         const scratch = await ordered(() => fork(opened()))
         try {
-          await scratch.replicaMerge(changes, blobs, { kind: 'agent', principal: '' })
+          await scratch.kdmStateMerge(changes, blobs, { kind: 'agent', principal: '' })
           return await previewPng(scratch, maxSize).catch(() => null)
         } finally {
           scratch.dispose()
@@ -772,12 +772,12 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         ordered(async () => {
           const open = opened()
           try {
-            return await open.replicaMerge(changes, blobs, origin)
+            return await open.kdmStateMerge(changes, blobs, origin)
           } finally {
             if (docRef.current === open) refresh()
           }
         }),
-      compare: (changes: ArrayBuffer) => opened().replicaCompare(changes),
+      compare: (changes: ArrayBuffer) => opened().kdmStateCompare(changes),
     }
   }, [host, manifest, ordered, path, readOnly, refresh])
 
@@ -785,7 +785,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
 
   /**
    * The file is now `stamp`, and the document already holds it (the host's `document/held`: a
-   * co-editor saved a state this replica has): it becomes the stamp the document last saw, so no
+   * co-editor saved a state this KDM state has): it becomes the stamp the document last saw, so no
    * conflict is raised for it, and one raised for it already clears. Unsaved edits stay unsaved.
    */
   const holdFile = useCallback(
@@ -814,5 +814,5 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /** Whether commands or tool calls sent to the engine are still waiting for its answer. */
   const pending = useCallback(() => inflight.current.size > 0, [])
 
-  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict, dataProblem, run, tool, commands, disabledCommands, inOrder, pending, save, saveCheckpoint, replica, model, draft, reopen, keepMine, checkFile, holdFile }
+  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict, dataProblem, run, tool, commands, disabledCommands, inOrder, pending, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
 }

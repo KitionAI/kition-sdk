@@ -303,8 +303,8 @@ window.__EMBED_TEST__ = {
     return btoa(text)
   },
   saves: (name: string) => fileByName(name)?.saves ?? 0,
-  /** The open editor's replica version, lowercase hex ('' without one). */
-  replicaVersion: async (name: string) => hex((await byName(name)?.editor.replicaVersion()) ?? null),
+  /** The open editor's KDM state version, lowercase hex ('' without one). */
+  kdmStateVersion: async (name: string) => hex((await byName(name)?.editor.kdmStateVersion()) ?? null),
   save: async (name: string) => byName(name)?.editor.save(),
   /** Runs the review script on an open note; answers what it did. */
   runReview: (name: string) => runReview(name),

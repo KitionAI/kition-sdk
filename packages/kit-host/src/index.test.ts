@@ -340,7 +340,7 @@ describe('mountKit', () => {
     expect(asked).toEqual([{}, { draft: true }])
   })
 
-  it('keeps the replica of a kit that declares it, and reaches the kit\'s replica', async () => {
+  it('keeps the KDM state of a kit that declares it, and reaches the kit\'s KDM state', async () => {
     let kit: KitSidePeer | null = null
     let offered: string[] = []
     const stored = new Map<string, { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }>()
@@ -350,17 +350,17 @@ describe('mountKit', () => {
       kit.handle('ui/initialize', async (init) => {
         offered = init.capabilities
         // Nothing is stored yet: the answer is null, not an empty object.
-        expect(await kit!.request('host/replicaRead', { path: 'art/Poster.psd' })).toBeNull()
-        await kit!.request('host/replicaWrite', { path: 'art/Poster.psd', snapshot: new Uint8Array([1]).buffer, blobs: new Uint8Array([2]).buffer, fileStamp: 'v2', version: new Uint8Array([4, 2]).buffer })
-        const read = await kit!.request('host/replicaRead', { path: 'art/Poster.psd' })
+        expect(await kit!.request('host/kdmStateRead', { path: 'art/Poster.psd' })).toBeNull()
+        await kit!.request('host/kdmStateWrite', { path: 'art/Poster.psd', snapshot: new Uint8Array([1]).buffer, blobs: new Uint8Array([2]).buffer, fileStamp: 'v2', version: new Uint8Array([4, 2]).buffer })
+        const read = await kit!.request('host/kdmStateRead', { path: 'art/Poster.psd' })
         expect(read?.fileStamp).toBe('v2')
         expect(new Uint8Array(read!.snapshot)).toEqual(new Uint8Array([1]))
-        return { kit: { id: 'kit.photo', version: '0.1.0' }, capabilities: ['ai', 'replica'] }
+        return { kit: { id: 'kit.photo', version: '0.1.0' }, capabilities: ['ai', 'kdm-state'] }
       })
-      kit.handle('replica/version', () => ({ version: new Uint8Array([4, 2]).buffer }))
-      kit.handle('replica/export', ({ since }) => ({ changes: new Uint8Array([since.byteLength]).buffer, blobs: new ArrayBuffer(0) }))
-      kit.handle('replica/import', ({ changes }) => ({ damage: { rects: changes.byteLength } }))
-      kit.handle('replica/restore', ({ snapshot, blobs, origin }) => ({ damage: { rects: snapshot.byteLength + blobs.byteLength, origin } }))
+      kit.handle('kdmState/version', () => ({ version: new Uint8Array([4, 2]).buffer }))
+      kit.handle('kdmState/export', ({ since }) => ({ changes: new Uint8Array([since.byteLength]).buffer, blobs: new ArrayBuffer(0) }))
+      kit.handle('kdmState/import', ({ changes }) => ({ damage: { rects: changes.byteLength } }))
+      kit.handle('kdmState/restore', ({ snapshot, blobs, origin }) => ({ damage: { rects: snapshot.byteLength + blobs.byteLength, origin } }))
     })
     const connection = await mountKit(frame, {
       origin: '*',
@@ -370,35 +370,35 @@ describe('mountKit', () => {
       locale: 'en-US',
       shortcuts: [],
       handlers: handlers({
-        replicaRead: ({ path }) => stored.get(path) ?? null,
-        replicaWrite: ({ path, ...replica }) => {
-          stored.set(path, replica)
+        kdmStateRead: ({ path }) => stored.get(path) ?? null,
+        kdmStateWrite: ({ path, ...kdmState }) => {
+          stored.set(path, kdmState)
         },
-        replicaChanged: ({ version }) => versions.push([...new Uint8Array(version)]),
+        kdmStateChanged: ({ version }) => versions.push([...new Uint8Array(version)]),
       }),
     })
-    expect(offered).toContain('replica')
-    expect(connection.capabilities).toContain('replica')
-    expect(new Uint8Array(await connection.replica.version())).toEqual(new Uint8Array([4, 2]))
-    expect(new Uint8Array((await connection.replica.exportChanges(new ArrayBuffer(3))).changes)).toEqual(new Uint8Array([3]))
-    expect(await connection.replica.importChanges(new ArrayBuffer(5), new ArrayBuffer(0))).toEqual({ damage: { rects: 5 } })
-    // An earlier state, written over the document as one step of the person's undo (replica/restore).
+    expect(offered).toContain('kdm-state')
+    expect(connection.capabilities).toContain('kdm-state')
+    expect(new Uint8Array(await connection.kdmState.version())).toEqual(new Uint8Array([4, 2]))
+    expect(new Uint8Array((await connection.kdmState.exportChanges(new ArrayBuffer(3))).changes)).toEqual(new Uint8Array([3]))
+    expect(await connection.kdmState.importChanges(new ArrayBuffer(5), new ArrayBuffer(0))).toEqual({ damage: { rects: 5 } })
+    // An earlier state, written over the document as one step of the person's undo (kdmState/restore).
     const person = { kind: 'person', principal: 'user:ann', label: 'Restore' } as const
-    expect(await connection.replica.restore(new ArrayBuffer(6), new ArrayBuffer(1), person)).toEqual({ damage: { rects: 7, origin: person } })
-    kit!.notify('replica/changed', { version: new Uint8Array([4, 3]).buffer })
+    expect(await connection.kdmState.restore(new ArrayBuffer(6), new ArrayBuffer(1), person)).toEqual({ damage: { rects: 7, origin: person } })
+    kit!.notify('kdmState/changed', { version: new Uint8Array([4, 3]).buffer })
     await vi.waitFor(() => expect(versions).toEqual([[4, 3]]))
     connection.close()
   })
 
-  it('answers replica/info and lets more than one listener hear replica/changed', async () => {
+  it('answers kdmState/info and lets more than one listener hear kdmState/changed', async () => {
     let kit: KitSidePeer | null = null
     const frame = fakeFrame((port) => {
       kit = new KitPeer(port, 'k')
-      kit.handle('ui/initialize', () => ({ kit: { id: 'kit.photo', version: '0.1.0' }, capabilities: ['ai', 'replica'] }))
-      kit.handle('replica/version', () => ({ version: new Uint8Array([1]).buffer }))
-      kit.handle('replica/export', ({ since }) => ({ changes: new Uint8Array([since.byteLength]).buffer, blobs: new ArrayBuffer(0) }))
-      kit.handle('replica/import', () => ({ damage: null }))
-      kit.handle('replica/info', () => ({ docId: 'room-9' }))
+      kit.handle('ui/initialize', () => ({ kit: { id: 'kit.photo', version: '0.1.0' }, capabilities: ['ai', 'kdm-state'] }))
+      kit.handle('kdmState/version', () => ({ version: new Uint8Array([1]).buffer }))
+      kit.handle('kdmState/export', ({ since }) => ({ changes: new Uint8Array([since.byteLength]).buffer, blobs: new ArrayBuffer(0) }))
+      kit.handle('kdmState/import', () => ({ damage: null }))
+      kit.handle('kdmState/info', () => ({ docId: 'room-9' }))
     })
     const versions: unknown[] = []
     const connection = await mountKit(frame, {
@@ -408,23 +408,23 @@ describe('mountKit', () => {
       theme,
       locale: 'en-US',
       shortcuts: [],
-      handlers: handlers({ replicaRead: () => null, replicaWrite: async () => undefined, replicaChanged: (params) => versions.push(['handler', [...new Uint8Array(params.version)]]) }),
+      handlers: handlers({ kdmStateRead: () => null, kdmStateWrite: async () => undefined, kdmStateChanged: (params) => versions.push(['handler', [...new Uint8Array(params.version)]]) }),
     })
-    expect(await connection.replica.info()).toBe('room-9')
+    expect(await connection.kdmState.info()).toBe('room-9')
 
     const heardByOne: number[][] = []
     const heardByTwo: number[][] = []
-    const unsubscribe = connection.replica.onChanged((version) => heardByOne.push([...new Uint8Array(version)]))
-    connection.replica.onChanged((version) => heardByTwo.push([...new Uint8Array(version)]))
-    kit!.notify('replica/changed', { version: new Uint8Array([9, 9]).buffer })
+    const unsubscribe = connection.kdmState.onChanged((version) => heardByOne.push([...new Uint8Array(version)]))
+    connection.kdmState.onChanged((version) => heardByTwo.push([...new Uint8Array(version)]))
+    kit!.notify('kdmState/changed', { version: new Uint8Array([9, 9]).buffer })
     await vi.waitFor(() => expect(heardByOne).toEqual([[9, 9]]))
     expect(heardByTwo).toEqual([[9, 9]])
-    // The handler passed to `mountKit` (for a host that keeps replicas) still hears it too.
+    // The handler passed to `mountKit` (for a host that keeps KDM states) still hears it too.
     expect(versions).toEqual([['handler', [9, 9]]])
 
     // Unsubscribing stops only that listener.
     unsubscribe()
-    kit!.notify('replica/changed', { version: new Uint8Array([1, 1]).buffer })
+    kit!.notify('kdmState/changed', { version: new Uint8Array([1, 1]).buffer })
     await vi.waitFor(() => expect(heardByTwo).toEqual([[9, 9], [1, 1]]))
     expect(heardByOne).toEqual([[9, 9]])
     connection.close()
@@ -995,18 +995,18 @@ describe('mountKit', () => {
     connection.close()
   })
 
-  it('offers no replica without both replica handlers', async () => {
+  it('offers no KDM state without both KDM state handlers', async () => {
     let offered: string[] = ['unset']
     let refused: unknown
     const frame = fakeFrame((port) => {
       const kit = new KitPeer(port, 'k') as KitSidePeer
       kit.handle('ui/initialize', async (init) => {
         offered = init.capabilities
-        refused = await kit.request('host/replicaRead', { path: 'a.psd' }).catch((error: unknown) => error)
-        return { kit: { id: 'kit.photo', version: '0.1.0' }, capabilities: ['replica'] }
+        refused = await kit.request('host/kdmStateRead', { path: 'a.psd' }).catch((error: unknown) => error)
+        return { kit: { id: 'kit.photo', version: '0.1.0' }, capabilities: ['kdm-state'] }
       })
     })
-    const connection = await mountKit(frame, { origin: '*', host: { name: 't', version: '1' }, document: { path: 'a.psd', name: 'a.psd' }, theme, locale: 'en-US', shortcuts: [], handlers: handlers({ replicaRead: () => null }) })
+    const connection = await mountKit(frame, { origin: '*', host: { name: 't', version: '1' }, document: { path: 'a.psd', name: 'a.psd' }, theme, locale: 'en-US', shortcuts: [], handlers: handlers({ kdmStateRead: () => null }) })
     expect(offered).toEqual([])
     expect(refused).toMatchObject({ code: -32601 })
     connection.close()
@@ -1389,15 +1389,15 @@ it('negotiates live-editing on both sides and carries the exact export through a
       const kit: KitSidePeer = new KitPeer(port, 'k')
       kit.handle('ui/initialize', ({ capabilities }) => {
         expect(capabilities.includes('live-editing')).toBe(offer)
-        return { kit: { id: 'kit.test', version: '1' }, capabilities: support ? ['replica', 'live-editing'] : ['replica'] }
+        return { kit: { id: 'kit.test', version: '1' }, capabilities: support ? ['kdm-state', 'live-editing'] : ['kdm-state'] }
       })
-      kit.handle('replica/liveStart', ({ seq }) => { calls.push(seq); return {} })
-      kit.handle('replica/liveExport', () => ({ changes: new Uint8Array([5, 9]).buffer, blobs: new ArrayBuffer(0) }))
-      kit.handle('replica/liveAccept', ({ seq, changes }) => { calls.push([seq, ...new Uint8Array(changes)]); return {} })
-      kit.handle('replica/liveReceive', ({ seq }) => ({ damage: seq }))
+      kit.handle('kdmState/liveStart', ({ seq }) => { calls.push(seq); return {} })
+      kit.handle('kdmState/liveExport', () => ({ changes: new Uint8Array([5, 9]).buffer, blobs: new ArrayBuffer(0) }))
+      kit.handle('kdmState/liveAccept', ({ seq, changes }) => { calls.push([seq, ...new Uint8Array(changes)]); return {} })
+      kit.handle('kdmState/liveReceive', ({ seq }) => ({ damage: seq }))
     })
     const connection = await mountKit(frame, { origin: '*', host: { name: 'host', version: '1' }, document: { path: 'a', name: 'a' },
-      theme, locale: 'en-US', shortcuts: [], liveEditing: offer, handlers: handlers({ replicaRead: () => null, replicaWrite: () => {} }) })
+      theme, locale: 'en-US', shortcuts: [], liveEditing: offer, handlers: handlers({ kdmStateRead: () => null, kdmStateWrite: () => {} }) })
     if (offer && support) {
       const live = connection.live!
       await live.start(40)
@@ -1410,20 +1410,20 @@ it('negotiates live-editing on both sides and carries the exact export through a
   }
 })
 
-it('asks a replica for the objects in each batch in order, retaining the host log bytes', async () => {
+it('asks a KDM state for the objects in each batch in order, retaining the host log bytes', async () => {
   const frame = fakeFrame(port => {
     const kit: KitSidePeer = new KitPeer(port, 'k')
-    kit.handle('ui/initialize', () => ({ kit: { id: 'kit.test', version: '1' }, capabilities: ['replica','touched-objects'] }))
-    kit.handle('replica/touchedObjects', ({ batches }) => {
+    kit.handle('ui/initialize', () => ({ kit: { id: 'kit.test', version: '1' }, capabilities: ['kdm-state','touched-objects'] }))
+    kit.handle('kdmState/touchedObjects', ({ batches }) => {
       expect(batches.map(bytes => [...new Uint8Array(bytes)])).toEqual([[1,2],[3]])
       return { objects: [['a','b'], []] }
     })
   })
   const connection = await mountKit(frame, { origin: '*', host: { name: 'host', version: '1' }, document: { name: 'v1', path: 'v1', readOnly: true },
-    theme, locale: 'en-US', shortcuts: [], handlers: handlers({ replicaRead: () => null, replicaWrite: () => {} }) })
+    theme, locale: 'en-US', shortcuts: [], handlers: handlers({ kdmStateRead: () => null, kdmStateWrite: () => {} }) })
   try {
     const batches = [new Uint8Array([1,2]).buffer, new Uint8Array([3]).buffer]
-    expect(await connection.replica.touchedObjects!(batches)).toEqual([['a','b'], []])
+    expect(await connection.kdmState.touchedObjects!(batches)).toEqual([['a','b'], []])
     expect(batches.map(bytes => bytes.byteLength)).toEqual([2,1])
     expect(connection.historyAuthors).toBeUndefined()
   } finally {

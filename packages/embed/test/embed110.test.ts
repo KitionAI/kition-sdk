@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { newObjectId } from '@kition/kdm'
 import { mountEmbed } from '../src/mount'
-import { memoryReplicaStore } from '../src/replicaStore'
+import { memoryKdmStateStore } from '../src/kdmStateStore'
 import type { EmbedCommentChange, EmbedCommentThread, EmbedOptions } from '../src/types'
 import { commentChanges } from '../src/comments'
 import { fakeKit } from './fakeKit'
@@ -24,7 +24,7 @@ function setUp(overrides: Partial<EmbedOptions> = {}) {
   const options: EmbedOptions = {
     kit: KIT,
     file: { id: 'f1', name: 'Notes.note' },
-    storage: { ...memoryStorage({ f1: 'hello' }).storage, replica: memoryReplicaStore() },
+    storage: { ...memoryStorage({ f1: 'hello' }).storage, replica: memoryKdmStateStore() },
     identity: { user: () => ({ id: 'u1', name: 'Ann' }) },
     ...overrides,
   }

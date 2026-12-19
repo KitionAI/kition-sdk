@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COMMENT_MENTIONS_DEF, COMMENT_THREAD_TYPE_DEF, COMMENT_THREAD_TYPE_DESCRIBED_DEF, COMMENT_TYPE_DEF, commentMentions, commentThreads, isCommentType, parseSchema, Replica, undescribed } from '../src/index'
+import { COMMENT_MENTIONS_DEF, COMMENT_THREAD_TYPE_DEF, COMMENT_THREAD_TYPE_DESCRIBED_DEF, COMMENT_TYPE_DEF, commentMentions, commentThreads, isCommentType, parseSchema, KdmState, undescribed } from '../src/index'
 import { bytes } from './fixtures'
 
 const schema = () =>
@@ -44,7 +44,7 @@ describe('comments', () => {
 
   it('reads threads oldest first, with their live comments in order', () => {
     const anchor = { ids: ['root'], field: 'body', range: { start: 2, end: 5 }, quote: 'llo', page: 'p1', label: 'Page 1' }
-    const doc = Replica.load(
+    const doc = KdmState.load(
       schema(),
       content([
         `"${OLDER}":{"$type":"CommentThread","anchor":{"page":"p2","point":{"x":10,"y":20}},"comments":["${GONE}"]}`,
@@ -69,7 +69,7 @@ describe('comments', () => {
   })
 
   it('reads a comment whose time is not known without `created`, its thread first', () => {
-    const doc = Replica.load(
+    const doc = KdmState.load(
       schema(),
       content([
         `"${OLDER}":{"$type":"CommentThread","anchor":{"page":"p2"},"comments":["${GONE}"]}`,
@@ -85,12 +85,12 @@ describe('comments', () => {
   })
 
   it('reads an anchor that names neither objects nor a page as none (CM-C3)', () => {
-    const doc = Replica.load(schema(), content([`"${OLDER}":{"$type":"CommentThread","anchor":{"object":"root"},"comments":[]}`]))
+    const doc = KdmState.load(schema(), content([`"${OLDER}":{"$type":"CommentThread","anchor":{"object":"root"},"comments":[]}`]))
     expect(commentThreads(doc)).toEqual([{ id: OLDER, anchor: null, resolved: false, comments: [] }])
   })
 
   it('has none without the comment types, and names its types', () => {
-    const plain = Replica.load(parseSchema({ kdm: 1, kit: 'kit.test', schemaVersion: 1, root: 'Doc', types: { Doc: { fields: {} } } }), content([`"${OLDER}":{"$type":"Doc"}`]))
+    const plain = KdmState.load(parseSchema({ kdm: 1, kit: 'kit.test', schemaVersion: 1, root: 'Doc', types: { Doc: { fields: {} } } }), content([`"${OLDER}":{"$type":"Doc"}`]))
     expect(commentThreads(plain)).toEqual([])
     expect(isCommentType('Comment') && isCommentType('CommentThread') && !isCommentType('Doc')).toBe(true)
   })
@@ -109,7 +109,7 @@ describe('comments', () => {
     })
     expect(undescribed(mentioning)).toEqual([])
     const mentions = [{ length: 4, name: 'Ann', person: 'u:ann', start: 8 }, { length: 3, name: 'Bo', person: 'u:bo', start: 0 }]
-    const doc = Replica.load(
+    const doc = KdmState.load(
       mentioning,
       content([
         `"${THREAD}":{"$type":"CommentThread","anchor":{"page":"p1"},"comments":["${FIRST}","${SECOND}"]}`,

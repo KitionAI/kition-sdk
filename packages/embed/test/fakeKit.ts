@@ -1,9 +1,9 @@
 /**
  * A kit for tests, in place of `mountKit` and a kit page: it opens its document the way a kit's
- * editor does over the Kit UI protocol (the stored replica when its `fileStamp` matches the file,
+ * editor does over the Kit UI protocol (the stored KDM state when its `fileStamp` matches the file,
  * otherwise a new document made on first use, UI-R1), keeps one note and its comment threads,
- * saves through `host/write` and `host/replicaWrite`, and serves `replica/*` and `ai/*`. Its
- * replica answers KDM snapshots in the content encoding, so `@kition/kdm` reads them. With the
+ * saves through `host/write` and `host/kdmStateWrite`, and serves `kdmState/*` and `ai/*`. Its
+ * KDM state answers KDM snapshots in the content encoding, so `@kition/kdm` reads them. With the
  * `model` capability it answers the object model for the note's text; with `draft` it keeps an
  * agent's draft of the note's text (section 7d); `merges` records each merge's origin.
  */
@@ -104,7 +104,7 @@ export class FakeEditor {
   constructor(readonly options: MountOptions, stored: NoteState | null, kitId: string, capabilities: string[]) {
     this.state = stored
     const editor = this
-    const replicaApi: KitConnection['replica'] = {
+    const kdmStateApi: KitConnection['kdmState'] = {
       version: async () => buffer(versionOf(editor.ensure())),
       // Always a snapshot, as a kit answers for a version it does not follow.
       exportChanges: async () => ({ changes: buffer(snapshotOf(editor.ensure())), blobs: new ArrayBuffer(0) }),
@@ -197,7 +197,7 @@ export class FakeEditor {
           throw new Error('the fake kit keeps no change sets')
         },
       },
-      replica: replicaApi,
+      kdmState: kdmStateApi,
       draft: keepsDrafts
         ? {
             state: async () => draftInfo(),
@@ -255,7 +255,7 @@ export class FakeEditor {
     return this.ensure().body
   }
 
-  /** One change of the replica: `change` runs, the version moves, and the host hears of it. */
+  /** One change of the KDM state: `change` runs, the version moves, and the host hears of it. */
   private write(change: () => void) {
     change()
     this.ensure().seq += 1
@@ -284,7 +284,7 @@ export class FakeEditor {
     })
   }
 
-  /** Changes the note's comment threads as the kit's comment commands do (a reply, an edit, a resolve, a delete), in one change of the replica. */
+  /** Changes the note's comment threads as the kit's comment commands do (a reply, an edit, a resolve, a delete), in one change of the KDM state. */
   changeThreads(change: (threads: FakeThread[]) => void) {
     this.write(() => change(this.ensure().threads))
   }
@@ -326,23 +326,23 @@ export class FakeEditor {
     if (!this.dirty) return { saved: false, version: null }
     this.dirty = false
     const state = this.ensure()
-    // The replica and its version are taken with the bytes, before the writes (UI-R6).
+    // The KDM state and its version are taken with the bytes, before the writes (UI-R6).
     const bytes = buffer(new TextEncoder().encode(this.text()))
     const snapshot = buffer(snapshotOf(state))
     const version = buffer(versionOf(state))
     const written = await handlers.write({ path: document.path, bytes, mode: 'save' })
-    if (handlers.replicaWrite) await handlers.replicaWrite({ path: document.path, snapshot, blobs: new ArrayBuffer(0), fileStamp: written.version, version })
+    if (handlers.kdmStateWrite) await handlers.kdmStateWrite({ path: document.path, snapshot, blobs: new ArrayBuffer(0), fileStamp: written.version, version })
     return { saved: true, version: written.version }
   }
 }
 
 /** `mountKit` for the embed: every editor it opened, in order. */
-export function fakeKit(kitId = 'kit.note', capabilities = ['ai', 'replica']) {
+export function fakeKit(kitId = 'kit.note', capabilities = ['ai', 'kdm-state']) {
   const editors: FakeEditor[] = []
   const mountKit = async (frame: HTMLIFrameElement, options: MountOptions): Promise<KitConnection> => {
     let stored: NoteState | null = null
-    if (options.handlers.replicaRead) {
-      const kept = await options.handlers.replicaRead({ path: options.document.path })
+    if (options.handlers.kdmStateRead) {
+      const kept = await options.handlers.kdmStateRead({ path: options.document.path })
       if (kept && kept.fileStamp === options.document.version) stored = stateOf(kept.snapshot)
     }
     const editor = new FakeEditor(options, stored, kitId, capabilities)

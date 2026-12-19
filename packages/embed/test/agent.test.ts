@@ -14,7 +14,7 @@ import { memoryStorage } from './memoryStorage'
 
 const KIT = { id: 'kit.note', url: 'https://kits.example.com/note-ui/' }
 
-function setUp(overrides: Partial<EmbedOptions> = {}, capabilities = ['ai', 'replica', 'draft', 'check']) {
+function setUp(overrides: Partial<EmbedOptions> = {}, capabilities = ['ai', 'kdm-state', 'draft', 'check']) {
   const element = document.createElement('div')
   document.body.append(element)
   const files = memoryStorage({ f1: 'hello' })
@@ -170,7 +170,7 @@ describe('KitEmbed 1.3', () => {
   })
 
   it('refuses drafts in a kit that keeps none', async () => {
-    const { editor } = setUp({}, ['ai', 'replica'])
+    const { editor } = setUp({}, ['ai', 'kdm-state'])
     const opened = await editor
     await opened.ready()
     expect(await opened.draft.state()).toEqual({ state: 'none', revision: null })
@@ -180,11 +180,11 @@ describe('KitEmbed 1.3', () => {
   })
 
   it.each(['view', 'comment'] as const)('uses declared read commands without changing anything in %s mode (EM32)', async (mode) => {
-    const { files, kit, editor } = setUp({ permissions: { mode } }, ['ai', 'draft', 'model', 'replica'])
+    const { files, kit, editor } = setUp({ permissions: { mode } }, ['ai', 'draft', 'model', 'kdm-state'])
     const opened = await editor
     await opened.ready()
     const note = kit.last()
-    const { ai, replica } = note.connection
+    const { ai, kdmState } = note.connection
     const path = 'Notes.note'
     const port = opened.agentPort()
     const read = { id: 'file.text', enabled: true, mutates: false }
@@ -193,7 +193,7 @@ describe('KitEmbed 1.3', () => {
       { id: 'edit.undo', enabled: true, mutates: false }, read,
     ])
     const run = vi.spyOn(ai, 'run')
-    const version = await replica.version()
+    const version = await kdmState.version()
     const stored = await files.storage.read('f1')
     const write = vi.spyOn(files.storage, 'write')
     const changed = vi.fn()
@@ -229,7 +229,7 @@ describe('KitEmbed 1.3', () => {
     expect(await opened.draft.state()).toMatchObject({ state: 'none' })
     expect(draft).not.toHaveBeenCalled()
     expect(note.text()).toBe('Meeting on Friday')
-    expect(await replica.version()).toEqual(version)
+    expect(await kdmState.version()).toEqual(version)
     expect(note.dirty).toBe(false)
     expect(changed).not.toHaveBeenCalled()
     expect(write).not.toHaveBeenCalled()
@@ -237,7 +237,7 @@ describe('KitEmbed 1.3', () => {
   })
 
   it('refuses a batch that runs a command among other operations before anything runs (KHP A16, A18)', async () => {
-    const { editor, kit } = setUp({}, ['ai', 'replica', 'draft', 'check', 'model'])
+    const { editor, kit } = setUp({}, ['ai', 'kdm-state', 'draft', 'check', 'model'])
     const opened = await editor
     await opened.ready()
     const port = opened.agentPort({ draft: false })

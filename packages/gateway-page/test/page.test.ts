@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { GATEWAY_PAGE_PROTOCOL, gatewayPageAddress, isGatewayPageMessage } from '../src/index'
 import { answer, backoff, events, failure, type BridgeEditor } from '../src/page/bridge'
 import { cleanPath, encodePath, gatewayRoot } from '../src/page/gateway'
-import { packReplica, packViewState, readable, unpackReplica, unpackViewState } from '../src/page/host'
+import { packKdmState, packViewState, readable, unpackKdmState, unpackViewState } from '../src/page/host'
 import { agentInspect } from '../src/page/inspect'
 import { chooseKit, extensionOf, shortcutsFrom } from '../src/page/kits'
 
@@ -54,14 +54,14 @@ describe('the gateway page: addresses and the kit a file opens in', () => {
     for (const other of [null, 'x', { type: 'theme' }, { kitionGatewayPage: 2, type: 'save' }, { kitionKitUi: 1, ready: 'x' }]) expect(isGatewayPageMessage(other)).toBe(false)
   })
 
-  it('keeps a replica as its snapshot length, snapshot and blobs', () => {
+  it('keeps a KDM state as its snapshot length, snapshot and blobs', () => {
     const snapshot = new Uint8Array([1, 2, 3]).buffer
     const blobs = new Uint8Array([9, 8]).buffer
-    const packed = packReplica({ snapshot, blobs })
+    const packed = packKdmState({ snapshot, blobs })
     expect(new Uint8Array(packed)).toEqual(new Uint8Array([3, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 9, 8]))
-    const back = unpackReplica(packed, '"stamp"')!
+    const back = unpackKdmState(packed, '"stamp"')!
     expect([new Uint8Array(back.snapshot), new Uint8Array(back.blobs), back.fileStamp]).toEqual([new Uint8Array([1, 2, 3]), new Uint8Array([9, 8]), '"stamp"'])
-    expect(unpackReplica(new Uint8Array([99, 0, 0, 0, 0, 0, 0, 0]).buffer, '')).toBeNull()
+    expect(unpackKdmState(new Uint8Array([99, 0, 0, 0, 0, 0, 0, 0]).buffer, '')).toBeNull()
   })
 
   it('keeps a view state as its JSON length, JSON and bytes, and reads a damaged one as none (sdk.ui.view-state)', () => {

@@ -61,18 +61,18 @@
  * this page load, which answers the engine's ranged reads. The Workspace panel in the top bar
  * lists the files with their sizes and saves each to disk (exports included), and adds files.
  *
- * With `replica` (or `?replica=1`) it keeps each document's replica (capability `replica`, protocol
+ * With `replica` (or `?replica=1`) it keeps each document's KDM state (capability `kdm-state`, protocol
  * section 7); with `checkpoints` (or `?checkpoints=1`) also its checkpoints (capability
- * `checkpoints`, section 7m, with the replica); with `viewState` (or `?view-state=1`) the
+ * `checkpoints`, section 7m, with the KDM state); with `viewState` (or `?view-state=1`) the
  * person's view state of each document (capability `view-state`, section 7n). All three live in
  * `history` (history.ts), in memory for the page load and per workspace path, apart from the
  * files: `reload` reopens the document as the workspace holds it, keeping them, while `open`
- * opens a file alone (its replica is dropped; its checkpoints keep their states).
+ * opens a file alone (its KDM state is dropped; its checkpoints keep their states).
  * `reopenChanged` changes the open document's file outside the editor (a new version, as another
- * program's save) and reopens it with its replica kept, which the kit opens with, recording the
+ * program's save) and reopens it with its KDM state kept, which the kit opens with, recording the
  * file's difference as one `import` change (UI-R1). `recordCheckpoint` plays the host recording its
  * own (origin `save`, `agent`, ...); `restoreCheckpoint` restores one as the host's "restore this
- * version" does (`replica/restore`).
+ * version" does (`kdmState/restore`).
  */
 import { fileError, KitRpcError, mountKit, type KitOpenedDocument, type KitCheckpoint, type KitConnection, type KitLink, type KitLinkRef, type KitLinksPickParams, type KitOpenParams, type KitGenerateErrorReason, type KitGenerateParams, type KitGenerateResult, type KitFileGrant, type KitFilesManifest, type KitFilesPickParams, type KitPeerPresenceInput, type KitPresence, type KitSchemaReport, type RestoreOrigin, type KitUiConfig, type KitView } from '@kition/kit-host'
 import type { LiveExport } from '@kition/kit-ui-protocol'
@@ -168,9 +168,9 @@ export type DevHostOptions = {
   hostActions?: boolean | KitionHostActionId[]
   /** What `policy.preferences` answers: the administrator's defaults and locked names. Default: none. */
   policy?: { preferences: Record<string, unknown>; locked?: string[] }
-  /** Keeps each document's replica (capability `replica`, protocol section 7), as `?replica=1` does. */
+  /** Keeps each document's KDM state (capability `kdm-state`, protocol section 7), as `?replica=1` does. */
   replica?: boolean
-  /** Keeps each document's replica and its checkpoints (capabilities `replica` and `checkpoints`, section 7m), as `?checkpoints=1` does. */
+  /** Keeps each document's KDM state and its checkpoints (capabilities `kdm-state` and `checkpoints`, section 7m), as `?checkpoints=1` does. */
   checkpoints?: boolean
   /** Keeps the person's view state of each document (capability `view-state`, section 7n), as `?view-state=1` does. */
   viewState?: boolean
@@ -190,33 +190,33 @@ export type DevHost = {
   /** The links the open document reported last (`links/changed`, KitLinks LK4), checked. */
   links: () => KitLink[]
   /**
-   * Opens a file in the editor, alone: its stored replica is dropped (its checkpoints and view
+   * Opens a file in the editor, alone: its stored KDM state is dropped (its checkpoints and view
    * state stay); `view` is where in it to show first (`document.view`).
    */
   open: (path: string, bytes: ArrayBuffer, options?: { view?: KitView }) => Promise<void>
   /**
    * Reloads the editor on the open document as the workspace holds it (its last save), keeping
-   * its replica, checkpoints and view state, as reopening a file in Kition does.
+   * its KDM state, checkpoints and view state, as reopening a file in Kition does.
    */
   reload: (options?: { view?: KitView }) => Promise<void>
   /**
    * Changes the open document's file outside the editor, as another program saving it would: the
    * editor closes, the workspace takes `bytes` at a new version, and the editor reopens it with its
-   * replica, checkpoints and view state kept. The host hands the stored replica over although its
+   * KDM state, checkpoints and view state kept. The host hands the stored KDM state over although its
    * `fileStamp` names the earlier version (UI-R1): the kit opens with it and records the file's
    * difference as one `import` change.
    */
   reopenChanged: (bytes: ArrayBuffer, options?: { view?: KitView }) => Promise<void>
-  /** The replicas, checkpoints and view states kept (with `replica`, `checkpoints`, `viewState`): `replica(path)`, `checkpoints(path)` (newest first), `viewState(path)`. */
+  /** The KDM states, checkpoints and view states kept (with `replica`, `checkpoints`, `viewState`): `kdmState(path)`, `checkpoints(path)` (newest first), `viewState(path)`. */
   history: DevHistory
   /**
    * Records a checkpoint as the host does (origin `save`, `agent`, ...) at the open document's
-   * replica version (asked of the kit) and stored replica; `null` without them or without `checkpoints`.
+   * KDM state version (asked of the kit) and stored KDM state; `null` without them or without `checkpoints`.
    */
   recordCheckpoint: (record: DevCheckpointRecord) => Promise<KitCheckpoint | null>
   /**
    * Restores the open document to the state checkpoint `id` keeps, as a host's "restore this
-   * version" does: `replica/restore` with its snapshot and blobs, one step of the person's undo.
+   * version" does: `kdmState/restore` with its snapshot and blobs, one step of the person's undo.
    * Answers the kit's damage.
    */
   restoreCheckpoint: (id: string, origin?: RestoreOrigin) => Promise<{ damage: unknown }>
@@ -421,7 +421,7 @@ export function startDevHost(options: DevHostOptions = {}) {
   const linkPicks: KitLinksPickParams[] = []
   let reportedLinks: KitLink[] = []
   const servesCheckpoints = options.checkpoints === true || search.get('checkpoints') === '1'
-  const servesReplica = servesLive || servesCheckpoints || options.replica === true || search.get('replica') === '1'
+  const servesKdmState = servesLive || servesCheckpoints || options.replica === true || search.get('replica') === '1'
   const servesViewState = options.viewState === true || search.get('view-state') === '1'
   const history = new DevHistory()
   let documentPath = ''
@@ -490,7 +490,7 @@ export function startDevHost(options: DevHostOptions = {}) {
 
   async function open(path: string, bytes: ArrayBuffer, openOptions: { view?: KitView } = {}) {
     files.set(path, { bytes, version: 1 })
-    // A file opened alone starts without a replica (UI-R3).
+    // A file opened alone starts without a KDM state (UI-R3).
     history.forget(path)
     await mount(path, openOptions)
   }
@@ -512,14 +512,14 @@ export function startDevHost(options: DevHostOptions = {}) {
 
   async function recordCheckpoint(record: DevCheckpointRecord) {
     if (!servesCheckpoints || !connection) return null
-    const version = await connection.replica.version().catch(() => null)
+    const version = await connection.kdmState.version().catch(() => null)
     return version ? history.record(documentPath, base64(version), record) : null
   }
 
   async function restoreCheckpoint(id: string, origin: RestoreOrigin = { kind: 'person', principal: 'person:dev', label: 'Restore' }) {
     if (!servesCheckpoints || !connection) throw new Error('no document with checkpoints is open')
     const { snapshot, blobs } = await history.handlers().checkpoints.read({ path: documentPath, id })
-    return connection.replica.restore(snapshot, blobs, origin)
+    return connection.kdmState.restore(snapshot, blobs, origin)
   }
 
   // The page's asset store (`asset.put`, `asset.get`): bytes by SHA-256, for every document it opens.
@@ -665,7 +665,7 @@ export function startDevHost(options: DevHostOptions = {}) {
           ...(servesGenerate ? { generate: (params: KitGenerateParams) => generate(params) } : {}),
           ...(servesOpen ? { open: (params: KitOpenParams) => openLink(params), openUrl: (params: { url: string }) => openUrl(params) } : {}),
           ...(servesDescribe ? { describe: ({ path: wanted }: { path: string }) => describeFile(wanted) } : {}),
-          ...(servesReplica ? { replicaRead: kept.replicaRead, replicaWrite: kept.replicaWrite } : {}),
+          ...(servesKdmState ? { kdmStateRead: kept.kdmStateRead, kdmStateWrite: kept.kdmStateWrite } : {}),
           ...(servesCheckpoints ? { checkpoints: kept.checkpoints } : {}),
           ...(servesViewState ? { viewState: kept.viewState } : {}),
         },

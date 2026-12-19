@@ -44,7 +44,7 @@ export const errors = {
   newerSchema: (found: number, reads: number) =>
     new KdmError('newer-schema', `the document needs schema version ${found}; this kit reads schema versions up to ${reads}`),
   /**
-   * Changes that do not follow this replica's state: they continue another version, or an
+   * Changes that do not follow the state this KDM state holds: they continue another version, or an
    * operation's precondition (its object, its position, the list item at it) does not hold.
    * Nothing was applied.
    */

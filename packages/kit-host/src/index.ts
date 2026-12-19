@@ -53,8 +53,8 @@ import {
   type RestoreOrigin,
   type ModelBatchParams,
   type ModelBatchResult,
-  type StoredReplica,
-  type WrittenReplica,
+  type StoredKdmState,
+  type WrittenKdmState,
   type KitDiagnostic,
   type KitCheckpoint,
   type KitCheckpointRequest,
@@ -102,7 +102,7 @@ export type { KitFetchImageErrorReason, KitFetchImageResult, KitFetchImageType }
 export { FETCH_IMAGE_ERROR_REASONS, FETCH_IMAGE_TYPES, fetchImageErrorReason, isFetchableUrl } from '@kition/kit-ui-protocol'
 export type { KitCheckpoint, KitCheckpointErrorReason, KitCheckpointRequest, KitViewState, KitViewStateErrorReason } from '@kition/kit-ui-protocol'
 export { CHECKPOINT_DESCRIPTION_LIMIT, CHECKPOINT_ERROR_REASONS, CHECKPOINT_LABEL_LIMIT, CHECKPOINT_LIST_LIMIT, KIT_CHECKPOINT_ORIGIN, VIEW_STATE_BYTES_LIMIT, VIEW_STATE_ERROR_REASONS, VIEW_STATE_JSON_LIMIT, historyErrorReason } from '@kition/kit-ui-protocol'
-export type { DocumentState, DraftComparison, DraftInfo, DraftOrigin, DraftSummary, InitializeResult, KitDocumentInit, KitLease, KitPeerPresence, KitPresence, KitPresenceCaret, KitSchemaReport, KitTheme, KitUiConfig, KitUiElement, ModelBatchParams, ModelBatchResult, RestoreOrigin, StoredReplica, WrittenReplica }
+export type { DocumentState, DraftComparison, DraftInfo, DraftOrigin, DraftSummary, InitializeResult, KitDocumentInit, KitLease, KitPeerPresence, KitPresence, KitPresenceCaret, KitSchemaReport, KitTheme, KitUiConfig, KitUiElement, ModelBatchParams, ModelBatchResult, RestoreOrigin, StoredKdmState, WrittenKdmState }
 
 type Params<M extends keyof KitToHost> = KitToHost[M][0]
 type Result<M extends keyof KitToHost> = KitToHost[M][1] | Promise<KitToHost[M][1]>
@@ -117,11 +117,11 @@ export type KitHostHandlers = {
   pick?: (params: Params<'host/pick'>) => Result<'host/pick'>
   openAgent?: (params: Params<'host/openAgent'>) => void | Promise<void>
   /**
-   * The document's stored replica and its keeping (capability `replica`, with `replicaWrite`):
+   * The document's stored KDM state and its keeping (capability `kdm-state`, with `kdmStateWrite`):
    * `null` when none is stored. Answer the stored one whatever its `fileStamp` (UI-R1): the kit
    * opens with it and records a file that differs as one `import` change.
    */
-  replicaRead?: (params: Params<'host/replicaRead'>) => Result<'host/replicaRead'>
+  kdmStateRead?: (params: Params<'host/kdmStateRead'>) => Result<'host/kdmStateRead'>
   /**
    * `params.version` (checked: an `ArrayBuffer`) is the version `params.snapshot` holds (UI-R6).
    * With `checkpoints` served, `params.checkpoint` (checked: lengths, origin `kit`) asks to record
@@ -132,10 +132,10 @@ export type KitHostHandlers = {
    * its origin was, so the person can rename or delete it (UI-C1). Without `checkpoints`,
    * `params.checkpoint` never arrives.
    */
-  replicaWrite?: (params: Params<'host/replicaWrite'>) => void | { checkpoint?: KitCheckpoint } | Promise<void | { checkpoint?: KitCheckpoint }>
+  kdmStateWrite?: (params: Params<'host/kdmStateWrite'>) => void | { checkpoint?: KitCheckpoint } | Promise<void | { checkpoint?: KitCheckpoint }>
   /**
    * The document's checkpoints (capability `checkpoints`, section 7m; served only with
-   * `replicaRead` and `replicaWrite`). `find` answers one by id (`null`: unknown); `mountKit` asks
+   * `kdmStateRead` and `kdmStateWrite`). `find` answers one by id (`null`: unknown); `mountKit` asks
    * it first and refuses an unknown id (`not-found`) and another origin's checkpoint for `update`
    * and `delete` (`read-only`), so the other handlers see only what they may do. `read` answers
    * the snapshot the checkpoint keeps and its blobs. Refuse with `KitRpcError(-32000, …, { reason })`, `reason`
@@ -158,8 +158,8 @@ export type KitHostHandlers = {
     read: (params: Params<'host/viewStateRead'>) => Result<'host/viewStateRead'>
     write: (params: Params<'host/viewStateWrite'>) => void | Promise<void>
   }
-  /** `replica/changed`: the replica's version after an edit, for collaboration. */
-  replicaChanged?: (params: KitNotifications['replica/changed']) => void
+  /** `kdmState/changed`: the KDM state's version after an edit, for collaboration. */
+  kdmStateChanged?: (params: KitNotifications['kdmState/changed']) => void
   /** `document/changed`: show the unsaved mark, tell the agent. */
   changed: (state: KitNotifications['document/changed']) => void
   notify?: (notice: KitNotifications['host/notify']) => void
@@ -330,7 +330,7 @@ export type MountOptions = {
   ui?: KitUiConfig
   /** The capability sets the host serves (`ui/initialize` `capabilitySets`), such as `KitCollab 1.0`. */
   capabilitySets?: string[]
-  /** Offer ordered co-editing for a document with a stored replica. */
+  /** Offer ordered co-editing for a document with a stored KDM state. */
   liveEditing?: boolean
   handlers: KitHostHandlers
   /**
@@ -399,7 +399,7 @@ export type KitConnection = {
     commands: (query: string) => Promise<Array<Record<string, unknown>>>
     run: (steps: AiStep[], save: boolean, options?: Pick<AiRunParams, 'draft' | 'origin' | 'originLabel' | 'times'>) => Promise<AiRunResult>
     preview: (maxSize: number, options?: { draft?: boolean }) => Promise<{ png: string }>
-    /** (2.9, capability `changes`) The replica's version, base64: what `changes` takes back. */
+    /** (2.9, capability `changes`) The KDM state's version, base64: what `changes` takes back. */
     version: () => Promise<string>
     /** Read-only callbacks for the SDK premise guard (capability `premises`). */
     premise: (method: string, params: Record<string, unknown>) => Promise<unknown>
@@ -434,20 +434,20 @@ export type KitConnection = {
     receive(seq: number, changes: ArrayBuffer, blobs: ArrayBuffer, axisMoves?: AxisMove[]): Promise<{ damage: unknown }>
     accept(seq: number, changes: ArrayBuffer): Promise<void>
   }
-  /** The document's KDM replica, when the kit declares the `replica` capability. */
-  replica: {
+  /** The document's KDM state, when the kit declares the `kdm-state` capability. */
+  kdmState: {
     version: () => Promise<ArrayBuffer>
     touchedObjects?: (batches: ArrayBuffer[]) => Promise<string[][]>
     exportChanges: (since: ArrayBuffer) => Promise<{ changes: ArrayBuffer; blobs: ArrayBuffer }>
     importChanges: (changes: ArrayBuffer, blobs: ArrayBuffer) => Promise<{ damage: unknown }>
     /**
      * Writes the state `snapshot` holds (a checkpoint's) over the document as one change of
-     * `origin`, one step of the person's undo (`replica/restore`).
+     * `origin`, one step of the person's undo (`kdmState/restore`).
      */
     restore: (snapshot: ArrayBuffer, blobs: ArrayBuffer, origin: RestoreOrigin) => Promise<{ damage: unknown }>
-    /** The replica's own id, when the kit's engine has one; `null` otherwise. */
+    /** The KDM state's own id, when the kit's engine has one; `null` otherwise. */
     info: () => Promise<string | null>
-    /** Hears every `replica/changed` (the replica's version after an edit); answers an unsubscribe. */
+    /** Hears every `kdmState/changed` (the KDM state's version after an edit); answers an unsubscribe. */
     onChanged: (listener: (version: ArrayBuffer) => void) => () => void
   }
   /**
@@ -498,7 +498,7 @@ function checkpointText(value: unknown, what: string, limit: number): string | u
   return value
 }
 
-/** `host/replicaWrite`'s `checkpoint`, checked: the kit's own origin, labels and descriptions within their limits. */
+/** `host/kdmStateWrite`'s `checkpoint`, checked: the kit's own origin, labels and descriptions within their limits. */
 function checkpointRequest(value: unknown): KitCheckpointRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new KitRpcError(-32602, 'checkpoint is an object')
   const request = value as Record<string, unknown>
@@ -515,12 +515,12 @@ function checkpointRequest(value: unknown): KitCheckpointRequest {
  */
 export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promise<KitConnection> {
   const { handlers } = options
-  const replicas = Boolean(handlers.replicaRead && handlers.replicaWrite)
-  // Checkpoints name versions of the stored replica: served only with it.
-  const checkpoints = replicas ? handlers.checkpoints : undefined
-  const served = { agent: handlers.openAgent, 'pick-file': handlers.pick, replica: replicas, checkpoints, 'view-state': handlers.viewState, customize: handlers.customize, lease: handlers.leases, presence: handlers.presence }
+  const kdmStates = Boolean(handlers.kdmStateRead && handlers.kdmStateWrite)
+  // Checkpoints name versions of the stored KDM state: served only with it.
+  const checkpoints = kdmStates ? handlers.checkpoints : undefined
+  const served = { agent: handlers.openAgent, 'pick-file': handlers.pick, kdmState: kdmStates, checkpoints, 'view-state': handlers.viewState, customize: handlers.customize, lease: handlers.leases, presence: handlers.presence }
   const capabilities = Object.entries(served).filter(([, handler]) => handler).map(([name]) => name)
-  if (replicas && options.liveEditing) capabilities.push('live-editing')
+  if (kdmStates && options.liveEditing) capabilities.push('live-editing')
   if (handlers.notify) capabilities.push('notice-color')
   if (handlers.generate) capabilities.push('generate')
   if (handlers.open) capabilities.push('open-file')
@@ -569,21 +569,21 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
       await handlers.openAgent(params)
       return {}
     })
-    const { replicaRead, replicaWrite } = handlers
-    peer.handle('host/replicaRead', (params) => (replicaRead && replicaWrite ? replicaRead(params) : unsupported('host/replicaRead')))
-    peer.handle('host/replicaWrite', async (params) => {
-      if (!replicaRead || !replicaWrite) unsupported('host/replicaWrite')
+    const { kdmStateRead, kdmStateWrite } = handlers
+    peer.handle('host/kdmStateRead', (params) => (kdmStateRead && kdmStateWrite ? kdmStateRead(params) : unsupported('host/kdmStateRead')))
+    peer.handle('host/kdmStateWrite', async (params) => {
+      if (!kdmStateRead || !kdmStateWrite) unsupported('host/kdmStateWrite')
       // The version comes with the snapshot it names (UI-R6): a write without it stores nothing.
-      if (!isArrayBuffer(params?.version)) throw new KitRpcError(-32602, "host/replicaWrite needs the replica's version (the version its snapshot holds)")
-      const { checkpoint: asked, ...replica } = params
-      // A checkpoint asked of a host without them is no checkpoint; the replica is still stored.
+      if (!isArrayBuffer(params?.version)) throw new KitRpcError(-32602, "host/kdmStateWrite needs the KDM state's version (the version its snapshot holds)")
+      const { checkpoint: asked, ...kdmState } = params
+      // A checkpoint asked of a host without them is no checkpoint; the KDM state is still stored.
       if (asked === undefined || !checkpoints) {
-        await replicaWrite(replica)
+        await kdmStateWrite(kdmState)
         return {}
       }
       if (readOnly) refuse('read-only', 'a read-only document records no checkpoints')
       const checkpoint = checkpointRequest(asked)
-      const answer = await replicaWrite({ ...replica, checkpoint })
+      const answer = await kdmStateWrite({ ...kdmState, checkpoint })
       return answer && answer.checkpoint ? { checkpoint: answer.checkpoint } : {}
     })
     /** The checkpoint `id` of `path`, known to the host (`not-found` otherwise). */
@@ -747,7 +747,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
       if (presence) handlers.presence?.(presence)
     })
     peer.on('document/changed', (state) => handlers.changed(state))
-    peer.on('replica/changed', (params) => handlers.replicaChanged?.(params))
+    peer.on('kdmState/changed', (params) => handlers.kdmStateChanged?.(params))
     peer.on('host/notify', (notice) => handlers.notify?.(notice))
     peer.on('host/shortcut', (key) => handlers.shortcut?.(key))
     peer.on('ui/action', (params) => handlers.action?.(params))
@@ -899,22 +899,22 @@ function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilit
       clear: async () => { await peer.request('history/clearAuthors', {}) },
     } } : {}),
     ...(offered.includes('live-editing') && info.capabilities.includes('live-editing') ? { live: {
-      start: async (seq: number) => { await peer.request('replica/liveStart', { seq }) },
-      export: () => peer.request('replica/liveExport', {}),
+      start: async (seq: number) => { await peer.request('kdmState/liveStart', { seq }) },
+      export: () => peer.request('kdmState/liveExport', {}),
       receive: (seq: number, changes: ArrayBuffer, blobs: ArrayBuffer, axisMoves?: AxisMove[]) =>
-        peer.request('replica/liveReceive', { seq, changes, blobs, ...(axisMoves && { axisMoves }) }),
-      accept: async (seq: number, changes: ArrayBuffer) => { await peer.request('replica/liveAccept', { seq, changes }) },
+        peer.request('kdmState/liveReceive', { seq, changes, blobs, ...(axisMoves && { axisMoves }) }),
+      accept: async (seq: number, changes: ArrayBuffer) => { await peer.request('kdmState/liveAccept', { seq, changes }) },
     } } : {}),
-    replica: {
-      ...(offered.includes('replica') && info.capabilities.includes('touched-objects') ? {
-        touchedObjects: async (batches: ArrayBuffer[]) => (await peer.request('replica/touchedObjects', { batches })).objects,
+    kdmState: {
+      ...(offered.includes('kdm-state') && info.capabilities.includes('touched-objects') ? {
+        touchedObjects: async (batches: ArrayBuffer[]) => (await peer.request('kdmState/touchedObjects', { batches })).objects,
       } : {}),
-      version: async () => (await peer.request('replica/version', {})).version,
-      exportChanges: (since) => peer.request('replica/export', { since }),
-      importChanges: (changes, blobs) => peer.request('replica/import', { changes, blobs }),
-      restore: (snapshot, blobs, origin) => peer.request('replica/restore', { snapshot, blobs, origin }),
-      info: async () => (await peer.request('replica/info', {})).docId,
-      onChanged: (listener) => peer.on('replica/changed', (params) => listener(params.version)),
+      version: async () => (await peer.request('kdmState/version', {})).version,
+      exportChanges: (since) => peer.request('kdmState/export', { since }),
+      importChanges: (changes, blobs) => peer.request('kdmState/import', { changes, blobs }),
+      restore: (snapshot, blobs, origin) => peer.request('kdmState/restore', { snapshot, blobs, origin }),
+      info: async () => (await peer.request('kdmState/info', {})).docId,
+      onChanged: (listener) => peer.on('kdmState/changed', (params) => listener(params.version)),
     },
     model: {
       describe: (schema) => peer.request('model/describe', schema ? { schema } : {}),

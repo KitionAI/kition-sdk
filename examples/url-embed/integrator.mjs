@@ -14,8 +14,8 @@
 /** The example's files: `bytes`, a version that changes on every write, a name, and a generation. */
 export function memoryFiles(initial = { welcome: { name: 'welcome.md', text: '# Welcome\n\nEdit me in the frame.\n' } }) {
   const files = new Map(Object.entries(initial).map(([id, file]) => [id, { name: file.name, bytes: new TextEncoder().encode(file.text), version: 1, generation: 1 }]))
-  const replicas = new Map()
-  return { files, replicas }
+  const kdmStates = new Map()
+  return { files, kdmStates }
 }
 
 /**
@@ -49,10 +49,10 @@ export function createIntegrator({ signOpenToken, verifyCallback, privateKey, ki
     if (request.method === 'PUT' && request.headers['x-kition-doc-key'] !== docKey(id)) return void response.writeHead(409, { 'x-kition-version': `v${file.version}` }).end()
     if (match[2]) {
       if (request.method === 'PUT') {
-        store.replicas.set(id, { body, stamp: String(request.headers['x-kition-file-stamp'] ?? '') })
+        store.kdmStates.set(id, { body, stamp: String(request.headers['x-kition-file-stamp'] ?? '') })
         return void response.writeHead(200).end()
       }
-      const kept = store.replicas.get(id)
+      const kept = store.kdmStates.get(id)
       return void (kept ? response.writeHead(200, { 'x-kition-file-stamp': kept.stamp }).end(Buffer.from(kept.body)) : response.writeHead(404).end())
     }
     const headers = { 'x-kition-version': `v${file.version}`, 'x-kition-name': file.name }

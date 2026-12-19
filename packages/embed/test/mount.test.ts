@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MountOptions } from '@kition/kit-host'
 import { FRAME_ALLOW, FRAME_SANDBOX, kitLocation, mountEmbed } from '../src/mount'
-import { memoryReplicaStore } from '../src/replicaStore'
+import { memoryKdmStateStore } from '../src/kdmStateStore'
 import type { EmbedOptions } from '../src/types'
 import { openDocument } from '../../script/src/index'
 import { fakeKit, NOTE_SCHEMA } from './fakeKit'
@@ -49,15 +49,15 @@ describe('mount', () => {
     expect(() => kitLocation({ id: 'k', url: 'javascript:alert(1)' })).toThrow()
   })
 
-  it('serves no replica single-user without a replica store, and one with it', async () => {
+  it('serves no KDM state single-user without a KDM state store, and one with it', async () => {
     const single = setUp()
     await (await single.editor).ready()
-    expect(single.mounted().handlers.replicaRead).toBeUndefined()
-    expect(await (await single.editor).replicaVersion()).toBeNull()
-    const kept = setUp({ storage: { ...memoryStorage({ f1: 'x' }).storage, replica: memoryReplicaStore() } })
+    expect(single.mounted().handlers.kdmStateRead).toBeUndefined()
+    expect(await (await single.editor).kdmStateVersion()).toBeNull()
+    const kept = setUp({ storage: { ...memoryStorage({ f1: 'x' }).storage, replica: memoryKdmStateStore() } })
     await (await kept.editor).ready()
-    expect(kept.mounted().handlers.replicaRead).toBeDefined()
-    expect((await (await kept.editor).replicaVersion())?.byteLength).toBeGreaterThan(0)
+    expect(kept.mounted().handlers.kdmStateRead).toBeDefined()
+    expect((await (await kept.editor).kdmStateVersion())?.byteLength).toBeGreaterThan(0)
   })
 
   it("edits the document through the kit's own object model", async () => {

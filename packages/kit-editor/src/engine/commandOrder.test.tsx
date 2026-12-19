@@ -19,7 +19,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const fake = vi.hoisted(() => ({ engine: null as unknown }))
 vi.mock('./kitEngine', () => ({ KitEngine: { open: async () => fake.engine } }))
-vi.mock('./replica', () => ({ replicaToOpen: async () => null, writeWithReplica: async () => null }))
+vi.mock('./kdmState', () => ({ kdmStateToOpen: async () => null, writeWithKdmState: async () => null }))
 
 const TEXT: EngineToolResponse = { requests: [], overlays: [], cursor: 'text', busy: false, wantsText: true }
 

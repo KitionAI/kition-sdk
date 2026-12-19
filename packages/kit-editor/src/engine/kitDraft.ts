@@ -1,6 +1,6 @@
 /**
  * An agent's draft of the open document (Kit UI protocol section 7d; standard 2.0 A12 to A15): a
- * second engine, in its own worker, on a fork of the document's replica. The agent's `ai/*` calls
+ * second engine, in its own worker, on a fork of the document's KDM state. The agent's `ai/*` calls
  * with `draft: true` run there; the live document stays as it is until the person merges the
  * draft (its changes since the fork, taken into the document as one undo step labelled as the
  * agent's) or discards it. The draft lives in this page only: in a co-edited document it is the
@@ -125,7 +125,7 @@ export class KitDraft {
 
   /** The draft's changes since it was forked, with their blobs. */
   private changes(open: Open) {
-    return open.engine.replicaExport(open.base.slice(0))
+    return open.engine.kdmStateExport(open.base.slice(0))
   }
 
   /**

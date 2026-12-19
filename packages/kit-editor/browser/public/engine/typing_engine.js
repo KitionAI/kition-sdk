@@ -6,8 +6,8 @@
  * `restoreEditorState`, `setContext`), so the editor offers `model`, `draft`, `changes` and
  * `context` as a real kit's does.
  *
- * Its replica is the text and the number of changes made to it (`version`): `snapshot` holds both,
- * `openWithReplica` opens a stored one (`text.read` answers `opened: "replica"`), `exportChanges`
+ * Its KDM state is the text and the number of changes made to it (`version`): `snapshot` holds both,
+ * `openWithKdmState` opens a stored one (`text.read` answers `opened: "replica"`), `exportChanges`
  * is the text after a version, `mergeChanges` takes a draft's text when the document has not
  * changed since the draft's version (a draft edits with `text.append`), and `restoreState` writes
  * a stored snapshot's text over the document: what the release's packed-editor smoke checks
@@ -81,7 +81,7 @@ export class TypingDocument {
     return new TypingDocument(decoder.decode(bytes))
   }
 
-  static openWithReplica(_name, _bytes, snapshot) {
+  static openWithKdmState(_name, _bytes, snapshot) {
     const stored = JSON.parse(decoder.decode(snapshot))
     const doc = new TypingDocument(stored.text)
     doc.changes = stored.changes
@@ -240,7 +240,7 @@ export class TypingDocument {
 
   setContext() {}
 
-  // The replica and the object model, as a host reaches them while the person types.
+  // The KDM state and the object model, as a host reaches them while the person types.
   version() {
     return encoder.encode(String(this.changes))
   }

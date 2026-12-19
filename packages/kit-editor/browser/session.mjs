@@ -3,7 +3,7 @@
  * A document's session through the host, in a browser (kit-editor's browser test; GitHub CI runs
  * it on the sources, `pnpm test:editor:session`, and the release on the packed `@kition/sdk`,
  * tools/smoke-sdk-worker.mjs): the typing kit (`public/engine/typing_engine.js`) opens in
- * kit-dev-host keeping its replica and checkpoints (`?checkpoints=1`); the person types, the host
+ * kit-dev-host keeping its KDM state and checkpoints (`?checkpoints=1`); the person types, the host
  * saves (the file and the stored snapshot), records a checkpoint and reopens the document, which
  * opens with the stored snapshot; an agent edits a draft, which the host merges, and the host
  * restores the checkpoint. Each step is checked in the engine (`text.read`) and the page throws

@@ -18,9 +18,9 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const fake = vi.hoisted(() => ({ engine: null as unknown, written: [] as string[], writing: null as Promise<void> | null }))
 vi.mock('./kitEngine', () => ({ KitEngine: { open: async () => fake.engine } }))
-vi.mock('./replica', () => ({
-  replicaToOpen: async () => null,
-  writeWithReplica: async (_host: unknown, _path: string, bytes: Uint8Array) => {
+vi.mock('./kdmState', () => ({
+  kdmStateToOpen: async () => null,
+  writeWithKdmState: async (_host: unknown, _path: string, bytes: Uint8Array) => {
     fake.written.push(new TextDecoder().decode(bytes))
     await fake.writing
     return null
@@ -51,7 +51,7 @@ function workerEngine(delay: number) {
       return null
     }),
     serialize: vi.fn(() => answer(() => ({ bytes: new TextEncoder().encode(state.edits.join(',')), revision: state.revision }))),
-    saveWithReplica: vi.fn(),
+    saveWithKdmState: vi.fn(),
     markSaved: vi.fn(async (revision?: number) => {
       engine.info = await answer(() => {
         if (revision == null || revision === state.revision) state.saved = state.revision

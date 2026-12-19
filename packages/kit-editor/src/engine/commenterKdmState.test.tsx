@@ -1,19 +1,19 @@
 // @vitest-environment jsdom
 /**
  * A commenter's comments are kept without a save (regressions/issue-commenter-comments-lost): a
- * read-only document is never saved, and its comments live in the replica, which the frame wrote
- * only with a save of the file. Once a commenter's comment command changed the replica, the
- * replica alone is written (`host/replicaWrite`) under the stamp of the file as it was read, the
- * file is not written, and the next opening gets that replica back (UI-R1) with the comments.
- * Nothing changes for a session that may edit, for a viewer, or while the host keeps the replica
+ * read-only document is never saved, and its comments live in the KDM state, which the frame wrote
+ * only with a save of the file. Once a commenter's comment command changed the KDM state, the
+ * KDM state alone is written (`host/kdmStateWrite`) under the stamp of the file as it was read, the
+ * file is not written, and the next opening gets that KDM state back (UI-R1) with the comments.
+ * Nothing changes for a session that may edit, for a viewer, or while the host keeps the KDM state
  * live.
  */
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { KitHost, KitWrittenReplica } from './kitHost'
-import type { KitModuleManifest, KitModuleReplica } from './kitModule'
-import { replicaToOpen } from './replica'
+import type { KitHost, KitWrittenKdmState } from './kitHost'
+import type { KitModuleManifest, KitModuleKdmState } from './kitModule'
+import { kdmStateToOpen } from './kdmState'
 import { useKitDocument } from './useKitDocument'
 
 declare global {
@@ -21,11 +21,11 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-const fake = vi.hoisted(() => ({ engines: [] as unknown[], opened: [] as Array<{ stored: KitModuleReplica | null } | null> }))
+const fake = vi.hoisted(() => ({ engines: [] as unknown[], opened: [] as Array<{ stored: KitModuleKdmState | null } | null> }))
 vi.mock('./kitEngine', () => ({
   KitEngine: {
     open: async (...args: unknown[]) => {
-      fake.opened.push(args[4] as { stored: KitModuleReplica | null } | null)
+      fake.opened.push(args[4] as { stored: KitModuleKdmState | null } | null)
       return fake.engines.shift()
     },
   },
@@ -35,14 +35,14 @@ const encode = (text: string) => new TextEncoder().encode(text)
 const decode = (bytes: ArrayBuffer | Uint8Array) => new TextDecoder().decode(bytes)
 
 /**
- * An engine whose replica holds its comments: each command adds one, moving the replica's version
- * (`info.replica`); `replicaSnapshot` answers the replica alone. It starts from a stored replica's
+ * An engine whose KDM state holds its comments: each command adds one, moving the KDM state's version
+ * (`info.kdmState`); `kdmStateSnapshot` answers the KDM state alone. It starts from a stored KDM state's
  * comments when it opens with one.
  */
 function commentEngine(from: string[] = []) {
   const comments = [...from]
   let version = comments.length
-  const snapshot = () => ({ revision: version, dirty: false, width: 1, height: 1, canUndo: false, canRedo: false, inspected: {}, replica: new Uint8Array([version]) })
+  const snapshot = () => ({ revision: version, dirty: false, width: 1, height: 1, canUndo: false, canRedo: false, inspected: {}, kdmState: new Uint8Array([version]) })
   const engine = {
     info: snapshot(),
     execute: vi.fn(async (command: string) => {
@@ -51,7 +51,7 @@ function commentEngine(from: string[] = []) {
       engine.info = snapshot()
       return null
     }),
-    replicaSnapshot: vi.fn(async () => ({ snapshot: encode(comments.join(',')).buffer as ArrayBuffer, blobs: new ArrayBuffer(0), version: new Uint8Array([version]).buffer as ArrayBuffer })),
+    kdmStateSnapshot: vi.fn(async () => ({ snapshot: encode(comments.join(',')).buffer as ArrayBuffer, blobs: new ArrayBuffer(0), version: new Uint8Array([version]).buffer as ArrayBuffer })),
     liveUpdate: vi.fn(async () => null),
     dispose: vi.fn(),
   }
@@ -59,10 +59,10 @@ function commentEngine(from: string[] = []) {
   return { engine, comments }
 }
 
-/** A host that keeps replicas (capability `replica`): it stores each write and gives the last one back. */
-function replicaHost() {
+/** A host that keeps KDM states (capability `kdm-state`): it stores each write and gives the last one back. */
+function kdmStateHost() {
   const files: string[] = []
-  const writes: KitWrittenReplica[] = []
+  const writes: KitWrittenKdmState[] = []
   const host: KitHost = {
     read: async () => ({ bytes: encode('file').buffer as ArrayBuffer, stamp: 'v1' }),
     stamp: async () => 'v1',
@@ -70,9 +70,9 @@ function replicaHost() {
       files.push(decode(bytes))
       return 'v2'
     },
-    replicaRead: async () => (writes.length ? writes[writes.length - 1] : null),
-    replicaWrite: async (_path, replica) => {
-      writes.push(replica)
+    kdmStateRead: async () => (writes.length ? writes[writes.length - 1] : null),
+    kdmStateWrite: async (_path, kdmState) => {
+      writes.push(kdmState)
       return null
     },
   }
@@ -103,9 +103,9 @@ async function openDocument(host: KitHost, options: { readOnly?: boolean; canCom
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 10)))
 
 describe("a commenter's comments are kept without saving the file (issue-commenter-comments-lost)", () => {
-  it('writes the replica alone once a comment changed it, and the next opening gets it back', async () => {
+  it('writes the KDM state alone once a comment changed it, and the next opening gets it back', async () => {
     commentEngine()
-    const { host, files, writes } = replicaHost()
+    const { host, files, writes } = kdmStateHost()
     const current = await openDocument(host, { readOnly: true, canComment: true })
     await act(async () => void (await current.session.run('comment.add', {})))
     await settle()
@@ -118,8 +118,8 @@ describe("a commenter's comments are kept without saving the file (issue-comment
     await act(async () => void (await current.session.run('comment.reply', {})))
     await settle()
     expect(writes.map((write) => decode(write.snapshot))).toEqual(['comment.add', 'comment.add,comment.reply'])
-    // Opened again: the stored replica, with both comments, is what the document opens with.
-    const stored = await replicaToOpen(host, 'a.kpdf')
+    // Opened again: the stored KDM state, with both comments, is what the document opens with.
+    const stored = await kdmStateToOpen(host, 'a.kpdf')
     commentEngine(decode(stored!.snapshot).split(','))
     await openDocument(host, { readOnly: true, canComment: true })
     expect(decode(fake.opened[fake.opened.length - 1]!.stored!.snapshot)).toBe('comment.add,comment.reply')
@@ -130,11 +130,11 @@ describe("a commenter's comments are kept without saving the file (issue-comment
 
   it('keeps its own record of the version written when the host takes the buffers (the frame transfers them)', async () => {
     commentEngine()
-    const { host, writes } = replicaHost()
+    const { host, writes } = kdmStateHost()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
-      // As the frame's `host/replicaWrite` does: the buffers are transferred, so they are detached here.
-      const transferring: KitHost = { ...host, replicaWrite: async (path, replica) => host.replicaWrite!(path, structuredClone(replica, { transfer: [replica.snapshot, replica.blobs, replica.version] })) }
+      // As the frame's `host/kdmStateWrite` does: the buffers are transferred, so they are detached here.
+      const transferring: KitHost = { ...host, kdmStateWrite: async (path, kdmState) => host.kdmStateWrite!(path, structuredClone(kdmState, { transfer: [kdmState.snapshot, kdmState.blobs, kdmState.version] })) }
       const current = await openDocument(transferring, { readOnly: true, canComment: true })
       await act(async () => void (await current.session.run('comment.add', {})))
       await settle()
@@ -145,13 +145,13 @@ describe("a commenter's comments are kept without saving the file (issue-comment
     }
   })
 
-  it('tells the engine the file is unchanged since the replica was stored, so it keeps the replica\'s comments', async () => {
+  it('tells the engine the file is unchanged since the KDM state was stored, so it keeps the KDM state\'s comments', async () => {
     commentEngine()
-    const { host } = replicaHost()
+    const { host } = kdmStateHost()
     const current = await openDocument(host, { readOnly: true, canComment: true })
     await act(async () => void (await current.session.run('comment.add', {})))
     await settle()
-    // The file is still at the stamp the replica was written under: the stored comments are the document's.
+    // The file is still at the stamp the KDM state was written under: the stored comments are the document's.
     commentEngine(['comment.add'])
     await openDocument(host, { readOnly: true, canComment: true })
     expect(fake.opened[fake.opened.length - 1]!.stored!.fileUnchanged).toBe(true)
@@ -161,29 +161,29 @@ describe("a commenter's comments are kept without saving the file (issue-comment
     expect(fake.opened[fake.opened.length - 1]!.stored!.fileUnchanged).toBe(false)
   })
 
-  it('writes nothing for a session that may edit, for a viewer, or a host that keeps no replica', async () => {
+  it('writes nothing for a session that may edit, for a viewer, or a host that keeps no KDM state', async () => {
     for (const options of [{}, { readOnly: true }]) {
       commentEngine()
-      const { host, writes } = replicaHost()
+      const { host, writes } = kdmStateHost()
       const current = await openDocument(host, options)
       await act(async () => void (await current.session.run('comment.add', {})))
       await settle()
       expect(writes, JSON.stringify(options)).toEqual([])
     }
     const { engine } = commentEngine()
-    const { host } = replicaHost()
-    const { replicaRead: _read, replicaWrite: _write, ...plain } = host
+    const { host } = kdmStateHost()
+    const { kdmStateRead: _read, kdmStateWrite: _write, ...plain } = host
     const current = await openDocument(plain, { readOnly: true, canComment: true })
     await act(async () => void (await current.session.run('comment.add', {})))
     await settle()
-    expect(engine.replicaSnapshot).not.toHaveBeenCalled()
+    expect(engine.kdmStateSnapshot).not.toHaveBeenCalled()
   })
 
-  it('leaves the replica to a host that keeps it live', async () => {
+  it('leaves the KDM state to a host that keeps it live', async () => {
     commentEngine()
-    const { host, writes } = replicaHost()
+    const { host, writes } = kdmStateHost()
     const current = await openDocument(host, { readOnly: true, canComment: true })
-    await act(async () => void (await current.session.replica.liveUpdate({ method: 'liveStart', seq: 0 })))
+    await act(async () => void (await current.session.kdmState.liveUpdate({ method: 'liveStart', seq: 0 })))
     await act(async () => void (await current.session.run('comment.add', {})))
     await settle()
     expect(writes).toEqual([])

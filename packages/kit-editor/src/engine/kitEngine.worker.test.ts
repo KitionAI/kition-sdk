@@ -1,18 +1,18 @@
 // @vitest-environment jsdom
 /**
- * The worker's own replica helpers, tested directly against fake `KitModuleDocument`-shaped objects
- * (no real wasm engine, no real worker thread): `replicaDocId` reads the SDK's optional `docId`
- * getter, and `replicaBlobsSince` prefers the SDK's optional `blobsSince(since)` over its whole
+ * The worker's own KDM state helpers, tested directly against fake `KitModuleDocument`-shaped objects
+ * (no real wasm engine, no real worker thread): `kdmStateDocId` reads the SDK's optional `docId`
+ * getter, and `kdmStateBlobsSince` prefers the SDK's optional `blobsSince(since)` over its whole
  * `blobs()` bundle when the SDK offers it.
  */
 import { describe, expect, it } from 'vitest'
 import type { KitModuleDocument } from './kitModule'
-import { premisePlan, replicaBlobsSince, replicaDocId } from './kitEngine.worker'
+import { premisePlan, kdmStateBlobsSince, kdmStateDocId } from './kitEngine.worker'
 import { KitCommandFailure, KitParamsError, KitPlanStepError } from './refusal'
 import { KitModelError } from './kitModel'
 
 /**
- * A document of one counter as an engine answers it: its replica's version is the number of edits
+ * A document of one counter as an engine answers it: its KDM state's version is the number of edits
  * (`[seq]`), `changesSince` answers the counter's edit since a version, `forkForPremises` copies it
  * with its history, and a command (`executeAs`) runs `command` (default: adds one).
  */
@@ -64,7 +64,7 @@ function fakeDoc(overrides: Partial<KitModuleDocument> = {}): KitModuleDocument 
   }
 }
 
-describe('replicaDocId', () => {
+describe('kdmStateDocId', () => {
   it('stops terminal premise plans before reading a closed engine', async () => {
     for (const action of ['begin', 'advance']) {
       let released = 0
@@ -189,15 +189,15 @@ describe('replicaDocId', () => {
     await expect(premisePlan({ action: 'begin', steps: [{ command: 'increment' }] }, doc)).rejects.toThrow(/changesSince/)
   })
   it('reads the SDK\'s own docId when it has one', () => {
-    expect(replicaDocId(fakeDoc({ docId: 'room-1' }))).toBe('room-1')
+    expect(kdmStateDocId(fakeDoc({ docId: 'room-1' }))).toBe('room-1')
   })
 
   it('answers null for an SDK with no docId', () => {
-    expect(replicaDocId(fakeDoc())).toBeNull()
+    expect(kdmStateDocId(fakeDoc())).toBeNull()
   })
 })
 
-describe('replicaBlobsSince', () => {
+describe('kdmStateBlobsSince', () => {
   it('prefers the SDK\'s blobsSince(since) over its whole blobs() bundle', () => {
     const calls: Uint8Array[] = []
     const doc = fakeDoc({
@@ -208,16 +208,16 @@ describe('replicaBlobsSince', () => {
       blobs: () => new Uint8Array([99]),
     })
     const since = new Uint8Array([1, 2, 3])
-    expect(replicaBlobsSince(doc, since)).toEqual(new Uint8Array([3]))
+    expect(kdmStateBlobsSince(doc, since)).toEqual(new Uint8Array([3]))
     expect(calls).toEqual([since])
   })
 
   it('falls back to blobs() for an SDK with no blobsSince', () => {
     const doc = fakeDoc({ blobs: () => new Uint8Array([7, 8]) })
-    expect(replicaBlobsSince(doc, new Uint8Array([1]))).toEqual(new Uint8Array([7, 8]))
+    expect(kdmStateBlobsSince(doc, new Uint8Array([1]))).toEqual(new Uint8Array([7, 8]))
   })
 
   it('fails for an SDK with neither blobsSince nor blobs', () => {
-    expect(() => replicaBlobsSince(fakeDoc(), new Uint8Array())).toThrow(/replica/)
+    expect(() => kdmStateBlobsSince(fakeDoc(), new Uint8Array())).toThrow(/KDM state/)
   })
 })

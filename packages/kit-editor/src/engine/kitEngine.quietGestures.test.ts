@@ -58,7 +58,7 @@ function fakeDocument(withLeave = false) {
 async function open(withLeave = false) {
   const made = fakeDocument(withLeave)
   fake.doc = made.doc
-  await handle({ method: 'open', manifest, name: 'a.box', bytes: new ArrayBuffer(1), lent: null, replica: null })
+  await handle({ method: 'open', manifest, name: 'a.box', bytes: new ArrayBuffer(1), lent: null, kdmState: null })
   return made.state
 }
 

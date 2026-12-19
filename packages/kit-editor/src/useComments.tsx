@@ -417,9 +417,9 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
   const [listedThreads, setThreads] = useState<readonly KitCommentThreadData[]>(NO_THREADS)
   const [orphans, setOrphans] = useState<ReadonlySet<string>>(new Set())
   const [tick, setTick] = useState(0)
-  // The replica version travels with inspect and stays put when only the view changes.
+  // The KDM state version travels with inspect and stays put when only the view changes.
   const doc = session.doc
-  const revision = options.revisionKey ?? session.info?.replica?.join(',') ?? session.info?.revision ?? session.change?.revision
+  const revision = options.revisionKey ?? session.info?.kdmState?.join(',') ?? session.info?.revision ?? session.change?.revision
   const read = useRef<{ doc: typeof doc; revision: typeof revision; tick: number } | null>(null)
   // A drag's steps (`change.gesture`) never re-read the threads; its release does, once.
   const gesture = session.change?.gesture === true
@@ -470,8 +470,8 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
   /** Gives the keyboard back to the document (KitCommon H10): a comment sent, a field left with Escape. */
   const keyboardBack = useCallback(() => returnKeyboard.current(), [])
 
-  // A read-only session's comments live in the document's replica, which the frame writes for a
-  // commenter (`useKitDocument`); a host that keeps no replica loses them when the document closes,
+  // A read-only session's comments live in the document's KDM state, which the frame writes for a
+  // commenter (`useKitDocument`); a host that keeps no KDM state loses them when the document closes,
   // and the person hears it once, with their first comment.
   const warned = useRef(false)
   /**
@@ -491,7 +491,7 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
         return false
       }
       setTick((value) => value + 1)
-      if (host.readOnly === true && host.replica !== true && !warned.current) {
+      if (host.readOnly === true && host.kdmState !== true && !warned.current) {
         warned.current = true
         toast.info(t('commentsNotKept'))
       }

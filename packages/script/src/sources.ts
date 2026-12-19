@@ -18,7 +18,7 @@ export type ConnectionLike = {
   ai: {
     commands: (query: string) => Promise<Array<Record<string, unknown>>>
   }
-  replica: {
+  kdmState: {
     onChanged: (listener: (version: ArrayBuffer) => void) => () => void
   }
   /**
@@ -34,7 +34,7 @@ export type ConnectionLike = {
 }
 
 const isConnection = (value: unknown): value is ConnectionLike =>
-  isObject(value) && isObject(value.kit) && Array.isArray(value.capabilities) && isObject(value.ai) && isObject(value.replica) && isObject(value.model)
+  isObject(value) && isObject(value.kit) && Array.isArray(value.capabilities) && isObject(value.ai) && isObject(value.kdmState) && isObject(value.model)
 
 /**
  * A kit editor in a frame (Kit UI protocol): the object model through `model/describe` and
@@ -49,7 +49,7 @@ export function portFromConnection(connection: ConnectionLike): ModelPort {
   return {
     kitId: connection.kit.id,
     commands: async () => (await connection.ai.commands('')) as KitCommandInfo[],
-    onChanged: (listener) => connection.replica.onChanged((version) => listener(bytes(version))),
+    onChanged: (listener) => connection.kdmState.onChanged((version) => listener(bytes(version))),
     ...(onPresence
       ? {
           events: ['selection'] as const,

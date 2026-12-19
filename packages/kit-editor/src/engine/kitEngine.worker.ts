@@ -5,7 +5,7 @@
  * file is, and a failing engine cannot take the page down. Requests are
  * answered in the order they arrive.
  */
-import { createKitModuleDocument, forkKitModuleReplica, kitModuleCommands, kitModuleFontHooks, kitModuleLazyFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleReplica } from './kitModule'
+import { createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleLazyFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitFontsAnswer, KitModelChanges, KitToolMethod } from './kitEngine'
 import { checkAxisMoves } from '@kition/kit-ui-protocol'
 import type { LazyFonts } from './lazyFonts'
@@ -46,9 +46,9 @@ const MAY_USE_FONTS: ReadonlySet<KitEngineRequest['method']> = new Set([
   'invoke',
   'tool',
   'modelBatch',
-  'replicaImport',
-  'replicaMerge',
-  'replicaRestore',
+  'kdmStateImport',
+  'kdmStateMerge',
+  'kdmStateRestore',
   'liveReceive',
   'liveAccept',
 ])
@@ -85,15 +85,15 @@ export async function afterRequest(request: KitEngineRequest) {
  * host does: a save keeps the file's format.
  */
 let docName: string | undefined
-/** Whether `info` reports the replica's version (the host keeps replicas). */
-let followReplica = false
+/** Whether `info` reports the KDM state's version (the host keeps KDM states). */
+let followKdmState = false
 /** Whether the document is read-only (`document.readOnly`): edits are refused (see `readOnly.ts`). */
 let readOnly = false
 /** The comment commands a commenter's read-only session runs (`commentCommands`); empty for a viewer. */
 let comments: ReadonlySet<string> = new Set()
 /** The objects and fields those commands change besides the comment types (`commentObjects`). */
 let commentObjects: Readonly<Record<string, readonly string[]>> = {}
-/** What the comment backstop follows the replica with, once a comment command ran. */
+/** What the comment backstop follows the KDM state with, once a comment command ran. */
 let audit: ChangeAudit | null = null
 /**
  * A commenter's own comment changes that Undo can take back and Redo bring back
@@ -101,7 +101,7 @@ let audit: ChangeAudit | null = null
  * session never reaches anything but their comments.
  */
 let commentSteps = { undo: 0, redo: 0 }
-/** The schema the engine's replica reads and the newest one its changes were written under (M5a). */
+/** The schema the engine's KDM state reads and the newest one its changes were written under (M5a). */
 let schema: KitEngineSchema | null = null
 /** The KDM module the comment backstop reads changes with, loaded on the first comment command. */
 let kdm: Promise<typeof import('@kition/kdm')> | null = null
@@ -115,13 +115,13 @@ const premisePlans = new Map<string, PremisePlan>()
 let nextPremisePlan = 0
 let reopenForPlan: ((source: KitModuleDocument) => KitModuleDocument) | undefined
 /**
- * Live editing's blob cursor: the replica version whose blobs every receiver already holds (the
+ * Live editing's blob cursor: the KDM state version whose blobs every receiver already holds (the
  * version live editing started at, then the version of each batch the host accepted), or `null`
  * before live editing starts. A batch carries only the blobs added since it; a receiver that joins
  * later gets the earlier ones from its checkpoint or seed.
  */
 let liveBlobsSince: Uint8Array | null = null
-/** The batches exported since the last accepted one and the replica version each was taken at. */
+/** The batches exported since the last accepted one and the KDM state version each was taken at. */
 let liveExported: { changes: Uint8Array; version: Uint8Array }[] = []
 
 function resetLiveBlobs() {
@@ -129,7 +129,7 @@ function resetLiveBlobs() {
   liveExported = []
 }
 
-/** The replica's version for the live blob cursor, or `null` when the engine has none. */
+/** The KDM state's version for the live blob cursor, or `null` when the engine has none. */
 function liveVersion(open: KitModuleDocument): Uint8Array | null {
   return typeof open.version === 'function' && typeof open.blobsSince === 'function' ? new Uint8Array(open.version()) : null
 }
@@ -180,7 +180,7 @@ export async function premisePlan(params: Record<string, unknown>, source?: KitM
       }
       try {
         const beforeState = JSON.parse(open.editorState?.() ?? 'null') as unknown
-        if (typeof scratch.version !== 'function') throw new Error('the kit cannot fork for premise planning: its fork keeps no replica')
+        if (typeof scratch.version !== 'function') throw new Error('the kit cannot fork for premise planning: its fork keeps no KDM state')
         return { doc: scratch, step: 0, beforeState, before: scratch.version(), changes: null as unknown, refs: {} as Record<string, unknown>, operations: 0, bytes: 0 }
       } catch (error) {
         scratch.free()
@@ -280,11 +280,11 @@ function engineCan(open: KitModuleDocument, what: 'undo' | 'redo') {
 const encodeOrigin = (origin: Origin) => JSON.stringify([origin.kind, origin.principal, origin.label ?? null])
 
 /** The shared contract's own methods, which `invoke` must not reach around. */
-const CONTRACT = new Set(['free', 'execute', 'agentInspect', 'agentCommands', 'agentCheck', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithReplica', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
+const CONTRACT = new Set(['free', 'execute', 'agentInspect', 'agentCommands', 'agentCheck', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithKdmState', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
 
-/** The replica's version when followed and made: asking an engine without one would make it. */
-function replicaVersion(open: KitModuleDocument) {
-  if (!followReplica || typeof open.version !== 'function' || open.hasReplica === false) return null
+/** The KDM state's version when followed and made: asking an engine without one would make it. */
+function kdmStateVersion(open: KitModuleDocument) {
+  if (!followKdmState || typeof open.version !== 'function' || open.hasKdmState === false) return null
   try {
     return open.version()
   } catch {
@@ -297,41 +297,41 @@ function supportsLive(doc: KitModuleDocument): doc is KitModuleDocument & Requir
     typeof doc.startLive === 'function' && typeof doc.exportLive === 'function' && typeof doc.receiveLive === 'function' && typeof doc.acceptLive === 'function'
 }
 
-/** The SDK's replica member `name`, or an error naming it. */
+/** The SDK's KDM state member `name`, or an error naming it. */
 function member<K extends 'version' | 'exportChanges' | 'importChanges' | 'snapshot' | 'blobs' | 'addBlobs'>(open: KitModuleDocument, name: K) {
   const method = open[name]
-  if (typeof method !== 'function') throw new Error(`the kit module has no replica (${name})`)
+  if (typeof method !== 'function') throw new Error(`the kit module has no KDM state (${name})`)
   return method.bind(open) as NonNullable<KitModuleDocument[K]>
 }
 
-/** Whether the engine's document can be kept as a replica (it has the snapshot members a save takes). */
-function keepsReplica(open: KitModuleDocument) {
+/** Whether the engine's document can be kept as a KDM state (it has the snapshot members a save takes). */
+function keepsKdmState(open: KitModuleDocument) {
   return typeof open.snapshot === 'function' && typeof open.blobs === 'function' && typeof open.version === 'function'
 }
 
-/** The SDK's own `docId` (`replica/info`), or `null` when the
+/** The SDK's own `docId` (`kdmState/info`), or `null` when the
  * engine's document has none. */
-export function replicaDocId(open: KitModuleDocument): string | null {
+export function kdmStateDocId(open: KitModuleDocument): string | null {
   return typeof open.docId === 'string' ? open.docId : null
 }
 
 /**
- * The blobs a `replicaExport` sends alongside its changes: only what changed since `since` when
+ * The blobs a `kdmStateExport` sends alongside its changes: only what changed since `since` when
  * the SDK can tell narrower than its whole bundle (`blobsSince`),
- * else every blob the replica references.
+ * else every blob the KDM state references.
  */
-export function replicaBlobsSince(open: KitModuleDocument, since: Uint8Array): Uint8Array {
+export function kdmStateBlobsSince(open: KitModuleDocument, since: Uint8Array): Uint8Array {
   return typeof open.blobsSince === 'function' ? open.blobsSince(since) : member(open, 'blobs')()
 }
 
 /**
- * The schema the engine's replica reads and the newest one its changes were written under
- * (KitModel rule M5a), for an engine that answers both and has made its replica (asking
+ * The schema the engine's KDM state reads and the newest one its changes were written under
+ * (KitModel rule M5a), for an engine that answers both and has made its KDM state (asking
  * would make it); `null` otherwise. Read when a document opens and after imports: the person's
- * own edits are written under the replica's own schema.
+ * own edits are written under the KDM state's own schema.
  */
 export function readSchema(open: KitModuleDocument): KitEngineSchema | null {
-  if (typeof open.schemaVersion !== 'function' || typeof open.authorSchemaVersion !== 'function' || open.hasReplica === false) return null
+  if (typeof open.schemaVersion !== 'function' || typeof open.authorSchemaVersion !== 'function' || open.hasKdmState === false) return null
   try {
     const reads = Number(open.schemaVersion())
     const author = open.authorSchemaVersion()
@@ -360,9 +360,9 @@ let infoMade: { key: string; value: KitEngineInfo } | null = null
 /** The `info` the page has from this worker: an answer that would repeat it sends `null` instead. */
 let infoSent: KitEngineInfo | null = null
 
-/** What `info` depends on that can change: the size, revision, saved state, replica, history, and schema versions. */
+/** What `info` depends on that can change: the size, revision, saved state, KDM state, history, and schema versions. */
 function infoKey(open: KitModuleDocument) {
-  const replica = replicaVersion(open)
+  const kdmState = kdmStateVersion(open)
   return [
     open.revision,
     open.width,
@@ -370,7 +370,7 @@ function infoKey(open: KitModuleDocument) {
     open.pinnedLeft ?? 0,
     open.pinnedTop ?? 0,
     !readOnly && open.dirty,
-    replica ? replica.join(',') : '',
+    kdmState ? kdmState.join(',') : '',
     JSON.stringify(schema ?? null),
   ].join('|')
 }
@@ -405,7 +405,7 @@ function inspectedInfo(open: KitModuleDocument): KitEngineInfo {
   return {
     ...(typeof open.exportChanges === 'function' && typeof open.touchedObjects === 'function' ? { touchedObjects: true } : {}),
     ...(supportsLive(open) ? { liveEditing: true } : {}),
-    replica: replicaVersion(open),
+    kdmState: kdmStateVersion(open),
     width: open.width,
     height: open.height,
     pinned: { left: open.pinnedLeft ?? 0, top: open.pinnedTop ?? 0 },
@@ -440,7 +440,7 @@ function gestureInfo(open: KitModuleDocument): KitEngineInfo {
   if (!last) return info(open)
   return {
     ...last,
-    replica: replicaVersion(open),
+    kdmState: kdmStateVersion(open),
     width: open.width,
     height: open.height,
     pinned: { left: open.pinnedLeft ?? 0, top: open.pinnedTop ?? 0 },
@@ -545,11 +545,11 @@ function commandEdits(open: KitModuleDocument, command: string, params?: Record<
 }
 
 /**
- * The replica's version as text, or null when there is none: the engine has no replica members,
- * or has not made its replica yet (asking would make it, and the host decides when that happens).
+ * The KDM state's version as text, or null when there is none: the engine has no KDM state members,
+ * or has not made its KDM state yet (asking would make it, and the host decides when that happens).
  */
 function currentVersion(open: KitModuleDocument) {
-  if (typeof open.version !== 'function' || open.hasReplica === false) return null
+  if (typeof open.version !== 'function' || open.hasKdmState === false) return null
   try {
     return open.version().join(',')
   } catch {
@@ -558,7 +558,7 @@ function currentVersion(open: KitModuleDocument) {
 }
 
 /**
- * Runs `call` under the read-only backstop: when it committed to the replica anyway (an engine
+ * Runs `call` under the read-only backstop: when it committed to the KDM state anyway (an engine
  * without one: made the document unsaved), the session's undo reverts it and `what` is refused.
  */
 function guarded<T>(open: KitModuleDocument, what: string, call: () => T): T {
@@ -568,7 +568,7 @@ function guarded<T>(open: KitModuleDocument, what: string, call: () => T): T {
   const value = call()
   if (closedResult(value)) return value
   const after = currentVersion(open)
-  // Without a replica before, one made by the call is an edit, and so is a document now unsaved.
+  // Without a KDM state before, one made by the call is an edit, and so is a document now unsaved.
   const changed = version != null ? after !== version : after != null || (!dirty && open.dirty)
   if (!changed) return value
   revert(open)
@@ -592,7 +592,7 @@ function revert(open: KitModuleDocument, how: 'undo' | 'redo' = 'undo') {
 /**
  * Runs a comment command of a commenter's read-only session under the comment backstop: when its
  * change touches anything but `CommentThread` and `Comment` objects and the objects and fields the
- * kit declares its comments change (`commentObjects`), it is undone and refused. Comments live in the replica (rule M23), so one
+ * kit declares its comments change (`commentObjects`), it is undone and refused. Comments live in the KDM state (rule M23), so one
  * not made yet is made first; an engine without one has nowhere for a comment to go, and the
  * read-only backstop applies.
  */
@@ -605,7 +605,7 @@ async function commentGuarded<T>(open: KitModuleDocument, command: string, call:
   }
   const { ChangeAudit, touchesOnlyComments } = await (kdm ??= import('@kition/kdm'))
   const exportChanges = member(open, 'exportChanges')
-  // What the replica took since (another replica's changes, an undo) is not this command's.
+  // What the KDM state took since (another KDM state's changes, an undo) is not this command's.
   if (!audit) audit = ChangeAudit.load(exportChanges(new Uint8Array(0)))
   else audit.follow(exportChanges(audit.version().encode()))
   const before = currentVersion(open)
@@ -649,12 +649,12 @@ async function commentStep(open: KitModuleDocument, command: string, params: Rec
   }
 }
 
-/** Whether the engine says what changed since a version of its replica (`changesSince`, for `modelChanges`). */
+/** Whether the engine says what changed since a version of its KDM state (`changesSince`, for `modelChanges`). */
 function keepsChanges(open: KitModuleDocument) {
   return typeof open.version === 'function' && typeof open.changesSince === 'function'
 }
 
-/** Bytes as base64, as the agent's tools carry a replica version. */
+/** Bytes as base64, as the agent's tools carry a KDM state version. */
 function base64(bytes: Uint8Array) {
   let text = ''
   for (const byte of bytes) text += String.fromCharCode(byte)
@@ -669,9 +669,9 @@ function fromBase64(text: string) {
   }
 }
 
-/** The replica's version as bytes, or null when there is none (see `currentVersion`). */
+/** The KDM state's version as bytes, or null when there is none (see `currentVersion`). */
 function currentVersionBytes(open: KitModuleDocument) {
-  if (typeof open.version !== 'function' || open.hasReplica === false) return null
+  if (typeof open.version !== 'function' || open.hasKdmState === false) return null
   try {
     return open.version()
   } catch {
@@ -760,15 +760,15 @@ function finishClosed(open: KitModuleDocument, result: unknown) {
 }
 
 /**
- * Opens file bytes with their stored replica when given; a snapshot the engine cannot read counts
+ * Opens file bytes with their stored KDM state when given; a snapshot the engine cannot read counts
  * as none (UI-R1): the file opens plainly.
  */
-function openWithStored(sdk: Awaited<ReturnType<typeof loadKitModule>>, manifest: KitModuleManifest, name: string, bytes: Uint8Array, stored: KitModuleReplica | null) {
+function openWithStored(sdk: Awaited<ReturnType<typeof loadKitModule>>, manifest: KitModuleManifest, name: string, bytes: Uint8Array, stored: KitModuleKdmState | null) {
   if (!stored) return openKitModuleDocument(sdk, manifest, name, bytes)
   try {
     return openKitModuleDocument(sdk, manifest, name, bytes, stored)
   } catch (error) {
-    console.warn('[kit] the stored replica does not open; the file opens without it', error)
+    console.warn('[kit] the stored KDM state does not open; the file opens without it', error)
     return openKitModuleDocument(sdk, manifest, name, bytes)
   }
 }
@@ -781,12 +781,12 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       lendFiles(request.lent)
       clearPremisePlans()
       doc?.free()
-      followReplica = request.replica?.follow ?? false
-      doc = openWithStored(sdk, request.manifest, request.name, new Uint8Array(request.bytes), request.replica?.stored ?? null)
+      followKdmState = request.kdmState?.follow ?? false
+      doc = openWithStored(sdk, request.manifest, request.name, new Uint8Array(request.bytes), request.kdmState?.stored ?? null)
       lendsFonts = request.lendsFonts === true
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
       resetLiveBlobs()
-      reopenForPlan = forkKitModuleReplica.bind(null, sdk, request.manifest, request.name)
+      reopenForPlan = forkKitModuleKdmState.bind(null, sdk, request.manifest, request.name)
       docName = request.name
       // Another document: none of the last one's info is its.
       infoMade = null
@@ -801,12 +801,12 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       lendFiles(request.lent)
       clearPremisePlans()
       doc?.free()
-      followReplica = false
+      followKdmState = false
       doc = createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height)
       lendsFonts = request.lendsFonts === true
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
       resetLiveBlobs()
-      reopenForPlan = forkKitModuleReplica.bind(null, sdk, request.manifest, request.name)
+      reopenForPlan = forkKitModuleKdmState.bind(null, sdk, request.manifest, request.name)
       docName = request.name
       // Another document: none of the last one's info is its.
       infoMade = null
@@ -933,51 +933,51 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       if (request.revision == null || Number(open.revision) === request.revision) open.markSaved()
       return { value: sent(info(open)) }
     }
-    case 'saveWithReplica': {
+    case 'saveWithKdmState': {
       const open = opened()
       // The file's bytes, then the store's snapshot, its blobs and the version it holds, all in this
       // one step: a checkpoint keeps exactly the saved state (UI-R6), never a later one.
       const bytes = open.save(docName)
-      let replica: { snapshot: ArrayBuffer; blobs: ArrayBuffer; version: ArrayBuffer } | null = null
-      let replicaError: string | undefined
-      if (keepsReplica(open)) {
+      let kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; version: ArrayBuffer } | null = null
+      let kdmStateError: string | undefined
+      if (keepsKdmState(open)) {
         try {
           const snapshot = member(open, 'snapshot')().buffer as ArrayBuffer
           const blobs = member(open, 'blobs')().buffer as ArrayBuffer
-          replica = { snapshot, blobs, version: member(open, 'version')().buffer as ArrayBuffer }
+          kdmState = { snapshot, blobs, version: member(open, 'version')().buffer as ArrayBuffer }
         } catch (error) {
-          // The file still saves; the replica is not kept, and the editor says so (`replicaError`).
-          replicaError = error instanceof Error ? error.message : String(error)
+          // The file still saves; the KDM state is not kept, and the editor says so (`kdmStateError`).
+          kdmStateError = error instanceof Error ? error.message : String(error)
         }
       }
-      const transfer: Transferable[] = [bytes.buffer, ...(replica ? [replica.snapshot, replica.blobs, replica.version] : [])]
-      return { value: { bytes: bytes.buffer, replica, revision: Number(open.revision), ...(replicaError !== undefined ? { replicaError } : {}) }, transfer }
+      const transfer: Transferable[] = [bytes.buffer, ...(kdmState ? [kdmState.snapshot, kdmState.blobs, kdmState.version] : [])]
+      return { value: { bytes: bytes.buffer, kdmState, revision: Number(open.revision), ...(kdmStateError !== undefined ? { kdmStateError } : {}) }, transfer }
     }
-    case 'replicaSnapshot': {
-      // The replica alone, with the version it holds, and no file bytes: what a commenter's comments
+    case 'kdmStateSnapshot': {
+      // The KDM state alone, with the version it holds, and no file bytes: what a commenter's comments
       // are kept in (a read-only document is not saved). Null for an engine that keeps none; an
       // engine that keeps one and fails to take it fails the call, so the comments are not lost unseen.
       const open = opened()
-      if (!keepsReplica(open)) return { value: null }
-      const replica = { snapshot: member(open, 'snapshot')().buffer as ArrayBuffer, blobs: member(open, 'blobs')().buffer as ArrayBuffer, version: member(open, 'version')().buffer as ArrayBuffer }
-      return { value: replica, transfer: [replica.snapshot, replica.blobs, replica.version] }
+      if (!keepsKdmState(open)) return { value: null }
+      const kdmState = { snapshot: member(open, 'snapshot')().buffer as ArrayBuffer, blobs: member(open, 'blobs')().buffer as ArrayBuffer, version: member(open, 'version')().buffer as ArrayBuffer }
+      return { value: kdmState, transfer: [kdmState.snapshot, kdmState.blobs, kdmState.version] }
     }
-    case 'replicaVersion': {
+    case 'kdmStateVersion': {
       const version = member(opened(), 'version')()
       return { value: version.buffer, transfer: [version.buffer] }
     }
-    case 'replicaExport': {
+    case 'kdmStateExport': {
       const open = opened()
       const since = new Uint8Array(request.since)
       const changes = member(open, 'exportChanges')(since)
-      const blobs = replicaBlobsSince(open, since)
+      const blobs = kdmStateBlobsSince(open, since)
       return { value: { changes: changes.buffer, blobs: blobs.buffer }, transfer: [changes.buffer, blobs.buffer] }
     }
-    case 'replicaImport': {
+    case 'kdmStateImport': {
       const open = opened()
       if (request.blobs.byteLength) member(open, 'addBlobs')(new Uint8Array(request.blobs))
       const damage = JSON.parse(member(open, 'importChanges')(new Uint8Array(request.changes))) as unknown
-      // Another replica's changes may be a newer kit's (M5a).
+      // Another KDM state's changes may be a newer kit's (M5a).
       schema = readSchema(open) ?? schema
       return { value: { damage, info: sent(info(open)) } }
     }
@@ -991,14 +991,14 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     case 'liveReceive':
     case 'liveAccept': {
       const open = opened()
-      if (!supportsLive(open)) throw new KitEngineRefusal(UNSUPPORTED_REASON, 'the engine has no live replica')
+      if (!supportsLive(open)) throw new KitEngineRefusal(UNSUPPORTED_REASON, 'the engine has no live KDM state')
       if (request.method === 'liveExport') {
         const { changes, axisMoves } = open.exportLiveBatch?.() ?? { changes: open.exportLive() }
         if (axisMoves !== undefined) checkAxisMoves(axisMoves)
         if (!changes.length && axisMoves?.length) throw new Error('empty live batch has axis moves')
         // Only the blobs added since the last accepted batch (or the start of live editing): an
         // exact retry of an unaccepted batch carries the same ones, as its cursor has not moved.
-        const blobs = changes.length && (open.blobsSince || open.blobs) ? replicaBlobsSince(open, liveBlobsSince ?? new Uint8Array()) : new Uint8Array()
+        const blobs = changes.length && (open.blobsSince || open.blobs) ? kdmStateBlobsSince(open, liveBlobsSince ?? new Uint8Array()) : new Uint8Array()
         const version = changes.length && liveBlobsSince ? liveVersion(open) : null
         if (version) liveExported = [...liveExported.slice(-15), { changes: new Uint8Array(changes), version }]
         // Transfer just the exported spans. An engine can reuse either backing buffer on retry.
@@ -1048,9 +1048,9 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       }
       return { value: { damage, info: sent(info(open, true)) } }
     }
-    case 'replicaDocId':
-      return { value: replicaDocId(opened()) }
-    case 'replicaMerge': {
+    case 'kdmStateDocId':
+      return { value: kdmStateDocId(opened()) }
+    case 'kdmStateMerge': {
       const open = opened()
       if (readOnly) throw new ReadOnlyError('the draft merge')
       const merge = engineMember(open, 'mergeChanges', 'merge a draft')
@@ -1065,7 +1065,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       schema = readSchema(open) ?? schema
       return { value: { summary: answer.summary, info: sent(info(open)) } }
     }
-    case 'replicaCompare': {
+    case 'kdmStateCompare': {
       const compare = engineMember(opened(), 'compareChanges', 'compare a draft')
       try {
         return { value: JSON.parse(compare(new Uint8Array(request.changes))) as unknown }
@@ -1073,7 +1073,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
         throw draftRefusal(error)
       }
     }
-    case 'replicaRestore': {
+    case 'kdmStateRestore': {
       const open = opened()
       if (readOnly) throw new ReadOnlyError('the restore')
       const restore = engineMember(open, 'restoreState', 'restore an earlier state')
@@ -1082,7 +1082,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       return { value: { damage, info: sent(info(open)) } }
     }
     case 'modelVersion': {
-      // The gateway explicitly requests a baseline here. version() also initializes a lazy replica.
+      // The gateway explicitly requests a baseline here. version() also initializes a lazy KDM state.
       return { value: base64(member(opened(), 'version')()) }
     }
     case 'modelChanges': {

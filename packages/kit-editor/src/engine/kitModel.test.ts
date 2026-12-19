@@ -207,7 +207,7 @@ describe("an agent's draft merged in the kit", () => {
     return { ...engine, calls }
   }
   const merge = async (changes: Uint8Array, blobs = new ArrayBuffer(0)) =>
-    (await call({ method: 'replicaMerge', changes: changes.slice().buffer as ArrayBuffer, blobs, origin })) as { summary: typeof SUMMARY; info: KitEngineInfo }
+    (await call({ method: 'kdmStateMerge', changes: changes.slice().buffer as ArrayBuffer, blobs, origin })) as { summary: typeof SUMMARY; info: KitEngineInfo }
 
   let current: ReturnType<typeof draftEngine>
   beforeEach(async () => {
@@ -217,7 +217,7 @@ describe("an agent's draft merged in the kit", () => {
 
   it("compares without changing the document, and merges as one undo step through the engine's members", async () => {
     await execute('page.rename', { title: 'Person' })
-    const compared = (await call({ method: 'replicaCompare', changes: DRAFT.slice().buffer as ArrayBuffer })) as typeof SUMMARY
+    const compared = (await call({ method: 'kdmStateCompare', changes: DRAFT.slice().buffer as ArrayBuffer })) as typeof SUMMARY
     expect(compared.created.map((object) => object.id)).toEqual(['drafted'])
     expect(current.state.title).toBe('Person')
 
@@ -242,7 +242,7 @@ describe("an agent's draft merged in the kit", () => {
     const refused = await failure(merge(stranger))
     expect((refused as KitModelError).data).toMatchObject({ code: 'invalid-value' })
     expect((refused as KitModelError).data.message).toMatch(/^the draft does not merge: the changes belong to document/)
-    await expect(call({ method: 'replicaCompare', changes: stranger.slice().buffer as ArrayBuffer })).rejects.toMatchObject({ data: { code: 'invalid-value' } })
+    await expect(call({ method: 'kdmStateCompare', changes: stranger.slice().buffer as ArrayBuffer })).rejects.toMatchObject({ data: { code: 'invalid-value' } })
     expect(current.state.title).toBe('One')
     await open(current.doc, true)
     await expect(merge(DRAFT)).rejects.toThrow(/read-only/)
@@ -257,13 +257,13 @@ describe("an agent's draft merged in the kit", () => {
     expect(merged).toBeInstanceOf(KitEngineRefusal)
     expect((merged as KitEngineRefusal).reason).toBe(UNSUPPORTED_REASON)
     expect((merged as Error).message).toMatch(/mergeChanges/)
-    const compared = await failure(call({ method: 'replicaCompare', changes: DRAFT.slice().buffer as ArrayBuffer }))
+    const compared = await failure(call({ method: 'kdmStateCompare', changes: DRAFT.slice().buffer as ArrayBuffer }))
     expect((compared as KitEngineRefusal).reason).toBe(UNSUPPORTED_REASON)
     expect(plain.state.title).toBe('Edited')
   })
 })
 
-describe('a stored state restored in the kit (replica/restore)', () => {
+describe('a stored state restored in the kit (kdmState/restore)', () => {
   const SNAPSHOT = new TextEncoder().encode('{"kdm":1,"objects":{}}')
   const person = { kind: 'person', principal: 'user:a', label: 'Restore' } as const
 
@@ -279,7 +279,7 @@ describe('a stored state restored in the kit (replica/restore)', () => {
       },
     })
     await open(engine.doc)
-    const { damage, info } = (await call({ method: 'replicaRestore', snapshot: SNAPSHOT.slice().buffer as ArrayBuffer, blobs: new Uint8Array([3]).buffer as ArrayBuffer, origin: person })) as { damage: unknown; info: KitEngineInfo }
+    const { damage, info } = (await call({ method: 'kdmStateRestore', snapshot: SNAPSHOT.slice().buffer as ArrayBuffer, blobs: new Uint8Array([3]).buffer as ArrayBuffer, origin: person })) as { damage: unknown; info: KitEngineInfo }
     expect(damage).toEqual({ kind: 'full' })
     expect(restored).toEqual([{ snapshot: [...SNAPSHOT], origin: JSON.stringify(['person', 'user:a', 'Restore']) }])
     expect(engine.state.blobs).toEqual([[3]])
@@ -289,13 +289,13 @@ describe('a stored state restored in the kit (replica/restore)', () => {
     expect(engine.state.title).toBe('One')
     // A read-only document restores nothing.
     await open(engine.doc, true)
-    await expect(call({ method: 'replicaRestore', snapshot: SNAPSHOT.slice().buffer as ArrayBuffer, blobs: new ArrayBuffer(0), origin: person })).rejects.toThrow(/read-only/)
+    await expect(call({ method: 'kdmStateRestore', snapshot: SNAPSHOT.slice().buffer as ArrayBuffer, blobs: new ArrayBuffer(0), origin: person })).rejects.toThrow(/read-only/)
     expect(restored).toHaveLength(1)
   })
 
   it('an engine without restoreState refuses it as unsupported', async () => {
     await open(makeEngine().doc)
-    const refused = await failure(call({ method: 'replicaRestore', snapshot: SNAPSHOT.slice().buffer as ArrayBuffer, blobs: new ArrayBuffer(0), origin: person }))
+    const refused = await failure(call({ method: 'kdmStateRestore', snapshot: SNAPSHOT.slice().buffer as ArrayBuffer, blobs: new ArrayBuffer(0), origin: person }))
     expect((refused as KitEngineRefusal).reason).toBe(UNSUPPORTED_REASON)
   })
 })

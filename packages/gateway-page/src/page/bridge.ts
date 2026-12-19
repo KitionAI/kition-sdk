@@ -6,7 +6,7 @@
  *
  * It answers `kit/documents` with each editor's `capabilities` (the kit's own list: `context`,
  * `changes`, `model`, `draft`, ...), so the gateway plans a run's call context, follows the
- * editor's replica (`version`, `changes`) and guards its premises (`premise`) as on the headless
+ * editor's KDM state (`version`, `changes`) and guards its premises (`premise`) as on the headless
  * path. The stream is read with `fetch` (so the page session goes in its header) and opened again
  * after a break, with a growing pause; every new stream starts with `bridge.ready` and its session.
  */
@@ -108,7 +108,7 @@ async function call(editor: BridgeEditor, tool: string, args: Args): Promise<unk
       const load = Array.isArray(args.load) ? (args.load as Array<Record<string, unknown>>) : []
       const params = { origin: args.origin, ops, load, ...(schema ? { schema } : {}), ...onDraft } as Parameters<KitConnection['model']['batch']>[0]
       const result: Record<string, unknown> = { ...(await connection.model.batch(params)) }
-      // The replica's version is the host's to read (`version`), not the batch's answer.
+      // The KDM state's version is the host's to read (`version`), not the batch's answer.
       delete result.version
       const saved = ops.length > 0 && !draft && args.save === true && !editor.readOnly ? (await connection.save()).saved : false
       return { ...result, saved }
@@ -117,10 +117,10 @@ async function call(editor: BridgeEditor, tool: string, args: Args): Promise<unk
       if (!can('check')) throw new BridgeRefusal(`${editor.path} is open in an editor whose kit cannot check documents yet`, { code: 'unsupported' })
       return { diagnostics: await connection.check(onDraft) }
     case 'version':
-      if (!can('changes')) throw new BridgeRefusal(`${editor.path} is open in an editor that keeps no replica versions`, { code: 'unsupported' })
+      if (!can('changes')) throw new BridgeRefusal(`${editor.path} is open in an editor that keeps no KDM state versions`, { code: 'unsupported' })
       return { version: await connection.ai.version() }
     case 'changes':
-      if (!can('changes')) throw new BridgeRefusal(`${editor.path} is open in an editor that keeps no replica versions`, { code: 'unsupported' })
+      if (!can('changes')) throw new BridgeRefusal(`${editor.path} is open in an editor that keeps no KDM state versions`, { code: 'unsupported' })
       return connection.ai.changes(String(args.since ?? ''), args.schema && typeof args.schema === 'object' ? (args.schema as object) : undefined)
     case 'premise':
       return (await connection.ai.premise(String(args.method ?? ''), (args.params ?? {}) as Record<string, unknown>)) ?? null

@@ -28,7 +28,7 @@ type Commands = { 'page.clear': Record<string, never>; 'shape.paint': { shape: s
 function fakeEngine(readOnly = false) {
   const ran: Array<{ id: string; params: unknown; origin: Origin }> = []
   const commands = [{ id: 'shape.paint', title: 'Paint', mutates: true, enabled: true }]
-  const replica = new FakeKitModel(schema, 'page', { title: 'One' }, {
+  const kdmState = new FakeKitModel(schema, 'page', { title: 'One' }, {
     readOnly,
     commands,
     command: (id, params, origin, kit) => {
@@ -44,30 +44,30 @@ function fakeEngine(readOnly = false) {
   const port: ModelPort = {
     kitId: 'kit.test',
     commands: async () => commands,
-    onChanged: (listener) => replica.onChanged(listener),
+    onChanged: (listener) => kdmState.onChanged(listener),
     model: {
-      describe: async () => replica.describe(),
-      batch: async (request) => ({ ...(await replica.batch(request)), version: replica.version() }),
+      describe: async () => kdmState.describe(),
+      batch: async (request) => ({ ...(await kdmState.batch(request)), version: kdmState.version() }),
     },
   }
   /** An edit a person makes in the editor. */
-  const personEdit = (title: string) => replica.edit((kit) => kit.set('page', 'title', title))
-  return { replica, port, ran, personEdit }
+  const personEdit = (title: string) => kdmState.edit((kit) => kit.set('page', 'title', title))
+  return { kdmState, port, ran, personEdit }
 }
 
 /** A kit frame (Kit UI protocol) whose kit answers the object model (capability `model`). */
-function kitConnection(engine: ReturnType<typeof fakeEngine>, capabilities = ['ai', 'replica', 'model']) {
+function kitConnection(engine: ReturnType<typeof fakeEngine>, capabilities = ['ai', 'kdm-state', 'model']) {
   return {
     kit: { id: 'kit.test' },
     capabilities,
     ai: { commands: async () => [{ id: 'shape.paint', title: 'Paint', enabled: true }] },
-    replica: { onChanged: () => () => undefined },
+    kdmState: { onChanged: () => () => undefined },
     model: {
-      describe: async () => engine.replica.describe(),
+      describe: async () => engine.kdmState.describe(),
       batch: async (params: Record<string, unknown>) => {
         const { schema: _, ...request } = params
-        const result = await engine.replica.batch(request as BatchRequest)
-        return { ...result, version: engine.replica.version().slice().buffer as ArrayBuffer }
+        const result = await engine.kdmState.batch(request as BatchRequest)
+        return { ...result, version: engine.kdmState.version().slice().buffer as ArrayBuffer }
       },
     },
   }
@@ -93,8 +93,8 @@ describe('@kition/script', () => {
     expect(answer).toMatchObject({ fill: '#5645d4', label: 'Hello', x: 1.5, title: 'Two', count: 1 })
     expect(answer.painted).toEqual({ painted: answer.id })
     // The engine holds the edits; the command ran with the new shape's id and the script's origin.
-    expect(engine.replica.text(answer.id, 'label')).toBe('Hello')
-    expect(engine.replica.get('page', 'title')).toBe('Two')
+    expect(engine.kdmState.text(answer.id, 'label')).toBe('Hello')
+    expect(engine.kdmState.get('page', 'title')).toBe('Two')
     expect(engine.ran[0]).toMatchObject({ params: { shape: answer.id }, origin: { kind: 'extension', principal: 'script' } })
     expect(events).toContain('local')
     expect(events).not.toContain('kit')
@@ -126,7 +126,7 @@ describe('@kition/script', () => {
     // An object with children in the tree is not deleted.
     const refused = await doc.run((context) => context.object(ids.group, 'Shape').delete()).catch((error: unknown) => error)
     expect(refused).toMatchObject({ code: 'invalid-value' })
-    expect(engine.replica.tree('page', 'outline').map((entry) => entry.object)).toHaveLength(3)
+    expect(engine.kdmState.tree('page', 'outline').map((entry) => entry.object)).toHaveLength(3)
   })
 
   it("passes on the events its source reports, and only those", async () => {
@@ -202,8 +202,8 @@ describe('@kition/script', () => {
     await doc.run(async (context) => {
       context.root.title = 'Framed'
     })
-    expect(engine.replica.get('page', 'title')).toBe('Framed')
-    expect(() => portFromConnection({ ...connection, capabilities: ['ai', 'replica'] })).toThrow(/model capability/)
+    expect(engine.kdmState.get('page', 'title')).toBe('Framed')
+    expect(() => portFromConnection({ ...connection, capabilities: ['ai', 'kdm-state'] })).toThrow(/model capability/)
     expect(doc.supports('selection')).toBe(false)
   })
 

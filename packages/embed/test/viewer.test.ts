@@ -21,7 +21,7 @@ const KITS: EmbedKitRoute[] = [
   { id: 'kit.html', url: 'https://kits.example.com/html-ui/', extensions: ['.html', '.htm'] },
 ]
 
-function setUp(name = 'Plan.md', overrides: Partial<EmbedViewerOptions> = {}, capabilities = ['ai', 'replica', 'draft', 'check', 'model']) {
+function setUp(name = 'Plan.md', overrides: Partial<EmbedViewerOptions> = {}, capabilities = ['ai', 'kdm-state', 'draft', 'check', 'model']) {
   const element = document.createElement('div')
   document.body.append(element)
   const files = memoryStorage({ f1: 'hello' })
@@ -74,8 +74,8 @@ describe('KitEmbed 1.9: KitionViewer (EM32)', () => {
     const options = mounted()
     expect(options.document).toMatchObject({ path: 'Plan.md', readOnly: true })
     expect(options.ui).toEqual({ hide: ['tab:*'] })
-    // The viewer keeps no replica and takes no new files.
-    expect(options.handlers.replicaWrite).toBeUndefined()
+    // The viewer keeps no KDM state and takes no new files.
+    expect(options.handlers.kdmStateWrite).toBeUndefined()
   })
 
   it('never writes: a save is refused before the storage, and an export finds no create', async () => {

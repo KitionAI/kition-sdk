@@ -19,11 +19,11 @@ interface Page extends ModelObject {
 }
 
 /** A kit frame whose editor runs batches on its document (one undo step each) and tells of every change. */
-function kitFrame(capabilities = ['ai', 'replica', 'model']) {
-  const replica = new FakeKitModel(parseSchema(schemaText), 'page', { title: 'One' })
+function kitFrame(capabilities = ['ai', 'kdm-state', 'model']) {
+  const kdmState = new FakeKitModel(parseSchema(schemaText), 'page', { title: 'One' })
   const listeners = new Set<(version: ArrayBuffer) => void>()
   // The editor tells the host of the change, here before it answers the batch.
-  replica.onChanged((version) => {
+  kdmState.onChanged((version) => {
     for (const listener of listeners) listener(version.slice().buffer)
   })
   const batches: Array<Record<string, unknown>> = []
@@ -31,16 +31,16 @@ function kitFrame(capabilities = ['ai', 'replica', 'model']) {
     kit: { id: 'kit.test' },
     capabilities,
     ai: { commands: async () => [] },
-    replica: { onChanged: (listener: (version: ArrayBuffer) => void) => (listeners.add(listener), () => listeners.delete(listener)) },
+    kdmState: { onChanged: (listener: (version: ArrayBuffer) => void) => (listeners.add(listener), () => listeners.delete(listener)) },
     model: {
-      describe: async (sent?: object) => ({ ...replica.describe(), sent: sent !== undefined }),
+      describe: async (sent?: object) => ({ ...kdmState.describe(), sent: sent !== undefined }),
       batch: async (params: Record<string, unknown>) => {
         batches.push(params)
         const { schema: sent, ...request } = params
         expect(sent).toEqual(schema)
         try {
-          const result = await replica.batch(request as BatchRequest)
-          return { ...result, version: replica.version().slice().buffer }
+          const result = await kdmState.batch(request as BatchRequest)
+          return { ...result, version: kdmState.version().slice().buffer }
         } catch (error) {
           if (error instanceof BatchError) throw Object.assign(new Error(error.message), { code: -32000, data: { code: error.code, index: error.index, message: error.message } })
           throw error
@@ -49,8 +49,8 @@ function kitFrame(capabilities = ['ai', 'replica', 'model']) {
     },
   }
   /** An edit a person makes in the editor. */
-  const personEdit = (title: string) => replica.edit((kit) => kit.set('page', 'title', title))
-  return { connection, replica, batches, personEdit }
+  const personEdit = (title: string) => kdmState.edit((kit) => kit.set('page', 'title', title))
+  return { connection, kdmState, batches, personEdit }
 }
 
 describe('a kit that answers the object model', () => {
@@ -63,7 +63,7 @@ describe('a kit that answers the object model', () => {
       context.root.title = 'Two'
       context.root.title = 'Three'
     })
-    expect(kit.replica.get('page', 'title')).toBe('Three')
+    expect(kit.kdmState.get('page', 'title')).toBe('Three')
     expect(kit.batches).toHaveLength(1)
     // The kit's own announcement of this handle's batch is not news; a person's edit is.
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -71,10 +71,10 @@ describe('a kit that answers the object model', () => {
     kit.personEdit('Edited')
     expect(events).toEqual(['local', 'kit'])
     // The batch is one step of the kit's history, after the person's edit.
-    kit.replica.undo()
-    expect(kit.replica.get('page', 'title')).toBe('Three')
-    kit.replica.undo()
-    expect(kit.replica.get('page', 'title')).toBe('One')
+    kit.kdmState.undo()
+    expect(kit.kdmState.get('page', 'title')).toBe('Three')
+    kit.kdmState.undo()
+    expect(kit.kdmState.get('page', 'title')).toBe('One')
     expect(await doc.describe()).toMatchObject({ root: 'Page', rootId: 'page', sent: true })
   })
 
@@ -85,12 +85,12 @@ describe('a kit that answers the object model', () => {
     expect(failed).toMatchObject({ code: 'not-found', index: 0 })
   })
 
-  it('needs no replica capability when the kit answers it, and refuses a kit that does not', async () => {
+  it('needs no KDM state capability when the kit answers it, and refuses a kit that does not', async () => {
     const own = kitFrame(['ai', 'model'])
     const doc = await openDocument<Page>(own.connection, { schema })
     await doc.batch({ ops: [{ op: 'set', target: 'root', field: 'title', value: 'Mine' }] })
-    expect(own.replica.get('page', 'title')).toBe('Mine')
-    const plain = kitFrame(['ai', 'replica'])
+    expect(own.kdmState.get('page', 'title')).toBe('Mine')
+    const plain = kitFrame(['ai', 'kdm-state'])
     await expect(openDocument<Page>(plain.connection, { schema })).rejects.toThrow(/model capability/)
     expect(plain.batches).toHaveLength(0)
   })
