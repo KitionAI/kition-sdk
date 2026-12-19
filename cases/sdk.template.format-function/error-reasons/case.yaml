@@ -1,0 +1,19 @@
+format: 1
+id: sdk.template.format-function/error-reasons
+feature: sdk.template.format-function
+intent: >-
+  The page's instantiateFormat says why it threw, as the headless kit would answer
+  (template::InstantiateFailure, its reason and code set on the thrown Error): an engine's
+  TemplateError::Unsupported is template_unsupported (-32050), a String error template_invalid
+  (-32051), params that do not read invalid_params (-32602), and an answer in another format than
+  the one asked for internal_error (-32603) with a message naming the engine's answer.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 review (TPL-B3-fix), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, test: template, filter: the_engine_says_whether_it_cannot_write_or_cannot_read_the_template }
+  - cargo-test: { package: kition-kit, test: template, filter: a_format_other_than_the_one_asked_for_is_refused }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-19"

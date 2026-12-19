@@ -160,3 +160,66 @@ pub struct TemplateInstantiateResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub properties: Option<TemplateProperties>,
 }
+
+/// Why `instantiate_format` wrote nothing, with the reason the caller is told (engine rule E23):
+/// a template whose format the engine cannot write is `template_unsupported` (-32050), bytes it
+/// cannot read are `template_invalid` (-32051). A plain `String` (`?` on a `Result<_, String>`,
+/// `.into()`) is [`TemplateError::Invalid`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TemplateError {
+    /// The engine cannot write this template's format: `template_unsupported`.
+    Unsupported(String),
+    /// The engine cannot read these bytes: `template_invalid`.
+    Invalid(String),
+}
+
+impl TemplateError {
+    pub fn unsupported(detail: impl Into<String>) -> Self {
+        Self::Unsupported(detail.into())
+    }
+
+    pub fn invalid(detail: impl Into<String>) -> Self {
+        Self::Invalid(detail.into())
+    }
+
+    /// The protocol reason the caller is told.
+    pub const fn reason(&self) -> crate::ErrorReason {
+        match self {
+            Self::Unsupported(_) => crate::ErrorReason::TemplateUnsupported,
+            Self::Invalid(_) => crate::ErrorReason::TemplateInvalid,
+        }
+    }
+
+    /// The engine's sentence for a person.
+    pub fn detail(&self) -> &str {
+        match self {
+            Self::Unsupported(detail) | Self::Invalid(detail) => detail,
+        }
+    }
+}
+
+impl From<String> for TemplateError {
+    fn from(detail: String) -> Self {
+        Self::Invalid(detail)
+    }
+}
+
+impl From<&str> for TemplateError {
+    fn from(detail: &str) -> Self {
+        Self::Invalid(detail.to_owned())
+    }
+}
+
+impl std::fmt::Display for TemplateError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.detail())
+    }
+}
+
+impl std::error::Error for TemplateError {}
+
+impl From<TemplateError> for crate::RpcError {
+    fn from(error: TemplateError) -> Self {
+        Self::kit_detail(error.reason(), error.detail())
+    }
+}

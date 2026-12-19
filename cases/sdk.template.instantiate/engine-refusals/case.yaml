@@ -1,0 +1,25 @@
+format: 1
+id: sdk.template.instantiate/engine-refusals
+feature: sdk.template.instantiate
+intent: >-
+  template.instantiate tells apart who is at fault (KitTemplates 1.0 TF2, TI5, TI6): an engine
+  that says it cannot write the template's format (TemplateError::Unsupported) is -32050
+  template_unsupported with its detail, bytes it cannot read (a String error) -32051
+  template_invalid, and an engine that answers another format than the one asked for is the kit's
+  mistake, an internal error (-32603) whose message names the answer and the format asked for;
+  none of them writes a file. With comments drop a package's comments.json is not read, so a
+  damaged one refuses nothing and the plain document is written; with keep it is read and a
+  damaged one is template_invalid. kition_package::unpack_with leaves the part unread on request.
+  The document inside a package written to a target without a stem (.card) is document.<ext>.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 review (TPL-B3-fix), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: template_tests::a_failed_step_writes_nothing }
+  - cargo-test: { package: kition-headless, filter: template_tests::with_drop_a_package_comments_part_is_not_read }
+  - cargo-test: { package: kition-package, filter: a_comments_part_left_unread_refuses_nothing }
+  - cargo-test: { package: kition-kit-server, filter: the_document_in_a_package_is_named_for_its_format }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-19"

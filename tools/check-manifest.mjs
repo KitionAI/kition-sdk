@@ -119,6 +119,20 @@ for (const format of templateFormats) {
   else if (typeof target.instantiatesAs === 'string') fail(where, `"${format.instantiatesAs}" is a template format itself; a document format has no instantiatesAs ${PLATFORM('K27')}`)
 }
 
+// One extension, one format: a file's format is found by its extension, compared without regard to
+// case (KitTemplates 1.0 TF1, Kit Process Protocol section 5.7), so a second format with the same
+// extension would never be found.
+const extensionOwner = new Map()
+for (const format of formatList) {
+  for (const extension of Array.isArray(format?.extensions) ? format.extensions : []) {
+    if (typeof extension !== 'string') continue
+    const key = extension.toLowerCase()
+    const owner = extensionOwner.get(key)
+    if (owner === undefined) extensionOwner.set(key, format.id)
+    else if (owner !== format.id) fail(`formats.${format.id}.extensions`, `.${extension} is also an extension of the format "${owner}"; a file's format is found by its extension, so one extension names one format ${PLATFORM('K27')}`)
+  }
+}
+
 // The tier the kit claims (K19) and what it asks of the manifest (K16) and the package (K17).
 const level = manifest.level ?? 'basic'
 const agentReady = level === 'agent-ready' || level === 'agent-ready-complete'

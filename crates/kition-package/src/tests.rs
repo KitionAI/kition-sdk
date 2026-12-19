@@ -61,6 +61,19 @@ fn only_a_zip_with_a_package_manifest_is_a_package() {
 }
 
 #[test]
+fn a_comments_part_left_unread_refuses_nothing() {
+    let bad_comments =
+        zip_of(&[(MANIFEST, br#"{ "format": "kition-package/2", "document": "document/a.md" }"#), ("document/a.md", b"x"), (COMMENTS, b"{}")]);
+    assert!(unpack_with(&bad_comments, true).unwrap_err().contains(COMMENTS), "read, a damaged part refuses the package");
+    let read = unpack_with(&bad_comments, false).unwrap().expect("unread, the package still reads");
+    assert_eq!((read.document.as_slice(), read.comments), (b"x".as_slice(), None));
+    let part = comments("home");
+    let good = pack(&PackRequest { kit: "kit.note", file_name: "a.md", document: b"x", comments: Some(&part), objects: Vec::new() }).unwrap();
+    assert_eq!(unpack_with(&good, false).unwrap().unwrap().comments, None, "a part left unread is not handed on");
+    assert_eq!(unpack_with(&good, true).unwrap().unwrap().comments.as_deref(), Some(part.as_slice()));
+}
+
+#[test]
 fn a_version_1_package_reads_and_carries_no_comments_part() {
     let part = comments("home");
     let old = zip_of(&[

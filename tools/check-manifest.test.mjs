@@ -593,6 +593,15 @@ describe('check-manifest template formats (KitTemplates 1.0: platform K27, K3b, 
     expect(malformed.code).toBe(1)
   })
 
+  it('refuses two formats that share an extension, in any case (a file\'s format is found by its extension)', () => {
+    const shared = checkManifest(template({ extensions: ['GRID'], instantiatesAs: 'grid' }))
+    expect(shared.code).toBe(1)
+    expect(shared.out).toContain('formats.gridtpl.extensions: .GRID is also an extension of the format "grid"')
+    const distinct = checkManifest(template({ extensions: ['gridtpl', 'gridt'], instantiatesAs: 'grid' }))
+    expect(distinct.out).not.toContain('is also an extension')
+    expect(distinct.code).toBe(0)
+  })
+
   it('takes template.instantiate in headless.features only beside file.identity (TI1)', () => {
     const headless = (features) => checkManifest({ ...example, headless: { executable: 'kit-grid', protocol: 'kition-kit/1', features } })
     expect(headless(['file.identity', 'template.instantiate']).code).toBe(0)

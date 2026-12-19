@@ -7,13 +7,15 @@
 //! base64, as kits whose files embed their KDM state keep it; `.cardtpl` is its template format,
 //! written as `.card`. Its `instantiate_format` drops the line `MACRO` (reported as
 //! `macros_dropped`), writes the time of instantiation on `Created:`, the title on `Title:`, and
-//! leaves out `Note:` lines (the comments its files hold) unless they are kept.
+//! leaves out `Note:` lines (the comments its files hold) unless they are kept. A card that starts
+//! `DAMAGED` does not read (`template_invalid`); one that starts `VERSION 9` is one it cannot write
+//! (`template_unsupported`).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use kition_kit::kdm::{ActorId, DocId, KdmState, Origin as KdmOrigin, Schema};
-use kition_kit::template::{InstantiateFormatParams, InstantiatedFormat, Lossy, TemplateProperties};
+use kition_kit::template::{InstantiateFormatParams, InstantiatedFormat, Lossy, TemplateError, TemplateProperties};
 use kition_kit_server::protocol::{TemplateComments, TemplateInstantiateParams, TemplateInstantiateResult};
 use kition_kit_server::template::instantiate;
 use kition_package::{Object, Objects, PackRequest, pack, unpack};
@@ -121,10 +123,13 @@ impl KitDocument for Cards {
     }
     fn mark_saved(&mut self) {}
 
-    fn instantiate_format(bytes: &[u8], format: &str, params: &InstantiateFormatParams) -> Result<InstantiatedFormat, String> {
+    fn instantiate_format(bytes: &[u8], format: &str, params: &InstantiateFormatParams) -> Result<InstantiatedFormat, TemplateError> {
         let text = std::str::from_utf8(bytes).map_err(|_| "a card is text".to_owned())?;
         if text.starts_with("DAMAGED") {
             return Err("the card does not read".into());
+        }
+        if text.starts_with("VERSION 9") {
+            return Err(TemplateError::unsupported("a card of version 9 is written by no engine of this kit"));
         }
         let (body, state) = text.split_once(MARK).map_or((text, None), |(body, state)| (body, Some(state)));
         let mut lossy = Vec::new();
@@ -344,6 +349,31 @@ fn a_home_comments_part_goes_with_the_new_document_only_when_kept() {
 }
 
 #[test]
+fn with_drop_a_package_comments_part_is_not_read() {
+    let _turn = lent_turn();
+    let root = workspace("template-unread-comments");
+    // `pack` writes the part as given: a damaged one, as another writer could leave it.
+    let damaged = pack(&PackRequest {
+        kit: "kit.cards",
+        file_name: "note.card",
+        document: b"Words",
+        comments: Some(b"{ not a comments part"),
+        objects: Vec::new(),
+    })
+    .unwrap();
+    std::fs::write(root.join("note.card"), &damaged).unwrap();
+    let mut kit = cards();
+    let folder = serve(&mut kit, &root);
+    run(&mut kit, &folder, request(&folder, "note.card", "dropped.card")).unwrap();
+    assert_eq!(std::fs::read(root.join("dropped.card")).unwrap(), b"Words", "drop: comments.json is not read, so it refuses nothing");
+    let mut kept = request(&folder, "note.card", "kept.card");
+    kept.comments = Some(TemplateComments::Keep);
+    assert_eq!(run(&mut kit, &folder, kept).unwrap_err().reason(), Some(ErrorReason::TemplateInvalid), "keep: it is read and must read");
+    assert!(!root.join("kept.card").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_failed_step_writes_nothing() {
     let _turn = lent_turn();
     let root = workspace("template-fails");
@@ -368,15 +398,21 @@ fn a_failed_step_writes_nothing() {
     std::fs::write(root.join("taken.card"), "someone else's").unwrap();
     assert!(run(&mut kit, &folder, taken).is_err());
     assert_eq!(std::fs::read(root.join("taken.card")).unwrap(), b"someone else's");
-    // An engine that answers its template format unconverted makes no document.
+    // An engine that cannot write the template's format says so: template_unsupported, not invalid.
+    std::fs::write(root.join("future.card"), "VERSION 9\nTerms").unwrap();
+    let error = run(&mut kit, &folder, request(&folder, "future.card", "out6.card")).unwrap_err();
+    assert_eq!((error.code, error.reason()), (-32050, Some(ErrorReason::TemplateUnsupported)));
+    assert!(error.data.as_ref().unwrap()["detail"].as_str().unwrap().contains("version 9"), "{error:?}");
+    assert_eq!(run(&mut kit, &folder, request(&folder, "bad.card", "out7.card")).unwrap_err().code, -32051, "a String error is template_invalid");
+    // An engine that answers its template format unconverted makes no document; that is the kit's
+    // mistake, not the template's: an internal error naming the wrong answer.
     let mut stubborn =
         Headless::<Stubborn>::new(KitInfo::from_manifest(MANIFEST, &[], &[]).unwrap()).with_file_identity(FileIdentity::Embedded(Arc::new(CardFile)));
     let folder = serve(&mut stubborn, &root);
-    assert_eq!(
-        run(&mut stubborn, &folder, request(&folder, "lease.cardtpl", "out5.card")).map_err(reason).unwrap_err(),
-        Some(ErrorReason::TemplateUnsupported)
-    );
-    for out in ["out1.card", "out2.card", "out3.card", "out4.card", "out5.card"] {
+    let error = run(&mut stubborn, &folder, request(&folder, "lease.cardtpl", "out5.card")).unwrap_err();
+    assert_eq!((error.code, error.reason()), (RpcError::INTERNAL_ERROR, None));
+    assert!(error.message.contains("\"cardtpl\"") && error.message.contains("\"card\""), "{}", error.message);
+    for out in ["out1.card", "out2.card", "out3.card", "out4.card", "out5.card", "out6.card", "out7.card"] {
         assert!(!root.join(out).exists(), "{out} was written");
     }
     let _ = std::fs::remove_dir_all(root);

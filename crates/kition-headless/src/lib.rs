@@ -1468,7 +1468,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
     }
 
     fn instantiate_format(&mut self, bytes: &[u8], format: &str, params: &InstantiateFormatParams) -> Result<InstantiatedFormat, RpcError> {
-        D::instantiate_format(bytes, format, params).map_err(|error| RpcError::kit_detail(ErrorReason::TemplateInvalid, error))
+        D::instantiate_format(bytes, format, params).map_err(RpcError::from)
     }
 
     fn capabilities(&self) -> Value {

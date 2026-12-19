@@ -11,7 +11,8 @@ intent: >-
   document, a missing one reported and never fatal; a home comments part goes along only with
   keep, bound to the new bytes; a file of no format of the kit is template_unsupported, a damaged
   file or KDM state and another kit's package template_invalid, an engine that does not convert
-  template_unsupported, and none of these, nor a target that exists, writes anything; a kit
+  an internal error (the kit's mistake), and none of these, nor a target that exists, writes
+  anything; a kit
   without the feature or without its file identity answers method not found, and kit.initialize
   lists template.instantiate only beside file.identity.
 layer: gate

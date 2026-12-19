@@ -5,7 +5,9 @@
 //! the document format and reports what it could not keep; a format other than the one asked for is
 //! refused, never handed on as a document.
 
-use kition_kit::template::{InstantiateFormatParams, InstantiatedFormat, Lossy, TemplateComments, TemplateProperties, instantiate_json};
+use kition_kit::template::{
+    InstantiateFormatParams, InstantiatedFormat, Lossy, TemplateComments, TemplateError, TemplateProperties, instantiate_json,
+};
 use kition_kit::{KitCommand, KitDocument};
 use serde_json::{Value, json};
 
@@ -73,8 +75,11 @@ impl KitDocument for Plain {
 document!(Letters);
 impl KitDocument for Letters {
     basics!();
-    fn instantiate_format(bytes: &[u8], format: &str, params: &InstantiateFormatParams) -> Result<InstantiatedFormat, String> {
+    fn instantiate_format(bytes: &[u8], format: &str, params: &InstantiateFormatParams) -> Result<InstantiatedFormat, TemplateError> {
         let text = std::str::from_utf8(bytes).map_err(|_| "not text".to_owned())?;
+        if format == "tmpl9" {
+            return Err(TemplateError::unsupported("a version 9 template is written by no engine of this kit"));
+        }
         let mut lossy = Vec::new();
         let mut written = TemplateProperties::default();
         let lines: Vec<String> = text
@@ -132,9 +137,26 @@ fn a_template_format_is_written_as_its_document_format_with_its_losses_and_prope
 fn a_format_other_than_the_one_asked_for_is_refused() {
     // The default answers the template's own format; asked for `text`, that is no document.
     let error = instantiate_json::<Plain>(b"x", "tmpl", &params(json!({ "instantiatesAs": "text", "now": "2026-12-19T09:30:00Z" }))).unwrap_err();
-    assert!(error.contains("not \"text\""), "{error}");
+    assert!(error.message.contains("not \"text\""), "{error}");
+    // The kit's mistake, never the template's: an internal error that names the wrong answer.
+    assert_eq!((error.reason, error.code), ("internal_error", -32603));
+    assert!(error.message.contains("\"tmpl\""), "{error}");
     let error = instantiate_json::<Plain>(b"x", "plain", "{").unwrap_err();
-    assert!(error.contains("params do not read"), "{error}");
+    assert!(error.message.contains("params do not read"), "{error}");
+    assert_eq!((error.reason, error.code), ("invalid_params", -32602));
     let error = instantiate_json::<Plain>(b"x", "plain", &params(json!({ "now": "2026-12-19T09:30:00Z", "comments": "flatten" }))).unwrap_err();
-    assert!(error.contains("params do not read"), "{error}");
+    assert!(error.message.contains("params do not read"), "{error}");
+}
+
+#[test]
+fn the_engine_says_whether_it_cannot_write_or_cannot_read_the_template() {
+    let error = instantiate_json::<Letters>(b"x", "tmpl9", &params(json!({ "instantiatesAs": "text", "now": "2026-12-19T09:30:00Z" }))).unwrap_err();
+    assert_eq!((error.reason, error.code), ("template_unsupported", -32050));
+    assert!(error.message.contains("version 9"), "{error}");
+    // A `String` error (here bytes that are not text) is template_invalid.
+    let error =
+        instantiate_json::<Letters>(b"\xff", "tmpl", &params(json!({ "instantiatesAs": "text", "now": "2026-12-19T09:30:00Z" }))).unwrap_err();
+    assert_eq!((error.reason, error.code), ("template_invalid", -32051));
+    assert!(error.message.contains("not text"), "{error}");
+    assert_eq!(TemplateError::from("no").reason(), kition_kit_process_protocol::ErrorReason::TemplateInvalid);
 }

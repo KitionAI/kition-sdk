@@ -143,6 +143,14 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// that does not read or names an unknown `kition-package/` format, no document, a damaged entry,
 /// a `comments.json` that does not read, an entry or a whole over its limit.
 pub fn unpack(bytes: &[u8]) -> Result<Option<Package>, String> {
+    unpack_with(bytes, true)
+}
+
+/// [`unpack`], reading the comments part only when `comments` is true. Without it a package's
+/// `comments.json` is not read at all, so one that does not read refuses nothing, and
+/// [`Package::comments`] is `None`: what `template.instantiate` does with `comments: "drop"`
+/// (`KitTemplates 1.0` TI5).
+pub fn unpack_with(bytes: &[u8], comments: bool) -> Result<Option<Package>, String> {
     if !looks_like_zip(bytes) {
         return Ok(None);
     }
@@ -162,7 +170,7 @@ pub fn unpack(bytes: &[u8]) -> Result<Option<Package>, String> {
     let file_name = if text { Some(named) } else { named.strip_prefix(DOCUMENT_DIR) };
     let file_name = file_name.filter(|name| is_file_name(name)).ok_or("the package names no document")?.to_owned();
     let mut document = read_entry(&mut archive, named, MAX_ENTRY, &mut total)?.ok_or("the package's document is missing")?;
-    let comments = if format == FORMAT {
+    let comments = if format == FORMAT && comments {
         match read_entry(&mut archive, COMMENTS, comments_part::PART_LIMIT as u64, &mut total)? {
             Some(part) => {
                 comments_part::parse(&part).map_err(|why| format!("the package's {COMMENTS} does not read: {why}"))?;

@@ -6,15 +6,17 @@
 //!
 //! The steps, in order, with nothing committed before the last:
 //!
-//! 1. Read `file`. A package (TA6) gives its document, its objects and its comments part; a
-//!    package that cannot be read, or one of another kit's document, is `template_invalid`.
+//! 1. Read `file`. A package (TA6) gives its document, its objects and, with `keep`, its comments
+//!    part; a package that cannot be read, or one of another kit's document, is
+//!    `template_invalid`.
 //! 2. Find the document's format by its file name. A file in no format of the kit, or in a template
 //!    format whose document format the manifest does not list, is `template_unsupported`.
 //! 3. **TI1** Fork: a file that holds a KDM state gets a new internal id; any other is unchanged.
 //!    The id is never reported (TP3).
 //! 4. **TI2, TI4, TI5** The kit's `instantiate_format`, given the document format, the time of
-//!    instantiation, `properties` and `comments`. An answer in another format than the one asked
-//!    for is `template_unsupported`.
+//!    instantiation, `properties` and `comments`. The engine's error says `template_unsupported`
+//!    (a format it cannot write) or `template_invalid` (bytes it cannot read). An answer in another
+//!    format than the one asked for is the kit's mistake: an internal error (-32603).
 //! 5. **TI3, TA1 to TA4** The attachments the new document refers to, taken from the template's
 //!    package, then from `assets` (only its `objects/`). This protocol has no asset store, so a
 //!    document that carries objects, or a comments part, is written as a package; any other as its
@@ -55,15 +57,17 @@ fn unsupported(detail: impl Into<String>) -> RpcError {
 }
 
 /// The file name the new document has inside a package written to `target`: the target's name
-/// when it has an extension of `format`, else its stem with the format's first extension.
+/// when it has a stem and an extension of `format`, else its stem with the format's first
+/// extension; a target without a stem (`.docx`) gives `document.<extension>`.
 fn document_name(target: &str, format: &TemplateFormat) -> String {
     let (stem, extension) = target.rsplit_once('.').unwrap_or((target, ""));
+    let stem = if stem.is_empty() { "document" } else { stem };
     if format.extensions.iter().any(|known| known.eq_ignore_ascii_case(extension)) {
-        return target.to_owned();
+        return format!("{stem}.{extension}");
     }
     match format.extensions.first() {
-        Some(first) if !stem.is_empty() => format!("{stem}.{first}"),
-        _ => target.to_owned(),
+        Some(first) => format!("{stem}.{first}"),
+        None => target.to_owned(),
     }
 }
 
@@ -94,7 +98,9 @@ pub fn instantiate<B: KitBackend + ?Sized>(
 
     // 1. The template: a package of a document, or the document itself (TA6).
     let read = host.read(&request.file)?;
-    let (name, document, package): (String, Vec<u8>, Option<Package>) = match kition_package::unpack(&read.bytes) {
+    // TI5: with `drop` a package's `comments.json` is not read, so a damaged one refuses nothing.
+    let keep = comments == TemplateComments::Keep;
+    let (name, document, package): (String, Vec<u8>, Option<Package>) = match kition_package::unpack_with(&read.bytes, keep) {
         Ok(Some(mut package)) => {
             if !package.kit.is_empty() && package.kit != kit {
                 return Err(invalid(format!("the package holds a document of {}, not of {kit}", package.kit)));
@@ -130,12 +136,16 @@ pub fn instantiate<B: KitBackend + ?Sized>(
     let params = InstantiateFormatParams { instantiates_as: format.instantiates_as.clone(), now: instance::now(), properties, comments };
     let instantiated = backend.instantiate_format(&forked, &format.id, &params)?;
     if instantiated.format != written.id {
-        return Err(unsupported(format!("the kit wrote {} where {} was asked for", instantiated.format, written.id)));
+        // The kit's mistake, not the template's: an internal error that names the wrong answer.
+        return Err(RpcError::internal(format!(
+            "template.instantiate: the kit's instantiate_format answered the format {:?} where {:?} was asked for",
+            instantiated.format, written.id
+        )));
     }
 
     // 5, 6. TI3 and the package side of TI5.
     let target = host.stat(&request.target)?.name;
-    let carried = carried_comments(package.as_ref().and_then(|package| package.comments.as_deref()), comments == TemplateComments::Keep);
+    let carried = carried_comments(package.as_ref().and_then(|package| package.comments.as_deref()), keep);
     let empty = Objects::new();
     let sources = [package.as_ref().map_or(&empty, |package| &package.objects), extra.as_ref().unwrap_or(&empty)];
     let composed = compose(kit, &document_name(&target, written), instantiated.bytes, carried, &sources).map_err(RpcError::internal)?;
@@ -180,5 +190,9 @@ mod tests {
         assert_eq!(document_name("contract.docx", docx), "contract.docx");
         assert_eq!(document_name("contract.zip", docx), "contract.docx");
         assert_eq!(document_name("contract", docx), "contract.docx");
+        // A target without a stem still names its document.
+        assert_eq!(document_name(".docx", docx), "document.docx");
+        assert_eq!(document_name(".zip", docx), "document.docx");
+        assert_eq!(document_name("", docx), "document.docx");
     }
 }

@@ -3119,7 +3119,7 @@ features:
       - crates/kition-kit-process-protocol/src/template.rs
       - crates/kition-kit-process-protocol/src/error.rs
       - schemas/kit-process-protocol.schema.json
-    cases: [sdk.template.instantiate/composed-headless, sdk.template.instantiate/through-a-kit-process, sdk.template.instantiate/package-format]
+    cases: [sdk.template.instantiate/composed-headless, sdk.template.instantiate/through-a-kit-process, sdk.template.instantiate/package-format, sdk.template.instantiate/engine-refusals]
     since: "2026-12-19"
 
   - id: sdk.template.format-function
@@ -3128,7 +3128,7 @@ features:
     priority: P0
     status: has
     paths: [crates/kition-kit/src/template.rs, crates/kition-kit/src/lib.rs, crates/kition-kit/tests/template.rs]
-    cases: [sdk.template.format-function/engine-member]
+    cases: [sdk.template.format-function/engine-member, sdk.template.format-function/error-reasons]
     since: "2026-12-19"
 
   - id: sdk.template.manifest
@@ -3137,7 +3137,7 @@ features:
     priority: P1
     status: has
     paths: [schemas/kit.schema.json, tools/check-manifest.mjs, tools/check-manifest.test.mjs]
-    cases: [sdk.template.manifest/instantiates-as]
+    cases: [sdk.template.manifest/instantiates-as, sdk.template.manifest/one-extension-one-format]
     since: "2026-12-19"
 
   - id: sdk.template.conformance

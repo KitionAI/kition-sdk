@@ -780,10 +780,16 @@ pub trait KitDocument: Sized {
     /// A pure function (TF4): no IO, no host call, no clock, no open document; the same arguments
     /// give the same bytes in the WebAssembly engine and the native one. It changes no KDM internal
     /// id and copies no attachment: the SDK forks before it (TI1) and carries the attachments after
-    /// it (TI3). Bytes it cannot read are an error. By default the bytes as they are, in their own
-    /// format ([`template::InstantiatedFormat::unchanged`]): right for a kit with no template
-    /// format whose files keep no times, revision, comments or properties.
-    fn instantiate_format(bytes: &[u8], format: &str, _params: &template::InstantiateFormatParams) -> Result<template::InstantiatedFormat, String> {
+    /// it (TI3). Bytes it cannot read are [`template::TemplateError::Invalid`] (`template_invalid`;
+    /// a `String` error converts to it), a template whose format it cannot write is
+    /// [`template::TemplateError::Unsupported`] (`template_unsupported`). By default the bytes as
+    /// they are, in their own format ([`template::InstantiatedFormat::unchanged`]): right for a kit
+    /// with no template format whose files keep no times, revision, comments or properties.
+    fn instantiate_format(
+        bytes: &[u8],
+        format: &str,
+        _params: &template::InstantiateFormatParams,
+    ) -> Result<template::InstantiatedFormat, template::TemplateError> {
         Ok(template::InstantiatedFormat::unchanged(bytes, format))
     }
     /// What is wrong with the document (standard 2.0 A21): broken references, overflowing text,
@@ -1067,6 +1073,32 @@ pub fn commands_json(commands: &[KitCommand]) -> String {
 #[doc(hidden)]
 #[cfg(target_arch = "wasm32")]
 pub use wasm_bindgen as __wasm_bindgen;
+
+/// The `Error` the WebAssembly `instantiateFormat` throws: its message, with `reason` and `code`
+/// set from the failure ([`template::InstantiateFailure`]).
+#[doc(hidden)]
+#[cfg(target_arch = "wasm32")]
+pub fn __template_failure(failure: &template::InstantiateFailure) -> wasm_bindgen::JsValue {
+    use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_name = Error)]
+        type TemplateFailureError;
+        #[wasm_bindgen(constructor, js_class = "Error")]
+        fn new(message: &str) -> TemplateFailureError;
+        #[wasm_bindgen(method, setter = reason, js_class = "Error")]
+        fn set_reason(this: &TemplateFailureError, reason: &str);
+        #[wasm_bindgen(method, setter = code, js_class = "Error")]
+        fn set_code(this: &TemplateFailureError, code: f64);
+    }
+
+    let error = TemplateFailureError::new(&failure.message);
+    error.set_reason(failure.reason);
+    #[allow(clippy::cast_precision_loss)]
+    error.set_code(failure.code as f64);
+    error.into()
+}
 
 #[cfg(all(target_arch = "wasm32", feature = "session"))]
 #[doc(hidden)]
@@ -1387,12 +1419,13 @@ macro_rules! __export_kit_document_paste {
                 /// The template `bytes` (manifest format `format`) as a new document
                 /// (`KitDocument::instantiate_format`, engine rule E23): `params` is
                 /// `{instantiatesAs?, now, properties?, comments?}` as JSON; the answer holds the
-                /// bytes and the report `{format, lossy, properties?}` as JSON.
+                /// bytes and the report `{format, lossy, properties?}` as JSON. It throws an
+                /// `Error` whose `reason` and `code` say why (`template::InstantiateFailure`).
                 #[wasm_bindgen(js_name = instantiateFormat)]
-                pub fn instantiate_format(bytes: &[u8], format: &str, params: &str) -> Result<InstantiatedFormat, JsError> {
+                pub fn instantiate_format(bytes: &[u8], format: &str, params: &str) -> Result<InstantiatedFormat, JsValue> {
                     $crate::template::instantiate_json::<$document>(bytes, format, params)
                         .map(|(bytes, report)| InstantiatedFormat { bytes, report })
-                        .map_err(error)
+                        .map_err(|failure| $crate::__template_failure(&failure))
                 }
 
                 #[wasm_bindgen(js_name = premiseRead)]

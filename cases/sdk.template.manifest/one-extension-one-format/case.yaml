@@ -1,0 +1,17 @@
+format: 1
+id: sdk.template.manifest/one-extension-one-format
+feature: sdk.template.manifest
+intent: >-
+  tools/check-manifest.mjs fails a manifest in which two formats share an extension, compared
+  without regard to case, since a template's format is found by its extension and the second
+  format would never be found; distinct extensions pass.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 review (TPL-B3-fix), license: owned }
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/check-manifest.test.mjs, -t, share an extension]
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"
