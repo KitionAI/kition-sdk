@@ -6,7 +6,7 @@
  *
  * The sync server relays KDM change bytes only, never a blob list, so the side that imports a
  * change finds its blobs in the change itself: a KDM state references a blob by its hash, which a
- * KDM change export (Loro updates) carries as plain text. Every 64-hex run in the bytes is a
+ * KDM change export carries as plain text. Every 64-hex run in the bytes is a
  * candidate; the server answers which of them it holds (`blob/has`), and those are fetched. A
  * candidate the server does not hold is not a blob (or a blob no one uploaded), and is skipped.
  */

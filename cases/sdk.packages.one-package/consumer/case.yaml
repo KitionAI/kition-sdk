@@ -10,7 +10,7 @@ intent: >-
   that registers a kit on load is in sideEffects; a project importing every subpath compiles under
   moduleResolution bundler and node16 with skipLibCheck off for the package's declarations and no
   error excused, reading @kition/tessera's declarations; a page bundled from /embed alone has
-  nothing of the editor and no Loro in its first chunk; a page bundling /embed/server gets only the
+  nothing of the editor in its first chunk; a page bundling /embed/server gets only the
   Node-only error.
 layer: gate
 dimension: platform

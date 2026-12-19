@@ -23,11 +23,11 @@ afterEach(() => {
 
 describe('bundled package notices', () => {
   it('takes every LICENSE, LICENSE-*, NOTICE and THIRD_PARTY_NOTICES file, from the root and dist/', () => {
-    const dir = npmPackage('icons', { LICENSE: 'Apache terms', 'LICENSE-lucide': 'ISC terms', NOTICE: 'Lucide notice', 'dist/THIRD_PARTY_NOTICES': 'Loro terms', 'README.md': 'readme' })
+    const dir = npmPackage('icons', { LICENSE: 'Apache terms', 'LICENSE-lucide': 'ISC terms', NOTICE: 'Lucide notice', 'dist/THIRD_PARTY_NOTICES': 'Bundled terms', 'README.md': 'readme' })
     expect(packageNoticeFiles(dir).map((file) => path.relative(dir, file))).toEqual(['LICENSE', 'LICENSE-lucide', 'NOTICE', 'dist/THIRD_PARTY_NOTICES'])
     const { key, text } = packageNoticeSection(dir)
     expect(key).toBe('icons@1.0.0')
-    expect(text).toBe('icons 1.0.0 (Apache-2.0)\nhttps://github.com/example/icons\n\nApache terms\n\nISC terms\n\nLucide notice\n\nLoro terms')
+    expect(text).toBe('icons 1.0.0 (Apache-2.0)\nhttps://github.com/example/icons\n\nApache terms\n\nISC terms\n\nLucide notice\n\nBundled terms')
   })
 
   it('refuses a package with notices but no license file', () => {

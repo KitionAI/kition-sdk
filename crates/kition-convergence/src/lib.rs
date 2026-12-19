@@ -6,8 +6,7 @@
 //! ([`KitAdapter`]) on any contract 2 kit. The suite only sees bytes and JSON, so it depends on no
 //! particular `kition-kit` revision; a kit adds it as a dev-dependency.
 //!
-//! The multi-KDM-state merge scenarios it ran before are gone with the CRDT (plan 2026-11-24): a
-//! document's changes form one line, and collaboration will order them on a server.
+//! A document's changes form one line, and collaboration will order them on a server.
 
 // No `clippy::indexing_slicing`: the suite indexes `serde_json::Value`s by key, which never panics.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

@@ -29,18 +29,18 @@ test('published imports require runtime declarations, including types and subpat
 
 test('a built package folder: every package its minified code and declarations import is declared', () => {
   // As a bundler leaves it: no spaces, a CommonJS shim imported from an ES module, a dynamic import.
-  assert.deepEqual(importedPackages('import{a as b}from"use-sync-external-store/shim";import"node:fs";export*from"./c.js";const d=()=>import("loro-crdt")'), ['loro-crdt', 'use-sync-external-store'])
+  assert.deepEqual(importedPackages('import{a as b}from"use-sync-external-store/shim";import"node:fs";export*from"./c.js";const d=()=>import("base-dep")'), ['base-dep', 'use-sync-external-store'])
   const dir = mkdtempSync(path.join(os.tmpdir(), 'package-imports-'))
   try {
     mkdirSync(path.join(dir, 'dist', 'chunks'), { recursive: true })
     mkdirSync(path.join(dir, 'node_modules', 'x'), { recursive: true })
-    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: '@kition/sdk', dependencies: { 'loro-crdt': '1' }, peerDependencies: { react: '>=19' }, devDependencies: { 'use-sync-external-store': '1' } }))
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: '@kition/sdk', dependencies: { 'base-dep': '1' }, peerDependencies: { react: '>=19' }, devDependencies: { 'use-sync-external-store': '1' } }))
     writeFileSync(path.join(dir, 'dist', 'chunks', 'a.js'), 'import{useSyncExternalStore as u}from"use-sync-external-store/shim";import"react/jsx-runtime";import"@kition/sdk/kdm";import"path"')
-    writeFileSync(path.join(dir, 'dist', 'b.d.ts'), "export type L = import('loro-crdt').LoroDoc\nexport { x } from 'undeclared-types'\n")
+    writeFileSync(path.join(dir, 'dist', 'b.d.ts'), "export type L = import('base-dep').Doc\nexport { x } from 'undeclared-types'\n")
     writeFileSync(path.join(dir, 'dist', 'c.css'), "@import 'not-code';\n")
     writeFileSync(path.join(dir, 'node_modules', 'x', 'index.js'), "import 'their-own'\n")
     assert.deepEqual(packageFolderImports(dir), {
-      imported: ['loro-crdt', 'react', 'undeclared-types', 'use-sync-external-store'],
+      imported: ['base-dep', 'react', 'undeclared-types', 'use-sync-external-store'],
       // A dev dependency is not installed for a consumer.
       undeclared: ['dist/b.d.ts: undeclared-types', 'dist/chunks/a.js: use-sync-external-store'],
     })

@@ -2,7 +2,7 @@ format: 1
 id: sdk.model.plain-store/ordered-changes
 feature: sdk.model.plain-store
 intent: >-
-  The Kit Data Model keeps a document in a plain object store, without a CRDT. Every operation of
+  The Kit Data Model keeps a document in a plain object store. Every operation of
   a change checks its preconditions and applies whole or not at all; each one applied and then
   inverted gives back the state; undo carries text and list positions over the changes made since
   and keeps registers others wrote later. A version is a line of changes and a count on it: an
