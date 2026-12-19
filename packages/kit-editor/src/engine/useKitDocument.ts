@@ -5,7 +5,7 @@ import type { KitModuleManifest } from './kitModule'
 import type { KitCheckpoint, KitCheckpointRequest, KitHost, KitViewState } from './kitHost'
 import { NOTHING, owedDamage } from './owedDamage'
 import type { RasterRect } from './rasterViewport'
-import { kdmStateToOpen, writeWithKdmState } from './kdmState'
+import { isDataConflict, kdmStateToOpen, writeWithKdmState } from './kdmState'
 import { ReadOnlyError } from './readOnly'
 import type { Origin } from '@kition/kdm'
 import type { AxisMove, RestoreOrigin } from '@kition/kit-ui-protocol'
@@ -289,6 +289,16 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /** The opened document has comments its stored KDM state keeps no comments part of: written once (#13). */
   const partOwed = useRef(false)
   const unkept = useCallback(() => setDataProblem((problem) => problem ?? 'unkept'), [])
+  /**
+   * The stored document data changed elsewhere since it was read (the host refused a KDM state
+   * write, `conflict`): the editor asks, as for a file changed on disk (`conflict`); keeping the
+   * edits reads the data again and saves once more (`keepMine`), loading reopens the document.
+   */
+  const [dataChanged, setDataChanged] = useState(false)
+  const dataConflict = useCallback(() => {
+    setDataChanged(true)
+    setConflict(true)
+  }, [])
   const repaintsRef = useRef<ReturnType<typeof repaintStore> | null>(null)
   repaintsRef.current ??= repaintStore()
   const repaints = repaintsRef.current
@@ -588,6 +598,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         ...(checkpoint ? { checkpoint, recorded: (answer: KitCheckpoint | null) => void (recorded = answer) } : {}),
         ...(view !== undefined ? { viewState: view } : {}),
         unkept,
+        dataConflict,
       })
       // Only a file that reached the disk counts as saved, and only if nothing changed since the
       // bytes were taken: the engine compares `revision` in order with the edits sent before.
@@ -599,7 +610,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       busyRef.current = false
       setSaving(false)
     }
-  }, [host, ordered, path, readOnly, refresh, unkept])
+  }, [dataConflict, host, ordered, path, readOnly, refresh, unkept])
   /** Writes the document back to its workspace file. */
   const save = useCallback(async () => {
     await saveWith()
@@ -648,7 +659,10 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         if (kept.current.doc === open) kept.current = { doc: open, version }
       } catch (error) {
         console.warn("[kit] could not keep the commenter's comments with the document", error)
-        if (docRef.current === open) unkept()
+        if (docRef.current === open) {
+          if (isDataConflict(error)) dataConflict()
+          else unkept()
+        }
       } finally {
         held.running = null
         if (held.again) {
@@ -657,7 +671,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         }
       }
     })()
-  }, [host, ordered, path, unkept])
+  }, [dataConflict, host, ordered, path, unkept])
   useEffect(() => {
     if (!keepsComments || kdmStateNow === null || kdmStateNow === kept.current.version) return
     keepComments()
@@ -803,7 +817,10 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     }
   }, [host, manifest, ordered, path, readOnly, refresh])
 
-  const reopen = useCallback(() => setAttempt((value) => value + 1), [])
+  const reopen = useCallback(() => {
+    setDataChanged(false)
+    setAttempt((value) => value + 1)
+  }, [])
 
   /**
    * The file is now `stamp`, and the document already holds it (the host's `document/held`: a
@@ -820,12 +837,22 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     [host, path],
   )
 
-  /** Keeps the unsaved edits; the next save (once this settles) replaces the newer file. */
+  /**
+   * Keeps the unsaved edits; the next save (once this settles) replaces the newer file. Stored data
+   * that changed elsewhere (`dataChanged`) is read again first (`host/kdmStateRead`: the host then
+   * commits over the version read, never over data unseen) and the document saves once more (a
+   * commenter's session writes its KDM state again).
+   */
   const keepMine = useCallback(async () => {
     setConflict(false)
     const stamp = await host.stamp(path).catch(() => null)
     if (stamp) stampRef.current = stamp
-  }, [host, path])
+    if (!dataChanged) return
+    setDataChanged(false)
+    await host.kdmStateRead?.(path)
+    if (readOnly) keepComments()
+    else await saveWith()
+  }, [dataChanged, host, keepComments, path, readOnly, saveWith])
 
   const repaintView: KitRepaints = useMemo(() => {
     const view = { get: repaints.get, subscribe: repaints.subscribe }
@@ -836,5 +863,5 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /** Whether commands or tool calls sent to the engine are still waiting for its answer. */
   const pending = useCallback(() => inflight.current.size > 0, [])
 
-  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict, dataProblem, run, tool, commands, disabledCommands, inOrder, pending, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
+  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict, dataChanged, dataProblem, run, tool, commands, disabledCommands, inOrder, pending, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
 }

@@ -11,7 +11,11 @@
  * not overwritten for the rest of that document session (the file still saves), so a retry or a
  * newer kit can still read it; and a KDM state the host could not store (`writeWithKdmState`'s
  * `unkept`) is reported. The editor tells the person of both (`useKitDocument`'s `dataProblem`).
+ * A write the host refuses because the stored data changed elsewhere since it was read
+ * (`isDataConflict`: another editor committed first) is never merged or forced: the editor reads
+ * the data again and saves once more (`useKitDocument`'s `conflict`).
  */
+import { historyErrorReason } from '@kition/kit-ui-protocol'
 import type { KitCheckpoint, KitCheckpointRequest, KitHost, KitStoredComments, KitViewState } from './kitHost'
 import type { KitModuleKdmState, KitSavedKdmState } from './kitModule'
 
@@ -54,6 +58,13 @@ export type SaveExtras = {
   viewState?: KitViewState | null
   /** Hears that the host failed to store the KDM state (the error is also logged); the file is saved all the same. */
   unkept?: (error: unknown) => void
+  /** Hears that the host refused the KDM state because its stored data changed elsewhere (`isDataConflict`); `unkept` without it. */
+  dataConflict?: (error: unknown) => void
+}
+
+/** Whether `error` is the host's refusal of a KDM state write over stored data that changed since it was read (reason `conflict`). */
+export function isDataConflict(error: unknown) {
+  return historyErrorReason(error) === 'conflict'
 }
 
 /**
@@ -75,7 +86,8 @@ export async function writeWithKdmState(host: KitHost, path: string, bytes: Uint
       recorded = (extras.checkpoint && answer) || null
     } catch (error) {
       console.warn('[kit] could not store the document KDM state', error)
-      extras.unkept?.(error)
+      if (extras.dataConflict && isDataConflict(error)) extras.dataConflict(error)
+      else extras.unkept?.(error)
     }
   }
   extras.recorded?.(recorded)

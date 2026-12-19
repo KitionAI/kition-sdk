@@ -2,8 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { KitRpcError } from '@kition/kit-host'
 import { createHandlers, normalizePath, type DocumentFiles } from '../src/handlers'
 import { EmbedConflictError } from '../src/errors'
-import { memoryDocumentData, mergeCommentParts } from '../src/documentData'
-import type { KitionComments } from '../src/types'
+import { memoryDocumentData } from '../src/documentData'
 import { kdmStatesOf } from './kdmStatesOf'
 import { memoryStorage } from './memoryStorage'
 
@@ -225,34 +224,24 @@ describe('capabilities', () => {
     expect(stored.comments).toEqual(comments)
     expect(stored.kdmState).toMatchObject({ fileStamp: 'v1' })
     expect((await handlers.kdmStateRead!({ path: 'Launch.pptx' }))?.comments).toEqual(comments)
-    // Another editor commits in between: this one's commit re-reads the data, merges the comments
-    // parts and commits again (KitEmbed R3, review fix #20), so neither editor's comments are lost.
+    // Another editor commits in between: this one's commit is refused (`conflict`), nothing is
+    // merged and the other's data stays (review 2 #6); the page hears it.
     const other = setUp({ documentData })
     await other.handlers.kdmStateRead!({ path: 'Launch.pptx' })
     const theirs = { ...comments, threads: [{ id: 'thread:t2', anchor: { page: 'p2' }, resolved: false, comments: [{ id: 'comment:c2', author: 'u2', body: 'Theirs' }] }] }
     await other.handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('other'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1), comments: theirs })
-    await handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('mine'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1), comments })
-    expect(onConflict).not.toHaveBeenCalled()
-    expect(decode((await documentData.read('f1', ['kdmState'])).kdmState!.snapshot)).toBe('mine')
-    expect((await documentData.read('f1', ['comments'])).comments?.threads.map((thread) => thread.id)).toEqual(['thread:t1', 'thread:t2'])
-    // Its next commit goes over the version it merged with, not the one it lost the race with.
+    const mine = () => handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('mine'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1), comments })
+    expect((await refusal(mine())).reason).toBe('conflict')
+    expect(onConflict).toHaveBeenCalledTimes(1)
+    expect(decode((await documentData.read('f1', ['kdmState'])).kdmState!.snapshot)).toBe('other')
+    expect((await documentData.read('f1', ['comments'])).comments).toEqual(theirs)
+    // Until the editor reads the data again, every commit is refused: none goes over data it has not seen.
+    expect((await refusal(mine())).reason).toBe('conflict')
+    expect((await documentData.read('f1', ['comments'])).comments).toEqual(theirs)
+    // Read again (as the editor does after the refusal), its next commit goes over the version read.
+    expect((await handlers.kdmStateRead!({ path: 'Launch.pptx' }))?.comments).toEqual(theirs)
     await handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('again'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1), comments })
     expect(decode((await documentData.read('f1', ['kdmState'])).kdmState!.snapshot)).toBe('again')
-  })
-
-  it('tells the page and the kit when a commit is refused again after merging (review fix #20)', async () => {
-    const kept = memoryDocumentData()
-    // Someone else commits each time this editor reads: every commit loses the race.
-    const documentData = { ...kept, read: async (fileId: string, parts: Parameters<typeof kept.read>[1]) => {
-      const read = await kept.read(fileId, parts)
-      await kept.commit(fileId, { comments: null }, { fileVersion: 'v1', expected: read.version ?? null })
-      return read
-    } }
-    const onConflict = vi.fn()
-    const { handlers } = setUp({ documentData, onConflict })
-    expect((await refusal(handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('mine'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1), comments: null }))).reason).toBe('conflict')
-    expect(onConflict).toHaveBeenCalledTimes(1)
-    expect((await kept.read('f1', ['kdmState'])).kdmState ?? null).toBeNull()
   })
 
   it('gives the comments part kept alone to the kit, and keeps it when a commit leaves it out (document-data-1218 review fix #7)', async () => {
@@ -296,25 +285,5 @@ describe('view state (Kit UI protocol section 7n)', () => {
     expect(kept.get('f1')).toEqual({ state: { slide: 3 } })
     expect(await handlers.viewState!.read({ path: 'Launch.pptx' })).toEqual({ state: { slide: 3 } })
     expect((await refusal(handlers.viewState!.read({ path: 'Other.pptx' }))).reason).toBe('not-allowed')
-  })
-})
-
-describe('mergeCommentParts (KitEmbed R3)', () => {
-  const part = (threads: KitionComments['threads']): KitionComments => ({ format: 'kition-comments/1', role: 'home', file: { sha256: 'a'.repeat(64) }, threads })
-  const comment = (id: string, body: string, created?: string) => ({ id, author: 'u1', body, ...(created ? { created } : {}) })
-
-  it('keeps every thread and comment of both, ours first, and the newer of a comment both have', () => {
-    const ours = part([{ id: 'thread:t1', anchor: { page: 'p1' }, resolved: true, comments: [comment('comment:a', 'Ours, older', '2026-12-19T09:00:00Z'), comment('comment:b', 'Only ours')] }])
-    const theirs = part([
-      { id: 'thread:t1', anchor: { page: 'p9' }, resolved: false, comments: [comment('comment:a', 'Theirs, newer', '2026-12-19T10:00:00Z'), comment('comment:c', 'Only theirs')] },
-      { id: 'thread:t2', anchor: { page: 'p2' }, resolved: false, comments: [comment('comment:d', 'Their thread')] },
-    ])
-    const merged = mergeCommentParts(ours, theirs)!
-    expect(merged.threads.map((thread) => [thread.id, thread.resolved, thread.comments.map((one) => one.body)])).toEqual([
-      ['thread:t1', true, ['Theirs, newer', 'Only ours', 'Only theirs']],
-      ['thread:t2', false, ['Their thread']],
-    ])
-    expect(mergeCommentParts(ours, null)).toBe(ours)
-    expect(mergeCommentParts(null, theirs)).toBe(theirs)
   })
 })

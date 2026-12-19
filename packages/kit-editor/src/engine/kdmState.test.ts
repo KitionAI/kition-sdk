@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { KitHost, KitStoredComments, KitStoredKdmState, KitWrittenKdmState } from './kitHost'
 import type { KitModuleKdmState } from './kitModule'
-import { deleteCheckpoint, listCheckpoints, readCheckpoint, readViewState, kdmStateToOpen, updateCheckpoint, writeViewState, writeWithKdmState } from './kdmState'
+import { KitRpcError } from '@kition/kit-ui-protocol'
+import { deleteCheckpoint, isDataConflict, listCheckpoints, readCheckpoint, readViewState, kdmStateToOpen, updateCheckpoint, writeViewState, writeWithKdmState } from './kdmState'
 
 const bytes = (...values: number[]) => new Uint8Array(values).buffer
 /** What `kdmStateToOpen` found, as a stored KDM state (the cases here store one). */
@@ -104,6 +105,21 @@ describe('writeWithKdmState', () => {
     const stored = new Map<string, KitStoredKdmState>()
     await writeWithKdmState(fakeHost('v1', stored), 'a.psd', new Uint8Array([1]), null)
     expect(stored.size).toBe(0)
+  })
+
+  it('tells a write refused over stored data changed elsewhere (conflict) apart from one not kept (review 2 #6)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const refused = fakeHost('v1', new Map(), { kdmStateWrite: async () => Promise.reject(new KitRpcError(-32000, 'changed elsewhere', { reason: 'conflict' })) })
+    const heard = { unkept: vi.fn(), dataConflict: vi.fn() }
+    expect(await writeWithKdmState(refused, 'a.md', new Uint8Array([1]), { snapshot: bytes(7), blobs: bytes(8), version: bytes(9) }, undefined, heard)).toBe('v2')
+    expect(heard.dataConflict).toHaveBeenCalledTimes(1)
+    expect(heard.unkept).not.toHaveBeenCalled()
+    expect(isDataConflict(new KitRpcError(-32000, 'gone', { reason: 'not-found' }))).toBe(false)
+    expect(isDataConflict(new Error('conflict'))).toBe(false)
+    // Without a listener for it, a conflict is a KDM state not kept.
+    await writeWithKdmState(refused, 'a.md', new Uint8Array([1]), { snapshot: bytes(7), blobs: bytes(8), version: bytes(9) }, undefined, { unkept: heard.unkept })
+    expect(heard.unkept).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
   })
 
   it('fails as the file write fails, before any KDM state is stored', async () => {

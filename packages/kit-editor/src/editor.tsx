@@ -61,6 +61,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     retryRender: 'Retry',
     unsaved: 'Unsaved changes',
     fileChanged: 'This file changed outside the editor, and you have unsaved edits.',
+    documentDataChanged: "This document's comments or history changed elsewhere since you opened it.",
     keepMine: 'Keep my edits',
     reloadFile: 'Load the new version',
     noHost: 'This editor runs inside a host, such as Kition.',
@@ -409,6 +410,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     retryRender: '重试',
     unsaved: '有未保存的更改',
     fileChanged: '此文件在编辑器外被修改，而你有未保存的更改。',
+    documentDataChanged: '自你打开以来，此文档的批注或历史已在别处被修改。',
     keepMine: '保留我的更改',
     reloadFile: '加载新版本',
     noHost: '此编辑器需在宿主（如 Kition）中运行。',
@@ -2060,7 +2062,7 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
         {top}
         {fileChangedBar && session.conflict && session.doc ? (
           <div className="kui-file-changed" role="alert" data-testid={`${testId}-file-changed`}>
-            <span>{t('fileChanged')}</span>
+            <span>{t(session.dataChanged ? 'documentDataChanged' : 'fileChanged')}</span>
             <Button variant="ghost" size="sm" onClick={() => void session.keepMine().catch((error: unknown) => reportFailure(editor, t('saveFailed'), error))} data-testid={`${testId}-keep-mine`}>
               {t('keepMine')}
             </Button>
