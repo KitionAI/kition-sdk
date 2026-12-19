@@ -243,7 +243,10 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       // comments part committed with it (UI-R8).
       const stored = await documentData.read(file.id, ['kdmState', 'comments'])
       version.data = stored.version ?? null
-      return stored.kdmState ? { ...storedKdmState(stored.kdmState), comments: stored.comments ?? null } : null
+      if (stored.kdmState) return { ...storedKdmState(stored.kdmState), comments: stored.comments ?? null }
+      // The comments part alone (no KDM state kept yet): the kit opens the file and brings the part
+      // in, so its next commit keeps these comments rather than deleting them.
+      return stored.comments ? { comments: stored.comments } : null
     }
     handlers.kdmStateWrite = async ({ path, comments, ...kdmState }) => {
       ownDocument(path)
@@ -251,7 +254,8 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       // (`conflict`), so the kit says the data was not kept rather than losing the other's comments.
       const expected = version.data !== undefined ? version.data : (await documentData.read(file.id, [])).version ?? null
       try {
-        const committed = await documentData.commit(file.id, { kdmState: storedKdmState(kdmState), comments: comments ?? null }, { fileVersion: kdmState.fileStamp, expected })
+        // A part the kit did not make (`comments` absent) is left out of the commit: the kept one stays.
+        const committed = await documentData.commit(file.id, { kdmState: storedKdmState(kdmState), ...(comments !== undefined ? { comments } : {}) }, { fileVersion: kdmState.fileStamp, expected })
         version.data = committed.version
       } catch (error) {
         if (error instanceof EmbedConflictError) {

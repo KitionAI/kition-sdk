@@ -227,7 +227,7 @@ describe('KitEmbed 1.1', () => {
     expect(store.writes).toEqual([hash])
     expect(section((await kdmStates.read('f1'))!.blobs)).toEqual([{ hash, text: '' }])
     const read = await mounted().handlers.kdmStateRead!({ path: 'Notes.note' })
-    expect(section(read!.blobs)).toEqual([{ hash, text: 'media' }])
+    expect(section((read as { blobs: ArrayBuffer }).blobs)).toEqual([{ hash, text: 'media' }])
   })
 
   it('reports the comment threads with their authors as the page names them', async () => {

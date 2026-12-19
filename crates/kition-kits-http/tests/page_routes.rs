@@ -432,8 +432,27 @@ async fn the_comments_part_is_kept_with_the_kdm_state() {
     assert_eq!(put(torn, Some(2)).await.status, StatusCode::BAD_REQUEST, "a part that does not read");
     let mut plain = 3u64.to_le_bytes().to_vec();
     plain.extend_from_slice(b"snpblobs");
-    assert_eq!(put(plain, None).await.status, StatusCode::OK);
-    assert_eq!(store.read_entry(&file_id).unwrap().expect("kept").comments, None, "deleted with a write without one");
+    assert_eq!(put(plain.clone(), None).await.status, StatusCode::OK);
+    assert_eq!(store.read_entry(&file_id).unwrap().expect("kept").comments.as_deref(), Some(comments.as_slice()), "kept by a write without one");
+    assert_eq!(put(plain, Some(0)).await.status, StatusCode::OK);
+    assert_eq!(store.read_entry(&file_id).unwrap().expect("kept").comments, None, "deleted by a write whose part is empty");
+    // Another kit reads the comments part alone, for its file.
+    assert_eq!(put(body, Some(comments.len())).await.status, StatusCode::OK);
+    let entry = store.read_entry(&file_id).unwrap().expect("kept");
+    let other = json!({ "fileId": file_id, "kit": "kit.other", "path": "art/note.mocktext", "fileStamp": "\"5-1\"" });
+    let write = kition_document_store::Write {
+        meta: &other,
+        snapshot: &entry.snapshot,
+        version: &entry.version,
+        blobs: entry.blobs.as_deref(),
+        comments: entry.comments.as_deref(),
+    };
+    store.write_entry(kition_document_store::Access::Writer, &file_id, kition_document_store::Save { write, checkpoint: None }).unwrap();
+    let alone = call(&f.app, "GET", &uri, None).await;
+    assert_eq!((alone.status, alone.header("kition-kdm-state")), (StatusCode::OK, Some("none")));
+    let mut expected = 0u64.to_le_bytes().to_vec();
+    expected.extend_from_slice(&comments);
+    assert_eq!(alone.bytes, expected);
 }
 
 /// While another Kition holds the store's writer lock, the gateway reads the KDM states and keeps

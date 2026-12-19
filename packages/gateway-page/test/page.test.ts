@@ -199,7 +199,27 @@ describe('the gateway page keeps a commenter\'s comments (Kit UI protocol UI-R7)
     expect(sent[0].method).toBe('PUT')
     expect(sent[0].path).toBe(`api/v1/kits/kdm-state?${new URLSearchParams({ path: 'notes/a.md', kit: 'kit.note' })}`)
     expect(sent[0].headers.get('Kition-File-Stamp')).toBe('v1')
+    expect(sent[0].headers.get('Kition-Comments-Length')).toBeNull()
+    // `null` deletes the stored part (a length of 0); absent, above, keeps it (document-data-1218 review fix #7).
+    await host.kdmStateWrite!({ path: 'notes/a.md', snapshot: new ArrayBuffer(3), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0), comments: null })
+    expect(sent[1].headers.get('Kition-Comments-Length')).toBe('0')
     // Still only its own document.
     await expect(host.kdmStateWrite!({ path: 'notes/b.md', snapshot: new ArrayBuffer(3), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) })).rejects.toThrow(/not this editor's document/)
+  })
+})
+
+describe('the gateway page reads a comments part kept alone (document-data-1218 review fix #7)', () => {
+  it('answers `{ comments }` when the gateway keeps no KDM state of this kit', async () => {
+    const comments = { format: 'kition-comments/1', role: 'home', file: { sha256: 'a'.repeat(64) }, threads: [] }
+    const part = new TextEncoder().encode(JSON.stringify(comments))
+    const gateway = {
+      fetch: async () =>
+        new Response(packKdmState({ snapshot: new ArrayBuffer(0), blobs: new ArrayBuffer(0) }, part), {
+          status: 200,
+          headers: { 'Kition-Comments-Length': String(part.byteLength), 'Kition-Kdm-State': 'none' },
+        }),
+    } as unknown as Gateway
+    const host = hostHandlers(gateway, 'kit.note', 'notes/a.md', false, { version: null })
+    expect(await host.kdmStateRead!({ path: 'notes/a.md' })).toEqual({ comments })
   })
 })

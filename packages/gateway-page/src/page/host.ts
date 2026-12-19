@@ -184,14 +184,18 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
       const response = await gateway.fetch(`api/v1/kits/kdm-state?${new URLSearchParams({ path, kit })}`)
       if (response.status === 204) return null
       if (!response.ok) await read(response)
-      return unpackKdmState(await response.arrayBuffer(), response.headers.get('kition-file-stamp') ?? '', Number(response.headers.get('kition-comments-length') ?? 0) || 0)
+      const unpacked = unpackKdmState(await response.arrayBuffer(), response.headers.get('kition-file-stamp') ?? '', Number(response.headers.get('kition-comments-length') ?? 0) || 0)
+      // The comments part alone: the gateway keeps no KDM state of this kit for the file.
+      if (response.headers.get('kition-kdm-state') === 'none') return unpacked?.comments ? { comments: unpacked.comments } : null
+      return unpacked
     },
     // Also for a read-only document: a commenter's comments live in the KDM state alone, and the
     // gateway stores them as it stores a save's (UI-R7); it keeps no checkpoints to refuse.
     kdmStateWrite: async ({ path: wanted, snapshot, blobs, fileStamp, version, comments }) => {
       const path = own(wanted)
-      // The comments part goes in the same request, so the gateway commits it with the KDM state.
-      const part = comments ? new TextEncoder().encode(JSON.stringify(comments)) : null
+      // The comments part goes in the same request, so the gateway commits it with the KDM state:
+      // `null` deletes the stored part (a length of 0), absent keeps it (no length).
+      const part = comments ? new TextEncoder().encode(JSON.stringify(comments)) : comments === null ? new Uint8Array() : null
       const response = await gateway.fetch(`api/v1/kits/kdm-state?${new URLSearchParams({ path, kit })}`, {
         method: 'PUT',
         headers: {

@@ -392,7 +392,10 @@ async fn install_editor(State(state): State<KitsState>, _caller: RequireToken, J
 // the same commit, whose length the `Kition-Comments-Length` header gives (absent: no comments part;
 // a write without it deletes the stored one); the file stamp the KDM state belongs to travels in the
 // `Kition-File-Stamp` header, and a write names the version its snapshot holds (base64) in
-// `Kition-Kdm-State-Version`. The kit
+// `Kition-Kdm-State-Version`. A write's `Kition-Comments-Length` of 0 deletes the stored part, and
+// a write without the header keeps it as it is (the kit made none). A read of a file whose stored
+// KDM state is another kit's (or that has none) answers the comments part alone, with an empty
+// snapshot and `Kition-Kdm-State: none`. The kit
 // decides whether a KDM state still belongs to its file. A stored state that does not read is an
 // error (`500`, `unreadable`), never "none", so the kit tells the person and does not write over
 // it (document-data standard D5, D18).
@@ -413,6 +416,8 @@ impl Drop for Documents {
 const FILE_STAMP_HEADER: &str = "kition-file-stamp";
 const KDM_STATE_VERSION_HEADER: &str = "kition-kdm-state-version";
 const COMMENTS_LENGTH_HEADER: &str = "kition-comments-length";
+/// On a read: `none` when the answer is the comments part alone (no KDM state of the asking kit).
+const KDM_STATE_HEADER: &str = "kition-kdm-state";
 
 #[derive(Deserialize)]
 struct KdmStateQuery {
@@ -463,7 +468,14 @@ async fn read_kdm_state(State(state): State<KitsState>, _caller: RequireToken, Q
         return Ok(none());
     };
     if entry.meta["kit"].as_str() != Some(query.kit.as_str()) {
-        return Ok(none());
+        // Another kit's KDM state: the comments part alone, for the kit to bring into the file.
+        let Some(comments) = entry.comments else { return Ok(none()) };
+        let mut response =
+            ([(header::CONTENT_TYPE, "application/octet-stream".to_owned()), (header::CACHE_CONTROL, "no-store".to_owned())], frame(&[], &comments))
+                .into_response();
+        response.headers_mut().insert(COMMENTS_LENGTH_HEADER, http::HeaderValue::from(comments.len()));
+        response.headers_mut().insert(KDM_STATE_HEADER, http::HeaderValue::from_static("none"));
+        return Ok(response);
     }
     let stamp = entry.meta["fileStamp"].as_str().unwrap_or_default().to_owned();
     let comments = entry.comments.unwrap_or_default();
@@ -506,7 +518,12 @@ async fn write_kdm_state(
         },
     };
     let (blobs, comments) = rest.split_at(rest.len() - comments_length.unwrap_or(0));
-    let comments = comments_length.map(|_| comments.to_vec());
+    // A length of 0 deletes the stored part; no length keeps it (read below).
+    let comments = match comments_length {
+        Some(0) => Some(None),
+        Some(_) => Some(Some(comments.to_vec())),
+        None => None,
+    };
     let Some(version) = headers.get(KDM_STATE_VERSION_HEADER).and_then(|value| value.to_str().ok()).map(str::to_owned) else {
         return Err(ApiError::new(400, 40006, "a KDM state write names the version its snapshot holds (Kition-Kdm-State-Version, base64)"));
     };
@@ -519,6 +536,10 @@ async fn write_kdm_state(
     let written = tokio::task::spawn_blocking(move || {
         let file_id = store.assign_file_id(&path_owned)?;
         let meta = json!({ "fileId": file_id, "kit": kit, "path": path_owned, "fileStamp": stamp });
+        let comments = match comments {
+            Some(given) => given,
+            None => store.read_entry(&file_id)?.and_then(|entry| entry.comments),
+        };
         let write =
             kition_document_store::Write { meta: &meta, snapshot: &snapshot, version: &version, blobs: Some(&blobs), comments: comments.as_deref() };
         store.write_entry(access, &file_id, kition_document_store::Save { write, checkpoint: None })

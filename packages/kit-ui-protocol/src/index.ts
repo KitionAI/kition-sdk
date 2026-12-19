@@ -232,6 +232,13 @@ export type StoredKdmState = { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileSt
 export type KdmStateAndComments = StoredKdmState & { comments?: KitionComments | null }
 
 /**
+ * `host/kdmStateRead`'s answer when the host keeps a comments part and no KDM state of the asking
+ * kit (none was stored, or another kit's is): the part alone. The kit opens the document from its
+ * file and brings the part into it, so its next save keeps those comments rather than deleting them.
+ */
+export type StoredCommentsOnly = { comments: KitionComments }
+
+/**
  * A KDM state as the kit writes it (`host/kdmStateWrite`): the stored KDM state and `version`, the
  * version `snapshot` holds (UI-R6), as `kdmState/version` encodes it. A host fills a checkpoint's
  * `version` with it.
@@ -1488,11 +1495,11 @@ export type KitToHost = {
   'host/write': [{ path: string; bytes: ArrayBuffer; mode: WriteMode; expected?: string | null }, { path: string; version: string }]
   'host/pick': [{ purpose: string; accept: string[] }, { path: string | null }]
   'host/openAgent': [{ prompt?: string }, Record<string, never>]
-  'host/kdmStateRead': [{ path: string }, KdmStateAndComments | null]
+  'host/kdmStateRead': [{ path: string }, KdmStateAndComments | StoredCommentsOnly | null]
   /**
    * Stores the KDM state, `version` the version its snapshot holds (UI-R6), and the comments part
-   * `comments` in the same commit (UI-R8; absent or `null`: the document has none, and a stored
-   * one is deleted); with `checkpoint` (capability `checkpoints`, section 7m) it also records a
+   * `comments` in the same commit (UI-R8; `null`: the document has none, and a stored one is
+   * deleted; absent: the kit made no part, and the stored one stays as it is); with `checkpoint` (capability `checkpoints`, section 7m) it also records a
    * checkpoint at that `version`, in the same step, and answers it.
    */
   'host/kdmStateWrite': [{ path: string; checkpoint?: KitCheckpointRequest; comments?: KitionComments | null } & WrittenKdmState, { checkpoint?: KitCheckpoint }]

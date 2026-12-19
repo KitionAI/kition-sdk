@@ -134,9 +134,9 @@ export type KitHostHandlers = {
   kdmStateRead?: (params: Params<'host/kdmStateRead'>) => Result<'host/kdmStateRead'>
   /**
    * `params.version` (checked: an `ArrayBuffer`) is the version `params.snapshot` holds (UI-R6).
-   * `params.comments` (checked: `parseKitionComments`; `null` when the kit sent none) is the
-   * comments part: store it with the KDM state in one commit, and delete a stored one when it is
-   * `null` (UI-R8).
+   * `params.comments` (checked: `parseKitionComments`) is the comments part: store it with the KDM
+   * state in one commit, delete a stored one when it is `null`, and keep the stored one as it is
+   * when it is absent (the kit made no part: one it never read is not deleted) (UI-R8).
    * With `checkpoints` served, `params.checkpoint` (checked: lengths, origin `kit`) asks to record
    * a checkpoint keeping this snapshot and its blobs, in the same step; answer it as
    * `{ checkpoint }`, its `version` this one.
@@ -589,10 +589,11 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
       // The version comes with the snapshot it names (UI-R6): a write without it stores nothing.
       if (!isArrayBuffer(params?.version)) throw new KitRpcError(-32602, "host/kdmStateWrite needs the KDM state's version (the version its snapshot holds)")
       // The comments part is public data the host keeps and shows: checked whole (UI-R8).
-      const comments = params.comments == null ? null : parseKitionComments(params.comments)
+      const comments = params.comments == null ? params.comments : parseKitionComments(params.comments)
       if (params.comments != null && !comments) throw new KitRpcError(-32602, 'host/kdmStateWrite: the comments part is not a kition-comments/1 part')
-      const { checkpoint: asked, ...written } = params
-      const kdmState = { ...written, comments }
+      const { checkpoint: asked, comments: _sent, ...written } = params
+      // Absent stays absent: the kit made no part, and the stored one is kept.
+      const kdmState = { ...written, ...(comments !== undefined ? { comments } : {}) }
       // A checkpoint asked of a host without them is no checkpoint; the KDM state is still stored.
       if (asked === undefined || !checkpoints) {
         await kdmStateWrite(kdmState)

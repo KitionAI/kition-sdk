@@ -137,8 +137,9 @@ export class DevHistory {
     return {
       kdmStateRead: ({ path: wanted }) => this.kdmState(wanted),
       kdmStateWrite: ({ path: wanted, snapshot, blobs, fileStamp, version, checkpoint, comments }) => {
-        // The comments part goes with the KDM state, in the same write (UI-R8).
-        this.kdmStates.set(wanted, { snapshot: snapshot.slice(0), blobs: blobs.slice(0), fileStamp, comments: comments ? structuredClone(comments) : null })
+        // The comments part goes with the KDM state, in the same write (UI-R8); absent, the stored one stays.
+        const kept = comments === undefined ? (this.kdmStates.get(wanted)?.comments ?? null) : comments ? structuredClone(comments) : null
+        this.kdmStates.set(wanted, { snapshot: snapshot.slice(0), blobs: blobs.slice(0), fileStamp, comments: kept })
         if (!checkpoint) return
         const recorded = this.record(wanted, base64(version), { ...checkpoint, origin: KIT_CHECKPOINT_ORIGIN })
         return recorded ? { checkpoint: recorded } : {}

@@ -352,7 +352,7 @@ describe('mountKit', () => {
         // Nothing is stored yet: the answer is null, not an empty object.
         expect(await kit!.request('host/kdmStateRead', { path: 'art/Poster.psd' })).toBeNull()
         await kit!.request('host/kdmStateWrite', { path: 'art/Poster.psd', snapshot: new Uint8Array([1]).buffer, blobs: new Uint8Array([2]).buffer, fileStamp: 'v2', version: new Uint8Array([4, 2]).buffer })
-        const read = await kit!.request('host/kdmStateRead', { path: 'art/Poster.psd' })
+        const read = (await kit!.request('host/kdmStateRead', { path: 'art/Poster.psd' })) as { fileStamp: string; snapshot: ArrayBuffer } | null
         expect(read?.fileStamp).toBe('v2')
         expect(new Uint8Array(read!.snapshot)).toEqual(new Uint8Array([1]))
         return { kit: { id: 'kit.photo', version: '0.1.0' }, capabilities: ['ai', 'kdm-state'] }
@@ -379,6 +379,8 @@ describe('mountKit', () => {
     })
     expect(offered).toContain('kdm-state')
     expect(connection.capabilities).toContain('kdm-state')
+    // A write that sends no comments part leaves it out, so the host keeps the stored one (document-data-1218 review fix #7).
+    expect('comments' in stored.get('art/Poster.psd')!).toBe(false)
     expect(new Uint8Array(await connection.kdmState.version())).toEqual(new Uint8Array([4, 2]))
     expect(new Uint8Array((await connection.kdmState.exportChanges(new ArrayBuffer(3))).changes)).toEqual(new Uint8Array([3]))
     expect(await connection.kdmState.importChanges(new ArrayBuffer(5), new ArrayBuffer(0))).toEqual({ damage: { rects: 5 } })

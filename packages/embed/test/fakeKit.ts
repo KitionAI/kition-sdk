@@ -343,7 +343,7 @@ export function fakeKit(kitId = 'kit.note', capabilities = ['ai', 'kdm-state']) 
     let stored: NoteState | null = null
     if (options.handlers.kdmStateRead) {
       const kept = await options.handlers.kdmStateRead({ path: options.document.path })
-      if (kept && kept.fileStamp === options.document.version) stored = stateOf(kept.snapshot)
+      if (kept && 'snapshot' in kept && kept.fileStamp === options.document.version) stored = stateOf(kept.snapshot)
     }
     const editor = new FakeEditor(options, stored, kitId, capabilities)
     editors.push(editor)

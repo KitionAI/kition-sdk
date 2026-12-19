@@ -84,7 +84,7 @@ describe('dev host checkpoints (capability checkpoints)', () => {
     const again = await open(history, '1', true)
     const kept = await again.kit.request('host/kdmStateRead', { path: PATH })
     expect(kept).toMatchObject({ fileStamp: '1' })
-    expect(new Uint8Array(kept!.snapshot)).toEqual(new Uint8Array([5]))
+    expect(new Uint8Array((kept as { snapshot: ArrayBuffer }).snapshot)).toEqual(new Uint8Array([5]))
     again.connection.close()
   })
 

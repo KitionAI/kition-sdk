@@ -230,13 +230,16 @@ export const composingKey = (event: Pick<KeyboardEvent, 'isComposing' | 'keyCode
  * Passing `ui` requires the editor to mount `KitEditorProvider`, which answers `ui/elements`.
  */
 export function connectHost(kit: { id: string; version: string; capabilities?: string[]; brand?: KitBrand; ui?: KitUiDeclaration; display?: string; exports?: readonly KitManifestExport[]; exportData?: string; agent?: { editorOnly?: KitEditorOnly; details?: Record<string, unknown> }; formats?: readonly KitManifestFormat[]; engine?: KitModuleManifest }): Promise<HostConnection> {
-  // Templates (`KitTemplates 1.0`): the kit's formats and its engine's static `instantiateFormat`.
+  // Templates (`KitTemplates 1.0`): the kit's formats and its engine's static `forkFile` and `instantiateFormat`.
   let engineLoad: Promise<KitTemplateEngine | null> | null = null
   const templateEngine = () =>
     (engineLoad ??= kit.engine
       ? loadKitModule(kit.engine).then((module) => {
           const documentClass = module[kit.engine!.documentClass] as Partial<KitTemplateEngine> | undefined
-          return typeof documentClass?.instantiateFormat === 'function' ? { instantiateFormat: documentClass.instantiateFormat.bind(documentClass) } : null
+          // Both static members or neither: instantiating without the fork would keep the template's internal id (TI1).
+          return typeof documentClass?.instantiateFormat === 'function' && typeof documentClass.forkFile === 'function'
+            ? { forkFile: documentClass.forkFile.bind(documentClass), instantiateFormat: documentClass.instantiateFormat.bind(documentClass) }
+            : null
         })
       : Promise.resolve(null))
   // From the start, a file dropped where the kit takes none never opens in place of the editor,
@@ -293,10 +296,13 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
           if (kdmState) {
             files.kdmStateRead = async (path) => {
               const stored = await peer.request('host/kdmStateRead', { path })
-              if (!(stored && stored.snapshot instanceof ArrayBuffer && stored.blobs instanceof ArrayBuffer && typeof stored.fileStamp === 'string')) return null
+              if (!stored) return null
               // The comments part is checked like any host data; one that does not check is none (and said so).
               const comments = stored.comments == null ? null : parseKitionComments(stored.comments)
               if (stored.comments != null && !comments) console.warn('[kit] the host answered a comments part that is not a kition-comments/1 part; it is left out')
+              // No KDM state of this kit is kept, only the comments part: the file opens and the part is reconciled.
+              if (!('snapshot' in stored)) return comments ? { comments } : null
+              if (!(stored.snapshot instanceof ArrayBuffer && stored.blobs instanceof ArrayBuffer && typeof stored.fileStamp === 'string')) return null
               return { snapshot: stored.snapshot, blobs: stored.blobs, fileStamp: stored.fileStamp, comments }
             }
             files.kdmStateWrite = async (path, stored, checkpoint) => {
