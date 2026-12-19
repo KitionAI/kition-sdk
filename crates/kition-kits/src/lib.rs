@@ -8,6 +8,7 @@ pub mod bridge;
 pub mod cli;
 pub mod control;
 pub mod definitions;
+mod document_data;
 pub mod drafts;
 pub mod manager;
 pub mod mcp;

@@ -79,6 +79,8 @@ impl KitsState {
     pub fn with_document_store(mut self) -> Self {
         if let Some(store) = self.kits.document_store() {
             let lock = Arc::new(kition_document_store::StoreLock::open(store.root()));
+            // The headless documents' comments parts are written under the same hold.
+            self.kits.share_store_lock(Arc::clone(&lock));
             self.documents = Some(Arc::new(Documents { store: store.clone(), lock }));
         }
         self

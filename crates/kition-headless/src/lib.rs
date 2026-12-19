@@ -315,6 +315,26 @@ struct ModelHooks<D> {
 /// Opens a document from a KDM state: name, snapshot, blobs.
 type OpenKdmState<D> = fn(&str, &[u8], &[u8]) -> Result<D, String>;
 
+/// How a [`Headless`] serves the document data a host keeps beside a file (document-data standard
+/// section 5; review fix R2), for a document on a KDM session ([`Headless::with_document_data`]):
+/// `model.reconcileComments { documentId, part }` brings the comments part the host stored into
+/// the document opened from its file, as an editor does on opening (UI-R8), and answers the damage;
+/// `model.state { documentId }` answers the KDM state the host stores with the part (`snapshot`,
+/// `blobs`, `version`, base64), as an editor's save takes it.
+struct DataHooks<D> {
+    reconcile: Reconcile<D>,
+    state: KdmStateNow<D>,
+}
+
+/// The KDM state's snapshot and the version it holds.
+type KdmStateNow<D> = fn(&D) -> Result<(Vec<u8>, Vec<u8>), String>;
+
+/// Brings a comments part into a document; answers the damage.
+type Reconcile<D> = fn(&mut D, &kition_kit::kdm::comments_part::KitionComments) -> Result<Value, String>;
+
+/// The Kit Process Protocol features of the document data methods ([`Headless::with_document_data`]).
+pub const DOCUMENT_DATA_FEATURES: [&str; 2] = ["model.reconcileComments", "model.state"];
+
 /// The Kit Process Protocol features of the KDM state methods, listed beside [`kition_kit_server::MODEL_FEATURES`]
 /// by a kit whose documents open from a KDM state: what a server's headless kit pool needs to render
 /// previews, export, validate changes, and run batches on a sync room's state.
@@ -359,6 +379,8 @@ pub struct Headless<D> {
     plans: HashMap<String, Planned<D>>,
     next_plan: u64,
     model: Option<ModelHooks<D>>,
+    /// The document data methods (`model.reconcileComments`, `model.state`); `None`: not served.
+    data: Option<DataHooks<D>>,
     /// Runs a command as an origin (KHP A11: an agent's edit is the agent's, for the person who
     /// started it), for engines that record who acts: contract 2 kits. `None`: contract 1, whose
     /// `execute` knows no origin.
@@ -911,6 +933,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             plans: HashMap::new(),
             next_plan: 0,
             model: None,
+            data: None,
             run_as: None,
             file_identity: None,
             id_prefixes: None,
@@ -1003,6 +1026,9 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         }
         if method == "model.carried" {
             return self.model_carried(&params);
+        }
+        if DOCUMENT_DATA_FEATURES.contains(&method) {
+            return self.document_data(method, &params);
         }
         let Some(hooks) = &self.model else {
             return Err(RpcError::new(RpcError::METHOD_NOT_FOUND, format!("{} has no object model", self.kit.id)));
@@ -1268,6 +1294,36 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         Ok(json!({ "documentId": info.id, "title": info.title, "format": info.format, "readOnly": info.read_only }))
     }
 
+    /// `model.reconcileComments` and `model.state` ([`DataHooks`]).
+    fn document_data(&mut self, method: &str, params: &Value) -> Result<Value, RpcError> {
+        let Some(hooks) = &self.data else {
+            return Err(RpcError::new(RpcError::METHOD_NOT_FOUND, format!("{} keeps no document data beside its files", self.kit.id)));
+        };
+        let (reconcile, state) = (hooks.reconcile, hooks.state);
+        let blobs_since = self.model.as_ref().map(|hooks| hooks.blobs_since);
+        let id = params.get("documentId").and_then(Value::as_str).ok_or_else(|| RpcError::invalid_params("`documentId` is a string"))?;
+        let index = self.position(id)?;
+        let file = self.docs.get(index).and_then(|open| open.file.clone());
+        self.lend_for(file.as_deref());
+        let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
+        if method == "model.reconcileComments" {
+            if open.read_only {
+                return Err(RpcError::kit(ErrorReason::RoleForbidden));
+            }
+            let text = serde_json::to_vec(params.get("part").unwrap_or(&Value::Null)).map_err(|error| RpcError::invalid_params(error.to_string()))?;
+            let part =
+                kition_kit::kdm::comments_part::parse(&text).map_err(|why| RpcError::invalid_params(format!("`part` is a comments part: {why}")))?;
+            let damage = reconcile(&mut open.doc, &part).map_err(|why| RpcError::kit_detail(ErrorReason::InvalidParams, why))?;
+            return Ok(json!({ "damage": damage }));
+        }
+        let (snapshot, version) = state(&open.doc).map_err(|why| RpcError::kit_detail(ErrorReason::IoError, why))?;
+        let blobs = match blobs_since {
+            Some(blobs_since) => blobs_since(&mut open.doc, &[]).map_err(|why| RpcError::kit_detail(ErrorReason::IoError, why))?,
+            None => Vec::new(),
+        };
+        Ok(json!({ "snapshot": base64::encode(&snapshot), "blobs": base64::encode(&blobs), "version": base64::encode(&version) }))
+    }
+
     /// `model.save`: the document as file bytes in `format` (the native one by default), without
     /// writing a file; the document stays unsaved.
     fn save_bytes(&mut self, index: usize, format: Option<&str>) -> Result<Value, RpcError> {
@@ -1422,9 +1478,27 @@ impl<D: KitDocument + KdmStatePort + Send + 'static> Headless<D> {
 }
 
 impl<D: KitSessionDocument + Send + 'static> Headless<D> {
+    /// Serves the document data a host keeps beside a file ([`DOCUMENT_DATA_FEATURES`]): the comments
+    /// part reconciled into a document opened from its file, and the KDM state the host stores with
+    /// it, from the document's session. [`Headless::with_session_model`] serves them already; a kit on
+    /// [`KdmStatePort`] whose document is also on a session adds them with this.
+    #[must_use]
+    pub fn with_document_data(mut self) -> Self {
+        self.data = Some(DataHooks {
+            reconcile: |doc, part| {
+                KitSessionDocument::reconcile_comments(doc, part).map(|damage| serde_json::to_value(damage).unwrap_or(Value::Null))
+            },
+            state: |doc| {
+                let session = doc.session();
+                Ok((session.snapshot().map_err(|error| error.to_string())?, session.version().encode()))
+            },
+        });
+        self
+    }
+
     /// Serves the object model on the document's own session: a batch is one undo step.
     pub fn with_session_model(kit: KitInfo) -> Self {
-        let mut headless = Self::new(kit);
+        let mut headless = Self::new(kit).with_document_data();
         headless.model = Some(ModelHooks {
             describe: |doc, _| Ok(model::session_describe(doc)),
             batch: |doc, _, request, read_only| model::session_batch(doc, request, read_only),

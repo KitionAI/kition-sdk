@@ -315,3 +315,34 @@ fn an_agents_comment_is_written_as_the_agent_with_or_without_its_name() {
     }
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// The document data a host keeps beside a file (review fix R2): the host brings its stored
+/// comments part into a document opened from its file (`model.reconcileComments`), as an editor
+/// does on opening, and reads the KDM state it stores with the part (`model.state`); a part that
+/// does not read is refused, and a kit not on a session serves neither.
+#[test]
+fn the_host_brings_its_stored_comments_part_in_and_reads_the_state() {
+    let _turn = lent_turn();
+    let root = workspace("document-data");
+    std::fs::write(root.join("a.talk"), b"").unwrap();
+    let mut kit = Headless::<TalkDocument>::with_session_model(talk_kit());
+    let folder = serve(&mut kit, &root);
+    let info = open(&mut kit, &folder, "a.talk");
+    let part = json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
+        { "id": "thread:t1", "anchor": { "ids": ["page"] }, "resolved": false,
+          "comments": [{ "id": "comment:c1", "author": "u_1", "name": "Ann", "body": "Kept beside the file" }] }
+    ] });
+    kit.model("model.reconcileComments", json!({ "documentId": info.id, "part": part })).unwrap();
+    let listed = kit.execute(&info.id, "comment.list", Map::new(), Wire::Agent).unwrap().result.unwrap();
+    assert_eq!(listed["threads"][0]["comments"][0]["body"], "Kept beside the file", "{listed}");
+    let state = kit.model("model.state", json!({ "documentId": info.id })).unwrap();
+    let snapshot = state["snapshot"].as_str().and_then(base64::decode).unwrap_or_default();
+    assert!(!snapshot.is_empty(), "{state}");
+    assert!(state["version"].as_str().and_then(base64::decode).is_some_and(|version| !version.is_empty()));
+    assert!(kit.model("model.reconcileComments", json!({ "documentId": info.id, "part": { "format": "other" } })).is_err());
+    let mut plain = Headless::<TalkDocument>::new(talk_kit());
+    let folder = serve(&mut plain, &root);
+    let info = open(&mut plain, &folder, "a.talk");
+    let refused = plain.model("model.state", json!({ "documentId": info.id })).unwrap_err();
+    assert_eq!(refused.code, RpcError::METHOD_NOT_FOUND);
+}

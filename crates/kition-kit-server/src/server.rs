@@ -711,10 +711,14 @@ async fn request<B: KitBackend>(
                     "an agent's connection sends batches with origin { kind: agent, principal }",
                 ));
             }
+            // The document data a host keeps beside a file is the host's to bring in, not an agent's.
+            if role == Role::Agent && method == "model.reconcileComments" {
+                return Err(RpcError::kit_detail(ErrorReason::RoleForbidden, "the host brings its stored comments part into a document"));
+            }
             let method = method.to_owned();
             let document = params.get("documentId").and_then(Value::as_str).map(str::to_owned);
             let (value, info) = with_backend(shared, move |b| {
-                let writes = method == "model.batch";
+                let writes = method == "model.batch" || method == "model.reconcileComments";
                 let value = b.model(&method, params)?;
                 let info = if writes { document.and_then(|id| b.document(&id).ok()) } else { None };
                 Ok((value, info))
