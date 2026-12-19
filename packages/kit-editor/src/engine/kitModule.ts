@@ -239,6 +239,13 @@ export interface KitModuleDocument {
    */
   setCommentRole?(role: 'edit' | 'comment' | 'view'): void
   /**
+   * The display name of the person the editor serves (`document.comments.name`; empty for none): a
+   * comment whose author is only a name (read from a file that keeps names, not user ids) is
+   * theirs to edit, delete or move when it is this name (KitCommon CM-C12). The editor sets it with
+   * the role (`export_kit_session!`, `export_comment_members!`).
+   */
+  setCommentName?(name: string): void
+  /**
    * The editor state that is not the document (selection, current part, current time), as JSON
    * (`KitDocument::editor_state`); `"null"` for a kit that keeps none. Optional: engines before
    * the call context have none.

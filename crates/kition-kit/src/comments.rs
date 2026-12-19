@@ -22,6 +22,8 @@
 //!   who may edit deletes or moves any comment or thread, one who may comment only their own (a
 //!   thread only when every comment in it is theirs); one who may only view changes nothing
 //!   (`read-only`). Refusals of someone else's comment are `invalid-params: … only its author …`.
+//!   A comment whose author is only a name (read from a file that keeps names, not user ids:
+//!   [`is_own`]) is the caller's own when that name is the caller's display name ([`Caller::name`]).
 //! - `comment.add`, `comment.reply` and `comment.edit` take the people the text mentions
 //!   (`mentions`, `kdm.CommentMentions`: `{person, name, start, length}` in UTF-16 units of `body`),
 //!   checked (inside the body, between characters, not overlapping, covering `@` and the name) and
@@ -179,7 +181,9 @@ pub struct Caller {
     /// Now, ISO 8601 UTC: the time of a comment written without `created`.
     pub now: String,
     /// The display name of a comment written without `name`: an agent's own name, the label of
-    /// its origin (`claude-code-x3k9`, the host's `originLabel`, Kit Process Protocol section 6).
+    /// its origin (`claude-code-x3k9`, the host's `originLabel`, Kit Process Protocol section 6);
+    /// a person's, the name the host gives them (`document.comments.name`, [`Caller::with_person_name`]).
+    /// A comment whose author is only a name is the caller's own when it is this name ([`is_own`]).
     pub name: Option<String>,
     /// What the caller may do with comments ([`Role`]): [`Role::Edit`] unless the session says
     /// otherwise ([`Caller::with_role`], [`crate::session::KitSession::comment_caller`]).
@@ -210,6 +214,17 @@ impl Caller {
     /// The same caller with the role `role`: what the host lets the person the session serves do.
     pub fn with_role(mut self, role: Role) -> Self {
         self.role = role;
+        self
+    }
+
+    /// The same caller with the display name `name` when the caller is a person (the name the host
+    /// gives the person the session serves, `document.comments.name`); an agent keeps its own name.
+    pub fn with_person_name(mut self, name: Option<&str>) -> Self {
+        if self.person {
+            if let Some(name) = name.filter(|name| !name.trim().is_empty()) {
+                self.name = Some(name.to_owned());
+            }
+        }
         self
     }
 }
@@ -286,16 +301,32 @@ fn read_only(message: impl Into<String>) -> KitError {
     KitError::new(format!("read-only: {}", message.into()))
 }
 
-/// The principal written as the author of `comment` (empty when none is).
-fn author_of_comment(tx: &Tx<'_>, comment: &ObjectId) -> String {
-    tx.get(comment, "author").ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
+/// The author written on `comment` (empty when none is) and its display name, if any.
+fn author_of_comment(tx: &Tx<'_>, comment: &ObjectId) -> (String, Option<String>) {
+    let text = |field: &str| tx.get(comment, field).ok().and_then(|value| value.as_str().map(str::to_owned));
+    (text("author").unwrap_or_default(), text("name").filter(|name| !name.is_empty()))
 }
 
-/// Refuses `comment` to a caller who is not its author: `does` is what they tried
+/// Whether a comment written by `author` with the display name `name` is the own comment of the
+/// caller who writes as `who` with the display name `who_name` (KitCommon CM-C12, the document data
+/// standard's name-only authors). An author that is a principal id (not empty, and not the comment's
+/// name) is matched by id. An author that is only a name, as a file that keeps names and no user
+/// ids gives it (empty, the same as `name`, or a comment without `name`), is matched by that name
+/// (`name`, else `author`): the caller's own when it is `who_name`, or `who` itself.
+pub fn is_own(author: &str, name: Option<&str>, who: &str, who_name: Option<&str>) -> bool {
+    if author == who {
+        return true;
+    }
+    let shown = name.filter(|name| !name.is_empty()).unwrap_or(author);
+    let principal = !author.is_empty() && author != shown;
+    !principal && !shown.is_empty() && (shown == who || who_name.is_some_and(|who_name| who_name == shown))
+}
+
+/// Refuses `comment` to a caller who is not its author ([`is_own`]): `does` is what they tried
 /// (`changes`, `deletes`).
-fn own(tx: &Tx<'_>, comment: &ObjectId, who: &str, does: &str) -> Result<()> {
-    let written = author_of_comment(tx, comment);
-    if written != who {
+fn own(tx: &Tx<'_>, comment: &ObjectId, caller: &Caller, who: &str, does: &str) -> Result<()> {
+    let (written, name) = author_of_comment(tx, comment);
+    if !is_own(&written, name.as_deref(), who, caller.name.as_deref()) {
         return Err(invalid(format!("{} is {written:?}'s: only its author {does} it; comment.reply answers it", comment_id(comment))));
     }
     Ok(())
@@ -311,8 +342,8 @@ fn own_thread(tx: &Tx<'_>, thread: &ObjectId, caller: &Caller, who: &str, does: 
         if !tx.exists(&comment) {
             continue;
         }
-        let written = author_of_comment(tx, &comment);
-        if written != who {
+        let (written, name) = author_of_comment(tx, &comment);
+        if !is_own(&written, name.as_deref(), who, caller.name.as_deref()) {
             return Err(invalid(format!(
                 "{} holds {}, {written:?}'s: one who may only comment {does} a thread only when its every comment is their own; only its author deletes that comment",
                 thread_id(thread),
@@ -564,7 +595,7 @@ pub fn write(tx: &mut Tx<'_>, command: &str, params: &Value, caller: &Caller, an
             let body = body(params)?;
             let who = author(params, caller)?;
             // Whoever may edit the document changes only their own comments' text, as does a commenter.
-            own(tx, &comment, &who, "changes")?;
+            own(tx, &comment, caller, &who, "changes")?;
             let mentions = mentions_param(params)?;
             let length = tx.text_len(&comment, "body")?;
             if length > 0 {
@@ -598,7 +629,7 @@ pub fn write(tx: &mut Tx<'_>, command: &str, params: &Value, caller: &Caller, an
                 Some(id) if id.starts_with(COMMENT) => {
                     let comment = named(tx, params, COMMENT, comment::COMMENT_TYPE)?;
                     if caller.role != Role::Edit {
-                        own(tx, &comment, &who, "deletes")?;
+                        own(tx, &comment, caller, &who, "deletes")?;
                     }
                     let thread = thread_of(tx, &comment)?;
                     comment::delete_comment(tx, &thread, &comment).map_err(failed)?;
@@ -1030,6 +1061,10 @@ pub trait CommentMembers {
     /// Keeps what the person the editor serves may do with comments ([`Role`]), for the kit's
     /// comment commands' one permission rule.
     fn set_comment_role(&mut self, role: Role);
+    /// Keeps the display name of the person the editor serves (`document.comments.name`; empty
+    /// clears it), by which a comment whose author is only a name is theirs ([`is_own`],
+    /// [`Caller::with_person_name`]; a kit on a session: `session_mut().set_comment_name(name)`).
+    fn set_comment_name(&mut self, name: &str);
 }
 
 /// `reconcileComments(part)` of [`export_comment_members!`](crate::export_comment_members): reads
@@ -1750,6 +1785,7 @@ mod tests {
         #[derive(Default)]
         struct Kit {
             role: Role,
+            name: String,
             parts: Vec<KitionComments>,
         }
         impl CommentMembers for Kit {
@@ -1760,8 +1796,13 @@ mod tests {
             fn set_comment_role(&mut self, role: Role) {
                 self.role = role;
             }
+            fn set_comment_name(&mut self, name: &str) {
+                self.name = name.to_owned();
+            }
         }
         let mut kit = Kit::default();
+        kit.set_comment_name("Robin");
+        assert_eq!(kit.name, "Robin");
         __set_comment_role_member(&mut kit, "comment").unwrap();
         assert_eq!(kit.role, Role::Comment);
         let refused = __set_comment_role_member(&mut kit, "owner").unwrap_err();
@@ -1847,6 +1888,61 @@ mod tests {
         assert_eq!(Role::parse("comment"), Some(Role::Comment));
         assert_eq!(Role::parse("owner"), None);
         assert_eq!(Caller::at(&ann, "2026-12-10T09:30:00Z").role, Role::Edit);
+    }
+
+    /// A comment whose author is only a name (as a file that keeps names, not user ids, gives it:
+    /// author empty, the same as its name, or no name) is the caller's own when that name is the
+    /// caller's display name; an author that is a principal id is matched by id alone (the document
+    /// data standard's name-only authors, KitCommon CM-C12).
+    #[test]
+    fn a_name_only_author_is_matched_by_the_callers_name() {
+        assert!(is_own("Robin", Some("Robin"), "person:robin", Some("Robin")));
+        assert!(is_own("", Some("Robin"), "person:robin", Some("Robin")));
+        assert!(is_own("Robin", None, "person:robin", Some("Robin")));
+        assert!(!is_own("Robin", Some("Robin"), "person:kai", Some("Kai")));
+        assert!(!is_own("Robin", Some("Robin"), "person:robin", None), "a caller without a name owns no name-only comment");
+        assert!(!is_own("person:ann", Some("Robin"), "person:bob", Some("Robin")), "a principal id is never matched by name");
+        assert!(is_own("person:ann", Some("Ann"), "person:ann", None));
+        assert!(!is_own("", None, "person:robin", Some("Robin")), "no author and no name is no one's");
+
+        let mut doc = document();
+        let import = Origin::person("person:import");
+        let at = json!({ "point": { "x": 0, "y": 0 } });
+        let thread = id_of(run_as(
+            &mut doc,
+            &import,
+            Role::Edit,
+            "comment.add",
+            json!({ "anchor": at, "author": "Robin", "name": "Robin", "body": "From the file" }),
+        ));
+        let comment = list(&doc, &json!({})).unwrap()["threads"][0]["comments"][0]["id"].as_str().unwrap().to_owned();
+        let named = |doc: &mut KdmState, principal: &str, name: Option<&str>, command: &str, params: Value| {
+            let origin = Origin::person(principal);
+            let caller = Caller::at(&origin, "2026-12-10T09:30:00Z").with_role(Role::Comment).with_person_name(name);
+            doc.transact(&origin, |tx| {
+                write(tx, command, &params, &caller, &Page).map_err(|error| crate::kdm::KdmError::InvalidValue {
+                    ty: String::new(),
+                    field: String::new(),
+                    reason: error.to_string(),
+                })
+            })
+            .map_err(|error| KitError::new(error.to_string()))
+        };
+        for (principal, name) in [("person:kai", Some("Kai")), ("person:robin", None)] {
+            let refused = named(&mut doc, principal, name, "comment.edit", json!({ "id": comment, "body": "x" })).unwrap_err().to_string();
+            assert!(refused.contains("only its author changes it"), "{principal}: {refused}");
+            let refused = named(&mut doc, principal, name, "comment.move", json!({ "id": thread, "anchor": { "point": { "x": 1, "y": 1 } } }))
+                .unwrap_err()
+                .to_string();
+            assert!(refused.contains("only its author"), "{principal}: {refused}");
+        }
+        named(&mut doc, "person:robin", Some("Robin"), "comment.edit", json!({ "id": comment, "body": "Edited by Robin" })).unwrap();
+        named(&mut doc, "person:robin", Some("Robin"), "comment.move", json!({ "id": thread, "anchor": { "point": { "x": 1, "y": 1 } } })).unwrap();
+        named(&mut doc, "person:robin", Some("Robin"), "comment.delete", json!({ "id": thread })).unwrap();
+        assert_eq!(list(&doc, &json!({})).unwrap()["threads"], json!([]));
+        // An agent keeps its own name; the person's is for a person.
+        let agent = Origin { kind: OriginKind::Agent, principal: "person:robin".into(), label: Some("claude-code-x3k9".into()) };
+        assert_eq!(Caller::at(&agent, "2026-12-10T09:30:00Z").with_person_name(Some("Robin")).name.as_deref(), Some("claude-code-x3k9"));
     }
 
     /// `comment.add`, `comment.reply` and `comment.edit` take the people the text mentions, check

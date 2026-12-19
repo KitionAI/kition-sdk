@@ -395,13 +395,29 @@ export type CommentsFrame = { returnKeyboard: () => void }
 const NO_FRAME: CommentsFrame = { returnKeyboard: () => undefined }
 
 /**
- * The one comment permission rule (KitCommon CM-C12) as the panel offers it, for the person `me`:
- * they edit the text of their own comments only; one who may edit the document (`editsDocument`,
- * not read-only) deletes any comment, a commenter only their own. The shared comment commands
- * refuse the rest.
+ * Whether `comment` (as `comment.list` gives it) is the own comment of the person `me` named `name`
+ * (the host's `document.comments.me` and `name`), as the shared comment commands decide it
+ * (`kition_kit::comments::is_own`, KitCommon CM-C12). An author that is a principal id (not empty,
+ * and not the comment's name) is matched by id. An author that is only a name, as a file that keeps
+ * names and no user ids gives it (empty, the same as `name`, or a comment without `name`), is
+ * matched by that name (`name`, else `author`): theirs when it is `name`, or `me` itself.
  */
-export function commentRights(me: string | null, editsDocument: boolean): { canEdit: (comment: CommentData) => boolean; canDelete: (comment: CommentData) => boolean } {
-  const own = (comment: CommentData) => me !== null && comment.author === me
+export function isOwnComment(comment: Pick<CommentData, 'author' | 'name'>, me: string | null, name: string | null = null): boolean {
+  if (me !== null && comment.author === me) return true
+  const shown = comment.name || comment.author
+  const principal = comment.author !== '' && comment.author !== shown
+  return !principal && shown !== '' && (shown === me || (name !== null && name !== '' && shown === name))
+}
+
+/**
+ * The one comment permission rule (KitCommon CM-C12) as the panel offers it, for the person `me`
+ * named `name`: they edit the text of their own comments only (`isOwnComment`: by principal id, or
+ * by name for a comment whose author is only a name); one who may edit the document
+ * (`editsDocument`, not read-only) deletes any comment, a commenter only their own. The shared
+ * comment commands refuse the rest.
+ */
+export function commentRights(me: string | null, editsDocument: boolean, name: string | null = null): { canEdit: (comment: CommentData) => boolean; canDelete: (comment: CommentData) => boolean } {
+  const own = (comment: CommentData) => isOwnComment(comment, me, name)
   return { canEdit: own, canDelete: (comment) => editsDocument || own(comment) }
 }
 
@@ -425,7 +441,8 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
   const commenting = host.readOnly !== true || (editor.comments?.has('comment.add') ?? false)
   const canComment = (access ? access.canComment : host.readOnly !== true) && editor.byId.has('comment.add') && commenting
   // The one permission rule (CM-C12) unless the kit gives its own: what the engine refuses is not offered.
-  const rights = useMemo(() => commentRights(me, host.readOnly !== true), [host.readOnly, me])
+  const name = access?.name ?? null
+  const rights = useMemo(() => commentRights(me, host.readOnly !== true, name), [host.readOnly, me, name])
   const canEdit = options.canEdit ?? rights.canEdit
   const canDelete = options.canDelete ?? rights.canDelete
   // `comment.add` that needs a place it cannot take from the selection (CM-C7).

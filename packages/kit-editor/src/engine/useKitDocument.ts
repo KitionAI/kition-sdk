@@ -187,6 +187,8 @@ export type KitDocumentOptions = {
   remoteAxisMoves?: (moves: readonly AxisMove[]) => void
   readOnly?: boolean
   canComment?: boolean
+  /** The person's display name (`document.comments.name`), by which a comment whose author is only a name is theirs (CM-C12). */
+  commentName?: string
   /**
    * The file changed on disk while the document has no unsaved edits. Answers `true` when the kit
    * took the change in itself (the open engine merged the file, keeping its undo history and the
@@ -262,6 +264,7 @@ function errorText(error: unknown) {
 export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, path: string, active: boolean, describe: (info: KitEngineInfo) => T, options: KitDocumentOptions = {}) {
   const readOnly = options.readOnly === true
   const canComment = readOnly && options.canComment === true
+  const commentName = options.commentName ?? ''
   const followRef = useRef(options.followFile)
   followRef.current = options.followFile
   const docRef = useRef<KitEngine | null>(null)
@@ -333,7 +336,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (!isCurrent()) return
       const started = performance.now()
       const name = path.split('/').filter(Boolean).pop() || path
-      const next = await KitEngine.open(manifest, name, bytes, host.lend?.(path) ?? null, host.kdmStateWrite ? { stored, follow: true } : null, readOnly, canComment, host.fonts ?? null)
+      const next = await KitEngine.open(manifest, name, bytes, host.lend?.(path) ?? null, host.kdmStateWrite ? { stored, follow: true } : null, readOnly, canComment, host.fonts ?? null, commentName)
       setOpenMs(Math.round(performance.now() - started))
       if (!isCurrent()) {
         next.dispose()
@@ -354,7 +357,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     } finally {
       busyRef.current = false
     }
-  }, [canComment, host, manifest, path, readOnly, refresh])
+  }, [canComment, commentName, host, manifest, path, readOnly, refresh])
 
   useEffect(() => {
     let current = true

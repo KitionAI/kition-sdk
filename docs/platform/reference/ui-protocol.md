@@ -139,7 +139,8 @@ MAY carry `{ reason }` with a [Kit Process Protocol](kit-process-protocol.md) re
   (`edit` without `readOnly`, `comment` with `readOnly` and `canComment`,
   `view` otherwise), by the one rule of [`KitCommon`](../sets/common.md)
   CM-C12, which the shared comment commands apply (the editor tells the
-  engine the role, `setCommentRole`). A commenter of a shared document opens with
+  engine the role, `setCommentRole`, and `name`, `setCommentName`, by which a
+  comment whose author is only a name is theirs). A commenter of a shared document opens with
   `readOnly: true` and `canComment: true`: the kit refuses every edit of the
   content (UI-K7) but still writes comment threads: it runs the
   commands its `kit.json` lists as `collaboration.comments.commands` (Kit Harness

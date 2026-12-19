@@ -87,7 +87,7 @@ export type KitEngineSchema = { reads: number; newestAuthor: number | null }
 export type KitEngineKdmState = { stored: KitModuleKdmState | null; follow: boolean }
 
 export type KitEngineRequest =
-  | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; kdmState?: KitEngineKdmState | null; readOnly?: boolean; canComment?: boolean; lendsFonts?: boolean }
+  | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; kdmState?: KitEngineKdmState | null; readOnly?: boolean; canComment?: boolean; commentName?: string; lendsFonts?: boolean }
   | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; readOnly?: boolean; lendsFonts?: boolean }
   | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null } }
   | { method: 'render'; x: number; y: number; scale: number; width: number; height: number }
@@ -201,9 +201,10 @@ export class KitEngine {
    * `kdmState` the stored KDM state to open them with, and whether `info` follows the KDM state.
    * `readOnly` opens it for viewing: the worker refuses edits (`ReadOnlyError`, see `readOnly.ts`);
    * with `canComment` (a commenter), it still runs the manifest's `commentCommands`, as long as
-   * they change only comment objects.
+   * they change only comment objects. `commentName` is the person's display name
+   * (`document.comments.name`), by which a comment whose author is only a name is theirs (CM-C12).
    */
-  static async open(manifest: KitModuleManifest, name: string, bytes: ArrayBuffer, lent: LentFiles | null = null, kdmState: KitEngineKdmState | null = null, readOnly = false, canComment = false, fonts: KitFonts | null = null) {
+  static async open(manifest: KitModuleManifest, name: string, bytes: ArrayBuffer, lent: LentFiles | null = null, kdmState: KitEngineKdmState | null = null, readOnly = false, canComment = false, fonts: KitFonts | null = null, commentName = '') {
     const worker = new Worker(new URL('./kitEngine.worker.ts', import.meta.url), { type: 'module' })
     const engine = new KitEngine(worker, CLOSED_INFO)
     engine.fonts = fonts
@@ -211,7 +212,7 @@ export class KitEngine {
     worker.onerror = (event) => engine.fail(new Error(event.message || 'the kit engine stopped'))
     try {
       const stored = kdmState?.stored
-      engine.info = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, lendsFonts: fonts !== null }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo
+      engine.info = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, commentName, lendsFonts: fonts !== null }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo
       return engine
     } catch (error) {
       engine.dispose()

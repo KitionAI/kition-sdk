@@ -318,12 +318,13 @@ The reference implementation is `kition_kit::session` (`KitModel`,
 `KitSession`, `export_kit_session!`; feature `session`); a kit whose engine
 keeps its own session type exports the same members by hand, except the two
 comment members: `setCommentRole(role)` (`edit`, `comment` or `view`, KitCommon
-CM-C12) and `reconcileComments(part)` (the stored comments part, Kit UI protocol
+CM-C12), `setCommentName(name)` (the person's display name, by which a comment
+whose author is only a name is theirs, CM-C12) and `reconcileComments(part)` (the stored comments part, Kit UI protocol
 UI-R8; damage JSON). Such a kit implements `kition_kit::comments::CommentMembers`
 on its document (`reconcile_comments(&KitionComments) -> damage`, with
 `comments::reconciled` over a KDM state with the shared comment types or
-`comments::reconcile_own` for its own comment ids; `set_comment_role(Role)`) and
-exports both with `kition_kit::export_comment_members!(<wasm class type> as
+`comments::reconcile_own` for its own comment ids; `set_comment_role(Role)`;
+`set_comment_name(&str)`) and exports them with `kition_kit::export_comment_members!(<wasm class type> as
 "<JS class>")`, for example
 `export_comment_members!(__kition_kit_export::WebDocument as "CadDocument")`
 after `export_kit_document!`. The macro reads and checks the part and the role

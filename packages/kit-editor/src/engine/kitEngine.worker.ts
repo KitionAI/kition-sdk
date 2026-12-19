@@ -532,10 +532,12 @@ export function commentRole(asReadOnly: boolean, canComment: boolean): 'edit' | 
   return asReadOnly ? (canComment ? 'comment' : 'view') : 'edit'
 }
 
-function start(asReadOnly: boolean, canComment: boolean, manifest: KitModuleManifest) {
+function start(asReadOnly: boolean, canComment: boolean, manifest: KitModuleManifest, commentName = '') {
   readOnly = asReadOnly
-  // The engine applies the one comment permission rule by this role (KitCommon CM-C).
+  // The engine applies the one comment permission rule by this role (KitCommon CM-C), and owns a
+  // comment whose author is only a name by the person's name.
   if (doc && typeof doc.setCommentRole === 'function') doc.setCommentRole(commentRole(asReadOnly, canComment))
+  if (doc && typeof doc.setCommentName === 'function') doc.setCommentName(commentName)
   comments = commentCommands(manifest.commentCommands, asReadOnly && canComment)
   commentObjects = commentObjectsOf(manifest.commentObjects)
   audit = null
@@ -852,7 +854,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       infoMade = null
       infoSent = null
       setup(doc, request.manifest)
-      start(request.readOnly === true, request.canComment === true, request.manifest)
+      start(request.readOnly === true, request.canComment === true, request.manifest, request.commentName ?? '')
       followFonts(request.manifest)
       return { value: sent(info(doc)) }
     }

@@ -315,6 +315,20 @@ frame of a timeline, a design's layer); every kit reads them back as it wrote th
   the person it acts for. There is no per-kit or per-host switch; a host
   that wants a stricter rule (only authors delete) gives the person a
   narrower role.
+
+  "Their own" is by the comment's author. An author that is a principal id
+  (not empty, and not the comment's display name) is matched by id. An author
+  that is only a name, as a file that keeps names and no user ids gives it
+  (Office comments by others, a file opened without its KDM state: the author
+  is empty, equals the comment's `name`, or the comment has no `name`), is
+  matched by that name (`name`, else `author`): the person's own when it is
+  their display name, `document.comments.name` (or their id itself). Two
+  people with the same display name both own such a comment; a person whose
+  host gives no name owns none. The panel (`@kition/kit-editor`
+  `commentRights`) and the shared commands (`kition_kit::comments::is_own`,
+  the caller's `name`: `Caller::with_person_name`, set by the editor with the
+  kit module member `setCommentName(name)`, `KitSession::set_comment_name`,
+  `CommentMembers::set_comment_name`) apply the same test.
 - **CM-C13** `comment.add`, `comment.reply` and `comment.edit` take the
   people the text mentions, `mentions` (`kdm.CommentMentions`:
   `{ person, name, start, length }`, `start` and `length` in UTF-16 code

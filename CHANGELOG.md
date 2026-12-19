@@ -76,6 +76,19 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   refuses a role word in the members' one sentence.
 - `comment.list` gives each comment's `mentions` (`kdm.CommentMentions`) when it has any, in its
   answer and its output schema.
+- A comment whose author is only a name (read from a file that keeps names, not user ids: the
+  author is empty, equals the comment's `name`, or there is no `name`) is the person's own when that
+  name is their display name, `document.comments.name` (KitCommon CM-C12, document-data standard
+  D4): the comments panel's default `commentRights(me, editsDocument, name)` (`isOwnComment`) and
+  the shared `comment.edit`, `comment.delete` and `comment.move` (`kition_kit::comments::is_own`,
+  the caller's `name`) agree. An author that is a principal id is still matched by id alone. The
+  editor tells the engine the name as the document opens with the new kit module member
+  `setCommentName(name)` (from `export_kit_session!` and `export_comment_members!`;
+  `KitSession::set_comment_name`, `Caller::with_person_name`). Breaking for kits on
+  `export_comment_members!`: `CommentMembers` gains `set_comment_name(&mut self, name: &str)`
+  (`self.session_mut().set_comment_name(name)`, or keep it for the kit's own `Caller`).
+- Vocabulary lock: board `CardTarget.docId` is `CardTarget.fileId` and board `Comment` keeps
+  `mentions`; PDF's `comment.edit`, `comment.delete` and `comment.move` take `author` and `name`.
 - Breaking: the embed's `comments` and `commentChanged` events name threads `thread:<id>` and comments
   `comment:<id>` (was the bare KDM object id), the same strings as `comment.list`, the comments part
   and the comment commands' parameters. PDF and Design, whose comment commands are their own, keep

@@ -789,4 +789,14 @@ describe('the comment role the engine is told (one permission rule, document-dat
     await open(true)
     expect(roles).toHaveLength(3)
   })
+
+  it("tells an engine with setCommentName the person's name, empty when the host gives none (name-only authors)", async () => {
+    const names: string[] = []
+    for (const commentName of ['Robin', undefined]) {
+      fakeDocument()
+      ;(fake.doc as { setCommentName?: (name: string) => void }).setCommentName = (name) => void names.push(name)
+      await handle({ method: 'open', manifest, name: 'a.docx', bytes: new ArrayBuffer(1), lent: null, kdmState: null, readOnly: true, canComment: true, ...(commentName ? { commentName } : {}) })
+    }
+    expect(names).toEqual(['Robin', ''])
+  })
 })

@@ -996,6 +996,9 @@ mod wasm_live {
             fn set_comment_role(&mut self, role: kition_kit::comments::Role) {
                 self.0.set_comment_role(role);
             }
+            fn set_comment_name(&mut self, name: &str) {
+                self.0.set_comment_name(name);
+            }
         }
         kition_kit::export_comment_members!(__kition_kit_export::WebDocument as "MutableNotesDocument");
     }

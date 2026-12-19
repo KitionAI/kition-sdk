@@ -9,7 +9,7 @@ import { createStrings } from './strings'
 import { EMPTY_UI_CONFIG } from './uiConfig'
 import { createUiStore } from './uiStore'
 import type { KitCommand } from './engine/kitModule'
-import { CommentSelectionButton, commentRights, orphansOf, threadsOf, useFrameComments, type CommentAnchor, type CommentsOptions } from './useComments'
+import { CommentSelectionButton, commentRights, isOwnComment, orphansOf, threadsOf, useFrameComments, type CommentAnchor, type CommentsOptions } from './useComments'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -1233,5 +1233,21 @@ describe('the panel offers what the one comment permission rule allows (KitCommo
     expect([rights.canDelete(mine), rights.canDelete(theirs)]).toEqual([true, false])
     const nobody = commentRights(null, false)
     expect([nobody.canEdit(mine), nobody.canDelete(mine)]).toEqual([false, false])
+  })
+  it("owns a comment whose author is only a name by the person's name, never one with a principal id (data standard, name-only authors)", () => {
+    const fromFile = { id: 'comment:3', author: 'Robin', name: 'Robin', body: 'From the file', created: '2026-12-19T09:00:00Z' }
+    const noAuthor = { id: 'comment:4', author: '', name: 'Robin', body: 'No author', created: '2026-12-19T09:00:00Z' }
+    const noName = { id: 'comment:5', author: 'Robin', body: 'No name', created: '2026-12-19T09:00:00Z' }
+    const othersFile = { id: 'comment:6', author: 'Kai', name: 'Kai', body: "Kai's", created: '2026-12-19T09:00:00Z' }
+    const principalNamedRobin = { id: 'comment:7', author: 'user:bo', name: 'Robin', body: "Bo's", created: '2026-12-19T09:00:00Z' }
+    const rights = commentRights('user:me', false, 'Robin')
+    expect([fromFile, noAuthor, noName].map(rights.canEdit)).toEqual([true, true, true])
+    expect([fromFile, noAuthor, noName].map(rights.canDelete)).toEqual([true, true, true])
+    expect([othersFile, principalNamedRobin, theirs].map(rights.canEdit)).toEqual([false, false, false])
+    expect([othersFile, principalNamedRobin].map(rights.canDelete)).toEqual([false, false])
+    expect(rights.canEdit(mine)).toBe(true)
+    // Without the person's name no name-only comment is theirs.
+    expect(commentRights('user:me', false).canEdit(fromFile)).toBe(false)
+    expect(isOwnComment({ author: '', name: undefined }, 'user:me', 'Robin')).toBe(false)
   })
 })
