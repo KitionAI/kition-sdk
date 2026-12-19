@@ -329,10 +329,12 @@ async function sha256Hex(bytes: Uint8Array) {
 function commentsPart(open: KitModuleDocument): KitionComments | null {
   listsComments ??= kitModuleCommands(open.commands()).some((command) => command.id === 'comment.list')
   if (!listsComments || !fileSha256) return null
-  const listed = JSON.parse(open.execute('comment.list', '{}')) as { threads?: unknown[] }
-  if (!Array.isArray(listed.threads) || !listed.threads.length) return null
+  // A kit's comment.list answers `{ threads }` or the bare array of threads (KitCommon CM-C).
+  const answer = JSON.parse(open.execute('comment.list', '{}')) as { threads?: unknown[] } | unknown[]
+  const threads = Array.isArray(answer) ? answer : answer?.threads
+  if (!Array.isArray(threads) || !threads.length) return null
   const extension = /\.[^./]+$/.exec(docName ?? '')?.[0].toLowerCase() ?? ''
-  const part = parseKitionComments({ format: KITION_COMMENTS_FORMAT, role: commentsHome.includes(extension) ? 'home' : 'mirror', file: { sha256: fileSha256 }, threads: listed.threads })
+  const part = parseKitionComments({ format: KITION_COMMENTS_FORMAT, role: commentsHome.includes(extension) ? 'home' : 'mirror', file: { sha256: fileSha256 }, threads })
   if (!part) throw new Error("the kit's comment.list answer is not a kition-comments/1 part")
   return part
 }
