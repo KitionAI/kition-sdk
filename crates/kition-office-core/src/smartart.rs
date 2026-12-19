@@ -215,6 +215,21 @@ pub fn prompts<E: Xml>(data: &E) -> HashMap<&str, Vec<Option<&str>>> {
 /// `data` is the diagram's data model, for the prompts of empty placeholder nodes.
 /// `image` maps a relationship id of the drawing part to a `Document::media` key.
 pub fn items<E: Xml>(drawing: &E, data: Option<&E>, theme: &[Rgb], w: f32, h: f32, image: &mut dyn FnMut(&str) -> Option<String>) -> Vec<Item> {
+    items_laid_out(drawing, data, None, theme, w, h, image)
+}
+
+/// [`items`], with the graphic's layout definition (`dgm:layoutDef`): when the frame differs from
+/// the size the drawing was made for and the layout is one laid out here ([`Snake`]), its boxes
+/// are arranged for the frame, each keeping its own look and text.
+pub fn items_laid_out<E: Xml>(
+    drawing: &E,
+    data: Option<&E>,
+    layout: Option<&E>,
+    theme: &[Rgb],
+    w: f32,
+    h: f32,
+    image: &mut dyn FnMut(&str) -> Option<String>,
+) -> Vec<Item> {
     let Some(tree) = drawing.qfind("dsp:spTree") else { return Vec::new() };
     let prompts = data.map(prompts).unwrap_or_default();
     let mut shapes = Vec::new();
@@ -242,6 +257,33 @@ pub fn items<E: Xml>(drawing: &E, data: Option<&E>, theme: &[Rgb], w: f32, h: f3
     let fit = [1.0, fit_of(frame(w), ext_x), fit_of(frame(h), ext_y)].into_iter().fold(f64::INFINITY, f64::min);
     let root = Xf { kx: fit / EMU_PT, ox: 0.0, ky: fit / EMU_PT, oy: 0.0 };
     let mut out = Vec::new();
+    if let Some(snake) = layout.and_then(Snake::of) {
+        let (fw, fh) = (frame(w), frame(h));
+        // Laid out again only for a frame of another size than the drawing's (more than a point).
+        if fw > 0.0 && fh > 0.0 && ((fw - ext_x).abs() > EMU_PT || (fh - ext_y).abs() > EMU_PT) {
+            let boxes: Vec<[f64; 4]> = placed
+                .iter()
+                .map(|(xf, _, b)| {
+                    let [x0, y0, x1, y1] = xf.rect(*b);
+                    [x0, y0, x1 - x0, y1 - y0]
+                })
+                .collect();
+            if let Some(laid) = snake.arrange(&boxes, fw, fh) {
+                let to_points = Xf { kx: 1.0 / EMU_PT, ox: 0.0, ky: 1.0 / EMU_PT, oy: 0.0 };
+                for ((xf, sp, b), (old, new)) in placed.into_iter().zip(boxes.iter().zip(laid)) {
+                    if out.len() >= MAX_ITEMS {
+                        break;
+                    }
+                    // The old box onto the new one; text scales with the box.
+                    let k = new[2] / old[2];
+                    let moved = Xf { kx: k, ox: new[0] - old[0] * k, ky: k, oy: new[1] - old[1] * k };
+                    let slots = sp.qattr("modelId").and_then(|id| prompts.get(id)).map_or(&[][..], Vec::as_slice);
+                    shape(sp, to_points.then(moved).then(xf), b, theme, k as f32, slots, image, &mut out);
+                }
+                return out;
+            }
+        }
+    }
     for (xf, sp, b) in placed {
         if out.len() >= MAX_ITEMS {
             break;
@@ -250,6 +292,88 @@ pub fn items<E: Xml>(drawing: &E, data: Option<&E>, theme: &[Rgb], w: f32, h: f3
         shape(sp, root.then(xf), b, theme, fit as f32, slots, image, &mut out);
     }
     out
+}
+
+/// A layout whose root lays its boxes out by the snake algorithm (`alg type="snake"`, ECMA-376
+/// Part 1, 21.4.2): boxes of one size, `aspect` high for their width, `spacing` of their width
+/// apart, in rows from the top, each row centred, as many to a row as makes them largest.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Snake {
+    aspect: f64,
+    spacing: f64,
+    /// Rows run from the right (`grDir` `tR`).
+    right_to_left: bool,
+}
+
+impl Snake {
+    /// The snake layout of a layout definition, `None` for another layout or one this does not
+    /// lay out (columns, rows growing from the bottom, another offset, boxes not sized by width).
+    fn of<E: Xml>(layout: &E) -> Option<Snake> {
+        let root = layout.qchild("dgm:layoutNode")?;
+        // The algorithm: the root's own, else the first branch of its choice (the normal direction).
+        let alg = root.qchild("dgm:alg").or_else(|| root.qchild("dgm:choose")?.qchild("dgm:if")?.qchild("dgm:alg"))?;
+        if alg.qattr("type") != Some("snake") {
+            return None;
+        }
+        let mut right_to_left = false;
+        for p in alg.qchildren("dgm:param") {
+            match (p.qattr("type")?, p.qattr("val")?) {
+                ("flowDir", "row") | ("contDir", "sameDir") | ("off", "ctr") | ("grDir", "tL") => {}
+                ("grDir", "tR") => right_to_left = true,
+                ("bkpt" | "bkPtFixedVal", _) => return None,
+                (kind, _) if ["flowDir", "contDir", "off", "grDir"].contains(&kind) => return None,
+                _ => {}
+            }
+        }
+        let fact = |c: &E| c.qattr("fact").map_or(Some(1.0), |f| f.parse::<f64>().ok()).filter(|f| f.is_finite() && *f > 0.0 && *f < 100.0);
+        let (mut aspect, mut spacing) = (None, None);
+        for c in root.qchild("dgm:constrLst")?.qchildren("dgm:constr") {
+            let of = |name: &str| c.qattr("forName") == Some(name);
+            match (c.qattr("type"), c.qattr("refType")) {
+                (Some("h"), Some("w")) if of("node") && c.qattr("refForName").is_none_or(|n| n == "node") => aspect = fact(c),
+                (Some("w"), Some("w")) if of("sibTrans") && c.qattr("refForName") == Some("node") => spacing = fact(c),
+                _ => {}
+            }
+        }
+        Some(Snake { aspect: aspect?, spacing: spacing.unwrap_or(0.0), right_to_left })
+    }
+
+    /// New boxes (`[x, y, w, h]` in the frame, EMU) for the drawing's `boxes` in a `fw` × `fh`
+    /// frame, in their order; `None` unless the boxes are all one size.
+    fn arrange(self, boxes: &[[f64; 4]], fw: f64, fh: f64) -> Option<Vec<[f64; 4]>> {
+        let first = boxes.first()?;
+        let same = |a: f64, b: f64| (a - b).abs() <= 0.01 * b.abs().max(1.0);
+        if first[2] <= 0.0 || !boxes.iter().all(|b| same(b[2], first[2]) && same(b[3], first[3])) {
+            return None;
+        }
+        let n = boxes.len();
+        let (a, s) = (self.aspect, self.spacing);
+        // The widest box any number of boxes to a row allows; fewer to a row on a tie.
+        let width = |c: usize| {
+            let rows = n.div_ceil(c) as f64;
+            let c = c as f64;
+            (fw / (c + (c - 1.0) * s)).min(fh / (rows * a + (rows - 1.0) * s))
+        };
+        let per_row = (1..=n).fold(1, |best, c| if width(c) > width(best) * (1.0 + 1e-9) { c } else { best });
+        let w = width(per_row);
+        if !(w.is_finite() && w > 0.0) {
+            return None;
+        }
+        let (h, gap) = (w * a, w * s);
+        let rows = n.div_ceil(per_row);
+        let top = (fh - (rows as f64 * h + (rows as f64 - 1.0) * gap)) / 2.0;
+        let mut out = Vec::with_capacity(n);
+        for row in 0..rows {
+            let count = per_row.min(n - row * per_row);
+            let left = (fw - (count as f64 * w + (count as f64 - 1.0) * gap)) / 2.0;
+            let y = top + row as f64 * (h + gap);
+            for i in 0..count {
+                let i = if self.right_to_left { count - 1 - i } else { i };
+                out.push([left + i as f64 * (w + gap), y, w, h]);
+            }
+        }
+        Some(out)
+    }
 }
 
 /// One `dsp:sp`: its picture or outline, then its text.
@@ -744,6 +868,76 @@ mod tests {
         let Item::Path { segs, .. } = &out[0] else { panic!("path: {out:?}") };
         let b = bounds(segs);
         assert!((b[2] - b[0] - 200.0).abs() < 0.1 && (b[3] - 125.0).abs() < 0.1, "{b:?}");
+    }
+
+    /// A basic block list's layout definition: a snake of boxes 0.6 as high as wide, 0.1 of a box
+    /// apart.
+    const BLOCK_LIST: &str = r#"<dgm:layoutDef xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:layoutNode name="diagram"><dgm:varLst><dgm:dir/></dgm:varLst><dgm:choose name="Name0"><dgm:if name="Name1" func="var" arg="dir" op="equ" val="norm"><dgm:alg type="snake"><dgm:param type="off" val="ctr"/><dgm:param type="contDir" val="sameDir"/><dgm:param type="grDir" val="tL"/><dgm:param type="flowDir" val="row"/></dgm:alg></dgm:if><dgm:else name="Name2"><dgm:alg type="snake"><dgm:param type="grDir" val="tR"/></dgm:alg></dgm:else></dgm:choose><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" refType="w"/><dgm:constr type="h" for="ch" forName="node" refType="w" refFor="ch" refForName="node" fact="0.6"/><dgm:constr type="w" for="ch" forName="sibTrans" refType="w" refFor="ch" refForName="node" fact="0.1"/><dgm:constr type="sp" refType="w" refFor="ch" refForName="sibTrans"/></dgm:constrLst></dgm:layoutNode></dgm:layoutDef>"#;
+
+    /// Five 50 x 30 pt boxes laid out 2 + 2 + 1 for a 110 x 110 pt frame, each with its text.
+    fn five_boxes() -> String {
+        let at = [(0, 0), (60, 0), (0, 40), (60, 40), (30, 80)];
+        let mut body = String::from(r#"<dsp:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1397000" cy="1397000"/></a:xfrm></dsp:grpSpPr>"#);
+        for (i, (x, y)) in at.iter().enumerate() {
+            body += &format!(
+                r#"<dsp:sp><dsp:spPr><a:xfrm><a:off x="{}" y="{}"/><a:ext cx="635000" cy="381000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="4472C4"/></a:solidFill></dsp:spPr><dsp:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="1000"/><a:t>B{i}</a:t></a:r></a:p></dsp:txBody></dsp:sp>"#,
+                x * 12700,
+                y * 12700
+            );
+        }
+        body
+    }
+
+    fn laid_out(body: &str, layout: Option<&str>, w: f32, h: f32) -> Vec<Item> {
+        let root = drawing(body);
+        let layout = layout.map(|l| crate::xml::parse(l).unwrap().root);
+        super::items_laid_out(&root, None, layout.as_ref(), &THEME, w, h, &mut |_| None)
+    }
+
+    fn boxes(out: &[Item]) -> Vec<[f32; 4]> {
+        out.iter().filter_map(|i| if let Item::Preset { rect, .. } = i { Some(*rect) } else { None }).collect()
+    }
+
+    #[test]
+    fn a_block_list_in_a_frame_of_another_size_is_laid_out_for_it() {
+        // A frame 187 x 72 pt: three boxes to a row make them largest (55.4 pt wide, 33.2 high,
+        // 5.5 apart), two rows, the second one centred.
+        let out = laid_out(&five_boxes(), Some(BLOCK_LIST), 187.2, 72.0);
+        let b = boxes(&out);
+        assert_eq!(b.len(), 5, "{out:?}");
+        let w = (72.0_f32 / (2.0 * 0.6 + 0.1)).min(187.2 / 3.2);
+        let near = |a: f32, b: f32| (a - b).abs() < 0.05;
+        assert!(b.iter().all(|r| near(r[2], w) && near(r[3], w * 0.6)), "{b:?}");
+        let (top, gap) = ((72.0 - (2.0 * w * 0.6 + 0.1 * w)) / 2.0, 0.1 * w);
+        let row_left = |count: f32| (187.2 - (count * w + (count - 1.0) * gap)) / 2.0;
+        for (i, r) in b.iter().enumerate() {
+            let (row, col) = (i / 3, i % 3);
+            let left = row_left(if row == 0 { 3.0 } else { 2.0 });
+            assert!(near(r[0], left + col as f32 * (w + gap)) && near(r[1], top + row as f32 * (w * 0.6 + gap)), "box {i}: {r:?}");
+        }
+        // Each box keeps its text, in its new place and grown with it.
+        let t = texts(&out);
+        assert_eq!(t.iter().map(|t| t.0).collect::<Vec<_>>(), ["B0", "B1", "B2", "B3", "B4"]);
+        assert!(t[1].1[0] > b[1][0] && t[1].1[0] < b[1][0] + b[1][2], "{t:?}");
+        assert!(near(t[0].2, 10.0 * w / 50.0), "{t:?}");
+    }
+
+    #[test]
+    fn a_block_list_keeps_its_drawing_in_the_frame_it_was_made_for() {
+        let made = items(&five_boxes(), 110.0, 110.0);
+        assert_eq!(laid_out(&five_boxes(), Some(BLOCK_LIST), 110.0, 110.0), made);
+        // Without a layout definition, or with one not laid out here, the drawing is scaled.
+        assert_eq!(laid_out(&five_boxes(), None, 187.2, 72.0), items(&five_boxes(), 187.2, 72.0));
+        let cycle = BLOCK_LIST.replace(r#"type="snake""#, r#"type="cycle""#);
+        assert_eq!(laid_out(&five_boxes(), Some(&cycle), 187.2, 72.0), items(&five_boxes(), 187.2, 72.0));
+    }
+
+    #[test]
+    fn a_snake_running_from_the_right_fills_rows_from_the_right() {
+        let from_right = BLOCK_LIST.replacen(r#"<dgm:param type="grDir" val="tL"/>"#, r#"<dgm:param type="grDir" val="tR"/>"#, 1);
+        let b = boxes(&laid_out(&five_boxes(), Some(&from_right), 187.2, 72.0));
+        assert!(b[0][0] > b[1][0] && b[1][0] > b[2][0], "{b:?}");
+        assert!(b[3][0] > b[4][0], "{b:?}");
     }
 
     #[test]
