@@ -1,0 +1,24 @@
+format: 1
+id: sdk.template.gallery/new-and-save-as-template
+feature: sdk.template.gallery
+intent: >-
+  The shared template gallery the editor frame draws for every kit: File > New... opens it only for
+  a host that lists template.list and not file.new (a host that lists both gets file.new and no
+  gallery); it shows the host's templates grouped by category in the order of their first template,
+  names and categories as plain text, a thumbnail only when it is a data: picture; a chosen template
+  is read, forked, instantiated and opened as a new, unsaved document, and the person is told its
+  comments and history are kept once it is saved, as for a document the host handed as a template.
+  File > Save as Template... sends the document itself, or a package with the objects it refers to.
+  Without a person's gesture no gallery opens and no template service goes out; template.list goes
+  out again only while a New dialog a gesture opened shows; a flow's gesture covers its one request.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B7), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useTemplates.test.tsx] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/templates.test.ts, -t, the gesture rule on the kit] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/hostTemplate.test.ts, -t, the template services from a gesture only] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

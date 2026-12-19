@@ -49,7 +49,7 @@ import type { KitUiDeclaration } from './uiCatalog'
 import type { KitEditorOnly } from './editorOnly'
 import { guardFileDrops, rememberPastePlace } from './paste'
 import { loadKitModule, type KitModuleManifest } from './engine/kitModule'
-import { instantiateTemplate, KitTemplateError, templateAssetStore, type KitInstantiatedTemplate, type KitManifestFormat, type KitTemplateEngine } from './templates'
+import { instantiateTemplate, isTemplateService, KitTemplateError, templateAssetStore, templateGestureAllowed, type KitInstantiatedTemplate, type KitManifestFormat, type KitTemplateEngine } from './templates'
 
 export type { InitializeParams, KitTheme }
 
@@ -419,6 +419,8 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             hasService: (service) => init.capabilities.includes(`${HOST_SERVICE_CAPABILITY_PREFIX}${service}`),
             service: async (service, params) => {
               if (!init.capabilities.includes(`${HOST_SERVICE_CAPABILITY_PREFIX}${service}`)) throw new KitRpcError(-32000, `the host does not serve ${service}`, { reason: 'not-allowed' })
+              // TH2 on the kit's side: the template services only from a gesture (template.list also while the New dialog shows).
+              if (isTemplateService(service) && !templateGestureAllowed(service)) throw new KitRpcError(-32000, `${service} needs a person's gesture in the kit`, { reason: 'no-gesture' })
               const transfer = service === 'file.saveAs' || service === 'template.save'
               const answer = await peer.request('host/service', { service, params } as never, transfer ? { transfer: true } : undefined)
               // Both sides check what a host hands out (UI-V9): a template list or template that does not check is the host's failure.

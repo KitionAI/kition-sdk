@@ -3202,6 +3202,19 @@ features:
     cases: [sdk.template.page-instantiate/in-the-page, sdk.template.page-instantiate/handed-template, sdk.template.page-instantiate/new-internal-id]
     since: "2026-12-19"
 
+  - id: sdk.template.gallery
+    title: The shared template gallery of `@kition/sdk/editor` (KitTemplates 1.0 TH2 to TH5, TH7, TH8; UI-V8), drawn by the editor frame as File > New... for a host that lists template.list and not file.new, File > Save as Template..., the TH8 notice, and the gesture rule for the template services on the kit's side
+    dimension: [function, security]
+    priority: P0
+    status: has
+    paths:
+      - packages/kit-editor/src/useTemplates.tsx
+      - packages/kit-editor/src/useTemplates.test.tsx
+      - packages/kit-editor/src/frame/FileMenu.tsx
+      - packages/kit-editor/src/frame/EditorFrame.tsx
+    cases: [sdk.template.gallery/new-and-save-as-template]
+    since: "2026-12-19"
+
   - id: sdk.template.embed
     title: The embed's new document from a template (`mount({ template, templates })`, KitEmbed 1.11 EM35), and the kit's template services from the page's provider
     dimension: [function, data-safety]

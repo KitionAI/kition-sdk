@@ -3,10 +3,11 @@
 // package unpacked (TA6, TA7), the engine's instantiateFormat run with `now` (TF2), attachments put
 // with asset.put (TA1 to TA4), the result opened as a new, unsaved document (TH5, FA19), and a
 // document saved as a template packed with its attachments (TA9, TH7).
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KitRpcError, type KitHostService } from '@kition/kit-ui-protocol'
 import {
   documentAssetHashes,
+  holdNewDialog,
   instantiateTemplate,
   KitTemplateError,
   newDocumentFlow,
@@ -14,6 +15,7 @@ import {
   packTemplate,
   saveAsTemplate,
   sha256Hex,
+  templateGestureAllowed,
   unpackTemplatePackage,
   type KitManifestFormat,
   type KitTemplateEngine,
@@ -332,5 +334,60 @@ describe('the page flows (TH4, TH5, TH7)', () => {
     expect(await saveAsTemplate(host, { kit: 'kit.doc', name: 'Mine.kdoc', bytes: text('plain') })).toBeNull()
     const failing = fakeHost({ 'template.save': () => Promise.reject(new KitRpcError(-32000, 'no', { reason: 'failed' })) })
     await expect(saveAsTemplate(failing.host, { kit: 'kit.doc', name: 'Mine.kdoc', bytes: text('plain') })).rejects.toThrow('no')
+  })
+})
+
+describe('the gesture rule on the kit\'s side (TH2, UI-V1)', () => {
+  let active = true
+  const stubActivation = () => vi.stubGlobal('navigator', { userActivation: { get isActive() { return active } } })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    active = true
+  })
+
+  it('lets template.list go out again while a New dialog a gesture opened shows, and read and save only from a gesture', () => {
+    stubActivation()
+    active = false
+    expect(holdNewDialog()).toBeNull()
+    for (const service of ['template.list', 'template.read', 'template.save'] as const) expect(templateGestureAllowed(service), service).toBe(false)
+    active = true
+    const release = holdNewDialog()!
+    expect(release).toBeTypeOf('function')
+    active = false
+    expect(templateGestureAllowed('template.list')).toBe(true)
+    expect(templateGestureAllowed('template.read')).toBe(false)
+    release()
+    release()
+    expect(templateGestureAllowed('template.list')).toBe(false)
+  })
+
+  it('refuses openTemplate and saveAsTemplate without a gesture before asking the host', async () => {
+    stubActivation()
+    active = false
+    const { host, requests } = fakeHost({ 'template.read': () => ({ name: 'a.kdoc', bytes: new ArrayBuffer(1) }), 'template.save': () => ({ id: 'x' }) })
+    for (const refused of [openTemplate(host, 'a', { kit: 'kit.doc', formats: FORMATS, engine: engine().engine }), saveAsTemplate(host, { kit: 'kit.doc', name: 'a.kdoc', bytes: text('a') })]) {
+      expect(await refused.catch((error: unknown) => error)).toMatchObject({ code: -32000, data: { reason: 'no-gesture' } })
+    }
+    expect(requests).toEqual([])
+  })
+
+  it('keeps a flow\'s gesture for its one request while it waits on the document\'s save', async () => {
+    stubActivation()
+    let finish: (bytes: Uint8Array) => void = () => undefined
+    const later = new Promise<Uint8Array>((resolve) => (finish = resolve))
+    const allowed: boolean[] = []
+    const { host } = fakeHost({ 'template.save': () => ({ id: 'tpl-1' }) })
+    const service = host.service
+    host.service = (async (name: never, params: never) => {
+      allowed.push(templateGestureAllowed(name))
+      return service(name, params)
+    }) as typeof host.service
+    const saving = saveAsTemplate(host, { kit: 'kit.doc', name: 'a.kdoc', bytes: () => later })
+    // The gesture ends while the engine saves: the flow's request still goes out, once.
+    active = false
+    finish(text('a'))
+    expect(await saving).toBe('tpl-1')
+    expect(allowed).toEqual([true])
+    expect(templateGestureAllowed('template.save')).toBe(false)
   })
 })

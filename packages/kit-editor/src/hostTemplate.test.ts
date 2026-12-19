@@ -27,7 +27,7 @@ const FORMATS = [
   { id: 'kdot', extensions: ['kdot'], role: 'edit', instantiatesAs: 'kdoc' },
 ]
 
-function connect(name: string) {
+function connect(name: string, capabilities: string[] = []) {
   const channel = new MessageChannel()
   const hostPeer = new KitPeer(channel.port1, 'h') as HostPeer
   const connectionPromise = connectHost({ id: 'kit.doc', version: '1', capabilities: ['ai'], formats: FORMATS, engine: { kitId: 'kit.doc', module: 'doc', documentClass: 'Doc' } })
@@ -39,7 +39,7 @@ function connect(name: string) {
     theme: { colorScheme: 'light', tokens: {} },
     locale: 'en-US',
     shortcuts: [],
-    capabilities: [],
+    capabilities,
   })
   return { hostPeer, connectionPromise, initPromise }
 }
@@ -64,6 +64,36 @@ describe('a template handed in place of a document (EM35)', () => {
   it('fails ui/initialize with template-unsupported for a file of no format of the kit', async () => {
     const { hostPeer, initPromise } = connect('Sheet.xlsx')
     expect(await initPromise.catch((error: unknown) => error)).toMatchObject({ code: -32000, data: { reason: 'template-unsupported' } })
+    hostPeer.close()
+  })
+})
+
+describe('the template services from a gesture only (TH2, UI-V1)', () => {
+  it('refuses template.read and template.save without a gesture before asking the host; template.list only while a New dialog shows', async () => {
+    let active = true
+    Object.defineProperty(navigator, 'userActivation', { configurable: true, get: () => ({ isActive: active }) })
+    const { hostPeer, connectionPromise, initPromise } = connect('Letter.kdoc', ['service:template.list', 'service:template.read', 'service:template.save'])
+    const asked: string[] = []
+    hostPeer.handle('host/service', ((params: { service: string }) => {
+      asked.push(params.service)
+      return params.service === 'template.list' ? { templates: [] } : { id: 'x' }
+    }) as never)
+    const connection = await connectionPromise
+    active = false
+    for (const request of [connection.service('template.read', { id: 't' }), connection.service('template.save', { name: 'a.kdoc', bytes: new ArrayBuffer(1) }), connection.service('template.list', {})]) {
+      expect(await request.catch((error: unknown) => error)).toMatchObject({ code: -32000, data: { reason: 'no-gesture' } })
+    }
+    expect(asked).toEqual([])
+    active = true
+    const { holdNewDialog } = await import('./templates')
+    const release = holdNewDialog()!
+    active = false
+    expect(await connection.service('template.list', {})).toEqual({ templates: [] })
+    release()
+    expect(asked).toEqual(['template.list'])
+    connection.opened()
+    await initPromise
+    connection.close()
     hostPeer.close()
   })
 })

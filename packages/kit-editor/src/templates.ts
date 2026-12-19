@@ -9,7 +9,7 @@
  * The page writes nothing to the host's file storage and keeps no document data: the new document
  * becomes a file when the person first saves it (TH5, TH8).
  */
-import { ASSET_HASH, ASSET_REF_PREFIX, parseKitionComments, parseTemplate, parseTemplateList, type KitionComments, type KitHostService, type KitHostServices, type KitTemplateEntry, type KitTemplateErrorReason } from '@kition/kit-ui-protocol'
+import { ASSET_HASH, ASSET_REF_PREFIX, KitRpcError, parseKitionComments, parseTemplate, parseTemplateList, type KitionComments, type KitHostService, type KitHostServices, type KitTemplateEntry, type KitTemplateErrorReason } from '@kition/kit-ui-protocol'
 import { entryBytes, looksLikeZip, openZip, writeZip, ZIP_MAX_ENTRIES } from './zip'
 
 /** A format entry of the kit's manifest (`kit.json` `formats`, TF1): a template format has `instantiatesAs`. */
@@ -376,6 +376,65 @@ export async function packTemplate(options: { kit: string; name: string; bytes: 
   ])
 }
 
+/** The template services a kit sends only from a person's gesture (TH2, UI-V1). */
+export type KitTemplateService = 'template.list' | 'template.read' | 'template.save'
+const TEMPLATE_SERVICES: ReadonlySet<string> = new Set<KitTemplateService>(['template.list', 'template.read', 'template.save'])
+export const isTemplateService = (service: string): service is KitTemplateService => TEMPLATE_SERVICES.has(service)
+
+/** Whether the page has a person's gesture now (transient user activation); a browser that cannot tell counts as one. */
+export function personGesture() {
+  return (globalThis.navigator as (Navigator & { userActivation?: { isActive: boolean } }) | undefined)?.userActivation?.isActive ?? true
+}
+
+/** New dialogs a gesture opened and that still show; flows a gesture started and whose service is not sent yet. */
+const gestures = { dialogs: 0, leases: [] as Array<{ service: KitTemplateService }> }
+
+const noGesture = (service: string) => new KitRpcError(-32000, `${service} needs a person's gesture in the kit`, { reason: 'no-gesture' })
+
+/**
+ * Opens the New dialog's window of the gesture (TH2): call it from the gesture that opens the
+ * dialog. While it is held, `template.list` may be sent again (as `people.mention` while the person
+ * types after `@`, UI-V1). Answers its release, for when the dialog closes; `null` without a gesture.
+ */
+export function holdNewDialog(): (() => void) | null {
+  if (!personGesture()) return null
+  gestures.dialogs += 1
+  let held = true
+  return () => {
+    if (!held) return
+    held = false
+    gestures.dialogs -= 1
+  }
+}
+
+/**
+ * Whether the kit may send the template service `service` now (TH2): `template.list` while a New
+ * dialog shows, any of them from a person's gesture or from a flow one started
+ * (`openTemplate`, `saveAsTemplate`, which may wait on the engine and the asset store before they
+ * send). A flow's gesture is used up by its one request. `connectHost`'s `service` refuses the
+ * others with `no-gesture` before it asks the host.
+ */
+export function templateGestureAllowed(service: KitTemplateService) {
+  if (service === 'template.list' && gestures.dialogs > 0) return true
+  const lease = gestures.leases.findIndex((entry) => entry.service === service)
+  if (lease >= 0) {
+    gestures.leases.splice(lease, 1)
+    return true
+  }
+  return personGesture()
+}
+
+/** The gesture of a flow the person started, kept for its one request of `service`; answers its release (for a flow that ends without sending). */
+function takeGesture(service: KitTemplateService) {
+  if (!personGesture()) throw noGesture(service)
+  const lease = { service }
+  gestures.leases.push(lease)
+  return () => {
+    const at = gestures.leases.indexOf(lease)
+    if (at >= 0) gestures.leases.splice(at, 1)
+  }
+}
+
 /** What the template flows need of the host connection. */
 export type KitTemplateHost = {
   hasService: (service: KitHostService) => boolean
@@ -394,6 +453,7 @@ export function newDocumentFlow(host: Pick<KitTemplateHost, 'hasService'>): 'hos
 
 /** The host's templates (`template.list`), checked (UI-V9). Send it from the gesture that opens the New dialog, or while it shows (TH2). */
 export async function listTemplates(host: KitTemplateHost): Promise<KitTemplateEntry[]> {
+  if (gestures.dialogs === 0 && !personGesture()) throw noGesture('template.list')
   const list = parseTemplateList(await host.service('template.list', {}))
   if (!list) throw new Error('the host answered a template list that does not check (UI-V9)')
   return list.templates
@@ -411,16 +471,26 @@ export function templateAssetStore(host: KitTemplateHost): Pick<InstantiateTempl
  * After the person chose a template (TH5, from their gesture): reads it (`template.read`),
  * instantiates it in the page with the template's comments dropped, and opens the result as a new,
  * unsaved document (`files/openDocument` with its bytes). Answers whether the host opened it, and
- * the result (its losses and missing attachments, for the kit to tell the person).
+ * the result (its losses and missing attachments, for the kit to tell the person). Call it in the
+ * gesture's handler itself: `engine` may be a loader, awaited after the read.
  */
 export async function openTemplate(
   host: KitTemplateHost & { kitFiles: { openDocument: (source: { bytes: Uint8Array; name: string; mime?: string }, options?: { placement?: 'tab' | 'window' }) => Promise<boolean> } },
   id: string,
-  options: { kit: string; formats: readonly KitManifestFormat[]; engine: KitTemplateEngine; placement?: 'tab' | 'window'; now?: string },
+  options: { kit: string; formats: readonly KitManifestFormat[]; engine: KitTemplateEngine | (() => Promise<KitTemplateEngine | null>); placement?: 'tab' | 'window'; now?: string },
 ): Promise<{ opened: boolean; result: KitInstantiatedTemplate }> {
-  const template = parseTemplate(await host.service('template.read', { id }))
+  const release = takeGesture('template.read')
+  let answer: unknown
+  try {
+    answer = await host.service('template.read', { id })
+  } finally {
+    release()
+  }
+  const template = parseTemplate(answer)
   if (!template) throw new Error('the host answered a template that does not check (UI-V9)')
-  const result = await instantiateTemplate({ kit: options.kit, formats: options.formats, engine: options.engine, name: template.name, bytes: new Uint8Array(template.bytes), ...(options.now ? { now: options.now } : {}), comments: 'drop', ...templateAssetStore(host) })
+  const engine = typeof options.engine === 'function' ? await options.engine() : options.engine
+  if (!engine) throw unsupported('this kit does not instantiate templates in the page')
+  const result = await instantiateTemplate({ kit: options.kit, formats: options.formats, engine, name: template.name, bytes: new Uint8Array(template.bytes), ...(options.now ? { now: options.now } : {}), comments: 'drop', ...templateAssetStore(host) })
   const mime = options.formats.find((format) => format.id === result.format)?.mime
   const opened = await host.kitFiles.openDocument({ bytes: result.bytes, name: result.name, ...(mime ? { mime } : {}) }, options.placement ? { placement: options.placement } : {})
   return { opened, result }
@@ -430,8 +500,18 @@ export async function openTemplate(
  * File ▸ Save as Template… (TH7, from the person's gesture): packs the document with the
  * attachments it refers to (TA9) and hands it to the host (`template.save`), which confirms it in
  * its own dialog. Answers the new template's id, or `null` when the person declined (`cancelled`).
+ * Call it in the gesture's handler itself: `bytes` may be the document's save, awaited after.
  */
-export async function saveAsTemplate(host: KitTemplateHost, options: { kit: string; name: string; bytes: Uint8Array }): Promise<string | null> {
+export async function saveAsTemplate(host: KitTemplateHost, options: { kit: string; name: string; bytes: Uint8Array | (() => Promise<Uint8Array>) }): Promise<string | null> {
+  const release = takeGesture('template.save')
+  try {
+    return await saveTemplate(host, { ...options, bytes: typeof options.bytes === 'function' ? await options.bytes() : options.bytes })
+  } finally {
+    release()
+  }
+}
+
+async function saveTemplate(host: KitTemplateHost, options: { kit: string; name: string; bytes: Uint8Array }): Promise<string | null> {
   const bytes = await packTemplate({
     kit: options.kit,
     name: options.name,

@@ -25,6 +25,7 @@ import {
   SendIcon as SendCopy,
   BoxIcon,
   FileArchiveIcon,
+  LayoutTemplateIcon as TemplateIcon,
   FileCodeIcon,
   FileIcon,
   FileImageIcon,
@@ -47,7 +48,13 @@ import type { CatalogNode } from '../catalogMenus'
 import type { MenuTree } from './menus'
 
 /** What the frame gives the File menu: the export formats and the dialog's opener. */
-export type FrameFile = { formats: ReadonlyArray<{ id: string; label: string }>; openExport: (format?: string) => void; exportAvailable: boolean }
+export type FrameFile = {
+  formats: ReadonlyArray<{ id: string; label: string }>
+  openExport: (format?: string) => void
+  exportAvailable: boolean
+  /** The shared template gallery and Save as Template (`KitTemplates 1.0` TH4, TH7); absent in a frame without them. */
+  templates?: { gallery: boolean; openGallery: () => void; saveAvailable: boolean; saveAsTemplate: () => void }
+}
 export const FrameFileContext = createContext<FrameFile | null>(null)
 
 const ICONS: Record<string, IconComponent> = {
@@ -112,8 +119,11 @@ export function FileMenuNodes({ tree, nodes }: { tree: MenuTree; nodes: readonly
     </div>
   )
 
-  // New ▸ (the host's new document, the kit's New from Template…) and Open….
+  // New ▸ (the host's new document, the kit's New from Template…) and Open…. A host that lists
+  // template.list and not file.new gets the shared gallery as New… (TH4, UI-V8): file.new wins.
   const template = rowOf('file.newFromTemplate')
+  const templates = file?.templates
+  const galleryRow = templates?.gallery ? <MenuItem key="new" icon={FilePlus} label={t('fileNewFromGallery')} onSelect={templates.openGallery} testId={`${testId}-file-new-gallery`} /> : null
   const newRow = serves('file.new') ? (
     template ? (
       <SubMenu key="new" label={t('fileNew')} path="File/New" icon={FilePlus} testId={`${testId}-file-new-menu`}>
@@ -123,7 +133,7 @@ export function FileMenuNodes({ tree, nodes }: { tree: MenuTree; nodes: readonly
     ) : (
       <MenuItem key="new" icon={FilePlus} label={t('fileNew')} onSelect={ask('file.new')} testId={`${testId}-file-file-new`} />
     )
-  ) : template ? engineRow('file.newFromTemplate') : null
+  ) : galleryRow ?? (template ? engineRow('file.newFromTemplate') : null)
   // Open shows its key only when the host keeps Cmd+O (it runs it), written as the frame's other keys are.
   const openKey = host.init.shortcuts?.includes('Cmd+O') ? (isMac() ? 'Cmd+O' : 'Ctrl+O') : undefined
   const start = [newRow, serves('file.open') ? <MenuItem key="open" icon={FolderOpen} label={t('fileOpen')} shortcut={openKey} onSelect={ask('file.open')} testId={`${testId}-file-file-open`} /> : null]
@@ -143,7 +153,9 @@ export function FileMenuNodes({ tree, nodes }: { tree: MenuTree; nodes: readonly
     ) : (
       engineRow('file.export')
     )
-  const out = OUT.map((command) => (command === 'file.export' ? exportRow : engineRow(command)))
+  // Save as Template… (TH7) beside Save a Copy…: a copy of the document handed to the host.
+  const saveTemplateRow = templates?.saveAvailable ? <MenuItem key="save-template" icon={TemplateIcon} label={t('fileSaveAsTemplate')} onSelect={templates.saveAsTemplate} testId={`${testId}-file-save-template`} /> : null
+  const out = OUT.flatMap((command) => (command === 'file.export' ? [exportRow] : command === 'file.saveCopy' ? [engineRow(command), saveTemplateRow] : [engineRow(command)]))
 
   const reveal = isMac() ? t('fileRevealMac') : t('fileRevealOther')
   const manage = [

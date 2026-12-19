@@ -30,6 +30,7 @@ import { MenuNodes, useVisibleMenus } from './MenuNodes'
 import { MenuRibbon } from './MenuRibbon'
 import { ModeMenuItems } from './ModeButton'
 import { FileMenuNodes, FrameFileContext, type FrameFile } from './FileMenu'
+import { useTemplates } from '../useTemplates'
 import { Autosave, type AutosaveOptions } from './Autosave'
 import { tabUiId, type FrameTab } from './menus'
 import type { DisplayMode } from './modes'
@@ -460,6 +461,8 @@ export function EditorFrame({ barHistory, autosave, tabs, tab, onTab, defaultTab
   const exporter = useExport(exportOptions)
   useSaveCopy(saveCopy)
   const printer = usePrint(shell.hiddenCommands)
+  // KitTemplates 1.0: File ▸ New…'s shared gallery (TH4) and File ▸ Save as Template… (TH7).
+  const templates = useTemplates()
   const { opens } = editor
   const exportAvailable = exporter.available
   const openExport = exporter.open
@@ -669,6 +672,8 @@ export function EditorFrame({ barHistory, autosave, tabs, tab, onTab, defaultTab
     // `tab:*` (no toolbar) takes it off the bar without refusing the commands in it.
     if (ui.state(tabUiId(item)).hidden || (item.menu && ui.state(`tab:${item.id}`).hidden) || (readOnly && !item.view)) return false
     if (!item.menu || item.ribbon) return true
+    // The File menu also holds New… and Save as Template… (KitTemplates 1.0), with no row of the kit's.
+    if (isFileMenu(item) && (templates.gallery || templates.saveAvailable)) return true
     return (menus.get(item.id)?.length ?? 0) > 0 || (item.menu.before?.length ?? 0) > 0 || ui.buttons(`menu:${item.id}`).length > 0
   })
 
@@ -706,8 +711,9 @@ export function EditorFrame({ barHistory, autosave, tabs, tab, onTab, defaultTab
       }),
       openExport: (format) => openExport(format ? { format } : {}),
       exportAvailable,
+      templates: { gallery: templates.gallery, openGallery: templates.openGallery, saveAvailable: templates.saveAvailable, saveAsTemplate: templates.saveAsTemplate },
     }),
-    [exportAvailable, formatLabels, host.exports, openExport],
+    [exportAvailable, formatLabels, host.exports, openExport, templates.gallery, templates.openGallery, templates.saveAvailable, templates.saveAsTemplate],
   )
   const mode = fit.effective
 
@@ -780,6 +786,7 @@ export function EditorFrame({ barHistory, autosave, tabs, tab, onTab, defaultTab
         {exporter.dialog}
         {properties.dialog}
         {printer.dialog}
+        {templates.dialog}
         {palette ? <CommandPalette onClose={() => setPalette(false)} /> : null}
         {shortcuts ? <ShortcutsDialog frame={frameKeys} kit={kitShortcuts} {...(shell.hiddenCommands ? { hidden: shell.hiddenCommands } : {})} onClose={() => setShortcuts(false)} /> : null}
       </ShellFrame>

@@ -66,6 +66,17 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
     with `kition_kit::session::fork_embedded(file, schema, find, replace)` and the container
     functions of its `EmbeddedKdmState`. Page and headless fork with one function,
     `kition_kdm::file_fork::fork_file`, which `FileIdentity::fork` now calls.
+  - The shared template gallery in `@kition/sdk/editor`'s editor frame (`useTemplates`): File ▸
+    New… for a host that lists `template.list` and not `file.new` (TH4, UI-V8; the host's
+    `file.new` wins), the templates grouped by category with plain-text names and `data:`
+    thumbnails only, a chosen one opened as a new, unsaved document; File ▸ Save as Template…
+    (`template.save`, packed when the document refers to attachments); the notice that comments and
+    history are kept once the document is saved (TH8), also for a template the host handed. The
+    template services go out only from a person's gesture (TH2): `connectHost`'s `service` refuses
+    them with `no-gesture` otherwise, `template.list` also while a New dialog shows
+    (`holdNewDialog`, `templateGestureAllowed`). `openTemplate` takes an engine loader and
+    `saveAsTemplate` a bytes loader, so the gesture is taken before they wait. A kit gets all of it
+    by passing `formats` and `engine` to `connectHost`.
 - Breaking: the document's "replica" is now called its KDM state, in every name, with no aliases.
   Stored bytes are unchanged. Kits re-pin to follow the kit module contract.
 

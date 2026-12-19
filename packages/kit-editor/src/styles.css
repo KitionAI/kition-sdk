@@ -1011,3 +1011,35 @@ body {
   border: 0;
   box-shadow: none;
 }
+
+/* The shared template gallery (KitTemplates 1.0 TH4): the host's templates by category. */
+.kui-template-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: min(60vh, 520px);
+  overflow: auto;
+}
+
+.kui-template-category {
+  margin: 0 0 8px;
+  color: var(--kit-text-muted);
+  font-size: var(--kit-font-size-sm, 12px);
+  font-weight: 600;
+}
+
+.kui-template-thumbnail {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  border-radius: var(--kit-radius-control, 6px);
+  background: var(--kit-surface-muted);
+}
+
+.kui-template-name {
+  overflow: hidden;
+  color: var(--kit-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
