@@ -1,0 +1,31 @@
+format: 1
+id: sdk.host.comments-part/commit
+feature: sdk.host.comments-part
+intent: >-
+  A document's comments part (comments.json, kition-comments/1) holds its threads as comment.list
+  reads them, each comment with its mentions, and is checked whole by one reader in Rust and in
+  TypeScript; it is written with the KDM state in one commit (the document store never reads new
+  comments with an old state, the gateway carries it with the KDM state, the embed commits both over
+  the version it read and refuses a commit over another editor's); a home part makes the KDM state's
+  threads its own on opening, and a mirror part only gives back user ids the file cannot hold.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/kition-kdm/src/comments_part.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, filter: "comments_part::" }
+  - cargo-test: { package: kition-kit, filter: "comments::tests::a_" }
+  - cargo-test: { package: kition-kit, filter: "comments::tests::the_list_gives_mentions" }
+  - cargo-test: { package: kition-document-store, filter: "entry::tests::" }
+  - cargo-test: { package: kition-kits-http, test: page_routes, filter: the_comments_part_is_kept_with_the_kdm_state }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-host/src/history.test.ts, -t, comments part] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/handlers.test.ts, -t, commits the comments part] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/mount.test.ts, -t, refuses storage.replica] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/gateway-page/test/page.test.ts, -t, comments part] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-18"
+timeout_s: 120

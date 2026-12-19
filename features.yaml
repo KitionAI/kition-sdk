@@ -2434,6 +2434,23 @@ features:
     cases:
       - sdk.host.document-store/store
     since: "2026-12-18"
+  - id: sdk.host.comments-part
+    title: "A document's comments part (comments.json, kition-comments/1: the threads as comment.list reads them, with mentions) is checked by one reader in Rust and TypeScript, written with the KDM state in one commit by every host (the document store, kition gateway, the embed's storage.documentData, the dev host), and reconciled into the document on opening: a home part makes the threads its own, a mirror part only gives back user ids"
+    dimension: [data-safety, collab]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-kdm/src/comments_part.rs
+      - crates/kition-kit/src/comments.rs
+      - crates/kition-document-store/src/entry.rs
+      - packages/kit-ui-protocol/src/index.ts
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+      - packages/embed/src/documentData.ts
+      - packages/embed/src/handlers.ts
+      - packages/embed-server/src/server.ts
+    cases:
+      - sdk.host.comments-part/commit
+    since: "2026-12-18"
   - id: sdk.cli.gateway
     title: "kition gateway --workspace serves one workspace's kits on 127.0.0.1 as the one process that holds them: a JSON ready line on stdout without the token, a 0600 lockfile under KITION_HOME/run/ with the token, one gateway per canonical workspace (exit 3 for a second, a stale lockfile replaced), and a clean stop on SIGINT, SIGTERM, SIGHUP, stdin closing (--stdin-lifetime) or idleness (--idle-timeout); kition doctor names the running gateways"
     dimension: [platform, ai]

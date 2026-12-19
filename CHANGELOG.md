@@ -14,7 +14,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   | `kition_kdm::replica`, `transact_replica`, `ToolIds::of_replica`, `replica_of`, `from_replica`, `.replica()` | `kition_kdm::kdm_state`, `transact_kdm_state`, `ToolIds::of_kdm_state`, `kdm_state_of`, `from_kdm_state`, `.kdm_state()` |
   | `open_with_replica`, `model_open_replica`, `carry_replica_objects`, `with_replica_port`, `__export_live_replica!` | `open_with_kdm_state`, `model_open_kdm_state`, `carry_kdm_state_objects`, `with_kdm_state_port`, `__export_live_kdm_state!` |
   | Kit module members `openWithReplica`, `hasReplica` | `openWithKdmState`, `hasKdmState` |
-  | `StoredReplica`, `WrittenReplica`, `ReplicaStore`, `KitConnection.replica`, `editor.replicaVersion()` | `StoredKdmState`, `WrittenKdmState`, `KdmStateStore`, `KitConnection.kdmState`, `editor.kdmStateVersion()` (the embed option `storage.replica` keeps its name) |
+  | `StoredReplica`, `WrittenReplica`, `ReplicaStore`, `KitConnection.replica`, `editor.replicaVersion()` | `StoredKdmState`, `WrittenKdmState`, `KdmStateStore`, `KitConnection.kdmState`, `editor.kdmStateVersion()` (the embed option `storage.replica` became `storage.documentData`, below) |
   | Kit UI protocol `host/replicaRead`, `host/replicaWrite`, `replica/*`; host handlers `replicaRead`, `replicaWrite`, `replicaChanged` | `host/kdmStateRead`, `host/kdmStateWrite`, `kdmState/*`; `kdmStateRead`, `kdmStateWrite`, `kdmStateChanged` |
   | Capability and Kit Process Protocol host service `replica`; `replica.read`, `replica.write` | `kdm-state`; `kdmState.read`, `kdmState.write` |
   | `KITION_KIT_MOCK_REPLICA`, `KITION_KIT_MOCK_FILE_REPLICA` | `KITION_KIT_MOCK_KDM_STATE`, `KITION_KIT_MOCK_FILE_KDM_STATE` |
@@ -31,6 +31,44 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   their own, not the store's writer lock. `kition mcp` and `kition gateway` delete
   `.kition/replicas/` and `.kition/drafts/` when they start (not moved: unmerged drafts and the
   gateway's KDM states are dropped once).
+- Breaking: the embed's `storage.replica` is replaced by `storage.documentData`, with no alias:
+  `{ read(fileId, parts) → { kdmState?, comments?, version }, commit(fileId, parts, { fileVersion,
+  expected }) → { version } }`, parts `kdmState` (opaque `{ snapshot, blobs, fileStamp }`) and
+  `comments` (the comments part, `KitionComments`). A commit writes every part it is given or none,
+  and throws `EmbedConflictError` when the data's version is not `expected` (the kit then says the
+  document's data was not kept, and the page hears `conflict`). `mount` throws a `TypeError` naming
+  `storage.documentData` when a page still gives `storage.replica`, so its documents' data is not
+  lost unseen. `KdmStateStore` is gone; the embed server's `GET`/`PUT /v1/replica` and callbacks
+  `{callbackUrl}/files/{file}/replica` are `/v1/document-data` and `{callbackUrl}/files/{file}/data`
+  (one body: the KDM state's length, the KDM state, the comments part's JSON; `X-Kition-Data-Version`,
+  a commit guarded by `If-Match` or `If-None-Match: *`, `409` when the data moved on;
+  `documentDataBody`, `splitDocumentData`).
+- Breaking: the comments part, `comments.json` (`kition-comments/1`, document-data standard section
+  5): `{ format, role: "home" | "mirror", file: { sha256 }, threads }`, the threads as
+  `comment.list` reads them. `kition_kdm::comments_part` and `@kition/kit-ui-protocol`'s
+  `KitionComments` and `parseKitionComments` read and check it (format, ids, anchors as
+  `parseCommentAnchor` checks them, mentions against their body, sizes). Kit UI protocol UI-R8:
+  `host/kdmStateWrite` carries `comments` (absent or `null`: none, and a stored one is deleted) and
+  the host stores it with the KDM state in one commit; `host/kdmStateRead` answers it; a part that
+  does not check is refused (`-32602`). `@kition/kit-editor` takes it with every save and every
+  commenter write (the engine's `comment.list`, `role` `home` for the extensions of the kit's new
+  `kit.json` `collaboration.comments.home`, `KitModuleManifest.commentsHome`, else `mirror`).
+  `kition-document-store` keeps it as `.kition/data/<fileId>/comments.json`, committed with
+  `state.bin` (staged as `comments.json.next`, named by the manifest's pending write); `kition
+  gateway`'s `/kits/kdm-state` carries it at the body's end (`Kition-Comments-Length`).
+- On opening, a kit's engine reconciles the stored comments part into the document once, whether or
+  not the stored snapshot opened (`reconcileComments`, from `export_kit_session!`;
+  `KitSession::reconcile_comments`, `kition_kit::comments::reconciled`): `home` makes the threads
+  the part's (missing ones made under their ids, changed ones written, others deleted, one `system`
+  change labelled `comments`); `mirror` keeps the file's and only gives back the authors' and
+  mentioned people's user ids, by comment id. Kits get it when they re-pin; until then they open as
+  before.
+- `comment.list` gives each comment's `mentions` (`kdm.CommentMentions`) when it has any, in its
+  answer and its output schema.
+- Breaking: the embed's `comments` and `commentChanged` events name threads `thread:<id>` and comments
+  `comment:<id>` (was the bare KDM object id), the same strings as `comment.list`, the comments part
+  and the comment commands' parameters. PDF and Design, whose comment commands are their own, keep
+  their own ids in their commands.
 - Breaking: a draft's `mode` `"replica"` is `"kdmState"`, and `replicaError` is `kdmStateError`
   (`draft.json`, `drafts list`, `drafts compare`, `@kition/script`'s `WorkspaceDraft`).
 - Breaking: the dev host's `replica` option and `?replica=1` are `kdmState` and `?kdm-state=1`.
