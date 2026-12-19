@@ -1,0 +1,28 @@
+format: 1
+id: sdk.template.conformance/kit-check
+feature: sdk.template.conformance
+intent: >-
+  A kit runs the template conformance check (kition_headless::template_ready, KitTemplates 1.0
+  section 12) from one test file naming its sample templates, a probe for the comments and past
+  its files hold, and its backend. In process on a card kit whose files embed their KDM state, it
+  passes when the samples say the truth: a template holding a KDM state gives two documents with
+  internal ids of their own that refuse each other's changes, a template format is written as its
+  document format with its losses, comments go only with keep (in the file and as a package's
+  home comments part), a template package's objects go with the new document, which still opens
+  once the template is gone, a missing object is reported and the document still made, Markdown
+  stays byte for byte, and the refusals write nothing. A loss, a comment count or a past declared
+  wrong, a kept past, rewritten Markdown, a kit that keeps KDM states without a sample holding one,
+  a template format without a sample and a kit that does not serve the request are each named.
+  Through the mock kit's executable (check_executable, as Kition's kition-kit-conformance runs
+  check 16) it passes and names a wrong declaration; on the reference grid kit it passes.
+layer: gate
+source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B4), license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - cargo-test: { package: kition-headless, filter: template_ready_tests }
+  - cargo-test: { package: grid-kit-headless, test: templates }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

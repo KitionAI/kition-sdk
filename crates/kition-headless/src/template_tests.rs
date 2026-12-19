@@ -41,7 +41,7 @@ fn schema() -> Arc<Schema> {
 }
 
 /// Where a card file keeps its KDM state.
-struct CardFile;
+pub(super) struct CardFile;
 
 impl EmbeddedKdmState for CardFile {
     fn schema(&self) -> Arc<Schema> {
@@ -68,7 +68,7 @@ fn read_card(bytes: &[u8]) -> (String, Option<DocId>) {
     (text.split_once(MARK).map_or(text.as_str(), |(body, _)| body).to_owned(), identity)
 }
 
-fn card_with_state(body: &str) -> Vec<u8> {
+pub(super) fn card_with_state(body: &str) -> Vec<u8> {
     let mut state = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
     state
         .transact(&KdmOrigin::person("person:test"), |tx| {
@@ -80,7 +80,7 @@ fn card_with_state(body: &str) -> Vec<u8> {
     format!("{body}{MARK}{}", base64::encode(&state.content_snapshot().unwrap())).into_bytes()
 }
 
-struct Cards;
+pub(super) struct Cards;
 
 impl KitDocument for Cards {
     fn open(_: &str, _: &[u8]) -> Result<Self, String> {
@@ -223,7 +223,7 @@ fn run<D: KitDocument + Send + 'static>(
     instantiate(&folder.host(), kit, "kit.cards", request)
 }
 
-fn picture(bytes: &[u8]) -> (String, Object) {
+pub(super) fn picture(bytes: &[u8]) -> (String, Object) {
     (kition_kit::kdm::asset::sha256_hex(bytes), Object { bytes: bytes.to_vec(), mime: "image/png".into() })
 }
 

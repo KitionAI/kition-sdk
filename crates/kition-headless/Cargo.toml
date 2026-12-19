@@ -15,6 +15,8 @@ workspace = true
 kition-kit = { path = "../kition-kit", features = ["session"] }
 kition-kit-host = { path = "../kition-kit-host" }
 kition-kit-server = { path = "../kition-kit-server" }
+# `template_ready` writes and reads template packages.
+kition-package = { path = "../kition-package" }
 serde_json = { workspace = true }
 png = "0.17"
 # `agent_ready::workspace_only` drives a launched kit through kition-kit-host.
@@ -22,4 +24,3 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [dev-dependencies]
 grid-kit = { path = "../../examples/grid-kit" }
-kition-package = { path = "../kition-package" }

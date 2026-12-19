@@ -3139,3 +3139,15 @@ features:
     paths: [schemas/kit.schema.json, tools/check-manifest.mjs, tools/check-manifest.test.mjs]
     cases: [sdk.template.manifest/instantiates-as]
     since: "2026-12-19"
+
+  - id: sdk.template.conformance
+    title: The template conformance check a kit runs from its own tests (KitTemplates 1.0 section 12, the kits' engine row; kition_headless::template_ready), in process on its backend or through its headless executable (the core of Kit Process Protocol check 16)
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-headless/src/template_ready.rs
+      - crates/kition-headless/src/template_ready_tests.rs
+      - examples/grid-kit-headless/tests/templates.rs
+    cases: [sdk.template.conformance/kit-check]
+    since: "2026-12-19"

@@ -29,6 +29,13 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
     the attachments it refers to) and composes what an instantiation writes.
   - `kition-kit-process-protocol` now depends on `kition-kdm` always (the result lists
     `kdm.AssetRef`s); its `seconds` feature no longer adds it.
+  - The template conformance check a kit runs from its own tests:
+    `kition_headless::template_ready::check(manifest, templates, probe, backend)` (in process) and
+    `check_executable` (through the kit's headless executable). A `Template` is a sample file with
+    the comments and past it holds, the losses it reports and the objects of its attachments; a
+    `TemplateProbe` counts comments and past in the kit's files (`kdm_comments` for those kept in
+    a KDM state). It checks internal ids, formats and losses, no history, comments only with
+    `keep`, attachments, byte-standard `.md`, `.html` and `.dxf`, and the refusals.
 - Breaking: the document's "replica" is now called its KDM state, in every name, with no aliases.
   Stored bytes are unchanged. Kits re-pin to follow the kit module contract.
 

@@ -23,6 +23,7 @@
 
 pub mod agent_ready;
 mod folder;
+pub mod template_ready;
 
 #[cfg(test)]
 mod test_support;
@@ -2213,5 +2214,7 @@ mod font_tests;
 mod gate_tests;
 #[cfg(test)]
 mod hosting_tests;
+#[cfg(test)]
+mod template_ready_tests;
 #[cfg(test)]
 mod template_tests;
