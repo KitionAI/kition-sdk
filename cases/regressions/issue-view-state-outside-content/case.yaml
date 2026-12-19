@@ -3,8 +3,8 @@ id: regressions/issue-view-state-outside-content
 feature: sdk.ui.view-state
 intent: >-
   A person's view state never reaches the document: a save that keeps view state writes it only
-  to the host's view-state store, and neither the file's bytes nor the stored replica hold any of
-  it; the gateway keeps it outside the workspace, so no workspace file (the replica store
+  to the host's view-state store, and neither the file's bytes nor the stored KDM state hold any of
+  it; the gateway keeps it outside the workspace, so no workspace file (the KDM state store
   included) holds it.
 layer: gate
 dimension: data-safety
@@ -15,7 +15,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/replica.test.ts, -t, stays out of the document]
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kdmState.test.ts, -t, stays out of the document]
 expected:
   - actual: out:exec
     compare: exit

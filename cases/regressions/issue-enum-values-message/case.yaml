@@ -16,7 +16,7 @@ input: []
 steps:
   - cargo-test: { package: kition-kdm, test: schema, filter: refusal }
   - exec:
-      cmd: [pnpm, exec, vitest, run, packages/kdm/test/schema.test.ts, packages/kdm/test/replica.test.ts]
+      cmd: [pnpm, exec, vitest, run, packages/kdm/test/schema.test.ts, packages/kdm/test/kdmState.test.ts]
 expected:
   - actual: out:exit
     compare: exit

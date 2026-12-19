@@ -5,7 +5,7 @@ intent: >-
   A merged draft is one undo step of the person who accepts it, also when an agent made the draft
   and the merge is recorded with the agent's origin (KitModel M12a, data model 6.6 D9), and the
   merge answers the scope it recorded the step in, so a kit that keeps an undo history of its own
-  records the step there and not in the agent's: Replica::merge_changes answers DraftMerge
+  records the step there and not in the agent's: KdmState::merge_changes answers DraftMerge
   (objects, scope: person; none for an empty draft or a system origin), KitSession::merge_changes
   (scope, damage), and the engine member mergeChanges `{damage, summary, scope}`. Four kits put an
   agent's merged draft in their own agent history because nothing said otherwise.

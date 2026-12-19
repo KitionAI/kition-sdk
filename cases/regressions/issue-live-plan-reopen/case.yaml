@@ -3,7 +3,7 @@ id: regressions/issue-live-plan-reopen
 feature: sdk.agent.live-editor
 intent: >-
   With undo history in an open slide deck, the shipped editor worker can plan
-  another slide and its background on the current replica before applying either edit.
+  another slide and its background on the current KDM state before applying either edit.
 layer: gate
 source: { kind: issue, from: "a DeepSeek Harness real-model run (2026-12-01)", license: owned }
 input: []

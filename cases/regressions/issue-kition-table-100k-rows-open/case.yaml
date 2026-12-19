@@ -3,7 +3,7 @@ id: regressions/issue-kition-table-100k-rows-open
 feature: sdk.model.undo-footprint
 intent: >-
   An import made while neither undo scope has a step to undo or redo keeps no notes of the
-  registers it wrote, in Rust and in TypeScript, while an import after a step of the replica's own
+  registers it wrote, in Rust and in TypeScript, while an import after a step of the KDM state's own
   is still noted and survives the person's undo. Before, loading a table replayed its stored
   changes as imports and kept a note of every cell they wrote.
 layer: gate

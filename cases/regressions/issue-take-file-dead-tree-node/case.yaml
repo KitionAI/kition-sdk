@@ -2,11 +2,11 @@ format: 1
 id: regressions/issue-take-file-dead-tree-node
 feature: sdk.model.content-snapshot
 intent: >-
-  A file taken into the host's stored replica by its state (take_file falling back to write_state)
+  A file taken into the host's stored KDM state by its state (take_file falling back to write_state)
   adds no tree node for a deleted object: the KDM keeps a deleted object's node and the file's
-  canonical state names it, and when the stored replica holds that same dead node, the written
+  canonical state names it, and when the stored KDM state holds that same dead node, the written
   state equals the file's, with one node for the deleted object. Before, write_tree did not see
-  the stored replica's dead node and created a second one whenever the tree had other changes.
+  the stored KDM state's dead node and created a second one whenever the tree had other changes.
 layer: gate
 source: { kind: issue, from: kition-layout fe73c628 (a workaround in bindings/wasm/tests/content_file.rs live_state), license: owned }
 input: []

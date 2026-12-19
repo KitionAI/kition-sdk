@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-write-state-required-refs
 feature: sdk.model.content-snapshot
 intent: >-
-  A file taken into the host's stored replica by its state (take_file falling back to write_state)
+  A file taken into the host's stored KDM state by its state (take_file falling back to write_state)
   makes objects whose schema has required refs: each new object is made with its registers and refs
   together, two objects that name each other included, and the written state equals the file's.
   Before, write_state made new objects with their plain registers only and set refs afterwards, so

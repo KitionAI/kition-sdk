@@ -7,7 +7,7 @@ source: { kind: synthetic, from: Mock board document and editor port, license: o
 input: []
 steps:
   - cargo-test: { package: kition-kit, test: model, filter: exchange_follows_a_replacement_document, features: [session] }
-  - cargo-test: { package: kition-headless, filter: premise_plan_can_replace_its_replica }
+  - cargo-test: { package: kition-headless, filter: premise_plan_can_replace_its_kdm_state }
 expected:
   - { actual: exit, compare: exit, value: 0 }
 since: "2026-11-16"

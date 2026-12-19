@@ -2,7 +2,7 @@ format: 1
 id: sdk.ui.checkpoints/browser-session
 feature: sdk.ui.checkpoints
 intent: >-
-  A kit editor in a browser under kit-dev-host keeping the replica and checkpoints: the person
+  A kit editor in a browser under kit-dev-host keeping the KDM state and checkpoints: the person
   types, the host saves the file and its stored snapshot and records a checkpoint, the document
   reopens with the stored snapshot (its version going on), an agent's draft edit stays out of the
   document until the host merges it, and restoring the checkpoint gives back the saved text, on

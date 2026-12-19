@@ -4,7 +4,7 @@ feature: sdk.gateway.page
 intent: >-
   The page finds the gateway's root under any prefix and through a signed address, names workspace
   files relatively and never a hidden one for a kit, gives a file to the kit that edits it over one
-  that views it (.html to the HTML kit, not Doc), keeps replicas in the gateway's framing; its Kit AI
+  that views it (.html to the HTML kit, not Doc), keeps KDM states in the gateway's framing; its Kit AI
   bridge lists the open document with the kit's capabilities, answers version, changes and premise
   from the editor, passes the gateway's planned call context and steps through, answers the
   document as the headless path does (no editor state, no session bookkeeping), drops the batch's

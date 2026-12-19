@@ -2,7 +2,7 @@ format: 1
 id: sdk.editor.history-authors/batch-objects
 feature: sdk.editor.history-authors
 intent: >-
-  Each ordered batch identifies its changed objects and placements, including owned children. The open replica, kit session and headless document keep their version and state.
+  Each ordered batch identifies its changed objects and placements, including owned children. The open KDM state, kit session and headless document keep their version and state.
 layer: gate
 dimension: collab
 source: { kind: synthetic, from: co-editing color rules, license: owned }

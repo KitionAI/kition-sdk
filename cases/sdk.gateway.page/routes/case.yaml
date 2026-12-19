@@ -11,7 +11,7 @@ intent: >-
   the page but not /api/v1/gateway or /api/v1/mcp/kits, and ends when expired or ended; it gets
   signed URLs of editor packages and kit files only, stable within their window. A save over another
   version than the editor read is refused as file_conflict and overwrites nothing; a save answers
-  the file's new version stamp. An editor's replica is kept beside its document and read back,
+  the file's new version stamp. An editor's KDM state is kept beside its document and read back,
   none for another kit, nothing outside the workspace.
 layer: gate
 dimension: security

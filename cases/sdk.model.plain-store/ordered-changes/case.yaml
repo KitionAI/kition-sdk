@@ -15,7 +15,7 @@ input: []
 steps:
   - cargo-test: { package: kition-kdm, filter: "store::" }
   - cargo-test: { package: kition-kdm, test: versions }
-  - cargo-test: { package: kition-kdm, filter: "replica::tests::" }
+  - cargo-test: { package: kition-kdm, filter: "kdm_state::tests::" }
 expected:
   - { actual: exit, compare: exit, value: 0 }
 timeout_s: 300

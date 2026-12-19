@@ -3,7 +3,7 @@ id: sdk.agent.draft-objects/review
 feature: sdk.agent.draft-objects
 intent: >-
   Review any declared object model with the receipt vocabulary and ids: created values,
-  changed field before/after values, moved positions and deleted objects. Replica drafts and
+  changed field before/after values, moved positions and deleted objects. KDM state drafts and
   file drafts whose kits can export their states agree with receipts, including integer ids,
   named held objects and map leaves. Compare never modifies the file or the draft. Large
   comparisons cap objects, fields, texts and values and count every omission in truncated.

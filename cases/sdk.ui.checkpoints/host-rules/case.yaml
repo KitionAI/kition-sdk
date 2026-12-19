@@ -3,7 +3,7 @@ id: sdk.ui.checkpoints/host-rules
 feature: sdk.ui.checkpoints
 intent: >-
   A host library offers checkpoints only when the embedder supplies their handlers and keeps the
-  replica; a checkpoint is recorded only in the replica write that holds its version; it refuses,
+  KDM state; a checkpoint is recorded only in the KDM state write that holds its version; it refuses,
   before the handler runs, a label over 200 characters or a description over 2000 (too-long), an
   unknown id (not-found), and any update, delete or record of a checkpoint whose origin is not the
   kit's or of a read-only document (read-only); a read answers the snapshot the checkpoint keeps;

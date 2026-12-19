@@ -11,8 +11,8 @@ steps:
   - cargo-test: { package: kition-kdm, test: undo_and_imports, filter: an_import_placing_a_node_for_a_missing_object_is_refused_whole }
   - cargo-test: { package: kition-kdm, test: undo_and_imports, filter: a_merge_placing_a_node_for_an_object_the_document_deleted_is_refused }
   - cargo-test: { package: kition-kdm, test: undo_and_imports, filter: an_undo_puts_back_no_node_for_an_object_deleted_since }
-  - cargo-test: { package: kition-kdm, test: replica, filter: an_import_placing_a_node_without_an_object_is_refused_and_the_tree_reads_as_before }
-  - cargo-test: { package: kition-kdm, test: replica, filter: references_lists_and_trees_refuse_an_existing_target_of_another_type }
+  - cargo-test: { package: kition-kdm, test: kdm_state, filter: an_import_placing_a_node_without_an_object_is_refused_and_the_tree_reads_as_before }
+  - cargo-test: { package: kition-kdm, test: kdm_state, filter: references_lists_and_trees_refuse_an_existing_target_of_another_type }
 expected:
   - { actual: exit, compare: exit, value: 0 }
 since: "2026-11-24"

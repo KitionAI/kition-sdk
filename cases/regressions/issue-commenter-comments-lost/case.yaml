@@ -4,8 +4,8 @@ feature: sdk.editor.read-only
 dimension: data-safety
 intent: >-
   What a person who may only comment wrote was lost when the document closed: their comments live
-  in the replica, which the frame wrote only with a save of the file, and a read-only document is
-  not saved. Once a comment command changed the replica, the replica alone is written under the
+  in the KDM state, which the frame wrote only with a save of the file, and a read-only document is
+  not saved. Once a comment command changed the KDM state, the KDM state alone is written under the
   stamp of the file as it was read (no file write), the SDK's hosts keep it for a read-only
   document, and the next opening has it.
 layer: gate
@@ -15,7 +15,7 @@ source:
   license: owned
 input: []
 steps:
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/commenterReplica.test.tsx] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/commenterKdmState.test.tsx] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/handlers.test.ts, -t, commenter writes without saving] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-dev-host/src/history.test.ts, -t, commenter writes without a save] }
 expected:

@@ -4,7 +4,7 @@ feature: sdk.agent.live-editor
 intent: >-
   On a document open in an editor that lists `changes`, what the person changes between the
   agent's calls is journalled as theirs (`person`, or `other` when the editor did not say), with
-  its change set read from the editor's replica: the person's edit of another object is named in
+  its change set read from the editor's KDM state: the person's edit of another object is named in
   the next write's `others` and the write applies; the person's deletion or move of the write's
   target refuses it as `conflict` (`deleted`, `relocated` with where it is now), and nothing runs.
 layer: gate

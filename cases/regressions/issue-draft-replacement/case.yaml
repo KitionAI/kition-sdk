@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-draft-replacement
 feature: sdk.agent.headless-drafts
 intent: >-
-  Saving a replica draft during shutdown keeps the old file intact for an active reader.
+  Saving a KDM state draft during shutdown keeps the old file intact for an active reader.
   A reader opening the same path after replacement sees the complete new file.
 layer: gate
 source:

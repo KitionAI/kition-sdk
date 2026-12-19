@@ -5,9 +5,9 @@ intent: >-
   Writes a kit computes from its own view after a draft's merge (Kition Table's repair renaming a
   field both sides added, Kition PDF's projection sync after the reloaded view, Kition Slide's text
   reflow and renumbered slide file ids), which the repair inside the merge cannot compute, join the
-  merge's undo step (Replica::transact_in_step, KitSession::execute_in_step, record_in_step and
+  merge's undo step (KdmState::transact_in_step, KitSession::execute_in_step, record_in_step and
   merge_changes_with), whatever their origin: one Undo gives back the exact state hash before the
-  merge, one Redo the merge with them. Only the step holding the replica's newest change can be
+  merge, one Redo the merge with them. Only the step holding the KDM state's newest change can be
   joined; follow-ups that take back all the merge did leave no step. Before, such writes were
   separate system changes that Undo left in place.
 layer: gate

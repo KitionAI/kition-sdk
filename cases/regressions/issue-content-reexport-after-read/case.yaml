@@ -3,8 +3,8 @@ id: regressions/issue-content-reexport-after-read
 feature: sdk.model.content-snapshot
 intent: >-
   An unchanged save writes the same bytes whatever was read in between: a content snapshot taken
-  after the replica's whole state was read (state_json, state_hash) equals the one taken before,
-  in Rust and TypeScript, for a replica made here, one loaded from a file and one loaded from a
+  after the KDM state's whole state was read (state_json, state_hash) equals the one taken before,
+  in Rust and TypeScript, for a KDM state made here, one loaded from a file and one loaded from a
   full snapshot. Before, the first read of the minimum schema version created the engine's empty
   root map schemaRaises, which the next export wrote, so the file changed with no edit.
 layer: gate

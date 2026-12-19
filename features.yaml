@@ -128,15 +128,15 @@ features:
     dimension: [function, collab]
     priority: P0
     status: has
-    paths: [crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/tx.rs, packages/kdm/src/replica.ts, crates/kition-kit/src/session/mod.rs]
+    paths: [crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/tx.rs, packages/kdm/src/kdmState.ts, crates/kition-kit/src/session/mod.rs]
     cases: [regressions/issue-c8-fix-22-undo, regressions/issue-c8-fix-22-undo-repair, regressions/issue-c8-fix-22-undo-prefix, regressions/issue-kition-table-100k-rows, regressions/issue-kition-table-100k-rows-open, regressions/issue-kition-table-bulk-write]
     since: "2026-11-16"
   - id: sdk.model.changed-map-writes
-    title: A replica reports the map keys written in changed objects with their values, so a projection reads nothing back
+    title: A KDM state reports the map keys written in changed objects with their values, so a projection reads nothing back
     dimension: [performance, data-safety]
     priority: P1
     status: has
-    paths: [crates/kition-kdm/src/changes.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/tx.rs]
+    paths: [crates/kition-kdm/src/changes.rs, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/tx.rs]
     cases: [regressions/issue-kition-table-bulk-write-changes]
     since: "2026-11-18"
   - id: sdk.model.register-undo
@@ -144,11 +144,11 @@ features:
     dimension: [performance, collab, data-safety]
     priority: P0
     status: has
-    paths: [crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/read.rs]
+    paths: [crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/read.rs]
     cases: [sdk.model.register-undo/as-engine-steps, regressions/issue-kdm-bulk-undo-memory, regressions/issue-kdm-mixed-undo-memory, regressions/issue-kdm-undo-step-that-changed-nothing]
     since: "2026-11-18"
   - id: sdk.model.projected-objects
-    title: Kit-computed objects participate in the object model without replica storage
+    title: Kit-computed objects participate in the object model without KDM state storage
     dimension: [function, collab, ai]
     priority: P1
     status: has
@@ -156,19 +156,19 @@ features:
     cases: [regressions/issue-c8-fix-21-projections, regressions/issue-c8-fix-21-projection-adapters, regressions/issue-c8-fix-21-projected-model, regressions/issue-c8-fix-21-projected-receipts, regressions/issue-c8-fix-21-projected-storage, regressions/issue-c8-fix-21-projected-env, regressions/issue-c8-fix-21-projected-human, regressions/issue-c8-fix-21-projected-placement, regressions/issue-script-engine-projections]
     since: "2026-11-16"
   - id: sdk.model.new-document
-    title: A replica copies as a new document with its own docId, the source's objects and no history
+    title: A KDM state copies as a new document with its own docId, the source's objects and no history
     dimension: [function, collab, data-safety]
     priority: P0
     status: has
-    paths: [crates/kition-kdm/src/replica.rs, packages/kdm/src/replica.ts]
+    paths: [crates/kition-kdm/src/kdm_state.rs, packages/kdm/src/kdmState.ts]
     cases: [sdk.model.new-document/copy]
     since: "2026-11-19"
   - id: sdk.model.content-snapshot
-    title: A person's file holds the document's content with no history; a file taken into the replica a host stored is written over it by object id
+    title: A person's file holds the document's content with no history; a file taken into the KDM state a host stored is written over it by object id
     dimension: [data-safety, collab, conversion]
     priority: P0
     status: has
-    paths: [crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/read.rs, crates/kition-kdm/src/tx.rs, packages/kdm/src/replica.ts, crates/kition-kit/src/session/mod.rs, crates/kition-kit/src/session/state.rs, crates/kition-kit/src/lib.rs, crates/kition-headless/src/lib.rs, packages/kit-editor/src/engine/kitEngine.worker.ts, crates/kition-kit/src/testing.rs]
+    paths: [crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/read.rs, crates/kition-kdm/src/tx.rs, packages/kdm/src/kdmState.ts, crates/kition-kit/src/session/mod.rs, crates/kition-kit/src/session/state.rs, crates/kition-kit/src/lib.rs, crates/kition-headless/src/lib.rs, packages/kit-editor/src/engine/kitEngine.worker.ts, crates/kition-kit/src/testing.rs]
     cases: [regressions/issue-content-reexport-after-read, regressions/issue-take-file-dead-tree-node, regressions/issue-write-state-required-refs]
     since: "2026-11-22"
   - id: sdk.model.plain-store
@@ -176,7 +176,7 @@ features:
     dimension: [data-safety, function, performance]
     priority: P0
     status: has
-    paths: [crates/kition-kdm/src/store/**, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/read.rs, crates/kition-kdm/src/content.rs, crates/kition-kdm/src/ids.rs, crates/kition-kdm/tests/versions.rs, crates/kition-kdm/tests/large/**, crates/kition-kdm/tests/large_map_memory.rs, crates/kition-kdm/tests/large_objects_memory.rs, crates/kition-kdm/tests/large_documents.rs, crates/kition-kdm/src/tool_ids.rs, crates/kition-kdm/tests/reply_costs.rs, crates/kition-kdm/tests/write_costs.rs, crates/kition-kdm/examples/write_path.rs, crates/kition-kit/src/session/web.rs]
+    paths: [crates/kition-kdm/src/store/**, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/read.rs, crates/kition-kdm/src/content.rs, crates/kition-kdm/src/ids.rs, crates/kition-kdm/tests/versions.rs, crates/kition-kdm/tests/large/**, crates/kition-kdm/tests/large_map_memory.rs, crates/kition-kdm/tests/large_objects_memory.rs, crates/kition-kdm/tests/large_documents.rs, crates/kition-kdm/src/tool_ids.rs, crates/kition-kdm/tests/reply_costs.rs, crates/kition-kdm/tests/write_costs.rs, crates/kition-kdm/examples/write_path.rs, crates/kition-kit/src/session/web.rs]
     cases: [sdk.model.plain-store/ordered-changes, regressions/issue-kdm-undo-trimmed-log, regressions/issue-kdm-undo-tree-places, regressions/issue-kdm-import-schema-checks, regressions/issue-kdm-linear-costs, regressions/issue-kdm-undo-after-undo, regressions/issue-kdm-redo-order, regressions/issue-kdm-large-documents, regressions/issue-kdm-reply-costs, regressions/issue-kdm-write-path]
     since: "2026-11-24"
   - id: sdk.model.undo-outcome
@@ -184,15 +184,15 @@ features:
     dimension: [function, collab]
     priority: P1
     status: has
-    paths: [crates/kition-kdm/src/replica.rs, crates/kition-kdm/tests/undo_nothing.rs, crates/kition-kit/src/session/mod.rs, crates/kition-kit/tests/session.rs, docs/platform/data-model.md]
+    paths: [crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/tests/undo_nothing.rs, crates/kition-kit/src/session/mod.rs, crates/kition-kit/tests/session.rs, docs/platform/data-model.md]
     cases: [sdk.model.undo-outcome/steps-taken, sdk.model.undo-outcome/session-steps]
     since: "2026-11-24"
   - id: sdk.model.draft-merge
-    title: "A draft merges into a document that changed since it was made by field kind (data model 6.6, D1 to D9): registers and map keys by value, texts strictly, lists and trees by item with the draft's positions carried over the document's; a refusal names each collision (Replica::merge_conflicts)"
+    title: "A draft merges into a document that changed since it was made by field kind (data model 6.6, D1 to D9): registers and map keys by value, texts strictly, lists and trees by item with the draft's positions carried over the document's; a refusal names each collision (KdmState::merge_conflicts)"
     dimension: [function, collab, data-safety]
     priority: P0
     status: has
-    paths: [crates/kition-kdm/src/merge.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/store/transform.rs, crates/kition-kdm/tests/merge_rules.rs, crates/kition-kdm/tests/marks.rs, crates/kition-kdm/tests/draft.rs, crates/kition-kdm/tests/merge_no_change.rs, crates/kition-kdm/tests/merge_tree_undo.rs, crates/kition-kdm/tests/undo_scopes.rs, crates/kition-kit/src/session/mod.rs, crates/kition-kit/src/session/web.rs, crates/kition-kit/tests/session.rs, crates/kition-kit/tests/model.rs, packages/kit-editor/src/engine/kitDraft.ts, packages/kit-editor/src/engine/kitDraft.test.ts, docs/platform/data-model.md, docs/platform/kits/engine.md]
+    paths: [crates/kition-kdm/src/merge.rs, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/store/transform.rs, crates/kition-kdm/tests/merge_rules.rs, crates/kition-kdm/tests/marks.rs, crates/kition-kdm/tests/draft.rs, crates/kition-kdm/tests/merge_no_change.rs, crates/kition-kdm/tests/merge_tree_undo.rs, crates/kition-kdm/tests/undo_scopes.rs, crates/kition-kit/src/session/mod.rs, crates/kition-kit/src/session/web.rs, crates/kition-kit/tests/session.rs, crates/kition-kit/tests/model.rs, packages/kit-editor/src/engine/kitDraft.ts, packages/kit-editor/src/engine/kitDraft.test.ts, docs/platform/data-model.md, docs/platform/kits/engine.md]
     cases: [sdk.model.draft-merge/per-kind, sdk.model.draft-merge/disjoint-edits, sdk.model.draft-merge/kit-shapes, sdk.model.draft-merge/undo-scope, sdk.model.draft-merge/session-lists, sdk.model.draft-merge/repair-in-step, sdk.model.draft-merge/tree-undo, regressions/issue-kdm-compare-costs, regressions/issue-merge-repair-reads-text, regressions/issue-draft-preview-repaired, regressions/issue-draft-picture-repaired, regressions/issue-draft-after-person-edit, regressions/issue-sheet-same-new-rows, regressions/issue-merge-changing-nothing, regressions/issue-merge-follow-up-in-step]
     since: "2026-11-25"
   - id: sdk.model.change-list-reader
@@ -263,7 +263,7 @@ features:
     cases: [regressions/issue-c8-fix-20-located-receipts]
     since: "2026-11-16"
   - id: sdk.agent.replica-reread
-    title: Rereads enumerate detached replica objects and let kits carry their identities across file reloads
+    title: Rereads enumerate detached KDM state objects and let kits carry their identities across file reloads
     dimension: [collab, data-safety]
     priority: P1
     status: has
@@ -918,10 +918,10 @@ features:
       - packages/kit-editor/src/engine/kitEngine.readOnly.test.ts
       - packages/kit-editor/src/engine/kitEngine.worker.ts
       - packages/kit-editor/src/engine/useKitDocument.ts
-      - packages/kit-editor/src/engine/commenterReplica.test.tsx
+      - packages/kit-editor/src/engine/commenterKdmState.test.tsx
       - packages/kit-editor/src/useKitSession.ts
       - packages/kdm/src/touched.ts
-      - packages/kit-editor/src/engine/replica.ts
+      - packages/kit-editor/src/engine/kdmState.ts
       - packages/kit-editor/src/engine/kitModule.ts
       - crates/kition-kit/src/session/state.rs
     cases:
@@ -1176,7 +1176,7 @@ features:
     status: has
     paths:
       - crates/kition-kdm/src/diff.rs
-      - crates/kition-kdm/src/replica.rs
+      - crates/kition-kdm/src/kdm_state.rs
       - crates/kition-kdm/tests/changes.rs
       - crates/kition-kdm/tests/fixtures/changes.json
       - crates/kition-kdm/tests/fixtures/attribution.json
@@ -1194,7 +1194,7 @@ features:
       - packages/kdm/src/schema.ts
       - crates/kition-kdm/src/tool_ids.rs
       - packages/kdm/src/diff.ts
-      - packages/kdm/src/replica.ts
+      - packages/kdm/src/kdmState.ts
       - crates/kition-kit/src/session/model.rs
       - crates/kition-headless/src/lib.rs
       - docs/platform/reference/kit-process-protocol.md
@@ -1726,7 +1726,7 @@ features:
       - sdk.ui.describe-file/checked
     since: "2026-12-16"
   - id: sdk.ui.checkpoints
-    title: Kits list, name and read the host's checkpoints of a document, recorded with the replica write of a save at the version that write carries (taken with the saved bytes, UI-R6), and change only their own (Kit UI protocol section 7m)
+    title: Kits list, name and read the host's checkpoints of a document, recorded with the KDM state write of a save at the version that write carries (taken with the saved bytes, UI-R6), and change only their own (Kit UI protocol section 7m)
     dimension: [function, data-safety]
     priority: P1
     status: has
@@ -1735,7 +1735,7 @@ features:
       - packages/kit-host/src/index.ts
       - packages/kit-editor/src/host.ts
       - packages/kit-editor/src/engine/kitHost.ts
-      - packages/kit-editor/src/engine/replica.ts
+      - packages/kit-editor/src/engine/kdmState.ts
       - packages/kit-editor/src/engine/useKitDocument.ts
       - packages/kit-editor/src/engine/kitEngine.worker.ts
       - packages/kit-editor/browser/session.mjs
@@ -1746,7 +1746,7 @@ features:
       - regressions/issue-checkpoint-version-at-save
     since: "2026-11-23"
   - id: sdk.ui.view-state
-    title: Kits keep a person's view state of a document with the host, outside the workspace, the replica and the file (Kit UI protocol section 7n)
+    title: Kits keep a person's view state of a document with the host, outside the workspace, the KDM state and the file (Kit UI protocol section 7n)
     dimension: [function, data-safety]
     priority: P1
     status: has
@@ -1754,7 +1754,7 @@ features:
       - packages/kit-ui-protocol/src/index.ts
       - packages/kit-host/src/index.ts
       - packages/kit-editor/src/host.ts
-      - packages/kit-editor/src/engine/replica.ts
+      - packages/kit-editor/src/engine/kdmState.ts
       - packages/embed/src/handlers.ts
       - packages/gateway-page/src/page/host.ts
       - crates/kition-kits-http/src/lib.rs
@@ -2508,7 +2508,7 @@ features:
       - sdk.gateway.editor-packages/serve
     since: "2026-11-19"
   - id: sdk.gateway.page
-    title: "kition gateway serves an editor page (/page/?path=<file>) that opens one workspace file in its kit's own editor over the Kit UI protocol (host read, stamp, version-checked atomic write, replicas, KitFiles, theme, locale, shortcuts, Menus only when narrow) and is the Kit AI bridge's window for it (kit/documents with the kit's capabilities; kit/call including version, changes and premise; reconnecting), under any proxy prefix with the proxy's token or opened directly through a one-time signed bootstrap traded for a page session; it shows why it cannot open a file, installs a missing editor with its progress, asks before unsaved edits are lost unless a framing host asks itself (closing=host), and speaks a postMessage protocol with a framing host"
+    title: "kition gateway serves an editor page (/page/?path=<file>) that opens one workspace file in its kit's own editor over the Kit UI protocol (host read, stamp, version-checked atomic write, KDM states, KitFiles, theme, locale, shortcuts, Menus only when narrow) and is the Kit AI bridge's window for it (kit/documents with the kit's capabilities; kit/call including version, changes and premise; reconnecting), under any proxy prefix with the proxy's token or opened directly through a one-time signed bootstrap traded for a page session; it shows why it cannot open a file, installs a missing editor with its progress, asks before unsaved edits are lost unless a framing host asks itself (closing=host), and speaks a postMessage protocol with a framing host"
     dimension: [platform, ai, security]
     priority: P1
     status: partial
@@ -2804,7 +2804,7 @@ features:
       - sdk.dev-host.workspace/served-ranges
     since: "2026-11-23"
   - id: sdk.dev-host.history
-    title: "The dev host keeps each document's replica, its checkpoints and the person's view state (replica, checkpoints and viewState options, or ?replica=1, ?checkpoints=1, ?view-state=1), in memory per page load and workspace path behind kit-host's checks, so a kit's browser test saves a version, reloads (devHost.reload) and reads it back, or changes the file outside the editor and reopens it with the stored replica handed over (devHost.reopenChanged; replicaMergesFile or ?replica-merges-file=1 for a kit whose engine merges the file keeps the lineage and its checkpoints, UI-R1); a labelled save at the newest checkpoint's version makes it the kit's"
+    title: "The dev host keeps each document's KDM state, its checkpoints and the person's view state (replica, checkpoints and viewState options, or ?replica=1, ?checkpoints=1, ?view-state=1), in memory per page load and workspace path behind kit-host's checks, so a kit's browser test saves a version, reloads (devHost.reload) and reads it back, or changes the file outside the editor and reopens it with the stored KDM state handed over (devHost.reopenChanged; replicaMergesFile or ?replica-merges-file=1 for a kit whose engine merges the file keeps the lineage and its checkpoints, UI-R1); a labelled save at the newest checkpoint's version makes it the kit's"
     dimension: [function, data-safety]
     priority: P1
     status: has
@@ -2891,11 +2891,11 @@ features:
     cases: [sdk.model.axis-moves/held-grid]
     since: "2026-12-01"
   - id: sdk.model.live-co-editing
-    title: Live replicas carry local edits over an ordered log
+    title: Live KDM states carry local edits over an ordered log
     dimension: [collab, data-safety]
     priority: P0
     status: has
-    paths: [crates/kition-kdm/src/replica/live.rs, crates/kition-kdm/src/live_port.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/store/transform.rs, crates/kition-kit/src/axis.rs, crates/kition-kit-mock/src/grid_moves.rs, crates/kition-kit-mock/src/kit.rs, crates/kition-kit/src/lib.rs, crates/kition-kit/src/session/*.rs, crates/kition-headless/src/lib.rs, packages/kit-editor/src/engine/*.ts, packages/kit-editor/src/useKitSession.ts, packages/kit-editor/src/lease.ts, packages/kit-ui-protocol/src/axisMoves.ts, packages/kit-ui-protocol/src/index.ts, packages/kit-host/src/index.ts, packages/kit-dev-host/src/devCollaboration.ts, packages/kit-dev-host/src/index.ts]
+    paths: [crates/kition-kdm/src/kdm_state/live.rs, crates/kition-kdm/src/live_port.rs, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/store/transform.rs, crates/kition-kit/src/axis.rs, crates/kition-kit-mock/src/grid_moves.rs, crates/kition-kit-mock/src/kit.rs, crates/kition-kit/src/lib.rs, crates/kition-kit/src/session/*.rs, crates/kition-headless/src/lib.rs, packages/kit-editor/src/engine/*.ts, packages/kit-editor/src/useKitSession.ts, packages/kit-editor/src/lease.ts, packages/kit-ui-protocol/src/axisMoves.ts, packages/kit-ui-protocol/src/index.ts, packages/kit-host/src/index.ts, packages/kit-dev-host/src/devCollaboration.ts, packages/kit-dev-host/src/index.ts]
     cases: [sdk.model.live-co-editing/axis-moves, sdk.model.live-co-editing/ordered-log, sdk.model.live-co-editing/kit-session, sdk.model.live-co-editing/editor, regressions/issue-live-wasm-export, regressions/issue-comment-thread-lease]
     since: "2026-12-01"
   - id: sdk.editor.co-editing-colours
@@ -2912,7 +2912,7 @@ features:
     dimension: [collab, fidelity]
     priority: P0
     status: has
-    paths: [crates/kition-kdm/src/replica/touched.rs, crates/kition-kdm/src/replica/live.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/live_port.rs, crates/kition-kdm/src/store/op.rs, crates/kition-kit/src/session/mod.rs, crates/kition-kit/src/lib.rs, crates/kition-headless/src/lib.rs, packages/kit-ui-protocol/src/index.ts, packages/kit-host/src/index.ts, packages/kit-editor/src/historyAuthors.ts, packages/kit-editor/src/CollaborationOverlay.tsx, packages/kit-editor/src/engine/kitEngine.worker.ts, packages/kit-editor/src/useKitSession.ts]
+    paths: [crates/kition-kdm/src/kdm_state/touched.rs, crates/kition-kdm/src/kdm_state/live.rs, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/live_port.rs, crates/kition-kdm/src/store/op.rs, crates/kition-kit/src/session/mod.rs, crates/kition-kit/src/lib.rs, crates/kition-headless/src/lib.rs, packages/kit-ui-protocol/src/index.ts, packages/kit-host/src/index.ts, packages/kit-editor/src/historyAuthors.ts, packages/kit-editor/src/CollaborationOverlay.tsx, packages/kit-editor/src/engine/kitEngine.worker.ts, packages/kit-editor/src/useKitSession.ts]
     cases: [sdk.editor.history-authors/batch-objects, sdk.editor.history-authors/version-outlines]
     since: "2026-12-01"
 
@@ -2966,7 +2966,7 @@ features:
     dimension: [ai, conversion]
     priority: P1
     status: has
-    paths: [crates/kition-kdm/src/diff.rs, crates/kition-kdm/src/schema.rs, crates/kition-kdm/src/replica.rs, crates/kition-kdm/src/reread.rs, crates/kition-kdm/tests/bookkeeping.rs, crates/kition-kits/src/drafts.rs, crates/kition-env/src/snapshot.rs, packages/kdm/src/schema.ts, docs/platform/sets/model.md]
+    paths: [crates/kition-kdm/src/diff.rs, crates/kition-kdm/src/schema.rs, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/reread.rs, crates/kition-kdm/tests/bookkeeping.rs, crates/kition-kits/src/drafts.rs, crates/kition-env/src/snapshot.rs, packages/kdm/src/schema.ts, docs/platform/sets/model.md]
     cases: [sdk.model.bookkeeping/change-sets, sdk.model.bookkeeping/schema, sdk.model.bookkeeping/comparisons]
     since: "2026-12-06"
 

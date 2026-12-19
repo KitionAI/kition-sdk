@@ -22,7 +22,7 @@ input: []
 steps:
   - exec: { cmd: [node, tools/pack-public-packages.mjs, sdk] }
   - exec: { cmd: [node, tools/smoke-sdk-package.mjs] }
-  - exec: { cmd: [pnpm, exec, vitest, run, tools/sdk-package.test.mjs, packages/kdm/test/replica.test.ts] }
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/sdk-package.test.mjs, packages/kdm/test/kdmState.test.ts] }
 expected:
   - { actual: exit, compare: exit, value: 0 }
 since: "2026-11-21"

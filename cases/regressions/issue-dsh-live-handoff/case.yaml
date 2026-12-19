@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-dsh-live-handoff
 feature: sdk.agent.live-editor
 intent: >-
-  An editor that advertises changes initializes its lazy replica on the gateway's first explicit
+  An editor that advertises changes initializes its lazy KDM state on the gateway's first explicit
   version request. Opening a clean file can then hand off its headless basis at the beginning
   of the live journal, without fabricating an intervening unknown change.
 layer: gate
