@@ -300,12 +300,16 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             files.kdmStateRead = async (path) => {
               const stored = await peer.request('host/kdmStateRead', { path })
               if (!stored) return null
-              // The comments part is checked like any host data; one that does not check is none (and said so).
+              // Stored data that does not check is data that cannot be read, not data that is absent:
+              // the read fails, so the file opens plainly, the session writes no document data over
+              // what is stored (D5, D11) and the person is told (`kdmStateToOpen`'s `unreadable`).
               const comments = stored.comments == null ? null : parseKitionComments(stored.comments)
-              if (stored.comments != null && !comments) console.warn('[kit] the host answered a comments part that is not a kition-comments/1 part; it is left out')
+              if (stored.comments != null && !comments) throw new Error('the host answered a comments part that is not a kition-comments/1 part')
               // No KDM state of this kit is kept, only the comments part: the file opens and the part is reconciled.
               if (!('snapshot' in stored)) return comments ? { comments } : null
-              if (!(stored.snapshot instanceof ArrayBuffer && stored.blobs instanceof ArrayBuffer && typeof stored.fileStamp === 'string')) return null
+              if (!(isArrayBuffer(stored.snapshot) && isArrayBuffer(stored.blobs) && typeof stored.fileStamp === 'string')) {
+                throw new Error('the host answered a KDM state whose snapshot or blobs are not bytes, or whose fileStamp is not a string')
+              }
               return { snapshot: stored.snapshot, blobs: stored.blobs, fileStamp: stored.fileStamp, comments }
             }
             files.kdmStateWrite = async (path, stored, checkpoint) => {

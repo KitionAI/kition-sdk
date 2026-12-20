@@ -5,6 +5,11 @@
  * to the blob store once, and the stored KDM state keeps a section of the same hashes with no
  * bytes; on `read`, the bytes are filled in again from the blob store. A KDM state stored with its
  * blobs inside reads as it was. The comments part passes through as it is.
+ *
+ * A blob the blob store lacks, or answers with other bytes, is left out of the KDM state read, and
+ * that KDM state is marked incomplete (`lacksBlobs`): it is stored data that cannot be read whole,
+ * so the editor is not handed it as the document's (`host/kdmStateRead` fails), commits nothing over
+ * it, and tells the person, as the workspace store does for a missing blob.
  */
 import { decodeBlobSection, encodeBlobSection, type BlobEntry } from '@kition/sync'
 import { toArrayBuffer } from './handlers'
@@ -25,6 +30,14 @@ async function matches(hash: string, data: Uint8Array) {
   return hex(await subtle.digest('SHA-256', data.slice().buffer as ArrayBuffer)) === hash
 }
 
+/** The KDM states read with a blob left out (the blob store lacks it or answers other bytes). */
+const incomplete = new WeakSet<object>()
+
+/** Whether `kdmState`, as read through `blobBackedDocumentData`, lacks a blob it refers to. */
+export function lacksBlobs(kdmState: object) {
+  return incomplete.has(kdmState)
+}
+
 export function blobBackedDocumentData(documentData: DocumentDataStore, blobs: BlobStore): DocumentDataStore {
   // The hashes written to the blob store by this editor, so each goes there once.
   const written = new Set<string>()
@@ -36,6 +49,7 @@ export function blobBackedDocumentData(documentData: DocumentDataStore, blobs: B
       const entries = decodeBlobSection(new Uint8Array(toArrayBuffer(stored.blobs)))
       if (!entries.some((entry) => !entry.data.length && entry.hash !== EMPTY_HASH)) return read
       const filled: BlobEntry[] = []
+      let lacking = false
       for (const entry of entries) {
         if (entry.data.length || entry.hash === EMPTY_HASH) {
           filled.push(entry)
@@ -45,12 +59,15 @@ export function blobBackedDocumentData(documentData: DocumentDataStore, blobs: B
         const data = found ? new Uint8Array(toArrayBuffer(found)) : null
         if (!data || !(await matches(entry.hash, data))) {
           console.warn(`[kition-embed] the blob store ${data ? 'answered other bytes for' : 'lacks'} blob ${entry.hash}`)
+          lacking = true
           continue
         }
         written.add(entry.hash)
         filled.push({ hash: entry.hash, data })
       }
-      return { ...read, kdmState: { ...stored, blobs: toArrayBuffer(encodeBlobSection(filled)) } }
+      const kdmState = { ...stored, blobs: toArrayBuffer(encodeBlobSection(filled)) }
+      if (lacking) incomplete.add(kdmState)
+      return { ...read, kdmState }
     },
     commit: async (fileId, parts, options) => {
       const kdmState = parts.kdmState

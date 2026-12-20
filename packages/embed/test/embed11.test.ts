@@ -230,6 +230,26 @@ describe('KitEmbed 1.1', () => {
     expect(section((read as { blobs: ArrayBuffer }).blobs)).toEqual([{ hash, text: 'media' }])
   })
 
+  it('answers a KDM state that lacks a blob as stored data that cannot be read, so the editor commits nothing over it (D5)', async () => {
+    const { store, blobs } = memoryBlobs()
+    const data = memoryDocumentData()
+    const kdmStates = kdmStatesOf(data)
+    const { editor, mounted } = setUp({ storage: { ...memoryStorage({ f1: 'x' }).storage, documentData: data, blob: store } })
+    await (await editor).ready()
+    const picture = new TextEncoder().encode('media')
+    const hash = await sha256(picture)
+    await mounted().handlers.kdmStateWrite!({ path: 'Notes.note', snapshot: new ArrayBuffer(4), blobs: encodeBlobSection([{ hash, data: picture }]).slice().buffer as ArrayBuffer, fileStamp: 'v1', version: new ArrayBuffer(1) })
+    blobs.delete(hash)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      await expect(mounted().handlers.kdmStateRead!({ path: 'Notes.note' })).rejects.toThrow(/lacks blobs/)
+    } finally {
+      warn.mockRestore()
+    }
+    // The stored KDM state still names the blob.
+    expect(section((await kdmStates.read('f1'))!.blobs)).toEqual([{ hash, text: '' }])
+  })
+
   it('reports the comment threads with their authors as the page names them', async () => {
     const users = vi.fn(async (ids: string[]) => ids.filter((id) => id === 'u1').map((id) => ({ id, name: 'Ann Lee', avatar: 'https://example.com/ann.png' })))
     const { editor: pending, kit } = setUp({ storage: { ...memoryStorage({ f1: 'hello' }).storage, documentData: memoryDocumentData() }, identity: { user: () => ({ id: 'u1', name: 'Ann' }), users } })

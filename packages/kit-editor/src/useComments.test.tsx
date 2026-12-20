@@ -1063,6 +1063,38 @@ describe('comments by hand, the second batch: the place held, select without mov
     info.mockRestore()
   })
 
+  it('tells an editor once that comments on a file of a format without comments last only this session on a host that keeps no KDM state (D8)', async () => {
+    const info = vi.spyOn(toast, 'info').mockImplementation(() => '')
+    const notKept = () => info.mock.calls.filter(([text]) => text === 'Your comments stay only while this document is open: this app does not keep them')
+    const manifest = { kitId: 'kit.note', collaboration: { comments: { home: ['.md'] } } }
+    const open = (path: string, kdmState: boolean) => {
+      const fake = fakeEditor()
+      Object.assign((fake.editor as unknown as { session: object }).session, { manifest, path })
+      Object.assign((fake.editor as unknown as { host: object }).host, { kdmState })
+      render(withOptions(fake.editor, {}))
+    }
+    const close = () => {
+      for (const root of roots) act(() => root.unmount())
+      roots = []
+    }
+    open('Plan.md', false)
+    await flush()
+    await act(async () => comments!.add('One'))
+    await act(async () => comments!.add('Two'))
+    expect(notKept()).toHaveLength(1)
+    close()
+    info.mockClear()
+    // A host that keeps document data keeps them; a format that holds its comments keeps them in the file.
+    for (const [path, kdmState] of [['Plan.md', true], ['Plan.docx', false]] as const) {
+      open(path, kdmState)
+      await flush()
+      await act(async () => comments!.add('Three'))
+      expect(notKept(), path).toHaveLength(0)
+      close()
+    }
+    info.mockRestore()
+  })
+
   it('gives threads that start at one place one marker with their count, which opens them one after another', async () => {
     const list = [
       { id: 'a', anchor: { ids: ['p-1'], field: 'text', range: { start: 4, end: 9 } }, resolved: false, comments: [{ id: 'c1', author: 'user:kai', name: 'Kai', body: 'One', created: '2026-12-01T09:00:00Z' }] },

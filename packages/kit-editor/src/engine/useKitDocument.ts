@@ -243,6 +243,16 @@ export type KitDataProblem = 'unreadable' | 'unkept'
 /** How often an active tab checks whether something else (the agent) replaced the file. */
 const FILE_CHECK_MS = 2000
 
+/**
+ * `kdmState` without a deletion of its comments part (`comments: null`): a part this session did
+ * not read may hold comments the document lacks, so the commit leaves it out and the host keeps it.
+ */
+function withoutUnreadPart<S extends { comments?: unknown }>(kdmState: S): S {
+  if (kdmState.comments !== null) return kdmState
+  const { comments: _deleted, ...rest } = kdmState
+  return rest as S
+}
+
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
@@ -288,6 +298,11 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const kdmStateHeld = useRef(false)
   /** The opened document has comments its stored KDM state keeps no comments part of: written once (#13). */
   const partOwed = useRef(false)
+  /**
+   * The stored comments part was read in this session (the host answered `kdmStateRead`): only then
+   * may a commit delete it (`comments: null`). Otherwise a commit leaves the part out (`withoutUnreadPart`).
+   */
+  const partRead = useRef(false)
   const unkept = useCallback(() => setDataProblem((problem) => problem ?? 'unkept'), [])
   /**
    * The stored document data changed elsewhere since it was read (the host refused a KDM state
@@ -366,6 +381,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         setDataProblem('unreadable')
       }
       partOwed.current = next.partOwed === true
+      partRead.current = Boolean(host.kdmStateRead) && !unreadable
       const previous = docRef.current
       docRef.current = next
       stampRef.current = stamp
@@ -593,17 +609,23 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         unkept()
       }
       let recorded: KitCheckpoint | null = null
+      // The document data refused because it changed elsewhere: the conflict this raises stays
+      // after the file is written, so the person chooses (reload, or keep theirs and commit again).
+      let dataRefused = false
       const view = viewStateRef.current?.()
-      stampRef.current = await writeWithKdmState(host, path, bytes, kdmState, known, {
+      stampRef.current = await writeWithKdmState(host, path, bytes, kdmState && !partRead.current ? withoutUnreadPart(kdmState) : kdmState, known, {
         ...(checkpoint ? { checkpoint, recorded: (answer: KitCheckpoint | null) => void (recorded = answer) } : {}),
         ...(view !== undefined ? { viewState: view } : {}),
         unkept,
-        dataConflict,
+        dataConflict: () => {
+          dataRefused = true
+          dataConflict()
+        },
       })
       // Only a file that reached the disk counts as saved, and only if nothing changed since the
       // bytes were taken: the engine compares `revision` in order with the edits sent before.
       if (docRef.current === open) await open.markSaved(revision)
-      setConflict(false)
+      if (!dataRefused) setConflict(false)
       refresh()
       return recorded
     } finally {
@@ -655,7 +677,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         // Read before the write: the frame transfers the KDM state's buffers to the host, which
         // detaches them here.
         const version = Array.from(new Uint8Array(kdmState.version)).join(',')
-        await host.kdmStateWrite!(path, { ...kdmState, fileStamp: stamp })
+        await host.kdmStateWrite!(path, { ...(partRead.current ? kdmState : withoutUnreadPart(kdmState)), fileStamp: stamp })
         if (kept.current.doc === open) kept.current = { doc: open, version }
       } catch (error) {
         console.warn("[kit] could not keep the commenter's comments with the document", error)

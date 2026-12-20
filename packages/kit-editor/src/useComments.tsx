@@ -36,6 +36,7 @@ import { Button, CommentThread, ICON_STROKE, IconButton, toast, type CommentAnch
 import { commentMentions, type CommentMention } from '@kition/kdm'
 import { parseCommentAnchor, SERVICE_MESSAGE_LIMIT, SERVICE_PEOPLE_LIMIT, type KitCommentAnchor, type KitShownThread } from '@kition/kit-ui-protocol'
 import { useKitEditor } from './editor'
+import { commentsHomeOf } from './engine/kitModule'
 import { useUi } from './uiContext'
 import { mentionsFor } from './mentions'
 
@@ -508,9 +509,13 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
   const keyboardBack = useCallback(() => returnKeyboard.current(), [])
 
   // A read-only session's comments live in the document's KDM state, which the frame writes for a
-  // commenter (`useKitDocument`); a host that keeps no KDM state loses them when the document closes,
-  // and the person hears it once, with their first comment.
+  // commenter (`useKitDocument`); so do an editor's on a file whose format holds no comments (the
+  // kit's `collaboration.comments.home` formats: `.md`, `.html`, ...), which a save keeps only in the
+  // document data. A host that keeps no KDM state loses them when the document closes, and the
+  // person hears it once, with their first comment (D8).
   const warned = useRef(false)
+  const extension = /\.[^./]+$/.exec(session.path ?? '')?.[0].toLowerCase() ?? ''
+  const sessionOnly = host.kdmState !== true && (host.readOnly === true || (session.manifest ? commentsHomeOf(session.manifest).includes(extension) : false))
   /**
    * Runs a comment command with the host's identity where its schema takes it (CM-C5), and the
    * mentions where it takes `mentions` (an empty list only with `empty`, for an edit that takes the
@@ -528,13 +533,13 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
         return false
       }
       setTick((value) => value + 1)
-      if (host.readOnly === true && host.kdmState !== true && !warned.current) {
+      if (sessionOnly && !warned.current) {
         warned.current = true
         toast.info(t('commentsNotKept'))
       }
       return true
     },
-    [access?.name, editor, host, me, session, t],
+    [access?.name, editor, me, session, sessionOnly, t],
   )
 
   /** Whether the command `id`'s schema takes a suggested change (`suggest`). */

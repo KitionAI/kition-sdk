@@ -7,6 +7,7 @@
  */
 import { isOpenableUrl, KitRpcError, type KitHostHandlers, type StoredKdmState } from '@kition/kit-host'
 import { EmbedConflictError } from './errors'
+import { lacksBlobs } from './blobs'
 import type { KitionComments } from '@kition/kit-ui-protocol'
 import type { DocumentChange, DocumentDataStore, EmbedNotice, StorageProvider } from './types'
 
@@ -261,6 +262,9 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       // The stored KDM state whatever its stamp (UI-R1): the kit opens with it, and with the
       // comments part committed with it (UI-R8).
       const stored = await documentData.read(file.id, ['kdmState', 'comments'])
+      // A KDM state that lacks a blob it refers to cannot be read whole: the kit is told it cannot
+      // be read, so it opens the file, commits nothing over the stored data, and says so (D5).
+      if (stored.kdmState && lacksBlobs(stored.kdmState)) throw new Error(`the stored KDM state of ${file.name} lacks blobs the blob store does not have`)
       version.data = stored.version ?? null
       if (stored.kdmState) return { ...storedKdmState(stored.kdmState), comments: stored.comments ?? null }
       // The comments part alone (no KDM state kept yet): the kit opens the file and brings the part

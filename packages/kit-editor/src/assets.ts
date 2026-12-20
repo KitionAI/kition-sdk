@@ -2,8 +2,11 @@
  * A kit's attachments in the host's asset store (Kit UI protocol section 7k, `asset.put` and
  * `asset.get`): the document refers to an attachment as `kition-asset:<sha256>` and never holds
  * its bytes. On the person's machine the host keeps them in the workspace (`.kition/objects/`), on
- * Kition One in its object store; a copy sent to someone else is packed with them. A host without
- * these services leaves the kit to keep attachments its old way (`null` answers).
+ * Kition One in its object store; a copy sent to someone else is packed with them. Reading needs
+ * only `asset.get` (a read-only host may offer it alone, UI-V4); keeping new bytes needs
+ * `asset.put`. Without the service it needs, a call answers `null` and stores or reads nothing; a
+ * kit that gets `null` from `putAsset` refuses the insert and says why, and never writes the bytes
+ * into the document instead (kit-assets K4).
  */
 import { assetRefOf, type AssetRef } from '@kition/kdm'
 import { assetHashOf, assetRef } from '@kition/kit-ui-protocol'
@@ -13,14 +16,14 @@ export { ASSET_REF_PREFIX, assetHashOf, assetRef } from '@kition/kit-ui-protocol
 
 type Assets = Pick<HostConnection, 'hasService' | 'service'>
 
-/** Whether the host keeps attachments for the kit. */
+/** Whether the host keeps attachments for the kit: it takes new ones and gives them back. */
 export function hostKeepsAssets(host: Assets) {
   return Boolean(host.hasService?.('asset.put') && host.hasService?.('asset.get'))
 }
 
-/** Keeps `bytes` in the host's store; answers its reference, or `null` when the host keeps none. */
+/** Keeps `bytes` in the host's store; answers its reference, or `null` when the host takes none (no `asset.put`). */
 export async function putAsset(host: Assets, bytes: ArrayBuffer | Uint8Array, mime: string, name?: string): Promise<string | null> {
-  if (!hostKeepsAssets(host)) return null
+  if (!host.hasService?.('asset.put')) return null
   const buffer = bytes instanceof Uint8Array ? bytes.slice().buffer : bytes.slice(0)
   const { hash } = await host.service('asset.put', { bytes: buffer as ArrayBuffer, mime, ...(name ? { name } : {}) })
   return assetRef(hash)
@@ -38,10 +41,10 @@ export async function putAssetRef(host: Assets, bytes: ArrayBuffer | Uint8Array,
 
 const loaded = new WeakMap<object, Map<string, Promise<{ bytes: ArrayBuffer; mime: string } | null>>>()
 
-/** The bytes of the asset `ref` names (`kition-asset:<hash>`), once per page; `null` when unknown. */
+/** The bytes of the asset `ref` names (`kition-asset:<hash>`), once per page; `null` when unknown or the host offers no `asset.get`. */
 export function getAsset(host: Assets, ref: string): Promise<{ bytes: ArrayBuffer; mime: string } | null> {
   const hash = assetHashOf(ref)
-  if (!hash || !hostKeepsAssets(host)) return Promise.resolve(null)
+  if (!hash || !host.hasService?.('asset.get')) return Promise.resolve(null)
   let cache = loaded.get(host)
   if (!cache) loaded.set(host, (cache = new Map()))
   let pending = cache.get(hash)

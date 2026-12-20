@@ -39,6 +39,15 @@ describe('assets (kition-asset references)', () => {
     expect(await getAsset(plain, `kition-asset:${HASH}`)).toBeNull()
   })
 
+  it('reads through a host that offers only asset.get, and keeps nothing there (UI-V4)', async () => {
+    const reader = host()
+    const only = { hasService: (name: string) => name === 'asset.get', service: reader.service } as never as Parameters<typeof putAsset>[0]
+    expect(hostKeepsAssets(only)).toBe(false)
+    expect((await getAsset(only, `kition-asset:${HASH}`))?.mime).toBe('image/png')
+    expect(await putAsset(only, new Uint8Array([1]), 'image/png')).toBeNull()
+    expect(reader.service.mock.calls.map(([name]) => name)).toEqual(['asset.get'])
+  })
+
   it('checks the services as the protocol does: put needs edit rights, get a well-formed hash', () => {
     expect(serviceAllowed('asset.put', { readOnly: true })).toBe(false)
     expect(serviceAllowed('asset.get', { readOnly: true })).toBe(true)

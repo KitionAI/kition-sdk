@@ -124,6 +124,41 @@ describe('connectHost', () => {
     }
   })
 
+  it('reads stored document data that does not check as unreadable, never as nothing stored (D5)', async () => {
+    const { hostPeer, connectionPromise, initPromise } = connectForTest({ id: 'kit.test', version: '2', capabilities: ['ai', 'kdm-state'] }, ['kdm-state'])
+    const connection = await connectionPromise
+    connection.opened()
+    await initPromise
+    const part = { format: 'kition-comments/1', role: 'home', file: { sha256: 'a'.repeat(64) }, threads: [] }
+    const state = { snapshot: new ArrayBuffer(1), blobs: new ArrayBuffer(1), fileStamp: 'v1' }
+    let answer: unknown = null
+    hostPeer.handle('host/kdmStateRead', () => answer as never)
+    try {
+      const read = () => connection.files.kdmStateRead!('a.psd')
+      // What checks reads as it is; nothing stored reads as none.
+      expect(await read()).toBeNull()
+      answer = { comments: part }
+      expect(await read()).toEqual({ comments: part })
+      answer = { ...state, comments: part }
+      expect(await read()).toMatchObject({ fileStamp: 'v1', comments: part })
+      // A comments part that is not a kition-comments/1 part, alone or with a KDM state.
+      for (const comments of [{ ...part, file: { sha256: 'abc' } }, { format: 'other' }]) {
+        answer = { comments }
+        await expect(read()).rejects.toThrow(/comments part/)
+        answer = { ...state, comments }
+        await expect(read()).rejects.toThrow(/comments part/)
+      }
+      // A KDM state whose bytes are not ArrayBuffers, or whose file stamp is not a string.
+      for (const bad of [{ snapshot: new Uint8Array(1) }, { blobs: new Uint8Array(1) }, { fileStamp: 7 }, { fileStamp: undefined }]) {
+        answer = { ...state, ...bad, comments: null }
+        await expect(read()).rejects.toThrow(/KDM state/)
+      }
+    } finally {
+      connection.close()
+      hostPeer.close()
+    }
+  })
+
   it('forwards the saved file version to a third-party host without refreshing it', async () => {
     const { hostPeer, connectionPromise, initPromise } = connectForTest({ id: 'kit.test', version: '2' }, [])
     const connection = await connectionPromise
