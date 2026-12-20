@@ -351,3 +351,45 @@ describe('the gateway page reads the stored document data as the kit checks it (
     expect(sent.map((headers) => headers.get('Kition-Expected-Data-Version'))).toEqual(['none', ''])
   })
 })
+
+describe('the gateway page follows the gateway\'s answers on the document data (document-data D5, D7, D19)', () => {
+  const part = { format: 'kition-comments/1', role: 'home', file: { sha256: 'a'.repeat(64) }, threads: [{ id: 'thread:t1', anchor: { page: 'p' }, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: 'Why?' }] }] }
+  const write = (host: ReturnType<typeof hostHandlers>) => host.kdmStateWrite!({ path: 'notes/a.md', snapshot: new ArrayBuffer(3), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) })
+
+  it('takes the next data version from the write\'s answer: nothing stored there is none', async () => {
+    const sent: Headers[] = []
+    const answers: unknown[] = [{ version: null }, {}, { version: '7' }]
+    const gateway = {
+      fetch: async (_path: string, init: RequestInit = {}) => {
+        if (init.method !== 'PUT') return new Response(null, { status: 204, headers: { 'Kition-Data-Version': '5' } })
+        sent.push(new Headers(init.headers))
+        return new Response(JSON.stringify({ code: 0, data: answers.shift() }), { status: 200 })
+      },
+    } as unknown as Gateway
+    const host = hostHandlers(gateway, 'kit.note', 'notes/a.md', false, { version: null })
+    expect(await host.kdmStateRead!({ path: 'notes/a.md' })).toBeNull()
+    for (let i = 0; i < 4; i += 1) await write(host)
+    expect(sent.map((headers) => headers.get('Kition-Expected-Data-Version'))).toEqual(['5', 'none', 'none', '7'])
+  })
+
+  it('answers a state that does not read, beside a comments part that does, as data that cannot be read with that part', async () => {
+    const bytes = new TextEncoder().encode(JSON.stringify(part))
+    const sent: string[] = []
+    const gateway = {
+      fetch: async (_path: string, init: RequestInit = {}) => {
+        sent.push(init.method ?? 'GET')
+        return new Response(packKdmState({ snapshot: new ArrayBuffer(0), blobs: new ArrayBuffer(0) }, bytes), {
+          status: 200,
+          headers: { 'Kition-Comments-Length': String(bytes.byteLength), 'Kition-Kdm-State': 'unreadable', 'Kition-Data-Version': '4' },
+        })
+      },
+    } as unknown as Gateway
+    const held: Held = { version: null }
+    const host = hostHandlers(gateway, 'kit.note', 'notes/a.md', false, held)
+    await expect(host.kdmStateRead!({ path: 'notes/a.md' })).rejects.toMatchObject({ code: -32000, data: { reason: 'unreadable', comments: part } })
+    // No data version is held for it, and a write that comes anyway does not go over it.
+    expect(held.data).toBeUndefined()
+    await expect(write(host)).rejects.toMatchObject({ data: { reason: 'unreadable' } })
+    expect(sent).toEqual(['GET', 'GET'])
+  })
+})

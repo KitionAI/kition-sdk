@@ -11,7 +11,8 @@
  * - `host/kdmStateRead`, `host/kdmStateWrite`: the KDM state the editor keeps for its document and
  *   the comments part written with it (UI-R8), in the workspace's document data
  *   (`/api/v1/kits/kdm-state`, the part at the body's end, `Kition-Comments-Length`); a state the gateway cannot read or
- *   keep is an error the kit tells the person about, never "none"; a write goes over the data's
+ *   keep is an error the kit tells the person about, never "none" (with the comments part when the
+ *   gateway still reads it, `Kition-Kdm-State: unreadable`); a write goes over the data's
  *   version the editor last read or wrote (`Kition-Expected-Data-Version`, document-data standard
  *   D7; before a first write no read came before, the page reads that version), and one the gateway refuses because another editor committed since is the editor's
  *   `conflict`: it reads the data again and saves once more; the gateway keeps no checkpoints
@@ -175,10 +176,15 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
     if (path !== document) throw new Error(`${wanted} is not this editor's document`)
     return path
   }
-  /** The stored data's version (`null`: none is stored), read without the data; a failed read fails. */
+  /**
+   * The stored data's version (`null`: none is stored), read without the data; a failed read fails,
+   * and so does a KDM state that does not read (`Kition-Kdm-State: unreadable`): nothing is written
+   * over it (D5).
+   */
   const storedDataVersion = async (path: string) => {
     const response = await gateway.fetch(`api/v1/kits/kdm-state?${new URLSearchParams({ path, kit })}`)
     if (response.status !== 204 && !response.ok) await read(response)
+    if (response.headers.get('kition-kdm-state') === 'unreadable') throw unreadableDocumentData(`the stored KDM state of ${path} cannot be read`)
     return response.headers.get('kition-data-version')
   }
   return {
@@ -235,6 +241,13 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
       const body = await response.arrayBuffer()
       const length = Number(response.headers.get('kition-comments-length') ?? 0) || 0
       const part = length ? { comments: partAtEnd(body, length) } : {}
+      // A KDM state that does not read, answered as its comments part alone: the read fails with the
+      // part when it checks (D19), so the editor reconciles it and writes nothing (D5). No data
+      // version is held for it: no write follows in this session.
+      if (response.headers.get('kition-kdm-state') === 'unreadable') {
+        const comments = length ? parseKitionComments(partAtEnd(body, length)) : null
+        throw unreadableDocumentData(`the stored KDM state of ${path} cannot be read${comments ? '; its comments part reads' : ''}`, comments)
+      }
       // The comments part alone: the gateway keeps no KDM state of this kit for the file.
       const alone = response.headers.get('kition-kdm-state') === 'none'
       const unpacked = alone ? null : unpackKdmState(body, response.headers.get('kition-file-stamp') ?? '', length)
@@ -269,8 +282,9 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
       })
       try {
         const written = await read<{ version?: unknown } | null>(response)
-        // The version is opaque: the empty string is one.
-        if (typeof written?.version === 'string') held.data = written.version
+        // The next write goes over the version this one committed. The version is opaque (the empty
+        // string is one); `null` or none answered means nothing is stored, so the next names `none`.
+        held.data = typeof written?.version === 'string' ? written.version : null
       } catch (error) {
         // Another editor committed since this one read: the editor's data conflict. Nothing is
         // merged here; the version stays the one read until the editor reads the data again.
