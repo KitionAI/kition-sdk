@@ -94,7 +94,7 @@ to change anything. The main checks, in the order the code meets them:
 | Check | Where | Answer |
 | --- | --- | --- |
 | A time in a run's or batch's parameters is not a number of seconds | `call_timed` (`kition_kit_process_protocol::seconds`) | `invalid-params`; seconds become the ticks the kit takes |
-| A step names a command the kit keeps for a person (`agent.editorOnly`) | `refuse_editor_only` | `unknown-command` with the call to use instead ([agent interface](../standards/agent-interface.md#rules) R4) |
+| A step names a command the kit keeps for a person (`agent.editorOnly`) | `refuse_editor_only`, then `context::refusal_before` | `unknown-command` with the call to use instead ([agent interface](../standards/agent-interface.md#rules) R4); an earlier step's own refusal, or the same step's invalid fields, is answered instead |
 | Arguments a model filled in but left empty (`basis: ""`, `target: {}`) | `given::arguments` | read as not given |
 | `draft: true`, or `--drafts` without `draft: false`, on a kit without `agent.drafts` | `call_as_inner` | `unsupported`, nothing changed |
 | A host's system write (`origin: "system"`) as a draft, a batch, or with `edit.undo`/`edit.redo` | `refuse_system` | refused |
@@ -112,11 +112,10 @@ to change anything. The main checks, in the order the code meets them:
 The path, export and step checks run once the call is dispatched (`run_steps`, `run_on_draft`), so
 a bad path is reported after the guard checks; in an open editor, the editor's own checks replace
 `plan_for`. Not everything can be checked before the first step: a `$name` is resolved and each
-command is checked by the kit as the step runs, after earlier steps changed the document. Today an
-`edit.undo` or `edit.redo` step whose `params` is not an object gets `{ "scope": "agent" }` instead
-of a refusal (`in_agent_scope`). Where the order of these checks gives a different answer than a
-rule says, the standard lists it under
-[departures today](../standards/agent-interface.md#departures-today) (C7).
+command is checked by the kit as the step runs, after earlier steps changed the document. Of the
+refusals found first, the earliest step's is answered (for one step, its own fields first), so a
+later step never hides an earlier step's error ([agent interface](../standards/agent-interface.md#rules)
+C7). `edit.undo`/`edit.redo` `params` that are not an object are refused like any command's.
 
 The headless kit checks once more: `kition-headless` passes every `command.execute` through one
 `CommandGate` (`crates/kition-headless/src/lib.rs`), which refuses unknown parameters and closed
@@ -187,8 +186,9 @@ stream (`GET /api/v1/kits/bridge`); the gateway page (`packages/gateway-page/src
 answers through `POST /api/v1/kits/bridge?session=` after it runs `ai/run` on the editor over the
 Kit UI protocol. The edit lands in the editor's undo history in the agents' scope, one undo step
 per changed command; the person sees it at once, the editor saves through its host
-(`host/write`), and the answer carries `live: true`. In Motion, native media steps run headless
-before the editor runs the other steps (`run_in_editor`).
+(`host/write`), and the answer carries `live: true`. In Motion, native media steps run headless on
+the file before the editor's steps, wherever they stand in the call (`run_in_editor`); the answer's
+`note` says when one ran ahead, and as they are never rolled back, a failure lists them as `completed`.
 
 What the server can check depends on the editor's capabilities, which the page reports in
 `kit/documents`: with `context` the run's call context uses the headless planner (`live_steps`);
@@ -211,10 +211,11 @@ The first failing step stops the call and the call is rolled back
   for a host's system write) is closed without saving and opened again from its file. On success
   the error names the step (`index`) and its cause (`step 2 (`x`) failed: ...`), lists the steps
   as `rolledBack` with `completed` empty, and says nothing was saved. A document that had unsaved
-  edits is never reopened: when its steps cannot all be undone (a step undid or redid itself, a
-  system write), the error says so and lists every step the call completed as `completed`, even
-  those an undo already took back. A failed save rolls back the same way; a save whose file write
-  succeeded but whose refresh of the document failed is not taken back on disk.
+  edits is never reopened: undo alone puts it back, checked through `model.changes` where the kit
+  has an object model. With no undo made, every step stays as `completed`; undone in part, or not
+  back as before, the error lists neither and says which steps stay is not known. A failed save
+  rolls back the same way; a save whose file was written but whose following read failed is not
+  rolled back, and reports `saved: true`.
 - **Live.** `live_run_failure` reads the editor's own `completed`, `rolledBack` and
   `editedMeanwhile`. A step refused for another session's lease keeps the steps before it; an
   editor that reports neither list leaves them unknown, and the message tells the agent to inspect.
@@ -268,9 +269,8 @@ overwrite ([drafts](../sdk/agent.md#drafts); [document data](../standards/docume
 `KitManager::save` sends `file.save`; the kit writes the file from its object table through the
 host's `storage.write` on its handle. Then `document_data::keep` writes the comments part
 (`comments.json`) of `.kition/data/<fileId>/` under the store's writer lock, with the kit's own
-KDM state (`model.state`) when none is stored. A part that cannot be kept comes back as
-`document.warnings`; while another application holds the writer lock the part is not written and
-the message goes to standard error only, and a kit without `comment.list` keeps no part, as
+KDM state (`model.state`) when none is stored. A part not kept (another application holding the
+writer lock included) comes back as `document.warnings`; a kit without `comment.list` keeps none, as
 [document data](../sdk/document-data.md#on-a-workspace-folder) states. `save: false` leaves the
 edits unsaved in the open document and the answer says the next saving call writes them. How the
 file and its data are written in general is in [a document from open to save](document-lifecycle.md).

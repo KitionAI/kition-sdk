@@ -36,15 +36,17 @@ const editor = await KitionEmbed.mount(element, {
   `EmbedConflictError` when the version moved on). The comments part (`kition-comments/1`) is public
   JSON you can read for an inbox or search without starting the kit; for a file that cannot hold
   comments (`.md`) it is the record of the threads, which the KDM state also holds. Without
-  `documentData` such comments last only the session: the kit tells a person in `comment` mode so
-  at their first comment, and opens a new, unsaved document of such a format with commenting off;
-  a person in `edit` mode is not told. It replaces `storage.replica`, which `mount` now refuses.
+  `documentData` such comments last only the session: the kit tells the person so once, at their
+  first comment, in `comment` and `edit` mode alike, and opens a new, unsaved document of such a
+  format with commenting off. It replaces `storage.replica`, which `mount` now refuses.
   Leave the parts out of `read` only when nothing is kept; throw when what you keep cannot be read:
   the file opens all the same, the kit writes no data over yours for the rest of that session, and
-  tells the person. An answer the kit cannot use (a comments part that does not check) is taken as
-  nothing kept, and the next commit replaces it. A `commit` that throws does not fail the save
-  (`saved` has fired); the kit warns the person that the data was not kept, except for a conflict
-  refused during a save, which only your page hears (`conflict`).
+  tells the person. An answer the kit cannot use (a comments part that does not check, a KDM state
+  whose bytes or stamp have the wrong type) is treated the same way. A `commit` that throws does not
+  fail the save (`saved` has fired); the kit warns the person that the data was not kept. A conflict
+  refused during a save (`EmbedConflictError`) is heard by your page (`conflict`), and the kit's
+  conflict notice stays after the save: keeping the edits reads the data again and commits, and
+  reloading reads the current data.
 - **Comment ids** in the `comments` and `commentChanged` events are `thread:…` and `comment:…`. The
   seven kits on the shared comment commands (Board, CAD, HTML, Note, Scene, Table, Vector) take the
   same strings, so you reply with the ids you heard; the other nine name threads and comments their

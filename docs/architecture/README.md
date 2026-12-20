@@ -86,9 +86,9 @@ These are the invariants a change must not break. Each links to the page that st
    ([why](../sdk/architecture.md#one-writer-at-a-time-versions-and-conflicts-not-merges)). A file's
    save names the version it read, and a save over a newer one is refused (`EmbedConflictError`
    from an embedding page's storage, `file_conflict` in `kition`'s hosts). A document-data
-   commit names the data version it read in an embedding page and the URL embed; `kition gateway`'s
-   editors commit without it, so the last of two editors on one file wins, and on a workspace
-   `store.lock` gives the data one writing process
+   commit names the data version it read, in an embedding page, the URL embed and
+   `kition gateway`, and one over newer data is refused; on a workspace `store.lock` gives the data
+   one writing process
    ([one commit, one version](../sdk/document-data.md#one-commit-one-version)). Co-editing is a
    separate capability ([`KitCollab`](../platform/sets/collab.md)).
 8. **Dependencies go one way.** A kit depends on kition-sdk's crates and packages; kition-sdk

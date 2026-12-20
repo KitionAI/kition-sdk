@@ -107,9 +107,11 @@ AI bridge, and a `kition mcp` started for the same workspace relays to it
   files are lent from `kit-files/`. When the kit's `kit.json` declares `files`, the page serves
   file grants (`files`, `files-pick`) through `/api/v1/kits/grants`.
 - **Document data.** `GET`/`PUT /api/v1/kits/kdm-state` keeps the KDM state and the comments part
-  in `.kition/data/<fileId>/`, while the gateway holds the store's writer lock. A `PUT` names the
-  version its snapshot holds and the file's stamp, but not the data version the editor read: two
-  editors on one file both commit, and the last wins
+  in `.kition/data/<fileId>/`, while the gateway holds the store's writer lock. A `GET` answers
+  the data version (`Kition-Data-Version`); a `PUT` names the version its snapshot holds, the
+  file's stamp and the data version the editor last read or wrote
+  (`Kition-Expected-Data-Version`). When another editor committed since, the `PUT` is refused
+  (`409`, `conflict`) and the page turns it into the editor's data conflict
   ([one commit, one version](../sdk/document-data.md#one-commit-one-version)). While another
   process holds the lock, states are read, a write answers `409` (`read-only`), and the editor
   warns the person that the data was not kept. No checkpoints are kept.
@@ -137,9 +139,8 @@ Protocol's host side.
   `storage.*` on that handle (`crates/kition-kit-host/src/kit_files.rs`). A save is staged and
   renamed into place, and fails `file_conflict` when the file moved on.
 - **Document data.** A save keeps the comments part in `.kition/data/<fileId>/`, and the kit's own
-  KDM state when none is stored; most failures come back in the save's `warnings`, while another
-  application holds the writer lock the message goes to standard error only, and a kit without
-  `comment.list` keeps no part ([on a workspace folder](../sdk/document-data.md#on-a-workspace-folder)).
+  KDM state when none is stored; a part not kept comes back in the save's `warnings`, also while
+  another application holds the writer lock, and a kit without `comment.list` keeps no part ([on a workspace folder](../sdk/document-data.md#on-a-workspace-folder)).
   A fresh open builds the KDM state from the file; reopening a file the kit holds unchanged, or
   with unsaved edits, answers the document it has.
 - **Services.** On the host connection, `KitManager` lists `storage` (files by handle) and
@@ -212,7 +213,7 @@ also read in Desktop's own code.
   ([document-data standard](../standards/document-data.md) D17). Document data is the same
   `.kition/data/<fileId>/` layout, written by its own implementation, and attachments are in
   `.kition/objects/` ([KDM](../sdk/kdm.md)). While it holds the store's writer lock, `kition mcp`
-  and `kition serve` do not write the comments part
+  and `kition serve` do not write the comments part, and their saves say so in `warnings`
   ([on a workspace folder](../sdk/document-data.md#on-a-workspace-folder)).
 - It serves the host actions: printing to a chosen printer, signing, mail, scanning, conversion
   ([`KitHostActions 1.0`](../platform/sets/host-actions.md)). Its File menu has no sharing and no

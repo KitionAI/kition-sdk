@@ -55,6 +55,13 @@ The page shows a state instead of the editor when it cannot open the file, and t
 `missing` (no such file), `unreachable` (the gateway does not answer, or the page's session ended),
 `failed` (the kit could not open the file; `detail` says why). Each but `no-kit` offers to try again.
 
+The editor keeps its document data (the KDM state and the comments part) through
+`/api/v1/kits/kdm-state`, and commits it over the data version it last read or wrote
+(`Kition-Expected-Data-Version`). When another editor of the same file committed since, the gateway
+refuses the write (`409 conflict`) and the page hands that to the editor as its data conflict: the
+file's save stands, and the person chooses to keep their edits (the data is read again and
+committed) or to reload.
+
 Below 480 CSS pixels wide the editor shows only its Menus display mode, without a mode button (a ribbon clips otherwise).
 
 ## Credentials

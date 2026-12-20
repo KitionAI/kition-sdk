@@ -130,7 +130,6 @@ await run('image.insert', { image }) // { asset: "kition-asset:9f86...", mime: "
 | Rule | Where | What it does instead |
 | --- | --- | --- |
 | R5 (Table) | kition-table `web/src/editor/table/lib/assetAttachments.ts`, `crates/engine/file/src/assets.rs` | Builds and parses `kition-asset:` URLs with its own prefix and pattern, in TypeScript and in Rust. |
-| H2 (SDK editor) | `packages/kit-editor/src/assets.ts` | `getAsset` and `assetUrl` answer nothing unless the host offers `asset.put` as well as `asset.get`, so a host that offers a reader only `asset.get` shows no pictures. |
 | K1 (Vector) | kition-vector `web/src/io/VectorFileIo.tsx`, `web/src/io/files.ts` | Places, drops and pastes pictures with `file.place` and `clipboard.importImage`, which pass the bytes to the engine; the engine keeps them as the drawing's image blobs. |
 | K4 (Table) | kition-table `crates/engine/file/src/assets.rs` | Without a host, `attachment.add` keeps the bytes in the session and names them `kition-blob:<sha256>`. |
 
@@ -142,3 +141,4 @@ await run('image.insert', { image }) // { asset: "kition-asset:9f86...", mime: "
 | 2026-12-15 | The package carries the comments part (`kition-package/2`) and never the KDM state. |
 | 2026-12-18 | Attachments of a new document from a template (I1-I5); both package formats are read. |
 | 2026-12-20 | First version of this page. Ids H1-H3 and P1-P5 are new for rules the source stated without ids. |
+| 2026-12-20 | The SDK editor's `getAsset` and `assetUrl` need only `asset.get`; the H2 departure is gone. |

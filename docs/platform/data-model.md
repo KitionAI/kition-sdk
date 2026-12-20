@@ -696,7 +696,8 @@ again.
   differs, writes the file's state over it as one `system` change labelled
   `import` (`kition_kit::session::take_file`, `write_state`), keyed by object
   id, so the document keeps its id, object ids and comment threads. A
-  snapshot the kit cannot read counts as none.
+  snapshot the kit cannot read opens as none and is not written over for
+  the rest of the session (document-data D5).
 
 ### 7.2 History
 

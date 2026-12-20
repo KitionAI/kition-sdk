@@ -240,8 +240,10 @@ refused rather than lost.
     none was kept). When the kept version is not `expected`, it MUST throw
     `EmbedConflictError` and write nothing: two people commenting on one file
     must not silently overwrite each other. The embed then refuses the kit's
-    write (`conflict`), the kit tells the person the document's data was not
-    kept, and the page hears `conflict`.
+    write (`conflict`), the page hears `conflict`, and the kit tells the
+    person the document's data changed elsewhere and asks them to keep their
+    edits (the data is read again and committed) or reload; on an `edit`-mode
+    save the file's save stands and the notice stays after it.
 
   An editor needs none; with one, the kit keeps the document's KDM state
   (its identity and object ids) and its comments part across saves. The
@@ -256,8 +258,10 @@ refused rather than lost.
   SHA-256. A KDM state's blobs (pictures, media) are then written there, each
   once per editor, and the stored KDM state (in `storage.documentData`) keeps only
   their hashes; reading it fills them in
-  again, leaving out a blob the store lacks or answers with other bytes (the
-  embed checks the hash where the page has Web Crypto). A KDM state stored
+  again (the embed checks the hash where the page has Web Crypto). A KDM state
+  with a blob the store lacks or answers with other bytes is stored data that
+  cannot be read: the editor opens the file, commits nothing over it in that
+  session, and tells the person (standard D5). A KDM state stored
   before the page had a blob store reads as it was.
 - **`lend`** (1.1) answers an http(s) URL; the kit gets it as the UI
   protocol's `document.lend` (`{ root: <url>/, folder: '' }`) and its engine

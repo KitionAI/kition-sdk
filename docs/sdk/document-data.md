@@ -133,9 +133,10 @@ the KDM state is committed with it and would no longer match.
 The KDM state and the comments part are written **together, all or nothing**. A crash between the
 two must not leave new comments beside an old state. In your page the data has one version, which
 changes on every commit, and a commit names the version it was read at. On a workspace,
-`store.lock` gives the data one writer; `kition gateway`'s editors commit without naming the
-version they read, so the last of two editors open on one file wins, and a headless save rewrites
-the comments part beside the stored KDM state (or alone, when no KDM state is kept).
+`store.lock` gives the data one writer, and `kition gateway`'s editors commit over the version they
+read: when another editor committed since, the commit is refused as a conflict, as in your page. A
+headless save rewrites the comments part beside the stored KDM state (or alone, when no KDM state is
+kept).
 
 In your page this is `storage.documentData`:
 
@@ -198,16 +199,16 @@ thing their comments are written to.
 throws and the editor's `conflict` event fires in your page. A person in `comment` mode is then
 asked, as for a file changed elsewhere: keep their comments, which reads the data again and writes
 once more over the version just read, or reload. When the refused commit came with a save in
-`edit` mode, the file is saved, your page has heard `saved`, and the editor clears its notice of
-the conflict as the save completes; each later save's commit is refused the same way until the document is opened again. Tell
-the person from your `conflict` listener. Nothing merges two comment lists behind the person's
+`edit` mode, the file is saved and your page has heard `saved`, and the editor's notice of the
+conflict stays after the save. The person chooses there: keeping their edits reads the data again
+and commits over it; reloading reads the current data, so the next save commits. Either way the
+next commit succeeds. Nothing merges two comment lists behind the person's
 back, because a merge cannot tell a deleted thread from one the other side never had.
 
 Without `storage.documentData` the kit keeps neither part. Files whose format holds comments still
 keep them in the file. Files whose format holds none keep their threads only while the editor is
-open. The kit tells a person in `comment` mode so at their first comment, and opens a new, unsaved
-document of such a format with commenting off; a person in `edit` mode on an existing file of such
-a format is not told.
+open. The kit tells the person so once, at their first comment, in `comment` mode and in `edit`
+mode alike, and opens a new, unsaved document of such a format with commenting off.
 
 ## Opening a document
 
@@ -236,12 +237,12 @@ is not treated as "there is none".
   rest of that session the kit writes no document data over what is kept (the file still saves),
   and tells the person that the document's comments and history are not shown and will not be
   overwritten.
-- An answer the editor cannot use is taken as nothing kept, and the person is not told: a comments
-  part that does not check as `kition-comments/1` is left out (with a console warning); a `kdmState`
-  whose `snapshot` or `blobs` is not an `ArrayBuffer`, or whose `fileStamp` is not a string, counts
-  as none; with `storage.blob`, a blob your blob store lacks or answers with other bytes is left out
-  of the KDM state. The next commit then replaces what you keep, and a document left with no threads
-  commits `comments: null`, which deletes the part.
+- An answer the editor cannot use is treated the same way as a `read` that throws: a comments part
+  that does not check as `kition-comments/1`; a `kdmState` whose `snapshot` or `blobs` is not an
+  `ArrayBuffer`, or whose `fileStamp` is not a string; with `storage.blob`, a blob your blob store
+  lacks or answers with other bytes. The file opens, nothing is written over what you keep in that
+  session, and the person is told. The editor never commits `comments: null` for a part it did not
+  read, so a part it could not read is never deleted.
 - When a commit fails, the file's save stands: `storage.write` has returned and your page has heard
   `saved`. The kit warns the person that the document's data was not kept. A refused commit
   (`EmbedConflictError`) is the [conflict](#one-commit-one-version) above.
@@ -258,8 +259,7 @@ is not treated as "there is none".
 
 **For you.** Make `documentData.read` throw when your storage fails or when what you keep does not
 read back exactly as it was committed, and answer `version: null` only when you truly keep nothing.
-An error is shown to the person; a wrong "nothing kept", or a part the editor cannot use, lets the
-next save replace their comments.
+An error is shown to the person; a wrong "nothing kept" lets the next save replace their comments.
 
 ## On a workspace folder
 
@@ -294,12 +294,13 @@ document moves between them and an embedded editor without conversion:
   that read as one of the written versions. The first write of an entry has no manifest yet to name
   it pending: a crash there leaves files no manifest names, the entry reads as none, and the next
   write moves them aside (`<fileId>.unlisted/`).
-- **Headless saves say what was not kept, mostly.** When `kition mcp` or `kition serve` saves a
-  document and cannot keep its comments part (the stored part did not read or could not be brought
-  in, the comments could not be listed, or the store failed), the save's answer carries
-  `warnings`, and the stored part is left as it was. While another application holds the store's
-  writer lock (Kition Desktop), the part is not written and the save carries no warning: the
-  message goes to standard error only. A kit with no `comment.list` keeps no part.
+- **Headless saves say what was not kept.** When `kition mcp` or `kition serve` saves a document
+  and cannot keep its comments part (the stored part did not read or could not be brought in, the
+  comments could not be listed, the store failed, or another application such as Kition Desktop
+  holds the store's writer lock), the save's answer carries `warnings`, and the stored part is left
+  as it was. Merging an agent's draft of the KDM state keeps the part as a save does, and its answer
+  carries the same `warnings`; merging a draft made as a copy of the file leaves the stored part as
+  it is. A kit with no `comment.list` keeps no part.
 - **Out of Git.** `.kition/data/` writes its own `.gitignore`: the data holds a person's comments
   and drafts, which a repository's history should not publish by accident.
 

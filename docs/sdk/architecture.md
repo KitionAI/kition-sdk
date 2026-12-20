@@ -135,7 +135,7 @@ reading the stored data fails (`documentData.read` throws) or its snapshot does 
 opens all the same, and for the rest of that session the kit writes no document data over what is
 kept (the file still saves), so a retry or a newer kit can read it; the kit tells the person that
 the document's comments and history are not shown and will not be overwritten. An answer the kit
-cannot use is taken as nothing kept
+cannot use is treated the same way
 ([document data](document-data.md#when-the-data-does-not-read)).
 
 **Why.**

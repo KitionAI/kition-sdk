@@ -665,7 +665,7 @@ await drafts.merge(draft.path) // the person approved: the draft becomes the fil
 | --- | --- |
 | `drafts list` | `{ drafts: [{ path, kit, mode, state, baseSha256, created, updated, stale }] }` |
 | `drafts compare <path> [--previews]` | `{ path, kit, mode, state, stale, diff, summary: { base, draft }, previews? }`; `diff` is `{ created, changed, moved, deleted, texts, truncated?, renumbered? }`, using the receipt vocabulary and ids for any declared object model; otherwise `null` with `diffUnavailable` |
-| `drafts merge <path> [--overwrite]` | `{ path, merged, sha256 }`; refused as `stale` when the file changed since the draft forked |
+| `drafts merge <path> [--overwrite]` | `{ path, merged, sha256, warnings? }`; a draft of the KDM state keeps its comments part beside the file as a save does, and `warnings` says when it could not; refused as `stale` when the file changed since the draft forked |
 | `drafts discard <path>` | `{ path, discarded }` |
 
 Compare keeps at most 50 objects, 50 entries per nested list, and 80 Unicode characters per

@@ -156,9 +156,9 @@ was kept). When yours moved on (two people commenting on one file at once), thro
 `EmbedConflictError` and write nothing: your page hears `conflict`. A person in `comment` mode is
 then asked, as for a file changed elsewhere, to keep their comments (the editor reads the data
 again and writes once more) or to reload. When the refused commit came with a save in `edit` mode,
-the file is saved, your page has heard `saved`, and the editor clears its notice of the conflict as
-the save completes; each later save's commit is refused the same way until the document is opened
-again. Tell the person from your `conflict` listener.
+the file is saved and your page has heard `saved`, and the editor's notice of the conflict stays
+after the save. Keeping the edits reads the data again and commits over it; reloading reads the
+current data, so the next save commits. Either way the next commit succeeds.
 
 What L0 does not have:
 
@@ -167,7 +167,7 @@ What L0 does not have:
   into such a file that the format does not define. A person in `comment` mode saves no file, so
   their threads, in any format, live in the document's data alone; without it the panel tells them
   once, at their first comment, that their comments stay only while the document is open. A person
-  in `edit` mode on such a file is not told. A new, unsaved document in such a format opens with
+  in `edit` mode on a file of such a format is told the same, once, at their first comment. A new, unsaved document in such a format opens with
   commenting off, and your page hears a `notify` that says why. (`storage.replica`, the store
   before it, is refused: `mount` throws a `TypeError`.)
 - **When your stored data cannot be read** (`read` throws), the document opens from its file
@@ -176,12 +176,13 @@ What L0 does not have:
   person that the document's comments and history are not shown and will not be overwritten. The
   same holds when the stored snapshot does not open in the kit, or the stored comments part cannot
   be brought into the document.
-- **When `read` answers something the kit cannot use**, it is taken as nothing kept, and the person
-  is not told: a comments part that does not check as `kition-comments/1` is left out (with a
-  console warning), and a `kdmState` whose `snapshot` or `blobs` is not an `ArrayBuffer` counts as
-  none. The next commit then replaces what you keep, and a document left with no threads commits
-  `comments: null`, which deletes the part. Throw from `read` for anything you cannot give back
-  exactly as it was committed.
+- **When `read` answers something the kit cannot use**, it is treated as a `read` that throws: a
+  comments part that does not check as `kition-comments/1`, a `kdmState` whose `snapshot` or `blobs`
+  is not an `ArrayBuffer` or whose `fileStamp` is not a string, and with `storage.blob` a blob your
+  blob store lacks or answers with other bytes. The file opens, nothing is written over what you
+  keep in that session, and the person is told. The editor never commits `comments: null` for a part
+  it did not read. Still throw from `read` for anything you cannot give back exactly as it was
+  committed: a wrong "nothing kept" lets the next save replace the threads.
 - **When a commit fails** (`commit` throws), the save of the file still stands and your page has
   already heard `saved`. The kit warns the person that the document's data could not be kept, so
   comments the file cannot hold may be lost.
