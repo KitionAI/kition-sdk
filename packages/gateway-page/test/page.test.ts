@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { GATEWAY_PAGE_PROTOCOL, gatewayPageAddress, isGatewayPageMessage } from '../src/index'
 import { answer, backoff, events, failure, type BridgeEditor } from '../src/page/bridge'
 import { cleanPath, encodePath, gatewayRoot } from '../src/page/gateway'
@@ -420,6 +420,31 @@ describe('the gateway page follows the gateway\'s answers on the document data (
     expect(await host.kdmStateRead!({ path: 'notes/a.md' })).toBeNull()
     for (let i = 0; i < 4; i += 1) await write(host)
     expect(sent.map((headers) => headers.get('Kition-Expected-Data-Version'))).toEqual(['5', 'none', 'none', '7'])
+  })
+
+  it('takes the version of a write the gateway committed with warnings, and logs the warnings', async () => {
+    const sent: Headers[] = []
+    const answers: unknown[] = [{ version: '8', warnings: ['the KDM state of `notes/a.md` was kept, then: no checkpoint'] }, { version: '9' }]
+    const gateway = {
+      fetch: async (_path: string, init: RequestInit = {}) => {
+        if (init.method !== 'PUT') return new Response(null, { status: 204, headers: { 'Kition-Data-Version': '7' } })
+        sent.push(new Headers(init.headers))
+        return new Response(JSON.stringify({ code: 0, data: answers.shift() }), { status: 200 })
+      },
+    } as unknown as Gateway
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const held: Held = { version: null }
+      const host = hostHandlers(gateway, 'kit.note', 'notes/a.md', false, held)
+      expect(await host.kdmStateRead!({ path: 'notes/a.md' })).toBeNull()
+      await write(host)
+      expect(held.data).toBe('8')
+      expect(warn.mock.calls.some((call) => JSON.stringify(call).includes('no checkpoint'))).toBe(true)
+      await write(host)
+      expect(sent.map((headers) => headers.get('Kition-Expected-Data-Version'))).toEqual(['7', '8'])
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('answers a state that does not read, beside a comments part that does, as data that cannot be read with that part', async () => {

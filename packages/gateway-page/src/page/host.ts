@@ -330,10 +330,15 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
         body: packKdmState({ snapshot, blobs }, part),
       })
       try {
-        const written = await read<{ version?: unknown } | null>(response)
+        const written = await read<{ version?: unknown; warnings?: unknown } | null>(response)
         // The next write goes over the version this one committed. The version is opaque (the empty
         // string is one); `null` or none answered means nothing is stored, so the next names `none`.
         held.data = typeof written?.version === 'string' ? written.version : null
+        // Committed, and a step after the commit failed (a checkpoint, a cleanup): the write
+        // stands. `host/kdmStateWrite` has no member that carries warnings to the kit, so they are
+        // logged here.
+        const warnings = Array.isArray(written?.warnings) ? written.warnings.filter((warning): warning is string => typeof warning === 'string') : []
+        if (warnings.length) console.warn(`[gateway] the document data of ${path} was kept, with warnings:`, warnings)
       } catch (error) {
         // Another editor committed since this one read: the editor's data conflict. Nothing is
         // merged here; the version stays the one read until the editor reads the data again.
