@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: How a kit adopts call context: editor state, premises and receipts, guarded writes, carried consequences, ids in receipts, the editor path, a checklist.
+read-when: You make a kit's writes name what they rest on (premises, receipts, editor state), or move a kit to an SDK pin that changes call context.
+deeper: engine.md, manifest.md
+---
+
 # Adopting call context in a kit
 
 ## Public Receipt Facts

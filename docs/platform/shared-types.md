@@ -138,7 +138,7 @@ A stored link to another document or a web address (KitLinks LR-S1).
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `kind` | one of `link`, `embed`, `card`, `media` |  | required | How the target is shown: a link, an embedded view, a card, or media. |
-| `target` | object: `docId`, `name`, `path`, `url` |  | required | What the link names: a path, a name, a document id, a web address. |
+| `target` | object: `fileId`, `name`, `path`, `url` |  | required | What the link names: a path, a name, a web address; with the host's file id as a hint. |
 | `view` | object |  |  | What part of the target is shown, in the target kit's terms (`{"slide": "s-3"}`). |
 
 ## kdm.Tick

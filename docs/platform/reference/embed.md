@@ -1,3 +1,10 @@
+---
+layer: reference
+summary: The embed package in full: quick start, every option, storage provider member, editor member and event, hosting kit packages, security model, limits.
+read-when: You embed a kit editor in a web page with the embed package, or change that package's API.
+deeper: ../sets/embed.md, ui-protocol.md
+---
+
 # Embedding kit editors (`@kition/sdk/embed`)
 
 | | |

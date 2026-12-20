@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: What the versioned Kition SDK bundle holds, how to install its npm package and kit packages, how its versions work, and which kits each SDK ships.
+read-when: You install or upgrade the Kition SDK bundle, or check which kits and versions an SDK release contains.
+deeper: ../sdk/README.md
+---
+
 # Getting the SDK
 
 Kition's kits reach an integrator as one versioned **Kition SDK bundle**,

@@ -1,3 +1,11 @@
+---
+layer: reference
+summary: The stored types Kition Doc, Sheet and Slide share in kition-office-core: their N rules, the grid, descriptions, text marks and what stays a kit's own.
+read-when: You add or change an office stored type (fill, line, chart, theme, text body) in kition-office-core or in the doc, sheet or slide kit.
+rules: N1-N3
+deeper: sets/drawing.md#10-stored-members-15, shared-types.md
+---
+
 # Office stored types
 
 Kition Doc, Kition Sheet and Kition Slide store some values the same way: colours, fills, lines,

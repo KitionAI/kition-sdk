@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: The H rules a host that runs kit engines follows: a worker per document, file IO in its workspace, saves, Agent-ready hosts, linked documents, read scope.
+read-when: You implement or change a host (the embed, Kition Desktop, a headless host) that runs kit engines and serves their file reads.
+deeper: engine.md, ../reference/ui-protocol.md, ../sets/files.md
+---
+
 # Host contract
 
 What a host that runs kit engines guarantees. `@kition/sdk/embed` implements it for integrators; Kition's desktop client implements it too.

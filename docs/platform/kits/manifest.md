@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: The full kit.json of Kition's kits: product names, and rules K1 to K26 for engine, editor, headless, files, links and data model fields.
+read-when: You add or change a field of a kit's kit.json, or change tools/check-manifest.mjs.
+deeper: levels.md, engine.md
+---
+
 # Kit package and manifest
 
 > **Kition kit platform, not KHP.** Platform requirements and implementation contracts.

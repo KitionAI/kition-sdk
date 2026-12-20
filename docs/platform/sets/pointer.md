@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: KitPointer: what each pointer tool role does with the same gesture, what a kit reports as selected, engine and editor tools, hit testing for agents.
+read-when: You add or change a pointer tool, selection reporting or hit testing in a kit editor or host.
+deeper: ../kits/ui.md
+---
+
 # `KitPointer 1.0`: pointer tools and selection
 
 For integrators and kit authors whose editors let a person point at the

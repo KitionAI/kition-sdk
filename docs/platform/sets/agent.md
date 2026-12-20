@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: How Kition's kits serve the KHP tools: observe, act, verify, recover, the Kit Process Protocol binding, the embed's agent port, the MCP server and drafts.
+read-when: You change what a Kition kit or host offers an AI agent, or the Agent-ready profile of Kition's kits.
+deeper: ../conformance.md, ../reference/kit-process-protocol.md
+---
+
 # `KitAgent 1.4`: AI on real files
 
 > **Kition kit platform, not KHP.** This is the text of `KitAgent 1.4`. KHP 202612

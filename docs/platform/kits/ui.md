@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: The U rules for a kit's own editor in a host iframe: the UI contract, co-editing on the canvas, engine tools, editor tools and the KitCommon actions.
+read-when: You build or change a kit's web editor, its engine tools or editor tools, or how the editor talks to its host.
+deeper: ../reference/ui-protocol.md, ../sets/common.md, ../sets/pointer.md
+---
+
 # Kit editors
 
 How a kit draws its own editor, shown by a host in an iframe over [the Kit UI protocol](../reference/ui-protocol.md).

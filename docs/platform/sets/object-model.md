@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: KitObjectModel rules OM1 to OM10: model describe and model batch, targets, transactions and origins, read-only content, tool ids and agent names.
+read-when: You change model describe or model batch in an engine, host or the script package, or how the object model names objects.
+deeper: ../reference/object-model.md, model.md
+---
+
 # `KitObjectModel 1.0`: scripting a document
 
 clarifications: batch `delete` recursively removes objects held by

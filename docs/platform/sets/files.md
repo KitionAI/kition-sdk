@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: KitFiles: how a kit reads, creates and replaces files beyond its open document through host file handles and grants, prints, and opens new documents.
+read-when: You make a kit read or write another file (insert, place, export, print), or make a host grant such access.
+deeper: ../kits/host.md, ../reference/ui-protocol.md
+---
+
 # `KitFiles 1.2`: files beyond the open document
 
 For integrators whose kits read, create, or replace files other than the

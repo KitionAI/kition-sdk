@@ -1,3 +1,10 @@
+---
+layer: architecture
+summary: How kition-kdm's KdmState undoes and redoes a step after later changes from another undo scope, an imported state, a draft's merge or the system.
+read-when: You change KdmState undo or redo, or debug an undo that meets an agent's, a draft's or an import's later change.
+deeper: sets/model.md#transactions-origins-undo
+---
+
 # Undo across later changes
 
 How `kition-kdm`'s `KdmState` undoes and redoes (rules M12, M12a and M12b of

@@ -1,3 +1,11 @@
+---
+layer: architecture
+summary: The Kit Data Model explained: objects and field kinds, schema, transactions and changes, undo per author, drafts, live history, storage, performance rules.
+read-when: You change kition-kdm or a kit's schema, transactions, undo, drafts or history and need the reasoning and the D, L and P rules behind them.
+rules: D1-D9, L1-L10, P1-P5
+deeper: sets/model.md, undo-across-remote-edits.md, data-architecture.md
+---
+
 # The Kit Data Model: an introduction
 
 How the data of a Kition document is organized as a whole (container, content encoding, value

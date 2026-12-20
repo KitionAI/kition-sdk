@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: How a Kition document's data is organized: five layers, the container, content encoding, value rules, shared types, each kit's files and where the code is.
+read-when: You add a stored type or field, change a kit file format, or need to know which layer and page owns a piece of document data.
+deeper: sets/model.md, data-model.md, shared-types.md, office-types.md, kit-format-page.md
+---
+
 # Data architecture
 
 This page says how the data of a Kition document is organized: the layers, where each one is

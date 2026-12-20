@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: Kition's kit conformance levels L1 to L5 and how its tools test them, the levels for the Kit Data Model, and the Agent-ready stages and release tiers.
+read-when: You decide which conformance level a kit or host reaches, change the level checks, or set a kit's release tier.
+deeper: ../conformance.md, manifest.md
+---
+
 # Kit conformance levels
 
 > **Kition kit platform, not KHP.** Platform requirements and implementation contracts.

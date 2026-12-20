@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: KitCollab, not in force until Kition One's co-editing is redesigned: versions, rules, agents in co-edited documents, managed co-editing with open tokens.
+read-when: You design co-editing for Kition One, or change the sync client package.
+deeper: ../reference/sync-protocol.md, ../managed-collab.md
+---
+
 # `KitCollab 1.3`: co-editing
 
 > **Not applicable until Kition One's collaboration is redesigned.** A Kition document is a plain

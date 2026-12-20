@@ -1,3 +1,10 @@
+---
+layer: reference
+summary: The extensions package: the extension.json manifest, panels, permissions, how a host runs an extension in its sandbox, and an example.
+read-when: You write an extension that adds commands or panels to kit editors, or host extensions in a product.
+deeper: ../sets/extensions.md, object-model.md
+---
+
 # Extensions: `@kition/sdk/extensions`
 
 An extension adds commands to a kit's documents without changing the kit

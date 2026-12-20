@@ -1,3 +1,10 @@
+---
+layer: reference
+summary: The kition-sync/1 protocol, not in force until Kition One's co-editing is redesigned: framing, rooms, members, saves, changes, presence, blobs, leases.
+read-when: You design Kition One's sync server, or change the sync client package or its Rust protocol types.
+deeper: ../sets/collab.md, ../managed-collab.md
+---
+
 # Open sync protocol
 
 > **Not applicable until Kition One's collaboration is redesigned.** A Kition document is a plain

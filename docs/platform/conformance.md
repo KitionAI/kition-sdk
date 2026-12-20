@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: When a kit, host, server or agent harness conforms to each capability set: the per-set tests, the Agent-ready suite, khp check on a Kition kit, the report.
+read-when: You claim or verify conformance to a capability set, run the Agent-ready suite on a Kition kit or host, or write a conformance report.
+deeper: kits/levels.md, sets/agent.md#10-the-agent-ready-profile
+---
+
 # Conformance
 
 > **Kition kit platform, not KHP.** Platform requirements and implementation contracts.

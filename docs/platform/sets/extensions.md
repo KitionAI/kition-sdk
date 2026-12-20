@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: KitExtensions rules EX1 to EX7 for extensions that add commands and panels to kit editors: the manifest, activation, permissions and the host sandbox.
+read-when: You change what an extension may declare or do, or how a host loads and confines extensions.
+deeper: ../reference/extensions.md
+---
+
 # `KitExtensions 1.0`: extending kit editors
 
 For integrators who add commands and panels to kit editors. The SDK package is `@kition/sdk/extensions`; the full API is in [the extensions reference](../reference/extensions.md).

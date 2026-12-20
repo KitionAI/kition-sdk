@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: The directory of the Kition kit platform: how it differs from KHP, the roles, the capability sets and their versions, and where each requirement lives.
+read-when: You need the platform page that states a requirement, or must tell a Kition platform rule from a KHP rule.
+deeper: data-architecture.md, kits/engine.md, kits/host.md, sets/model.md, conformance.md
+---
+
 # Kition kit platform
 
 These pages describe how **Kition** builds, hosts, and connects its kits: the

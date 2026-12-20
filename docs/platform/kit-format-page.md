@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: The sections every kit's docs/format.md has, which are generated from the kit's model schema and which are written by hand, and when a page is complete.
+read-when: You write or regenerate a kit's format page, or change a kit's schema and need its format page to follow.
+deeper: data-architecture.md, shared-types.md
+---
+
 # A kit's format page
 
 Every kit has one page that says what its files hold: `docs/format.md` in the kit's repository.

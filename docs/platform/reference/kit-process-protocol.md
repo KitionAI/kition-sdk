@@ -1,3 +1,10 @@
+---
+layer: reference
+summary: The Kit Process Protocol, JSON-RPC between a host and a kit process: launch, lifecycle, documents and files, commands, view, editor context, errors.
+read-when: You add or change a message between a host and a headless kit executable (kition-kit-server, kition-kit-host, kition-kits).
+deeper: ../sets/agent.md, ../sets/files.md
+---
+
 # Kit Process Protocol, Version 1
 
 > **Names.** This is the **Kit Process Protocol**: JSON-RPC between a host and a

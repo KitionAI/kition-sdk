@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: KitLinks: links between files, linked reads, previews of other kits' files, opening files and addresses, the host's link index, and degradation.
+read-when: You make a kit embed or link another file, show a preview, open a file in the host, or keep links working across renames.
+deeper: ../reference/ui-protocol.md
+---
+
 # `KitLinks 1.0`: links between files, previews, and opening
 
 For integrators and kit authors whose documents link other files: a note

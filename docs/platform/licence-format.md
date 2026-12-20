@@ -1,3 +1,9 @@
+---
+layer: reference
+summary: The KITION1 licence token of Kition One: its encoding, claims, verification in the kition-license crate, status values, key rotation and known limits.
+read-when: You issue, verify or parse a Kition One licence, or change the kition-license crate.
+---
+
 # Licence format (`KITION1`)
 
 | | |

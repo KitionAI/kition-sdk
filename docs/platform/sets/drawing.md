@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: How every kit describes and edits drawing objects (DR rules): description, commands, gestures and undo, charts, ink, text warp, stored values and members.
+read-when: You add or change a shape, chart, ink or text box in a kit, or a stored drawing member such as a fill, line or effect.
+deeper: ../office-types.md, ../shared-types.md
+---
+
 # `KitDrawing 1.0`: drawing objects
 
 For integrators, agent authors, and kit authors whose documents hold drawing

@@ -1,3 +1,10 @@
+---
+layer: reference
+summary: The kition-kit engine contract member by member: the KitDocument trait and its exported JavaScript class, lent files, links and engine tools.
+read-when: You implement or call a KitDocument member, or change the kition-kit crate and its contract version.
+deeper: ../kits/engine.md
+---
+
 # Kition SDK Contract
 
 Version 1. A kit implements it with the `kition-kit` crate; Kition's in-page

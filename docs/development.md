@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: How to develop the SDK's packages: packing and the Tessera link, repository templates, the vocabulary gate, checked values and calls, guarded plans in Slide.
+read-when: You build or pack the SDK's npm packages, change a shared repository template or the vocabulary gate, or move a kit to a pin with new value checks.
+deeper: quality.md
+---
+
 # Package Development
 
 The package manifests keep TypeScript checkout exports for kit development. `pnpm pack`

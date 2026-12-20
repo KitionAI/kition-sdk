@@ -1,3 +1,11 @@
+---
+layer: contract
+summary: The Kit Data Model's M and C rules: three kinds of change, schema, stored values, identity, transactions and undo, exchange, content encoding, files.
+read-when: You change kition-kdm, a kit's model schema, its stored values or content encoding, or how transactions and undo behave.
+rules: C1-C16
+deeper: ../data-model.md, ../data-architecture.md, object-model.md
+---
+
 # `KitModel 1.2`: the Kit Data Model
 
 field metadata: number/integer definitions accept inclusive

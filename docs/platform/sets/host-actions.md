@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: The host actions Kition Desktop serves a kit editor: printing, commands before a document closes, signing, mail, scanning, conversion, policy, fallbacks.
+read-when: You use a host action (print, sign, mail, scan) from a kit editor, or implement one in Kition Desktop or the development host.
+deeper: ../reference/ui-protocol.md
+---
+
 # `KitHostActions 1.0`: Kition Desktop's host actions
 
 For integrators whose kits want what a web editor cannot do itself and a

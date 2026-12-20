@@ -1,3 +1,10 @@
+---
+layer: reference
+summary: The Kit UI protocol kition-kit-ui/1 between a host and a kit editor iframe: every message both ways, theme, obligations and each capability's messages.
+read-when: You add or change a message or capability between a host and a kit editor, or implement either side.
+deeper: ../kits/ui.md, ../kits/host.md
+---
+
 # Kit UI protocol
 
 | | |

@@ -1,3 +1,10 @@
+---
+layer: reference
+summary: The script package: opening a document as typed objects, proxies and sync(), how it works, headless kits, generated typings and the sets it serves.
+read-when: You script a kit document with the script package in a page or in Node, or change its proxies or typings.
+deeper: ../sets/object-model.md
+---
+
 # The object model: `@kition/sdk/script`
 
 `@kition/sdk/script` lets a script read and edit a kit's document as typed objects

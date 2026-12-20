@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: KitText: how a host reads a document's words for search, from the object model or file.text, and what a kit implements with TextBuilder.
+read-when: You index document words in a host, or implement file.text or KitDocument text in a kit.
+deeper: ../reference/kit-process-protocol.md
+---
+
 # `KitText 1.0`: a document's words for search
 
 For hosts that index the words of kit documents, and for kit authors whose

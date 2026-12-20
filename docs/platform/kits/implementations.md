@@ -1,3 +1,9 @@
+---
+layer: reference
+summary: Non-normative: the file or crate in Kition Desktop, the SDK and Kition Console that implements each platform requirement (E, H, U, K and others).
+read-when: You need the code that implements a given platform rule before you change or test it.
+---
+
 # Implementations
 
 Non-normative. Where Kition implements each part of the standard.

@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: The CM rules every kit shares: common commands, file output, comments, shell habits, words, icons and keys, document properties.
+read-when: You add or change a command, export, comment action, shortcut or shell habit that every kit must have the same way.
+deeper: ../kits/ui.md
+---
+
 # `KitCommon 1.0`: what is the same in every kit
 
 For kit authors, and for anyone who writes one program or learns one habit

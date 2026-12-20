@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: The E rules a kit engine guarantees its host: the exported KitDocument, errors instead of panics, engine contract 2, performance rules, command schemas.
+read-when: You write or change a kit engine's exported KitDocument, its commands and their schemas, or its engine contract 2 members.
+deeper: ../reference/contract.md, host.md, manifest.md
+---
+
 # Engine contract
 
 What a kit's engine guarantees to the host that runs it. Member-by-member detail is in [the contract reference](../reference/contract.md).

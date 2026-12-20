@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: The embed server: it serves a kit editor in an iframe from a URL the integrator's server minted and reads and writes the document through HTTP callbacks.
+read-when: You change the embed server or its callback contract, or embed an editor where the page cannot run the embed package itself.
+deeper: ../sdk/url.md
+---
+
 # URL embedding: the embed server
 
 The embed server embeds a single-user editor.

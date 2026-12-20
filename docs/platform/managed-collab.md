@@ -1,3 +1,10 @@
+---
+layer: architecture
+summary: A co-editing design for Kition One, not in force today: open tokens, one room per file, the save state machine, host services and comment anchors.
+read-when: You design Kition One's collaboration, or change the sync package's open tokens, leases or save state machine.
+deeper: sets/collab.md, reference/sync-protocol.md
+---
+
 # Managed co-editing: open tokens, rooms per file, saves, host services
 
 > **Not applicable until Kition One's collaboration is redesigned.** A Kition document is a plain

@@ -1,3 +1,10 @@
+---
+layer: contract
+summary: KitEmbed rules EM1 to EM34 for a kit editor in another product's page: the page's storage and identity, files, links, shortcuts, and what is implemented.
+read-when: You change what the embed package promises an integrator's page, or check whether a KitEmbed member is implemented.
+deeper: ../reference/embed.md
+---
+
 # `KitEmbed 1.10`: a kit editor in any web page
 
 For integrators who put a kit's editor into their own web page, with their own storage and users. The SDK package is `@kition/sdk/embed`.
