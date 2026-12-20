@@ -179,7 +179,9 @@ the tab:
 { "kit": { "id": "kit.slide", "version": "0.1.0" }, "capabilities": ["ai"] }
 ```
 
-A kit that honors UI configuration lists `ui-config` in its `capabilities`.
+A kit that honors UI configuration lists `ui-config` in its `capabilities`. A kit whose editor
+tells the person itself that a `host/kdmStateWrite` was refused as `conflict` (section 7, UI-R9)
+and offers to read the data again lists `data-conflict` (`DATA_CONFLICT_CAPABILITY`).
 
 ### `document/state` (request)
 
@@ -672,7 +674,7 @@ and saves the file alone. `kdmState/info` and narrower
 
 | Method | Direction | Params | Result |
 | --- | --- | --- | --- |
-| `host/kdmStateRead` | kit to host | `{ path }` | `{ snapshot, blobs, fileStamp, comments? }` or `null` |
+| `host/kdmStateRead` | kit to host | `{ path }` | `{ snapshot, blobs, fileStamp, comments? }`, `{ comments }`, or `null` |
 | `host/kdmStateWrite` | kit to host | `{ path, snapshot, blobs, fileStamp, version, comments?, checkpoint? }` | `{ checkpoint? }` (`checkpoint`: section 7m) |
 | `kdmState/version` | host to kit | `{}` | `{ version }` |
 | `kdmState/export` | host to kit | `{ since }` | `{ changes, blobs }` |
@@ -715,6 +717,16 @@ files by its own `fileId` (document-data D17) and never puts a `docId` in a link
   same, but for the rest of that document session the kit sends no `host/kdmStateWrite` (its saves
   write the file alone), so a retry or a newer kit can still read the snapshot, and the kit tells
   the person that the document's comments and history are not shown and will not be overwritten.
+  A usable answer is `null` (nothing stored), `{ comments }` with a part that checks (no KDM state
+  of this kit is stored), or a complete KDM state (`snapshot` and `blobs` `ArrayBuffer`s, a string
+  `fileStamp`) with no part, `comments: null`, or a part that checks; `@kition/sdk/protocol`'s
+  `checkStoredDocumentData` decides it, and the kit applies it to every answer. Anything else is
+  stored data that cannot be read, never "none". A host that holds such data, or a KDM state it
+  cannot give whole, fails the read with `-32000`, `error.data.reason` `unreadable`
+  (`unreadableDocumentData`), and with `error.data.comments` the comments part when it checks on
+  its own: the kit opens the file, reconciles that part (UI-R8), and writes no KDM state. A host
+  takes a write before any read only where it confirms nothing is stored, and after a read that
+  failed takes none for that session.
 - **UI-R2** After a save (`host/write`), the kit stores the KDM state taken with
   the saved bytes, never a later one, under the stamp `host/write` answered. A
   failed `host/kdmStateWrite` MUST NOT fail the save, and is not silent: the kit tells the person
@@ -763,7 +775,18 @@ files by its own `fileId` (document-data D17) and never puts a `docId` in a link
   id. A kit with its own comment commands and ids implements `reconcileComments` with
   `kition_kit::comments::reconcile_own` (`OwnComments`): the same `mirror` rule, the part's comments
   matched to its own `comment.list` by id as opaque tokens. An engine without `reconcileComments`
-  keeps the threads its open gave.
+  keeps the threads its open gave, and the part counts as not read: the kit's writes in that
+  session leave the part out, so the host keeps it, and never send `comments: null` over it. So
+  does a snapshot an engine cannot open (one without `openWithKdmState`): the file opens plainly
+  and the KDM state is held as data that could not be read (UI-R1).
+- **UI-R9** A host refuses a `host/kdmStateWrite` whose stored data changed since the kit read it
+  (another writer committed) with `-32000`, `error.data.reason` `conflict`, and stores nothing. The
+  kit then commits nothing until the person chooses: keeping their edits reads the data again,
+  checks it as on opening (UI-R1), and commits over what was read, never accepting a file changed
+  on disk meanwhile; reloading opens the document again. Until a commit succeeds or a reload
+  completes, a changed file (`document/fileChanged`) does not replace the document unseen. A kit
+  that tells the person this itself lists `data-conflict`; for a kit without it, the host tells the
+  person and offers a reload, so the refusal is never silent and two notices never show together.
 
 ### Ordered co-editing (capability `live-editing`)
 
@@ -1503,7 +1526,7 @@ permissions, so the same kit behaves as a native part of every host.
 | `file.reveal` | `{}` | `{ done }`: the document in the system's file manager (File ▸ Show in Finder) |
 | `file.history` | `{}` | `{ done }`: the host's version history of the document (File ▸ Version History) |
 | `file.delete` | `{}` | `{ done }`: the host confirms, deletes the document and closes its editor (File ▸ Delete) |
-| `asset.put` | `{ bytes, mime, name? }` | `{ hash }`: the attachment kept in the host's asset store by the SHA-256 of its bytes; the document refers to it as `kition-asset:<hash>` |
+| `asset.put` | `{ bytes, mime, name? }` | `{ hash }`: the attachment kept in the host's asset store by the SHA-256 of its bytes; the document refers to it as `kition-asset:<hash>`. `putAsset` uses it only when the host also offers `asset.get`, so the reference reads back (kit-assets K4) |
 | `asset.get` | `{ hash }` | `{ asset: { bytes, mime } \| null }` |
 | `file.sendCopy` | `{}` | `{ done }`: the document packed with the assets it refers to, handed on (File ▸ Send a Copy…) |
 | `clipboard.read` | `{}` | `{ files: [{ name, mime, bytes }], text?, html? }`: what the system clipboard holds, read by the host natively (Edit ▸ Paste from a kit's menu) |
@@ -1561,7 +1584,8 @@ permissions, so the same kit behaves as a native part of every host.
   `{ x, y, width, height }` in the units of `point` (a size not below zero), a `time` in ticks and
   a `node` number (safe integers). It names
   `ids`, a `page`, or both; `parseCommentAnchor` refuses one that names neither and leaves out
-  keys it does not know. A host that keeps comment threads itself lists
+  keys it does not know. A member given as `null` is a member not given, on both sides and in the
+  Rust reader (`comments_part::check_anchor`); a checked comments part leaves it out. A host that keeps comment threads itself lists
   `comment-anchors`; a kit that lists it too sends `comment.create` for a new
   thread instead of writing one into its document, draws a marker for each
   thread of `comments/show` (the whole list each time), answers

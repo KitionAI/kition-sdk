@@ -233,7 +233,20 @@ refused rather than lost.
     of the threads: when the editor opens, the part's threads replace the
     document's. The KDM state holds the same threads; keep both.
   - `read` answers the parts asked that are kept and the data's `version`
-    (`null` when nothing is kept); `commit` writes every part it is given in
+    (`null` when nothing is kept). The embed checks the answer as the kit
+    does (`checkStoredDocumentData`): nothing kept, a comments part alone that
+    checks, or a complete `kdmState` with no part or one that checks. Any
+    other answer (a `kdmState` that is not complete, `false` or `{}`
+    included, a part that does not check) is stored data that cannot be read,
+    never "none": the kit's `host/kdmStateRead` fails (`-32000`, `reason`
+    `unreadable`, with the comments part as `data.comments` when it checks on
+    its own), the editor opens the file, brings that part in and commits
+    nothing over the data in that session (standard D5, D19). The data's
+    version moves only for an answer that checks.
+  - Before any read (a new file's first save) the embed commits only when a
+    `read` confirms nothing is kept, over that version; after a read that
+    failed it commits nothing.
+  - `commit` writes every part it is given in
     one step, all or nothing (`null` deletes a part, a part left out stays),
     with `fileVersion` the version of the file the data belongs to and
     `expected` the data's version the editor last read or committed (`null`:
@@ -259,7 +272,8 @@ refused rather than lost.
   once per editor, and the stored KDM state (in `storage.documentData`) keeps only
   their hashes; reading it fills them in
   again (the embed checks the hash where the page has Web Crypto). A KDM state
-  with a blob the store lacks or answers with other bytes is stored data that
+  whose blob section does not decode, or with a blob the store lacks, answers
+  with other bytes or fails to give (`read` throws), is stored data that
   cannot be read: the editor opens the file, commits nothing over it in that
   session, and tells the person (standard D5). A KDM state stored
   before the page had a blob store reads as it was.

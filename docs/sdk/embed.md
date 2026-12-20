@@ -42,7 +42,10 @@ const editor = await KitionEmbed.mount(element, {
   Leave the parts out of `read` only when nothing is kept; throw when what you keep cannot be read:
   the file opens all the same, the kit writes no data over yours for the rest of that session, and
   tells the person. An answer the kit cannot use (a comments part that does not check, a KDM state
-  whose bytes or stamp have the wrong type) is treated the same way. A `commit` that throws does not
+  that is not complete, a blob your blob store lacks or fails to give) is treated the same way; a
+  comments part that checks is still brought in when only the KDM state cannot be read. Before any
+  read (a new file's first save) the editor commits only when your `read` says nothing is kept,
+  and after a read that failed it commits nothing. A `commit` that throws does not
   fail the save (`saved` has fired); the kit warns the person that the data was not kept. A conflict
   refused during a save (`EmbedConflictError`) is heard by your page (`conflict`), and the kit's
   conflict notice stays after the save: keeping the edits reads the data again and commits, and

@@ -59,8 +59,9 @@ stored.
    After the file is written, the kit commits the KDM state it saved with and the comments part
    (`host/kdmStateWrite`, your `documentData.commit`). A commit that fails does not undo the save,
    and your page has already heard `saved`: the kit warns the person that the document's data was
-   not kept. A commit you refuse as a conflict (`EmbedConflictError`) leaves the person no
-   notice on a save; your page hears `conflict` ([document data](document-data.md#one-commit-one-version)).
+   not kept. A commit you refuse as a conflict (`EmbedConflictError`) leaves the file saved; the
+   kit tells the person and keeps its notice after the save, commits no data until they keep their
+   edits or reload, and your page hears `conflict` ([document data](document-data.md#one-commit-one-version)).
 4. **While open.** The kit asks `storage.stamp` for the file's current version. When it moved on
    (an agent saved the file, another tab did), the kit offers to reload.
 
@@ -194,7 +195,9 @@ editor it does headless, apart from what needs a screen (selection, scrolling, t
 
 **What.** The SDK's editors are single-user. A document's changes apply in one order. Every save
 carries the version it read, and a save over a newer version is refused, never merged
-(`EmbedConflictError` in the page, `file_conflict` headless). An agent's edits can go to a draft,
+(`EmbedConflictError` in the page, `file_conflict` headless). A document-data commit names the
+data version it read too: in your page, and on a workspace for every writer (an editor, a headless
+save, a draft's merge), by the store's commit generation. An agent's edits can go to a draft,
 which a person merges as one step; the merge refuses fields both sides changed since the draft
 began. Several people editing one document at the same time is not something the SDK does: one
 editor writes a file at a time.

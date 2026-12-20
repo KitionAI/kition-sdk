@@ -169,8 +169,9 @@ changes the document, and a `fix` is a command hint the agent may run, never run
 meant. An agent's edits mixed into the person's undo history are hard to tell apart and to take
 back.
 
-**What Kition does.** A `<prefix>_run` applies all its steps or none: when one step fails, the run
-is rolled back and the file is as it was. Every edit is recorded as the agent's, for the person who
+**What Kition does.** A `<prefix>_run` applies all its steps or none: when one step fails, the steps
+before it are taken back, and the error says only what was verified: taken back, still there
+unsaved, or not known, for the agent to inspect. Every edit is recorded as the agent's, for the person who
 started it. The agent's undo takes back only the agent's steps, and the person's undo only the
 person's. Large or risky work can go to a **draft**: the agent marks it ready, and only a person
 merges or discards it. A call leaves no state behind: the kit's selection and current part are put

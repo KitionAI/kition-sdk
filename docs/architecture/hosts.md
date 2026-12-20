@@ -49,7 +49,8 @@ gave (`packages/embed/src/handlers.ts`).
   `EmbedConflictError`. Exports and new files go to `storage.create`; without it, `host/write` in
   `export` mode is refused `not-allowed`.
 - **Document data.** With `storage.documentData`, the kit gets `host/kdmStateRead` and
-  `host/kdmStateWrite` (capability `kdm-state`), and each commit names the data version read;
+  `host/kdmStateWrite` (capability `kdm-state`), and each commit names the data version read
+  (before any read, only over data `read` confirms absent; after a read that failed, none);
   with `storage.blob` as well, the KDM state's blobs are kept by hash; with `storage.viewState`,
   the capability `view-state`. Each is absent when the page leaves it out
   ([document data](../sdk/document-data.md)).
@@ -108,10 +109,12 @@ AI bridge, and a `kition mcp` started for the same workspace relays to it
   file grants (`files`, `files-pick`) through `/api/v1/kits/grants`.
 - **Document data.** `GET`/`PUT /api/v1/kits/kdm-state` keeps the KDM state and the comments part
   in `.kition/data/<fileId>/`, while the gateway holds the store's writer lock. A `GET` answers
-  the data version (`Kition-Data-Version`); a `PUT` names the version its snapshot holds, the
-  file's stamp and the data version the editor last read or wrote
-  (`Kition-Expected-Data-Version`). When another editor committed since, the `PUT` is refused
-  (`409`, `conflict`) and the page turns it into the editor's data conflict
+  the data version (`Kition-Data-Version`, the store's commit generation); a `PUT` names the
+  version its snapshot holds, the file's stamp and the data version the editor last read or wrote
+  (`Kition-Expected-Data-Version`), and answers the new one. When another writer (an editor, a
+  headless save, a draft's merge) committed since, the `PUT` is refused (`409`, `conflict`) and
+  the page turns it into the editor's data conflict, with a notice and Reload of its own for a kit
+  that does not list `data-conflict`
   ([one commit, one version](../sdk/document-data.md#one-commit-one-version)). While another
   process holds the lock, states are read, a write answers `409` (`read-only`), and the editor
   warns the person that the data was not kept. No checkpoints are kept.
@@ -139,10 +142,14 @@ Protocol's host side.
   `storage.*` on that handle (`crates/kition-kit-host/src/kit_files.rs`). A save is staged and
   renamed into place, and fails `file_conflict` when the file moved on.
 - **Document data.** A save keeps the comments part in `.kition/data/<fileId>/`, and the kit's own
-  KDM state when none is stored; a part not kept comes back in the save's `warnings`, also while
-  another application holds the writer lock, and a kit without `comment.list` keeps no part ([on a workspace folder](../sdk/document-data.md#on-a-workspace-folder)).
-  A fresh open builds the KDM state from the file; reopening a file the kit holds unchanged, or
-  with unsaved edits, answers the document it has.
+  KDM state when none is stored, over the generation its document read when it opened; a part not
+  kept comes back in the save's `warnings` (another writer committed since, or another application
+  holds the writer lock) and the stored data stays, and a kit without `comment.list` keeps no part
+  ([on a workspace folder](../sdk/document-data.md#on-a-workspace-folder)). Idle reclaim and
+  shutdown keep it the same way.
+  A fresh open builds the KDM state from the file and reconciles the stored part; reopening a file
+  the kit holds unchanged, or with unsaved edits, answers the document it has without reconciling
+  again.
 - **Services.** On the host connection, `KitManager` lists `storage` (files by handle) and
   `history.readBlob` (blobs of the document's history, `crates/kition-kits/src/tools/history.rs`)
   in `hostServices`, and `fonts` only for a program that lends them (`KitManager::with_fonts`; the

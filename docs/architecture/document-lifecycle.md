@@ -29,7 +29,11 @@ document's path, bytes and version; the editor's first `host/read` of that path 
 (`packages/kit-editor/src/host.ts`). `useKitDocument` (`packages/kit-editor/src/engine/useKitDocument.ts`)
 then asks for the stored data with `host/kdmStateRead`, but only when both the host and the kit
 list the capability `kdm-state`. The answer is a KDM state with its comments part, the comments
-part alone, or `null`. `KitEngine.open` starts the engine in a Web Worker and opens the file with
+part alone, or `null`; `checkStoredDocumentData` (`packages/kit-ui-protocol`) decides on every path
+whether it is one of these, and anything else is data that cannot be read. `useKitDocument` gives
+the session its one permission to commit document data (`none`, `reading`, `consumed`,
+`conflict`): only a read whose data the engine took in makes it `consumed`, and the session
+commits only then. `KitEngine.open` starts the engine in a Web Worker and opens the file with
 what was stored:
 
 1. **The file first.** The file is the record of the content.
@@ -41,24 +45,28 @@ what was stored:
 
 In an embedding page the host is `@kition/sdk/embed`: `ui/initialize` carries what `storage.read`
 answered, and `host/kdmStateRead` is answered from `storage.documentData` by the page's `file.id`.
-In `kition gateway` it is `GET /api/v1/kits/kdm-state` on the workspace's `.kition/data/<fileId>/`.
+In `kition gateway` it is `GET /api/v1/kits/kdm-state` on the workspace's `.kition/data/<fileId>/`,
+which answers the store's commit generation as `Kition-Data-Version`.
 
 **Headless.** `kition-kits`' manager (`crates/kition-kits/src/manager.rs`) starts the kit's
 executable on first use, mints a file handle and sends `file.open`. The kit reads the bytes with
 `storage.read` on that handle and builds a fresh document's KDM state from the file; a `file.open`
 of a file the kit already holds answers that document when it has unsaved edits or the file did
-not change (`kition-headless`, `open`). Then `document_data::bring_in`
-(`crates/kition-kits/src/document_data.rs`) tries to bring the stored comments part into the
-document with `model.reconcileComments`, so a `.md` file's threads are there for the agent to read;
-a part it cannot bring in is held, and not written over, for the session.
+not change (`kition-headless`, `open`). After a fresh open (or one whose document the kit
+replaced) `document_data::bring_in` (`crates/kition-kits/src/document_data.rs`) reads what is stored
+with its generation and brings the comments part into the document with `model.reconcileComments`,
+so a `.md` file's threads are there for the agent to read; the record of what it read belongs to
+the document's session (`Held`). A part it cannot bring in is held, and not written over, for the
+session. An open that reuses a document with unsaved work does not reconcile again; a clean reused
+document follows stored data that moved on.
 
 **What can go wrong.**
 
 | Failure | Where | What happens, who is told |
 | --- | --- | --- |
-| `host/kdmStateRead` throws, the snapshot does not open, or the comments part cannot be brought in | editor | The file opens all the same. The editor sets `dataProblem` to `unreadable`, tells the person that the document's comments and history are not shown, and writes no KDM state over the stored one for the rest of the session ([when the data does not read](../sdk/document-data.md#when-the-data-does-not-read)) |
-| An answer the editor cannot use (a comments part that is not `kition-comments/1`, a snapshot, blobs or `fileStamp` of the wrong type, a KDM state with a blob the embed's blob store lacks) | editor | `host/kdmStateRead` fails, so the same as above: the file opens, nothing is written over the stored data in that session, and the person is told; the editor never commits `comments: null` for a part it did not read ([when the data does not read](../sdk/document-data.md#when-the-data-does-not-read)) |
-| `kition gateway`'s store entry does not read | gateway | `500 unreadable`: the editor opens the file without the stored comments and writes nothing over them |
+| `host/kdmStateRead` throws, the snapshot does not open, or the comments part cannot be brought in (no `reconcileComments`, or it failed) | editor | The file opens all the same. The editor sets `dataProblem` to `unreadable`, tells the person that the document's comments and history are not shown, and writes no KDM state over the stored one for the rest of the session ([when the data does not read](../sdk/document-data.md#when-the-data-does-not-read)) |
+| An answer the editor cannot use (a comments part that is not `kition-comments/1`, a KDM state that is not complete, a frame or length that does not fit, a KDM state with a blob the embed's blob store lacks) | editor | `host/kdmStateRead` fails (`-32000`, `unreadable`, with `data.comments` when the part checks on its own), so the same as above, and that part is still reconciled; the editor never commits `comments: null` for a part it did not read and take in ([when the data does not read](../sdk/document-data.md#when-the-data-does-not-read)) |
+| `kition gateway`'s store entry does not read | gateway | When its comments part reads: `200`, the part alone, `Kition-Kdm-State: unreadable`; the editor reconciles it and writes nothing. When nothing reads: `500 unreadable`; the editor opens the file without the stored comments and writes nothing over them |
 | The stored entry does not read on a workspace | `kition mcp`, `kition serve` | The comments part is still read and brought in; nothing is written over the entry in that session |
 | The file does not open in the engine | kit | `file.open` answers a Kit Process Protocol error ([errors](../platform/reference/kit-process-protocol.md#10-errors)); in a page `useKitDocument` reports it as its `failure` and opens no document |
 
@@ -109,9 +117,11 @@ no unsaved edits follows the new file; one with edits raises `conflict`, and the
    (the version just written) and `comments`, in one commit (`null` deletes a stored part; left
    out, the stored part stays). The embed passes it to `storage.documentData.commit` with the data
    version it read as `expected`. The gateway page sends it to `PUT /api/v1/kits/kdm-state` with
-   the data version it last read or wrote (`Kition-Expected-Data-Version`); the gateway answers
-   `409 conflict` when that is not the stored version, and otherwise writes `state.bin` and
-   `comments.json` as one commit of the workspace store, where an interrupted write over an existing
+   the data version it last read or wrote (`Kition-Expected-Data-Version`; before any read, only
+   when the gateway confirms nothing is stored, and never after a read that failed); the store
+   compares that generation and writes in one critical section, answers `409 conflict` when it is
+   not the stored one, and otherwise writes `state.bin` and `comments.json` as one commit with a new
+   generation, which the answer's `version` gives. An interrupted write over an existing
    entry reads as one of the two versions and an interrupted first write leaves files no manifest
    names (moved aside by the next write); it answers `409 read-only` while another process holds
    `store.lock`.
@@ -120,8 +130,10 @@ no unsaved edits follows the new file; one with edits raises `conflict`, and the
 
 **Headless.** `file.save` makes the kit write the file with staged `storage.write` on its handle,
 with the version it read as `expected`. Then `document_data::keep` writes the comments part
-(`comment.list`) for the file just saved: `home` for an extension the kit's `kit.json` names in
-`collaboration.comments.home`, `mirror` otherwise.
+(`comment.list`) for the file just saved, over the generation the document read: `home` for an
+extension the kit's `kit.json` names in `collaboration.comments.home`, `mirror` otherwise. Idle
+reclaim and shutdown save and keep the same way; a process whose data is not kept is not
+reclaimed.
 
 **What can go wrong.**
 
@@ -129,10 +141,10 @@ with the version it read as `expected`. Then `document_data::keep` writes the co
 | --- | --- |
 | The host refuses `host/write` because the file changed elsewhere | The save fails and nothing is overwritten; an embedding page hears `conflict` ([architecture](../sdk/architecture.md#opening-editing-and-saving-a-document)) |
 | `host/kdmStateWrite` fails | The file's save stands. The editor sets `dataProblem` to `unkept` and warns the person that the document's data was not kept |
-| `host/kdmStateWrite` is refused as a conflict (an embedding page's store or `kition gateway`; another editor committed first) | Never merged; an embedding page hears `conflict`. On a save in `edit` mode the file is saved, the page has heard `saved`, and the editor's conflict notice stays: keeping the edits reads the data again and commits, reloading reads the current data, and either way the next commit succeeds ([one commit, one version](../sdk/document-data.md#one-commit-one-version)) |
+| `host/kdmStateWrite` is refused as a conflict (an embedding page's store or `kition gateway`; another writer committed first) | Never merged; an embedding page hears `conflict`. On a save in `edit` mode the file is saved, the page has heard `saved`, and the editor's conflict notice stays (the gateway page shows its own, with Reload, for a kit that does not list `data-conflict`). Until a commit succeeds or a reload completes, a changed file does not replace the document. Keeping the edits reads the data again with the same check and commits over it, never accepting a file changed meanwhile; reloading reads the current data ([one commit, one version](../sdk/document-data.md#one-commit-one-version)) |
 | A stored state was unreadable at open | Only the file is written; no KDM state goes over the stored one |
 | Headless `storage.write` fails with `-32015 file_conflict` | `file.save` answers that error and the document's `conflict` flag is set, which `file.list` shows; the failed save sends no notification. The host resolves it with `file.reload`, `file.saveAs` or `file.close` with `discardChanges` |
-| Headless comments part not kept | The file is saved. The reason comes back in the save's `warnings`, also while another application (Kition Desktop) holds `store.lock`; a kit without `comment.list` keeps no part. A save with no stored KDM state also stores the kit's own (`model.state`) beside the part |
+| Headless comments part not kept | The file is saved and the stored data is left as it is. The reason comes back in the save's `warnings`: another writer committed since the document read, the store failed, or another application (Kition Desktop) holds `store.lock`; a kit without `comment.list` keeps no part. A save with no stored KDM state also stores the kit's own (`model.state`) beside the part |
 
 A commenter saves no file. When the host offers `host/kdmStateWrite` and the stored state did read,
 the editor writes the KDM state alone, under the stamp of the file as read, as soon as a comment
@@ -162,15 +174,20 @@ state (`model.export`, reopened with `model.open`), or a copy of the file when t
 person reviews it through `kition gateway`'s `/api/v1/kits/drafts`, `/api/v1/kits/drafts/compare`,
 `/merge` and `/discard`, or `kition mcp drafts`, never through an agent's tool. A merge writes the
 draft's saved bytes (`model.save`, or the copy) over the file. A merge of a KDM-state fork then
-keeps the draft's comments part beside the file as a save does, and its answer carries `warnings`
-when it could not; a merge of a copy of the file leaves the stored part as it is.
+keeps the draft's comments part beside the file as a save does, over the generation the fork read
+(`draft.json` `dataRead`, `dataGeneration`). When it could not, the file is merged, the draft is
+kept, and the answer carries `warnings` and `draftKept: true`; a fork that did not read the data,
+and a copy of the file, leave the stored part as it is.
 
 **What can go wrong.** In a page, a merge where both sides changed the same thing is refused,
 naming each collision, and changes nothing; a person who may not edit cannot merge (`read-only`),
 a kit without drafts answers `unsupported`, and there is nothing to merge without a draft
-(`no-draft`). A headless merge compares nothing object by object: if the file's hash is not the
-one the draft forked from, the merge is refused as `stale`, and with overwrite the draft replaces
-the file and the newer edits are lost.
+(`no-draft`). A headless merge compares nothing object by object: if the file's hash, or the
+data's generation, is not the one the draft forked from, the merge is refused as `stale` with
+`changed` and `versions`. With overwrite the draft replaces the file and the newer edits are lost;
+changed comments are replaced only when the overwrite names the `versions` compared, and it is
+refused as `stale` again when either moved since. A merge is refused as `unsaved` while the file's
+headless document holds unsaved edits or data not kept.
 
 ## Close
 
@@ -195,13 +212,13 @@ the embedding page as `conflict`, which tells the person.
 **A store that fails to read is not overwritten.** What a person wrote in a comment may exist
 nowhere else, so a read that throws, or data the engine cannot take in, blocks writes over it for
 the session rather than being taken as empty. A host's answer the editor cannot use (a comments
-part that does not check, a KDM state whose bytes or stamp have the wrong type, a blob the blob
+part that does not check, a KDM state that is not complete, a blob the blob
 store lacks) is treated the same way. A host's `read` still throws rather than answering "nothing
 kept" for data that does not read.
 
-**A save names the version it read.** A file save over a newer version is refused, and an embedding
-page's or `kition gateway`'s document-data commit over newer data too: the second writer gets a
-conflict and a person decides ([map invariant 7](README.md#what-holds-everywhere)).
+**A save names the version it read.** A file save over a newer version is refused, and a
+document-data commit over newer data too, from an embedding page, `kition gateway`, a headless save
+or a draft's merge: the second writer gets a conflict and a person decides ([map invariant 7](README.md#what-holds-everywhere)).
 
 **A draft is a fork, not a lock.** The person keeps editing while an agent works. In a page the
 merge keeps both sides' changes unless they touched the same thing; a headless merge keeps the file

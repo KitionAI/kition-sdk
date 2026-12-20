@@ -178,6 +178,21 @@ Every tool names its file by `path` (workspace-relative); `<prefix>_query` follo
 (`not-found`, `read-only`, `unknown-command`, …) and `error.index` for the failing step. Objects are also `kit://`
 resources. Tell the model to call `<prefix>_check` after editing and to fix what it reports.
 
+**When a run fails.** The first failing step stops the run, and the steps before it are taken back
+([`KitAgent` Recover](../platform/sets/agent.md#6-recover)). The error's output says only what was
+verified: `rolledBack` lists them when the document is as it was before the call (its changes since
+then a valid, empty change set, or a clean document back over its unchanged file) or was closed
+without saving (`closed: true`); `completed` lists them when they are known to stay, unsaved; when
+which stay is not known, neither list is there (and nothing is `completed` for a document that was
+lost): inspect before going on. An undo stops as soon as the document is back, so an undo that took
+back two steps at once takes back no edit of an earlier call. `saved: true` means the file was saved
+with the `completed` steps and only reading the document afterwards failed: the error keeps that
+read's own code and is not retryable. `saved: null` with `savedUnknown: true` means a save failed
+after the file changed, so it may hold the steps: nothing is rolled back, and the run must not be
+repeated. Refusals found before anything runs are answered for the earliest step: a step's `params`
+that are not an object (`null` included; only an omitted `params` is `{}`), an export step, a
+name, a closed command; a refused `at.time` names the value given.
+
 **What an agent does not run.** A kit keeps commands for a person in its `kit.json`'s
 `agent.editorOnly`, each with what an agent uses instead (a key `<command>#<parameter>` keeps
 one parameter): `<prefix>_commands` does not list them, and a `<prefix>_run` step or a
@@ -240,7 +255,8 @@ first step, `model.changes` after the last; kits do nothing for it):
 | `changesUnavailable` | why `changes` is `null`: the kit has no object model, the document was replaced (reloaded) while the call ran, or the file is open in an editor that does not report it (one that lists the Kit UI capability `changes` does, from its KDM state). Never an empty change set in its place |
 | `diagnostics` | `{ new, resolved }`: the kit's check before the first step and after the last, matched by `code` and `target` |
 
-A failed (rolled-back) call answers none of them. Arguments: `changes`, one of three words
+A failed call answers none of them, except a run whose save happened and whose read after it
+failed (`saved: true`): `changes: null` with `changesUnavailable`. Arguments: `changes`, one of three words
 (`"summary"` by default: at most 50 objects across the lists, `truncated` counting what each list
 left out, a created object by its naming values; `"all"` lifts the cap and gives every value;
 `"none"` leaves `changes` out) and `check` (`true` by default; `false` skips both checks). On
@@ -627,8 +643,8 @@ for receipts and the revision chain, and guards premises (`premise`) as on the h
 
 With `draft: true` on a call (or every call, with `--drafts`), the agent's edits go to its
 **draft** of the file and the file stays as it is. The draft lives in the file's document data,
-`.kition/data/<fileId>/drafts/` (`draft.json`: `path`, `kit`, `mode`, `state`, `baseSha256`, times), so
-it survives the server; `<prefix>_inspect`, `_query`, and `_check` with `draft: true` read it.
+`.kition/data/<fileId>/drafts/` (`draft.json`: `path`, `kit`, `mode`, `state`, `baseSha256`,
+`dataRead`, `dataGeneration`, `listsComments`, times), so it survives the server; `<prefix>_inspect`, `_query`, and `_check` with `draft: true` read it.
 The agent asks for review with `<prefix>_draft_ready`. It never merges: merge and discard are
 not tools. On a server that keeps drafts this way (`kition mcp`, `kition gateway`) the draft is
 headless even when the file is open in an editor attached to the gateway: the editor keeps the
@@ -663,19 +679,32 @@ await drafts.merge(draft.path) // the person approved: the draft becomes the fil
 
 | Command | Answers |
 | --- | --- |
-| `drafts list` | `{ drafts: [{ path, kit, mode, state, baseSha256, created, updated, stale }] }` |
-| `drafts compare <path> [--previews]` | `{ path, kit, mode, state, stale, diff, summary: { base, draft }, previews? }`; `diff` is `{ created, changed, moved, deleted, texts, truncated?, renumbered? }`, using the receipt vocabulary and ids for any declared object model; otherwise `null` with `diffUnavailable` |
-| `drafts merge <path> [--overwrite]` | `{ path, merged, sha256, warnings? }`; a draft of the KDM state keeps its comments part beside the file as a save does, and `warnings` says when it could not; refused as `stale` when the file changed since the draft forked |
-| `drafts discard <path>` | `{ path, discarded }` |
+| `drafts list` | `{ drafts: [{ path, kit, mode, state, baseSha256, dataRead, created, updated, stale, changed, versions }] }`; a draft's `path` is the one its file id is bound to now |
+| `drafts compare <path> [--previews]` | `{ path, kit, mode, state, stale, changed, versions, diff, summary: { base, draft }, previews? }`; `diff` is `{ created, changed, moved, deleted, texts, truncated?, renumbered? }`, using the receipt vocabulary and ids for any declared object model; otherwise `null` with `diffUnavailable` |
+| `drafts merge <path> [--overwrite [--file-version <sha256> --data-version <version>]]` | `{ path, merged, sha256, warnings?, draftKept? }`; a draft of the KDM state keeps its comments part beside the file as a save does, over the data the fork read; when it could not (or the fork did not read the data), the file is merged, the draft is kept (`draftKept: true`) and `warnings` says why. Refused as `stale` when the file or its comments changed since the draft forked, and as `unsaved` while the file's headless document holds unsaved edits or data not kept |
+| `drafts discard <path>` | `{ path, discarded }`; `discarded: false` with `warnings` when the draft could not be removed |
 
 Compare keeps at most 50 objects, 50 entries per nested list, and 80 Unicode characters per
 value, with `diff.truncated` counting omissions and `{ excerpt, length }` for long values.
 File copies export and pair their states. See [the comparison shape and limits](../platform/kits/implementations.md#manifests-and-headless-drafts).
 
-A refusal prints `{ "error": { code, message } }` and exits with status 1 (`not-found`, `stale`, or
-a tool's error code). A file's KDM state is rebuilt each time a kit opens the file, so a draft
-merges onto the version it forked from: the merge writes the draft as the file when the file is
-unchanged since. Kition's own agent keeps drafts in the person's open editor instead.
+What changed since the fork is said for the file and its document data apart: `changed` lists
+`file`, `data` or both, `stale` is true when it lists any, and `versions` is `{ file, data }`, the
+file's SHA-256 and the data's version (`none` for nothing stored, `null` when it does not read).
+`dataRead` in `draft.json` says what the fork read of the data: `read` (at `dataGeneration`),
+`none` (nothing was stored) or `unknown` (it did not read, the kit could not bring it in, or the
+draft is a copy of the file); a fork that did not read the data never writes comments over it, with
+or without overwrite. `--overwrite` alone replaces only a changed file; changed comments are
+replaced only when the overwrite names the `versions` compare answered (`--file-version`,
+`--data-version`, `null` for data that did not read), and the merge is refused as `stale` again when
+either moved since.
+
+A refusal prints `{ "error": { code, message, data? } }` and exits with status 1 (`not-found`,
+`stale` with `changed` and `versions` in `data`, `unsaved`, `invalid`, or a tool's error code). A
+file's KDM state is rebuilt each time a kit opens the file, so a draft merges onto the version it
+forked from: the merge writes the draft as the file when the file is unchanged since (and only when
+it is still the file the check read). Kition's own agent keeps drafts in the person's open editor
+instead.
 
 ## Open embed (`agentPort`)
 

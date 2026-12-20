@@ -57,10 +57,19 @@ The page shows a state instead of the editor when it cannot open the file, and t
 
 The editor keeps its document data (the KDM state and the comments part) through
 `/api/v1/kits/kdm-state`, and commits it over the data version it last read or wrote
-(`Kition-Expected-Data-Version`). When another editor of the same file committed since, the gateway
-refuses the write (`409 conflict`) and the page hands that to the editor as its data conflict: the
-file's save stands, and the person chooses to keep their edits (the data is read again and
-committed) or to reload.
+(`Kition-Expected-Data-Version`, always sent). The page checks each read as the kit does: the frame,
+`Kition-Comments-Length` and the part must fit, and an answer that does not check is data that
+cannot be read, for which it holds no data version. A state that does not read beside a comments
+part that does (`Kition-Kdm-State: unreadable`) reaches the editor as a read failure that carries
+the part, which the editor reconciles. The page writes before any read only when the gateway
+answers `204` (nothing stored for this kit), over that version, and after a read that failed it
+writes nothing. A write's answer gives the next version (`version`, `null` for nothing stored);
+`warnings` in it are logged in the console, since `host/kdmStateWrite` has no member for them.
+When another writer of the same file (an editor, a headless save, a draft's merge) committed since,
+the gateway refuses the write (`409 conflict`) and the page hands that to the editor as its data
+conflict: the file's save stands, and the person chooses to keep their edits (the data is read
+again and committed) or to reload. A kit that does not list the `data-conflict` capability tells
+no one itself, so the page shows its own notice with Reload.
 
 Below 480 CSS pixels wide the editor shows only its Menus display mode, without a mode button (a ribbon clips otherwise).
 
@@ -165,9 +174,15 @@ The host tells the page:
 The draft banner ("An agent drafted changes to this file — Review") opens the review over the
 editor; Merge and Discard there are the person's only, never the agent's (decision R9: an agent's
 draft is always a headless draft, even when the file is open). After a merge the editor takes the
-merged file, also one made outside the page (a host's review card). A merge refused as `stale` (the file changed since the draft forked) says so and offers
-"Merge and overwrite" instead. With unsaved edits in the editor, Merge is refused until they are
-saved.
+merged file, also one made outside the page (a host's review card). A merge refused as `stale`
+compares again, says whether the file, its comments or both changed since the draft forked, and
+offers "Merge and overwrite" instead, which names the `versions` that comparison read (the gateway
+refuses it again when either moved since); without a comparison that read, nothing is merged or
+overwritten, and the draft can still be discarded. With unsaved edits in the editor, Merge is
+refused until they are saved; so is one the gateway refuses as `unsaved`, which the review says. A
+merge that kept its draft (`draftKept`: its comments were not kept) shows its warnings and leaves
+the review open, the editor taking the merged file, to merge again or discard. A discard the gateway
+answers `discarded: false` keeps the review on the draft, with its warnings.
 
 Leaving the page with unsaved edits asks first (`beforeunload`). A host that closes the frame
 itself should ask the page to `save`, or ask the person, when the last `state` said `dirty`.

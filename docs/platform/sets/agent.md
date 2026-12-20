@@ -368,8 +368,14 @@ trusting that its commands did what it meant.
   holds the file's bytes and compares by the two sides' summaries and
   renderings. Merging writes the draft over the file only while the file's
   hash is still the one the draft began from, else it is refused as `stale`
-  unless the person overwrites. Merge and discard are the person's actions,
-  never agent tools (A14).
+  unless the person overwrites. The same holds for the file's document data:
+  the draft records whether it read it and at which commit generation, a
+  merge keeps the draft's comments only over that generation (an overwrite
+  over the versions the person compared), and a draft that did not read the
+  data writes no comments over it. A merge whose comments were not kept
+  merges the file and keeps the draft. A merge is refused while the file's
+  document holds unsaved edits or data not kept (`unsaved`). Merge and
+  discard are the person's actions, never agent tools (A14).
 - **A17** *Drafts and the object model.* A batch on a draft goes to the
   draft only when the kit lists the UI protocol capability `draft-model`
   ([Kit UI protocol](../reference/ui-protocol.md) section 7d); otherwise a
@@ -416,7 +422,8 @@ one workspace folder:
 ```text
 kition-kits-mcp --workspace <folder> [--kit <path>]... [--kits-dir <folder>]
                 [--drafts]
-kition-kits-mcp drafts list | compare <path> [--previews] | merge <path> [--overwrite]
+kition-kits-mcp drafts list | compare <path> [--previews]
+                | merge <path> [--overwrite [--file-version <sha256> --data-version <version>]]
                 | discard <path>  --workspace <folder> [kit flags]
 kition-kits-mcp --schemas | --list-kits | --help
 ```
@@ -448,17 +455,18 @@ kition-kits-mcp --schemas | --list-kits | --help
 
   | Command | Prints |
   | --- | --- |
-  | `drafts list` | `[{ version: 1, path, kit, mode: 'kdmState' \| 'file', kdmStateError?, state: 'open' \| 'ready', baseSha256, created, updated, stale }]` (times in Unix milliseconds; `stale` when the file changed since the draft began; `kdmStateError`, in `file` mode, the kit's error that kept the draft from forking the file's KDM state) |
-  | `drafts compare <path> [--previews]` | `{ path, kit, mode, state, stale, diff, diffUnavailable?, summary: { base?, draft? }, previews?: { base?, draft? } }`: `diff` is the bounded A13 comparison (`{ created, changed, moved, deleted, texts, truncated?, renumbered? }`) for any declared object model in either mode; `null` with a reason when unavailable; previews are base64 PNG |
-  | `drafts merge <path> [--overwrite]` | `{ path, merged: true, sha256, warnings? }` (`warnings`: why the comments part was not kept beside the merged file) |
-  | `drafts discard <path>` | `{ path, discarded: true }` |
+  | `drafts list` | `[{ version: 1, path, kit, mode: 'kdmState' \| 'file', kdmStateError?, dataRead: 'read' \| 'none' \| 'unknown', dataGeneration?, listsComments, state: 'open' \| 'ready', baseSha256, created, updated, stale, changed, versions }]` (times in Unix milliseconds; `changed` lists `file` and `data` when each changed since the draft began, `stale` when it lists any; `versions` is `{ file, data }`, the file's SHA-256 and the data's version, `none` for nothing stored, `null` when it does not read; `path` is the one the file id is bound to now; `kdmStateError`, in `file` mode, the kit's error that kept the draft from forking the file's KDM state) |
+  | `drafts compare <path> [--previews]` | `{ path, kit, mode, state, stale, changed, versions, diff, diffUnavailable?, summary: { base?, draft? }, previews?: { base?, draft? } }`: `diff` is the bounded A13 comparison (`{ created, changed, moved, deleted, texts, truncated?, renumbered? }`) for any declared object model in either mode; `null` with a reason when unavailable; previews are base64 PNG |
+  | `drafts merge <path> [--overwrite [--file-version <sha256> --data-version <version>]]` | `{ path, merged: true, sha256, warnings?, draftKept? }` (`warnings`: why the comments part was not kept beside the merged file, or why the draft could not be removed; `draftKept: true` with them, the draft stays). `--overwrite` alone replaces a changed file; changed comments need the `versions` a comparison answered, and the merge is refused as `stale` again when either moved since |
+  | `drafts discard <path>` | `{ path, discarded: true }`, or `{ path, discarded: false, warnings }` when the draft could not be removed |
 
   Compare keeps at most 50 objects and 50 entries per nested list; long values use the receipt's
   80-character `{ excerpt, length }` form. `diff.truncated` counts omissions; see the
   [full shape and limits](../kits/implementations.md#manifests-and-headless-drafts).
 
-  A refusal prints `{ error: { code, message } }` and exits 1; `code` is
-  `not-found`, `stale`, or a tool error code (A18). An integrator's server
+  A refusal prints `{ error: { code, message, data? } }` and exits 1; `code` is
+  `not-found`, `stale` (with `changed` and `versions` in `data`), `unsaved`,
+  `invalid`, or a tool error code (A18). An integrator's server
   uses the same through `@kition/sdk/script/node`:
 
   ```ts

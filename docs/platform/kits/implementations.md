@@ -73,8 +73,10 @@ The Rust reference for diagnostics (A21) is `kition_kit::diagnostics` and `KitDo
 - Drafts beside a file (A27): `kition-kits-mcp --drafts` writes them;
   `kition-kits-mcp drafts` and `workspaceDrafts()` of `@kition/sdk/script/node`
   review them; Kition's desktop client reviews them too, over its loopback API
-  (`GET /v1/kits/drafts`, `/compare`, `POST /merge` with `{ path, overwrite? }`
-  answering `409` when stale and `404` when gone, `/discard`).
+  (`GET /v1/kits/drafts`, `/compare`, `POST /merge` with `{ path, overwrite?, versions? }`
+  answering `409` `stale` (with `changed` and `versions`) when the file or its data
+  moved since the fork or since the `versions` named, `409` `unsaved` while the file's
+  headless document holds work not kept, and `404` when gone, `/discard`).
 
 Draft comparisons use KDM's generic diff for every kit declaring `agent.objectModel`.
 KDM state drafts compare their stored base and draft snapshots. File drafts export each

@@ -152,7 +152,8 @@ committed together:
   mentioned people that the file cannot hold, on the comments the file still has.
 
 `commit` carries `expected`, the data's version the editor last read or committed (`null`: none
-was kept). When yours moved on (two people commenting on one file at once), throw
+was kept). Before any read (a new file's first save) the editor reads your data first and commits
+only when you keep nothing; after a read that failed it commits nothing. When yours moved on (two people commenting on one file at once), throw
 `EmbedConflictError` and write nothing: your page hears `conflict`. A person in `comment` mode is
 then asked, as for a file changed elsewhere, to keep their comments (the editor reads the data
 again and writes once more) or to reload. When the refused commit came with a save in `edit` mode,
@@ -175,14 +176,18 @@ What L0 does not have:
   over what you keep (the file still saves), so a later open can still read it. The kit tells the
   person that the document's comments and history are not shown and will not be overwritten. The
   same holds when the stored snapshot does not open in the kit, or the stored comments part cannot
-  be brought into the document.
-- **When `read` answers something the kit cannot use**, it is treated as a `read` that throws: a
-  comments part that does not check as `kition-comments/1`, a `kdmState` whose `snapshot` or `blobs`
-  is not an `ArrayBuffer` or whose `fileStamp` is not a string, and with `storage.blob` a blob your
-  blob store lacks or answers with other bytes. The file opens, nothing is written over what you
-  keep in that session, and the person is told. The editor never commits `comments: null` for a part
-  it did not read. Still throw from `read` for anything you cannot give back exactly as it was
-  committed: a wrong "nothing kept" lets the next save replace the threads.
+  be brought into the document (the kit's engine cannot reconcile a part, or reconciling failed).
+- **When `read` answers something the kit cannot use**, it is treated as a `read` that throws. The
+  kit uses nothing kept, a comments part alone that checks as `kition-comments/1`, or a complete
+  `kdmState` (`snapshot` and `blobs` as `ArrayBuffer`s, a string `fileStamp`) with no part or one
+  that checks. Anything else is data that cannot be read: a part that does not check, a `kdmState`
+  that is not complete, and with `storage.blob` a blob section that does not decode or a blob your
+  blob store lacks, answers with other bytes or fails to give. The file opens, nothing is written
+  over what you keep in that session, and the person is told; when only the KDM state cannot be
+  read, a comments part that checks is still brought into the document. The editor never commits
+  `comments: null` for a part it did not read and take in. Still throw from `read` for anything you
+  cannot give back exactly as it was committed: a wrong "nothing kept" lets the next save replace
+  the threads.
 - **When a commit fails** (`commit` throws), the save of the file still stands and your page has
   already heard `saved`. The kit warns the person that the document's data could not be kept, so
   comments the file cannot hold may be lost.
@@ -444,6 +449,8 @@ page?, quote?, label?, time?, node? }`. It names `ids` (objects of the document)
 - An anchor's place can disappear (the text it was on was deleted). The thread stays; `comment.list`
   of some kits marks it `orphaned: true`, and `comment.goto` refuses it (`not-found`). In the events
   an anchor that names nothing is `null`.
+- A member given as `null` (`"range": null`) is a member not given: the editor and the workspace
+  store read it as absent.
 - Experimental, since 0.2.5: `comment.add` and `comment.move` also take an anchor named by the text
   it quotes (`quote` with `prefix`, `suffix` or `occurrence`, and no `range`), in kits with text.
   The kit resolves it to the anchor a selection makes. It refuses a quote found nowhere, and a quote

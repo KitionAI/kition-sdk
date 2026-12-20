@@ -115,7 +115,7 @@ a bad path is reported after the guard checks; in an open editor, the editor's o
 command is checked by the kit as the step runs, after earlier steps changed the document. Of the
 refusals found first, the earliest step's is answered (for one step, its own fields first), so a
 later step never hides an earlier step's error ([agent interface](../standards/agent-interface.md#rules)
-C7). `edit.undo`/`edit.redo` `params` that are not an object are refused like any command's.
+C7). Only an omitted `params` is `{}`; `null` or another value that is not an object is refused.
 
 The headless kit checks once more: `kition-headless` passes every `command.execute` through one
 `CommandGate` (`crates/kition-headless/src/lib.rs`), which refuses unknown parameters and closed
@@ -205,17 +205,16 @@ refuses a saving run (`read-only`). The bridge is specified in
 The first failing step stops the call and the call is rolled back
 ([commands](../standards/commands.md#values-and-order) R2; [`KitAgent` Recover](../platform/sets/agent.md#6-recover)).
 
-- **Headless.** `rolled_back` calls `restore`. It undoes each step that changed the document with
-  `edit.undo` in the agents' scope, so earlier calls keep their undo history. A document that had
-  no unsaved edits before the call and is not clean afterwards (undo failed, or there is none, as
-  for a host's system write) is closed without saving and opened again from its file. On success
-  the error names the step (`index`) and its cause (`step 2 (`x`) failed: ...`), lists the steps
-  as `rolledBack` with `completed` empty, and says nothing was saved. A document that had unsaved
-  edits is never reopened: undo alone puts it back, checked through `model.changes` where the kit
-  has an object model. With no undo made, every step stays as `completed`; undone in part, or not
-  back as before, the error lists neither and says which steps stay is not known. A failed save
-  rolls back the same way; a save whose file was written but whose following read failed is not
-  rolled back, and reports `saved: true`.
+- **Headless.** `rolled_back` undoes the changed steps with `edit.undo` in the agents' scope
+  (earlier calls keep their undo history) and stops once the document is back (`undo_steps`). A
+  document clean before the call and not clean after is closed without saving and reopened from
+  its file (`closed: true` when reopening fails). The error names the step (`index`) and its cause
+  and lists the steps as `rolledBack`, `completed` empty, only as verified: clean again over the
+  unchanged file, or `model.changes` since the version before the call a valid empty set. With no
+  undo made on the same document every step stays `completed`; otherwise neither list, and nothing
+  for a lost document. A save whose following read failed is not rolled back: `saved: true`, the
+  read's own code, not retryable; a failed save that may have written: `saved: null`,
+  `savedUnknown: true`.
 - **Live.** `live_run_failure` reads the editor's own `completed`, `rolledBack` and
   `editedMeanwhile`. A step refused for another session's lease keeps the steps before it; an
   editor that reports neither list leaves them unknown, and the message tells the agent to inspect.
@@ -259,21 +258,22 @@ file open (`kits.headless_drafts()`). `drafts.rs` keeps it in the file's documen
 `.kition/data/<fileId>/drafts/`: a fork of the file's KDM state (`model.export`, `model.open`) in
 `kdmState` mode, or a copy of the file in `file` mode when the fork fails. Draft edits run like a
 headless run on that document and are stored in the draft after each run that completed steps,
-never in the file. The agent calls `<prefix>_draft_ready`; merging and discarding are the
-person's, through `kition mcp drafts` or the gateway's `/api/v1/kits/drafts` routes, never a tool.
-A merge onto a file that changed since the fork is refused as `stale` unless the person asks to
-overwrite ([drafts](../sdk/agent.md#drafts); [document data](../standards/document-data.md) D11).
+never in the file. The agent calls `<prefix>_draft_ready`; only the person merges or discards
+(`kition mcp drafts`, the gateway's `/api/v1/kits/drafts`). A merge is `stale` when the file or its
+data changed since the fork, unless the person overwrites (changed comments only with the
+`versions` compared), `unsaved` while the document holds work not kept, and keeps the draft when
+its comments are not kept ([drafts](../sdk/agent.md#drafts); [document data](../standards/document-data.md) D11).
 
 ## The save
 
-`KitManager::save` sends `file.save`; the kit writes the file from its object table through the
-host's `storage.write` on its handle. Then `document_data::keep` writes the comments part
-(`comments.json`) of `.kition/data/<fileId>/` under the store's writer lock, with the kit's own
-KDM state (`model.state`) when none is stored. A part not kept (another application holding the
-writer lock included) comes back as `document.warnings`; a kit without `comment.list` keeps none, as
-[document data](../sdk/document-data.md#on-a-workspace-folder) states. `save: false` leaves the
-edits unsaved in the open document and the answer says the next saving call writes them. How the
-file and its data are written in general is in [a document from open to save](document-lifecycle.md).
+`KitManager::save` sends `file.save`; the kit writes the file through `storage.write` on its
+handle. Then `document_data::keep` writes the comments part of `.kition/data/<fileId>/` under the
+store's writer lock, over the generation the document read, with the kit's own KDM state
+(`model.state`) when none is stored. A part not kept (another writer committed since, another
+application holds the lock) comes back as `document.warnings`; a kit without `comment.list` keeps
+none ([document data](../sdk/document-data.md#on-a-workspace-folder)). `save: false` leaves the
+edits unsaved and the answer says the next saving call writes them
+([a document from open to save](document-lifecycle.md)).
 
 ## Why it is built this way
 
