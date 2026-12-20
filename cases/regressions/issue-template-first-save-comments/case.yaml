@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-template-first-save-comments
+feature: sdk.template.embed
+intent: >-
+  Comments written in a new document before its first save are handed to the new file: the embed
+  and the development host serve kdm-state for the unsaved document without reading or storing
+  anything (TH8), the save's own host/kdmStateWrite commits the KDM state and comments part for
+  the file id storage.create answered before the editor opens the saved file again, so a format
+  whose files hold no comments keeps them; a page without storage.documentData gets commenting off
+  before the first save, with a notice saying why (document data D8, D18).
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: KitTemplates 1.0 review (TPL-B6-fix2), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, "hands the comments|commenting off|first save with storage.create"] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-dev-host/src/templatesFlow.test.ts] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

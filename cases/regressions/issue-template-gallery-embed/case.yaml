@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-template-gallery-embed
+feature: sdk.template.embed
+intent: >-
+  File > New's shared gallery works in an embed that gives templates: the embed serves
+  files/openDocument with bytes (capability files-open, through mountKit's openDocument handler,
+  without a file session or the files capability), so the editor's openTemplate opens the
+  instantiated document in the same editor as a new, unsaved document whose first save makes the
+  file through storage.create; a name in another format and a document with unsaved edits are
+  refused, and a page without templates offers no opening.
+layer: gate
+source: { kind: issue, from: KitTemplates 1.0 review (TPL-B6-fix2), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, "gallery"] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-host/src/index.test.ts, -t, "files/openDocument with bytes from the openDocument handler"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

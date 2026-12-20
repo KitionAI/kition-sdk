@@ -87,7 +87,7 @@ import {
   type KitShownThread,
   KDM_STATE_CAPABILITY,
 } from '@kition/kit-ui-protocol'
-import { FILES_METHODS, filesCapabilities, openFileSession, serveReveal, type KitFileSession, type KitFilesOptions } from './files'
+import { fileError, FILES_METHODS, filesCapabilities, openFileSession, sanitizeFileName, serveReveal, type KitFileSession, type KitFilesOptions } from './files'
 
 export { KIT_UI_PROTOCOL, KitRpcError, LEASE_HELD_REASON }
 export { fileErrorReason, hostRequestErrorReason, isGeneratePurpose, ACTION_ERROR_REASONS, GENERATE_ERROR_REASONS, GENERATE_PURPOSES, KITION_HOST_ACTIONS } from '@kition/kit-ui-protocol'
@@ -124,6 +124,15 @@ export type KitHostHandlers = {
   write: (params: Params<'host/write'>) => Result<'host/write'>
   /** Shows a path this frame exported when it has no KitFiles session (CM-H2). */
   revealExport?: (path: string) => Promise<boolean>
+  /**
+   * Opens bytes the kit made as a new, unsaved document (`files/openDocument` with bytes, FA19;
+   * capability `files-open`) when the frame has no KitFiles session (`MountOptions.files`), such as
+   * a document a template made in the shared gallery of an embed (`KitTemplates 1.0` TH5). `name`
+   * is sanitized (FA15); a handle is refused, as this frame grants none. The handler decides
+   * whether it opens the name's extension (a refusal it throws as a `fileError` reaches the kit) and
+   * answers whether it opened. With a session, its own `openDocument` serves instead.
+   */
+  openDocument?: (document: { bytes: Uint8Array; name: string; mime?: string; placement: 'tab' | 'window'; gesture: boolean }) => Promise<boolean>
   pick?: (params: Params<'host/pick'>) => Result<'host/pick'>
   openAgent?: (params: Params<'host/openAgent'>) => void | Promise<void>
   /**
@@ -555,6 +564,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
   if (handlers.comments) capabilities.push('comment-anchors')
   if (options.files) capabilities.push(...filesCapabilities(options.files).filter((cap) => permissions.export || cap !== 'print'))
   else if (handlers.revealExport) capabilities.push('files-reveal')
+  if (!options.files && handlers.openDocument) capabilities.push('files-open')
   const timeout = options.timeoutMs ?? 120_000
 
   /** One attempt: a channel to the kit document that announced itself as `id`. */
@@ -752,6 +762,19 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
       return files.serve(method, params as never)
     })
     else if (handlers.revealExport) peer.handle('files/reveal', (params) => serveReveal(params, (path) => handlers.revealExport!(exportedPath(path))))
+    if (!files && handlers.openDocument) {
+      const openDocument = handlers.openDocument
+      peer.handle('files/openDocument', async (params) => {
+        if (!params || typeof params !== 'object') throw new KitRpcError(-32602, 'openDocument takes bytes and a name')
+        if ('handle' in params) throw fileError('file-not-granted', 'this host grants no file handles')
+        const raw = params as { bytes?: unknown; name?: unknown; mime?: unknown; placement?: unknown }
+        if (Object.prototype.toString.call(raw.bytes) !== '[object ArrayBuffer]' || typeof raw.name !== 'string') throw new KitRpcError(-32602, 'openDocument takes bytes and a name')
+        const bytes = new Uint8Array((raw.bytes as ArrayBuffer).slice(0))
+        const mime = typeof raw.mime === 'string' ? raw.mime : undefined
+        const gesture = (globalThis.navigator as (Navigator & { userActivation?: { isActive: boolean } }) | undefined)?.userActivation?.isActive ?? true
+        return { opened: (await openDocument({ bytes, name: sanitizeFileName(raw.name), ...(mime ? { mime } : {}), placement: raw.placement === 'window' ? 'window' : 'tab', gesture })) === true }
+      })
+    }
     peer.on('document/schema', (params) => {
       const report = parseSchemaReport(params)
       if (report) handlers.schema?.(report)

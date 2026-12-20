@@ -81,13 +81,19 @@ describe('a new document from a template at the development host', () => {
     expect(decode(tab.document.bytes!)).toBe('a letter (new)')
     // TH8: no file and no document data before the first save.
     expect(window.devHost.files.has('Letter.kdoc')).toBe(false)
-    expect(tab.handlers.kdmStateRead).toBeUndefined()
+    // The kit may keep a KDM state, so its first save hands the comments over, but none is read or kept yet.
+    expect(await tab.handlers.kdmStateRead!({ path: 'Letter.kdoc' })).toBeNull()
+    const kdmState = { snapshot: encode('state'), blobs: new ArrayBuffer(0), version: new ArrayBuffer(0), comments: { format: 'kition-comments/1', role: 'home', file: { sha256: '0'.repeat(64) }, threads: [] } } as const
+    await expect(Promise.resolve().then(() => tab.handlers.kdmStateWrite!({ path: 'Letter.kdoc', fileStamp: '1', ...kdmState } as never))).rejects.toMatchObject({ data: { reason: 'not-allowed' } })
+    expect(window.devHost.history.kdmState('Letter.kdoc')).toBeNull()
     expect(tab.handlers.checkpoints).toBeUndefined()
     expect(await tab.handlers.stamp!({ path: 'Letter.kdoc' })).toEqual({ version: null })
 
-    // The first save makes the file; a later save writes it.
+    // The first save makes the file, and its own KDM state write keeps the comments for it; a later save writes it.
     expect(await tab.handlers.write!({ path: 'Letter.kdoc', bytes: encode('typed'), mode: 'save' })).toEqual({ path: 'Letter.kdoc', version: '1' })
     expect(decode(window.devHost.files.get('Letter.kdoc')!.bytes)).toBe('typed')
+    await tab.handlers.kdmStateWrite!({ path: 'Letter.kdoc', fileStamp: '1', ...kdmState } as never)
+    expect(window.devHost.history.kdmState('Letter.kdoc')).toMatchObject({ fileStamp: '1', comments: { role: 'home' } })
     expect(await tab.handlers.write!({ path: 'Letter.kdoc', bytes: encode('typed more'), mode: 'save' })).toEqual({ path: 'Letter.kdoc', version: '2' })
   })
 })

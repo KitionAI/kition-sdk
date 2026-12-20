@@ -13,6 +13,7 @@ import { mountEmbed } from '../src/mount'
 import { memoryDocumentData } from '../src/documentData'
 import { EmbedError } from '../src/errors'
 import type { DocumentDataStore, EmbedOptions, TemplateProvider } from '../src/types'
+import { openTemplate, type KitTemplateEngine } from '../../kit-editor/src/templates'
 import { fakeKit } from './fakeKit'
 import { memoryStorage } from './memoryStorage'
 
@@ -99,7 +100,9 @@ describe('KitEmbed 1.11: a new document from a template (EM35)', () => {
     expect(options.document).toMatchObject({ path: 'Trip.knotet', name: 'Trip.knotet', version: null, template: true })
     expect(new TextDecoder().decode(options.document.bytes)).toBe('template')
     expect(options.document.readOnly).toBeUndefined()
-    expect(options.handlers.kdmStateRead).toBeUndefined()
+    // The kit may keep a KDM state (so the first save can hand its comments over), but none is read yet.
+    expect(await options.handlers.kdmStateRead!({ path: 'Trip.knote' })).toBeNull()
+    await expect(options.handlers.kdmStateWrite!({ path: 'Trip.knote', snapshot: new ArrayBuffer(0), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) })).rejects.toMatchObject({ data: { reason: 'not-allowed' } })
     expect(options.capabilitySets).toContain('KitTemplates 1.0')
     expect(permissions).not.toHaveBeenCalled()
     expect(data.calls).toEqual([])
@@ -115,11 +118,13 @@ describe('KitEmbed 1.11: a new document from a template (EM35)', () => {
     expect(files.created).toEqual([{ name: 'Trip.knote', text: ' typed' }])
     await vi.waitFor(() => expect(permissions).toHaveBeenCalledWith('new-1'))
     // The editor opens again on the saved file, whose document data is kept from now on.
-    await vi.waitFor(() => expect(mountKit).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(kit.editors).toHaveLength(2))
+    expect(mountKit).toHaveBeenCalledTimes(2)
     expect(mounted().document).toMatchObject({ path: 'Trip.knote', name: 'Trip.knote', version: 'v1' })
     expect(mounted().document.template).toBeUndefined()
-    expect(data.calls[0]).toBe('read new-1')
-    // Later saves write the file the first save made (the fake kit opens a file without a stored KDM state empty).
+    // The first save's own KDM state write went to the new file before the editor opened it again.
+    expect(data.calls.slice(0, 3)).toEqual(['read new-1', 'commit new-1', 'read new-1'])
+    // Later saves write the file the first save made.
     kit.last().edit(' more')
     await opened.save()
     expect(files.created).toHaveLength(1)
@@ -136,6 +141,64 @@ describe('KitEmbed 1.11: a new document from a template (EM35)', () => {
     await opened.save()
     await vi.waitFor(() => expect(mountKit).toHaveBeenCalledTimes(2))
     expect(mounted().document.unsaved).toBeUndefined()
+  })
+
+  it('hands the comments written before the first save to the new file, so the saved file opens with them', async () => {
+    const { editor, kit, data } = setUp({ identity: { user: () => ({ id: 'ana', name: 'Ana' }), permissions: async () => ({ mode: 'edit' }) } })
+    const opened = await editor
+    await opened.ready()
+    expect(kit.last().options.document.comments).toMatchObject({ me: 'ana', canComment: true })
+    kit.last().edit(' typed')
+    kit.last().comment('check the dates')
+    await opened.save()
+    await vi.waitFor(() => expect(kit.editors).toHaveLength(2))
+    expect(data.calls).toContain('commit new-1')
+    expect(kit.last().ensure().threads.map((thread) => thread.comments[0]!.body)).toEqual(['check the dates'])
+    expect(kit.last().text()).toBe(' typed')
+  })
+
+  it('turns commenting off before the first save when the page keeps no document data, and says why', async () => {
+    const files = memoryStorage()
+    const notices: string[] = []
+    const kit = templateKit()
+    const mountKit = vi.fn(kit.mountKit)
+    const opened = await mountEmbed(document.body.appendChild(document.createElement('div')), { kit: KIT, template: { id: 'trip' }, templates: templates(), storage: files.storage }, { mountKit })
+    opened.on('notify', (notice) => notices.push(notice.message))
+    const options = mountKit.mock.calls[0]![1] as MountOptions
+    expect(options.document.comments).toMatchObject({ canComment: false })
+    expect(options.handlers.kdmStateRead).toBeUndefined()
+    await vi.waitFor(() => expect(notices.some((notice) => /Comments are off/.test(notice))).toBe(true))
+  })
+
+  it('applies the page\'s static mode after the first save when it answers no permissions', async () => {
+    const { editor, kit, mounted } = setUp({ identity: undefined, permissions: { mode: 'comment' } })
+    const opened = await editor
+    await opened.ready()
+    expect(opened.mode).toBe('edit')
+    kit.last().edit(' typed')
+    await opened.save()
+    await vi.waitFor(() => expect(kit.editors).toHaveLength(2))
+    expect(opened.mode).toBe('comment')
+    expect(mounted().document).toMatchObject({ readOnly: true, comments: { canComment: true } })
+  })
+
+  it('opens the saved file read-only and tells the person when its permissions cannot be asked', async () => {
+    const { editor, kit, permissions, mounted } = setUp()
+    permissions.mockImplementation(async () => {
+      throw new Error('the page is offline')
+    })
+    const notices: Array<{ level: string; message: string }> = []
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const opened = await editor
+    opened.on('notify', (notice) => notices.push(notice))
+    await opened.ready()
+    kit.last().edit(' typed')
+    await opened.save()
+    await vi.waitFor(() => expect(kit.editors).toHaveLength(2))
+    expect(opened.mode).toBe('view')
+    expect(mounted().document.readOnly).toBe(true)
+    expect(notices).toEqual([expect.objectContaining({ level: 'error', message: expect.stringMatching(/read-only/) })])
+    errors.mockRestore()
   })
 
   it('applies a stricter mode the page answers for the saved file', async () => {
@@ -165,5 +228,77 @@ describe('KitEmbed 1.11: a new document from a template (EM35)', () => {
     expect(await services['template.save']!({ name: 'Notes.note', bytes: new ArrayBuffer(1) })).toEqual({ id: 'mine' })
     expect(saved).toEqual(['Notes.note'])
     expect((mountKit.mock.calls.at(-1)![1] as MountOptions).document.permissions).toBeUndefined()
+  })
+})
+
+describe('KitEmbed 1.11: the shared template gallery in an embed (TH4, TH5)', () => {
+  const FORMATS = [
+    { id: 'note', extensions: ['note'], role: 'edit', mime: 'text/plain' },
+    { id: 'notet', extensions: ['notet'], role: 'edit', instantiatesAs: 'note' },
+  ]
+  const ENGINE: KitTemplateEngine = {
+    forkFile: (bytes) => bytes,
+    instantiateFormat: (bytes, _format, params) => ({ bytes: new Uint8Array([...bytes, ...new TextEncoder().encode(' (new)')]), report: JSON.stringify({ format: (JSON.parse(params) as { instantiatesAs: string }).instantiatesAs, lossy: [] }) }),
+  }
+  const provider = templates({ read: async (id) => (id === 'trip' ? { name: 'Trip.notet', bytes: new TextEncoder().encode('template') } : null) })
+
+  async function galleryMount(options: Partial<EmbedOptions> = {}) {
+    const kit = fakeKit()
+    const mountKit = vi.fn(kit.mountKit)
+    const files = memoryStorage({ f1: 'hello' })
+    const data = watchedData()
+    const element = document.body.appendChild(document.createElement('div'))
+    const editor = await mountEmbed(element, { kit: KIT, file: { id: 'f1', name: 'Notes.note' }, templates: provider, storage: { ...files.storage, documentData: data.store }, ...options }, { mountKit })
+    await editor.ready()
+    const mounted = () => mountKit.mock.calls.at(-1)![1] as MountOptions
+    // The kit's side of the gallery, as `@kition/sdk/editor` sends it: its host services and `files/openDocument`.
+    const hostOf = (options: MountOptions) => ({
+      hasService: (service: string) => typeof (options.handlers.services as Record<string, unknown> | undefined)?.[service] === 'function',
+      service: async (service: string, params: unknown) => (await (options.handlers.services as unknown as Record<string, (params: unknown) => Promise<unknown>>)[service]!(params)) as never,
+      kitFiles: { openDocument: async (source: { bytes: Uint8Array; name: string; mime?: string }) => options.handlers.openDocument!({ ...source, placement: 'tab', gesture: true }) },
+    })
+    return { kit, mountKit, files, data, editor, mounted, hostOf }
+  }
+
+  it('opens a template chosen in the kit\'s gallery as a new, unsaved document in the same editor; its first save makes the file', async () => {
+    const { kit, mountKit, files, data, editor, mounted, hostOf } = await galleryMount()
+    expect(mounted().handlers.openDocument).toBeTypeOf('function')
+    const { opened, result } = await openTemplate(hostOf(mounted()) as never, 'trip', { kit: 'kit.note', formats: FORMATS, engine: ENGINE })
+    expect(opened).toBe(true)
+    expect(result.name).toBe('Trip.note')
+    await vi.waitFor(() => expect(kit.editors).toHaveLength(2))
+    expect(kit.editors[0]!.closed).toBe(true)
+    expect(mountKit).toHaveBeenCalledTimes(2)
+    const fresh = mounted()
+    expect(fresh.document).toMatchObject({ path: 'Trip.note', name: 'Trip.note', version: null, unsaved: true })
+    expect(fresh.document.template).toBeUndefined()
+    expect(new TextDecoder().decode(fresh.document.bytes)).toBe('template (new)')
+    expect(editor.mode).toBe('edit')
+    // TH8: nothing stored for it before the first save.
+    const before = data.calls.length
+    kit.last().edit('typed')
+    await editor.save()
+    expect(files.created).toEqual([{ name: 'Trip.note', text: 'typed' }])
+    await vi.waitFor(() => expect(kit.editors).toHaveLength(3))
+    expect(data.calls.slice(before)).toEqual(['read new-1', 'commit new-1', 'read new-1'])
+    expect(mounted().document).toMatchObject({ name: 'Trip.note', version: 'v1' })
+    expect(mounted().document.unsaved).toBeUndefined()
+    expect(files.text('f1')).toBe('hello')
+  })
+
+  it('refuses a document of another format, and one made over edits not saved yet', async () => {
+    const { kit, mounted } = await galleryMount()
+    const open = mounted().handlers.openDocument!
+    await expect(open({ bytes: new Uint8Array(1), name: 'Run.exe', placement: 'tab', gesture: true })).rejects.toMatchObject({ data: { reason: 'not-allowed' } })
+    kit.last().edit(' more')
+    await expect(open({ bytes: new Uint8Array(1), name: 'Trip.note', placement: 'tab', gesture: true })).rejects.toMatchObject({ data: { reason: 'unsaved-edits' } })
+    expect(kit.editors).toHaveLength(1)
+  })
+
+  it('offers no gallery opening without the page\'s templates', async () => {
+    const kit = fakeKit()
+    const mountKit = vi.fn(kit.mountKit)
+    await (await mountEmbed(document.body.appendChild(document.createElement('div')), { kit: KIT, file: { id: 'f1', name: 'Notes.note' }, storage: memoryStorage({ f1: 'hello' }).storage }, { mountKit })).ready()
+    expect((mountKit.mock.calls[0]![1] as MountOptions).handlers.openDocument).toBeUndefined()
   })
 })

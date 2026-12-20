@@ -7,6 +7,7 @@
  */
 import { isOpenableUrl, KitRpcError, type KitHostHandlers, type StoredKdmState } from '@kition/kit-host'
 import { EmbedConflictError } from './errors'
+import type { KitionComments } from '@kition/kit-ui-protocol'
 import type { DocumentChange, DocumentDataStore, EmbedNotice, StorageProvider } from './types'
 
 /**
@@ -39,6 +40,12 @@ export type DocumentFiles = {
    * `file`. Called after the save has answered the kit.
    */
   onCreated?: (file: NamedFile) => void
+  /**
+   * After the first save (`onCreated`), the kit has handed its document data over to the new file:
+   * its `host/kdmStateWrite` that follows the save settled (kept or not), or it reported the
+   * document saved (`changed` with `dirty: false`) without one. Called once.
+   */
+  onHandedOver?: () => void
 }
 
 const userActivation = () => (globalThis.navigator as (Navigator & { userActivation?: { isActive: boolean } }) | undefined)?.userActivation?.isActive ?? true
@@ -106,6 +113,13 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
   const documentPaths = new Set([normalizePath(file.name)])
   const isDocument = (path: string) => documentPaths.has(normalizePath(path))
   const unsaved = () => file.id === ''
+  // The first save made the file and the kit's document data for it has not come yet.
+  let handingOver = false
+  const handedOver = () => {
+    if (!handingOver) return
+    handingOver = false
+    files.onHandedOver?.()
+  }
   const ownDocument = (path: string) => {
     if (!isDocument(path)) refuse('not-allowed', `${path} is not this editor's document`)
   }
@@ -123,6 +137,7 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
     version.written = version.current ? { version: version.current, bytes: data } : null
     version.known = data
     files.onSaved(version.current ?? '')
+    handingOver = true
     queueMicrotask(() => files.onCreated?.(file))
     return { path: file.name, version: version.current ?? '' }
   }
@@ -202,6 +217,7 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       if (key === lastChange) return
       lastChange = key
       files.onChanged(state)
+      if (!state.dirty) handedOver()
     },
     notify: ({ level, title, description, color }) => files.onNotify?.({ level, message: title, ...(description ? { description } : {}), ...(color ? { color } : {}) }),
   }
@@ -238,6 +254,9 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
   }
   if (documentData) {
     handlers.kdmStateRead = async ({ path }) => {
+      // A new document no file holds yet has no document data (TH8): nothing is asked of the store.
+      // The kit may name it already as it will save it (a template's name with its document format).
+      if (unsaved()) return null
       ownDocument(path)
       // The stored KDM state whatever its stamp (UI-R1): the kit opens with it, and with the
       // comments part committed with it (UI-R8).
@@ -249,7 +268,18 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       return stored.comments ? { comments: stored.comments } : null
     }
     handlers.kdmStateWrite = async ({ path, comments, ...kdmState }) => {
+      // Before the first save there is no file to keep it for (TH8). The save's own write, which
+      // comes right after `host/write` made the file, commits the comments written meanwhile (and
+      // the KDM state) for the new file id, before the editor opens the saved file again.
+      if (unsaved()) refuse('not-allowed', `${file.name} is not saved yet: its comments and history are kept once it is`)
       ownDocument(path)
+      try {
+        await commitData(comments, kdmState)
+      } finally {
+        handedOver()
+      }
+    }
+    const commitData = async (comments: KitionComments | null | undefined, kdmState: StoredKdmState) => {
       // Over the data's version the editor last read (KitEmbed R3). A commit over another editor's
       // (two people commenting at once) is refused (`conflict`) and the page hears it: the editor
       // reads the data again (`host/kdmStateRead`, which moves this version on) and saves once more.

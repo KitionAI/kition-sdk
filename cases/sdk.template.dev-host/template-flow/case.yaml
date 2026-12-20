@@ -5,8 +5,9 @@ intent: >-
   A new document from a template through the development host, the kit's side played by
   @kition/sdk/editor's template flow: template.list lists the host's templates, the chosen one is
   read, instantiated and opened with files/openDocument; the new tab opens it as a new, unsaved
-  document (document.unsaved, version null, no workspace file, no KDM state or checkpoints served);
-  its first save makes the workspace file and a later save writes it.
+  document (document.unsaved, version null, no workspace file, no KDM state read or kept, no
+  checkpoints served); its first save makes the workspace file, the save's own KDM state write
+  keeps the comments part for it, and a later save writes it.
 layer: gate
 source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B7-fix), license: owned }
 input: []

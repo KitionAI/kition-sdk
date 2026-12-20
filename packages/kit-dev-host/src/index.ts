@@ -583,6 +583,10 @@ export function startDevHost(options: DevHostOptions = {}) {
     const access = roleInit(search.get('role'), { id: search.get('me') || DEV_PERSON.id, name: search.get('name') || DEV_PERSON.name })
     leaseSession = servesLeases ? collaboration.session(access, list => connection?.leasesChanged(list)) : undefined
     const kept = history.handlers()
+    // Where a new document's first save put it, when its name was taken (`Letter 2.kdoc`): later
+    // saves and its document data go there, not to the file of that name.
+    let savedAs: string | null = null
+    const savedPath = (wanted: string) => (unsaved && savedAs && wanted === path ? savedAs : wanted)
     try {
       connection = await mountKit(frame, {
         origin: location.origin,
@@ -635,23 +639,29 @@ export function startDevHost(options: DevHostOptions = {}) {
               : {}),
           },
           read: ({ path: wanted, offset, length }) => {
-            const found = files.get(wanted)
+            const found = files.get(savedPath(wanted))
             if (!found) throw new Error(`${wanted} is not in the workspace`)
             const start = offset ?? 0
             const bytes = offset != null || length != null ? found.bytes.slice(start, length != null ? start + length : undefined) : found.bytes.slice(0)
             return { bytes, version: String(found.version), size: found.bytes.byteLength }
           },
-          stamp: ({ path: wanted }) => ({ version: files.has(wanted) ? String(files.get(wanted)!.version) : null }),
+          stamp: ({ path: wanted }) => {
+            if (unsavedDocument?.path === wanted) return { version: null }
+            const found = files.get(savedPath(wanted))
+            return { version: found ? String(found.version) : null }
+          },
           write: ({ path: wanted, bytes, mode }) => {
             if (mode === 'export') exportNames.push(wanted.split('/').pop() ?? wanted)
             // The first save of a new, unsaved document makes its file, under a free name.
             if (mode === 'save' && unsavedDocument?.path === wanted) {
               const target = files.has(wanted) ? freePath(files, folderOf(wanted), wanted.split('/').pop() ?? wanted) : wanted
               unsavedDocument = null
+              savedAs = target
+              documentPath = target
               files.set(target, { bytes, version: 1 })
               return { path: target, version: '1' }
             }
-            let target = wanted
+            let target = mode === 'save' ? savedPath(wanted) : wanted
             if (mode !== 'save') for (let number = 2; files.has(target); number += 1) target = wanted.replace(/(\.[^./]+)?$/, ` ${number}$1`)
             const version = (files.get(target)?.version ?? 0) + 1
             files.set(target, { bytes, version })
@@ -721,8 +731,19 @@ export function startDevHost(options: DevHostOptions = {}) {
           ...(servesGenerate ? { generate: (params: KitGenerateParams) => generate(params) } : {}),
           ...(servesOpen ? { open: (params: KitOpenParams) => openLink(params), openUrl: (params: { url: string }) => openUrl(params) } : {}),
           ...(servesDescribe ? { describe: ({ path: wanted }: { path: string }) => describeFile(wanted) } : {}),
-          // TH8: no document data for a new document before its first save.
+          // TH8: no document data for a new document before its first save. The save's own KDM
+          // state write, right after the write that made the file, keeps the comments written
+          // meanwhile (and the KDM state) for the new file.
           ...(servesKdmState && !unsaved ? { kdmStateRead: kept.kdmStateRead, kdmStateWrite: kept.kdmStateWrite } : {}),
+          ...(servesKdmState && unsaved
+            ? {
+                kdmStateRead: () => null,
+                kdmStateWrite: (params: Parameters<typeof kept.kdmStateWrite>[0]) => {
+                  if (unsavedDocument?.path === path) throw new KitRpcError(-32000, `${path} is not saved yet: its comments and history are kept once it is`, { reason: 'not-allowed' })
+                  return kept.kdmStateWrite({ ...params, path: savedPath(params.path) })
+                },
+              }
+            : {}),
           ...(servesCheckpoints && !unsaved ? { checkpoints: kept.checkpoints } : {}),
           ...(servesViewState && !unsaved ? { viewState: kept.viewState } : {}),
         },

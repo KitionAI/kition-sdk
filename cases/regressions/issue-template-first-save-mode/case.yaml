@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-template-first-save-mode
+feature: sdk.template.embed
+intent: >-
+  After a new document's first save (EM35) the embed always takes the stricter of the page's
+  static permissions and the mode identity.permissions answers for the new file: a page that gives
+  only permissions.mode view or comment no longer leaves the saved file editable, and when the
+  permissions query fails the saved file opens read-only and the page hears an error notice.
+layer: gate
+dimension: security
+source: { kind: issue, from: KitTemplates 1.0 review (TPL-B6-fix2), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, "static mode|cannot be asked|stricter mode"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

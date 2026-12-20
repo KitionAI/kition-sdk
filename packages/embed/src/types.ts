@@ -235,7 +235,13 @@ export type EmbedOptions = {
   /**
    * The page's templates (`KitEmbed 1.11`, EM35): what `template` is read from, and, with a `file`
    * too, the kit's `template.list`, `template.read`, and (with `save`, for a person who may download
-   * or export) `template.save` (Kit UI protocol section 7k, UI-V8, UI-V9).
+   * or export) `template.save` (Kit UI protocol section 7k, UI-V8, UI-V9). The editor's shared
+   * gallery (File ▸ New…, `KitTemplates 1.0` TH4, TH5) then opens the document the kit made from the
+   * chosen template in this editor (`files/openDocument`, capability `files-open`), as a new, unsaved
+   * document whose first save calls `storage.create`, as with `template`; never over edits not saved
+   * yet. After a first save the mode is the stricter of `permissions` and `identity.permissions` for
+   * the new file (read-only when that cannot be asked), and the comments written before it are kept
+   * for the new file through `storage.documentData` (without it, commenting is off until then).
    */
   templates?: TemplateProvider
   storage: StorageProvider

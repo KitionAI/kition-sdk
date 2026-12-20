@@ -1255,6 +1255,36 @@ describe('mountKit with files', () => {
     }
   })
 
+  it('serves files/openDocument with bytes from the openDocument handler when the frame has no file session (FA19, TH5)', async () => {
+    let kit!: KitSidePeer
+    let capabilities: string[] = []
+    const frame = fakeFrame((port) => {
+      kit = new KitPeer(port, 'k')
+      kit.handle('ui/initialize', (init) => {
+        capabilities = init.capabilities
+        return { kit: { id: 'kit.note', version: '1' }, capabilities: [] }
+      })
+    })
+    const openDocument = vi.fn(async (document: { name: string }) => document.name.endsWith('.note'))
+    const connection = await mountKit(frame, {
+      origin: 'http://127.0.0.1:3000', host: { name: 'Test host', version: '1' },
+      document: { path: 'a.note', name: 'a.note' }, theme, locale: 'en-US', shortcuts: [],
+      handlers: handlers({ openDocument }),
+    })
+    try {
+      expect(capabilities).toContain('files-open')
+      expect(capabilities).not.toContain('files')
+      expect(await kit.request('files/openDocument', { bytes: new TextEncoder().encode('new').buffer as ArrayBuffer, name: '../Trip.note', mime: 'text/plain' })).toEqual({ opened: true })
+      expect(openDocument).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Trip.note', mime: 'text/plain', placement: 'tab', gesture: true }))
+      expect(new TextDecoder().decode((openDocument.mock.calls[0]![0] as unknown as { bytes: Uint8Array }).bytes)).toBe('new')
+      expect(await kit.request('files/openDocument', { bytes: new ArrayBuffer(0), name: 'x.exe' })).toEqual({ opened: false })
+      await expect(kit.request('files/openDocument', { handle: 'fh_1' })).rejects.toMatchObject({ data: { reason: 'file-not-granted' } })
+      await expect(kit.request('files/pick', { purpose: 'open', mode: 'open', accept: ['note'] })).rejects.toMatchObject({ code: -32601 })
+    } finally {
+      connection.close()
+    }
+  })
+
   it('passes a missing write destination to the editor without granting Show', async () => {
     let kit!: KitSidePeer
     const frame = fakeFrame((port) => {

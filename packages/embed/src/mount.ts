@@ -7,12 +7,12 @@
  * bound to exactly that origin. The storage stays in this page; the kit sees only its document's
  * bytes and its KDM state (E5).
  */
-import { KitRpcError, mountKit, type KitConnection, type KitDocumentInit, type KitUiElement, type MountOptions } from '@kition/kit-host'
+import { fileError, KitRpcError, mountKit, type KitConnection, type KitDocumentInit, type KitUiElement, type MountOptions } from '@kition/kit-host'
 import { isTemplateName, KDM_STATE_CAPABILITY, SERVICE_ERROR_REASONS, TEMPLATE_ERROR_REASONS } from '@kition/kit-ui-protocol'
 import { createAgentPort, type AgentPort } from './agent'
 import { blobBackedDocumentData } from './blobs'
 import type { CommentReader } from './comments'
-import { createHandlers, toArrayBuffer, type NamedFile } from './handlers'
+import { createHandlers, toArrayBuffer, type DocumentVersion, type NamedFile } from './handlers'
 import { EmbedError } from './errors'
 import { routeKit } from './kitRoutes'
 import { fetchPackageSchema, kitSchemaLoader } from './schemas'
@@ -39,6 +39,21 @@ export type EmbedDependencies = {
 }
 
 const DEFAULT_DEPENDENCIES: EmbedDependencies = { mountKit, packageSchema: fetchPackageSchema }
+
+/**
+ * How long, after a new document's first save, the editor waits for the kit to hand its document
+ * data over to the new file (`host/kdmStateWrite`) before it opens the saved file again anyway.
+ */
+export const HANDOVER_TIMEOUT_MS = 10_000
+
+/** A promise and the function that settles it, once. */
+function deferred() {
+  let settle!: () => void
+  const promise = new Promise<void>((resolve) => (settle = resolve))
+  return { promise, settle }
+}
+
+const extensionOf = (name: string) => (name.lastIndexOf('.') > 0 ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '')
 
 function toError(error: unknown) {
   return error instanceof Error ? error : new Error(String(error))
@@ -105,6 +120,9 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   // The document's name comes from the page, or from `storage.info` before the kit opens. A new
   // document has no id until its first save (`''`), and the template's name until the kit names it.
   let file: NamedFile = handed ? { id: '', name: handed.name } : { id: options.file!.id, name: options.file!.name ?? '' }
+  // What a new, unsaved document opens with: the template handed to the kit to instantiate (EM35,
+  // TH9), or the bytes the kit made from a template in its gallery (`files/openDocument`, TH5).
+  let fresh: { name: string; bytes: ArrayBuffer; template: boolean } | null = handed ? { ...handed, template: true } : null
   // With `kits` (EM32), the file's name picks the kit, so a name `storage.info` gives is read first.
   let named: string | null = null
   if (options.kits && !file.name) {
@@ -149,7 +167,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   let agentLabel: string | undefined
   const ports = new Set<AgentPort>()
   let destroyed = false
-  const version = { current: null as string | null }
+  const version: DocumentVersion = { current: null }
   // The kit keeps a KDM state and its comments part when the integrator stores document data; with
   // a blob store, the KDM state's blobs go there instead of inside the stored KDM state.
   const kept = storage.documentData ?? null
@@ -158,6 +176,10 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   const unsaved = () => file.id === ''
   // `kdmState/changed` of whichever frame is current, for the object model.
   const kdmStateListeners = new Set<(version: Uint8Array | null) => void>()
+  // Whether the open document has edits not saved yet, as the kit last reported.
+  let dirty = false
+  // A new document's first save: settled once the kit handed its document data to the new file.
+  let handover = deferred()
 
   function dropFrame() {
     frame?.remove()
@@ -173,15 +195,22 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     const next = createFrame(entry, file.name, options.display?.permissions)
     frame = next
     element.append(next)
-    const template = unsaved() ? handed : null
+    const template = unsaved() ? fresh : null
     const read = template ? { bytes: template.bytes.slice(0), version: null } : await storage.read(file.id)
+    dirty = false
+    if (template) handover = deferred()
     if (destroyed || abandon.signal.aborted) throw new Error('the editor was closed')
     version.current = read.version
     const sentTheme = theme
     const sentLocale = locale
     const sentUi = ui
-    // Who comments, for a kit that keeps comment threads, once the page names the person.
-    const comments = options.identity || openMode === 'comment' ? { me: user?.id ?? null, ...(user?.name ? { name: user.name } : {}), canComment: openMode !== 'view' } : undefined
+    // Who comments, for a kit that keeps comment threads, once the page names the person. A new
+    // document's comments are handed to its file at the first save through `storage.documentData`;
+    // a page without it would lose them when the saved file opens again, so commenting is off until
+    // then, and the person is told why (document data D8, D18).
+    const commentsOff = template !== null && !documentData
+    const comments = options.identity || openMode === 'comment' || commentsOff ? { me: user?.id ?? null, ...(user?.name ? { name: user.name } : {}), canComment: openMode !== 'view' && !commentsOff } : undefined
+    if (commentsOff) setTimeout(() => !destroyed && emit('notify', { level: 'info', message: 'Comments are off for this new document: this page keeps no comments for it.' }))
     const mounted = await dependencies.mountKit(next, {
       signal: abandon.signal,
       origin,
@@ -191,8 +220,9 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         name: file.name,
         bytes: toArrayBuffer(read.bytes),
         version: read.version,
-        // The kit instantiates the template and opens the result as a new, unsaved document (TH8).
-        ...(template ? { template: true as const, unsaved: true as const } : {}),
+        // The kit instantiates a handed template and opens the result as a new, unsaved document
+        // (TH9); bytes the kit made from a template open as they are, unsaved (TH5, TH8).
+        ...(template ? { ...(template.template ? { template: true as const } : {}), unsaved: true as const } : {}),
         ...(readOnly ? { readOnly: true } : {}),
         ...(lend ? { lend } : {}),
         ...(comments ? { comments } : {}),
@@ -209,20 +239,29 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         ...createHandlers({
           file,
           storage,
-          documentData: template ? null : documentData,
+          // Before the first save no document data is read or written (TH8); the save's own
+          // `host/kdmStateWrite` commits it for the new file (`onHandedOver`).
+          documentData,
           readOnly,
           version,
           onCreated: () => void firstSaved(),
+          onHandedOver: () => handover.settle(),
           onSaved: (saved) => emit('saved', { version: saved }),
           // A viewer's document cannot change: what a kit reports while it is shown (a selection,
           // a scroll moving its revision) is no change of the document.
-          onChanged: (change) => openMode !== 'view' && emit('changed', change),
+          onChanged: (change) => {
+            dirty = change.dirty
+            if (openMode !== 'view') emit('changed', change)
+          },
           onNotify: (notice) => emit('notify', notice),
           onConflict: (error) => emit('conflict', error),
         }),
         // The page's services and the comment threads it keeps (KitEmbed 1.7, EM29 and EM30).
         ...(options.services || options.templates ? { services: pageServices({ ...(options.templates ? templateServices(options.templates) : {}), ...options.services }) } : {}),
         ...(options.comments ? { comments: { activated: (id: string) => options.comments?.activated(id) } } : {}),
+        // The shared gallery (TH4, TH5): a document the kit made from one of the page's templates
+        // opens in this editor as a new, unsaved document.
+        ...(options.templates ? { openDocument: openMade } : {}),
         schema: (report) => emit('newerKit', report),
         draftChanged: (info) => emit('draft', info),
         action: (action) => emit('action', action),
@@ -248,7 +287,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       throw new Error(`the kit at ${kit.url} is ${mounted.kit.id}, not ${kit.id}`)
     }
     // A kit that opened the template itself instead of instantiating it must not be saved from.
-    if (template && !mounted.capabilities.includes('template')) {
+    if (template?.template && !mounted.capabilities.includes('template')) {
       mounted.close()
       throw new EmbedError('template-unsupported', `the ${kit.id} editor does not make documents from templates`)
     }
@@ -326,13 +365,75 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
    */
   async function firstSaved() {
     if (destroyed) return
-    if (options.identity?.permissions) mode = strictestMode(options.permissions?.mode, (await options.identity.permissions(file.id))?.mode)
-    if (storage.lend) lend = lendLocation(await storage.lend(file.id))
+    // The comments written before the save (and the KDM state) go to the new file with the save's
+    // own `host/kdmStateWrite`; the editor that holds them is closed only once it came.
+    if (documentData && connection?.capabilities.includes(KDM_STATE_CAPABILITY)) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([handover.promise, new Promise<void>((resolve) => (timer = setTimeout(resolve, HANDOVER_TIMEOUT_MS)))])
+      clearTimeout(timer)
+    }
+    if (destroyed) return
+    fresh = null
+    // The stricter of the page's own mode and the one it answers for the new file. When that
+    // cannot be asked, the person writes nothing more: the file opens read-only, and they hear why.
+    try {
+      mode = strictestMode(options.permissions?.mode, options.identity?.permissions ? (await options.identity.permissions(file.id))?.mode : undefined)
+    } catch (error) {
+      console.error('[kition-embed] could not ask what the person may do with the saved document', error)
+      mode = 'view'
+      emit('notify', { level: 'error', message: 'The document is saved, but what you may do with it could not be checked: it is open read-only.' })
+    }
+    if (storage.lend) lend = lendLocation(await Promise.resolve().then(() => storage.lend!(file.id)).catch(() => null))
     if (destroyed || (!documentData && mode === 'edit')) return
     connection?.close()
     connection = null
     dropFrame()
-    await open(mode).catch((error) => console.error('[kition-embed] could not open the saved document again', error))
+    await reopen(() => open(mode).catch((error) => console.error('[kition-embed] could not open the saved document again', error)))
+  }
+
+  // The editor opening again (after a first save, or on a new document from the gallery): calls
+  // made meanwhile wait for it rather than finding no editor.
+  let reopening: Promise<unknown> | null = null
+  function reopen(run: () => Promise<unknown>) {
+    const current = run().finally(() => {
+      if (reopening === current) reopening = null
+    })
+    reopening = current
+    return current
+  }
+
+  /**
+   * `files/openDocument` from the shared gallery (TH5): the bytes the kit made from one of the
+   * page's templates replace the open document in this editor, as a new, unsaved document whose
+   * first save makes a file (`storage.create`), as a template the page hands does (EM35). Only a
+   * name in a format of this kit (the extensions its `kits` entry lists, or the open document's),
+   * and never over edits not saved yet (`unsaved-edits`). Answered before the editor opens it.
+   */
+  async function openMade(made: { bytes: Uint8Array; name: string }) {
+    const extension = extensionOf(made.name)
+    const own = new Set([extensionOf(file.name), ...(options.kits ?? []).filter((route) => route.id === kit.id).flatMap((route) => route.extensions.map((entry) => entry.replace(/^\./, '').toLowerCase()))])
+    if (!extension || !own.has(extension)) throw fileError('not-allowed', `${made.name} is not a document this editor opens`)
+    if (dirty) throw fileError('unsaved-edits', `${file.name} has edits that are not saved: save it before making a new document`)
+    if (destroyed) return false
+    fresh = { name: made.name, bytes: made.bytes.slice().buffer as ArrayBuffer, template: false }
+    file = { id: '', name: made.name }
+    // Until its first save the person edits the new document (EM35); its file has no version yet.
+    mode = 'edit'
+    lend = undefined
+    Object.assign(version, { current: null, saving: undefined, written: null, known: null, data: undefined })
+    // After the kit heard its answer: then its frame gives way to the new document's.
+    void reopen(async () => {
+      await new Promise((resolve) => setTimeout(resolve))
+      if (destroyed) return
+      connection?.close()
+      connection = null
+      dropFrame()
+      await open(mode).catch((error: unknown) => {
+        console.error('[kition-embed] could not open the new document', error)
+        emit('notify', { level: 'error', message: `${made.name} could not be opened.` })
+      })
+    })
+    return true
   }
 
   /** A refusal of the kit's opening, as the page hears it: a template the kit cannot make a document of names why (EM35). */
@@ -365,6 +466,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
 
   const opened = async () => {
     await ready
+    while (reopening) await reopening
     if (!connection) throw new Error('the editor was closed')
     return connection
   }
