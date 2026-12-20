@@ -20,20 +20,29 @@
 //!   object model and can export the two opened states.
 //!
 //! `draft.json` is `{ "version": 1, "path", "kit", "mode": "kdmState" | "file", "kdmStateError"?,
-//! "state": "open" | "ready", "baseSha256", "created", "updated" }` (times in Unix milliseconds);
-//! `baseSha256` is the file's SHA-256 when the draft forked, and `kdmStateError`, in `file` mode,
-//! the kit's error that kept the draft from being a KDM state.
+//! "dataGeneration"?, "state": "open" | "ready", "baseSha256", "created", "updated" }` (times in
+//! Unix milliseconds); `baseSha256` is the file's SHA-256 when the draft forked, `kdmStateError`, in
+//! `file` mode, the kit's error that kept the draft from being a KDM state, and `dataGeneration`, in
+//! `kdmState` mode, the store's commit generation of the file's document data the fork read and
+//! brought in (absent: what is stored did not read, or the kit could not bring it in).
 //!
 //! A file's KDM state is built afresh each time a kit opens the file, so a draft can only be
 //! merged onto the state it forked from: merging writes the draft as the file when the file is
 //! unchanged since the fork (A14), as nothing else changed. When the file changed since, the merge is refused as `stale` unless the person asks
-//! to overwrite the file's newer edits.
+//! to overwrite the file's newer edits. The same holds for the file's document data: a `kdmState`
+//! draft carries the comments part it forked with, and merging keeps the draft's comments as a save
+//! does, over the generation the fork read. When another writer committed the file's comments
+//! since (a commenter in an editor), the merge is `stale` too: the draft's older comments would
+//! replace the newer ones, and bringing the newer part into the draft would let it win over the
+//! draft's own comments. When the comments could not be kept (or the fork never read them, so they
+//! are left as they are), the file is merged and the draft is kept, as it may hold the only copy of
+//! its comments; the answer says so (`draftKept`, `warnings`).
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
-use kition_document_store::{DocumentStore, FileLock};
+use kition_document_store::{DocumentStore, FileLock, Generation};
 use kition_kdm::tool_ids::ToolIds;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -236,8 +245,8 @@ async fn open_kdm_state(
 async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder: &Folder) -> Result<String, KitToolError> {
     let bytes = std::fs::read(kits.resolve(path)?).map_err(|error| io(path, &error))?;
     let kdm_state = fork_kdm_state(kits, kit, path, folder).await;
-    let (mode, id, kdm_state_error) = match kdm_state {
-        Ok(id) => ("kdmState", id, None),
+    let (mode, id, kdm_state_error, data_generation) = match kdm_state {
+        Ok((id, generation)) => ("kdmState", id, None, generation),
         Err(error) => {
             tracing::warn!(kit = kit.id, %path, error = %error.message, "the draft is a copy of the file: the kit's KDM state did not fork");
             {
@@ -248,7 +257,7 @@ async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder
                 }
             }
             let view = kits.open_own(Caller::Agent, &copy_path(kits, path, folder, "draft")?).await?;
-            ("file", view.document_id, Some(error.message))
+            ("file", view.document_id, Some(error.message), None)
         }
     };
     let time = now();
@@ -265,6 +274,9 @@ async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder
     if let Some(reason) = kdm_state_error {
         meta["kdmStateError"] = Value::String(reason);
     }
+    if let Some(generation) = data_generation {
+        meta["dataGeneration"] = Value::String(generation.to_string());
+    }
     {
         let _lock = lock(kits, path, folder)?;
         write_meta(&folder.dir, path, &meta)?;
@@ -280,9 +292,16 @@ fn changed(kits: &KitManager, path: &str) {
     kits.bridge().broadcast("kit/draftsChanged", json!({ "path": path }));
 }
 
-/// The file's KDM state now, stored as the base and as the draft, and opened as the draft.
-async fn fork_kdm_state(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder: &Folder) -> Result<String, KitToolError> {
+/// The file's KDM state now, stored as the base and as the draft, and opened as the draft; with the
+/// generation of the file's document data the opening read and brought in (`None`: it did not).
+async fn fork_kdm_state(
+    kits: &KitManager,
+    kit: &'static KitDefinition,
+    path: &str,
+    folder: &Folder,
+) -> Result<(String, Option<Generation>), KitToolError> {
     let view = kits.open(Caller::Agent, path).await?;
+    let generation = kits.held_data().read_at(&view.document_id, path);
     let exported = kits.model(Caller::Agent, kit.id, &view.document_id, "model.export", serde_json::Map::new()).await?;
     let base = decode(&exported["changes"], "KDM state")?;
     let blobs = match exported.get("blobs") {
@@ -295,7 +314,7 @@ async fn fork_kdm_state(kits: &KitManager, kit: &'static KitDefinition, path: &s
     for (name, content) in [(BASE, &base), (DRAFT, &base), (BLOBS, &blobs)] {
         replace_part(&folder.dir, name, content).map_err(|error| io(path, &error))?;
     }
-    Ok(id)
+    Ok((id, generation))
 }
 
 /// Drops what the headless draft `id` of `path` holds beyond what was last stored (a failed
@@ -682,11 +701,27 @@ pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Va
 }
 
 /// Merges the draft of `path` (A14): writes the draft as the file and closes the draft. Refused
-/// as `stale` when the file changed since the draft forked, unless `overwrite`, which drops the
-/// file's newer edits.
+/// as `stale` when the file or its comments changed since the draft forked, unless `overwrite`,
+/// which drops the file's newer edits and comments.
 pub async fn merge(kits: &KitManager, path: &str, overwrite: bool) -> Result<Value, DraftError> {
     let (folder, meta) = stored(kits, path)?;
     let kit = kit_of(kits, path)?;
+    // The generation of the file's document data now (`None`: it does not read; keeping the
+    // draft's comments then fails and says so).
+    let stored_now = store(kits)?.generation(&folder.file_id).ok();
+    let forked_with = meta["dataGeneration"].as_str().and_then(|text| text.parse::<Generation>().ok());
+    if !is_file_mode(&meta)
+        && !overwrite
+        && let (Some(forked_with), Some(stored_now)) = (forked_with, stored_now)
+        && forked_with != stored_now
+    {
+        return Err(DraftError::new(
+            "stale",
+            format!(
+                "the comments of `{path}` changed since the draft forked from it: merging would replace them with the draft's. Discard the draft, or merge with overwrite to replace them."
+            ),
+        ));
+    }
     if is_stale(kits, path, &meta)? && !overwrite {
         return Err(DraftError::new(
             "stale",
@@ -695,7 +730,7 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool) -> Result<Val
             ),
         ));
     }
-    let mut warnings = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
     if is_file_mode(&meta) {
         // A copy of the file: the comments part stored for it was never brought into the copy, so
         // it is left as it is (a merge deletes no part it did not read).
@@ -715,23 +750,42 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool) -> Result<Val
     }
     .await;
     // The draft's comments (forked with its KDM state, from the file's comments part) are kept
-    // beside the merged file as a save of it keeps them.
+    // beside the merged file as a save of it keeps them, over the data the fork read (with
+    // `overwrite`, over what is stored now). A fork that read nothing where something is stored
+    // leaves it as it is.
+    let over = if overwrite { stored_now } else { forked_with.or(stored_now.filter(|generation| generation.is_none())) };
     if written.is_ok() {
-        warnings.extend(kits.keep_document_data(kit, path, &id).await);
+        match over {
+            Some(generation) => {
+                kits.held_data().read(&id, path, generation);
+                warnings.extend(kits.keep_document_data(kit, path, &id).await);
+            }
+            None => warnings.push(format!(
+                "the comments kept beside {path} did not read when the draft forked, so the draft's comments were not kept beside it and those are left as they are"
+            )),
+        }
     }
     let _ = kits.close(kit.id, &id, true).await;
     Ok(merged(kits, path, &folder, &written?, warnings).await)
 }
 
 /// After a merge wrote `bytes` as `path`: the kits' documents of the file are closed (they are
-/// behind it now; the next open reads it again), the draft is gone, and the answer says so, with
-/// the `warnings` of its document data.
+/// behind it now; the next open reads it again), and the answer says so, with the `warnings` of
+/// its document data. The draft is gone, unless its comments were not kept (`warnings`): it may
+/// hold their only copy, so it stays for the person to merge again with overwrite, or discard, and
+/// the answer says it was kept (`draftKept`).
 async fn merged(kits: &KitManager, path: &str, folder: &Folder, bytes: &[u8], warnings: Vec<String>) -> Value {
     kits.close_file(path).await;
-    discard_folder(kits, path, folder).await;
+    let kept = !warnings.is_empty();
+    if kept {
+        changed(kits, path);
+    } else {
+        discard_folder(kits, path, folder).await;
+    }
     let mut answer = json!({ "path": path, "merged": true, "sha256": sha256(bytes) });
-    if !warnings.is_empty() {
+    if kept {
         answer["warnings"] = json!(warnings);
+        answer["draftKept"] = json!(true);
     }
     answer
 }

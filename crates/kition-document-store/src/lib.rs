@@ -9,7 +9,8 @@
 //!   store.lock               the one writer of the host's parts (`lock::StoreLock`)
 //!   <fileId>/                one document (`:` written `%3A`)
 //!     meta.json              the manifest (format 3): the writer's meta, the state's hash and version,
-//!                            the bound file's content hash and size (`recognize`)
+//!                            the commit's generation, the bound file's content hash and size
+//!                            (`recognize`)
 //!     state.bin              the KDM state's snapshot, opaque bytes
 //!     comments.json          the comments part (`kition-comments/1`), written with `state.bin`
 //!     blobs/<sha256>         the KDM state's blobs
@@ -38,6 +39,14 @@
 //! `<fileId>.unlisted/`); damaged data is not written over. The comments part reads without the
 //! state ([`DocumentStore::read_comments`], standard D5).
 //!
+//! Every commit of a document's state or comments part gets a new [`Generation`], which a read
+//! answers ([`Entry::generation`], [`DocumentStore::read_comments_at`]). A writer that names the
+//! generation it read ([`Save::expected`], [`DocumentStore::write_comments`]) is refused with
+//! [`DATA_CONFLICT`] ([`conflict_of`] answers the generation stored now) when anything was
+//! committed since: the comparison and the write run in one critical section of the entry, in the
+//! one process that holds `store.lock`, so no writer (an editor page through `kition gateway`, a
+//! headless save, a draft's merge) commits over data it did not read.
+//!
 //! The workspace's attachment store, `.kition/objects/sha256/`, is [`ObjectStore`].
 
 #![forbid(unsafe_code)]
@@ -60,7 +69,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 pub use blobs::BlobRecord;
-pub use entry::{Entry, FORMAT as MANIFEST_FORMAT, Write, Written};
+pub use entry::{Entry, FORMAT as MANIFEST_FORMAT, Generation, Write, Written};
 pub use history::{
     CHECKPOINT_NOT_FOUND, CHECKPOINT_READ_ONLY, CHECKPOINT_TOO_LONG, Checkpoint, CheckpointInput, Edit, HISTORY_FORMAT, KIT_ORIGIN, MAX_CHECKPOINTS,
     MAX_LABELLED_CHECKPOINTS, Page,
@@ -89,6 +98,8 @@ pub const STORE_DAMAGED: &str = "DOCUMENT_STORE_DAMAGED";
 /// A document's stored state or history is of a format this store does not write; it is left in
 /// place and not written over (a save sets it aside first, [`DocumentStore::write_entry`]).
 pub const ENTRY_OTHER_FORMAT: &str = "DOCUMENT_ENTRY_OTHER_FORMAT";
+/// A write that named the generation it read found another one stored ([`conflict_of`]).
+pub const DATA_CONFLICT: &str = "DOCUMENT_DATA_CONFLICT";
 /// The most checkpoints one page lists (Kit UI protocol `CHECKPOINT_LIST_LIMIT`).
 pub const LIST_LIMIT: usize = 200;
 
@@ -131,6 +142,37 @@ pub struct Index {
 pub struct Save<'a> {
     pub write: Write<'a>,
     pub checkpoint: Option<CheckpointInput>,
+    /// The generation the writer read (`Generation::NONE`: nothing was stored): the write is
+    /// refused ([`DATA_CONFLICT`]) when another one is stored now. `None` writes whatever is stored.
+    pub expected: Option<Generation>,
+}
+
+/// Why a write that named the generation it read was refused: what is stored now.
+#[derive(Debug)]
+struct Conflict {
+    current: Generation,
+}
+
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{DATA_CONFLICT}: the document data was committed since it was read (generation {} is stored now)", self.current)
+    }
+}
+
+impl std::error::Error for Conflict {}
+
+/// The generation stored now, when `error` is a write refused over data committed since the
+/// generation it named ([`DATA_CONFLICT`]).
+pub fn conflict_of(error: &io::Error) -> Option<Generation> {
+    error.get_ref()?.downcast_ref::<Conflict>().map(|conflict| conflict.current)
+}
+
+/// Refuses a write that names `expected` when `dir` holds another generation now. Callers hold the
+/// entry's critical section across this and the write.
+fn check_expected(root: &Path, dir: &Path, file_id: &str, expected: Option<Generation>) -> io::Result<()> {
+    let Some(expected) = expected else { return Ok(()) };
+    let current = entry::generation(root, dir, file_id)?;
+    if current == expected { Ok(()) } else { Err(io::Error::other(Conflict { current })) }
 }
 
 #[derive(Debug)]
@@ -429,11 +471,26 @@ impl DocumentStore {
     /// one the manifest names, a manifest that does not read), which then opens the document from
     /// its file and these comments. `None`: none that reads, or the data is of another format.
     pub fn read_comments(&self, file_id: &str) -> io::Result<Option<Vec<u8>>> {
+        Ok(self.read_comments_at(file_id)?.map(|(bytes, _)| bytes))
+    }
+
+    /// [`DocumentStore::read_comments`] with the generation of the commit that wrote them, read
+    /// together ([`Generation::NONE`] when no manifest reads).
+    pub fn read_comments_at(&self, file_id: &str) -> io::Result<Option<(Vec<u8>, Generation)>> {
         let dir = self.entry_dir(file_id)?;
         self.guards.exclusive(&dir, || entry::read_comments_only(&self.root, &dir, file_id))
     }
 
-    /// Writes `file_id`'s state, and records the checkpoint asked with it, as the store's writer.
+    /// The generation of what is stored for `file_id` now ([`Generation::NONE`]: nothing, or data of
+    /// another format); `STORE_DAMAGED` when it does not read.
+    pub fn generation(&self, file_id: &str) -> io::Result<Generation> {
+        let dir = self.entry_dir(file_id)?;
+        self.guards.exclusive(&dir, || entry::generation(&self.root, &dir, file_id))
+    }
+
+    /// Writes `file_id`'s state, and records the checkpoint asked with it, as the store's writer;
+    /// with [`Save::expected`], only when that generation is the one stored ([`DATA_CONFLICT`]
+    /// otherwise, nothing written).
     pub fn write_entry(&self, access: Access, file_id: &str, save: Save<'_>) -> io::Result<Saved> {
         let dir = self.entry_dir(file_id)?;
         check_meta(file_id, save.write.meta)?;
@@ -443,6 +500,7 @@ impl DocumentStore {
         }
         access.check()?;
         self.guards.exclusive(&dir, || {
+            check_expected(&self.root, &dir, file_id, save.expected)?;
             ensure_store(&self.root)?;
             // Data of another format, or a state and comments no manifest names, is kept aside,
             // so the document saves anew.
@@ -469,14 +527,24 @@ impl DocumentStore {
     /// template whose comments were kept, before any editor saved a state for it. [`read_entry`]
     /// answers no entry for it and [`read_comments`] its part; the first state write keeps it unless
     /// it gives its own. A document that has a state refuses it (its comments go with the state).
+    /// With `expected`, only when that generation is the one stored ([`DATA_CONFLICT`] otherwise).
+    /// Answers the commit's generation.
     ///
     /// [`read_entry`]: DocumentStore::read_entry
     /// [`read_comments`]: DocumentStore::read_comments
-    pub fn write_comments(&self, access: Access, file_id: &str, meta: &Value, comments: &[u8]) -> io::Result<()> {
+    pub fn write_comments(
+        &self,
+        access: Access,
+        file_id: &str,
+        meta: &Value,
+        comments: &[u8],
+        expected: Option<Generation>,
+    ) -> io::Result<Generation> {
         let dir = self.entry_dir(file_id)?;
         check_meta(file_id, meta)?;
         access.check()?;
         self.guards.exclusive(&dir, || {
+            check_expected(&self.root, &dir, file_id, expected)?;
             ensure_store(&self.root)?;
             entry::set_aside(&self.root, &dir, file_id)?;
             entry::write_comments(&self.root, &dir, file_id, meta, comments)

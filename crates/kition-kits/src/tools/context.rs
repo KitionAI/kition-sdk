@@ -917,14 +917,40 @@ pub(crate) fn plan_for(
 pub(crate) fn refusal_before(kit: &crate::manager::KitDefinition, steps: &[Value], target: Option<&Value>, index: usize) -> Option<KitToolError> {
     let acts = HashMap::new();
     let before = &steps[..index.min(steps.len())];
+    let mut refused = Vec::new();
     if let Err(error) = plan_for(kit, before, target, &acts, true) {
-        return Some(error);
+        refused.push(error);
     }
     let own: Vec<Value> = steps[..(index + 1).min(steps.len())]
         .iter()
         .map(|step| without_refused(step, kit.takes_no_run_context(), kit.agent.parts.is_none()))
         .collect();
-    plan(&own, target, &acts, true, kit.agent.parts).err()
+    if let Err(error) = plan(&own, target, &acts, true, kit.agent.parts) {
+        refused.push(error);
+    }
+    // The names are checked against the whole run: a `$name` of a step later than `index` is a
+    // forward reference, which the steps up to `index` alone do not show.
+    if let Err(error) = step_names(steps)
+        && error.index.is_some_and(|at| at <= index)
+    {
+        refused.push(error);
+    }
+    earliest(refused)
+}
+
+fn params_refused(given: &Value) -> KitToolError {
+    KitToolError::invalid(format!("`params` is {given}: an object of the command's parameters"))
+}
+
+/// The earliest step whose `params` is given and is not an object (S3), refused as [`plan`] refuses
+/// it: for a path that sends the steps as given.
+pub(crate) fn refuse_params(steps: &[Value]) -> Result<(), KitToolError> {
+    for (index, step) in steps.iter().enumerate() {
+        if let Some(params) = step.get("params").filter(|params| !params.is_object()) {
+            return Err(params_refused(params).at(Some(index)).context(&format!("step {index}: ")));
+        }
+    }
+    Ok(())
 }
 
 /// The refusal of the earliest step among `refused` (a refusal of the whole run, without an index,
@@ -999,8 +1025,16 @@ pub(crate) fn refuse_run_context(
             ("at.part", !parts && step.get("at").and_then(|at| at.get("part")).is_some_and(|part| !part.is_null())),
         ];
         if let Some((member, _)) = given.iter().find(|(_, given)| *given) {
-            return Err(KitToolError::invalid(format!("step {index}: `{member}` is not taken: the kit takes no run context, and {}.", own(command)))
-                .at(Some(index)));
+            // A time names the value received (R11); `on` and `at.part` are refused whatever they hold.
+            let received = match *member {
+                "at.time" => step.get("at").and_then(|at| at.get("time")).map(|time| format!(" (given {time})")).unwrap_or_default(),
+                _ => String::new(),
+            };
+            return Err(KitToolError::invalid(format!(
+                "step {index}: `{member}` is not taken{received}: the kit takes no run context, and {}.",
+                own(command)
+            ))
+            .at(Some(index)));
         }
     }
     Ok(())
@@ -1011,9 +1045,9 @@ pub(crate) fn refuse_run_context(
 /// names the command's parameters that take a time (its place parameters), when it has any.
 fn refuse_step_time(steps: &[Value], acts: &HashMap<String, Acts>) -> Result<(), KitToolError> {
     for (index, step) in steps.iter().enumerate() {
-        if step.get("at").and_then(|at| at.get("time")).is_none_or(Value::is_null) {
+        let Some(time) = step.get("at").and_then(|at| at.get("time")).filter(|time| !time.is_null()) else {
             continue;
-        }
+        };
         let command = step["command"].as_str().unwrap_or_default();
         let places: Vec<String> =
             acts.get(command).into_iter().flat_map(|declared| declared.places.iter()).map(|name| format!("`params.{name}`")).collect();
@@ -1023,7 +1057,7 @@ fn refuse_step_time(steps: &[Value], acts: &HashMap<String, Acts>) -> Result<(),
             format!("`{command}` takes where it acts in {}", places.join(", "))
         };
         return Err(KitToolError::invalid(format!(
-            "step {index}: `at.time` is not taken: a time is a command's own parameter, in seconds, and a step does not set the current time; {own}. Nothing was run."
+            "step {index}: `at.time` is not taken (given {time}): a time is a command's own parameter, in seconds, and a step does not set the current time; {own}. Nothing was run."
         ))
         .at(Some(index)));
     }
@@ -1294,10 +1328,12 @@ fn plan_step(
     if command.is_empty() {
         return Err(KitToolError::invalid("it has no `command`"));
     }
+    // Omitted `params` are none; given, they are an object (S3, the run tool's schema): `null` too
+    // is refused.
     let mut params = match fields.get("params") {
-        None | Some(Value::Null) => Map::new(),
+        None => Map::new(),
         Some(Value::Object(params)) => params.clone(),
-        Some(other) => return Err(KitToolError::invalid(format!("`params` is {other}: an object of the command's parameters"))),
+        Some(other) => return Err(params_refused(other)),
     };
     let (part, time) = match fields.get("at") {
         None | Some(Value::Null) => (None, None),

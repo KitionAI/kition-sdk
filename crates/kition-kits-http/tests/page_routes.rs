@@ -447,7 +447,9 @@ async fn the_comments_part_is_kept_with_the_kdm_state() {
         blobs: entry.blobs.as_deref(),
         comments: entry.comments.as_deref(),
     };
-    store.write_entry(kition_document_store::Access::Writer, &file_id, kition_document_store::Save { write, checkpoint: None }).unwrap();
+    store
+        .write_entry(kition_document_store::Access::Writer, &file_id, kition_document_store::Save { write, checkpoint: None, expected: None })
+        .unwrap();
     let alone = call(&f.app, "GET", &uri, None).await;
     assert_eq!((alone.status, alone.header("kition-kdm-state")), (StatusCode::OK, Some("none")));
     let mut expected = 0u64.to_le_bytes().to_vec();
@@ -455,9 +457,13 @@ async fn the_comments_part_is_kept_with_the_kdm_state() {
     assert_eq!(alone.bytes, expected);
 }
 
-/// Two editors of one file (document-data standard D7): a read answers the data's version, a write
-/// names the version it read, and the later write over data the other committed since is refused
-/// (`409`, `conflict`), so it never replaces the other's comments part; read again, it writes.
+/// Two editors of one file (document-data standard D7): a read answers the data's version (the
+/// store's commit generation), a write names the version it read, and a write over data committed
+/// since by anyone is refused (`409`, `conflict`), so it never replaces comments it did not read;
+/// read again, it writes. Two editors that read the same data and commit different comments over
+/// the same KDM version still get different data versions, and a commit by another writer of the
+/// store (a headless save keeps the comments over the stored KDM state and its version) moves the
+/// data version on too.
 #[tokio::test]
 async fn the_later_of_two_editors_is_refused_over_data_it_did_not_read() {
     let f = fixture();
@@ -469,38 +475,120 @@ async fn the_later_of_two_editors_is_refused_over_data_it_did_not_read() {
         .to_string()
         .into_bytes()
     };
-    let put = |version: &'static str, expected: &str, comments: Vec<u8>| {
-        let (app, uri, expected) = (f.app.clone(), uri.clone(), expected.to_owned());
+    let put = |version: &'static str, expected: Option<String>, comments: Vec<u8>| {
+        let (app, uri) = (f.app.clone(), uri.clone());
         async move {
             let mut body = 3u64.to_le_bytes().to_vec();
             body.extend_from_slice(b"snp");
             body.extend_from_slice(&comments);
-            let request = Request::builder()
+            let mut request = Request::builder()
                 .method("PUT")
                 .uri(uri)
                 .header("kition-file-stamp", "\"5-1\"")
                 .header("kition-kdm-state-version", version)
-                .header("kition-comments-length", comments.len().to_string())
-                .header("kition-expected-data-version", expected);
+                .header("kition-comments-length", comments.len().to_string());
+            if let Some(expected) = expected {
+                request = request.header("kition-expected-data-version", expected);
+            }
             send(&app, request.body(Body::from(body)).unwrap()).await
         }
     };
+    let none = || Some("none".to_owned());
     let first = call(&f.app, "GET", &uri, None).await;
     assert_eq!((first.status, first.header("kition-data-version")), (StatusCode::NO_CONTENT, None), "nothing stored yet");
-    // Both editors read nothing; the first to write commits.
-    assert_eq!(put("AQ==", "none", part("A")).await.status, StatusCode::OK);
+    // Both editors read nothing; the first to write commits, and its answer is the data's version.
+    let committed = put("AQ==", none(), part("A")).await;
+    assert_eq!(committed.status, StatusCode::OK, "{}", committed.json);
+    let version_a = committed.data()["version"].as_str().expect("the new data version").to_owned();
     let read = call(&f.app, "GET", &uri, None).await;
-    assert_eq!(read.header("kition-data-version"), Some("AQ=="), "a read answers the data's version");
-    let refused = put("Ag==", "none", part("B")).await;
+    assert_eq!(read.header("kition-data-version"), Some(version_a.as_str()), "a read answers the data's version");
+    let refused = put("AQ==", none(), part("B")).await;
     assert_eq!((refused.status, refused.reason()), (StatusCode::CONFLICT, &json!("conflict")), "{}", refused.json);
-    assert_eq!(refused.json["data"]["version"], "AQ==", "{}", refused.json);
+    assert_eq!(refused.json["data"]["version"], json!(version_a), "{}", refused.json);
     let store = kition_document_store::DocumentStore::new(&f.root);
     let file_id = store.file_id("art/note.mocktext").unwrap().expect("the file has an id");
     assert_eq!(store.read_entry(&file_id).unwrap().expect("kept").comments, Some(part("A")), "the first editor's comments stay");
-    // Read again, the second editor writes over the version it read.
-    assert_eq!(put("Ag==", "AQ==", part("A and B")).await.status, StatusCode::OK);
+
+    // Two editors read version A; each commits other comments over the same KDM version and
+    // snapshot. The first commits; the second is refused although its KDM version is the same.
+    let both = put("Ag==", Some(version_a.clone()), part("A and B")).await;
+    assert_eq!(both.status, StatusCode::OK, "{}", both.json);
+    let version_b = both.data()["version"].as_str().expect("the new data version").to_owned();
+    assert_ne!(version_b, version_a);
+    let same_kdm_version = put("Ag==", Some(version_a.clone()), part("A and C")).await;
+    assert_eq!((same_kdm_version.status, same_kdm_version.reason()), (StatusCode::CONFLICT, &json!("conflict")), "{}", same_kdm_version.json);
     assert_eq!(store.read_entry(&file_id).unwrap().expect("kept").comments, Some(part("A and B")));
-    assert_eq!(put("Aw==", "AQ==", part("stale")).await.status, StatusCode::CONFLICT, "a version since replaced");
+
+    // Another writer of the store commits only the comments, keeping the KDM state and its version
+    // (as a headless save does): the editor holding version B is refused, not taken over it.
+    let entry = store.read_entry(&file_id).unwrap().expect("kept");
+    let comments = part("headless");
+    let write = kition_document_store::Write {
+        meta: &entry.meta,
+        snapshot: &entry.snapshot,
+        version: &entry.version,
+        blobs: entry.blobs.as_deref(),
+        comments: Some(&comments),
+    };
+    let save = kition_document_store::Save { write, checkpoint: None, expected: Some(entry.generation) };
+    store.write_entry(kition_document_store::Access::Writer, &file_id, save).unwrap();
+    let stale = put("Ag==", Some(version_b.clone()), part("over headless")).await;
+    assert_eq!((stale.status, stale.reason()), (StatusCode::CONFLICT, &json!("conflict")), "{}", stale.json);
+    assert_eq!(store.read_entry(&file_id).unwrap().expect("kept").comments, Some(part("headless")), "the headless commit stays");
+    assert_eq!(put("Aw==", Some("not a version".to_owned()), part("x")).await.status, StatusCode::CONFLICT, "a version never answered");
+    // An external caller that names no version writes whatever is stored.
+    assert_eq!(put("Aw==", None, part("external")).await.status, StatusCode::OK);
+    assert_eq!(store.read_entry(&file_id).unwrap().expect("kept").comments, Some(part("external")));
+}
+
+/// A stored KDM state that does not read while its comments part does (document-data D5, D19):
+/// the read answers the comments part alone, marked `Kition-Kdm-State: unreadable`, so the kit
+/// reconciles the comments into the file and holds its writes; nothing is written over it.
+#[tokio::test]
+async fn an_unreadable_state_still_answers_its_comments_part() {
+    let f = fixture();
+    let uri = api("/kits/kdm-state?path=art/note.mocktext&kit=kit.mock");
+    let comments = json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
+        { "id": "thread:t1", "anchor": { "page": "p1" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Kept?" }] }
+    ] })
+    .to_string()
+    .into_bytes();
+    let mut body = 3u64.to_le_bytes().to_vec();
+    body.extend_from_slice(b"snpblobs");
+    body.extend_from_slice(&comments);
+    let request = Request::builder()
+        .method("PUT")
+        .uri(uri.clone())
+        .header("kition-file-stamp", "\"5-1\"")
+        .header("kition-kdm-state-version", "AQI=")
+        .header("kition-comments-length", comments.len().to_string())
+        .body(Body::from(body.clone()))
+        .unwrap();
+    assert_eq!(send(&f.app, request).await.status, StatusCode::OK);
+    let store = kition_document_store::DocumentStore::new(&f.root);
+    let file_id = store.file_id("art/note.mocktext").unwrap().expect("the file has an id");
+    let folder = f.root.join(".kition/data").join(&file_id);
+    // The state's blob is gone: the state does not read, its comments part does.
+    std::fs::remove_dir_all(folder.join("blobs")).unwrap();
+    assert!(store.read_entry(&file_id).is_err());
+    let read = call(&f.app, "GET", &uri, None).await;
+    assert_eq!((read.status, read.header("kition-kdm-state")), (StatusCode::OK, Some("unreadable")), "{}", read.json);
+    let mut expected = 0u64.to_le_bytes().to_vec();
+    expected.extend_from_slice(&comments);
+    assert_eq!(read.bytes, expected, "the comments part alone");
+    assert_eq!(read.header("kition-comments-length"), Some(comments.len().to_string().as_str()));
+    // Nothing is written over it.
+    let state = std::fs::read(folder.join("state.bin")).unwrap();
+    let request = Request::builder()
+        .method("PUT")
+        .uri(uri.clone())
+        .header("kition-file-stamp", "\"5-1\"")
+        .header("kition-kdm-state-version", "AQI=")
+        .body(Body::from(body))
+        .unwrap();
+    assert_ne!(send(&f.app, request).await.status, StatusCode::OK);
+    assert_eq!(std::fs::read(folder.join("state.bin")).unwrap(), state);
+    assert_eq!(store.read_comments(&file_id).unwrap(), Some(comments));
 }
 
 /// While another Kition holds the store's writer lock, the gateway reads the KDM states and keeps

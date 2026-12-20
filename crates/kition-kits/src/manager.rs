@@ -52,6 +52,14 @@ pub enum Caller {
     Agent,
 }
 
+/// Why [`KitManager::execute_checked`] failed: the command did not run, or it ran (and changed the
+/// document when `changed`) and the document could not be read after it.
+#[derive(Debug)]
+pub(crate) enum ExecuteFailure {
+    NotExecuted(KitError),
+    Unread { changed: bool, result: Option<Value>, error: KitError },
+}
+
 /// Why [`KitManager::save_checked`] failed: the file was not saved, or it was and the document
 /// could not be read after it.
 #[derive(Debug)]
@@ -92,6 +100,11 @@ pub enum KitError {
     Cancelled,
     #[error("{0}")]
     Unavailable(String),
+    /// The document was saved to its file, and the read of it after the save failed with the
+    /// error inside, whose kind (a timeout, a stopped kit) is the failure's: the file holds the
+    /// save, so it is no failure to retry as if nothing happened.
+    #[error("the document was saved to its file, but reading it after the save failed: {0}")]
+    Saved(Box<KitError>),
     /// The kit's refusal: its reason, its message, and for `invalid_params` the wrong
     /// parameters (`data.errors`, `{ path, message, expected? }` each). `step` is the step of a
     /// premise plan's request whose own error this is (`data.step`).
@@ -1493,6 +1506,23 @@ impl KitManager {
         self.execute_as(caller, origin, None, kit_id, document_id, command, params).await
     }
 
+    /// [`KitManager::execute_as`], saying whether the command ran when it fails: a read of the
+    /// document after a command that ran is no failure of the command.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn execute_checked(
+        &self,
+        caller: Caller,
+        origin: Origin,
+        label: Option<&str>,
+        kit_id: &str,
+        document_id: &str,
+        command: &str,
+        params: Map<String, Value>,
+    ) -> Result<ExecuteView, ExecuteFailure> {
+        let key = self.document_key(&serde_json::json!({ "documentId": document_id }));
+        self.in_document(key, self.execute_inner(caller, origin, label, kit_id, document_id, command, params)).await
+    }
+
     /// [`KitManager::execute`] with the origin the kit records: `system` is the host changing the
     /// document on the person's behalf (Kit Process Protocol section 6), only on the host connection, by the host
     /// feature `label` (`emailsync`); no undo takes it back.
@@ -1507,8 +1537,9 @@ impl KitManager {
         command: &str,
         params: Map<String, Value>,
     ) -> Result<ExecuteView, KitError> {
-        let key = self.document_key(&serde_json::json!({ "documentId": document_id }));
-        self.in_document(key, self.execute_inner(caller, origin, label, kit_id, document_id, command, params)).await
+        self.execute_checked(caller, origin, label, kit_id, document_id, command, params).await.map_err(|failure| match failure {
+            ExecuteFailure::NotExecuted(error) | ExecuteFailure::Unread { error, .. } => error,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1521,25 +1552,37 @@ impl KitManager {
         document_id: &str,
         command: &str,
         params: Map<String, Value>,
-    ) -> Result<ExecuteView, KitError> {
-        let kit = self.definition(kit_id)?;
+    ) -> Result<ExecuteView, ExecuteFailure> {
+        let kit = self.definition(kit_id).map_err(ExecuteFailure::NotExecuted)?;
         let inner = document_id;
         // An agent's command carries the agent's own name to a kit that takes it.
         let label = match (origin, label) {
             (Origin::Agent, None) => match crate::tools::current_agent().filter(|agent| is_origin_label(agent)) {
-                Some(agent) if self.running_for(kit, &serde_json::json!({ "documentId": inner })).await?.agent_labels => Some(agent),
+                Some(agent)
+                    if self
+                        .running_for(kit, &serde_json::json!({ "documentId": inner }))
+                        .await
+                        .map_err(ExecuteFailure::NotExecuted)?
+                        .agent_labels =>
+                {
+                    Some(agent)
+                }
                 _ => None,
             },
             (_, label) => label.map(str::to_owned),
         };
         let request = CommandsExecuteParams { document_id: inner.to_owned(), command: command.to_owned(), params, origin, origin_label: label };
-        let (running, executed) = self.call::<methods::CommandsExecute>(kit, caller, &request).await?;
+        let (running, executed) = self.call::<methods::CommandsExecute>(kit, caller, &request).await.map_err(ExecuteFailure::NotExecuted)?;
         let document = if executed.result.as_ref().is_some_and(|result| result["closed"] == true) {
             running.files.closed(&running.wire_id(inner));
             self.inner.routes.lock().unwrap_or_else(PoisonError::into_inner).remove(inner);
             None
         } else {
-            Some(self.document(caller, kit_id, document_id).await?)
+            // The command ran from here on: a failed read is not "not executed".
+            match self.document(caller, kit_id, document_id).await {
+                Ok(document) => Some(document),
+                Err(error) => return Err(ExecuteFailure::Unread { changed: executed.changed, result: executed.result, error }),
+            }
         };
         Ok(ExecuteView { changed: executed.changed, result: executed.result, document })
     }
@@ -1685,9 +1728,7 @@ impl KitManager {
     pub async fn save(&self, caller: Caller, kit_id: &str, document_id: &str) -> Result<DocumentView, KitError> {
         self.save_checked(caller, kit_id, document_id).await.map_err(|failure| match failure {
             SaveFailure::NotSaved(error) => error,
-            SaveFailure::Unread(error) => {
-                KitError::Unavailable(format!("the document was saved to its file, but reading it after the save failed: {error}"))
-            }
+            SaveFailure::Unread(error) => KitError::Saved(Box::new(error)),
         })
     }
 

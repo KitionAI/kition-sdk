@@ -81,7 +81,7 @@ impl KitsState {
             let lock = Arc::new(kition_document_store::StoreLock::open(store.root()));
             // The headless documents' comments parts are written under the same hold.
             self.kits.share_store_lock(Arc::clone(&lock));
-            self.documents = Some(Arc::new(Documents { store: store.clone(), lock, writes: std::sync::Mutex::default() }));
+            self.documents = Some(Arc::new(Documents { store: store.clone(), lock }));
         }
         self
     }
@@ -192,6 +192,15 @@ async fn bridge_message(
 /// Maps kit failures to statuses an editor page can branch on.
 pub fn app_error(error: KitError) -> ApiError {
     let message = error.to_string();
+    // A save whose follow-up read failed: the read's status, and the data says the file was saved.
+    if let KitError::Saved(inner) = error {
+        let failure = app_error(*inner);
+        let mut data = failure.data.clone();
+        if let Some(object) = data.as_object_mut() {
+            object.insert("saved".into(), json!(true));
+        }
+        return ApiError::new(failure.status, failure.code, message).with_data(data);
+    }
     let (status, code) = match &error {
         KitError::UnknownKit(_) => (404, 40400),
         KitError::NotInstalled { .. } => (409, 40901),
@@ -204,6 +213,7 @@ pub fn app_error(error: KitError) -> ApiError {
         KitError::Timeout { .. } => (504, 50401),
         KitError::Cancelled => (409, 40907),
         KitError::Unavailable(_) => (409, 40904),
+        KitError::Saved(_) => unreachable!("answered above"),
         KitError::Model { .. } => (400, 40002),
         KitError::Kit { reason, .. } => match reason {
             Some(ErrorReason::DocumentNotFound) => (404, 40401),
@@ -396,23 +406,27 @@ async fn install_editor(State(state): State<KitsState>, _caller: RequireToken, J
 // a write without the header keeps it as it is (the kit made none). A read of a file whose stored
 // KDM state is another kit's (or that has none) answers the comments part alone, with an empty
 // snapshot and `Kition-Kdm-State: none`. The kit
-// decides whether a KDM state still belongs to its file. A stored state that does not read is an
-// error (`500`, `unreadable`), never "none", so the kit tells the person and does not write over
-// it (document-data standard D5, D18).
+// decides whether a KDM state still belongs to its file. A stored state that does not read is
+// never "none", so the kit tells the person and does not write over it (document-data standard D5,
+// D18): when its comments part still reads, the read answers that part alone with
+// `Kition-Kdm-State: unreadable`, for the kit to reconcile into the file (D19) while it holds its
+// writes; when nothing reads, it is an error (`500`, `unreadable`).
 //
-// The data's version is the version of the stored KDM state (any kit's): a read answers it in
-// `Kition-Data-Version` (absent when no KDM state is stored), and a write names the one it read in
-// `Kition-Expected-Data-Version` (`none` when none was stored). A write whose expected version is
-// not the stored one is refused (`409`, `conflict`, with the stored `version`), so the later of two
-// editors never replaces what the other committed (document-data standard D7); the page then reads
-// the data again.
+// The data's version is the store's commit generation of the document's data
+// (`kition_document_store::Generation`): it changes on every commit of the state or the comments
+// part, whoever writes it (an editor here, a headless save, a draft's merge). A read answers it in
+// `Kition-Data-Version` (absent when nothing is stored), and a write names the one it read in
+// `Kition-Expected-Data-Version` (`none` when nothing was stored) and answers the new one as its
+// `version`. A write whose expected version is not the stored one is refused (`409`, `conflict`,
+// with the stored `version`), so the later of two editors never replaces what another writer
+// committed (document-data standard D7); the page then reads the data again. The store compares and
+// writes in one critical section. A write without the header (an external caller) writes whatever
+// is stored.
 
 /// The document data the KDM state routes keep, and this server's hold on the store's writer lock.
 pub struct Documents {
     pub store: kition_document_store::DocumentStore,
     pub lock: Arc<kition_document_store::StoreLock>,
-    /// Held across a write's check of the expected version and the write itself.
-    writes: std::sync::Mutex<()>,
 }
 
 impl Drop for Documents {
@@ -425,14 +439,20 @@ impl Drop for Documents {
 const FILE_STAMP_HEADER: &str = "kition-file-stamp";
 const KDM_STATE_VERSION_HEADER: &str = "kition-kdm-state-version";
 const COMMENTS_LENGTH_HEADER: &str = "kition-comments-length";
-/// On a read: `none` when the answer is the comments part alone (no KDM state of the asking kit).
+/// On a read: `none` when the answer is the comments part alone (no KDM state of the asking kit),
+/// `unreadable` when it is the comments part alone because the stored KDM state does not read.
 const KDM_STATE_HEADER: &str = "kition-kdm-state";
-/// On a read: the version of the stored KDM state (any kit's); absent when none is stored.
+/// On a read: the commit generation of the stored data; absent when nothing is stored.
 const DATA_VERSION_HEADER: &str = "kition-data-version";
 /// On a write: the data version the page read (`none`: none was stored).
 const EXPECTED_DATA_VERSION_HEADER: &str = "kition-expected-data-version";
-/// A write's `Kition-Expected-Data-Version` for data with no stored KDM state.
+/// A write's `Kition-Expected-Data-Version` for no stored data.
 const NO_DATA_VERSION: &str = "none";
+
+/// A data version as the headers and answers carry it: `None` for nothing stored.
+fn data_version(generation: kition_document_store::Generation) -> Option<String> {
+    (!generation.is_none()).then(|| generation.to_string())
+}
 
 #[derive(Deserialize)]
 struct KdmStateQuery {
@@ -476,15 +496,32 @@ async fn read_kdm_state(State(state): State<KitsState>, _caller: RequireToken, Q
     let Some(file_id) = documents.store.file_id(path).map_err(|error| store_error(path, &error))? else {
         return Ok(none());
     };
-    let entry = documents.store.read_entry(&file_id).map_err(|error| store_error(path, &error))?;
-    let alone = match &entry {
+    // The data's version is read with the data it versions: the entry's, or the comments part's.
+    let (entry, alone, generation, unreadable) = match documents.store.read_entry(&file_id) {
         // Another kit's KDM state: the comments part alone, for the kit to bring into the file.
-        Some(entry) if entry.meta["kit"].as_str() != Some(query.kit.as_str()) => Some(entry.comments.clone()),
-        Some(_) => None,
+        Ok(Some(entry)) if entry.meta["kit"].as_str() != Some(query.kit.as_str()) => {
+            let generation = entry.generation;
+            (None, Some(entry.comments), generation, false)
+        }
+        Ok(Some(entry)) => {
+            let generation = entry.generation;
+            (Some(entry), None, generation, false)
+        }
         // No state yet: a comments part stored alone (standard D5), if any.
-        None => Some(documents.store.read_comments(&file_id).map_err(|error| store_error(path, &error))?),
+        Ok(None) => {
+            let comments = documents.store.read_comments_at(&file_id).map_err(|error| store_error(path, &error))?;
+            let generation = comments.as_ref().map_or(kition_document_store::Generation::NONE, |(_, generation)| *generation);
+            (None, Some(comments.map(|(bytes, _)| bytes)), generation, false)
+        }
+        // A state that does not read: its comments part, when it reads without it (D5, D19), else
+        // the error.
+        Err(error) if kition_document_store::is_damaged(&error) => match documents.store.read_comments_at(&file_id) {
+            Ok(Some((bytes, generation))) => (None, Some(Some(bytes)), generation, true),
+            _ => return Err(store_error(path, &error)),
+        },
+        Err(error) => return Err(store_error(path, &error)),
     };
-    let data_version = entry.as_ref().and_then(|entry| http::HeaderValue::from_str(&entry.version).ok());
+    let data_version = data_version(generation).and_then(|version| http::HeaderValue::from_str(&version).ok());
     let versioned = |mut response: Response| {
         if let Some(version) = &data_version {
             response.headers_mut().insert(DATA_VERSION_HEADER, version.clone());
@@ -497,7 +534,8 @@ async fn read_kdm_state(State(state): State<KitsState>, _caller: RequireToken, Q
             ([(header::CONTENT_TYPE, "application/octet-stream".to_owned()), (header::CACHE_CONTROL, "no-store".to_owned())], frame(&[], &comments))
                 .into_response();
         response.headers_mut().insert(COMMENTS_LENGTH_HEADER, http::HeaderValue::from(comments.len()));
-        response.headers_mut().insert(KDM_STATE_HEADER, http::HeaderValue::from_static("none"));
+        let state = if unreadable { "unreadable" } else { "none" };
+        response.headers_mut().insert(KDM_STATE_HEADER, http::HeaderValue::from_static(state));
         return Ok(versioned(response));
     }
     let Some(entry) = entry else { return Ok(none()) };
@@ -552,55 +590,78 @@ async fn write_kdm_state(
         return Err(ApiError::new(400, 40006, "a KDM state write names the version its snapshot holds (Kition-Kdm-State-Version, base64)"));
     };
     let stamp = headers.get(FILE_STAMP_HEADER).and_then(|value| value.to_str().ok()).unwrap_or_default().to_owned();
-    // The data version the page read: `Some(None)` when none was stored, `None` when it names none.
+    // The data version the page read (`none`: nothing was stored); a version this server never
+    // answered is one no stored data has, so the write is refused as a conflict.
     let expected = match headers.get(EXPECTED_DATA_VERSION_HEADER).map(http::HeaderValue::to_str) {
         None => None,
-        Some(Ok(NO_DATA_VERSION)) => Some(None),
-        Some(Ok(version)) => Some(Some(version.to_owned())),
+        Some(Ok(NO_DATA_VERSION)) => Some(Some(kition_document_store::Generation::NONE)),
+        Some(Ok(version)) => Some(version.parse::<kition_document_store::Generation>().ok().filter(|generation| !generation.is_none())),
         Some(Err(_)) => return Err(ApiError::new(400, 40009, "Kition-Expected-Data-Version is the data version a read answered, or `none`")),
     };
     let documents = documents(&state)?;
     let access = kition_document_store::Access::of(&documents.lock);
-    let held = Arc::clone(documents);
+    let store = documents.store.clone();
     let (path_owned, kit) = (path.to_owned(), query.kit.clone());
     let (snapshot, blobs) = (snapshot.to_vec(), blobs.to_vec());
     let written = tokio::task::spawn_blocking(move || {
-        let _writing = held.writes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let store = &held.store;
         let file_id = store.assign_file_id(&path_owned)?;
-        let stored = store.read_entry(&file_id)?;
-        if let Some(expected) = &expected
-            && expected.as_deref() != stored.as_ref().map(|entry| entry.version.as_str())
-        {
-            return Ok(Err(stored.map(|entry| entry.version)));
-        }
         let meta = json!({ "fileId": file_id, "kit": kit, "path": path_owned, "fileStamp": stamp });
-        let comments = match comments {
-            Some(given) => given,
-            None => match stored {
-                Some(entry) => entry.comments,
-                // A part stored alone, before any state (standard D5), stays too.
-                None => store.read_comments(&file_id)?,
-            },
+        let save = |comments: Option<&[u8]>, expected| {
+            let write = kition_document_store::Write { meta: &meta, snapshot: &snapshot, version: &version, blobs: Some(&blobs), comments };
+            store.write_entry(access, &file_id, kition_document_store::Save { write, checkpoint: None, expected })
         };
-        let write =
-            kition_document_store::Write { meta: &meta, snapshot: &snapshot, version: &version, blobs: Some(&blobs), comments: comments.as_deref() };
-        store.write_entry(access, &file_id, kition_document_store::Save { write, checkpoint: None }).map(Ok)
+        let expected = match expected {
+            None => None,
+            Some(Some(generation)) => Some(generation),
+            // A version no stored data has: refused with the one stored now.
+            Some(None) => return Ok(Err(store.generation(&file_id)?)),
+        };
+        if let Some(given) = &comments {
+            return save(given.as_deref(), expected).map(Ok);
+        }
+        // No part given: the stored one stays (a part stored alone, before any state, too:
+        // standard D5), read and written over the same generation, so a part committed meanwhile
+        // is not replaced by the older one. Without an expected version (an external caller) a
+        // commit in between only makes it read again.
+        for _ in 0..8 {
+            let (kept, generation) = match store.read_entry(&file_id)? {
+                Some(entry) => (entry.comments, entry.generation),
+                None => match store.read_comments_at(&file_id)? {
+                    Some((bytes, generation)) => (Some(bytes), generation),
+                    None => (None, store.generation(&file_id)?),
+                },
+            };
+            if let Some(expected) = expected
+                && expected != generation
+            {
+                return Ok(Err(generation));
+            }
+            match save(kept.as_deref(), Some(generation)) {
+                Err(error) if expected.is_none() && kition_document_store::conflict_of(&error).is_some() => continue,
+                written => return written.map(Ok),
+            }
+        }
+        Err(std::io::Error::other("the document data kept changing while it was written"))
     })
     .await
     .map_err(|error| ApiError::new(500, 50000, error.to_string()))?;
-    let saved = match written.map_err(|error| store_error(path, &error))? {
-        Ok(saved) => saved,
-        Err(current) => {
-            return Err(ApiError::new(
-                409,
-                40914,
-                format!("the document data of `{path}` changed since it was read (another editor committed it): read it again, then write"),
-            )
-            .with_data(json!({ "reason": "conflict", "version": current })));
-        }
+    let conflict = |current: kition_document_store::Generation| {
+        ApiError::new(
+            409,
+            40914,
+            format!("the document data of `{path}` changed since it was read (another writer committed it): read it again, then write"),
+        )
+        .with_data(json!({ "reason": "conflict", "version": data_version(current) }))
     };
-    Ok(ok(json!({ "path": path, "bytes": body.len(), "version": saved.written.version })))
+    let saved = match written {
+        Ok(Ok(saved)) => saved,
+        Ok(Err(current)) => return Err(conflict(current)),
+        Err(error) => match kition_document_store::conflict_of(&error) {
+            Some(current) => return Err(conflict(current)),
+            None => return Err(store_error(path, &error)),
+        },
+    };
+    Ok(ok(json!({ "path": path, "bytes": body.len(), "version": data_version(saved.written.generation) })))
 }
 
 // The person's view state of a document (Kit UI protocol `host/viewStateRead`,

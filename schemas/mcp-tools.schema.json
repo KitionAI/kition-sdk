@@ -2675,7 +2675,7 @@
       "writes": false
     },
     "<prefix>_run": {
-      "description": "Edit a document in <Kit> by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by <prefix>_commands; `on` names the objects a step acts on by the ids <prefix>_inspect lists, and `at.part` the part it acts in (a time is the command's own parameter, in seconds). A step that creates an object may be named (`as: \"card\"`); a later step of the same run then writes `\"$card\"` wherever it gives that object's id (in `on` or in `params`), so one call can create an object and format, connect, group or animate it. The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and rolls the run back: the file and the document are as they were before the call, and nothing is saved. Answers each step's result and a short document summary. The answer says what the call changed (`changes`: created, changed with each field before and after, moved, deleted, by the ids the inspect and query tools use; `revision`), so there is no need to inspect again just to see that, and which diagnostics it introduced or resolved (`diagnostics: { new, resolved }`); `changesUnavailable` says why when it cannot. Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives. With `draft`, the steps edit your draft of the file instead (never saved); call <prefix>_draft_ready when it is done.",
+      "description": "Edit a document in <Kit> by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by <prefix>_commands; `on` names the objects a step acts on by the ids <prefix>_inspect lists, and `at.part` the part it acts in (a time is the command's own parameter, in seconds). A step that creates an object may be named (`as: \"card\"`); a later step of the same run then writes `\"$card\"` wherever it gives that object's id (in `on` or in `params`), so one call can create an object and format, connect, group or animate it. The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and takes the steps before it back: the error lists them in `rolledBack` when the document is as it was before the call (nothing saved), in `completed` when they could not be taken back and stay unsaved, and in neither when it is not known which stay (inspect the document); `saved: true` means the file was saved with the steps and only reading it afterwards failed (do not run them again). Answers each step's result and a short document summary. The answer says what the call changed (`changes`: created, changed with each field before and after, moved, deleted, by the ids the inspect and query tools use; `revision`), so there is no need to inspect again just to see that, and which diagnostics it introduced or resolved (`diagnostics: { new, resolved }`); `changesUnavailable` says why when it cannot. Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives. With `draft`, the steps edit your draft of the file instead (never saved); call <prefix>_draft_ready when it is done.",
       "input": {
         "properties": {
           "basis": {
@@ -3173,11 +3173,11 @@
             "type": "string"
           },
           "closed": {
-            "description": "A successful terminal close; no document view, save, restore or preview follows it.",
+            "description": "A successful terminal close; no document view, save, restore or preview follows it. On failure: the document was closed without saving and could not be opened again.",
             "type": "boolean"
           },
           "completed": {
-            "description": "The steps that ran, in order. On failure it is empty: a run is atomic (KHP A53), and the steps before the failing one are in `rolledBack`; only when they could not be rolled back are they here. `changed` is there only when false (the step changed nothing), `result` only when the command answered one.",
+            "description": "The steps that ran, in order. On failure, the steps that stay in the document: none when the steps before the failing one were rolled back (`rolledBack`), all of them when they could not be taken back, and absent when which stay is not known (neither list); with `saved: true`, the steps the file was saved with. `changed` is there only when false (the step changed nothing), `result` only when the command answered one.",
             "items": {
               "properties": {
                 "changed": {
@@ -3699,7 +3699,7 @@
             "type": "string"
           },
           "rolledBack": {
-            "description": "On failure: the steps that ran before the failing one and were undone, so the document is as it was before the call and nothing was saved (KHP A53).",
+            "description": "On failure: the steps that ran before the failing one and were taken back, as verified: the document is as it was before the call (or was closed without saving) and nothing was saved (KHP A53).",
             "items": {
               "properties": {
                 "command": {
@@ -3714,6 +3714,7 @@
             "type": "array"
           },
           "saved": {
+            "description": "Whether the file was saved. On failure `true` only when the save happened and reading the document after it failed: the steps in `completed` are in the file.",
             "type": "boolean"
           }
         },

@@ -21,12 +21,21 @@
 //! reason the part is not kept comes back in the save's result (`DocumentView::warnings`), and is
 //! logged.
 //! A kit that serves neither method keeps none.
+//!
+//! A save commits over the data the document read when it opened, and over nothing else: opening
+//! records the store's commit generation of the data it brought in ([`Held::read`]), and the save's
+//! write names it, so the store refuses it when another writer (an editor page, another headless
+//! document, a draft's merge) committed since. The stored data is then left as it is and the save's
+//! warning says so: bringing the newer part in again would let it win over the document's own
+//! comments (a `home` part decides which threads exist), so the document is opened again instead.
+//! A document that read nothing of the file (a save under another name) commits only where nothing
+//! is stored.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use kition_document_store::{Access, DocumentStore, STORE_READ_ONLY, Save, StoreLock, Write, file_stamp, is_damaged};
+use kition_document_store::{Access, DocumentStore, Generation, STORE_READ_ONLY, Save, StoreLock, Write, conflict_of, file_stamp, is_damaged};
 use kition_kdm::comments_part::{self, CommentsRole, KitionComments};
 use kition_kit_host::ClientError;
 use kition_kit_process_protocol::{CommandsExecuteParams, ErrorReason, Origin, RpcError, base64};
@@ -36,17 +45,35 @@ use sha2::{Digest, Sha256};
 use crate::definitions::KitDefinition;
 use crate::manager::{Caller, KitManager, RunningKit};
 
-/// The workspace paths whose stored document data did not read this session: not written over.
+/// The workspace paths whose stored document data did not read this session (not written over),
+/// and the generation of the data each headless document read of its file (what its saves commit
+/// over).
 #[derive(Default)]
-pub(crate) struct Held(Mutex<HashSet<String>>);
+pub(crate) struct Held {
+    paths: Mutex<HashSet<String>>,
+    /// Document id -> (workspace path, generation read or last committed).
+    read: Mutex<HashMap<String, (String, Generation)>>,
+}
 
 impl Held {
     fn hold(&self, path: &str) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(path.to_owned());
+        self.paths.lock().unwrap_or_else(PoisonError::into_inner).insert(path.to_owned());
     }
 
     fn holds(&self, path: &str) -> bool {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).contains(path)
+        self.paths.lock().unwrap_or_else(PoisonError::into_inner).contains(path)
+    }
+
+    /// The document `document_id` read (or committed) the data of `path` at `generation`.
+    pub(crate) fn read(&self, document_id: &str, path: &str, generation: Generation) {
+        self.read.lock().unwrap_or_else(PoisonError::into_inner).insert(document_id.to_owned(), (path.to_owned(), generation));
+    }
+
+    /// The generation of the data of `path` the document `document_id` read; `None` when it read none
+    /// (it was not opened from `path`, or what is stored did not read).
+    pub(crate) fn read_at(&self, document_id: &str, path: &str) -> Option<Generation> {
+        let read = self.read.lock().unwrap_or_else(PoisonError::into_inner);
+        read.get(document_id).filter(|(read_path, _)| read_path == path).map(|(_, generation)| *generation)
     }
 }
 
@@ -78,15 +105,19 @@ fn missing_method(answer: &Result<Value, ClientError>) -> bool {
 /// document's own comments over it.
 pub(crate) async fn bring_in(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str) {
     let Some(store) = kits.document_store() else { return };
-    let comments = match stored_comments(store, path) {
-        Ok(Some(comments)) => comments,
-        Ok(None) => return,
+    let (comments, generation) = match stored_comments(store, path) {
+        Ok((Some(comments), generation)) => (comments, generation),
+        Ok((None, generation)) => {
+            kits.held_data().read(document_id, path, generation);
+            return;
+        }
         Err(error) => {
             eprintln!("[kition] the document data of {path} does not read; it is not written over this session: {error}");
             kits.held_data().hold(path);
-            // Its comments still read without the state (standard D5).
+            // Its comments still read without the state (standard D5); the document's saves do
+            // not write over them (the path is held), so no generation is recorded.
             match comments_alone(store, path) {
-                Some(comments) => comments,
+                Some(comments) => (comments, Generation::NONE),
                 None => return,
             }
         }
@@ -108,16 +139,23 @@ pub(crate) async fn bring_in(kits: &KitManager, kit: &KitDefinition, running: &R
     if let Err(error) = answer {
         eprintln!("[kition] {}: the comments kept beside {path} could not be brought in; they are not written over this session: {error}", kit.id);
         kits.held_data().hold(path);
+        return;
+    }
+    if !kits.held_data().holds(path) {
+        kits.held_data().read(document_id, path, generation);
     }
 }
 
-/// The comments part stored for `path`: the one written with its state, or one stored alone
-/// before any state (standard D5); `None`: no id, no part.
-fn stored_comments(store: &DocumentStore, path: &str) -> std::io::Result<Option<Vec<u8>>> {
-    let Some(file_id) = store.recognize(path)? else { return Ok(None) };
+/// The comments part stored for `path` and the generation of what is stored: the part written with
+/// its state, or one stored alone before any state (standard D5); `None`: no id, no part.
+fn stored_comments(store: &DocumentStore, path: &str) -> std::io::Result<(Option<Vec<u8>>, Generation)> {
+    let Some(file_id) = store.recognize(path)? else { return Ok((None, Generation::NONE)) };
     match store.read_entry(&file_id)? {
-        Some(entry) => Ok(entry.comments),
-        None => store.read_comments(&file_id),
+        Some(entry) => Ok((entry.comments, entry.generation)),
+        None => Ok(match store.read_comments_at(&file_id)? {
+            Some((comments, generation)) => (Some(comments), generation),
+            None => (None, store.generation(&file_id)?),
+        }),
     }
 }
 
@@ -167,12 +205,14 @@ pub(crate) async fn keep(kits: &KitManager, kit: &KitDefinition, running: &Runni
         Ok(answer) => decoded(answer),
         Err(_) => None,
     };
-    keep_listed(store, root, kits.store_lock().map(|lock| &**lock), kits.held_data(), kit, path, &list, headless_state).and_then(warn)
+    let lock = kits.store_lock().map(|lock| &**lock);
+    keep_listed(store, root, lock, kits.held_data(), kit, path, document_id, &list, headless_state).and_then(warn)
 }
 
 /// [`keep`] once the document's comments are listed (`list`, `comment.list`'s answer) and its
 /// headless KDM state read: writes them as the part of `path` under `lock` (the host's hold on the
-/// store), else under a hold taken for the write. The answer is why they were not kept.
+/// store), else under a hold taken for the write, over the generation the document `document_id`
+/// read ([`Held::read_at`]; nothing stored when it read none). The answer is why they were not kept.
 #[allow(clippy::too_many_arguments)]
 fn keep_listed(
     store: &DocumentStore,
@@ -181,6 +221,7 @@ fn keep_listed(
     held: &Held,
     kit: &KitDefinition,
     path: &str,
+    document_id: &str,
     list: &Value,
     headless_state: Option<(Vec<u8>, Vec<u8>, String)>,
 ) -> Option<String> {
@@ -193,16 +234,29 @@ fn keep_listed(
         Err(why) => return Some(format!("the comments of {path} are not a comments part, so they were not kept beside it: {why}")),
     };
     let stamp = file_stamp(&metadata);
+    let expected = held.read_at(document_id, path).unwrap_or(Generation::NONE);
     let written = match lock {
-        Some(lock) => write(store, Access::of(lock), kit, path, &part, &stamp, headless_state),
+        Some(lock) => write(store, Access::of(lock), kit, path, &part, &stamp, headless_state, expected),
         None => {
             let lock = StoreLock::open(root);
-            let written = write(store, Access::of(&lock), kit, path, &part, &stamp, headless_state);
+            let written = write(store, Access::of(&lock), kit, path, &part, &stamp, headless_state, expected);
             lock.release();
             written
         }
     };
-    let error = written.err()?;
+    let error = match written {
+        Ok(generation) => {
+            // The next save of this document commits over what this one committed.
+            held.read(document_id, path, generation);
+            return None;
+        }
+        Err(error) => error,
+    };
+    if conflict_of(&error).is_some() {
+        return Some(format!(
+            "the comments of {path} were not kept beside it: its document data changed since this document read it (another editor, save or merge committed it), so it is left as it is; open {path} again to see both"
+        ));
+    }
     if error.to_string().starts_with(STORE_READ_ONLY) {
         return Some(format!(
             "the comments of {path} were not kept beside it: another app (such as Kition Desktop) holds the workspace's document data, so this save wrote the file only"
@@ -227,7 +281,9 @@ fn decoded(answer: &Value) -> Option<(Vec<u8>, Vec<u8>, String)> {
 /// neither is there (standard D5). Nothing when the stored part is this one and the entry is bound
 /// to the file as it is;
 /// a part that is the stored one still rewrites the entry when the file changed, so the store
-/// recognises the file by its content now.
+/// recognises the file by its content now. Only over the generation `expected` (the store refuses
+/// it otherwise, `DATA_CONFLICT`); answers the generation stored after it.
+#[allow(clippy::too_many_arguments)]
 fn write(
     store: &DocumentStore,
     access: Access,
@@ -236,15 +292,16 @@ fn write(
     part: &KitionComments,
     stamp: &str,
     headless_state: Option<(Vec<u8>, Vec<u8>, String)>,
-) -> std::io::Result<()> {
+    expected: Generation,
+) -> std::io::Result<Generation> {
     let bytes = part.to_json();
     comments_part::parse(&bytes).map_err(|why| std::io::Error::new(std::io::ErrorKind::InvalidInput, why))?;
     let file_id = store.assign_file_id(path)?;
     let (meta, snapshot, blobs, version) = match store.read_entry(&file_id)? {
         Some(entry) => {
             let bound = entry.file.as_ref().is_some_and(|file| file.sha256 == part.file.sha256) && entry.meta["path"].as_str() == Some(path);
-            if bound && entry.comments.as_deref() == Some(bytes.as_slice()) {
-                return Ok(());
+            if bound && entry.comments.as_deref() == Some(bytes.as_slice()) && entry.generation == expected {
+                return Ok(entry.generation);
             }
             let mut meta = entry.meta;
             if let Some(meta) = meta.as_object_mut() {
@@ -258,12 +315,12 @@ fn write(
             }
             None => {
                 let meta = json!({ "fileId": file_id, "kit": kit.id, "path": path, "fileStamp": stamp });
-                return store.write_comments(access, &file_id, &meta, &bytes);
+                return store.write_comments(access, &file_id, &meta, &bytes, Some(expected));
             }
         },
     };
     let write = Write { meta: &meta, snapshot: &snapshot, version: &version, blobs: blobs.as_deref(), comments: Some(&bytes) };
-    store.write_entry(access, &file_id, Save { write, checkpoint: None }).map(|_| ())
+    store.write_entry(access, &file_id, Save { write, checkpoint: None, expected: Some(expected) }).map(|saved| saved.written.generation)
 }
 
 fn file_sha256(path: &Path) -> Option<String> {
@@ -296,6 +353,11 @@ mod tests {
         KitionComments::from_list(role, &"a".repeat(64), &list).unwrap_or_else(|why| panic!("{why}"))
     }
 
+    /// The generation stored for `path` now: what a document that read it commits over.
+    fn now(store: &DocumentStore, path: &str) -> Generation {
+        ok(store.file_id(path)).map_or(Generation::NONE, |file_id| ok(store.generation(&file_id)))
+    }
+
     fn entry(store: &DocumentStore, path: &str) -> Entry {
         let file_id = ok(store.file_id(path)).unwrap_or_else(|| panic!("no id"));
         ok(store.read_entry(&file_id)).unwrap_or_else(|| panic!("no entry"))
@@ -319,10 +381,19 @@ mod tests {
         ok(std::fs::write(root.join("a.memo"), b"text"));
         let store = DocumentStore::new(&root);
         let first = part(CommentsRole::Home, "First");
-        ok(write(&store, Access::Writer, kit(), "b.memo", &first, "\"4-1\"", None));
+        ok(write(&store, Access::Writer, kit(), "b.memo", &first, "\"4-1\"", None, now(&store, "b.memo")));
         assert_eq!(ok(store.file_id("b.memo")).and_then(|file_id| ok(store.read_entry(&file_id))), None, "no state: none made up");
         assert_eq!(ok(store.file_id("b.memo")).and_then(|file_id| ok(store.read_comments(&file_id))), Some(first.to_json()), "the part alone");
-        ok(write(&store, Access::Writer, kit(), "a.memo", &first, "\"4-1\"", Some((b"headless".to_vec(), Vec::new(), "AQ==".to_owned()))));
+        ok(write(
+            &store,
+            Access::Writer,
+            kit(),
+            "a.memo",
+            &first,
+            "\"4-1\"",
+            Some((b"headless".to_vec(), Vec::new(), "AQ==".to_owned())),
+            now(&store, "a.memo"),
+        ));
         let written = entry(&store, "a.memo");
         assert_eq!((written.snapshot.as_slice(), written.comments), (b"headless".as_slice(), Some(first.to_json())));
         assert_eq!(written.meta["kit"], "kit.memo");
@@ -330,15 +401,28 @@ mod tests {
         // An editor's state is kept as it is; only the part changes.
         let file_id = ok(store.file_id("a.memo")).unwrap_or_default();
         let meta = json!({ "fileId": file_id, "kit": "kit.memo", "path": "a.memo", "fileStamp": "s1" });
-        let save = Save { write: Write { meta: &meta, snapshot: b"editor", version: "Ag==", blobs: None, comments: None }, checkpoint: None };
+        let save = Save {
+            write: Write { meta: &meta, snapshot: b"editor", version: "Ag==", blobs: None, comments: None },
+            checkpoint: None,
+            expected: None,
+        };
         ok(store.write_entry(Access::Writer, &file_id, save));
         let second = part(CommentsRole::Home, "Second");
-        ok(write(&store, Access::Writer, kit(), "a.memo", &second, "\"4-2\"", Some((b"headless".to_vec(), Vec::new(), "AQ==".to_owned()))));
+        ok(write(
+            &store,
+            Access::Writer,
+            kit(),
+            "a.memo",
+            &second,
+            "\"4-2\"",
+            Some((b"headless".to_vec(), Vec::new(), "AQ==".to_owned())),
+            now(&store, "a.memo"),
+        ));
         let written = entry(&store, "a.memo");
         assert_eq!((written.snapshot.as_slice(), written.version.as_str(), written.comments), (b"editor".as_slice(), "Ag==", Some(second.to_json())));
         assert_eq!(written.meta["fileStamp"], "s1", "the editor's state keeps the stamp of the file it was read from");
         // Not the store's writer: nothing is written.
-        let refused = write(&store, Access::ReadOnly, kit(), "a.memo", &first, "\"4-2\"", None);
+        let refused = write(&store, Access::ReadOnly, kit(), "a.memo", &first, "\"4-2\"", None, now(&store, "a.memo"));
         assert!(refused.is_err());
         assert_eq!(entry(&store, "a.memo").comments, Some(second.to_json()));
     }
@@ -357,12 +441,56 @@ mod tests {
         let holder = StoreLock::open(&root);
         assert!(holder.is_writer());
         let held = Held::default();
-        let warning = keep_listed(&store, &root, None, &held, kit(), "a.memo", &list, None);
+        let warning = keep_listed(&store, &root, None, &held, kit(), "a.memo", "doc-1", &list, None);
         assert!(warning.as_deref().is_some_and(|why| why.contains("another app") && why.contains("a.memo")), "{warning:?}");
         assert_eq!(ok(store.file_id("a.memo")).and_then(|file_id| ok(store.read_comments(&file_id))), None, "nothing written");
         holder.release();
-        assert_eq!(keep_listed(&store, &root, None, &held, kit(), "a.memo", &list, None), None, "kept once the store is free");
+        assert_eq!(keep_listed(&store, &root, None, &held, kit(), "a.memo", "doc-1", &list, None), None, "kept once the store is free");
         assert!(ok(store.file_id("a.memo")).and_then(|file_id| ok(store.read_comments(&file_id))).is_some());
+    }
+
+    /// A headless save commits over the data its document read when it opened, and over nothing
+    /// else: when another writer committed since (here an editor that kept only the comments, over
+    /// the same KDM state and version), the save keeps nothing, says why, and the newer comments
+    /// stay; a document that read nothing of the file does not write over what is stored either.
+    #[test]
+    fn a_save_does_not_write_over_data_committed_since_its_document_read_it() {
+        let temp = ok(tempfile::tempdir());
+        let root = temp.path().join("workspace");
+        ok(std::fs::create_dir_all(&root));
+        ok(std::fs::write(root.join("a.memo"), b"text"));
+        let store = DocumentStore::new(&root);
+        let held = Held::default();
+        let list = |body: &str| {
+            json!({ "threads": [{ "id": "thread:t1", "anchor": { "page": "p1" }, "resolved": false,
+                "comments": [{ "id": "comment:c1", "author": "u_1", "body": body }] }] })
+        };
+        // The document opened with an editor's state and its comments, generation `read`.
+        let file_id = ok(store.assign_file_id("a.memo"));
+        let meta = json!({ "fileId": file_id, "kit": "kit.memo", "path": "a.memo", "fileStamp": "s1" });
+        let first = part(CommentsRole::Home, "First").to_json();
+        let write_editor = |comments: &[u8], expected| {
+            let write = Write { meta: &meta, snapshot: b"editor", version: "Ag==", blobs: None, comments: Some(comments) };
+            ok(store.write_entry(Access::Writer, &file_id, Save { write, checkpoint: None, expected })).written.generation
+        };
+        let read = write_editor(&first, None);
+        held.read("doc-1", "a.memo", read);
+        // An editor commits newer comments over the same state and KDM version.
+        let newer = part(CommentsRole::Home, "Newer").to_json();
+        let committed = write_editor(&newer, Some(read));
+        let warning = keep_listed(&store, &root, None, &held, kit(), "a.memo", "doc-1", &list("Headless"), None);
+        assert!(warning.as_deref().is_some_and(|why| why.contains("changed since") && why.contains("a.memo")), "{warning:?}");
+        assert_eq!(entry(&store, "a.memo").comments, Some(newer.clone()), "the newer comments stay");
+        assert_eq!(entry(&store, "a.memo").generation, committed);
+        // A document that read nothing of the file (saved under its name) writes over nothing.
+        let blind = keep_listed(&store, &root, None, &held, kit(), "a.memo", "doc-2", &list("Blind"), None);
+        assert!(blind.is_some(), "{blind:?}");
+        assert_eq!(entry(&store, "a.memo").comments, Some(newer));
+        // Read again, it commits, and its next save commits over its own commit.
+        held.read("doc-1", "a.memo", committed);
+        assert_eq!(keep_listed(&store, &root, None, &held, kit(), "a.memo", "doc-1", &list("Headless"), None), None);
+        assert_eq!(keep_listed(&store, &root, None, &held, kit(), "a.memo", "doc-1", &list("Headless again"), None), None);
+        assert!(entry(&store, "a.memo").comments.is_some_and(|bytes| String::from_utf8_lossy(&bytes).contains("Headless again")));
     }
 
     /// A part that is the stored one still rewrites the entry when the file changed since the entry
@@ -383,11 +511,15 @@ mod tests {
         let file_id = ok(store.assign_file_id("a.memo"));
         let meta = json!({ "fileId": file_id, "kit": "kit.memo", "path": "a.memo", "fileStamp": "s1" });
         let bytes = same.to_json();
-        let save = Save { write: Write { meta: &meta, snapshot: b"editor", version: "Ag==", blobs: None, comments: Some(&bytes) }, checkpoint: None };
+        let save = Save {
+            write: Write { meta: &meta, snapshot: b"editor", version: "Ag==", blobs: None, comments: Some(&bytes) },
+            checkpoint: None,
+            expected: None,
+        };
         ok(store.write_entry(Access::Writer, &file_id, save));
         assert_eq!(entry(&store, "a.memo").file.map(|file| file.sha256), Some(hex::encode(Sha256::digest(b"text"))));
         ok(std::fs::write(root.join("a.memo"), saved));
-        ok(write(&store, Access::Writer, kit(), "a.memo", &same, "\"14-1\"", None));
+        ok(write(&store, Access::Writer, kit(), "a.memo", &same, "\"14-1\"", None, now(&store, "a.memo")));
         let written = entry(&store, "a.memo");
         assert_eq!(written.file.map(|file| file.sha256), Some(sha256));
         assert_eq!((written.snapshot.as_slice(), written.meta["fileStamp"].as_str()), (b"editor".as_slice(), Some("s1")));

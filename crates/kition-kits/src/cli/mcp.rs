@@ -100,8 +100,8 @@ server options:
 drafts commands (print JSON; an error is `{ \"error\": { code, message } }` and exit status 1):
   list                       the drafts in the workspace, with `state` and `stale`
   compare <path> [--previews]  what merging would change, both sides rendered with --previews
-  merge <path> [--overwrite]   write the draft as the file; refused as `stale` when the file
-                               changed since the draft forked, unless --overwrite
+  merge <path> [--overwrite]   write the draft as the file; refused as `stale` when the file or
+                               its comments changed since the draft forked, unless --overwrite
   discard <path>             drop the draft; the file stays as it is
 ";
 

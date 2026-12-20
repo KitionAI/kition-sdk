@@ -80,16 +80,17 @@ fn keep_comments(workspace: &Path, target: &Path, lock: Option<&StoreLock>, kit:
     let store = DocumentStore::new(workspace);
     let file_id = store.assign_file_id(&path).map_err(|error| error.to_string())?;
     let meta = serde_json::json!({ "fileId": file_id, "kit": kit, "path": path, "fileStamp": stamp });
+    // The part of a document just made: written whatever is stored (no session read the file's data).
     let written = match lock {
-        Some(lock) => store.write_comments(Access::of(lock), &file_id, &meta, comments),
+        Some(lock) => store.write_comments(Access::of(lock), &file_id, &meta, comments, None),
         None => {
             let lock = StoreLock::open(workspace);
-            let written = store.write_comments(Access::of(&lock), &file_id, &meta, comments);
+            let written = store.write_comments(Access::of(&lock), &file_id, &meta, comments, None);
             lock.release();
             written
         }
     };
-    written.map_err(|error| error.to_string())
+    written.map(|_| ()).map_err(|error| error.to_string())
 }
 
 /// Replaces the file `path` with `bytes` in one rename, so a reader sees the old bytes or the new.

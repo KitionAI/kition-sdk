@@ -23,7 +23,7 @@ fn meta(file_id: &str, path: &str) -> Value {
 }
 
 fn save<'a>(meta: &'a Value, snapshot: &'a [u8], version: &'a str, checkpoint: Option<CheckpointInput>) -> Save<'a> {
-    Save { write: Write { meta, snapshot, version, blobs: None, comments: None }, checkpoint }
+    Save { write: Write { meta, snapshot, version, blobs: None, comments: None }, checkpoint, expected: None }
 }
 
 fn file_names(dir: &Path) -> Vec<String> {
@@ -469,9 +469,9 @@ fn keeps_a_comments_part_alone_until_a_state_is_written() {
     let id = ok(store.assign_file_id("new.md"));
     let meta = meta(&id, "new.md");
     let part = br#"{"format":"kition-comments/1","role":"home","file":{"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},"threads":[]}"#;
-    assert!(store.write_comments(Access::ReadOnly, &id, &meta, part).is_err(), "only the writer writes it");
-    assert!(store.write_comments(W, &id, &meta, b"{}").is_err(), "a part that does not read is refused");
-    ok(store.write_comments(W, &id, &meta, part));
+    assert!(store.write_comments(Access::ReadOnly, &id, &meta, part, None).is_err(), "only the writer writes it");
+    assert!(store.write_comments(W, &id, &meta, b"{}", None).is_err(), "a part that does not read is refused");
+    ok(store.write_comments(W, &id, &meta, part, None));
     // Readable without a state (standard D5), and no state is made up for it.
     assert_eq!(ok(store.read_comments(&id)).as_deref(), Some(part.as_slice()));
     assert_eq!(ok(store.read_entry(&id)), None);
@@ -479,13 +479,113 @@ fn keeps_a_comments_part_alone_until_a_state_is_written() {
     assert_eq!(file_names(&folder), vec!["comments.json", "meta.json"]);
     // Written again, alone, it is replaced.
     let other = br#"{"format":"kition-comments/1","role":"home","file":{"sha256":"1111111111111111111111111111111111111111111111111111111111111111"},"threads":[]}"#.to_vec();
-    ok(store.write_comments(W, &id, &meta, &other));
+    ok(store.write_comments(W, &id, &meta, &other, None));
     assert_eq!(ok(store.read_comments(&id)), Some(other.clone()));
     // The first state write takes the part it gives, and from then the part goes with the state.
     let write = Write { meta: &meta, snapshot: b"state", version: "v1", blobs: None, comments: Some(&other) };
-    ok(store.write_entry(W, &id, Save { write, checkpoint: None }));
+    ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: None }));
     let entry = ok(store.read_entry(&id)).unwrap_or_else(|| panic!("an entry"));
     assert_eq!((entry.snapshot.as_slice(), entry.comments), (b"state".as_slice(), Some(other.clone())));
-    assert!(store.write_comments(W, &id, &meta, part).is_err(), "a document with a state writes its comments with it");
+    assert!(store.write_comments(W, &id, &meta, part, None).is_err(), "a document with a state writes its comments with it");
     assert_eq!(ok(store.read_comments(&id)), Some(other));
+}
+
+fn part(sha: char) -> Vec<u8> {
+    let sha: String = std::iter::repeat_n(sha, 64).collect();
+    json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": sha }, "threads": [] }).to_string().into_bytes()
+}
+
+/// Every commit of an entry has a new generation, whatever it changed (the state, the comments
+/// alone over the same state bytes and version, or a comments part stored alone), and a read
+/// answers it with the data it read.
+#[test]
+fn every_commit_has_a_new_generation() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    assert_eq!(ok(store.generation(&id)), Generation::NONE, "nothing stored");
+    let alone = ok(store.write_comments(W, &id, &meta, &part('a'), Some(Generation::NONE)));
+    assert!(!alone.is_none());
+    assert_eq!(ok(store.read_comments_at(&id)), Some((part('a'), alone)));
+    let mut seen = vec![alone];
+    for comments in [part('b'), part('c')] {
+        // The same state bytes and the same KDM version each time: only the comments change.
+        let write = Write { meta: &meta, snapshot: b"state", version: "v1", blobs: None, comments: Some(&comments) };
+        let saved = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: seen.last().copied() }));
+        let entry = ok(store.read_entry(&id)).unwrap_or_else(|| panic!("an entry"));
+        assert_eq!((entry.generation, entry.comments), (saved.written.generation, Some(comments.clone())));
+        assert_eq!(ok(store.generation(&id)), saved.written.generation);
+        assert!(!seen.contains(&saved.written.generation), "{seen:?}");
+        assert!(seen.iter().all(|older| *older < saved.written.generation), "monotonic: {seen:?}");
+        seen.push(saved.written.generation);
+    }
+    // Deleted and written anew, the entry does not take a generation a reader may still hold.
+    ok(store.delete_entry(W, &id));
+    let again = ok(store.write_comments(W, &id, &meta, &part('d'), Some(Generation::NONE)));
+    assert!(!seen.contains(&again), "{seen:?}");
+}
+
+/// Two writers read the same data and commit different comments over the same KDM version: the
+/// second, naming the generation it read, is refused and writes nothing, for a state write and
+/// for a comments part stored alone; the refusal names what is stored now.
+#[test]
+fn a_writer_over_a_generation_since_replaced_is_refused() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    let read = ok(store.write_comments(W, &id, &meta, &part('a'), None));
+    let first = Write { meta: &meta, snapshot: b"same", version: "v2", blobs: None, comments: Some(&part('b')) };
+    let committed = ok(store.write_entry(W, &id, Save { write: first, checkpoint: None, expected: Some(read) })).written.generation;
+    let second = Write { meta: &meta, snapshot: b"same", version: "v2", blobs: None, comments: Some(&part('c')) };
+    let refused = store.write_entry(W, &id, Save { write: second, checkpoint: None, expected: Some(read) });
+    let error = refused.err().unwrap_or_else(|| panic!("the stale write was taken"));
+    assert_eq!(conflict_of(&error), Some(committed), "{error}");
+    assert!(error.to_string().starts_with(DATA_CONFLICT));
+    assert_eq!(ok(store.read_entry(&id)).and_then(|entry| entry.comments), Some(part('b')), "the first writer's comments stay");
+    // A writer that read nothing is refused over what is stored, and one with no expectation writes.
+    let blind = Write { meta: &meta, snapshot: b"x", version: "v3", blobs: None, comments: None };
+    assert_eq!(
+        store
+            .write_entry(W, &id, Save { write: blind, checkpoint: None, expected: Some(Generation::NONE) })
+            .err()
+            .and_then(|error| conflict_of(&error)),
+        Some(committed)
+    );
+    // The same for a part stored alone.
+    let (_dir2, root2) = workspace();
+    let other = DocumentStore::new(&root2);
+    let id2 = ok(other.assign_file_id("b.md"));
+    let meta2 = json!({ "fileId": id2, "kit": "kit.note", "path": "b.md", "fileStamp": "v1" });
+    let read = ok(other.write_comments(W, &id2, &meta2, &part('a'), None));
+    let now = ok(other.write_comments(W, &id2, &meta2, &part('b'), Some(read)));
+    assert_eq!(other.write_comments(W, &id2, &meta2, &part('c'), Some(read)).err().and_then(|error| conflict_of(&error)), Some(now));
+    assert_eq!(ok(other.read_comments(&id2)), Some(part('b')));
+}
+
+/// Writers on many threads that each read, then write over the generation they read: one commit
+/// per generation, never two (the comparison and the write are one critical section).
+#[test]
+fn concurrent_writers_never_both_commit_over_one_generation() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    ok(store.write_entry(W, &id, save(&meta, b"s0", "v", None)));
+    let read = ok(store.generation(&id));
+    let taken: Vec<bool> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..8u8)
+            .map(|n| {
+                let (store, meta, id) = (store.clone(), meta.clone(), id.clone());
+                scope.spawn(move || {
+                    let snapshot = [n];
+                    let write = Write { meta: &meta, snapshot: &snapshot, version: "v", blobs: None, comments: None };
+                    store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read) }).is_ok()
+                })
+            })
+            .collect();
+        workers.into_iter().map(|worker| worker.join().unwrap_or(false)).collect()
+    });
+    assert_eq!(taken.iter().filter(|taken| **taken).count(), 1, "{taken:?}");
 }
