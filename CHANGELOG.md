@@ -5,6 +5,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.10
+
+- Changes since 0.2.9.
+
 ## 0.2.9
 
 - `KitTemplates 1.0`, kit and headless side: a new document from a template.
