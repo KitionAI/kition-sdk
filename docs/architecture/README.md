@@ -2,7 +2,7 @@
 layer: map
 summary: The map of Kition's architecture: the layers, what each one owns, the rules that hold everywhere, and which page to read next.
 read-when: You are about to change a Kition repository for the first time, or you do not know which layer a change belongs to.
-deeper: ../platform/index.md, ../sdk/architecture.md, ../platform/data-architecture.md
+deeper: ../standards/README.md, ../platform/index.md, ../sdk/architecture.md, ../platform/data-architecture.md
 ---
 
 # Kition architecture: the map
@@ -92,13 +92,16 @@ A kit's own structure is in its repository: `docs/architecture.md` (its crates a
 
 ## Which page next
 
+The rules a change must follow are the [standards](../standards/README.md): each rule has an id and
+names the check that enforces it. The pages under them explain and specify.
+
 | You are changing | Read |
 | --- | --- |
-| A command, its parameters or what a read returns | [KCA](../sdk/kca.md), [`KitCommon`](../platform/sets/common.md), [agent tools](../platform/sets/agent.md) |
-| A stored field, an enum value or a unit | [the data architecture](../platform/data-architecture.md), [shared types](../platform/shared-types.md) |
-| Anything kept outside the document's file | [what is stored outside the file](../platform/data-architecture.md#10-what-is-stored-outside-the-file), [KDM](../sdk/kdm.md) |
+| A command, its parameters or what a read returns | [commands](../standards/commands.md) and [agent interface](../standards/agent-interface.md); then [KCA](../sdk/kca.md), [`KitCommon`](../platform/sets/common.md), [agent tools](../platform/sets/agent.md) |
+| A stored field, an enum value or a unit | [vocabulary](../standards/vocabulary.md); then [the data architecture](../platform/data-architecture.md), [shared types](../platform/shared-types.md) |
+| Anything kept outside the document's file | [document data](../standards/document-data.md) and [attachments](../standards/kit-assets.md); then [what is stored outside the file](../platform/data-architecture.md#10-what-is-stored-outside-the-file), [KDM](../sdk/kdm.md) |
 | The editor and what it asks of its host | [kit editors](../platform/kits/ui.md), [Kit UI protocol](../platform/reference/ui-protocol.md) |
 | The headless executable or `kition` | [Kit Process Protocol](../platform/reference/kit-process-protocol.md), [the command line](../sdk/cli.md) |
 | An embedding page's API | [embed](../sdk/embed.md), [`KitEmbed`](../platform/sets/embed.md) |
 | Links, attachments, pointer tools, drawing objects | the capability set of that name in [the platform index](../platform/index.md#3-capability-sets) |
-| Repository files every kit shares, or a check | [development](../development.md), [quality](../quality.md) |
+| Repository files every kit shares, or a check | [kit repository](../standards/kit-repository.md); then [development](../development.md), [quality](../quality.md) |
