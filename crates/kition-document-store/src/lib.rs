@@ -461,6 +461,25 @@ impl DocumentStore {
         })
     }
 
+    /// Writes `file_id`'s comments part alone, as the store's writer, for a document that has no
+    /// state yet (standard D5): a new document of a format whose files hold no comments, made from a
+    /// template whose comments were kept, before any editor saved a state for it. [`read_entry`]
+    /// answers no entry for it and [`read_comments`] its part; the first state write keeps it unless
+    /// it gives its own. A document that has a state refuses it (its comments go with the state).
+    ///
+    /// [`read_entry`]: DocumentStore::read_entry
+    /// [`read_comments`]: DocumentStore::read_comments
+    pub fn write_comments(&self, access: Access, file_id: &str, meta: &Value, comments: &[u8]) -> io::Result<()> {
+        let dir = self.entry_dir(file_id)?;
+        check_meta(file_id, meta)?;
+        access.check()?;
+        self.guards.exclusive(&dir, || {
+            ensure_store(&self.root)?;
+            entry::set_aside(&self.root, &dir, file_id)?;
+            entry::write_comments(&self.root, &dir, file_id, meta, comments)
+        })
+    }
+
     /// Deletes everything `file_id`'s folder holds (its file was deleted, or the person chose to
     /// drop a damaged state), drafts included.
     pub fn delete_entry(&self, access: Access, file_id: &str) -> io::Result<()> {

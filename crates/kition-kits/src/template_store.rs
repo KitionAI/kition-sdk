@@ -12,9 +12,11 @@
 //!   nor missing;
 //! - `assets.missing` drops every hash the store holds (TA4: an object is looked for in the new
 //!   document's storage before it is missing);
-//! - the target becomes the plain document. A kept comments part (TI5) has no place in the
-//!   workspace until the document has a state of its own (document data D-rules), so the target is
-//!   then a package of the document and its comments part only, its objects in the store.
+//! - the target becomes the plain document. A kept comments part (TI5, a format whose files hold
+//!   no comments) becomes the new document's comments part in the workspace's document data, stored
+//!   alone until an editor saves a state for it (document data D5,
+//!   [`DocumentStore::write_comments`]); when it cannot be stored (another app holds the store), the
+//!   target stays the package the kit wrote and the error says why (D18).
 //!
 //! A kit that wrote the plain file has its `assets.missing` checked against the store the same
 //! way. A host without a store keeps what the kit wrote.
@@ -24,15 +26,20 @@ use std::fs;
 use std::io::Write as _;
 use std::path::Path;
 
-use kition_document_store::ObjectStore;
+use kition_document_store::{Access, DocumentStore, ObjectStore, StoreLock, file_stamp};
 use kition_kdm::asset::asset_hash_of;
 use kition_kit_process_protocol::TemplateInstantiateResult;
-use kition_package::{PackRequest, pack};
 
 /// Settles the new document the kit wrote to `target` (an absolute path in `workspace`) into the
-/// attachment store of `workspace`, and answers `result` as the host reports it. An error leaves
-/// the target as the kit wrote it.
-pub fn settle(workspace: &Path, target: &Path, mut result: TemplateInstantiateResult) -> Result<TemplateInstantiateResult, String> {
+/// attachment store and the document data of `workspace`, and answers `result` as the host reports
+/// it. `lock` is the store's writer lock this process holds, if any (else it is taken for the
+/// write of a comments part). An error leaves the target as the kit wrote it.
+pub fn settle(
+    workspace: &Path,
+    target: &Path,
+    lock: Option<&StoreLock>,
+    mut result: TemplateInstantiateResult,
+) -> Result<TemplateInstantiateResult, String> {
     let store = ObjectStore::new(workspace);
     let failed = |error: std::io::Error| format!("the attachment store of the workspace: {error}");
     let held = |reference: &str| asset_hash_of(reference).is_some_and(|hash| store.holds(hash).unwrap_or(false));
@@ -50,20 +57,39 @@ pub fn settle(workspace: &Path, target: &Path, mut result: TemplateInstantiateRe
     }
     result.assets.copied.retain(|asset| asset_hash_of(&asset.asset).is_some_and(|hash| written.contains(hash)));
     result.assets.missing.retain(|asset| !held(&asset.asset));
-    let plain = match &package.comments {
-        Some(comments) => pack(&PackRequest {
-            kit: &package.kit,
-            file_name: &package.file_name,
-            document: &package.document,
-            comments: Some(comments),
-            objects: Vec::new(),
-        })?,
-        None => package.document,
-    };
-    replace(target, &plain).map_err(|error| format!("the new document {} does not write: {error}", target.display()))?;
+    replace(target, &package.document).map_err(|error| format!("the new document {} does not write: {error}", target.display()))?;
     let metadata = fs::metadata(target).map_err(|error| format!("the new document {} does not read: {error}", target.display()))?;
+    if let Some(comments) = &package.comments {
+        // The plain file first, so the part is bound to the file as it is now.
+        if let Err(why) = keep_comments(workspace, target, lock, &package.kit, &file_stamp(&metadata), comments) {
+            let _ = replace(target, &bytes);
+            return Err(format!(
+                "the comments of the new document {} could not be kept in the workspace, so it is left as the package the kit wrote: {why}",
+                target.display()
+            ));
+        }
+    }
     result.version = kition_kit_host::files::version_of(&metadata);
     Ok(result)
+}
+
+/// Stores `comments` as the comments part of the workspace file `target`, alone (no state yet).
+fn keep_comments(workspace: &Path, target: &Path, lock: Option<&StoreLock>, kit: &str, stamp: &str, comments: &[u8]) -> Result<(), String> {
+    let relative = target.strip_prefix(workspace).map_err(|_| "the new document is outside the workspace".to_owned())?;
+    let path = relative.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+    let store = DocumentStore::new(workspace);
+    let file_id = store.assign_file_id(&path).map_err(|error| error.to_string())?;
+    let meta = serde_json::json!({ "fileId": file_id, "kit": kit, "path": path, "fileStamp": stamp });
+    let written = match lock {
+        Some(lock) => store.write_comments(Access::of(lock), &file_id, &meta, comments),
+        None => {
+            let lock = StoreLock::open(workspace);
+            let written = store.write_comments(Access::of(&lock), &file_id, &meta, comments);
+            lock.release();
+            written
+        }
+    };
+    written.map_err(|error| error.to_string())
 }
 
 /// Replaces the file `path` with `bytes` in one rename, so a reader sees the old bytes or the new.
@@ -88,7 +114,7 @@ mod tests {
     use super::*;
     use kition_kdm::asset::{AssetRef, sha256_hex};
     use kition_kit_process_protocol::TemplateAssets;
-    use kition_package::{DEFAULT_MIME, Object, unpack};
+    use kition_package::{DEFAULT_MIME, Object, PackRequest, pack};
 
     fn result(copied: &[&str], missing: &[&str]) -> TemplateInstantiateResult {
         let refs = |hashes: &[&str]| hashes.iter().map(|hash| AssetRef::new(hash, DEFAULT_MIME)).collect();
@@ -123,7 +149,7 @@ mod tests {
         .unwrap_or_default();
         let target = root.join("new.md");
         fs::write(&target, &package).unwrap_or_else(|error| panic!("{error}"));
-        let settled = settle(&root, &target, result(&[&logo, &photo], &[&absent, &elsewhere])).unwrap_or_else(|error| panic!("{error}"));
+        let settled = settle(&root, &target, None, result(&[&logo, &photo], &[&absent, &elsewhere])).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(fs::read(&target).ok(), Some(document.into_bytes()), "the plain document");
         assert!(store.holds(&logo).unwrap_or(false), "the object the store lacked is put");
         let hashes = |refs: &[AssetRef]| refs.iter().filter_map(|asset| asset_hash_of(&asset.asset).map(str::to_owned)).collect::<Vec<_>>();
@@ -134,11 +160,12 @@ mod tests {
         // A plain file: only its missing list is checked against the store.
         let plain = root.join("plain.md");
         fs::write(&plain, format!("kition-asset:{elsewhere} kition-asset:{absent}")).unwrap_or_else(|error| panic!("{error}"));
-        let settled = settle(&root, &plain, result(&[], &[&elsewhere, &absent])).unwrap_or_else(|error| panic!("{error}"));
+        let settled = settle(&root, &plain, None, result(&[], &[&elsewhere, &absent])).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(hashes(&settled.assets.missing), vec![absent.clone()]);
         assert_eq!(settled.version, "\"kit\"", "the file is left as the kit wrote it");
 
-        // A kept comments part stays in a package beside the document; the objects go to the store.
+        // A kept comments part becomes the new document's comments part in the workspace, stored
+        // alone; the file is the plain document and the objects go to the store.
         let part = serde_json::to_vec(&serde_json::json!({
             "format": "kition-comments/1", "role": "home", "file": { "sha256": sha256_hex(b"words kition-asset:") }, "threads": []
         }))
@@ -156,11 +183,24 @@ mod tests {
         .unwrap_or_default();
         let kept = root.join("kept.md");
         fs::write(&kept, &package).unwrap_or_else(|error| panic!("{error}"));
-        let settled = settle(&root, &kept, result(&[&fresh], &[])).unwrap_or_else(|error| panic!("{error}"));
+        let settled = settle(&root, &kept, None, result(&[&fresh], &[])).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(hashes(&settled.assets.copied), vec![fresh.clone()]);
-        let read = unpack(&fs::read(&kept).unwrap_or_default()).ok().flatten().unwrap_or_else(|| panic!("a package of the comments part"));
-        assert!(read.objects.is_empty() && read.comments.as_deref() == Some(part.as_slice()) && read.document == words.as_bytes());
+        assert_eq!(fs::read(&kept).ok(), Some(words.clone().into_bytes()), "the plain document, byte for byte");
+        let documents = DocumentStore::new(&root);
+        let file_id = documents.file_id("kept.md").ok().flatten().unwrap_or_else(|| panic!("the new document has a file id"));
+        assert_eq!(documents.read_comments(&file_id).ok().flatten(), Some(part.clone()), "its comments part");
+        assert_eq!(documents.read_entry(&file_id).ok().flatten(), None, "and no state made up for it");
         assert!(store.holds(&fresh).unwrap_or(false));
+        // Another app holds the document store: the comments cannot be kept, so the target stays the
+        // package the kit wrote, and the error says so.
+        let holder = StoreLock::open(&root);
+        assert!(holder.is_writer());
+        let busy = root.join("busy.md");
+        fs::write(&busy, &package).unwrap_or_else(|error| panic!("{error}"));
+        let refused = settle(&root, &busy, None, result(&[], &[]));
+        assert!(refused.as_ref().is_err_and(|why| why.contains("left as the package")), "{refused:?}");
+        assert_eq!(fs::read(&busy).ok(), Some(package.clone()));
+        holder.release();
         let leftovers =
             fs::read_dir(&root).map(|entries| entries.flatten().filter(|entry| entry.file_name().to_string_lossy().ends_with(".part")).count());
         assert_eq!(leftovers.ok(), Some(0));

@@ -3167,11 +3167,13 @@ features:
       - crates/kition-kits/src/template_store.rs
       - crates/kition-kits/tests/serve.rs
       - crates/kition-document-store/src/objects.rs
+      - crates/kition-document-store/src/entry.rs
+      - crates/kition-kits/src/document_data.rs
       - schemas/kits-service.schema.json
       - packages/script/src/headless.ts
       - packages/script/test/headless.test.ts
       - packages/script/src/node.ts
-    cases: [sdk.template.cli/template-new, sdk.template.cli/kits-service, sdk.template.cli/service-codes, sdk.template.cli/workspace-store]
+    cases: [sdk.template.cli/template-new, sdk.template.cli/kits-service, sdk.template.cli/service-codes, sdk.template.cli/workspace-store, regressions/issue-template-comments-alone]
     since: "2026-12-19"
 
   - id: sdk.template.page-services
@@ -3235,7 +3237,9 @@ features:
       - packages/embed/src/types.ts
       - packages/embed/src/errors.ts
       - packages/embed/test/embed111.test.ts
-    cases: [sdk.template.embed/new-document]
+      - packages/kit-host/src/index.ts
+      - packages/kit-dev-host/src/index.ts
+    cases: [sdk.template.embed/new-document, regressions/issue-template-first-save-mode, regressions/issue-template-first-save-comments, regressions/issue-template-gallery-embed]
     since: "2026-12-19"
 
   - id: sdk.template.dev-host

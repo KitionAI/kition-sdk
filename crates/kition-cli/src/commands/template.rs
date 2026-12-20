@@ -202,7 +202,7 @@ fn make(executable: &Path, home: &Home, request: &Request) -> Result<String, Str
             None => error.to_string(),
         })?;
         let made = match &store {
-            Some(store) => kition_kits::template_store::settle(store, &target_path, made)?,
+            Some(store) => kition_kits::template_store::settle(store, &target_path, None, made)?,
             None => made,
         };
         serde_json::to_string_pretty(&made).map_err(|error| error.to_string())

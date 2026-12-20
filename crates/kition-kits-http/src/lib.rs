@@ -464,12 +464,16 @@ async fn read_kdm_state(State(state): State<KitsState>, _caller: RequireToken, Q
     let Some(file_id) = documents.store.file_id(path).map_err(|error| store_error(path, &error))? else {
         return Ok(none());
     };
-    let Some(entry) = documents.store.read_entry(&file_id).map_err(|error| store_error(path, &error))? else {
-        return Ok(none());
-    };
-    if entry.meta["kit"].as_str() != Some(query.kit.as_str()) {
+    let entry = documents.store.read_entry(&file_id).map_err(|error| store_error(path, &error))?;
+    let alone = match &entry {
         // Another kit's KDM state: the comments part alone, for the kit to bring into the file.
-        let Some(comments) = entry.comments else { return Ok(none()) };
+        Some(entry) if entry.meta["kit"].as_str() != Some(query.kit.as_str()) => Some(entry.comments.clone()),
+        Some(_) => None,
+        // No state yet: a comments part stored alone (standard D5), if any.
+        None => Some(documents.store.read_comments(&file_id).map_err(|error| store_error(path, &error))?),
+    };
+    if let Some(comments) = alone {
+        let Some(comments) = comments else { return Ok(none()) };
         let mut response =
             ([(header::CONTENT_TYPE, "application/octet-stream".to_owned()), (header::CACHE_CONTROL, "no-store".to_owned())], frame(&[], &comments))
                 .into_response();
@@ -477,6 +481,7 @@ async fn read_kdm_state(State(state): State<KitsState>, _caller: RequireToken, Q
         response.headers_mut().insert(KDM_STATE_HEADER, http::HeaderValue::from_static("none"));
         return Ok(response);
     }
+    let Some(entry) = entry else { return Ok(none()) };
     let stamp = entry.meta["fileStamp"].as_str().unwrap_or_default().to_owned();
     let comments = entry.comments.unwrap_or_default();
     let mut rest = entry.blobs.unwrap_or_default();
@@ -538,7 +543,11 @@ async fn write_kdm_state(
         let meta = json!({ "fileId": file_id, "kit": kit, "path": path_owned, "fileStamp": stamp });
         let comments = match comments {
             Some(given) => given,
-            None => store.read_entry(&file_id)?.and_then(|entry| entry.comments),
+            None => match store.read_entry(&file_id)? {
+                Some(entry) => entry.comments,
+                // A part stored alone, before any state (standard D5), stays too.
+                None => store.read_comments(&file_id)?,
+            },
         };
         let write =
             kition_document_store::Write { meta: &meta, snapshot: &snapshot, version: &version, blobs: Some(&blobs), comments: comments.as_deref() };

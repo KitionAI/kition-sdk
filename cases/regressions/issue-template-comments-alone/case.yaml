@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-template-comments-alone
+feature: sdk.template.cli
+intent: >-
+  The workspace's document store keeps a comments part alone, with no KDM state (document data
+  D5): it reads with read_comments and read_entry makes up no state, and the first state write
+  takes it over. So a new document made from a template with comments keep in a workspace is the
+  plain document and its comments part, never a package; when another app holds the store the
+  target stays the package and the error says so; a headless save with no state stores the part
+  alone too.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: KitTemplates 1.0 review (TPL-B6-fix2), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-document-store, filter: keeps_a_comments_part_alone_until_a_state_is_written }
+  - cargo-test: { package: kition-kits, filter: template_store }
+  - cargo-test: { package: kition-kits, filter: keeps_the_part_with_the_state_stored_or_the_headless_one }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+timeout_s: 180
+since: "2026-12-19"
