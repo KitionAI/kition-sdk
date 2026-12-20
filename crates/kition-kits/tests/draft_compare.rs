@@ -63,7 +63,7 @@ impl Fixture {
 
 #[tokio::test]
 async fn kdm_state_review_uses_receipt_ids_values_and_all_four_lists() {
-    let f = Fixture::new("dckdm_state", "KITION_KIT_MOCK_KDM_STATE=full KITION_KIT_MOCK_PARTS=tracks", "20:1=0+2|2=2+2|3=4+2", true);
+    let f = Fixture::new("dckdmstate", "KITION_KIT_MOCK_KDM_STATE=full KITION_KIT_MOCK_PARTS=tracks", "20:1=0+2|2=2+2|3=4+2", true);
     let receipt = f
         .call(
             "batch",
