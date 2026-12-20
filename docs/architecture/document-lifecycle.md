@@ -1,0 +1,205 @@
+---
+layer: architecture
+summary: One document through the layers: open, a person's edit, save, an agent's draft, close; the message of each step and what a failure tells whom.
+read-when: You change how a kit or a host opens, edits, saves, drafts or closes a document, or you trace a failure to the step and the layer it came from.
+deeper: layers.md, ../sdk/architecture.md#opening-editing-and-saving-a-document, ../sdk/kdm.md, ../sdk/document-data.md, ../platform/reference/ui-protocol.md, ../platform/reference/kit-process-protocol.md
+---
+
+# A document from open to save
+
+This page follows one document through the [layers](layers.md): opened, edited by a person,
+saved, changed by an agent in a draft, and closed. Each step names the layer that does it, the
+message that carries it, and what happens when it fails. Two paths run side by side: an editor in a
+page (the Kit UI protocol, `packages/kit-ui-protocol/src/index.ts`) and a kit's executable started
+by `kition` (the Kit Process Protocol, `crates/kition-kit-process-protocol/src/methods.rs`). The
+integrator's view of the same path is [integration architecture](../sdk/architecture.md#opening-editing-and-saving-a-document);
+the data rules are [document data](../standards/document-data.md).
+
+```text
+person ─ editor iframe ──Kit UI protocol──► host page ─► storage / documentData (by fileId)
+                │ worker: engine (WebAssembly) ─ KitSession ─ KdmState
+program/agent ─ kition ──Kit Process Protocol──► kition-<kit> executable ─ KitSession ─ KdmState
+                │ storage.* by handle ─► workspace file;  .kition/data/<fileId>/ by kition-kits
+```
+
+## Open
+
+**In a page.** The host page starts the editor's iframe and sends `ui/initialize` with the
+document's path, bytes and version; the editor's first `host/read` of that path uses those bytes
+(`packages/kit-editor/src/host.ts`). `useKitDocument` (`packages/kit-editor/src/engine/useKitDocument.ts`)
+then asks for the stored data with `host/kdmStateRead`, but only when both the host and the kit
+list the capability `kdm-state`. The answer is a KDM state with its comments part, the comments
+part alone, or `null`. `KitEngine.open` starts the engine in a Web Worker and opens the file with
+what was stored:
+
+1. **The file first.** The file is the record of the content.
+2. **The stored KDM state.** If its `fileStamp` is the file's version, the engine opens the state.
+   If the file changed outside the editor, the engine takes the file in as one `import` change
+   keyed by object id (`kition_kit::session::state::take_file`), so objects keep their ids.
+3. **The comments part**, once per open, whether or not a state opened: a `home` part's threads
+   win, for a `mirror` the file's do ([KDM](../sdk/kdm.md#what-the-host-keeps-beside-the-file)).
+
+In an embedding page the host is `@kition/sdk/embed`: `ui/initialize` carries what `storage.read`
+answered, and `host/kdmStateRead` is answered from `storage.documentData` by the page's `file.id`.
+In `kition gateway` it is `GET /api/v1/kits/kdm-state` on the workspace's `.kition/data/<fileId>/`.
+
+**Headless.** `kition-kits`' manager (`crates/kition-kits/src/manager.rs`) starts the kit's
+executable on first use, mints a file handle and sends `file.open`. The kit reads the bytes with
+`storage.read` on that handle and builds a fresh document's KDM state from the file; a `file.open`
+of a file the kit already holds answers that document when it has unsaved edits or the file did
+not change (`kition-headless`, `open`). Then `document_data::bring_in`
+(`crates/kition-kits/src/document_data.rs`) tries to bring the stored comments part into the
+document with `model.reconcileComments`, so a `.md` file's threads are there for the agent to read;
+a part it cannot bring in is held, and not written over, for the session.
+
+**What can go wrong.**
+
+| Failure | Where | What happens, who is told |
+| --- | --- | --- |
+| `host/kdmStateRead` throws, the snapshot does not open, or the comments part cannot be brought in | editor | The file opens all the same. The editor sets `dataProblem` to `unreadable`, tells the person that the document's comments and history are not shown, and writes no KDM state over the stored one for the rest of the session ([when the data does not read](../sdk/document-data.md#when-the-data-does-not-read)) |
+| An answer the editor cannot use (a comments part that is not `kition-comments/1`, a snapshot, blobs or `fileStamp` of the wrong type) | editor | Taken as nothing kept; a comments part left out is logged as a console warning, a snapshot that counts as none is not. The person is not told, and the next commit replaces what is kept ([when the data does not read](../sdk/document-data.md#when-the-data-does-not-read)) |
+| `kition gateway`'s store entry does not read | gateway | `500 unreadable`: the editor opens the file without the stored comments and writes nothing over them |
+| The stored entry does not read on a workspace | `kition mcp`, `kition serve` | The comments part is still read and brought in; nothing is written over the entry in that session |
+| The file does not open in the engine | kit | `file.open` answers a Kit Process Protocol error ([errors](../platform/reference/kit-process-protocol.md#10-errors)); in a page `useKitDocument` reports it as its `failure` and opens no document |
+
+## An edit by a person
+
+1. **A key, a menu or a pointer tool** in the editor becomes a command id with parameters, the
+   same id an agent or a script would run ([map invariant 2](README.md#what-holds-everywhere)).
+2. **The command** goes to the worker (`KitEngine.execute`, `packages/kit-editor/src/engine/kitEngine.ts`)
+   with the person's origin, and the engine runs `KitDocument::execute`.
+3. **The transaction.** Under engine contract 2, `KitSession::execute`
+   (`crates/kition-kit/src/session/mod.rs`) runs one `KdmState::transact` with that origin; a kit
+   whose bridge changes its view first records the difference as that transaction instead (E12,
+   Slide). Every operation is checked first; if one fails, nothing changes and the command answers
+   an error.
+4. **The change.** The applied transaction is one change on the document's line, with its origin
+   and the inverse data undo needs. It is one undo step in the person's scope: the person's Undo
+   (`KitSession::undo_in` with the person's `UndoScope`) takes back their own last step, never an
+   agent's ([undo per author](../sdk/kdm.md#undo-per-author)).
+5. **The repaint.** `KitModel::apply` patches the engine's view from the objects that changed and
+   answers the damaged area. `useKitDocument` moves its change `revision` and the canvas repaints
+   that area. The editor tells the host with the notification `document/changed` (dirty, revision,
+   undo state); an embedding page hears its `changed` event.
+
+**What can go wrong.** A command whose parameters are wrong, or that the engine refuses, answers an
+error and leaves the document as it was. A read-only session refuses edits in the engine, except
+the comment commands a commenter may run. While the tab is active the editor checks the file's
+version every two seconds (`host/stamp`) and on the host's `document/fileChanged`: a document with
+no unsaved edits follows the new file; one with edits raises `conflict`, and the person chooses.
+
+## Save
+
+**In a page.** The person's Save, or the host's `document/save` request, runs
+`useKitDocument`'s `saveWith`:
+
+1. **Stamp check.** When the editor knows the version it read, it asks `host/stamp`. If the host
+   answers another version, the save stops with `FileChangedError` and the editor shows the
+   conflict; nothing is written. A lookup that fails does not stop the save: the host's own check
+   of `expected` in step 3 still applies.
+2. **Bytes from the object table.** The engine writes the file in its format from the model
+   (`KitDocument::save`, or `KitModel::export` under contract 2), with the KDM state's snapshot and
+   comments part taken at the same version (`saveWithKdmState`).
+3. **The file.** `host/write` with `mode: "save"` and the version read as `expected`
+   (`writeWithKdmState`, `packages/kit-editor/src/engine/kdmState.ts`). The embed passes it to
+   `storage.write`; `kition gateway` to `PUT /api/v1/kits/files`, which answers `409`
+   (`file_conflict`) when the file is not the version named.
+4. **The document-data commit.** After the file is written, when the engine gave a snapshot, a
+   stamp is known and the host offers `host/kdmStateWrite`: the snapshot, its version, `fileStamp`
+   (the version just written) and `comments`, in one commit (`null` deletes a stored part; left
+   out, the stored part stays). The embed passes it to `storage.documentData.commit` with the data
+   version it read as `expected`. The gateway (`PUT /api/v1/kits/kdm-state`) takes no data version:
+   it writes `state.bin` and `comments.json` as one commit of the workspace store, where an
+   interrupted write over an existing entry reads as one of the two versions and an interrupted
+   first write leaves files no manifest names (moved aside by the next write); it answers `409`
+   while another process holds `store.lock`.
+5. **Saved.** `markSaved` with the revision taken with the bytes, so an edit made meanwhile stays
+   unsaved.
+
+**Headless.** `file.save` makes the kit write the file with staged `storage.write` on its handle,
+with the version it read as `expected`. Then `document_data::keep` writes the comments part
+(`comment.list`) for the file just saved: `home` for an extension the kit's `kit.json` names in
+`collaboration.comments.home`, `mirror` otherwise.
+
+**What can go wrong.**
+
+| Failure | What happens, who is told |
+| --- | --- |
+| The host refuses `host/write` because the file changed elsewhere | The save fails and nothing is overwritten; an embedding page hears `conflict` ([architecture](../sdk/architecture.md#opening-editing-and-saving-a-document)) |
+| `host/kdmStateWrite` fails | The file's save stands. The editor sets `dataProblem` to `unkept` and warns the person that the document's data was not kept |
+| `host/kdmStateWrite` is refused as a conflict (an embedding page's store; another editor committed first) | Never merged; the page hears `conflict`. On a save in `edit` mode the file is saved, the page has heard `saved`, and the editor clears its conflict notice as the save completes: the page tells the person from its `conflict` listener, and each later commit is refused until the document opens again ([one commit, one version](../sdk/document-data.md#one-commit-one-version)) |
+| A stored state was unreadable at open | Only the file is written; no KDM state goes over the stored one |
+| Headless `storage.write` fails with `-32015 file_conflict` | `file.save` answers that error and the document's `conflict` flag is set, which `file.list` shows; the failed save sends no notification. The host resolves it with `file.reload`, `file.saveAs` or `file.close` with `discardChanges` |
+| Headless comments part not kept | The file is saved. Most reasons come back in the save's `warnings`; while another application (Kition Desktop) holds `store.lock` the reason goes to standard error only, and a kit without `comment.list` keeps no part. A save with no stored KDM state also stores the kit's own (`model.state`) beside the part |
+
+A commenter saves no file. When the host offers `host/kdmStateWrite` and the stored state did read,
+the editor writes the KDM state alone, under the stamp of the file as read, as soon as a comment
+command changed it (one write at a time, in the background). Closing the editor does not wait for
+a write in flight.
+
+## A draft
+
+A draft is a fork of the document's KDM state with its own changes; the person reviews it and
+merges or discards it ([drafts](../sdk/kdm.md#drafts)).
+
+**In a page.** `packages/kit-editor/src/engine/kitDraft.ts` opens a second engine in its own worker
+on a fork of the document's KDM state. The agent's `ai/run`, `ai/inspect` and `document/check` with
+`draft: true` run there (`ai/run` opens the draft if there is none), and the live document stays as
+it is. The agent asks for review with `draft/ready`; the kit tells the host with `draft/changed`.
+The host's review uses `draft/compare` (the created, changed and deleted objects, and previews of
+the document and, when the engine can draw it, of the merged result), then `draft/merge` or
+`draft/discard`, only from the person's click. `draft/merge` carries the agent's origin
+(`DraftOrigin`, `kind: "agent"`); the editor takes the draft's changes in as one change recorded
+with that origin, as one undo step in the person's scope, since the person approved it, and keeps
+what the person changed meanwhile. A merge that changes nothing makes no undo step. The draft
+lives in that page only.
+
+**Headless.** With `draft: true`, `kition mcp` keeps one draft per file in the file's document
+data, `.kition/data/<fileId>/drafts/` (`crates/kition-kits/src/drafts.rs`): a fork of the KDM
+state (`model.export`, reopened with `model.open`), or a copy of the file when the fork fails. The
+person reviews it through `kition gateway`'s `/api/v1/kits/drafts`, `/api/v1/kits/drafts/compare`,
+`/merge` and `/discard`, or `kition mcp drafts`, never through an agent's tool. A merge writes the
+draft's saved bytes (`model.save`, or the copy) over the file; it does not write the comments
+part.
+
+**What can go wrong.** In a page, a merge where both sides changed the same thing is refused,
+naming each collision, and changes nothing; a person who may not edit cannot merge (`read-only`),
+a kit without drafts answers `unsupported`, and there is nothing to merge without a draft
+(`no-draft`). A headless merge compares nothing object by object: if the file's hash is not the
+one the draft forked from, the merge is refused as `stale`, and with overwrite the draft replaces
+the file and the newer edits are lost.
+
+## Close
+
+**In a page.** `destroy()` on the embed's editor closes the editor and its frame without waiting;
+unsaved edits are dropped, and so is a document-data write still in flight. A draft in the page
+goes with it. The stored KDM state and comments part stay as last committed.
+
+**Headless.** `file.close` closes a document; it fails with `-32011 document_dirty` when the
+document has unsaved edits, unless `discardChanges` is given. The manager's kit processes stop when
+the manager is dropped. Headless drafts stay in `drafts/` until the person merges or discards them.
+
+## Why it is built this way
+
+**The file is read first.** The file is the record; the stored KDM state only keeps ids and comment
+threads across a reopen. A stored state that disagrees with the file is corrected by the file, as
+one `import` change, so an edit made in another program is never lost.
+
+**The file is written before the document data.** A save that reached the file is a save, even when
+the commit after it fails: an ordinary failure warns the person, and a refused commit is told to
+the embedding page as `conflict`, which tells the person.
+
+**A store that fails to read is not overwritten.** What a person wrote in a comment may exist
+nowhere else, so a read that throws, or data the engine cannot take in, blocks writes over it for
+the session rather than being taken as empty. A host's answer the editor cannot use is the
+exception: it counts as nothing kept, and the next commit replaces it. A host's `read` therefore
+throws rather than answering what does not read.
+
+**A save names the version it read.** A file save over a newer version is refused, and an embedding
+page's document-data commit over newer data too: the second writer gets a conflict and a person
+decides. `kition gateway`'s editors commit their document data without a version, so there the
+last commit wins ([map invariant 7](README.md#what-holds-everywhere)).
+
+**A draft is a fork, not a lock.** The person keeps editing while an agent works. In a page the
+merge keeps both sides' changes unless they touched the same thing; a headless merge keeps the file
+only when it did not change since the fork, and otherwise asks the person to discard or overwrite.

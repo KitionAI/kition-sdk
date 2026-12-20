@@ -1,6 +1,153 @@
 {
  "routes": [
   {
+   "match": "templates/kit/**",
+   "read": [
+    "architecture/kit-anatomy.md"
+   ],
+   "why": ""
+  },
+  {
+   "match": "crates/kition-kits/src/serve.rs",
+   "read": [
+    "architecture/hosts.md"
+   ],
+   "why": "Which host this is and what it offers a kit."
+  },
+  {
+   "match": "packages/kit-dev-host/**",
+   "read": [
+    "architecture/hosts.md"
+   ],
+   "why": "Which host this is and what it offers a kit."
+  },
+  {
+   "match": "crates/kition-kits-http/**",
+   "read": [
+    "architecture/hosts.md"
+   ],
+   "why": "Which host this is and what it offers a kit."
+  },
+  {
+   "match": "packages/gateway-page/**",
+   "read": [
+    "architecture/hosts.md"
+   ],
+   "why": "Which host this is and what it offers a kit."
+  },
+  {
+   "match": "packages/embed-server/**",
+   "read": [
+    "architecture/hosts.md"
+   ],
+   "why": "Which host this is and what it offers a kit."
+  },
+  {
+   "match": "packages/embed/**",
+   "read": [
+    "architecture/hosts.md"
+   ],
+   "why": "Which host this is and what it offers a kit."
+  },
+  {
+   "match": "crates/kition-cli/src/supply.rs",
+   "read": [
+    "architecture/agent-path.md",
+    "standards/commands.md",
+    "standards/agent-interface.md"
+   ],
+   "why": "An agent's call: the checks, the run, rollback, the receipt."
+  },
+  {
+   "match": "crates/kition-cli/src/relay.rs",
+   "read": [
+    "architecture/agent-path.md",
+    "standards/commands.md",
+    "standards/agent-interface.md"
+   ],
+   "why": "An agent's call: the checks, the run, rollback, the receipt."
+  },
+  {
+   "match": "crates/kition-kits/src/bridge.rs",
+   "read": [
+    "architecture/agent-path.md",
+    "standards/commands.md",
+    "standards/agent-interface.md"
+   ],
+   "why": "An agent's call: the checks, the run, rollback, the receipt."
+  },
+  {
+   "match": "crates/kition-kits/src/tools.rs",
+   "read": [
+    "architecture/agent-path.md",
+    "standards/commands.md",
+    "standards/agent-interface.md"
+   ],
+   "why": "An agent's call: the checks, the run, rollback, the receipt."
+  },
+  {
+   "match": "crates/kition-kits/src/mcp.rs",
+   "read": [
+    "architecture/agent-path.md",
+    "standards/commands.md",
+    "standards/agent-interface.md"
+   ],
+   "why": "An agent's call: the checks, the run, rollback, the receipt."
+  },
+  {
+   "match": "crates/kition-kits/src/drafts.rs",
+   "read": [
+    "architecture/document-lifecycle.md",
+    "sdk/document-data.md"
+   ],
+   "why": "Open, edit, save, draft and close, and their failures."
+  },
+  {
+   "match": "crates/kition-kits/src/document_data.rs",
+   "read": [
+    "architecture/document-lifecycle.md",
+    "sdk/document-data.md"
+   ],
+   "why": "Open, edit, save, draft and close, and their failures."
+  },
+  {
+   "match": "packages/kit-editor/src/engine/**",
+   "read": [
+    "architecture/document-lifecycle.md",
+    "sdk/document-data.md"
+   ],
+   "why": "Open, edit, save, draft and close, and their failures."
+  },
+  {
+   "match": "crates/kition-kit/src/session/**",
+   "read": [
+    "architecture/document-lifecycle.md",
+    "sdk/document-data.md"
+   ],
+   "why": "Open, edit, save, draft and close, and their failures."
+  },
+  {
+   "match": "packages/*/package.json",
+   "read": [
+    "architecture/layers.md"
+   ],
+   "why": "Which layer the crate or package is in, and which way dependencies go."
+  },
+  {
+   "match": "crates/*/Cargo.toml",
+   "read": [
+    "architecture/layers.md"
+   ],
+   "why": "Which layer the crate or package is in, and which way dependencies go."
+  },
+  {
+   "match": "Cargo.toml",
+   "read": [
+    "architecture/layers.md"
+   ],
+   "why": "Which layer the crate or package is in, and which way dependencies go."
+  },
+  {
    "match": "crates/kition-document-store/**",
    "read": [
     "standards/document-data.md",
@@ -21,7 +168,8 @@
    "read": [
     "standards/commands.md",
     "standards/agent-interface.md",
-    "platform/sets/agent.md"
+    "platform/sets/agent.md",
+    "architecture/agent-path.md"
    ],
    "why": "The run tool: steps, values and what a failed call answers."
   },
@@ -132,7 +280,8 @@
    "match": "packages/kit-host/**",
    "read": [
     "platform/kits/host.md",
-    "sdk/hosts.md"
+    "sdk/hosts.md",
+    "architecture/hosts.md"
    ],
    "why": "What a host owes a kit."
   },

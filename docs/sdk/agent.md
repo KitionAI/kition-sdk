@@ -113,7 +113,7 @@ Other clients:
   (`@kition/cli` at its version): each kit file in its kit's editor in the
   right sidebar, the tools, which act on each session's own folder through its `kition gateway`
   (live in an open editor), an editing skill per kit and the person's draft review.
-- **Kition Desktop running**: its loopback endpoint `POST /v1/mcp/kits` also edits files open in kit
+- **Kition Desktop running**: its loopback endpoint `POST /api/v1/mcp/kits` also edits files open in kit
   editors live.
 - **A `kition gateway` for the workspace**: `kition mcp` relays to it
   ([below](#editors-attached-to-a-gateway)).
