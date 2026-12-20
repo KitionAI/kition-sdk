@@ -47,7 +47,11 @@ html_run {"path": "Hours.html", "preview": true, "steps": [
 Comments are kept beside the page, never in its file: `comment.list {}` reads the threads
 (`thread:…`) and their comments (`comment:…`); `comment.add {"anchor": {"page": "page", "point":
 {"x", "y"}}, "body"}` starts one at a point of the preview, the anchor as `comment.list` reads it;
-`comment.reply {"id", "body"}` and `comment.resolve {"id"}` take a thread's `id`.
+`comment.reply {"id", "body"}` and `comment.resolve {"id"}` take a thread's `id`. A thread people
+start in the editor can also be on text of the source, `{"ids": ["page"], "field": "source",
+"range": {"start", "end"}, "quote"}` (characters of the source, as `edit.find` counts them): it
+follows the source's edits, and once all its text is gone `comment.list` says `"orphaned": true`.
+A thread at a point may carry the `quote` of the element there.
 
 ### When something is wrong
 

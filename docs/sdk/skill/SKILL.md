@@ -33,5 +33,5 @@ kit, chosen by the file's extension: read `kit` for `<prefix>` below (`kit_inspe
 
 Paths are relative to the workspace folder; paths outside it are refused. With `draft: true` (or
 a server started with `--drafts`) your edits go to a draft: finish with `<prefix>_draft_ready`;
-only the person merges or discards it. When Kition serves the tools (`POST /v1/mcp/kits`), a
+only the person merges or discards it. When Kition serves the tools (`POST /api/v1/mcp/kits`), a
 file open in a person's kit editor is edited live; never write these files any other way.

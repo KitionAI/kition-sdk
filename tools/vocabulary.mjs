@@ -32,7 +32,9 @@
 // `tools/vocabulary-known.json`) and, with `--lock`, on a lock file that differs from the one the code
 // gives (X2). The gate (lock section 6, step 3) is `pnpm vocabulary:check`: every finding of the kits
 // at the time `tools/vocabulary-known.json` was written is known, so it fails only on a new one. The
-// list only gets shorter: when a kit clears a finding, remove its id. The workflow `vocabulary.yml` runs it
+// list only gets shorter: when a kit clears a finding, remove its id. A `--check` over all kits fails
+// on a known id that no longer occurs (`stale known finding: <id>`); a run over some kits only notes
+// the ids of those kits that do not depend on the other kits, and keeps its exit code. The workflow `vocabulary.yml` runs it
 // nightly and on changes to these files, with the 16 kits checked out at `main` beside the SDK.
 
 import fs from 'node:fs'
@@ -1692,6 +1694,32 @@ function renderText(report) {
 // ---------------------------------------------------------------------------------------------------
 // Command line
 
+/** Checks whose finding on one kit depends on what the other kits hold. */
+const CROSS_KIT_CHECKS = new Set(['crossKitUnit', 'crossKitKind'])
+
+/** Whether a run over `kits` sees every finding: it ran every kit of `all`, and every one is `present`. */
+export function coversAllKits({ kits, all = KITS, present = kits }) {
+  return all.every((kit) => kits.includes(kit) && present.includes(kit))
+}
+
+/**
+ * The known ids (`known`) that no `findings` has any more, sorted. A run that covers all kits
+ * ([`coversAllKits`]) sees every finding, so every such id is stale. Any other run sees part of the
+ * findings: an id is stale only when its kit (the id's second part) was run and is present, and its
+ * finding depends on that kit alone (not a cross-kit check, not the SDK's).
+ */
+export function staleKnown(known, findings, { kits, all = KITS, present = kits }) {
+  const run = new Set(kits.filter((kit) => present.includes(kit)))
+  const complete = coversAllKits({ kits, all, present })
+  const have = new Set(findings.map((f) => f.id))
+  const decided = (id) => {
+    if (complete) return true
+    const parts = id.split('|')
+    return run.has(parts[1]) && !CROSS_KIT_CHECKS.has(parts[4])
+  }
+  return [...new Set(known)].filter((id) => !have.has(id) && decided(id)).sort()
+}
+
 function parseArgs(argv) {
   const o = { sdk: SDK, root: path.resolve(SDK, '..'), kits: null, json: false, findings: null, writeLock: null, catalogues: [], idMap: null, catalogueDate: null, check: false, known: DEFAULT_KNOWN, lock: null, writeKnown: null, find: null, concepts: DEFAULT_CONCEPTS }
   for (let i = 0; i < argv.length; i++) {
@@ -1742,6 +1770,18 @@ export function main(argv = process.argv.slice(2)) {
     console.error(`\nvocabulary: ${fresh.length} finding(s) not in ${path.relative(process.cwd(), o.known)}:`)
     for (const f of fresh.slice(0, 50)) console.error(`  ${f.rule} ${f.kit} ${f.path}: ${f.current ?? ''} -> ${f.target ?? '(review)'} [${f.check}]`)
     if (fresh.length > 50) console.error(`  ... and ${fresh.length - 50} more`)
+  }
+  // The list only gets shorter: a known id the kits cleared is removed from it. Only a run over all
+  // kits fails on one; a kit's own run (its CI checks against this repository's main) only notes it,
+  // so a kit that clears a finding can land before the id is removed here.
+  const present = model.kits.filter((kit) => fs.existsSync(path.join(o.root, `kition-${kit}`)))
+  const stale = staleKnown([...known], findings, { kits: model.kits, all: KITS, present })
+  if (stale.length && coversAllKits({ kits: model.kits, all: KITS, present })) {
+    failed = true
+    console.error(`\nvocabulary: ${stale.length} known finding(s) no longer occur; remove them from ${path.relative(process.cwd(), o.known)}:`)
+    for (const id of stale) console.error(`  stale known finding: ${id}`)
+  } else {
+    for (const id of stale) console.error(`note: known finding no longer occurs: ${id} (delete it from tools/vocabulary-known.json)`)
   }
   if (o.lock) {
     const want = `${stringifyLock(lock)}\n`

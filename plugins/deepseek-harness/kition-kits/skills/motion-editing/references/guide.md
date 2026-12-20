@@ -49,7 +49,7 @@ wordmark with a call to action.
 ```json
 motion_create {"path":"Intro.kmotion","size":{"width":1080,"height":1920}}
 motion_run {"path":"Intro.kmotion","steps":[
-  {"command":"comp.settings","params":{"id":"comp:1","frameRate":{"num":30,"den":1},"duration":15}},
+  {"command":"comp.settings","params":{"id":"comp:1","frameRate":{"numerator":30,"denominator":1},"duration":15}},
   {"command":"video.storyboard","params":{"comp":"comp:1","duration":15,"theme":"midnight","bpm":128,"scenes":[
     {"component":"hook","text":"One prompt. One video.","accent":"One prompt."},
     {"component":"stat","text":"1 prompt → 15 seconds","subtitle":"From an idea to a finished video"},
@@ -86,7 +86,7 @@ seconds of the composition (`1.5`); opacity and scale are ratios (`1` is 100 %);
 
 ```json
 motion_run {"path": "Intro.kmotion", "steps": [
-  {"command": "comp.settings", "params": {"id": "comp:1", "frameRate": {"num": 30, "den": 1}, "duration": 6}},
+  {"command": "comp.settings", "params": {"id": "comp:1", "frameRate": {"numerator": 30, "denominator": 1}, "duration": 6}},
   {"command": "layer.add", "params": {"comp": "comp:1", "kind": "solid", "name": "Background", "color": {"rgb": "#101820"}}},
   {"command": "layer.add", "as": "card", "params": {"comp": "comp:1", "kind": "shape", "shape": "roundedRectangle", "fill": {"rgb": "#F2C14E"}, "frame": {"x": 700, "y": 590, "width": 520, "height": 220}}},
   {"command": "layer.add", "as": "label", "params": {"comp": "comp:1", "kind": "text", "text": "Create", "fontSize": 72, "style": "Bold", "fill": {"rgb": "#101820"}, "position": [960, 725]}},
@@ -181,7 +181,7 @@ taken. A member the command does not list is refused, saying the ones it takes.
 | Markers | `marker.add {id, start, duration?, comment?, label?, chapter?, url?, frameTarget?, protected?, cuePoint?}` → `{id}`; `marker.set {id, …the same}` |
 | Files | `file.import {path}` or `file.import {paths}` → `{ids}` |
 | Undo | `edit.undo`, `edit.redo`: your own steps only |
-| Comments | `comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.move`, `comment.delete`, `comment.list` |
+| Comments | `comment.add {anchor, body}`: `anchor` on layers `{ids, time?}`, at a point of a composition `{page, point, time?}`, or on a moment of one `{page, time}` (time in ticks); `comment.reply`, `comment.edit`, `comment.resolve`, `comment.move`, `comment.delete`, `comment.list` |
 
 ## Written forms
 
@@ -193,7 +193,7 @@ answers give is what you write back.
 | An object | Its id as read: `"comp:<n>"` (composition), `"item:<n>"` (footage, solid, folder), `"layer:<n>"`, `"effect:<n>"`, `"mask:<n>"`, `"marker:<n>"`, `"style:<n>"`, `"animator:<n>"`, `"shape:<n>"` |
 | A time | A number of seconds of the composition, `2.5`; it snaps to the composition's frames, and answers give the time it got |
 | A duration | A number of seconds, 0 or more |
-| `frameRate` | `{"num": 30, "den": 1}`; 29.97 is `{"num": 30000, "den": 1001}`, 23.976 `{"num": 24000, "den": 1001}` |
+| `frameRate` | `{"numerator": 30, "denominator": 1}`; 29.97 is `{"numerator": 30000, "denominator": 1001}`, 23.976 `{"numerator": 24000, "denominator": 1001}` |
 | A colour | `{"rgb": "#RRGGBB"}` or `{"rgbFloat": [r, g, b]}`, with `alpha` 0 to 1 where the value has one |
 | A ratio | Opacity, scale and percent settings: `1` is 100 %; outside a property's range it is refused |
 | A point, a size | `[x, y]` pixels; position and scale of a 3D layer `[x, y, z]` |

@@ -223,11 +223,15 @@ refused rather than lost.
     section 7): opaque, kept whole.
   - `comments` is the comments part, `KitionComments` (`kition-comments/1`,
     UI protocol UI-R8): `{ format, role: 'home' | 'mirror', file: { sha256 },
-    threads }`, `threads` as `comment.list` reads them (ids `thread:…` and
-    `comment:…`, each comment with its `mentions`). It is public JSON: the page
-    may read it for an inbox, unread counts or search without starting the
-    kit. For a file whose format has no place for comments (`.md`, `.html`,
-    `.dxf`; `role: 'home'`) it is the only copy of the comments.
+    threads }`, `threads` as `comment.list` reads them, each comment with its
+    `mentions`. Their ids are the kit's own: `thread:…` and `comment:…` in the
+    kits on the shared comment commands; other kits name threads their own
+    way (Sheet by the thread's cell, PDF by the annotation's name). It is
+    public JSON: the page may read it for an inbox, unread counts or search
+    without starting the kit. For a file whose format has no place for
+    comments (`.md`, `.html`, `.dxf`, `.svg`; `role: 'home'`) it is the record
+    of the threads: when the editor opens, the part's threads replace the
+    document's. The KDM state holds the same threads; keep both.
   - `read` answers the parts asked that are kept and the data's `version`
     (`null` when nothing is kept); `commit` writes every part it is given in
     one step, all or nothing (`null` deletes a part, a part left out stays),
@@ -239,8 +243,9 @@ refused rather than lost.
     write (`conflict`), the kit tells the person the document's data was not
     kept, and the page hears `conflict`.
 
-  An editor needs none; with one, the kit keeps the document's identity,
-  history, checkpoints and comments across saves. Without it, a kit's
+  An editor needs none; with one, the kit keeps the document's KDM state
+  (its identity and object ids) and its comments part across saves. The
+  embed records no history and no checkpoints. Without it, a kit's
   comments on a file that cannot hold them are not kept past the session, and
   the kit says so (standard D8). `storage.replica` (1.0 to 1.10) is gone with
   no alias: `mount` throws a `TypeError` naming `storage.documentData` when a

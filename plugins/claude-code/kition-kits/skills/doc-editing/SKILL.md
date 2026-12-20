@@ -137,6 +137,54 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 - A text box's text belongs to its drawing object: write it whole with `drawing.text`.
 - Page size and margins are in **points** (`page.section` answers them, `page.pageSetup` sets them).
 
+## Comments: mentions and suggestions
+
+- **Mention** someone in a comment: write `@` and their name in the text, and give `mentions`, one
+  `{"person": "<principal id>", "name": "<name>", "start": n, "length": n}` for each, `start` and
+  `length` in UTF-16 units of the text (JavaScript's string indexes), where the text says `@` and
+  the name: `comment.add {"body": "@Ann Lee, please check", "mentions": [{"person": "user:ann",
+  "name": "Ann Lee", "start": 0, "length": 8}]}`. A range that does not say `@Name` (letter case
+  aside) is refused. `comment.reply` and `comment.edit` take them too; an edit replaces the
+  comment's mentions, so give `mentions` with every `comment.edit` (without it, the comment
+  mentions no one). `comment.list` answers each comment's `mentions`.
+- **Suggest** a change of the commented text: `comment.add {"body": "Shorter?", "suggest": {"text":
+  "new words"}}` on the selection (`""` suggests deleting it). It is a comment like any other; the
+  suggestion (`suggest: {text, quote, outcome?}` in `comment.list`) is applied only when an editor
+  runs `comment.accept {"id": "thread:…"}`: the commented text becomes the suggested text as a
+  tracked change by who suggested it, and the thread is resolved. `comment.reject` resolves the
+  thread and leaves the text. Accepting is refused when the commented text changed since the
+  suggestion (`quote`); a commenter can suggest but not accept or reject. An agent's suggestion
+  is the agent's own (its name on the comment and on the tracked change).
+
+## Fields: fill in a template
+
+A document's fields are its content controls that have a name (the control's tag).
+`form.listFields` lists them: `name`, `label`, `kind` (`text`, `checkbox`, `comboBox`, `listBox`,
+`date`, `image`), `valueKind` and the `value` in it, `readOnly`, `locked`, and a list's `options`
+(`{value, label}`). Fill them by name in one step: `form.fill {"values": {"client": "Ada
+Lovelace", "agree": true, "city": "b", "signed": "2026-12-18"}}`, each value in its value kind's
+one form (text a string, boolean `true`/`false`, choice an item's `value`, date an ISO 8601 date,
+image `{"asset": "kition-asset:<sha256>", "mime": "image/png"}`). The answer says what happened to
+each key: `entered`, `unmatched` (no field of that name), `omitted`, `requiredEmpty` (always
+empty: a content control is never required) and `rejected` with the reason. Controls that share a
+name are one field and all take the value. A read-only field is refused (`locked`); a locked one
+(cannot be deleted) is still filled. `form.reset` puts the placeholders back. Make and change
+fields with `form.addField` (around the selection), `form.setProps`, `form.deleteField` (the
+control and its content) and `form.removeField` (the control only). `file.restrictEditing {"mode":
+"forms"}` lets a person change only the fields' content (the file's document protection).
+
+Two kinds of field only documents have. A repeating section (`kind` `repeatingSection`, `valueKind`
+`rows`) repeats table rows or paragraphs, such as a contract's goods list: its `value` is a list of
+objects, one per item, and its `fields` are the fields inside an item. `form.fill {"values":
+{"goods": [{"item": "Chair", "price": "40.00"}, {"item": "Desk", "price": "120.00"}]}}` makes one
+item per object (copies of the first item) and fills each; `[]` leaves one empty item. A field
+inside an item answers in the receipt as `goods[1].price`. A building block control (`kind`
+`documentPart`, `valueKind` `document`) takes another `.docx`, such as a letterhead: give it `{"asset":
+"kition-asset:<sha256>", "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}`
+and that document's body takes the control's place with its styles, lists and pictures (not its
+sections, headers or footers). `form.addField {"kind": "documentPart"}` makes one around the
+selected paragraphs.
+
 ## Workflow
 
 1. `doc_inspect` the document: blocks with their ids and texts, the pages, the word count, and a
@@ -249,8 +297,9 @@ whose handlers read the same things; it is not always one namespace):
 | `table` | the table the selection is in (its columns, properties) and each row's and cell's properties; a table style without a name: the styles |
 | the commands that insert at the caret (`page.break`, `table.insert`, `drawing.insert`, `link.insert`, `header.insert`, `field.insert`, …) | tracked changes; cross-references, captions, tables of contents, indexes, Quick Parts, fields: every paragraph's text and properties and the document |
 | the reference commands (`toc`, `footnote`, `endnote`, `caption`, `citation`, `bibliography`, `tableOfFigures`, `index`, `tableOfAuthorities`, `field.updateAll`) and `mailMerge` | every paragraph's text and properties and the document |
+| `form` (`form.fill`, `form.reset`, `form.addField`, `form.setProps`, `form.deleteField`, `form.removeField`) | every paragraph's text and properties and the parts: a field is found by its name in every story |
 | `change`, `spelling`, `file.compare`, `file.combine`, `file.restrictEditing` | the tracked-change commands: the document's revisions and comments; Track Changes and Restrict Editing: the settings |
-| the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`; without `id`, Resolve and Delete act on the thread the selection is in) | the comments |
+| the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`, `comment.accept`, `comment.reject`; without `id`, Resolve, Delete, Accept and Reject act on the thread the selection is in) | the comments; Accept: also the thread's text and the document's tracked changes |
 | the section commands of `page` (`page.pageSetup`, `page.columns`, `page.break`, …), and the commands that find the selection's section (`page.borders`, `arrange.align`, `table.autofit`, `table.fromText`, `header.insert`, `footer.insert`, `header.remove`, `headerFooter.position`) | the last section's properties, the selected paragraphs' properties, and the section breaks from the selection to the end of its section |
 | `arrange.align`, `arrange.wrap`, `shape.effects`, `image` on the objects their `ids` name | the object (`arrange`: where it is and how it wraps; `shape.effects`: its geometry, fill, stroke, effects and text); `image`: the media; and the drawing objects and pictures of the selected paragraphs as a whole, so another program's rotation, resize or crop of one refuses |
 | `theme`, `page.color`, `page.watermark`, `page.borders` | the page colour and the watermark: the settings; the paragraph spacing: the styles; the others: the whole document's content |

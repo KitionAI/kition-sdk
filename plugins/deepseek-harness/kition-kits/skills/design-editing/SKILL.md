@@ -47,7 +47,7 @@ design_run {"path": "Card.kdesign", "steps": [
   {"command": "node.add", "as": "card", "params": {"kind": "frame", "parent": "page:…",
     "frame": {"x": 0, "y": 0, "width": 360, "height": 200},
     "props": {"name": "Card", "fills": [{"kind": "solid", "color": {"rgb": "#FFFFFF"}}], "corners": 16,
-      "layout": {"mode": "vertical", "gap": 12, "padding": [24, 24, 24, 24]}}}},
+      "layout": {"mode": "vertical", "gap": 12, "padding": {"top": 24, "right": 24, "bottom": 24, "left": 24}}}}},
   {"command": "node.add", "as": "title", "params": {"kind": "text", "parent": "$card", "frame": {"x": 0, "y": 0},
     "props": {"text": "Weekly report"}}},
   {"command": "text.style", "params": {"id": "$title", "fontSize": 24, "fontStyle": "Bold"}},
@@ -82,7 +82,7 @@ design_run {"path": "Card.kdesign", "steps": [
 | `design_query` | Reads a layer's stored fields by its id: `fills`, `strokes`, `stroke`, `effects`, `corners`, `layout`, `childLayout`, `constraints`, `kind`, `props`, `text` |
 | `design_commands` | The commands, each with its members |
 | `design_run` | Runs 1 to 50 steps in order; one failing step rolls the whole run back |
-| `design_check` | What is wrong with the design: each diagnostic names its layer (`target.path`, `shape:…`) and page (`target.part`) |
+| `design_check` | What is wrong with the design: each diagnostic names its layer (`target.path`, `shape:…`) and page (`target.part`); `design_inspect` with that `target` as it is and `preview: true` draws the layer |
 | `design_create`, `design_export` | Create a design or export a new file |
 | A prototype movie | `design_export {"path":"Flow.kdesign","to":"Preview.mp4","options":{"duration":3000,"fps":24}}`. Starts at the first flow or first frame. Set `options.ids` to one frame id in an array to choose the start. Video fills, timers and transitions run automatically. Visible video fills loop with sound. Set `options.sourceAudio` to false to mute them. Add music with `options.audio` such as `[{"path":"music.wav","gain":0.25,"loop":true}]`. Cue times (`at`, `offset`, `duration`, `fadeIn`, `fadeOut`) are seconds. No clicks are simulated. |
 | `design_draft_ready`, `design_draft_reopen` | Asks the person to review your draft, or takes it back |
@@ -115,19 +115,19 @@ design_run {"path": "Card.kdesign", "steps": [
 | Value | Form |
 |---|---|
 | `frame` | `{x, y, width, height, rotation?, flipH?, flipV?}`: px in the parent's space (the frame it is in; a group has none of its own), the unturned box turned clockwise about its centre; a read gives `flipV` for a mirror and `shear` (read only) for a skewed layer |
-| A paint (`fills`, `strokes`, `text.style` `fills`) | `{kind: "solid", color, opacity?, blend?, hidden?}`, `{kind: "gradient", shape: linear|radial|angular|diamond, stops: [{position (0-1), color}], from?, to?, width?}` (handles as `[x, y]` in the layer's box, 0-1), `{kind: "image", image, scaleMode?: fill|fit|crop|tile}`, `{kind: "pattern", source: "shape:…", tile?: grid|horizontalHex|verticalHex, scale?, spacing?: [x, y], align?: start|center|end}` (the layer drawn as the tile); a list bottom first, `[]` for none |
+| A paint (`fills`, `strokes`, `text.style` `fills`) | `{kind: "solid", color, opacity?, blend?, hidden?}`, `{kind: "gradient", shape: linear|radial|angular|diamond, stops: [{position (0-1), color}], from?, to?, width?}` (handles as `{x, y}` in the layer's box, 0-1), `{kind: "image", image, scaleMode?: fill|fit|crop|tile}`, `{kind: "pattern", source: "shape:…", tile?: grid|horizontalHex|verticalHex, scale?, spacing?: {x, y}, align?: start|center|end}` (the layer drawn as the tile); a list bottom first, `[]` for none |
 | A colour | `{"rgb": "#RRGGBB", "alpha"?: 0-1}` |
-| `stroke` | `{weight, align: inside|center|outside, sides?: [top, right, bottom, left], capStart, capEnd: none|round|square|lineArrow|triangleArrow|reversedTriangle|circleFilled|diamondFilled, join: miter|bevel|round, miterLimit, dashes: [px], widthProfile?, brush?}` |
-| `effects` | `[{kind: dropShadow|innerShadow, color, offset: [x, y], radius, spread, blend?, showBehind?}, {kind: layerBlur|backgroundBlur, radius}, …]` |
-| `corners` | `{radii: [topLeft, topRight, bottomRight, bottomLeft], smoothing?}` in px, or one number for all four |
-| `layout` | `{mode: horizontal|vertical|grid, gap, crossGap, padding: [top, right, bottom, left], mainAlign: min|center|max|spaceBetween|spaceAround|spaceEvenly, crossAlign: min|center|max|baseline, contentAlign: auto|spaceBetween, wrap, gridColumns, gridRows, columnTracks, rowTracks, strokesIncluded, reverseZ}`; `null` for none |
+| `stroke` | `{weight, align: inside|center|outside, sides?: {top, right, bottom, left}, capStart, capEnd: none|round|square|lineArrow|triangleArrow|reversedTriangle|circleFilled|diamondFilled, join: miter|bevel|round, miterLimit, dashes: [px], widthProfile?, brush?}` |
+| `effects` | `[{kind: dropShadow|innerShadow, color, offset: {x, y}, radius, spread, blend?, showBehind?}, {kind: layerBlur|backgroundBlur, radius}, …]` |
+| `corners` | `{radii: {topLeft, topRight, bottomRight, bottomLeft}, smoothing?}` in px, or one number for all four |
+| `layout` | `{mode: horizontal|vertical|grid, gap, crossGap, padding: {top, right, bottom, left}, mainAlign: min|center|max|spaceBetween|spaceAround|spaceEvenly, crossAlign: min|center|max|baseline, contentAlign: auto|spaceBetween, wrap, gridColumns, gridRows, columnTracks, rowTracks, strokesIncluded, reverseZ}`; `null` for none |
 | `childLayout` | `{sizingH, sizingV: fixed|hug|fill, absolute, minWidth, maxWidth, minHeight, maxHeight, gridColumn, gridRow, gridColumnSpan, gridRowSpan, gridAlignH, gridAlignV}` |
 | `constraints` | `{horizontal: left|right|leftRight|center|scale, vertical: top|bottom|topBottom|center|scale}` |
 | `kind` | the kind's own members: polygon `{count}`, star `{count, innerRatio}`, ellipse `{start, sweep, inner}` (degrees, ratio), text `{align, verticalAlign, autoResize, paragraphSpacing, paragraphIndent, listSpacing, hangingPunctuation, hangingList, leadingTrim, maxLines, features}`, section `{contentsHidden}`, component `{description}`, instance `{props}` |
 | `props` | `{blend, clip, isMask, maskType, grids, exports, boolOp, constrainProportions, pluginData}` |
 | `text`, `d` | a text layer's characters; a vector's SVG path data |
 | `opacity` | 0 to 1 |
-| A comment's `anchor` | `{page: "page:…", point: {x, y}}`, or `{ids: ["shape:…"], point: {x, y}}` on a layer |
+| A comment's `anchor` | `{page: "page:…", point: {x, y}}`, or `{ids: ["shape:…"], point: {x, y}}` on a layer; a thread on words of a text layer is on the layer with the words as `quote` (`{ids: ["shape:…"], quote: "…"}`), and `comment.list` gives them back |
 
 ## What an agent does not do here
 

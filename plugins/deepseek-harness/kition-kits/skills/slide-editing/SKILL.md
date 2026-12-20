@@ -246,7 +246,7 @@ What writes hold depends on the call path:
   facts they copy, while the session buffer itself remains a limit below.
 - Themes/design/masters hold changed properties and refit inputs. Transition propagation holds
   its source and destination slide list; animation paths hold the addressed animation or list.
-  Comment ordinal paths hold thread identity and addressed slide position; anchored additions
+  Comment threads are held by their identity (`thread:<id>`); anchored additions
   hold anchor identity/existence and its address when positional, allowing content-only edits.
   Fields and hyperlinks add footer/layout inputs, edited text inputs, destination place and
   destination title only on paths that use it. Poster extraction holds
@@ -318,9 +318,14 @@ A comment thread is on a slide, on a shape of it, or on text of a shape, at a po
 0>", point: {x, y}, range: {start, end}}`, each part optional (without `anchor`, the selected
 shape or the current slide); `range` is characters of the shape's text, one between paragraphs,
 and follows the text as it is edited. `comment.list` lists
-every thread with its `id`, its anchor and its comments; `comment.reply`, `comment.edit`,
-`comment.resolve`, `comment.delete` and `comment.move` name a thread by that `id`, and
-`comment.edit` and `comment.delete` one of its comments by `comment`. `file.properties` reads the
+every thread with its `id` (`thread:<id>`), its anchor and its comments (each `comment:<id>`);
+`comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete` and `comment.move` name a
+thread by that `id`, and `comment.edit` and `comment.delete` one of its comments by its id as
+`comment`; no other form names them. `comment.add`,
+`comment.reply` and `comment.edit` take `mentions: [{person, name, start, length}]`: the people the
+body mentions, each where it says "@" + their name (letter case aside), `start` and `length` in
+UTF-16 units of the body (as a JavaScript string counts); any other is refused. `comment.edit`
+replaces them: give them again to keep them; without `mentions` the comment mentions no one. `file.properties` reads the
 presentation's facts and metadata; it changes metadata only with `set`.
 
 The kit reads and writes files only in the workspace, through the host: `drawing.insert`'s
@@ -378,7 +383,9 @@ slide_check {"path": "Pitch.kslide"}
 `slide_check` lists what is wrong with the presentation. Each diagnostic has a stable `code`, a
 `severity` (`error`, `warning` or `info`), a `message`, a `target` and, for some, a `fix`: a
 command step to run as it is. Act on the code, not on the message. A `fix` is a suggestion: run it
-only when it is what the person asked for. Every code the kit reports is on the
+only when it is what the person asked for. A diagnostic's `target` (`{part, objectId, path}`)
+previews as it is: `slide_inspect {"path": …, "target": <the diagnostic's target>, "preview": true}`
+draws the slide it is on. Every code the kit reports is on the
 [checks page](/kits/slide/checks/).
 
 | Code | Severity | What to do |

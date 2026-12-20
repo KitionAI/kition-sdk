@@ -55,7 +55,10 @@ A kit whose own format embeds its model writes a ZIP with these entries, in this
 | `meta.json` | DEFLATE | `format`, `formatVersion`, `kit`, `kdm`, `schemaVersion`, `docId`: a host recognizes and indexes the file without loading the kit |
 | `content.json` | DEFLATE | the document's content (section 4) |
 
-- The file holds no asset bytes: pictures, clips and fonts are asset references (section 6).
+- The file holds no asset bytes in place of a reference: pictures, clips and fonts are asset
+  references (section 6). A self-contained file (written where no host keeps attachments: a
+  headless run, a fixture) may also carry a copy of the bytes as top-level `assets/<sha256>`
+  entries; a copy counts only while its bytes hash to its name (attachment standard K3).
 - The file holds no history, no view state, no preview, no save time and no writer name. A
   document saved again unchanged is the same bytes.
 - An entry the format does not define is kept and written back unchanged.
@@ -198,7 +201,7 @@ A kit has up to three kinds of file:
 | Kind | What it is | Saving | Document id, object ids |
 | --- | --- | --- | --- |
 | Kition format | the container of section 3, content not converted | writes `content.json` | both in the file |
-| Interchange format | a format defined elsewhere (`.docx`, `.xlsx`, `.pptx`, `.psd`, `.dxf`, `.pdf`) | rewritten from the model each time; what the model does not hold is kept and written back | none in the file: the host knows it by its own `fileId` (document-data D17), and the KDM state it keeps for the file holds the internal `docId`; object ids are not in the file, the host's KDM state matches them |
+| Interchange format | a format defined elsewhere (`.docx`, `.xlsx`, `.pptx`, `.psd`, `.dxf`, `.pdf`) | rewritten from the model each time; what the model does not hold is kept and written back | the host knows the file by its own `fileId` (document-data D17), and the KDM state it keeps for the file holds the internal `docId`; a format with a place for private data may also carry that `docId` (Photo writes it into a private block of `.psd`/`.psb`, and `file.fork` gives a copy a new one), but it is never the file's identity; object ids are not in the file, the host's KDM state matches them |
 | Text format | plain text (`.md`, `.html`) | the text is the content | none; objects are a projection of the text |
 
 The formats each kit declares in its `kit.json` (`edit`: opened, edited and saved; `view`: opened

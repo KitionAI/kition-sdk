@@ -205,7 +205,7 @@ Parameters:
 | `locale` | string | BCP 47, for example `en-US` or `zh-CN` (host only) |
 | `appearance` | `light` or `dark` | Host only |
 | `reservedShortcuts` | array of shortcut | Host only; see section 8 |
-| `hostServices` | array of string | Host only; the services the host serves to the kit on this connection: `storage` (always), `storage.print` when it prints (section 5.1), `links` and `links.preview` (section 5.4), `kdm-state` (section 5.5), and `fonts` when it lends the fonts installed where it runs (section 5.1a) |
+| `hostServices` | array of string | Host only; the services the host serves to the kit on this connection: `storage` (always), `storage.print` when it prints (section 5.1), `links` and `links.preview` (section 5.4), `kdm-state` (section 5.5), `fonts` when it lends the fonts installed where it runs (section 5.1a), and `history.readBlob` when it keeps the bytes of earlier states (section 5.1) |
 | `features` | array of string | Optional; protocol features the client asks for on this connection: `time.seconds` (below). A kit lists the ones it grants in this connection's `capabilities.features` and ignores the others |
 
 Result:
@@ -367,6 +367,7 @@ host connection carries them; an agent client never serves them.
 | `storage.release` | `handles` | `{}` |
 | `storage.print` | `data` (base64 PDF) and `title`, or `handle` and `title`; only with `hostServices` `storage.print` | `{ printed }` |
 | `storage.revoked` | notification, host to kit: `handles` | |
+| `history.readBlob` | `token` (the `history` token the host passed in the `context.covered` request it is answering; valid only during that request), `hash` (the blob's SHA-256), `offset`, `length` (at most 1 MiB; `0` asks only whether the bytes are there); only with `hostServices` `history.readBlob` | `{ available: true, hash, size, data }`, `data` base64; or `{ available: false, reason }`, `reason` one of `invalid-token`, `basis-expired`, `capture-unavailable`, `not-at-basis`, `bytes-unavailable`, `invalid-range`, `unsupported` |
 
 - Lent files (E5): the kit's binding answers its engine's
   `kition_kit::host::read_range(path, …)` from `storage.read` on the handle
@@ -553,6 +554,20 @@ A kit built on the Kit Data Model lists these features in `kit.initialize`'s
 The batch and the KDM state methods are specified in
 [the object model reference](object-model.md) (Headless kits); diagnostics in
 [`KitAgent 1.4`](../sets/agent.md) A21 to A23.
+
+A kit also answers these `model.*` methods, specified elsewhere:
+`model.version`, `model.changes`, `model.derived` and `model.carried`
+(below); `model.readBlob` (`documentId`, `hash`, `offset`, `length`: a
+blob's current bytes, [historical blob bytes](../data-model.md#historical-blob-bytes));
+`model.reconcileComments` and `model.state` (the document data a host keeps
+beside the file, features of the same names; the host's only, refused on an
+agent's connection; [document data](../../sdk/document-data.md)); and
+`model.touchedObjects`, `model.liveStart`, `model.liveExport`,
+`model.liveReceive` and `model.liveAccept` ([the engine
+guide](../kits/engine.md)). `kition-kit-server` passes every `model.*`
+request to the kit's backend (`KitBackend::model`); `kition-headless`
+answers them for a kit built on it, and a method it does not serve answers
+`-32601 method not found`.
 
 ### Versions and change sets
 

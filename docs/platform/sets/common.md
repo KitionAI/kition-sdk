@@ -318,8 +318,11 @@ frame of a timeline, a design's layer); every kit reads them back as it wrote th
   refusal for someone else's comment is `invalid-params: … only its author …`,
   and every write of one who may only view is `read-only`. The editor's
   panel shows only what the rule allows (Edit on their own comments, Delete
-  on any for `edit`, on their own for `comment`). An agent has the role of
-  the person it acts for. There is no per-kit or per-host switch; a host
+  on any for `edit`, on their own for `comment`). An agent's role is bounded
+  by the role of the person it acts for: it never may do more. A host may
+  allow it less: the embed's agent port writes only in `edit` mode, and in
+  `comment` and `view` it reads and every write is `read-only`
+  ([`KitEmbed`](embed.md) EM32). There is no per-kit or per-host switch; a host
   that wants a stricter rule (only authors delete) gives the person a
   narrower role.
 

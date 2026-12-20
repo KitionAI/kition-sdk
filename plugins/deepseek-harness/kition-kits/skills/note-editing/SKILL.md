@@ -1,6 +1,6 @@
 ---
 name: note-editing
-description: "Create, inspect, edit and check a note (Markdown (.md)) with the Kition Note kit's tools: text, sections, tasks, tables, properties, links, comments and templates, each object named by the id note_inspect lists; `text.replace` writes text. Use when the user asks to make, read, change, review or fix Markdown (.md) files in this project."
+description: "Create, inspect, edit and check a note (Markdown (.md)) with the Kition Note kit's tools: text, sections, tasks, tables, properties, links, comments and variables, each object named by the id note_inspect lists; `text.replace` writes text. Use when the user asks to make, read, change, review or fix Markdown (.md) files in this project."
 ---
 
 <!-- Generated from kition-note agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -127,7 +127,9 @@ with one-inch margins); it never replaces a file.
   `{id, position, markdown}`, or `{markdown}` alone for the end of the note; `table.add` the same way.
 - **Comment threads** are `thread:…` and comments `comment:…`, as
   [`comment.list`](/kits/note/commands/comment.list/) reads them; a thread's `anchor` reads back as
-  it is written.
+  it is written, and then follows its text: text written before it moves it, text written inside it
+  widens it, a part of it deleted narrows it, and its `quote` is the text it covers now. When all of
+  its text is gone the thread stays, `orphaned`, with the quote it had.
 
 ### What an id promises
 
@@ -179,8 +181,8 @@ inside the moved section: the section moves with that edit.
 Limits of these checks:
 
 - Comment threads are not in the `.md`. When a program saves the file while you work, the server
-  reads it again and keeps the threads, each found again by the text it quotes; a thread whose text
-  is gone stays (`comment.list` says `orphaned`), and `others` says so on the note's change
+  reads it again and keeps the threads, each found again by the text it quotes (or, that text edited,
+  on what is left of it); a thread whose text is gone stays (`comment.list` says `orphaned`), and `others` says so on the note's change
   (`comment thread thread:… orphaned`). When the server has restarted, the threads are gone: a
   write naming one is refused `unknown`.
 - A write by no place after others changed the note is compared on the note's text at your

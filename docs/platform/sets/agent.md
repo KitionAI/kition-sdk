@@ -70,7 +70,7 @@ run's mode.
 | `<prefix>_hit` | `path`, `x`, `y`, `space?` (`preview`, the default, or `document`), `page?`, `target?`, `scale?`, `maxSize?`, `draft?` | `{ hits: [{ id, type?, bounds, page? }] }`, topmost first (A31) |
 | `<prefix>_query` | `path`, `objects?` (ids; `root` is the root, the default), `follow?` (a field path from the first object: field names and list or tree positions joined with dots, `slides.0.shapes`), `fields?`, `limit?`, `describe?` (also answer the object types and their JSON Schema), `draft?` | The objects read |
 | `<prefix>_commands` | `path`, `query` (keywords to match in a command's id, title, or description) | Matching command ids with their parameters |
-| `<prefix>_run` | `path`, `steps` (1 to 50 of `{ command, params?, on?, at?, as? }`: `on` the ids of the objects the step acts on, as `<prefix>_inspect` lists them; `at` `{ part?, time? }`, where it acts; `as` a name for the object the step creates, which a later step of the run gives as `"$name"` where it takes an id), `target?` (the part every step acts on unless its `at.part` says another), `save?` (default `true`; a draft is never saved), `draft?` | The steps' results (a named step's entry also gives its `as` and the `id` that name stands for); the kit's selection and current part are as they were before the call (Kit Process Protocol section 7a) |
+| `<prefix>_run` | `path`, `steps` (1 to 50 of `{ command, params?, on?, at?, as? }`: `on` the ids of the objects the step acts on, as `<prefix>_inspect` lists them; `at` `{ part? }`, the part it acts in (a time is the command's own parameter, in seconds; `at.time` is refused); `as` a name for the object the step creates, which a later step of the run gives as `"$name"` where it takes an id), `target?` (the part every step acts on unless its `at.part` says another), `save?` (default `true`; a draft is never saved), `draft?` | The steps' results (a named step's entry also gives its `as` and the `id` that name stands for); the kit's selection and current part are as they were before the call (Kit Process Protocol section 7a) |
 | `<prefix>_batch` | `path`, `ops` (object-model operations, [`KitObjectModel 1.0`](object-model.md)), `load?` (objects to read back after the batch: `{ target, fields? }`), `save?`, `draft?` | The batch's result |
 | `<prefix>_check` | `path`, `draft?` | `{ diagnostics }` and a summary (A22) |
 | `<prefix>_create` | `path` (the new file), `kind?` (the `id` of a `creates` entry), `from?` (a template file to start from), `size?` | `files` (A30) |
@@ -499,7 +499,7 @@ port (section 8.4) instead.
   | `kit.changed` | host → harness | A document changed (revision, by person or agent) |
 
   A `kit/call` `run` on an editor that lists `context` gives each step its
-  `context` (`{ on?, part?, time? }`), planned as the headless path plans it;
+  `context` (`{ on?, part? }`), planned as the headless path plans it;
   the editor runs the step in an editor state of the agent's own (Kit UI
   protocol section 2), so the person's selection, part and time do not move.
   An editor that lists `changes` answers the `kit/call` tools `version` (`{}`)

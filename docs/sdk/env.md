@@ -7,6 +7,274 @@ deeper: agent.md, ../platform/sets/object-model.md, ../platform/kits/call-contex
 
 # A kit as an environment: tasks, rewards, traces
 
+`kition-env` (a Rust library) and its command line `kit-env` make any kit that the kits server
+runs headless a training and evaluation environment, with no code for that kit. From a folder of
+files it **generates** editing tasks with ground truth, **scores** an attempt with a reward that
+includes "nothing else changed", and **emits** traces of solved tasks. Everything is
+deterministic and offline: no model is called.
+
+What a kit needs: a headless executable and a `kit.json` that declares `agent.objectModel`, so
+that the server serves `<prefix>_query` and `<prefix>_batch` (see [agent.md](agent.md) and the
+[object model](../platform/sets/object-model.md)). The environment is not an agent: the
+generator, a setup of operations and the oracle's operations run `<prefix>_batch` on the
+environment's own path (`kition_kits::tools::call_as_environment`), whether or not the kit offers
+it to agents (`agent.batch`, which every Kition kit leaves off); an agent's call of an unoffered
+`<prefix>_batch`, and an agent's step that names it in an episode, are refused. The kit also needs
+the ids its tasks and receipts name objects by to survive saving and reopening the file: tool ids (`toolId` in the schema,
+KitObjectModel OM9) count, so a kit that mints new object ids for its other objects on every
+read (a text body, a paragraph, a layout) qualifies; a kit that declares no tool ids needs stable
+object ids. Objects of a kit that declares tool ids and that have none (a shape on a slide
+layout, a paragraph) are never sampled (counted as `no-tool-id`); their changes are told under
+the object holding them, as receipts tell them. States read again are compared by pairing their
+objects as two reads of a file are (`kition_kdm::reread::diff_paired`), never by object id. An
+object with a tool id that a json value or a map names by its object id (a connector's
+`look.kind.start`, a click action's slide) is named there by its tool id, which the kit answers
+for it, so a reopen that mints new object ids does not read as a change there.
+`<prefix>_check` gives the diagnostics; a kit without it can still generate and score, with
+`diagnostics` always 1.
+
+## Generating tasks
+
+The examples on this page use the Slide kit, whose object model shows every kind of edit. The
+other kits work the same way (`--kit kit.note`, `--kit kit.table`, `--kit kit.sheet`, ...).
+
+```sh
+kit-env generate --workspace corpus/ --kit slide --seed 7 --count 200 --inverse-share 0.3 \
+  --kits-dir kits > tasks.jsonl
+```
+
+For each task, in turn over the workspace's files the kit edits (sorted by path, hidden folders
+skipped), a sampler seeded by `seed` and the task's index reads the file's object model through
+the agent's tools (`<prefix>_query` with `describe: "*"`, then every object reachable from the
+root) and picks an edit kind, then an edit of that kind:
+
+| Kind | Edit | On |
+| --- | --- | --- |
+| `set-field` | a scalar field to another valid value: another of an enum's values, the other truth value, an integer or number a small step away, or a value the same string field has on another object of the type | enum, boolean, integer, number and string fields other than the object's label and those its schema marks `"sample": false`; also of an object without a tool id that one with a tool id holds, written through it at a path (`{ op: "set", target: <shape>, field: "body.paragraphs.0.text" }`), and a number in its json field, at its top or one member down (a property's `value.v`) |
+| `replace-text` | the object's label to a word of a built-in vocabulary | the label: the type's declared `"label"` (a field or a member of a json field, `props.name`), else its `text` field, else its first string field named `text`, `name`, `title`, `label`, `caption` or `content` |
+| `delete` | delete the object | an object a list holds that holds no objects itself |
+| `move` | to another index in its list, or into the same list field of another object of its parent's type | an object a list holds |
+| `create` | a new object at a sampled index, with stored values of an object of its type and its label from the vocabulary; containers are replayed through their edit forms | a list field whose item type is not read-only |
+
+Never sampled as field edits: read-only types and fields (OM8), the field holding a type's tool id (OM9), the
+enum of `readOnlyWhen` and the objects it makes read-only, and objects a person cannot name (no
+list holds them; counted as `not-describable`). Derived values declared by the type and
+reported with `~` are never written back. Creation copies immutable registers from
+a same-type example; it does not sample edits to those registers. Keep editor-state fields outside the model.
+
+Each sampled edit runs as one `<prefix>_batch` on a copy of the file in a workspace of the
+generator's own (the source files are never changed). It becomes a task only when every check
+holds; otherwise it is discarded, recorded in the next task's `resampled` with its reason, and
+another edit is sampled (8 attempts a task):
+
+| Reason | The edit was discarded because |
+| --- | --- |
+| `refused` | the kit refused the batch |
+| `new-error` | `<prefix>_check` reports an error diagnostic the file did not have |
+| `no-change` | the receipt is empty |
+| `no-receipt` | the kit answered no change set (`changesUnavailable`: it reports no `model.version` and `model.changes`) |
+| `receipt-differs` | the receipt is not the difference of the file's states read again after saving |
+| `long-text` | the change set shows a value only in part (a text over 80 characters, a blob) |
+| `not-replayable` | the receipt's own operations do not remake the edit on a fresh copy |
+| `inverse-not-restorable` | (inverse tasks) undoing the edit does not restore the original state |
+| `not-describable` | an object the instruction names cannot be named unambiguously |
+| `no-value` | the sampled field has no other value to take |
+| `effect-differs` | (set-field, replace-text) the write changed more than that field: objects created, deleted or moved, or other objects changed (setting an item's `kind` remakes it and its layer goes), so the instruction would not say what it does  |
+| `instruction-incomplete` | the stored effects contain more than the instruction's single edit, creation, move or deletion, including effects on fields marked `sample: false`  |
+
+The receipt of the accepted batch (`changes`, as [agent.md](agent.md) describes it) is the ground
+truth, with derived metadata removed and creation text restored to its saved runs. An **inverse**
+task (`--inverse-share` of them) starts from the edited file and asks to restore what the edit
+changed; its ground truth is the receipt of restoring it. A deleted object cannot come back
+with its id, so `delete` makes forward tasks only.
+
+### The task record
+
+One JSON object a line, keys sorted:
+
+| Key | Value |
+| --- | --- |
+| `id` | the first 16 hex digits of SHA-256 over the file's bytes, the seed and the index (little-endian 64-bit) |
+| `kit` | the kit's id (`kit.slide`) |
+| `file` | the file, relative to the workspace, `/`-separated |
+| `seed`, `index` | the run's seed and the task's place in the run |
+| `kind` | `set-field`, `replace-text`, `delete`, `move` or `create` (the forward edit's, for an inverse task) |
+| `instruction` | one sentence (below) |
+| `groundTruth` | the change set: `{ created, changed, moved, deleted }` |
+| `inverse` | whether the task starts from the edited file |
+| `setup` | inverse tasks only: what makes the edited file from `file`: `<prefix>_batch` operations (`{op, …}`), or `<prefix>_run` steps (`{command, params?, on?, at?, as?}`) |
+| `solution` | what makes the ground truth from the task's starting file, checked when the task was made: `<prefix>_batch` operations, or `<prefix>_run` steps. Generated tasks hold operations; run steps are for tasks recorded or written for a kit whose agents edit through commands |
+| `bindings` | tasks that create objects: recorded id -> the batch `ref` or run step name (`as`) that creates it |
+| `resampled` | the edits discarded before this one: `[{ kind, reason, message? }]` (`message`: the tool's own words where it refused the edit) |
+
+The same files, seed and options choose the same samples and instructions. Kits
+with deterministic allocation give byte-identical lines; a kit that allocates
+random ids may give different ids in creation receipts while the task id and
+the requested edit remain the same.
+
+### Instructions
+
+Instructions are filled templates, one per edit kind and direction, not natural language. They
+name objects as a person reads them in `<prefix>_inspect` and `<prefix>_query`, never by id:
+by type (`TextBox` reads `text box`), by its label when no sibling in its list has the same
+(`the shape that says "Q3 revenue"`), else by its place among its siblings (`the 2nd shape, which
+says "Same"`), and where it is, by the type and position of each object holding it (`On slide
+3`). A type without a label is named by position (`slide 3`). The words name the field the quoted
+label is: "says" only for text content (a `text` field, or a string field named `text` or
+`content`); a `name` is quoted as `the shape named "TextBox 1"`, a `title` as `titled`, a `label` as
+`labelled`, a `caption` as `captioned`.
+
+```text
+On slide 1, change the text of the shape that says "Q3 revenue" to "Q4 revenue".
+On slide 2, change the color of the 3rd shape, which says "Same", to "red".
+On slide 1, delete the shape that says "Body".
+Move the shape on slide 1 that says "Footer" to slide 2, at position 2.
+On slide 3, add a new shape with text "Key results" at position 1.
+On slide 1, the text of the shape that says "Budget" was changed; change it back to "Body".
+On slide 2, the shape that says "Next steps" was added; delete it.
+```
+
+## Scoring
+
+```sh
+kit-env score --task task.json --before deck.kslide --after attempt.kslide --kits-dir kits
+```
+
+The scorer reads both files through the kit (in a workspace of its own) and compares their
+states with the SDK's change sets, so an attempt scores the same whether it was made with the
+kit's tools or by any program that rewrote the file. It cuts the ground truth and the attempt's
+change set into units: each changed field, each created object (its type and list; its id is the
+kit's to give), each moved and each deleted object.
+
+```text
+reward = intended × preserved × diagnostics
+```
+
+| Component | Value |
+| --- | --- |
+| `intended` | the share of the ground truth's units the attempt made with the right values: a field's value after; a created object's index and values (fields the kit keeps aside); a moved object's place. Texts are compared trimmed and in Unicode normalisation form C, or as they are with `--exact` |
+| `preserved` | `1 / (1 + n)`, `n` the number of objects the attempt changed beyond the ground truth's units; 1 when nothing else changed |
+| `diagnostics` | 1 when the attempt brought no new error diagnostic (by code and target), else 0 |
+
+The answer also lists `matched` and `expected` units, the `missing` units, the `collateral`
+changes (`{ change, id, type, field, before, after, … }`) and the `newErrors`, so a trainer can
+weigh the three components otherwise. Doing nothing scores 0 (`intended` 0); the right edit with
+one unrelated object changed scores 0.5. `score_changes` scores an attempt's own receipt
+(`changes` and `diagnostics.new`) instead, for a caller that trusts it.
+
+## Traces
+
+```sh
+kit-env trace --tasks tasks.jsonl --workspace corpus/ --kits-dir kits [--find] > traces.jsonl
+```
+
+A solver picks each next tool call from the observation and the steps so far; the built-in
+oracle replays the ground truth the way an agent works: `<prefix>_inspect` with a preview, the
+task's solution in one call (its receipt says what it changed), `<prefix>_check`. A solution of
+operations goes through `<prefix>_batch` on the environment's path (the oracle is the
+environment replaying its own ground truth, `Solver::is_environment`, so it does so for a kit that
+offers agents no `<prefix>_batch` too), one of run steps through `<prefix>_run`. With `--find` it first reads the object
+model, `<prefix>_query` with `describe: "types"` and then the objects each read names, until every
+object its solution names (an operation's targets; a run step's `on`) has been answered by a read,
+so the trace shows how the targets were found rather than only naming them.
+
+One JSON object a line, emitted only when the reward is 1:
+
+```text
+{ "task": { …the task record… },
+  "steps": [{ "tool": "slide_inspect", "arguments": { … }, "result": { … } }, …],
+  "reward": { "reward": 1, "intended": 1, "preserved": 1, "diagnostics": 1, … } }
+```
+
+A result is the tool's output, or its failure (`{ error, … }`); previews are `previews: [{
+caption, png }]`, and every image (a PNG in base64 or a `data:image/…` URL) is replaced by
+`sha256:<hex>` of its bytes.
+
+`kit-env stats --tasks tasks.jsonl` answers `{ tasks, forward, inverse, kinds, resampled,
+resampledKinds }`: tasks per kind, and the discarded edits by reason (and by kind and reason).
+
+## The environment API
+
+```rust
+let mut env = Environment::new(kit, Path::new("corpus"));
+let observation = env.reset(&task).await?; // { task, instruction, path, workspace, tools }
+let step = env.step("slide_run", json!({ "steps": [...] })).await?; // { arguments, result, done }
+let reward = env.score().await?;
+```
+
+`reset` starts an episode in a fresh temporary workspace holding the task's file (an inverse
+task's edited by its `setup`) and ends the last one, removing its workspace. `step` passes one
+call to the kit's agent tools on that workspace (`path` defaults to the task's file; a tool that
+is not the kit's is an error, a path outside the workspace is the tool's refusal; recorded ids are
+bound as above, and `arguments` is what was sent) and says `done`
+once the step budget (32 unless set) is spent. `score` saves unsaved edits and answers what the
+standalone scorer answers for the file as the episode started and as it is now.
+
+Agent-environment frameworks of the reset/step style (an episode starts from a task and answers
+an observation; each action is a step; a terminal reward) wrap it directly: the action is a tool
+name and its arguments, the observation is the step's `result`, and the reward is `score()` at
+the end of the episode (or after any step, for shaped rewards). The library has no transport and
+no server; it makes no claim of conformance to any framework's interface.
+
+## Command line
+
+| Command | Does |
+| --- | --- |
+| `generate --workspace <dir> --kit <id or extension> --seed <n> --count <n> [--inverse-share 0.3] [--kinds <kind>,…]` | tasks on standard output; a summary (tasks, tasks given up, resampled reasons, objects not sampled) on standard error |
+| `score --task <file\|-> --before <file> --after <file> [--exact]` | the reward as JSON; the task file holds one task |
+| `trace --tasks <tasks.jsonl> --workspace <dir> [--find]` | the oracle's verified traces |
+| `stats --tasks <tasks.jsonl>` | the counts above |
+
+Kits are found as `kition serve` finds them with `--kit` and `--kits-dir` ([headless.md](headless.md)):
+`--executable <path>` (repeatable), `--kits-dir <folder>`, `KITION_KIT_<KIT>_BINARY`. Exit codes: 0 done, 1 failed (a kit, a file), 2 wrong usage
+(with the usage on standard error).
+
+## Limits, and what a kit can add
+
+- Only the generic edits above, written through the object model. A kit's commands (`<prefix>_run`
+  steps that format, lay out or recompute) are not sampled; a kit could later offer command-level
+  edits with their own validity rules, or task kinds of its domain (fix a formula, retime a clip).
+- Words a kit can give: a type's `"label"` (`props.name`) names its objects and the
+  objects holding others (`on the sequence named "Sequence 01"`); a field's `"display": { "kind":
+  "time", "perSecond", "fps"? }` shows its values in instructions as timecodes (`00:00:05:00`), the
+  ground truth and scores keeping them as stored; `"sample": false` prevents choosing a field
+  but does not hide its consequences from completeness checks. A
+  hook through which a kit formats any value its own way is not built: the declaration covers
+  times, and a hook would be a protocol request per value worded.
+- Instructions are templates: "change the color of … to "red"" is not how people phrase every
+  request. A kit's own words for its types and fields (a display name in its schema) would make
+  them read better; today they are the schema's names in words.
+- A label is guessed from field names; a kit could mark the field that says what an object is.
+- Derived `~` values are skipped. The schema has no editor-state mark; keep editor state out
+  of persistent model fields.
+- Objects are named by the ids the tools use. A kit without tool ids whose object ids change when
+  the file is reopened cannot be compared from files: `generate` reads each file twice and refuses
+  such a kit at once, saying so; a kit with tool ids is refused when they change.
+- Objects without a tool id are addressed through the object with one holding them:
+  `set` and `text.set` take `field` as a path from the target through owning fields (a ref or map
+  declared `owns`, a list by index; not a tree) to a field of a held object, positional
+  (`props.children.2.children.7.value.v`) or in the kit's words where the types on the way declare
+  `pathName` (`transform/opacity.value.v`), past a json field into its value; `kition_kdm::batch`
+  and `@kition/sdk/kdm` `batch.ts` resolve them alike (shared fixture `batch-paths.json`). Receipts
+  name such a change at that path, so `ops_for` replays it as is, and the premise guard's premise
+  for the op is that path. The sampler adds held objects' scalar fields as `set-field`
+  candidates, named through their holder (`change the text of the 1st paragraph of the shape that
+  says "Q3"`, `change the value v of "transform/opacity" of the layer named "L5"`). A path whose
+  first name has no `/` is read as positional: a node named in the kit's words at the top of its
+  tree (`transform.value`) is reached by its position only. A held `text` field (rich text) is not
+  sampled: `ops_for` replays a receipt's path with `set`.
+- An object a ref declared `owns` holds (a video kit's sequence in its project item, a motion
+  kit's comp in its item) is named through its holder: the clips of a sequence read `In track 1 in
+  video tracks on item 2 on bin 1`. A tree's nodes have places among their siblings.
+  The object itself (the sequence) is not named, and counts as `not-describable`.
+- A type with no label field (a video kit's clip: `start`, `duration`, `sourceIn`, no name) is
+  named by its position only (`the 3rd clip`): a kit makes such tasks read better by giving the
+  type a label field the tools show (a clip's `name`, its source's name), or a `pathName`.
+- Texts longer than 80 characters are shown in change sets as excerpts, so edits of them are not
+  sampled.
+
+## Changes
+
 An object type may declare `creation.fields`, a valid seed for
 required immutable fields even when no same-type object exists. Otherwise
 creation continues to copy immutable content from a same-type example and
@@ -456,269 +724,3 @@ from number/integer model fields, including held fields. It samples a different
 valid value on that step inside the bounds, or skips the candidate when none
 is available. Kits with quantized file values implement
 `KitDocument::batch_settler` so ground truth already names the stored value.
-
-`kition-env` (a Rust library) and its command line `kit-env` make any kit that the kits server
-runs headless a training and evaluation environment, with no code for that kit. From a folder of
-files it **generates** editing tasks with ground truth, **scores** an attempt with a reward that
-includes "nothing else changed", and **emits** traces of solved tasks. Everything is
-deterministic and offline: no model is called.
-
-What a kit needs: a headless executable and a `kit.json` that declares `agent.objectModel`, so
-that the server serves `<prefix>_query` and `<prefix>_batch` (see [agent.md](agent.md) and the
-[object model](../platform/sets/object-model.md)). The environment is not an agent: the
-generator, a setup of operations and the oracle's operations run `<prefix>_batch` on the
-environment's own path (`kition_kits::tools::call_as_environment`), whether or not the kit offers
-it to agents (`agent.batch`, which every Kition kit leaves off); an agent's call of an unoffered
-`<prefix>_batch`, and an agent's step that names it in an episode, are refused. The kit also needs
-the ids its tasks and receipts name objects by to survive saving and reopening the file: tool ids (`toolId` in the schema,
-KitObjectModel OM9) count, so a kit that mints new object ids for its other objects on every
-read (a text body, a paragraph, a layout) qualifies; a kit that declares no tool ids needs stable
-object ids. Objects of a kit that declares tool ids and that have none (a shape on a slide
-layout, a paragraph) are never sampled (counted as `no-tool-id`); their changes are told under
-the object holding them, as receipts tell them. States read again are compared by pairing their
-objects as two reads of a file are (`kition_kdm::reread::diff_paired`), never by object id. An
-object with a tool id that a json value or a map names by its object id (a connector's
-`look.kind.start`, a click action's slide) is named there by its tool id, which the kit answers
-for it, so a reopen that mints new object ids does not read as a change there.
-`<prefix>_check` gives the diagnostics; a kit without it can still generate and score, with
-`diagnostics` always 1.
-
-## Generating tasks
-
-The examples on this page use the Slide kit, whose object model shows every kind of edit. The
-other kits work the same way (`--kit kit.note`, `--kit kit.table`, `--kit kit.sheet`, ...).
-
-```sh
-kit-env generate --workspace corpus/ --kit slide --seed 7 --count 200 --inverse-share 0.3 \
-  --kits-dir kits > tasks.jsonl
-```
-
-For each task, in turn over the workspace's files the kit edits (sorted by path, hidden folders
-skipped), a sampler seeded by `seed` and the task's index reads the file's object model through
-the agent's tools (`<prefix>_query` with `describe: "*"`, then every object reachable from the
-root) and picks an edit kind, then an edit of that kind:
-
-| Kind | Edit | On |
-| --- | --- | --- |
-| `set-field` | a scalar field to another valid value: another of an enum's values, the other truth value, an integer or number a small step away, or a value the same string field has on another object of the type | enum, boolean, integer, number and string fields other than the object's label and those its schema marks `"sample": false`; also of an object without a tool id that one with a tool id holds, written through it at a path (`{ op: "set", target: <shape>, field: "body.paragraphs.0.text" }`), and a number in its json field, at its top or one member down (a property's `value.v`) |
-| `replace-text` | the object's label to a word of a built-in vocabulary | the label: the type's declared `"label"` (a field or a member of a json field, `props.name`), else its `text` field, else its first string field named `text`, `name`, `title`, `label`, `caption` or `content` |
-| `delete` | delete the object | an object a list holds that holds no objects itself |
-| `move` | to another index in its list, or into the same list field of another object of its parent's type | an object a list holds |
-| `create` | a new object at a sampled index, with stored values of an object of its type and its label from the vocabulary; containers are replayed through their edit forms | a list field whose item type is not read-only |
-
-Never sampled as field edits: read-only types and fields (OM8), the field holding a type's tool id (OM9), the
-enum of `readOnlyWhen` and the objects it makes read-only, and objects a person cannot name (no
-list holds them; counted as `not-describable`). Derived values declared by the type and
-reported with `~` are never written back. Creation copies immutable registers from
-a same-type example; it does not sample edits to those registers. Keep editor-state fields outside the model.
-
-Each sampled edit runs as one `<prefix>_batch` on a copy of the file in a workspace of the
-generator's own (the source files are never changed). It becomes a task only when every check
-holds; otherwise it is discarded, recorded in the next task's `resampled` with its reason, and
-another edit is sampled (8 attempts a task):
-
-| Reason | The edit was discarded because |
-| --- | --- |
-| `refused` | the kit refused the batch |
-| `new-error` | `<prefix>_check` reports an error diagnostic the file did not have |
-| `no-change` | the receipt is empty |
-| `no-receipt` | the kit answered no change set (`changesUnavailable`: it reports no `model.version` and `model.changes`) |
-| `receipt-differs` | the receipt is not the difference of the file's states read again after saving |
-| `long-text` | the change set shows a value only in part (a text over 80 characters, a blob) |
-| `not-replayable` | the receipt's own operations do not remake the edit on a fresh copy |
-| `inverse-not-restorable` | (inverse tasks) undoing the edit does not restore the original state |
-| `not-describable` | an object the instruction names cannot be named unambiguously |
-| `no-value` | the sampled field has no other value to take |
-| `effect-differs` | (set-field, replace-text) the write changed more than that field: objects created, deleted or moved, or other objects changed (setting an item's `kind` remakes it and its layer goes), so the instruction would not say what it does  |
-| `instruction-incomplete` | the stored effects contain more than the instruction's single edit, creation, move or deletion, including effects on fields marked `sample: false`  |
-
-The receipt of the accepted batch (`changes`, as [agent.md](agent.md) describes it) is the ground
-truth, with derived metadata removed and creation text restored to its saved runs. An **inverse**
-task (`--inverse-share` of them) starts from the edited file and asks to restore what the edit
-changed; its ground truth is the receipt of restoring it. A deleted object cannot come back
-with its id, so `delete` makes forward tasks only.
-
-### The task record
-
-One JSON object a line, keys sorted:
-
-| Key | Value |
-| --- | --- |
-| `id` | the first 16 hex digits of SHA-256 over the file's bytes, the seed and the index (little-endian 64-bit) |
-| `kit` | the kit's id (`kit.slide`) |
-| `file` | the file, relative to the workspace, `/`-separated |
-| `seed`, `index` | the run's seed and the task's place in the run |
-| `kind` | `set-field`, `replace-text`, `delete`, `move` or `create` (the forward edit's, for an inverse task) |
-| `instruction` | one sentence (below) |
-| `groundTruth` | the change set: `{ created, changed, moved, deleted }` |
-| `inverse` | whether the task starts from the edited file |
-| `setup` | inverse tasks only: what makes the edited file from `file`: `<prefix>_batch` operations (`{op, …}`), or `<prefix>_run` steps (`{command, params?, on?, at?, as?}`) |
-| `solution` | what makes the ground truth from the task's starting file, checked when the task was made: `<prefix>_batch` operations, or `<prefix>_run` steps. Generated tasks hold operations; run steps are for tasks recorded or written for a kit whose agents edit through commands |
-| `bindings` | tasks that create objects: recorded id -> the batch `ref` or run step name (`as`) that creates it |
-| `resampled` | the edits discarded before this one: `[{ kind, reason, message? }]` (`message`: the tool's own words where it refused the edit) |
-
-The same files, seed and options choose the same samples and instructions. Kits
-with deterministic allocation give byte-identical lines; a kit that allocates
-random ids may give different ids in creation receipts while the task id and
-the requested edit remain the same.
-
-### Instructions
-
-Instructions are filled templates, one per edit kind and direction, not natural language. They
-name objects as a person reads them in `<prefix>_inspect` and `<prefix>_query`, never by id:
-by type (`TextBox` reads `text box`), by its label when no sibling in its list has the same
-(`the shape that says "Q3 revenue"`), else by its place among its siblings (`the 2nd shape, which
-says "Same"`), and where it is, by the type and position of each object holding it (`On slide
-3`). A type without a label is named by position (`slide 3`). The words name the field the quoted
-label is: "says" only for text content (a `text` field, or a string field named `text` or
-`content`); a `name` is quoted as `the shape named "TextBox 1"`, a `title` as `titled`, a `label` as
-`labelled`, a `caption` as `captioned`.
-
-```text
-On slide 1, change the text of the shape that says "Q3 revenue" to "Q4 revenue".
-On slide 2, change the color of the 3rd shape, which says "Same", to "red".
-On slide 1, delete the shape that says "Body".
-Move the shape on slide 1 that says "Footer" to slide 2, at position 2.
-On slide 3, add a new shape with text "Key results" at position 1.
-On slide 1, the text of the shape that says "Budget" was changed; change it back to "Body".
-On slide 2, the shape that says "Next steps" was added; delete it.
-```
-
-## Scoring
-
-```sh
-kit-env score --task task.json --before deck.kslide --after attempt.kslide --kits-dir kits
-```
-
-The scorer reads both files through the kit (in a workspace of its own) and compares their
-states with the SDK's change sets, so an attempt scores the same whether it was made with the
-kit's tools or by any program that rewrote the file. It cuts the ground truth and the attempt's
-change set into units: each changed field, each created object (its type and list; its id is the
-kit's to give), each moved and each deleted object.
-
-```text
-reward = intended × preserved × diagnostics
-```
-
-| Component | Value |
-| --- | --- |
-| `intended` | the share of the ground truth's units the attempt made with the right values: a field's value after; a created object's index and values (fields the kit keeps aside); a moved object's place. Texts are compared trimmed and in Unicode normalisation form C, or as they are with `--exact` |
-| `preserved` | `1 / (1 + n)`, `n` the number of objects the attempt changed beyond the ground truth's units; 1 when nothing else changed |
-| `diagnostics` | 1 when the attempt brought no new error diagnostic (by code and target), else 0 |
-
-The answer also lists `matched` and `expected` units, the `missing` units, the `collateral`
-changes (`{ change, id, type, field, before, after, … }`) and the `newErrors`, so a trainer can
-weigh the three components otherwise. Doing nothing scores 0 (`intended` 0); the right edit with
-one unrelated object changed scores 0.5. `score_changes` scores an attempt's own receipt
-(`changes` and `diagnostics.new`) instead, for a caller that trusts it.
-
-## Traces
-
-```sh
-kit-env trace --tasks tasks.jsonl --workspace corpus/ --kits-dir kits [--find] > traces.jsonl
-```
-
-A solver picks each next tool call from the observation and the steps so far; the built-in
-oracle replays the ground truth the way an agent works: `<prefix>_inspect` with a preview, the
-task's solution in one call (its receipt says what it changed), `<prefix>_check`. A solution of
-operations goes through `<prefix>_batch` on the environment's path (the oracle is the
-environment replaying its own ground truth, `Solver::is_environment`, so it does so for a kit that
-offers agents no `<prefix>_batch` too), one of run steps through `<prefix>_run`. With `--find` it first reads the object
-model, `<prefix>_query` with `describe: "types"` and then the objects each read names, until every
-object its solution names (an operation's targets; a run step's `on`) has been answered by a read,
-so the trace shows how the targets were found rather than only naming them.
-
-One JSON object a line, emitted only when the reward is 1:
-
-```text
-{ "task": { …the task record… },
-  "steps": [{ "tool": "slide_inspect", "arguments": { … }, "result": { … } }, …],
-  "reward": { "reward": 1, "intended": 1, "preserved": 1, "diagnostics": 1, … } }
-```
-
-A result is the tool's output, or its failure (`{ error, … }`); previews are `previews: [{
-caption, png }]`, and every image (a PNG in base64 or a `data:image/…` URL) is replaced by
-`sha256:<hex>` of its bytes.
-
-`kit-env stats --tasks tasks.jsonl` answers `{ tasks, forward, inverse, kinds, resampled,
-resampledKinds }`: tasks per kind, and the discarded edits by reason (and by kind and reason).
-
-## The environment API
-
-```rust
-let mut env = Environment::new(kit, Path::new("corpus"));
-let observation = env.reset(&task).await?; // { task, instruction, path, workspace, tools }
-let step = env.step("slide_run", json!({ "steps": [...] })).await?; // { arguments, result, done }
-let reward = env.score().await?;
-```
-
-`reset` starts an episode in a fresh temporary workspace holding the task's file (an inverse
-task's edited by its `setup`) and ends the last one, removing its workspace. `step` passes one
-call to the kit's agent tools on that workspace (`path` defaults to the task's file; a tool that
-is not the kit's is an error, a path outside the workspace is the tool's refusal; recorded ids are
-bound as above, and `arguments` is what was sent) and says `done`
-once the step budget (32 unless set) is spent. `score` saves unsaved edits and answers what the
-standalone scorer answers for the file as the episode started and as it is now.
-
-Agent-environment frameworks of the reset/step style (an episode starts from a task and answers
-an observation; each action is a step; a terminal reward) wrap it directly: the action is a tool
-name and its arguments, the observation is the step's `result`, and the reward is `score()` at
-the end of the episode (or after any step, for shaped rewards). The library has no transport and
-no server; it makes no claim of conformance to any framework's interface.
-
-## Command line
-
-| Command | Does |
-| --- | --- |
-| `generate --workspace <dir> --kit <id or extension> --seed <n> --count <n> [--inverse-share 0.3] [--kinds <kind>,…]` | tasks on standard output; a summary (tasks, tasks given up, resampled reasons, objects not sampled) on standard error |
-| `score --task <file\|-> --before <file> --after <file> [--exact]` | the reward as JSON; the task file holds one task |
-| `trace --tasks <tasks.jsonl> --workspace <dir> [--find]` | the oracle's verified traces |
-| `stats --tasks <tasks.jsonl>` | the counts above |
-
-Kits are found as `kition serve` finds them with `--kit` and `--kits-dir` ([headless.md](headless.md)):
-`--executable <path>` (repeatable), `--kits-dir <folder>`, `KITION_KIT_<KIT>_BINARY`. Exit codes: 0 done, 1 failed (a kit, a file), 2 wrong usage
-(with the usage on standard error).
-
-## Limits, and what a kit can add
-
-- Only the generic edits above, written through the object model. A kit's commands (`<prefix>_run`
-  steps that format, lay out or recompute) are not sampled; a kit could later offer command-level
-  edits with their own validity rules, or task kinds of its domain (fix a formula, retime a clip).
-- Words a kit can give: a type's `"label"` (`props.name`) names its objects and the
-  objects holding others (`on the sequence named "Sequence 01"`); a field's `"display": { "kind":
-  "time", "perSecond", "fps"? }` shows its values in instructions as timecodes (`00:00:05:00`), the
-  ground truth and scores keeping them as stored; `"sample": false` prevents choosing a field
-  but does not hide its consequences from completeness checks. A
-  hook through which a kit formats any value its own way is not built: the declaration covers
-  times, and a hook would be a protocol request per value worded.
-- Instructions are templates: "change the color of … to "red"" is not how people phrase every
-  request. A kit's own words for its types and fields (a display name in its schema) would make
-  them read better; today they are the schema's names in words.
-- A label is guessed from field names; a kit could mark the field that says what an object is.
-- Derived `~` values are skipped. The schema has no editor-state mark; keep editor state out
-  of persistent model fields.
-- Objects are named by the ids the tools use. A kit without tool ids whose object ids change when
-  the file is reopened cannot be compared from files: `generate` reads each file twice and refuses
-  such a kit at once, saying so; a kit with tool ids is refused when they change.
-- Objects without a tool id are addressed through the object with one holding them:
-  `set` and `text.set` take `field` as a path from the target through owning fields (a ref or map
-  declared `owns`, a list by index; not a tree) to a field of a held object, positional
-  (`props.children.2.children.7.value.v`) or in the kit's words where the types on the way declare
-  `pathName` (`transform/opacity.value.v`), past a json field into its value; `kition_kdm::batch`
-  and `@kition/sdk/kdm` `batch.ts` resolve them alike (shared fixture `batch-paths.json`). Receipts
-  name such a change at that path, so `ops_for` replays it as is, and the premise guard's premise
-  for the op is that path. The sampler adds held objects' scalar fields as `set-field`
-  candidates, named through their holder (`change the text of the 1st paragraph of the shape that
-  says "Q3"`, `change the value v of "transform/opacity" of the layer named "L5"`). A path whose
-  first name has no `/` is read as positional: a node named in the kit's words at the top of its
-  tree (`transform.value`) is reached by its position only. A held `text` field (rich text) is not
-  sampled: `ops_for` replays a receipt's path with `set`.
-- An object a ref declared `owns` holds (a video kit's sequence in its project item, a motion
-  kit's comp in its item) is named through its holder: the clips of a sequence read `In track 1 in
-  video tracks on item 2 on bin 1`. A tree's nodes have places among their siblings.
-  The object itself (the sequence) is not named, and counts as `not-describable`.
-- A type with no label field (a video kit's clip: `start`, `duration`, `sourceIn`, no name) is
-  named by its position only (`the 3rd clip`): a kit makes such tasks read better by giving the
-  type a label field the tools show (a clip's `name`, its source's name), or a `pathName`.
-- Texts longer than 80 characters are shown in change sets as excerpts, so edits of them are not
-  sampled.

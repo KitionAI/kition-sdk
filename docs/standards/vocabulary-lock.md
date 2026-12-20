@@ -49,10 +49,10 @@ Besides the rules below, the tool reports three rules of the vocabulary under th
 | C3 | **Parameter and read enum values.** An enum in a parameter or a read follows S4. | `tools/vocabulary.mjs` (string values) |
 | C4 | **A parameter has its field's unit.** A parameter with the name of a field the same kit stores has that field's unit. The match is by name. | `tools/vocabulary.mjs` (a declared unit of the same category as the field's; value types are not compared) |
 | X1 | **Read and written under one name.** Within a kit, a concept a read output names one way and a parameter names another is a finding (on the side that departs from the concept list). It applies where a kit's catalogue declares read outputs. | `tools/vocabulary.mjs` (recognised concept names in declared read outputs and parameters); shapes and `set` round trips: `crates/kition-kdm/tests/set_text.rs` and each kit's tests |
-| X2 | **The lock is what the code gives.** `node tools/vocabulary.mjs --check --lock schemas/vocabulary.lock.json` fails when the committed lock differs, byte for byte, from what `--write-lock` writes now. The ordinary gate (`--check` in `.github/workflows/vocabulary.yml`, each kit's Stop hook and CI) does not pass `--lock`, so X2 runs only when asked. | `tools/vocabulary.mjs` (`--lock`); `tools/vocabulary.test.mjs` |
+| X2 | **The lock is what the code gives.** `node tools/vocabulary.mjs --check --lock schemas/vocabulary.lock.json` fails when the committed lock differs, byte for byte, from what `--write-lock` writes now. The ordinary gate (`--check` in `.github/workflows/vocabulary.yml`, each kit's Stop hook and CI) does not pass `--lock`, so X2 runs only when asked. | `tools/vocabulary.mjs` (`--lock`, run by hand: no automatic run passes it, so the lock can drift from the code between runs); `tools/vocabulary.test.mjs` |
 | L1 | **The lock is generated.** `schemas/vocabulary.lock.json` is what `node tools/vocabulary.mjs --write-lock` writes: the concept list, the units per kit, the shared types' members, and every stored, parameter and read entry with its sources. It is not edited by hand. | `tools/vocabulary.mjs` (X2, with `--lock`); review of the pull request |
 | L2 | **The lists change only with the owner's approval.** A change to `schemas/vocabulary.lock.json` or `tools/vocabulary-concepts.json`, and writing the known list again (`node tools/vocabulary.mjs --write-known tools/vocabulary-known.json`, which accepts every current finding), need the owner's approval ([the vocabulary gate](../development.md#the-vocabulary-gate)). | review of the pull request that changes one of these files, for the owner's approval |
-| L3 | **The known list only gets shorter.** A new finding fails `--check`; when a kit clears a finding, its id is deleted from `tools/vocabulary-known.json`. | `tools/vocabulary.mjs` (`--check` fails on a new finding; a stale id is not reported); review for deletions |
+| L3 | **The known list only gets shorter.** A new finding fails `--check`; when a kit clears a finding, its id is deleted from `tools/vocabulary-known.json`. | `tools/vocabulary.mjs` (`--check` fails on a new finding; a `--check` over all 16 kits also fails on a known id that no longer occurs, `stale known finding: <id>`, and a run over some kits notes such an id of its own kits without failing); review for deletions |
 
 ## Why
 
@@ -90,8 +90,7 @@ check as the gate does: `node tools/vocabulary.mjs --kits slide --check`.
 
 | Rule | Where | What it does instead |
 | --- | --- | --- |
-| X2, L1 (lock) | `schemas/vocabulary.lock.json` | Is a draft an earlier run wrote (`status: draft`): it lacks shared types the code has now, such as `kdm.BlendMode`, and `--check --lock` fails on it. |
-| L3 (known list) | `tools/vocabulary-known.json` | Holds 131 ids, of which about 100 no current finding has (31 findings on 2026-12-20). |
+| X2, L1 (lock) | `schemas/vocabulary.lock.json` | Matches what the code generates as of 2026-12-20, but no automatic run passes `--lock`, so a later change to a kit's schema or catalogue leaves it behind until someone runs `--check --lock` and regenerates it. |
 
 ## Changes
 
@@ -100,3 +99,4 @@ check as the gate does: `node tools/vocabulary.mjs --kits slide --check`.
 | 2026-12-06 | The rules S1 to S4, C1 to C4 and X1. |
 | 2026-12-09 | S5, S6 and S7. |
 | 2026-12-20 | First version of this page. X2 (the lock compared with the code, with `--lock`). |
+| 2026-12-20 | L3: a `--check` over all kits fails on a known id that no longer occurs; a single-kit run notes it. The lock regenerated and the known list cut to the current findings. |

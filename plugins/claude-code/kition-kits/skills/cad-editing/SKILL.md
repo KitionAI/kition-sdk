@@ -114,7 +114,7 @@ your draft of the drawing and leave the file as it is; only the person merges or
 | Sheets | `layout.add {name}`, `layout.rename {id, name}`, `layout.delete {id}`, `layout.duplicate {id, name?}`, `plot.pageSetup {layout, paper?, width?, height?, landscape?, margins?, scale?, scaleToFit?, plotStyleTable?, lineweights?}` (a paper or a width and height), `viewport.add {layout, p1, p2}`, `viewport.set {id, scale? or viewHeight?, viewCenter?, locked?, frozenLayers?}` |
 | The drawing | `file.setUnits {lengthFormat?, lengthPrecision?, angleFormat?, anglePrecision?, insertUnits?}`, `file.setLimits {min, max}`, `file.properties {set?: {linetypeScale?, dimensionScale?, pointMode?, pointSize?}}`, `file.audit {fix?}`, `file.purge {kind?}` |
 | Read | `object.query {layout?, kind?, layer?, window?, limit?, offset?}` (every member as `object.set` and `viewport.set` take it), `file.properties {}` (`settings`, `units`, `limits` as `set`, `file.setUnits` and `file.setLimits` take them), `object.measure {extents | distance | intersections}` (points as `{x, y}`) |
-| Comments | `comment.add {anchor, body}` (an anchor `{"ids": ["entity:…"]}` on entities, or `{"page": "layout:model", "point": {"x": 20, "y": 30}}` in a space; `label` names the place), `comment.reply {id, body}` and `comment.resolve {id, resolved?}` on a thread (`thread:…`), `comment.edit {id, body}` on one of your comments (`comment:…`), `comment.list {resolved?, author?, space?}` (an anchor reads as it is written, with the space of its entities). `comment.add` answers `{id: "thread:…"}`, `comment.reply` `{id: "comment:…"}`; a comment is written as you, with your name |
+| Comments | `comment.add {anchor, body}` (an anchor `{"ids": ["entity:…"]}` on entities, or `{"page": "layout:model", "point": {"x": 20, "y": 30}}` in a space; `label` names the place; `quote` on entities is words of the first one's text the comment is about), `comment.reply {id, body}` and `comment.resolve {id, resolved?}` on a thread (`thread:…`), `comment.edit {id, body}` on one of your comments (`comment:…`), `comment.list {resolved?, author?, space?}` (an anchor reads as it is written, with the space of its entities). `comment.add` answers `{id: "thread:…"}`, `comment.reply` `{id: "comment:…"}`; a comment is written as you, with your name |
 | Undo | `edit.undo`, `edit.redo` (your own steps) |
 
 `dimension.add` takes one set of members per `type`: `linear {p1, p2, at, rotation?}` (rotation 0
@@ -131,7 +131,8 @@ command of their own for an agent: compute the geometry and use the create of th
 `cad_inspect {preview: true, target: …}` draws a space (`{"layout": "layout:…"}`; model space when
 left out) fitted to its extents, a `window` (two corners `[{"x": 0, "y": 0}, {"x": 100, "y": 50}]`
 in drawing units of that space, as `object.query`'s window), an entity framed with a margin
-(`{"id": "entity:1A2"}`) or a named view (`{"view": "Front"}`).
+(`{"id": "entity:1A2"}`, or a diagnostic's `target` as `cad_check` gives it,
+`{"path": "entity:1A2"}`) or a named view (`{"view": "Front"}`).
 The answer's `preview` gives `window` (its lower left and upper right corners, in the same form) and
 `unitsPerPixel`: the pixel `px` from the left and `py` from the top is the point
 `x = window[0].x + px * unitsPerPixel`, `y = window[1].y - py * unitsPerPixel`.
@@ -152,7 +153,6 @@ reference's `at`; a dimension's points; a hatch's `patternScale`; a polyline's
 | a text's or an attribute definition's `verticalAlign` `middle` | `center` | the file keeps its own word for it |
 | a text's or paragraph's `text`; a dimension's `textOverride` | the object's `text`, as rich text runs (a paragraph's lines joined by `\P`) | the file keeps rich text |
 | a polyline's `vertices` (points) and `bulges` | `kind.vertices[]` as `{p, bulge, startWidth, endWidth}` | the file keeps one record per vertex |
-| a page's margins `{left, top, right, bottom}` | `data.page.margins` `[left, bottom, right, top]` | the file keeps a list |
 | `file.properties` settings `linetypeScale`, `dimensionScale`, `pointMode`, `pointSize` | `header.LTSCALE`, `DIMSCALE`, `PDMODE`, `PDSIZE` | the file keeps the header as a map of variables |
 
 ## Checks

@@ -435,9 +435,12 @@ format page.
   Desktop, `kition gateway` and headless; document-data standard D17), and
   keeps a document's data by it. A host never names a file by its `docId`, a
   link never stores one ([`KitLinks 1.0`](links.md) section 2: `target.fileId`),
-  and a kit writes it only into the KDM content (C2) and a `.k*` container's
-  `meta.json` (M26), never into an interchange file (`.docx`, `.xlsx`,
-  `.pptx`, `.pdf`, `.dxf`).
+  and a kit writes it into the KDM content (C2) and a `.k*` container's
+  `meta.json` (M26). An interchange format that has a place for private data
+  may carry it too (Photo writes it into a private block of a `.psd` or
+  `.psb`); a copy of such a file made through `file.fork` gets a new one
+  (M7a). Even there it is never the file's identity: that is the host's
+  `fileId`.
 - **M7a** A copy of a document under a new `docId` is a new document:
   `copy_as_new_document(doc_id, actor)` answers a KDM state of `doc_id` with
   the same objects, ids and values, on a new lineage (M14), with an empty
@@ -746,7 +749,7 @@ implementations read it.
 | C9 | Fields the reader's schema does not declare (an object written under another schema version) are kept as they are, and so are objects of types it does not declare. A schema that gains a field, or marks on a text field, writes an older document's bytes unchanged. |
 | C10 | The content holds no version, lineage, actor, origin or time. A **snapshot** (the host's stored state, a draft's base, a new KDM state) is the same encoding with its `version` (C2); a file never holds one. |
 | C11 | A key is written at most once in each JSON object at any depth (object ids, field names, map keys, keys inside `json` values, mark keys, header keys); a reader refuses bytes that repeat one, after decoding escapes (`"a"` and `"\u0061"` are the same key), and never keeps the first or the last. |
-| C12 | `docId` and `lineage` are UUIDs in lowercase hyphenated form. An object id is a non-empty string. A generated one is the UUID v7's 128-bit value in base 62 (digits `0-9`, `A-Z`, `a-z`, in ASCII order), most significant first, left-padded with `0` to exactly 22 characters, so ids compare by their bytes as their values do; ids generated before 2026-12-17 are UUIDs, and a document may hold both forms. An object id that reads as a UUID (in any form a UUID parser accepts) is written in lowercase hyphenated form, and so are the ids a list, a tree, a `ref` field or a map of ids names. The `docId` and `lineage` keep the hyphenated form because hosts name folders after the `docId`, and file systems that ignore case would join two base-62 ids differing only in case. |
+| C12 | `docId` and `lineage` are UUIDs in lowercase hyphenated form. An object id is a non-empty string. A generated one is the UUID v7's 128-bit value in base 62 (digits `0-9`, `A-Z`, `a-z`, in ASCII order), most significant first, left-padded with `0` to exactly 22 characters, so ids compare by their bytes as their values do; ids generated before 2026-12-17 are UUIDs, and a document may hold both forms. An object id that reads as a UUID (in any form a UUID parser accepts) is written in lowercase hyphenated form, and so are the ids a list, a tree, a `ref` field or a map of ids names. The `docId` and `lineage` keep the hyphenated form, which reads the same where case is ignored (two base-62 ids differing only in case would not). Hosts name a document's data folder after the host's `fileId` (document-data D17), never after the `docId`. |
 | C13 | In a file's content, the writer leaves out a list item or a tree node naming no object of the document (a deleted object's list entries stay in the store until the kit removes them), a tree node with its subtree, as reads skip it; a list or tree left with nothing is left out (C5). A file therefore never names a missing object, and a reader refuses a file whose list or tree names one. A snapshot (C10) holds the state exactly, such entries included, so a KDM state loaded from it at its version holds the same state as the one that wrote it and takes the same later changes. |
 | C14 | Arrays and objects nest at most 127 deep, the outer object counted as 1, so a field's value nests at most 124 deep. The writer refuses a value nested deeper (a reader with a recursion limit of 128 reads every file). |
 | C15 | Reading tolerates exactly these departures from the canonical form, and a save writes the canonical form: JSON whitespace between tokens (`\r`, `\t`, spaces, newlines); keys in any order; any valid JSON string escape (`\/`, `\u0041`, a surrogate pair); a number in any JSON form (`5.0`, `1E2`, `-0`, `1.50`), read as the double it denotes; a missing final newline; runs that are empty, adjacent runs with equal marks (merged), `"attributes":{}` and a mark whose value is `null` (dropped), and runs none of which carries a mark (a string); a container field written empty (`""`, `[]`, `{}`), read as left out. |
@@ -774,9 +777,13 @@ ZIP with these entries, in this order.
   `content.json`, in the order it was read; a kit MUST NOT give meaning to an
   entry this set does not define without declaring it in its own format
   page. Every entry carries the ZIP's fixed date (1980-01-01). The file holds
-  no asset bytes (M30), no history (M16b), no view state, no preview, no
-  save time and no writer name: an unchanged document saved again is the
-  same bytes.
+  no asset bytes in place of a reference (M30), no history (M16b), no view
+  state, no preview, no save time and no writer name: an unchanged document
+  saved again is the same bytes. The one exception for asset bytes: a
+  self-contained file (written where no host keeps attachments, such as a
+  headless run or a fixture) may carry a copy of the bytes as top-level
+  `assets/<sha256>` entries beside the references, and such a copy counts
+  only while its bytes hash to its name (attachment standard K3).
 - **M26** `meta.json` is one JSON object, written with two-space
   indentation, with exactly these members in this order: `format` (the
   format's name, such as `kition.slide`), `formatVersion` (the container

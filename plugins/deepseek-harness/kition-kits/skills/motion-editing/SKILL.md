@@ -64,7 +64,7 @@ wordmark with a call to action.
 ```json
 motion_create {"path":"Intro.kmotion","size":{"width":1080,"height":1920}}
 motion_run {"path":"Intro.kmotion","steps":[
-  {"command":"comp.settings","params":{"id":"comp:1","frameRate":{"num":30,"den":1},"duration":15}},
+  {"command":"comp.settings","params":{"id":"comp:1","frameRate":{"numerator":30,"denominator":1},"duration":15}},
   {"command":"video.storyboard","params":{"comp":"comp:1","duration":15,"theme":"midnight","bpm":128,"scenes":[
     {"component":"hook","text":"One prompt. One video.","accent":"One prompt."},
     {"component":"stat","text":"1 prompt → 15 seconds","subtitle":"From an idea to a finished video"},

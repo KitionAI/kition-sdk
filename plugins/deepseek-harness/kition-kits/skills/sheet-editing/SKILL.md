@@ -166,9 +166,16 @@ A command acts on what its parameters name, never on the person's selection or a
   `Table` with its `columns`), `pivots`, `merges`, `conditionalFormats`, `validations` and `sparklines`,
   and its filter in `autoFilter`; their ranges name rows and columns by their objects.
 - **Comments** are `CommentThread` objects: `anchor`, `kind` (`note` or `thread`), `resolved`,
-  `hidden` and `comments` (each with `author`, `name`, `body` and `created`). Add one with
-  `comment.add {cell, body}`. A cell holds a note or a thread; a note takes no reply until
-  `comment.convertNotes {cell}` makes it a thread.
+  `hidden`, `range` (a thread about a range of cells) and `comments` (each with `author`, `name`,
+  `body`, `created` and `mentions`). Add one with `comment.add {cell, body}`; anchored on a range
+  (`anchor: {label: "Sheet1!B3:D7"}`), a thread is on the active cell and about the range, and a
+  comment added on any cell of the range is that thread's reply; `comment.goto {id}` selects the
+  range, the thread's cell active. A thread's id is `thread:…` and a comment's `comment:…`, as
+  `comment.list` gives them; `cell` names a thread by its cell instead. To
+  mention someone, write `@Name` in `body` and give `mentions: [{person, name, start, length}]`
+  (`start`, `length` in UTF-16 units over `@Name`); `comment.edit` replaces them, so give them
+  again to keep them. A cell holds a note or a thread; a note takes no
+  reply or mentions until `comment.convertNotes {cell}` makes it a thread.
 - **Links** are in a sheet's `hyperlinks`, by cell: `{"link": {"kind": "url", "url": "https://…"}}`
   or, to a place in the workbook, `{"link": {"kind": "place", "sheet": "sheet:2", "range": …}}`
   (the range follows rows and columns inserted before it). Add one with `link.insert {cell, target}`.
@@ -234,6 +241,8 @@ Without a sheet it draws the first sheet, never the active one; without a range,
 range, cut to 5000 cells (`preview.capped` says so). The picture has the row numbers and column
 letters. `scale` (at most 4) and `maxSize` (the longest side in pixels) set its size. A range of
 more than 5000 cells is refused: ask for a smaller one, and read values with `sheet.read`.
+A `sheet_check` diagnostic's `target` (`{"sheet": "Data", "cell": "B7"}`) previews as it is given;
+a target with a `path` names a defined name, which has no picture.
 
 ## What a call changed, and what others changed
 

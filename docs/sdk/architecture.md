@@ -251,7 +251,7 @@ server for every write and every notification.
 | The document | your `storage`, by file id | a file in the workspace folder |
 | The KDM state, the kit's working model of the document | `storage.documentData`'s `kdmState`, by file id (its pictures and media inside it, or in `storage.blob` by hash), committed with the comments part; none without it | the workspace's document data, `.kition/data/<fileId>/state.bin` (kept by `kition gateway` for its editors; a headless kit rebuilds it from the file each time it opens it) |
 | The comments part: the threads as `comment.list` reads them, the home of the threads of a file whose format has no comments | `storage.documentData`'s `comments`, by file id, committed with the KDM state | `.kition/data/<fileId>/comments.json`, written with `state.bin` in one commit (by `kition gateway` for its editors, and by `kition mcp` and `kition serve` when they save) |
-| The person's view state (where they were, zoom, open panels) | `storage.viewState`; for the session only without it | none |
+| The person's view state (where they were, zoom, open panels) | `storage.viewState`; for the session only without it | kept by `kition gateway` for its editors, in its own data folder for the workspace, never in the workspace; none for a headless kit |
 | An agent's draft | in the open editor | the file's document data, `.kition/data/<fileId>/drafts/` |
 
 ## Without a page: headless and agents

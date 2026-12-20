@@ -350,7 +350,10 @@ snapshots (`WrongDocument`). A kit that also writes the `docId` outside its
 model (a `.k*` container's `meta.json`) writes the new one there too. An
 interchange file (`.docx`, `.xlsx`, `.pptx`, `.pdf`, `.dxf`) carries no
 `docId` and no other Kition identity: the host knows the file by its own
-`fileId`, and the KDM state it keeps for that file carries the `docId`.
+`fileId`, and the KDM state it keeps for that file carries the `docId`. A
+format with a place for private data may carry the `docId` (Photo writes it
+into a private block of a `.psd` or `.psb`, and `file.fork` writes a new one
+into a copy); it is still never the file's identity.
 
 **Two reads of one file compared.** When another program changes a file
 and a kit reads it again, what changed is found by pairing the objects of

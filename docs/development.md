@@ -109,7 +109,11 @@ beside this checkout (`../kition-<kit>`) and the catalogues in `packages/script/
 them against the vocabulary in `tools/vocabulary-concepts.json` (one name per concept, one unit per
 quantity, plain-word enum values). `tools/vocabulary-known.json` lists every finding the kits had
 when it was written; `pnpm vocabulary:check` exits 1 on any finding not in it, prints each one with
-the name or unit to use (`--findings <file>` also writes every finding as JSON). Without `--check`
+the name or unit to use (`--findings <file>` also writes every finding as JSON). Over all 16 kits it
+also exits 1 on a known id that no longer occurs (`stale known finding: <id>`: delete it from the
+list); a run over some kits (`--kits <kit>`) only notes such an id of its own kits. `--lock
+schemas/vocabulary.lock.json` also compares the committed lock with what the code generates (X2);
+no automatic run passes it, so run it by hand when you change the lock's inputs. Without `--check`
 the tool only measures; `node tools/vocabulary.mjs --find <word>` tells what a concept is called and
 which kits use it.
 

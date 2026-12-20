@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import {
   aliasVerdict, analyze, angleDirection, buildLock, buildModel, camel, controlPointsTuple, describedValues, effectiveHints, enumVerdicts, loadConcepts,
   main, parseTsCatalogue, parseTsType, pointTuple, registeredCode, registeredColourType, registeredCopy, registeredKind, registeredName, registeredUnit,
-  sameNameKind, SETTLED, stringifyLock, unitHints, unitVerdicts, walkStorage,
+  coversAllKits, KITS, sameNameKind, SETTLED, staleKnown, stringifyLock, unitHints, unitVerdicts, walkStorage,
 } from './vocabulary.mjs'
 
 const concepts = loadConcepts()
@@ -360,6 +360,78 @@ describe('analyze', () => {
     expect(quiet(() => main([...args, '--check', '--known', known, '--lock', lock]))).toBe(0)
     fs.writeFileSync(lock, '{}\n')
     expect(quiet(() => main([...args, '--check', '--known', known, '--lock', lock]))).toBe(1)
+  })
+})
+
+// The known list only gets shorter: a known id that no longer occurs is stale. Only a run that
+// sees what the id is about can say so.
+describe('stale known findings', () => {
+  const id = (kit, check = 'alias') => `W1|${kit}|storage|Shape.gone|${check}|gone`
+  const found = [{ id: id('slide', 'still') }]
+  const all = ['slide', 'vector', 'film']
+
+  it('reports every known id that no longer occurs when the run covers all kits', () => {
+    const known = [id('slide'), id('vector'), id('sdk'), id('film', 'crossKitUnit'), found[0].id]
+    expect(staleKnown(known, found, { kits: all, all, present: all })).toEqual([id('film', 'crossKitUnit'), id('sdk'), id('slide'), id('vector')].sort())
+  })
+
+  it('in a run over some kits, reports only ids of those kits that the kit alone decides', () => {
+    const known = [id('slide'), id('vector'), id('sdk'), id('slide', 'crossKitUnit'), id('slide', 'crossKitKind'), found[0].id]
+    expect(staleKnown(known, found, { kits: ['slide'], all, present: all })).toEqual([id('slide')])
+  })
+
+  it('treats a run over all kits with a kit missing from the workspace as a run over the others', () => {
+    const known = [id('slide'), id('vector')]
+    expect(staleKnown(known, [], { kits: all, all, present: ['slide', 'film'] })).toEqual([id('slide')])
+  })
+
+  it('counts a run as covering all kits only when it ran every kit and every repository is there', () => {
+    expect(coversAllKits({ kits: all, all, present: all })).toBe(true)
+    expect(coversAllKits({ kits: ['slide'], all, present: all })).toBe(false)
+    expect(coversAllKits({ kits: all, all, present: ['slide', 'film'] })).toBe(false)
+  })
+
+  it('in a run over some kits, notes a stale id of a kit it ran and keeps its exit code', () => {
+    const { root, sdk } = workspace()
+    const known = path.join(temp, 'stale-known.json')
+    const args = ['--root', root, '--sdk', sdk, '--kits', 'slide', '--known', known]
+    const run = (extra) => {
+      const lines = []
+      const log = console.log; const error = console.error
+      console.log = (...line) => lines.push(line.join(' ')); console.error = (...line) => lines.push(line.join(' '))
+      try { return { code: main([...args, ...extra]), output: lines.join('\n') } } finally { console.log = log; console.error = error }
+    }
+    expect(run(['--write-known', known]).code).toBe(0)
+    const ids = JSON.parse(fs.readFileSync(known, 'utf8')).findings
+    const gone = 'W1|slide|storage|Shape.gone|alias|gone'
+    const other = 'W1|vector|storage|Shape.gone|alias|gone'
+    fs.writeFileSync(known, JSON.stringify({ format: 1, findings: [...ids, gone, other] }))
+    const partial = run(['--check'])
+    expect(partial.code).toBe(0)
+    expect(partial.output).toContain(`note: known finding no longer occurs: ${gone} (delete it from tools/vocabulary-known.json)`)
+    expect(partial.output).not.toContain(other)
+    expect(partial.output).not.toContain('stale known finding')
+  })
+
+  it('in a run over all kits, fails --check on a stale id and names it', () => {
+    const { root, sdk } = workspace()
+    for (const kit of KITS) fs.mkdirSync(path.join(root, `kition-${kit}`), { recursive: true })
+    const known = path.join(temp, 'stale-known-all.json')
+    const args = ['--root', root, '--sdk', sdk, '--known', known]
+    const run = (extra) => {
+      const lines = []
+      const log = console.log; const error = console.error
+      console.log = () => {}; console.error = (...line) => lines.push(line.join(' '))
+      try { return { code: main([...args, ...extra]), output: lines.join('\n') } } finally { console.log = log; console.error = error }
+    }
+    expect(run(['--write-known', known]).code).toBe(0)
+    expect(run(['--check']).code).toBe(0)
+    const ids = JSON.parse(fs.readFileSync(known, 'utf8')).findings
+    const gone = 'W1|vector|storage|Shape.gone|alias|gone'
+    fs.writeFileSync(known, JSON.stringify({ format: 1, findings: [...ids, gone] }))
+    const stale = run(['--check'])
+    expect(stale.code).toBe(1)
+    expect(stale.output).toContain(`stale known finding: ${gone}`)
   })
 })
 

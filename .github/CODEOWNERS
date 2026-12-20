@@ -5,3 +5,9 @@
 /.claude/ @KitionAI/owners
 /.github/ @KitionAI/owners
 # kition-quality:end
+# The vocabulary's lock, its known findings and its concepts, and the docs check's known findings:
+# lists that decide what passes.
+/schemas/vocabulary.lock.json @KitionAI/owners
+/tools/vocabulary-known.json @KitionAI/owners
+/tools/vocabulary-concepts.json @KitionAI/owners
+/tools/docs-known.json @KitionAI/owners

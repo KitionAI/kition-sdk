@@ -156,10 +156,10 @@ Make a `.kphoto` only when the person asks for Kition's own format.
   `arrange.bringForward`, `arrange.sendBackward`, `arrange.bringToFront`, `arrange.sendToBack`
   `{ids}` move one step or to an end; `arrange.group`, `arrange.ungroup`, `edit.duplicate`,
   `edit.delete`, `layer.merge` take `ids`.
-- [`layer.transform`](/kits/photo/commands/layer.transform/) `{ids, dx?, dy?, rotate?, scale?,
+- [`layer.transform`](/kits/photo/commands/layer.transform/) `{ids, dx?, dy?, rotation?, scale?,
   flip?}` moves, turns, scales or mirrors each layer about its frame's centre; for one layer,
   `{ids: [id], frame}` puts its content in that box and `{ids: [id], quad}` moves its corners.
-  `arrange.align {ids, edge}` and `arrange.distribute {ids, axis}` line layers up.
+  `arrange.align {ids, horizontal, vertical}` and `arrange.distribute {ids, axis}` line layers up.
 
 ## Pixels, adjustments and styles
 
@@ -194,8 +194,11 @@ Make a `.kphoto` only when the person asks for Kition's own format.
 ## Comments
 
 - [`comment.list`](/kits/photo/commands/comment.list/) reads the threads, oldest first: each
-  `{id: "thread:…", anchor: {point: {x, y}, ids, label?}, resolved, comments: [{id: "comment:…",
-  author, name?, body, created}]}`, a layer in `ids` as `"layer:<n>"`.
+  `{id: "thread:…", anchor: {point: {x, y}, ids, area?, quote?, label?}, resolved, comments:
+  [{id: "comment:…", author, name?, body, created}]}`, a layer in `ids` as `"layer:<n>"`. A person's
+  thread may be on a part of the image (`area: {x, y, width, height}`, a selection's bounds) or on
+  a type layer's words (`quote`); the point of a thread on a layer keeps its place on the layer
+  as the layer moves.
 - [`comment.add`](/kits/photo/commands/comment.add/) `{anchor: {point: {x, y}, ids?, label?}, body}`
   starts a thread and answers `{id: "thread:…"}`; `comment.reply {id: "thread:…", body}` answers
   `{id: "comment:…"}`; `comment.edit {id: "comment:…", body}` changes your own comment;

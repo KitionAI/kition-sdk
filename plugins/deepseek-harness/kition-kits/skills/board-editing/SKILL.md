@@ -1,6 +1,6 @@
 ---
 name: board-editing
-description: "Create, inspect, edit and check a board (.kboard) with the Kition Board kit's tools: shapes, sticky notes, text, connectors, frames, mind maps, whole diagrams laid out without coordinates, templates, layout, pages, and comments; `element.add` adds elements with their `frame`, `connector.add` joins two, `diagram.add` draws a flow chart from nodes and edges, `diagram.import` a Markdown outline or a Mermaid flowchart. Use when the user asks to make, read, change, review or fix .kboard files in this project."
+description: "Create, inspect, edit and check a board (.kboard) with the Kition Board kit's tools: shapes, sticky notes, text, connectors, frames, mind maps, whole diagrams laid out without coordinates, presets, layout, pages, and comments; `element.add` adds elements with their `frame`, `connector.add` joins two, `diagram.add` draws a flow chart from nodes and edges, `diagram.import` a Markdown outline or a Mermaid flowchart. Use when the user asks to make, read, change, review or fix .kboard files in this project."
 ---
 
 <!-- Generated from kition-board agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -129,11 +129,11 @@ your draft of the board; only the person merges or discards a draft.
 | A connector's label, ends, bends | `connector.setLabel {id, text, labelPosition?}`, `connector.bind {id, end, to}`, `connector.setWaypoints {id, waypoints}` |
 | What an element is | `element.set {id, set}`: `key`, a stroke's `points`, `shapeKind`, `shapeStyle`, `textFormat`, `sourceRefIds` |
 | Group | `arrange.group {ids}` → `{id}`; `arrange.ungroup {ids}` → `{ids}` |
-| Align, distribute, stack | `arrange.align {ids, edge}` (left, center, right, top, middle, bottom), `arrange.distribute {ids, axis}`, `layout.stack {ids, axis, gap?}` |
+| Align, distribute, stack | `arrange.align {ids, horizontal?, vertical?}` (horizontal: left, center, right; vertical: top, center, bottom; one or both), `arrange.distribute {ids, axis}`, `layout.stack {ids, axis, gap?}` |
 | Delete, copy | `edit.delete {ids}`; `edit.duplicate {ids, page?, offset?}` → `{ids}` (onto another page with `page`) |
 | Lock | `element.lock {ids, locked}` |
 | A frame around its content | `frame.fit {id, padding?}` |
-| Whole diagrams | `diagram.add {page, nodes, edges}`, `diagram.import {page, format, text}`, `template.insert {page, template}`, `layout.apply {ids}` |
+| Whole diagrams | `diagram.add {page, nodes, edges}`, `diagram.import {page, format, text}`, `diagram.addPreset {page, preset}`, `layout.apply {ids}` |
 | Mind maps | `mindmap.addChild {id, text?, side?}`, `mindmap.addSibling {id, text?}` → `{id}`; `mindmap.collapse {id, collapsed}`; `mindmap.setDirection {id, direction}`; `mindmap.move {id, parent, before?}`; `layout.mindmap {id}` |
 | Pages | `page.add {name?, before?}` → `{id}`; `page.rename {page, name}`; `page.duplicate {page}` → `{id}`; `page.move {page, before?}`; `page.delete {page}` |
 | Pictures, cards | `image.insert {page, image, frame?}`, `card.add {page, file \| url, frame?}` |
@@ -143,7 +143,8 @@ your draft of the board; only the person merges or discards a draft.
 
 A mind map is shapes with `shapeStyle: "mindNode"` joined by branches: make its root with
 `element.add`, then grow it with `mindmap.*`, which keep it laid out. A comment's `anchor` is
-`{ids: ["shape:…"], point?: {x, y}}` on elements (the pin follows the first one) or
+`{ids: ["shape:…"], point?: {x, y}, quote?}` on elements (the pin follows the first one; `quote`
+is words of the first element's text the comment is about, as they read now) or
 `{page: "page:…", point: {x, y}}` on a page. `comment.list` gives each thread's `anchor.page` as
 the page it shows on now, and `orphaned: true` when its elements or page are gone.
 
@@ -202,7 +203,9 @@ board_check {"path": "Steps.kboard"}
 
 `board_check` lists what is wrong with the board. Each diagnostic has a stable `code`, a
 `severity`, a `message`, a `target` and, for some, a `fix`: a command step to run as it is. Act on
-the code, not on the message, and run a `fix` only when it is what the person asked for.
+the code, not on the message, and run a `fix` only when it is what the person asked for. A diagnostic's
+`target` (`{objectId, part}`) is also a view: `board_inspect {"preview": true, "target": …}` with
+the target as it is draws that element on its page.
 
 - `board.outside-frame`: an element reaches outside the frame that holds it. `frame.fit {id}` on
   the frame, or move the element.
@@ -214,4 +217,4 @@ the code, not on the message, and run a `fix` only when it is what the person as
   `frame`.
 - `board.dangling-binding`: a connector end names an element that is gone. `connector.bind`.
 - `board.missing-label`, `board.empty-frame`, `board.card-target-missing`,
-  `board.card-target-changed`, `board.image-no-asset`: the diagnostic's `fix` names the command.
+  `board.image-no-asset`: the diagnostic's `fix` names the command.
