@@ -70,7 +70,11 @@ sync-quality, `--check` for the others) a tool writes nothing and exits 1 on a d
   repository's data and `kit.json`.
 - `node tools/sync-kit.mjs <repo>` writes a kit's `.rustfmt.toml` and `.nvmrc` whole, and the
   shared blocks of `.clippy.toml`, `.gitignore` and `web/.gitignore` (between `kition-kit` markers;
-  the kit's own lines stay below the block). It checks the kit's tracked top-level entries, the
+  the kit's own lines stay below the block), and the "Platform rules" section of the kit's
+  `docs/development.md` from `templates/kit/development-rules.md` (between
+  `<!-- kition-kit:begin ... -->` and `<!-- kition-kit:end -->` lines, put before the page's first
+  `## ` heading the first time, `<kit>` replaced with the kit's id), which links the standards a
+  change in the kit follows. It checks the kit's tracked top-level entries, the
   names under `docs/` (`docs/architecture.md`, not `docs/design.md`) and the `cargo xtask` alias
   against `templates/kit/layout.json`, where a kit's extra entries are listed with their reason. It
   warns, without failing, where `rust-version` or the web tools' versions differ from `toolchain`

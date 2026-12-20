@@ -225,6 +225,41 @@
     "development.md"
    ],
    "why": "The files Kition repositories share."
+  },
+  {
+   "match": "kition-*/bindings/**",
+   "read": [
+    "platform/kits/engine.md",
+    "platform/reference/kit-process-protocol.md",
+    "standards/agent-interface.md"
+   ],
+   "why": "The WebAssembly binding and the headless executable: the engine contract and the process protocol."
+  },
+  {
+   "match": "kition-*/crates/kdm/**",
+   "read": [
+    "standards/vocabulary.md",
+    "platform/data-architecture.md",
+    "sdk/kdm.md"
+   ],
+   "why": "The bridge to the Kit Data Model and the kit's schema."
+  },
+  {
+   "match": "kition-*/crates/**",
+   "read": [
+    "architecture/README.md",
+    "standards/commands.md",
+    "standards/vocabulary.md"
+   ],
+   "why": "A kit's engine: the map first, then the standard for what you change."
+  },
+  {
+   "match": "kition-*/**",
+   "read": [
+    "architecture/README.md",
+    "standards/kit-repository.md"
+   ],
+   "why": "Any other path of a kit repository."
   }
  ]
 }
