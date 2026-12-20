@@ -67,6 +67,8 @@ export type SaveExtras = {
   unkept?: (error: unknown) => void
   /** Hears that the host refused the KDM state because its stored data changed elsewhere (`isDataConflict`); `unkept` without it. */
   dataConflict?: (error: unknown) => void
+  /** Hears that the host committed the KDM state. */
+  kept?: () => void
 }
 
 /** Whether `error` is the host's refusal of a KDM state write over stored data that changed since it was read (reason `conflict`). */
@@ -91,6 +93,7 @@ export async function writeWithKdmState(host: KitHost, path: string, bytes: Uint
     try {
       const answer = await host.kdmStateWrite(path, { ...kdmState, fileStamp: stamp }, extras.checkpoint && host.checkpoints ? extras.checkpoint : undefined)
       recorded = (extras.checkpoint && answer) || null
+      extras.kept?.()
     } catch (error) {
       console.warn('[kit] could not store the document KDM state', error)
       if (extras.dataConflict && isDataConflict(error)) extras.dataConflict(error)

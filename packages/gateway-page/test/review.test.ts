@@ -38,28 +38,44 @@ describe('the gateway page: the draft review', () => {
 })
 
 describe('the gateway page: merging a draft (document-data D18)', () => {
-  /** A review over a gateway whose compare answers `compared` in turn and whose merge answers `merging`. */
-  const reviewing = (compared: boolean[], merging: () => unknown) => {
+  /**
+   * A review over a gateway whose compare answers `compared` in turn (a comparison, or an error to
+   * throw) and whose merge answers `merging`. Its host closes it on `onDone`, as the editor does.
+   */
+  const reviewing = (compared: Array<boolean | Partial<Comparison> | Error>, merging: (body: unknown) => unknown, discarding: () => unknown = () => null) => {
+    const merges: unknown[] = []
     const gateway = {
-      json: async () => ({ ...base, stale: compared.shift() ?? false }),
-      send: async (path: string) => {
+      json: async () => {
+        const next = compared.shift() ?? false
+        if (next instanceof Error) throw next
+        return typeof next === 'boolean' ? { ...base, stale: next } : { ...base, ...next }
+      },
+      send: async (path: string, body: unknown) => {
+        if (path === 'api/v1/kits/drafts/discard') return discarding()
         if (path !== 'api/v1/kits/drafts/merge') throw new Error(path)
-        return merging()
+        merges.push(body)
+        return merging(body)
       },
     } as unknown as Gateway
     const container = document.createElement('div')
     document.body.replaceChildren(container)
-    const onDone = vi.fn()
-    mountReview(gateway, 'a.ktable', container, { onDone })
+    const onKept = vi.fn()
+    const onDone = vi.fn(() => {
+      review.close()
+      container.replaceChildren()
+    })
+    const review = mountReview(gateway, 'a.ktable', container, { onDone, onKept })
     const button = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!
-    return { container, onDone, button }
+    return { container, onDone, onKept, button, merges }
   }
 
   it('says the file was merged and the draft kept, with the warnings, when the comments were not kept', async () => {
-    const { container, onDone, button } = reviewing([false, false], () => ({ path: 'a.ktable', merged: true, sha256: 'b'.repeat(64), warnings: ['the comments could not be kept'], draftKept: true }))
+    const { container, onDone, onKept, button } = reviewing([false, false], () => ({ path: 'a.ktable', merged: true, sha256: 'b'.repeat(64), warnings: ['the comments could not be kept'], draftKept: true }))
     await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
     button('draft-merge').click()
-    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith('merged'))
+    await vi.waitFor(() => expect(onKept).toHaveBeenCalledTimes(1))
+    // The review stays open on the kept draft: its host only takes the merged file.
+    expect(onDone).not.toHaveBeenCalled()
     expect(document.querySelector('[data-testid="toast-success"]')).toBeNull()
     const kept = document.querySelector('[data-testid="toast-warning"]')
     expect(kept?.textContent).toContain(t('mergedDraftKept'))
@@ -91,5 +107,70 @@ describe('the gateway page: merging a draft (document-data D18)', () => {
     button('draft-merge').click()
     await vi.waitFor(() => expect(button('draft-overwrite').hidden).toBe(false))
     expect(document.querySelector('[data-testid="draft-stale"]')?.textContent).toBe(t('stale'))
+  })
+})
+
+describe('the gateway page: a review that cannot compare or was refused (document-data D18)', () => {
+  const reviewing = (compared: Array<Partial<Comparison> | Error>, merging: (body: unknown) => unknown) => {
+    const merges: unknown[] = []
+    const sent: string[] = []
+    const gateway = {
+      json: async () => {
+        const next = compared.shift() ?? {}
+        if (next instanceof Error) throw next
+        return { ...base, ...next }
+      },
+      send: async (path: string, body: unknown) => {
+        sent.push(path)
+        if (path === 'api/v1/kits/drafts/discard') return null
+        merges.push(body)
+        return merging(body)
+      },
+    } as unknown as Gateway
+    const container = document.createElement('div')
+    document.body.replaceChildren(container)
+    const onDone = vi.fn()
+    mountReview(gateway, 'a.ktable', container, { onDone })
+    const button = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!
+    return { container, onDone, button, merges, sent }
+  }
+
+  it('discards a draft whose comparison does not read, and merges nothing', async () => {
+    const { container, button, onDone, sent } = reviewing([new GatewayError('the draft snapshot does not read', 500, 'unreadable', null)], () => null)
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="draft-compare-failed"]')).not.toBeNull())
+    expect(button('draft-merge').disabled).toBe(true)
+    expect(button('draft-discard').disabled).toBe(false)
+    button('draft-discard').click()
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith('discarded'))
+    expect(sent).toEqual(['api/v1/kits/drafts/discard'])
+  })
+
+  it('offers no overwrite when the comparison after a stale refusal does not read', async () => {
+    for (const failure of [new GatewayError('no draft', 404, 'not-found', null), new GatewayError('does not read', 500, 'unreadable', null)]) {
+      const { button } = reviewing([{}, failure], () => {
+        throw new GatewayError('`a.ktable` changed since the draft forked from it', 409, 'stale', { reason: 'stale' })
+      })
+      await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
+      button('draft-merge').click()
+      await vi.waitFor(() => expect(document.querySelector('[data-testid="draft-compare-failed"], [data-testid="draft-none"]')).not.toBeNull())
+      expect(button('draft-overwrite').hidden || button('draft-overwrite').disabled).toBe(true)
+      expect(button('draft-merge').disabled).toBe(true)
+      expect(button('draft-discard').disabled).toBe(failure.status === 404)
+    }
+  })
+
+  it('says the comments changed when the comparison says so, and names the versions it compared with the overwrite', async () => {
+    const versions = { file: 'f'.repeat(64), data: '42' }
+    const { button, merges } = reviewing([{}, { stale: true, changed: ['data'], versions }], (body) => {
+      if ((body as { overwrite?: boolean }).overwrite) return { path: 'a.ktable', merged: true, sha256: 'b'.repeat(64) }
+      throw new GatewayError('the comments of `a.ktable` changed since the draft forked from it', 409, 'stale', { reason: 'stale' })
+    })
+    await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
+    button('draft-merge').click()
+    await vi.waitFor(() => expect(button('draft-overwrite').hidden).toBe(false))
+    expect(document.querySelector('[data-testid="draft-stale"]')?.textContent).toBe(t('staleComments'))
+    button('draft-overwrite').click()
+    await vi.waitFor(() => expect(merges).toHaveLength(2))
+    expect(merges[1]).toEqual({ path: 'a.ktable', overwrite: true, versions })
   })
 })

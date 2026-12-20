@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { HOST_SERVICES, checkStoredDocumentData, unreadableDocumentData, unreadableDocumentDataComments, parseKitionComments, isTemplateThumbnail, parseTemplate, parseTemplateList, TEMPLATE_LIST_LIMIT, TEMPLATE_THUMBNAIL_LIMIT, serviceAllowed, parseClipboardContent, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isDocumentRelativePath, isGeneratePurpose, linkPathFrom, LINK_TEXT_LIMIT, LINKS_CHANGED_LIMIT, parseLinksChanged, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
 
@@ -372,6 +374,27 @@ describe('the comments part (parseKitionComments)', () => {
     expect(parseKitionComments(part({ person: 'u7', name: 'Ada', start: 3, length: 3 }))).toBeNull()
     expect(parseKitionComments(part({ person: 'u7', name: ' ', start: 3, length: 3 }))).toBeNull()
     expect(parseKitionComments(part({ person: 'u7', name: 'Bo', start: 4, length: 2 }))).toBeNull()
+  })
+
+  // The cases the Rust reader (`kition_kdm::comments_part::parse`) reads from the same file: a part
+  // one side keeps must be one the other reads (an anchor member given as `null` is one not given).
+  it('reads the shared comments part cases as the Rust reader does', () => {
+    const fixture = JSON.parse(readFileSync(join(__dirname, '../../../crates/kition-kdm/tests/fixtures/comments-part-cases.json'), 'utf8')) as { cases: Array<{ name: string; valid: boolean; part: { threads: Array<{ anchor: Record<string, unknown> }> } }> }
+    expect(fixture.cases.filter((entry) => entry.valid).length).toBeGreaterThan(0)
+    expect(fixture.cases.filter((entry) => !entry.valid).length).toBeGreaterThan(0)
+    for (const entry of fixture.cases) {
+      const read = parseKitionComments(entry.part)
+      expect(read !== null, entry.name).toBe(entry.valid)
+      if (!read) continue
+      // A checked member given as `null` is left out; the kit's own members stay as written.
+      const written = entry.part.threads[0]!.anchor
+      const kept = read.threads[0]!.anchor as Record<string, unknown>
+      for (const [key, member] of Object.entries(written)) {
+        if (member === null && key !== 'kitOwn') expect(key in kept, `${entry.name}: ${key}`).toBe(false)
+        else expect(kept[key], `${entry.name}: ${key}`).toEqual(member)
+      }
+      expect(parseCommentAnchor(written), entry.name).not.toBeNull()
+    }
   })
 })
 

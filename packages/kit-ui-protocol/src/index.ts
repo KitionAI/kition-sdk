@@ -277,6 +277,15 @@ export type KitCheckpoint = {
  */
 export const KDM_STATE_CAPABILITY = 'kdm-state'
 
+/**
+ * The capability a kit names in its `ui/initialize` answer when its editor tells the person itself
+ * that a `host/kdmStateWrite` was refused as `conflict` (the stored data changed elsewhere since it
+ * was read) and offers to read the data again. A host that sees it shows no notice of its own for
+ * that refusal; for a kit without it, the host tells the person and offers a reload, so the
+ * refusal is never silent and the two notices never show together.
+ */
+export const DATA_CONFLICT_CAPABILITY = 'data-conflict'
+
 /** What a kit asks to record with `host/kdmStateWrite` (capability `checkpoints`): the write and the checkpoint are one step. */
 export type KitCheckpointRequest = { label?: string; description?: string; author?: string; origin?: typeof KIT_CHECKPOINT_ORIGIN }
 
@@ -994,11 +1003,12 @@ const isBodyText = (text: string) => !TEXT_CONTROL.test(text) && !BIDI_CONTROL.t
  * (at least one of the two), a field of one line, a well-formed range, a point of finite numbers, an
  * area of finite numbers with a size not below zero, a time and a node that are safe integers (a node
  * not below zero), a quote and label of at most 500 characters; anything malformed is `null`, and
- * keys it does not know are left out.
+ * keys it does not know are left out. A member given as `null` is one not given (left out), as the
+ * Rust `comments_part::check_anchor` reads it.
  */
 export function parseCommentAnchor(value: unknown): KitCommentAnchor | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const record = value as Record<string, unknown>
+  const record = Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([, member]) => member !== null))
   const anchor: KitCommentAnchor = {}
   const line = (text: unknown, limit: number) => typeof text === 'string' && text.length > 0 && text.length <= limit && isLineText(text)
   if (record.ids !== undefined) {
@@ -1095,10 +1105,23 @@ function mentionsFit(body: string, mentions: Array<{ person: string; name: strin
   return true
 }
 
+/** The members of an anchor `parseCommentAnchor` checks. */
+const ANCHOR_MEMBERS = new Set(['ids', 'field', 'range', 'point', 'area', 'page', 'quote', 'label', 'time', 'node'])
+
+/**
+ * A stored anchor as written, a kit's own members too, without the members `parseCommentAnchor`
+ * checks that are given as `null` (members not given): what reads the part never sees a `null`
+ * where its type says a value or nothing.
+ */
+function storedAnchor(anchor: Record<string, unknown>): KitionCommentThread['anchor'] {
+  return Object.fromEntries(Object.entries(anchor).filter(([key, member]) => member !== null || !ANCHOR_MEMBERS.has(key))) as KitionCommentThread['anchor']
+}
+
 /**
  * `value` as a comments part both sides trust, or `null`: the format, a 64-digit lowercase hex
  * `file.sha256`, at most 10,000 threads of 1 to 1,000 comments, ids of one line (each once), each
- * anchor as `parseCommentAnchor` checks it (kept as written, a kit's own members too), bodies,
+ * anchor as `parseCommentAnchor` checks it (kept as written, a kit's own members too, less the
+ * checked members given as `null`, `storedAnchor`), bodies,
  * names and authors within their limits, mentions that fit their body; members it does not know
  * are left out. The whole part is refused for one problem, as the Rust `comments_part::parse` does.
  */
@@ -1145,7 +1168,7 @@ export function parseKitionComments(value: unknown): KitionComments | null {
         ...(read.length ? { mentions: read.sort((a, b) => a.start - b.start) } : {}),
       })
     }
-    threads.push({ id: thread.id, anchor: thread.anchor as KitionCommentThread['anchor'], resolved: thread.resolved === true, ...(thread.orphaned === true ? { orphaned: true } : {}), comments })
+    threads.push({ id: thread.id, anchor: storedAnchor(thread.anchor as Record<string, unknown>), resolved: thread.resolved === true, ...(thread.orphaned === true ? { orphaned: true } : {}), comments })
   }
   return { format: KITION_COMMENTS_FORMAT, role: record.role, file: { sha256: file.sha256 }, threads }
 }

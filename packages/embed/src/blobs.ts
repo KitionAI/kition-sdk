@@ -6,10 +6,12 @@
  * bytes; on `read`, the bytes are filled in again from the blob store. A KDM state stored with its
  * blobs inside reads as it was. The comments part passes through as it is.
  *
- * A blob the blob store lacks, or answers with other bytes, is left out of the KDM state read, and
- * that KDM state is marked incomplete (`lacksBlobs`): it is stored data that cannot be read whole,
- * so the editor is not handed it as the document's (`host/kdmStateRead` fails), commits nothing over
- * it, and tells the person, as the workspace store does for a missing blob.
+ * A blob the blob store lacks, answers with other bytes, or fails to give (it throws), is left out
+ * of the KDM state read, and that KDM state is marked incomplete (`lacksBlobs`); so is one whose
+ * blob section does not decode. It is stored data that cannot be read whole, so the editor is not
+ * handed it as the document's (`host/kdmStateRead` fails, with the comments part read beside it when
+ * that checks), commits nothing over it, and tells the person, as the workspace store does for a
+ * missing blob.
  */
 import { decodeBlobSection, encodeBlobSection, type BlobEntry } from '@kition/sync'
 import { toArrayBuffer } from './handlers'
@@ -46,7 +48,15 @@ export function blobBackedDocumentData(documentData: DocumentDataStore, blobs: B
       const read = await documentData.read(fileId, parts)
       const stored = read.kdmState
       if (!stored) return read
-      const entries = decodeBlobSection(new Uint8Array(toArrayBuffer(stored.blobs)))
+      let entries: BlobEntry[]
+      try {
+        entries = decodeBlobSection(new Uint8Array(toArrayBuffer(stored.blobs)))
+      } catch (error) {
+        console.warn('[kition-embed] the stored KDM state\'s blob section does not decode', error)
+        const kdmState = { ...stored }
+        incomplete.add(kdmState)
+        return { ...read, kdmState }
+      }
       if (!entries.some((entry) => !entry.data.length && entry.hash !== EMPTY_HASH)) return read
       const filled: BlobEntry[] = []
       let lacking = false
@@ -55,8 +65,15 @@ export function blobBackedDocumentData(documentData: DocumentDataStore, blobs: B
           filled.push(entry)
           continue
         }
-        const found = await blobs.read(entry.hash)
-        const data = found ? new Uint8Array(toArrayBuffer(found)) : null
+        let data: Uint8Array | null
+        try {
+          const found = await blobs.read(entry.hash)
+          data = found ? new Uint8Array(toArrayBuffer(found)) : null
+        } catch (error) {
+          console.warn(`[kition-embed] the blob store failed to give blob ${entry.hash}`, error)
+          lacking = true
+          continue
+        }
         if (!data || !(await matches(entry.hash, data))) {
           console.warn(`[kition-embed] the blob store ${data ? 'answered other bytes for' : 'lacks'} blob ${entry.hash}`)
           lacking = true

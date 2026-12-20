@@ -169,6 +169,9 @@ body {
 .banner[hidden] {
   display: none;
 }
+.banner--alert {
+  border-bottom-color: var(--danger);
+}
 .banner__text {
   flex: 1;
   min-width: 0;

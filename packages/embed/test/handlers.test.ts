@@ -296,6 +296,61 @@ describe('capabilities', () => {
     expect((refused as KitRpcError).data).toEqual({ reason: 'unreadable', comments })
   })
 
+  it('commits before any read only over data the store confirms absent, and nothing after a read that failed (D5)', async () => {
+    const comments = { format: 'kition-comments/1' as const, role: 'home' as const, file: { sha256: 'a'.repeat(64) }, threads: [{ id: 'thread:t1', anchor: { page: 'p1' }, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: 'Why?' }] }] }
+    const write = (handlers: ReturnType<typeof setUp>['handlers']) => handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('s'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1), comments: null })
+    // Comments kept, which this editor never read: knowing their version permits no commit.
+    const documentData = memoryDocumentData()
+    await documentData.commit('f1', { kdmState: { snapshot: encode('s0'), blobs: new ArrayBuffer(0), fileStamp: 'v1' }, comments }, { fileVersion: 'v1', expected: null })
+    const commit = vi.spyOn(documentData, 'commit')
+    const { handlers } = setUp({ documentData })
+    expect((await refusal(write(handlers))).reason).toBe('unreadable')
+    expect((await refusal(write(handlers))).reason).toBe('unreadable')
+    expect(commit).not.toHaveBeenCalled()
+    expect((await documentData.read('f1', ['comments'])).comments).toEqual(comments)
+    // Read, the editor commits over what it read.
+    await handlers.kdmStateRead!({ path: 'Launch.pptx' })
+    await write(handlers)
+    expect((await documentData.read('f1', ['comments'])).comments).toBeNull()
+
+    // A read that failed (a part that does not check) is remembered: no commit goes around it,
+    // whatever the store holds by then.
+    let stored: Record<string, unknown> = { comments: { format: 'other' } }
+    const committed: unknown[] = []
+    const failing = {
+      read: async () => ({ kdmState: null, comments: null, ...stored, version: 'd2' }),
+      commit: async (...args: unknown[]) => (committed.push(args), { version: 'd3' }),
+    } as never
+    const again = setUp({ documentData: failing })
+    await expect(again.handlers.kdmStateRead!({ path: 'Launch.pptx' })).rejects.toThrow()
+    stored = {}
+    expect((await refusal(write(again.handlers))).reason).toBe('unreadable')
+    expect(committed).toEqual([])
+    // Nothing kept at all (a new file): the commit goes over that.
+    const fresh = memoryDocumentData()
+    const { handlers: first } = setUp({ documentData: fresh })
+    await write(first)
+    expect((await fresh.read('f1', ['kdmState'])).kdmState).toMatchObject({ fileStamp: 'v1' })
+  })
+
+  it('reads a KDM state the store gives that is not one as data that cannot be read, never as the comments part alone (D5)', async () => {
+    const comments = { format: 'kition-comments/1' as const, role: 'home' as const, file: { sha256: 'a'.repeat(64) }, threads: [] }
+    for (const kdmState of [false, {}, { snapshot: 1, blobs: false }, 0, '']) {
+      const committed: unknown[] = []
+      const documentData = {
+        read: async () => ({ kdmState, comments, version: 'd2' }),
+        commit: async (...args: unknown[]) => (committed.push(args), { version: 'd3' }),
+      } as never
+      const { handlers, version } = setUp({ documentData }) as ReturnType<typeof setUp> & { version: { data?: string | null } }
+      const refused = await Promise.resolve(handlers.kdmStateRead!({ path: 'Launch.pptx' })).catch((error: unknown) => error)
+      expect(refused, JSON.stringify(kdmState)).toBeInstanceOf(KitRpcError)
+      expect((refused as KitRpcError).data, JSON.stringify(kdmState)).toEqual({ reason: 'unreadable', comments })
+      expect(version.data, JSON.stringify(kdmState)).toBeUndefined()
+      expect((await refusal(handlers.kdmStateWrite!({ path: 'Launch.pptx', snapshot: encode('s'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1) }))).reason).toBe('unreadable')
+      expect(committed).toEqual([])
+    }
+  })
+
   it('reports the document’s changes', () => {
     const { handlers, onChanged } = setUp()
     handlers.changed({ dirty: true, revision: 3, title: 'Launch', by: 'agent' })

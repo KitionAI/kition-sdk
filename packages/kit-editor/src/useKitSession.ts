@@ -6,7 +6,7 @@
  */
 import { withheldCommand } from './display'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { isArrayBuffer, HOST_ORIGIN_LABEL, INVALID_PARAMS_REASON, KitRpcError, LEASE_HELD_REASON, ORIGIN_LABEL, type AiRunParams, type DocumentChangeBy, type KitLease } from '@kition/kit-ui-protocol'
+import { DATA_CONFLICT_CAPABILITY, isArrayBuffer, HOST_ORIGIN_LABEL, INVALID_PARAMS_REASON, KitRpcError, LEASE_HELD_REASON, ORIGIN_LABEL, type AiRunParams, type DocumentChangeBy, type KitLease } from '@kition/kit-ui-protocol'
 import type { Origin } from '@kition/kdm'
 import type { HostConnection } from './host'
 import type { KitAgentState, KitCallContext, KitEngine, KitEngineInfo } from './engine/kitEngine'
@@ -441,6 +441,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // `changes`: the KDM state's version and what changed since one (`ai/version`, `ai/changes`).
       host.opened([
         ...(host.kdmState && doc.info.touchedObjects ? ['touched-objects'] : []),
+        // `data-conflict`: a refused document-data commit is told and resolved here
+        // (`useKitDocument`'s `dataChanged`, the editor's conflict notice), so the host adds none.
+        ...(host.kdmState ? [DATA_CONFLICT_CAPABILITY] : []),
         ...(host.kdmState && host.init.capabilities.includes('live-editing') && doc.info.liveEditing ? ['live-editing'] : []),
         ...(doc.info.model ? ['model', 'draft', 'draft-model', 'check'] : ['check']),
         ...(doc.info.context ? ['context'] : []),

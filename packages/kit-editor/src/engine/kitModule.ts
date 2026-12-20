@@ -374,10 +374,16 @@ export function kitModuleFontHooks(module: KitModuleExports, manifest: KitModule
   }
 }
 
-/** Opens file bytes with a loaded SDK's document class, with their stored KDM state when given and the SDK takes one. */
+/**
+ * Opens file bytes with a loaded SDK's document class, with their stored KDM state when given. An
+ * SDK without `openWithKdmState` cannot take a stored KDM state in: given one, it throws, so the
+ * caller opens the file plainly and holds the stored state as data it could not read (it may hold
+ * the document's only comments and history), never as data that is absent.
+ */
 export function openKitModuleDocument(module: KitModuleExports, manifest: KitModuleManifest, name: string, bytes: Uint8Array, kdmState: KitModuleKdmState | null = null) {
   const documentClass = documentClassOf(module, manifest)
-  if (kdmState && typeof documentClass.openWithKdmState === 'function') {
+  if (kdmState) {
+    if (typeof documentClass.openWithKdmState !== 'function') throw new Error(`${manifest.module} has no ${manifest.documentClass}.openWithKdmState to open the stored KDM state with`)
     return documentClass.openWithKdmState(name, bytes, new Uint8Array(kdmState.snapshot), new Uint8Array(kdmState.blobs), kdmState.fileUnchanged === true)
   }
   return documentClass.open!(name, bytes)

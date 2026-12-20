@@ -13,15 +13,20 @@ import type { KitionComments } from '@kition/kit-ui-protocol'
 import type { KitEngineKdmState } from './kitEngine'
 import type { KitModuleManifest } from './kitModule'
 
-const fake = vi.hoisted(() => ({ doc: null as unknown, refuseStored: false }))
-vi.mock('./kitModule', async (actual) => ({
-  ...(await actual<typeof import('./kitModule')>()),
-  loadKitModule: async () => ({}),
-  openKitModuleDocument: (_sdk: unknown, _manifest: unknown, _name: unknown, _bytes: unknown, stored: unknown) => {
-    if (stored && fake.refuseStored) throw new Error('schema 9 is newer than this engine')
-    return fake.doc
-  },
-}))
+const fake = vi.hoisted(() => ({ doc: null as unknown, refuseStored: false, module: null as null | Record<string, unknown> }))
+vi.mock('./kitModule', async (actual) => {
+  const real = await actual<typeof import('./kitModule')>()
+  return {
+    ...real,
+    loadKitModule: async () => fake.module ?? {},
+    openKitModuleDocument: (sdk: never, manifest: never, name: never, bytes: never, stored: never) => {
+      // An engine module of its own: the real opening, with what that module has.
+      if (fake.module) return real.openKitModuleDocument(sdk, manifest, name, bytes, stored)
+      if (stored && fake.refuseStored) throw new Error('schema 9 is newer than this engine')
+      return fake.doc
+    },
+  }
+})
 
 const { handle } = await import('./kitEngine.worker')
 
@@ -85,6 +90,21 @@ describe('the engine worker and the stored document data', () => {
       const answer = await open({ stored: stored(part([thread])), follow: true })
       expect(answer.storedUnread).toContain('anchor names no page')
     } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('tells the page a stored snapshot an engine without openWithKdmState cannot take in, and opens the file plainly', async () => {
+    fakeDocument([])
+    let plain = 0
+    fake.module = { Doc: { open: () => ((plain += 1), fake.doc) } }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const answer = await open({ stored: stored(null), follow: true }, { kitId: 'kit.test', module: 'kit_test.js', documentClass: 'Doc' } as KitModuleManifest)
+      expect(answer.storedUnread).toContain('openWithKdmState')
+      expect(plain).toBe(1)
+    } finally {
+      fake.module = null
       warn.mockRestore()
     }
   })

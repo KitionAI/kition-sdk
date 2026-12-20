@@ -190,6 +190,8 @@ describe('the gateway page keeps a commenter\'s comments (Kit UI protocol UI-R7)
     const gateway = {
       fetch: async (path: string, init: RequestInit = {}) => {
         sent.push({ path, method: init.method, headers: new Headers(init.headers) })
+        // As the gateway answers: 204 to a read while nothing is stored, 200 to a write.
+        if (init.method !== 'PUT') return new Response(null, { status: 204 })
         return new Response(JSON.stringify({ code: 0, data: null }), { status: 200 })
       },
     } as unknown as Gateway
@@ -269,33 +271,59 @@ describe('the gateway page commits the document data over the version it read (d
 
 describe('the gateway page reads the stored document data as the kit checks it (document-data D5, D7)', () => {
   const part = (anchor: unknown) => ({ format: 'kition-comments/1', role: 'home', file: { sha256: 'a'.repeat(64) }, threads: [{ id: 'thread:t1', anchor, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: 'Why?' }] }] })
-  const answering = (body: ArrayBuffer, headers: Record<string, string>) => {
+  const answering = (body: ArrayBuffer | null, headers: Record<string, string>, status = 200) => {
     const sent: Array<{ method?: string; headers: Headers }> = []
     const gateway = {
       fetch: async (_path: string, init: RequestInit = {}) => {
         sent.push({ method: init.method, headers: new Headers(init.headers) })
         if (init.method === 'PUT') return new Response(JSON.stringify({ code: 0, data: { version: 'd3' } }), { status: 200 })
-        return new Response(body, { status: 200, headers })
+        return new Response(body, { status, headers })
       },
     } as unknown as Gateway
     return { gateway, sent }
   }
+  const write = (host: ReturnType<typeof hostHandlers>) => host.kdmStateWrite!({ path: 'notes/a.md', snapshot: new ArrayBuffer(3), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0), comments: null })
 
-  it('answers a part or a body that does not check as data that cannot be read, and holds no data version for it', async () => {
-    const bad = new TextEncoder().encode(JSON.stringify(part({ page: 'p', field: null })))
+  it('answers a part or a body that does not check as data that cannot be read, holds no data version for it, and writes nothing after it', async () => {
+    const bad = new TextEncoder().encode(JSON.stringify(part({ page: 'p', field: '' })))
+    const good = new TextEncoder().encode(JSON.stringify(part({ page: 'p' })))
+    const nothing = new TextEncoder().encode('null')
+    const state = (snapshot: number, blobs: number, comments: Uint8Array | null) => packKdmState({ snapshot: new ArrayBuffer(snapshot), blobs: new ArrayBuffer(blobs) }, comments)
     const cases: Array<[string, ArrayBuffer, Record<string, string>]> = [
-      ['a comments part alone that does not check', packKdmState({ snapshot: new ArrayBuffer(0), blobs: new ArrayBuffer(0) }, bad), { 'Kition-Comments-Length': String(bad.byteLength), 'Kition-Kdm-State': 'none', 'Kition-Data-Version': 'd2' }],
-      ['a KDM state with a part that does not check', packKdmState({ snapshot: new ArrayBuffer(2), blobs: new ArrayBuffer(0) }, bad), { 'Kition-Comments-Length': String(bad.byteLength), 'Kition-File-Stamp': 'v1', 'Kition-Data-Version': 'd2' }],
-      ['a part that is not JSON', packKdmState({ snapshot: new ArrayBuffer(2), blobs: new ArrayBuffer(0) }, new Uint8Array([123])), { 'Kition-Comments-Length': '1', 'Kition-File-Stamp': 'v1', 'Kition-Data-Version': 'd2' }],
+      ['a comments part alone that does not check', state(0, 0, bad), { 'Kition-Comments-Length': String(bad.byteLength), 'Kition-Kdm-State': 'none', 'Kition-Data-Version': 'd2' }],
+      ['a KDM state with a part that does not check', state(2, 0, bad), { 'Kition-Comments-Length': String(bad.byteLength), 'Kition-File-Stamp': 'v1', 'Kition-Data-Version': 'd2' }],
+      ['a part that is not JSON', state(2, 0, new Uint8Array([123])), { 'Kition-Comments-Length': '1', 'Kition-File-Stamp': 'v1', 'Kition-Data-Version': 'd2' }],
       ['a body that does not unpack', new Uint8Array([1, 2, 3]).buffer, { 'Kition-File-Stamp': 'v1', 'Kition-Data-Version': 'd2' }],
+      ['a KDM state whose part length is not a number', state(2, 0, good), { 'Kition-Comments-Length': 'bad', 'Kition-File-Stamp': 'v1', 'Kition-Data-Version': 'd2' }],
+      ['a KDM state whose part length is not a whole number', state(2, 0, good), { 'Kition-Comments-Length': `${good.byteLength}.0`, 'Kition-File-Stamp': 'v1', 'Kition-Data-Version': 'd2' }],
+      ['a KDM state whose part length is longer than the body', state(2, 0, good), { 'Kition-Comments-Length': String(good.byteLength + 20), 'Kition-File-Stamp': 'v1', 'Kition-Data-Version': 'd2' }],
+      ['a KDM state whose advertised part is null', state(2, 0, nothing), { 'Kition-Comments-Length': '4', 'Kition-File-Stamp': 'v1', 'Kition-Data-Version': 'd2' }],
+      ['a part alone whose advertised part is null', state(0, 0, nothing), { 'Kition-Comments-Length': '4', 'Kition-Kdm-State': 'none', 'Kition-Data-Version': 'd2' }],
+      ['a part alone whose frame names a snapshot', state(1, 0, good), { 'Kition-Comments-Length': String(good.byteLength), 'Kition-Kdm-State': 'none', 'Kition-Data-Version': 'd2' }],
+      ['a part alone whose frame holds blobs too', state(0, 2, good), { 'Kition-Comments-Length': String(good.byteLength), 'Kition-Kdm-State': 'none', 'Kition-Data-Version': 'd2' }],
+      ['a part alone without its frame', good.slice().buffer as ArrayBuffer, { 'Kition-Comments-Length': String(good.byteLength), 'Kition-Kdm-State': 'none', 'Kition-Data-Version': 'd2' }],
+      ['a part alone with no part', state(0, 0, null), { 'Kition-Kdm-State': 'none', 'Kition-Data-Version': 'd2' }],
     ]
     for (const [what, body, headers] of cases) {
-      const { gateway } = answering(body, headers)
+      const { gateway, sent } = answering(body, headers)
       const held: Held = { version: null }
       const host = hostHandlers(gateway, 'kit.note', 'notes/a.md', false, held)
       await expect(host.kdmStateRead!({ path: 'notes/a.md' }), what).rejects.toMatchObject({ data: { reason: 'unreadable' } })
       expect(held.data, what).toBeUndefined()
+      // A write after the read that failed goes nowhere: not over the data version it saw.
+      await expect(write(host), what).rejects.toMatchObject({ data: { reason: 'unreadable' } })
+      expect(sent.filter((request) => request.method === 'PUT'), what).toEqual([])
     }
+  })
+
+  it('reads an anchor whose optional member is null as the store does', async () => {
+    const stored = part({ page: 'p', field: null })
+    const bytes = new TextEncoder().encode(JSON.stringify(stored))
+    const { gateway } = answering(packKdmState({ snapshot: new ArrayBuffer(0), blobs: new ArrayBuffer(0) }, bytes), { 'Kition-Comments-Length': String(bytes.byteLength), 'Kition-Kdm-State': 'none', 'Kition-Data-Version': 'd2' })
+    const held: Held = { version: null }
+    const host = hostHandlers(gateway, 'kit.note', 'notes/a.md', false, held)
+    expect(await host.kdmStateRead!({ path: 'notes/a.md' })).toEqual({ comments: part({ page: 'p' }) })
+    expect(held.data).toBe('d2')
   })
 
   it('still gives a comments part that checks with a KDM state that does not read', async () => {
@@ -309,13 +337,35 @@ describe('the gateway page reads the stored document data as the kit checks it (
     await expect(host.kdmStateRead!({ path: 'notes/a.md' })).rejects.toMatchObject({ data: { reason: 'unreadable', comments: good } })
   })
 
-  it('learns the stored data version before a first write that no read came before, and writes over it', async () => {
+  it('writes before any read only where the gateway confirms nothing is stored for the editor, over that version', async () => {
+    // Nothing stored, or nothing of this kit's (another kit's state without comments): the editor had nothing to read.
     for (const [headers, expected] of [[{}, 'none'], [{ 'Kition-Data-Version': 'd2' }, 'd2']] as const) {
-      const { gateway, sent } = answering(new ArrayBuffer(0), headers)
+      const { gateway, sent } = answering(null, headers, 204)
       const host = hostHandlers(gateway, 'kit.note', 'notes/a.md', false, { version: null })
       await host.kdmStateWrite!({ path: 'notes/a.md', snapshot: new ArrayBuffer(3), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) })
       expect(sent.map((request) => request.method ?? 'GET')).toEqual(['GET', 'PUT'])
       expect(sent[1].headers.get('Kition-Expected-Data-Version')).toBe(expected)
+    }
+    // Stored data the editor did not read (whether it reads or not): knowing its version is no
+    // permission; the write is refused, and so is the next, without asking again.
+    const comments = new TextEncoder().encode(JSON.stringify(part({ page: 'p' })))
+    for (const [what, body, headers] of [
+      ['an empty answer', new ArrayBuffer(0), { 'Kition-Data-Version': 'd2' }],
+      ['a KDM state', packKdmState({ snapshot: new ArrayBuffer(2), blobs: new ArrayBuffer(0) }, comments), { 'Kition-Comments-Length': String(comments.byteLength), 'Kition-File-Stamp': 'v1', 'Kition-Data-Version': 'd2' }],
+      ['a comments part alone', packKdmState({ snapshot: new ArrayBuffer(0), blobs: new ArrayBuffer(0) }, comments), { 'Kition-Comments-Length': String(comments.byteLength), 'Kition-Kdm-State': 'none', 'Kition-Data-Version': 'd2' }],
+    ] as const) {
+      const { gateway, sent } = answering(body, headers)
+      const host = hostHandlers(gateway, 'kit.note', 'notes/a.md', false, { version: null })
+      await expect(write(host), what).rejects.toMatchObject({ data: { reason: 'unreadable' } })
+      await expect(write(host), what).rejects.toMatchObject({ data: { reason: 'unreadable' } })
+      expect(sent.map((request) => request.method ?? 'GET'), what).toEqual(['GET'])
+      // A read that succeeds gives the permission back.
+      if (what !== 'an empty answer') {
+        await host.kdmStateRead!({ path: 'notes/a.md' })
+        await write(host)
+        expect(sent.at(-1)?.method, what).toBe('PUT')
+        expect(sent.at(-1)?.headers.get('Kition-Expected-Data-Version'), what).toBe('d2')
+      }
     }
     // A version it cannot learn: nothing is written.
     const sent: string[] = []
@@ -387,9 +437,10 @@ describe('the gateway page follows the gateway\'s answers on the document data (
     const held: Held = { version: null }
     const host = hostHandlers(gateway, 'kit.note', 'notes/a.md', false, held)
     await expect(host.kdmStateRead!({ path: 'notes/a.md' })).rejects.toMatchObject({ code: -32000, data: { reason: 'unreadable', comments: part } })
-    // No data version is held for it, and a write that comes anyway does not go over it.
+    // No data version is held for it, and a write that comes anyway does not go over it: the
+    // failed read is remembered, so the page does not even ask again.
     expect(held.data).toBeUndefined()
     await expect(write(host)).rejects.toMatchObject({ data: { reason: 'unreadable' } })
-    expect(sent).toEqual(['GET', 'GET'])
+    expect(sent).toEqual(['GET'])
   })
 })

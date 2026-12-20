@@ -7,7 +7,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MountOptions } from '@kition/kit-host'
 import { encodeBlobSection, decodeBlobSection } from '@kition/sync'
+import { KitRpcError } from '@kition/kit-host'
 import { blobBackedDocumentData } from '../src/blobs'
+import { createHandlers } from '../src/handlers'
 import { supports } from '../../script/src/capabilities'
 import { EMBED_CAPABILITY_SETS, lendLocation, mountEmbed } from '../src/mount'
 import { memoryDocumentData } from '../src/documentData'
@@ -248,6 +250,32 @@ describe('KitEmbed 1.1', () => {
     }
     // The stored KDM state still names the blob.
     expect(section((await kdmStates.read('f1'))!.blobs)).toEqual([{ hash, text: '' }])
+  })
+
+  it('still gives a comments part that checks when the blob section does not decode or the blob store fails (D19)', async () => {
+    const comments = { format: 'kition-comments/1' as const, role: 'home' as const, file: { sha256: 'a'.repeat(64) }, threads: [{ id: 'thread:t1', anchor: { page: 'p1' }, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: 'Why?' }] }] }
+    const hash = await sha256(new TextEncoder().encode('media'))
+    const cases: Array<[string, Uint8Array, BlobStore]> = [
+      ['a blob section of one byte', new Uint8Array([7]), memoryBlobs().store],
+      ['a blob store that throws', encodeBlobSection([{ hash, data: new Uint8Array() }]), { read: async () => { throw new Error('the blob store is down') }, write: async () => undefined }],
+    ]
+    for (const [what, section, store] of cases) {
+      const data = memoryDocumentData()
+      await data.commit('f1', { kdmState: { snapshot: new ArrayBuffer(4), blobs: section.slice().buffer as ArrayBuffer, fileStamp: 'v1' }, comments }, { fileVersion: 'v1', expected: null })
+      const commit = vi.spyOn(data, 'commit')
+      const handlers = createHandlers({ file: { id: 'f1', name: 'Notes.note' }, storage: memoryStorage({ f1: 'x' }).storage, documentData: blobBackedDocumentData(data, store), readOnly: false, version: { current: 'v1' }, onSaved: () => undefined, onChanged: () => undefined })
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      try {
+        const refused = await Promise.resolve(handlers.kdmStateRead!({ path: 'Notes.note' })).catch((error: unknown) => error)
+        expect(refused, what).toBeInstanceOf(KitRpcError)
+        expect((refused as KitRpcError).data, what).toEqual({ reason: 'unreadable', comments })
+        // The state is held: nothing is committed over it.
+        await expect(handlers.kdmStateWrite!({ path: 'Notes.note', snapshot: new ArrayBuffer(4), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1), comments: null }), what).rejects.toMatchObject({ data: { reason: 'unreadable' } })
+        expect(commit, what).not.toHaveBeenCalled()
+      } finally {
+        warn.mockRestore()
+      }
+    }
   })
 
   it('reports the comment threads with their authors as the page names them', async () => {

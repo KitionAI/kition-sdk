@@ -5,10 +5,13 @@
  * out when the draft changes more than the review lists; or why a kit without an object model
  * cannot be compared), the file now and with the draft as pictures, and Merge and Discard, which
  * only the person can press. A merge the gateway refuses as `stale` (the file, or its comments,
- * changed since the draft forked) says which and offers "Merge and overwrite" instead; nothing is
- * overwritten without it. A merge whose comments the gateway could not keep beside the file merges
- * the file and keeps the draft (`draftKept`, with its `warnings`): the review says so and stays
- * usable, to merge again or discard (document-data D18).
+ * changed since the draft forked) reads the comparison again, says which changed, and offers "Merge
+ * and overwrite" instead, over the versions that comparison was made against (`versions`, which
+ * the overwrite names: the gateway refuses it again when either moved since); nothing is
+ * overwritten without a comparison that read. A merge whose comments the gateway could not keep beside the file merges the file and keeps
+ * the draft (`draftKept`, with its `warnings`): the review says so and stays open and usable, to
+ * merge again or discard (document-data D18), and its host takes the merged file (`onKept`). A
+ * draft whose comparison cannot be read can still be discarded.
  */
 import type { Gateway } from './gateway'
 import { GatewayError } from './gateway'
@@ -26,7 +29,12 @@ export type Comparison = {
   path: string
   kit: string
   state: string
+  /** The file or its document data changed since the draft forked. */
   stale: boolean
+  /** Which of them changed: `file`, `data` (its comments). */
+  changed?: Array<'file' | 'data'>
+  /** The versions this comparison was made against (`{ file, data }`): an overwrite names them. */
+  versions?: { file: string | null; data: string | null }
   diff: { created?: Entry[]; changed?: Entry[]; moved?: Entry[]; deleted?: Entry[]; texts?: Text[]; truncated?: Record<string, number> } | null
   diffUnavailable?: string
   summary: { base?: string; draft?: string }
@@ -97,10 +105,12 @@ export function renderComparison(comparison: Comparison) {
 }
 
 /**
- * The review of the draft of `path` in `container`; `onDone` hears a merge or a discard. `beforeMerge`
- * may refuse a merge (the editor has unsaved edits): it answers why.
+ * The review of the draft of `path` in `container`; `onDone` hears a merge or a discard that ends
+ * the review (its host closes it), `onKept` a merge that wrote the file and kept the draft (the
+ * review stays open; its host takes the merged file). `beforeMerge` may refuse a merge (the editor
+ * has unsaved edits): it answers why.
  */
-export function mountReview(gateway: Gateway, path: string, container: HTMLElement, hooks: { onDone: (outcome: 'merged' | 'discarded') => void; beforeMerge?: () => string | null }) {
+export function mountReview(gateway: Gateway, path: string, container: HTMLElement, hooks: { onDone: (outcome: 'merged' | 'discarded') => void; onKept?: () => void; beforeMerge?: () => string | null }) {
   let current = true
   const body = h('div', { class: 'review__body', 'aria-live': 'polite' })
   const stale = h('p', { class: 'review__stale', role: 'alert', 'data-testid': 'draft-stale', hidden: true }, t('stale'))
@@ -113,31 +123,38 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
   const busy = (on: boolean) => {
     for (const button of [merge, overwrite, discard]) button.disabled = on
   }
-  // `comments`: the file is unchanged, so what changed since the fork is its comments.
-  const showStale = (what: 'stale' | 'staleComments' = 'stale') => {
+  /** What the last comparison that read was made against: an overwrite goes over it, and only after one. */
+  let reviewed: { versions: Comparison['versions'] } | null = null
+  // `staleComments`: the file is unchanged, so what changed since the fork is its comments.
+  const showStale = (what: 'stale' | 'staleComments') => {
     stale.textContent = t(what)
     stale.hidden = false
     merge.hidden = true
     overwrite.hidden = false
   }
-  /** Loads the comparison; `refused`: a merge was just refused as stale, and the file says why. */
+  /** Loads the comparison; `refused`: a merge was just refused as stale, and the comparison says why. */
   const load = async (refused = false) => {
+    reviewed = null
     body.replaceChildren(h('p', { class: 'review__loading', role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), t('comparing')))
     try {
       const comparison = await gateway.json<Comparison>(`api/v1/kits/drafts/compare?${new URLSearchParams({ path, previews: 'true' })}`)
       if (!current) return
       body.replaceChildren(renderComparison(comparison))
+      reviewed = { versions: comparison.versions }
       busy(false)
-      if (comparison.stale) showStale()
-      else if (refused) showStale('staleComments')
+      // Which changed, where the gateway says; else a stale file, or (refused while the file is
+      // not stale) its comments.
+      const changed = comparison.changed
+      if (changed ? changed.includes('file') : comparison.stale) showStale('stale')
+      else if (changed?.includes('data') || refused) showStale('staleComments')
     } catch (error) {
       if (!current) return
-      // A refused merge still offers to overwrite, though which part changed is not known.
-      if (refused) {
-        showStale()
-        busy(false)
-      }
+      // Nothing was reviewed: no merge and no overwrite. A draft that is there (its comparison
+      // does not read) can still be discarded.
       const missing = error instanceof GatewayError && error.status === 404
+      merge.disabled = true
+      overwrite.disabled = true
+      discard.disabled = missing
       body.replaceChildren(h('p', { class: 'review__failure', role: 'alert', 'data-testid': missing ? 'draft-none' : 'draft-compare-failed' }, missing ? t('noDraft', { name: path.split('/').pop() ?? path }) : `${t('compareFailed')}: ${(error as Error).message}`))
     }
   }
@@ -147,19 +164,23 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
       toast(t('mergeFailed'), 'error', refused)
       return
     }
+    // An overwrite goes only over a comparison that read, and over what it reviewed.
+    if (overwriting && !reviewed) return
+    const over = overwriting && reviewed?.versions !== undefined ? { versions: reviewed.versions } : {}
     busy(true)
     try {
-      const answer = await gateway.send<MergeAnswer | null>('api/v1/kits/drafts/merge', { path, overwrite: overwriting })
+      const answer = await gateway.send<MergeAnswer | null>('api/v1/kits/drafts/merge', { path, overwrite: overwriting, ...over })
       const warnings = answer?.warnings ?? []
       if (answer?.draftKept) {
-        // The file was merged; the draft stays listed, as it may hold the only copy of its comments.
+        // The file was merged; the draft stays listed, as it may hold the only copy of its comments:
+        // the review stays open on it, compared again, to merge again or discard.
         toast(t('mergedDraftKept'), 'warning', warnings.join('\n'))
         kept.replaceChildren(h('p', {}, t('mergedDraftKept')), ...warnings.map((warning) => h('p', {}, warning)))
         kept.hidden = false
         stale.hidden = true
         merge.hidden = false
         overwrite.hidden = true
-        hooks.onDone('merged')
+        hooks.onKept?.()
         void load()
         return
       }

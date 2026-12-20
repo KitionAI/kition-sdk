@@ -69,6 +69,11 @@ export type DocumentVersion = {
    * `expected` of its next commit; absent until the editor read it.
    */
   data?: string | null
+  /**
+   * Why the editor's last read of the document data failed: until a read succeeds, no commit goes
+   * over the data it did not read (document-data D5).
+   */
+  unread?: string
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array) {
@@ -107,12 +112,16 @@ function storedKdmState(kdmState: StoredKdmState): StoredKdmState {
   return { snapshot: toArrayBuffer(kdmState.snapshot), blobs: toArrayBuffer(kdmState.blobs), fileStamp: kdmState.fileStamp }
 }
 
-/** A stored KDM state as `host/kdmStateRead` answers it: its bytes as ArrayBuffers, members it lacks left out (then it does not check). */
-function answerKdmState(kdmState: StoredKdmState): Record<string, unknown> {
-  const bytes = (value: unknown) => (ArrayBuffer.isView(value) || Object.prototype.toString.call(value) === '[object ArrayBuffer]' ? { value: toArrayBuffer(value as ArrayBuffer) } : null)
-  const snapshot = bytes(kdmState.snapshot)
-  const blobs = bytes(kdmState.blobs)
-  return { ...(snapshot ? { snapshot: snapshot.value } : {}), ...(blobs ? { blobs: blobs.value } : {}), ...('fileStamp' in kdmState ? { fileStamp: kdmState.fileStamp } : {}) }
+/**
+ * A stored KDM state as `host/kdmStateRead` answers it: its bytes as ArrayBuffers. Whatever the
+ * store gave (any value that is not `null` or absent), the answer is a KDM state: its members are
+ * passed on as given when they are not bytes, so one that is not a whole KDM state (`false`, `{}`,
+ * a snapshot that is a number) does not check, and never reads as the comments part alone.
+ */
+function answerKdmState(kdmState: unknown): Record<string, unknown> {
+  const record = (kdmState !== null && typeof kdmState === 'object' ? kdmState : {}) as Record<string, unknown>
+  const bytes = (value: unknown) => (ArrayBuffer.isView(value) || Object.prototype.toString.call(value) === '[object ArrayBuffer]' ? toArrayBuffer(value as ArrayBuffer) : value)
+  return { snapshot: bytes(record.snapshot), blobs: bytes(record.blobs), fileStamp: record.fileStamp }
 }
 
 export function createHandlers(files: DocumentFiles): KitHostHandlers {
@@ -262,32 +271,57 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
     }
   }
   if (documentData) {
+    /** A failed read is remembered, so no later commit goes over the data it did not read. */
+    const remembered = async <T,>(work: () => Promise<T>) => {
+      try {
+        const answer = await work()
+        delete version.unread
+        return answer
+      } catch (error) {
+        version.data = undefined
+        version.unread = error instanceof Error ? error.message : String(error)
+        throw error
+      }
+    }
     handlers.kdmStateRead = async ({ path }) => {
       // A new document no file holds yet has no document data (TH8): nothing is asked of the store.
       // The kit may name it already as it will save it (a template's name with its document format).
       if (unsaved()) return null
       ownDocument(path)
-      // The stored KDM state whatever its stamp (UI-R1): the kit opens with it, and with the
-      // comments part committed with it (UI-R8).
+      return remembered(async () => {
+        // The stored KDM state whatever its stamp (UI-R1): the kit opens with it, and with the
+        // comments part committed with it (UI-R8).
+        const stored = await documentData.read(file.id, ['kdmState', 'comments'])
+        // The answer is checked as the kit checks it (`checkStoredDocumentData`): stored data that
+        // does not check, or a KDM state that lacks a blob it refers to (it cannot be read whole), is
+        // data that cannot be read: the kit opens the file, commits nothing over it, and says so (D5).
+        // A comments part that checks on its own still goes with the failure, for the kit to
+        // reconcile (D19). The data version moves only for an answer that checks. Only a state that
+        // is `null` or absent is no state: anything else the store gave is checked as one.
+        const kdmState: unknown = stored.kdmState ?? null
+        const comments = stored.comments === undefined ? null : stored.comments
+        const answer = kdmState !== null ? { ...answerKdmState(kdmState), comments } : comments === null ? null : { comments }
+        const checked = checkStoredDocumentData(answer)
+        if (!checked.readable) throw unreadableDocumentData(`the stored document data of ${file.name} cannot be read: ${checked.problem}`, checked.comments)
+        if (kdmState !== null && lacksBlobs(kdmState as object)) {
+          const part = checked.answer && 'comments' in checked.answer ? (checked.answer.comments ?? null) : null
+          throw unreadableDocumentData(`the stored KDM state of ${file.name} lacks blobs the blob store does not have`, part)
+        }
+        version.data = stored.version ?? null
+        // The comments part alone (no KDM state kept yet): the kit opens the file and brings the part
+        // in, so its next commit keeps these comments rather than deleting them.
+        return checked.answer
+      })
+    }
+    /**
+     * Before a commit no read of this editor came before (a new file's first save): the version of
+     * the data when the store confirms none is kept that the editor could have read; anything kept
+     * is data it did not read, and the commit is refused. A version alone never permits one.
+     */
+    const absentVersion = async () => {
       const stored = await documentData.read(file.id, ['kdmState', 'comments'])
-      // The answer is checked as the kit checks it (`checkStoredDocumentData`): stored data that
-      // does not check, or a KDM state that lacks a blob it refers to (it cannot be read whole), is
-      // data that cannot be read: the kit opens the file, commits nothing over it, and says so (D5).
-      // A comments part that checks on its own still goes with the failure, for the kit to
-      // reconcile (D19). The data version moves only for an answer that checks.
-      const kdmState = stored.kdmState ?? null
-      const comments = stored.comments === undefined ? null : stored.comments
-      const answer = kdmState ? { ...answerKdmState(kdmState), comments } : comments === null ? null : { comments }
-      const checked = checkStoredDocumentData(answer)
-      if (!checked.readable) throw unreadableDocumentData(`the stored document data of ${file.name} cannot be read: ${checked.problem}`, checked.comments)
-      if (kdmState && lacksBlobs(kdmState)) {
-        const part = checked.answer && 'comments' in checked.answer ? (checked.answer.comments ?? null) : null
-        throw unreadableDocumentData(`the stored KDM state of ${file.name} lacks blobs the blob store does not have`, part)
-      }
-      version.data = stored.version ?? null
-      // The comments part alone (no KDM state kept yet): the kit opens the file and brings the part
-      // in, so its next commit keeps these comments rather than deleting them.
-      return checked.answer
+      if (stored.kdmState != null || stored.comments != null) throw unreadableDocumentData(`the stored document data of ${file.name} was not read by its editor: nothing is committed over it`)
+      return stored.version ?? null
     }
     handlers.kdmStateWrite = async ({ path, comments, ...kdmState }) => {
       // Before the first save there is no file to keep it for (TH8). The save's own write, which
@@ -307,7 +341,9 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       // reads the data again (`host/kdmStateRead`, which moves this version on) and saves once more.
       // Nothing is merged here: the version stays the one read, so no commit goes over data the
       // editor has not seen.
-      const expected = version.data !== undefined ? version.data : (await documentData.read(file.id, [])).version ?? null
+      // After a read that failed, nothing (D5); before any read, only over data confirmed absent.
+      if (version.unread !== undefined) throw unreadableDocumentData(`the stored document data of ${file.name} was not read (${version.unread}): nothing is committed over it`)
+      const expected = version.data !== undefined ? version.data : await remembered(absentVersion)
       try {
         // A part the kit did not make (`comments` absent) is left out of the commit: the kept one stays.
         version.data = (await documentData.commit(file.id, { kdmState: storedKdmState(kdmState), ...(comments !== undefined ? { comments } : {}) }, { fileVersion: kdmState.fileStamp, expected })).version

@@ -240,6 +240,21 @@ export function isFileChangedError(error: unknown): error is FileChangedError {
  */
 export type KitDataProblem = 'unreadable' | 'unkept'
 
+/**
+ * A document session's permission to commit document data over what the host stores (document-data
+ * D5, D7, D18), one state for every path that commits (a save, a commenter's write):
+ * - `none`: no permission. The stored data was not read and taken in: it did not read, the engine
+ *   could not take it, or a step on the way failed. The file still saves; nothing is committed
+ *   until a fresh opening completes.
+ * - `reading`: the stored data is being read and taken in (an opening, or a read again after a
+ *   conflict): nothing is committed until that settles.
+ * - `consumed`: read and taken in; a commit goes over the version the host holds from that read.
+ * - `conflict`: the host refused a commit because the data changed elsewhere. Nothing is committed
+ *   and the document is not replaced automatically until the person keeps their edits (the data is
+ *   read again, then committed) or reloads and the reload completes; a file save does not clear it.
+ */
+type DataPermission = 'none' | 'reading' | 'consumed' | 'conflict'
+
 /** How often an active tab checks whether something else (the agent) replaced the file. */
 const FILE_CHECK_MS = 2000
 
@@ -295,8 +310,18 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const [conflict, setConflict] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [dataProblem, setDataProblem] = useState<KitDataProblem | null>(null)
-  /** The stored KDM state could not be read in this session (the path): no KDM state is written over it. */
-  const kdmStateHeld = useRef(false)
+  /**
+   * Whether this session may commit document data over what the host stores (`DataPermission`).
+   * Only a read whose data the engine took in gives it, with the version the host holds from that
+   * read; a commit goes only while it is `consumed`.
+   */
+  const permission = useRef<DataPermission>('none')
+  /**
+   * The document holds work a commit did not keep (the host refused it as a conflict, or failed to
+   * store it, or it was not tried while the conflict stood): until a commit succeeds or a reload
+   * the person chose completes, a changed file never replaces the document unseen (`checkFile`).
+   */
+  const dataPending = useRef(false)
   /** The opened document has comments its stored KDM state keeps no comments part of: written once (#13). */
   const partOwed = useRef(false)
   /**
@@ -312,20 +337,19 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    * edits reads the data again and saves once more (`keepMine`), loading reopens the document.
    */
   const [dataChanged, setDataChanged] = useState(false)
-  /**
-   * `dataChanged` for the file check: while the person has not resolved it, the document holds
-   * data that was not kept, so it is never replaced by a changed file without asking (`checkFile`).
-   */
-  const dataUnresolved = useRef(false)
   const dataConflict = useCallback(() => {
-    dataUnresolved.current = true
+    permission.current = 'conflict'
+    dataPending.current = true
     setDataChanged(true)
     setConflict(true)
   }, [])
-  const dataResolved = useCallback(() => {
-    dataUnresolved.current = false
-    setDataChanged(false)
-  }, [])
+  /** The person answered the data question (`dataChanged`); what protects the document stays (`dataPending`). */
+  const dataResolved = useCallback(() => setDataChanged(false), [])
+  /** The host could not keep the document data a commit gave it: the work stays protected. */
+  const notKept = useCallback(() => {
+    dataPending.current = true
+    unkept()
+  }, [unkept])
   const repaintsRef = useRef<ReturnType<typeof repaintStore> | null>(null)
   repaintsRef.current ??= repaintStore()
   const repaints = repaintsRef.current
@@ -386,21 +410,34 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     const next = scratch && (!found || unreadable)
       ? null
       : await KitEngine.open(manifest, name, await bytes(), host.lend?.(path) ?? null, host.kdmStateWrite ? { stored, follow: true, ...(comments ? { comments } : {}) } : null, scratch || readOnly, !scratch && canComment, host.fonts ?? null, commentName)
-    /** Answers whether the stored data came in (or nothing is stored). */
+    /** Answers whether the stored data came in (or nothing is stored), and gives or withholds the permission to commit. */
     const settle = () => {
       if (unreadable || next?.storedUnread) {
         if (next?.storedUnread) console.warn('[kit] the stored document data did not come in; it is not overwritten in this session:', next.storedUnread)
-        kdmStateHeld.current = true
+        permission.current = 'none'
         setDataProblem('unreadable')
       } else if (next?.partUnread) {
         console.warn("[kit] the stored comments part did not come in (the kit's engine cannot reconcile it); it is not overwritten in this session")
         setDataProblem('unreadable')
       }
       partRead.current = Boolean(host.kdmStateRead) && !unreadable && !next?.partUnread
+      if (!(unreadable || next?.storedUnread)) permission.current = 'consumed'
       return !(unreadable || next?.storedUnread)
     }
     return { next, settle }
   }, [canComment, commentName, host, manifest, path, readOnly])
+
+  /**
+   * A read of the stored data did not end in a verdict (a step on the way threw, or the opening
+   * was abandoned after the host answered it): the host may hold a newer version from that read
+   * than the document took in, so nothing is committed in this session until a fresh opening
+   * completes, and the person is told.
+   */
+  const readFailed = useCallback((error?: unknown) => {
+    if (error !== undefined) console.warn('[kit] reading the stored document data failed; it is not overwritten in this session', error)
+    permission.current = 'none'
+    setDataProblem('unreadable')
+  }, [])
 
   /** Reads the file into a new document and swaps it in; the old one stays on screen until then. */
   const load = useCallback(async (isCurrent: () => boolean) => {
@@ -409,11 +446,21 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       const { bytes, stamp } = await host.read(path)
       if (!isCurrent()) return
       const started = performance.now()
-      const { next: opened, settle } = await openStored(async () => bytes, stamp)
+      // Nothing is committed while the stored data is read and taken in again.
+      permission.current = 'reading'
+      let opening: Awaited<ReturnType<typeof openStored>>
+      try {
+        opening = await openStored(async () => bytes, stamp)
+      } catch (error) {
+        readFailed(error)
+        throw error
+      }
+      const { next: opened, settle } = opening
       const next = opened!
       setOpenMs(Math.round(performance.now() - started))
       if (!isCurrent()) {
         next.dispose()
+        readFailed()
         return
       }
       settle()
@@ -423,6 +470,9 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       stampRef.current = stamp
       setDoc(next)
       setConflict(false)
+      // A fresh opening completed: what the document held before is gone by the person's choice
+      // (a reload) or held nothing unkept (an automatic follow, `checkFile`).
+      dataPending.current = false
       dataResolved()
       setFailure(null)
       refresh()
@@ -430,7 +480,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     } finally {
       busyRef.current = false
     }
-  }, [dataResolved, host, openStored, path, refresh])
+  }, [dataResolved, host, openStored, path, readFailed, refresh])
 
   useEffect(() => {
     let current = true
@@ -445,7 +495,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   useEffect(() => () => {
     docRef.current?.dispose()
     docRef.current = null
-    kdmStateHeld.current = false
+    permission.current = 'none'
+    dataPending.current = false
     setDataProblem(null)
   }, [path])
 
@@ -477,9 +528,9 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         // reload below would throw it away.
         await settled()
         if (!isCurrent() || busyRef.current || docRef.current !== open) return
-        // Unsaved edits, or document data a commit could not keep yet (`dataUnresolved`): the
+        // Unsaved edits, or document data a commit could not keep yet (`dataPending`): the
         // person decides; the changed file never replaces them unseen.
-        if (open.info.dirty || dataUnresolved.current) {
+        if (open.info.dirty || dataPending.current) {
           setConflict(true)
           return
         }
@@ -639,13 +690,16 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         setConflict(true)
         throw new FileChangedError(path)
       }
-      // A stored KDM state that could not be read is not written over (`kdmStateHeld`): the file alone saves.
-      const keepsKdmState = Boolean(host.kdmStateWrite) && !kdmStateHeld.current
+      // Document data is committed only with the permission a completed read gave (`permission`):
+      // stored data that could not be read, a read under way, or a conflict the person has not
+      // resolved is not written over; the file alone saves. Work a conflict left unkept stays so.
+      const keepsKdmState = Boolean(host.kdmStateWrite) && permission.current === 'consumed'
+      if (host.kdmStateWrite && permission.current === 'conflict') dataPending.current = true
       const saved = await ordered(async () => (keepsKdmState ? open.saveWithKdmState() : { ...(await open.serialize()), kdmState: null }))
       const { bytes, kdmState, revision } = saved
       if ('kdmStateError' in saved && saved.kdmStateError !== undefined) {
         console.warn('[kit] the engine could not take the document KDM state to store', saved.kdmStateError)
-        unkept()
+        notKept()
       }
       let recorded: KitCheckpoint | null = null
       // The document data refused because it changed elsewhere: the conflict this raises stays
@@ -655,7 +709,10 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       stampRef.current = await writeWithKdmState(host, path, bytes, kdmState && !partRead.current ? withoutUnreadPart(kdmState) : kdmState, known, {
         ...(checkpoint ? { checkpoint, recorded: (answer: KitCheckpoint | null) => void (recorded = answer) } : {}),
         ...(view !== undefined ? { viewState: view } : {}),
-        unkept,
+        unkept: notKept,
+        kept: () => {
+          if (docRef.current === open) dataPending.current = false
+        },
         dataConflict: () => {
           dataRefused = true
           dataConflict()
@@ -664,14 +721,15 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       // Only a file that reached the disk counts as saved, and only if nothing changed since the
       // bytes were taken: the engine compares `revision` in order with the edits sent before.
       if (docRef.current === open) await open.markSaved(revision)
-      if (!dataRefused) setConflict(false)
+      // A file save never clears a data conflict the person has not resolved.
+      if (!dataRefused && permission.current !== 'conflict') setConflict(false)
       refresh()
       return recorded
     } finally {
       busyRef.current = false
       setSaving(false)
     }
-  }, [dataConflict, host, ordered, path, readOnly, refresh, unkept])
+  }, [dataConflict, host, notKept, ordered, path, readOnly, refresh])
   /** Writes the document back to its workspace file. */
   const save = useCallback(async () => {
     await saveWith()
@@ -691,8 +749,10 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   // (UI-R1), which shows the comments. Written as soon as the change is in (one write at a time, the
   // last change written after the one in flight), so it is kept before the document closes. Not
   // when the host keeps the KDM state live (`kdmState/liveStart`, it has the comments), nor for a
-  // session that may edit, whose KDM state goes with each save as before. Nor over a stored KDM state
-  // that could not be read (`kdmStateHeld`). A failure is told to the person (`dataProblem`).
+  // session that may edit, whose KDM state goes with each save as before. Only with the permission a
+  // completed read gave (`permission`): not over stored data that could not be read, not while it is
+  // read again, not while a conflict stands (the person's choice writes them then). A failure is
+  // told to the person (`dataProblem`).
   const live = useRef(false)
   /** The KDM state version the host holds for this document: the one opened with, then each written. */
   const kept = useRef<{ doc: KitEngine | null; version: string | null }>({ doc: null, version: null })
@@ -702,7 +762,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const writing = useRef<{ running: Promise<void> | null; again: boolean }>({ running: null, again: false })
   const keepComments = useCallback(() => {
     const open = docRef.current
-    if (!open || !host.kdmStateWrite || live.current || kdmStateHeld.current) return
+    if (!open || !host.kdmStateWrite || live.current || permission.current !== 'consumed') return
     const held = writing.current
     if (held.running) {
       held.again = true
@@ -713,16 +773,22 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         const kdmState = await ordered(() => open.kdmStateSnapshot())
         const stamp = stampRef.current ?? (await host.stamp(path).catch(() => null))
         if (!kdmState || !stamp || docRef.current !== open) return
+        // The permission may have gone while the snapshot was taken (a conflict, a read again).
+        if (permission.current !== 'consumed') {
+          dataPending.current = true
+          return
+        }
         // Read before the write: the frame transfers the KDM state's buffers to the host, which
         // detaches them here.
         const version = Array.from(new Uint8Array(kdmState.version)).join(',')
         await host.kdmStateWrite!(path, { ...(partRead.current ? kdmState : withoutUnreadPart(kdmState)), fileStamp: stamp })
         if (kept.current.doc === open) kept.current = { doc: open, version }
+        if (docRef.current === open) dataPending.current = false
       } catch (error) {
         console.warn("[kit] could not keep the commenter's comments with the document", error)
         if (docRef.current === open) {
           if (isDataConflict(error)) dataConflict()
-          else unkept()
+          else notKept()
         }
       } finally {
         held.running = null
@@ -732,7 +798,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         }
       }
     })()
-  }, [dataConflict, host, ordered, path, unkept])
+  }, [dataConflict, host, notKept, ordered, path])
   useEffect(() => {
     if (!keepsComments || kdmStateNow === null || kdmStateNow === kept.current.version) return
     keepComments()
@@ -878,10 +944,13 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     }
   }, [host, manifest, ordered, path, readOnly, refresh])
 
+  /**
+   * Opens the document again from its file and stored data, the person's reload: what protects
+   * work not kept (`dataPending`, a data conflict) clears only once the opening completes.
+   */
   const reopen = useCallback(() => {
-    dataResolved()
     setAttempt((value) => value + 1)
-  }, [dataResolved])
+  }, [])
 
   /**
    * The file is now `stamp`, and the document already holds it (the host's `document/held`: a
@@ -893,7 +962,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (!stamp) return
       stampRef.current = stamp
       const now = await host.stamp(path).catch(() => null)
-      if (now === stamp) setConflict(false)
+      if (now === stamp && permission.current !== 'conflict') setConflict(false)
     },
     [host, path],
   )
@@ -909,7 +978,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    */
   const keepMine = useCallback(async () => {
     const now = await host.stamp(path).catch(() => null)
-    if (!dataChanged) {
+    if (permission.current !== 'conflict') {
       setConflict(false)
       if (now) stampRef.current = now
       return
@@ -917,18 +986,28 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     const fileChanged = Boolean(stampRef.current && now && now !== stampRef.current)
     const open = docRef.current
     if (!open) return
-    // The document's own bytes for the scratch engine: reading the file again would make it the
-    // version the host saves over, and accept a file changed on disk unseen.
-    const { next, settle } = await openStored(async () => (await ordered(() => open.serialize())).bytes.slice().buffer as ArrayBuffer, stampRef.current, true)
-    next?.dispose()
-    if (docRef.current !== open) return
-    const readable = settle()
+    // Nothing is committed (a commenter's pending write neither) until the read again settles.
+    permission.current = 'reading'
+    let readable = false
+    try {
+      // The document's own bytes for the scratch engine: reading the file again would make it the
+      // version the host saves over, and accept a file changed on disk unseen.
+      const { next, settle } = await openStored(async () => (await ordered(() => open.serialize())).bytes.slice().buffer as ArrayBuffer, stampRef.current, true)
+      next?.dispose()
+      // Replaced meanwhile (a reload): that opening decided the permission.
+      if (docRef.current !== open) return
+      readable = settle()
+    } catch (error) {
+      if (docRef.current !== open) return
+      // The host may hold the newer version from this read, which the document never took in.
+      readFailed(error)
+    }
     dataResolved()
     setConflict(fileChanged)
     if (!readable || fileChanged) return
     if (readOnly) keepComments()
     else await saveWith()
-  }, [dataChanged, dataResolved, host, keepComments, openStored, ordered, path, readOnly, saveWith])
+  }, [dataResolved, host, keepComments, openStored, ordered, path, readFailed, readOnly, saveWith])
 
   const repaintView: KitRepaints = useMemo(() => {
     const view = { get: repaints.get, subscribe: repaints.subscribe }

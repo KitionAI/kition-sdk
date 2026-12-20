@@ -23,7 +23,11 @@ vi.mock('./kitEngine', () => ({
   KitEngine: {
     open: async (...args: unknown[]) => {
       fake.opened.push(args)
-      return fake.engines.shift()
+      const opened = fake.engines.shift() as { reconcile?: (given: unknown) => void } | undefined
+      // The engine takes in the comments part it is given (D19), alone or with the stored state.
+      const given = args[4] as { stored?: { comments?: unknown } | null; comments?: unknown } | null
+      opened?.reconcile?.(given?.comments ?? given?.stored?.comments ?? null)
+      return opened
     },
   },
 }))
@@ -32,20 +36,31 @@ const encode = (text: string) => new TextEncoder().encode(text)
 
 /**
  * An engine whose every command moves its KDM state's version; its saves carry `comments` (the
- * part its `comment.list` makes: `null` when it has no threads). `took` is what `open` says of the
- * stored data it was given (`storedUnread`, `partUnread`).
+ * part its `comment.list` makes: `null` when it has no threads; absent: it makes none). It takes
+ * in the comments part it opens with (unless `took.partUnread`), and `comment.delete` deletes its
+ * first thread. `took` is what `open` says of the stored data it was given (`storedUnread`,
+ * `partUnread`).
  */
 function engine(comments?: KitionComments | null, took: { storedUnread?: string; partUnread?: boolean } = {}) {
   let version = 0
   let saved = 0
+  let current = comments
   const snapshot = () => ({ revision: version, dirty: version !== saved, width: 1, height: 1, canUndo: false, canRedo: false, inspected: {}, kdmState: new Uint8Array([version]) })
-  const kdmState = () => ({ snapshot: encode(`state ${version}`).buffer as ArrayBuffer, blobs: new ArrayBuffer(0), version: new Uint8Array([version]).buffer as ArrayBuffer, ...(comments !== undefined ? { comments } : {}) })
+  const kdmState = () => ({ snapshot: encode(`state ${version}`).buffer as ArrayBuffer, blobs: new ArrayBuffer(0), version: new Uint8Array([version]).buffer as ArrayBuffer, ...(current !== undefined ? { comments: current } : {}) })
   const open = {
     info: snapshot(),
     storedUnread: took.storedUnread ?? null,
     partUnread: took.partUnread === true,
     partOwed: false,
-    execute: vi.fn(async () => {
+    reconcile: (given: unknown) => {
+      if (current !== undefined && !took.partUnread && given) current = structuredClone(given) as KitionComments
+    },
+    threads: () => current?.threads ?? [],
+    execute: vi.fn(async (command?: string) => {
+      if (command === 'comment.delete' && current) {
+        const threads = current.threads.slice(1)
+        current = threads.length ? { ...current, threads } : null
+      }
       version += 1
       open.info = snapshot()
       return null
@@ -221,14 +236,16 @@ describe('a comments part this session did not read is never deleted (D11)', () 
 
   it('deletes a stored part it read and reconciled once the document has no comments left', async () => {
     const seeded = part([thread])
-    const open = engine(part([thread]))
+    // An engine that opens with no comments of its own: the stored part brings the thread in.
+    const open = engine(null)
     const { host, data, writes } = storeHost({ comments: seeded })
     const current = await openDocument(host)
     // The part went to the engine to reconcile (D19).
     expect((fake.opened[0]![4] as { comments?: unknown }).comments).toEqual(seeded)
+    expect(open.threads()).toEqual([thread])
     // The last thread is deleted: the engine's comment.list has none left.
     await act(async () => void (await current.session.run('comment.delete', {})))
-    open.saveWithKdmState.mockImplementation(async () => ({ bytes: encode('file'), kdmState: { snapshot: new ArrayBuffer(1), blobs: new ArrayBuffer(0), version: new Uint8Array([1]).buffer as ArrayBuffer, comments: null }, revision: 1 }))
+    expect(open.threads()).toEqual([])
     await act(async () => void (await current.session.save()))
     expect(writes).toHaveLength(1)
     expect(writes[0]!.comments).toBeNull()
@@ -353,6 +370,174 @@ describe('stored data that cannot be read is held on every read (D5, D19)', () =
       await act(async () => void (await current.session.checkFile()))
       expect(fake.opened.length).toBe(opened)
       expect(current.session.conflict).toBe(true)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
+describe('one permission to commit document data: given only by a completed read (D5, D7, D18)', () => {
+  const other = { id: 'thread:t2', anchor: { page: 'p2' }, resolved: false, comments: [{ id: 'comment:c2', author: 'u2', body: 'Elsewhere' }] }
+
+  it('a read again that throws before the engine took the data in leaves the session without permission', async () => {
+    const open = engine(null)
+    const { host, data, writes } = storeHost()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const current = await openDocument(host)
+      // Another editor commits a thread first: this editor's commit is refused.
+      data.version += 1
+      data.stored = { comments: part([other]) }
+      await act(async () => void (await current.session.run('text.insert', {})))
+      await act(async () => void (await current.session.save()))
+      expect(current.session.dataChanged).toBe(true)
+      // Keeping the edits reads the data again (the host now holds the newer version), then the
+      // document's own bytes for the scratch engine cannot be taken.
+      open.serialize.mockImplementationOnce(async () => {
+        throw new Error('the engine crashed')
+      })
+      await act(async () => void (await current.session.keepMine().catch(() => undefined)))
+      expect(data.read).toBe(data.version)
+      expect(current.session.dataProblem).toBe('unreadable')
+      // The next save writes the file and commits nothing over the thread it never took in.
+      await act(async () => void (await current.session.run('text.insert', {})))
+      await act(async () => void (await current.session.save()))
+      expect(writes).toEqual([])
+      expect((data.stored as { comments: unknown }).comments).toEqual(part([other]))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("does not run a commenter's pending write while the data is read again", async () => {
+    engine(null)
+    const { host, data, writes } = storeHost()
+    let attempts = 0
+    const write = host.kdmStateWrite!
+    host.kdmStateWrite = async (...args) => {
+      attempts += 1
+      return write(...args)
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const current = await openDocument(host, { readOnly: true, canComment: true })
+      data.version += 1
+      await act(async () => void (await current.session.run('comment.add', {})))
+      await act(async () => undefined)
+      expect(current.session.dataChanged).toBe(true)
+      const tried = attempts
+      // The read again waits on the host; meanwhile the commenter comments again.
+      let answer!: () => void
+      data.answer = () => new Promise<unknown>((resolve) => (answer = () => resolve(null)))
+      let keeping!: Promise<void>
+      await act(async () => {
+        keeping = current.session.keepMine()
+        await Promise.resolve()
+      })
+      await act(async () => void (await current.session.run('comment.add', {})))
+      await act(async () => undefined)
+      expect(attempts).toBe(tried)
+      // The read settles: the person's choice writes the comments, over the data read now.
+      data.answer = null
+      data.read = data.version
+      answer()
+      await act(async () => void (await keeping))
+      await act(async () => undefined)
+      expect(writes.length).toBeGreaterThan(0)
+      expect(current.session.dataChanged).toBe(false)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('a refused commit kept after a changed file still keeps the document from the next file check', async () => {
+    engine()
+    engine()
+    const { host, data, file, writes } = storeHost()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const current = await openDocument(host)
+      const doc = current.session.doc
+      data.version += 1
+      await act(async () => void (await current.session.run('comment.add', {})))
+      await act(async () => void (await current.session.save()))
+      expect(current.session.dataChanged).toBe(true)
+      file.stamp = 'elsewhere'
+      // Keep my edits: the data is read again, the changed file stays a conflict of its own.
+      await act(async () => void (await current.session.keepMine()))
+      expect(current.session.conflict).toBe(true)
+      expect(writes).toEqual([])
+      // The next file check does not reopen the document: the edits not kept are still there.
+      const opened = fake.opened.length
+      await act(async () => void (await current.session.checkFile()))
+      expect(fake.opened.length).toBe(opened)
+      expect(current.session.doc).toBe(doc)
+      expect(current.session.conflict).toBe(true)
+      // Keeping them over the changed file, then saving, commits them over the data read again.
+      await act(async () => void (await current.session.keepMine()))
+      await act(async () => void (await current.session.save()))
+      expect(writes).toHaveLength(1)
+      expect(current.session.conflict).toBe(false)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('a reload clears the protection only once it completed', async () => {
+    engine()
+    const { host, data, file } = storeHost()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const current = await openDocument(host)
+      const doc = current.session.doc
+      data.version += 1
+      await act(async () => void (await current.session.run('comment.add', {})))
+      await act(async () => void (await current.session.save()))
+      // The reload fails (no engine opens): the conflict and its protection stay.
+      await act(async () => current.session.reopen())
+      await act(async () => undefined)
+      expect(current.session.doc).toBe(doc)
+      expect(current.session.dataChanged).toBe(true)
+      file.stamp = 'elsewhere'
+      const opened = fake.opened.length
+      await act(async () => void (await current.session.checkFile()))
+      expect(fake.opened.length).toBe(opened)
+      expect(current.session.conflict).toBe(true)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('a commit that fails for another reason keeps the document from being replaced by a changed file', async () => {
+    engine()
+    engine()
+    const { host, file, writes } = storeHost()
+    const write = host.kdmStateWrite!
+    let failing = true
+    host.kdmStateWrite = async (...args) => {
+      if (failing) throw new Error('the store is not reachable')
+      return write(...args)
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const current = await openDocument(host)
+      const doc = current.session.doc
+      await act(async () => void (await current.session.run('comment.add', {})))
+      await act(async () => void (await current.session.save()))
+      expect(current.session.dirty).toBe(false)
+      expect(current.session.dataProblem).toBe('unkept')
+      file.stamp = 'elsewhere'
+      await act(async () => void (await current.session.checkFile()))
+      expect(current.session.doc).toBe(doc)
+      expect(current.session.conflict).toBe(true)
+      // Once a commit succeeds, the document follows its file again.
+      failing = false
+      await act(async () => void (await current.session.keepMine()))
+      await act(async () => void (await current.session.save()))
+      expect(writes).toHaveLength(1)
+      file.stamp = 'elsewhere again'
+      await act(async () => void (await current.session.checkFile()))
+      expect(current.session.doc).not.toBe(doc)
     } finally {
       warn.mockRestore()
     }

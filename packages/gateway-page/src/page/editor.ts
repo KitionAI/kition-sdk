@@ -9,6 +9,7 @@
  * package downloading (its progress) or not to be had, the file missing, the gateway unreachable.
  */
 import { mountKit, type KitConnection, type KitFilesManifest } from '@kition/kit-host'
+import { DATA_CONFLICT_CAPABILITY } from '@kition/kit-ui-protocol'
 import type { GatewayPageDraft, GatewayPageStatus } from '../index'
 import { Bridge } from './bridge'
 import { filesOption } from './files'
@@ -181,8 +182,10 @@ export class EditorView {
     if (files) this.cleanups.push(() => void files.end())
     const lend = { root: await this.lendRoot(), folder: this.path.split('/').slice(0, -1).join('/') }
     this.held.version = file.stamp
-    // The document data is read again by the editor this mounts.
+    // The document data is read again by the editor this mounts: a new session, which neither
+    // holds the last one's data version nor its failed read.
     this.held.data = undefined
+    delete this.held.unread
     const frame = h('iframe', {
       class: 'kit-frame',
       title: nameOf(this.path),
@@ -195,7 +198,7 @@ export class EditorView {
     const narrow = (this.root.clientWidth || window.innerWidth) < NARROW
     const abandon = new AbortController()
     this.cleanups.push(() => abandon.abort())
-    const host = hostHandlers(this.gateway, kit.id, this.path, readOnly, this.held)
+    const host = hostHandlers(this.gateway, kit.id, this.path, readOnly, this.held, { dataConflict: () => this.dataConflict() })
     let connection: KitConnection
     try {
       connection = await mountKit(frame, {
@@ -249,6 +252,24 @@ export class EditorView {
     this.cleanups.push(() => connection.close())
     this.watchDrafts()
     if (this.takesFocus) connection.focus()
+  }
+
+  /**
+   * The gateway refused the editor's document-data commit as a conflict (another editor committed
+   * since it read). A kit whose editor tells the person and reads the data again says so
+   * (`DATA_CONFLICT_CAPABILITY`); for any other, the page tells the person and offers a reload,
+   * which reads the data again. Until then the editor's writes stay over the version it read, and
+   * are refused.
+   */
+  private dataConflict() {
+    if (this.connection?.capabilities.includes(DATA_CONFLICT_CAPABILITY)) return
+    if (this.root.querySelector('[data-testid="data-conflict"]')) return
+    const reload = h('button', { type: 'button', class: 'button button--primary', 'data-testid': 'data-conflict-reload' }, t('reload'))
+    const notice = h('div', { class: 'banner banner--alert', role: 'alert', 'data-testid': 'data-conflict' }, h('span', { class: 'banner__text' }, t('dataConflict')), reload)
+    reload.addEventListener('click', () => void this.open())
+    this.cleanups.push(() => notice.remove())
+    this.root.querySelector('.stage')?.before(notice)
+    if (!notice.isConnected) this.root.prepend(notice)
   }
 
   /** The banner while the agent has a headless draft of the file, following it. */
@@ -308,6 +329,11 @@ export class EditorView {
     }, t('close'))
     const review = mountReview(this.gateway, this.path, content, {
       beforeMerge: () => (this.dirty ? t('reviewSaveFirst') : null),
+      // The file was merged and the draft kept: the review stays open on it; the editor takes the file.
+      onKept: () => {
+        void this.followMerge()
+        for (const listener of this.bridge.listeners) listener('kit/draftsChanged', { path: this.path })
+      },
       onDone: (outcome) => {
         post({ type: 'reviewed', path: this.path, outcome })
         opened.close()
