@@ -120,19 +120,29 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
   const discard = h('button', { type: 'button', class: 'button', 'data-testid': 'draft-discard', disabled: true }, t('discard'))
   const actions = h('div', { class: 'review__actions' }, discard, merge, overwrite)
   container.replaceChildren(h('div', { class: 'review', 'data-testid': 'draft-review' }, h('p', { class: 'review__hint' }, t('reviewHint')), stale, kept, body, actions))
-  const busy = (on: boolean) => {
-    for (const button of [merge, overwrite, discard]) button.disabled = on
-  }
-  /** What the last comparison that read was made against: an overwrite goes over it, and only after one. */
+  /** What the last comparison that read was made against: a merge or an overwrite goes over it, and only after one. */
   let reviewed: { versions: Comparison['versions'] } | null = null
+  /** The draft is there to discard (its comparison read, or failed for another reason than its absence). */
+  let discardable = false
   /**
-   * A merge wrote the file and kept the draft (`draftKept`): the file now differs from the one the
-   * draft forked from because of that merge, so the review does not call it a change made
-   * elsewhere. Merging again goes over what the comparison since shows (an overwrite naming its
-   * versions, refused again when either moved); it keeps the draft's comments only where the
-   * gateway can, which its warnings say.
+   * Disables the buttons while a request runs; afterwards each is enabled only as the review's state
+   * allows: merging needs a comparison that read and an original that reads (`versions.file` not
+   * `null`); discarding needs a draft that is there.
    */
-  let keptMode = false
+  const busy = (on: boolean) => {
+    const mergeable = reviewed !== null && reviewed.versions?.file !== null
+    merge.disabled = on || !mergeable
+    overwrite.disabled = on || !mergeable
+    discard.disabled = on || !discardable
+  }
+  /**
+   * The file a merge wrote while keeping the draft (`draftKept`, its `sha256`): a comparison whose
+   * `versions.file` is exactly that file reports `changed: ["file"]` because of that merge, which the
+   * review does not call a change made elsewhere. Any other difference is shown, and merging again
+   * is a plain merge: the gateway refuses it as `stale`, and the overwrite it then offers is the
+   * person's choice after seeing what changed.
+   */
+  let keptFile: string | null = null
   const notice = (testId: string, title: string, lines: string[] = []) => {
     kept.replaceChildren(h('p', {}, title), ...lines.map((line) => h('p', {}, line)))
     kept.setAttribute('data-testid', testId)
@@ -156,20 +166,23 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
    */
   const load = async (refused: { changed?: string[] } | null = null) => {
     reviewed = null
+    busy(true)
     body.replaceChildren(h('p', { class: 'review__loading', role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), t('comparing')))
     try {
       const comparison = await gateway.json<Comparison>(`api/v1/kits/drafts/compare?${new URLSearchParams({ path, previews: 'true' })}`)
       if (!current) return
       body.replaceChildren(renderComparison(comparison))
       reviewed = { versions: comparison.versions }
+      discardable = true
       busy(false)
       // Which changed: the comparison's, else the refusal's, else a stale file, or (refused while
       // the file is not stale) its comments.
       const changed: string[] | undefined = comparison.changed?.length ? comparison.changed : (refused?.changed ?? comparison.changed)
-      const file = changed ? changed.includes('file') : comparison.stale
+      // The file the kept merge wrote, and only that file, is not a change made elsewhere.
+      const merged = !refused && keptFile !== null && comparison.versions?.file === keptFile
+      const file = (changed ? changed.includes('file') : comparison.stale) && !merged
       const data = changed ? changed.includes('data') : Boolean(refused) && !file
-      if (keptMode && !refused) plain()
-      else if (file && data) showStale('staleBoth')
+      if (file && data) showStale('staleBoth')
       else if (file) showStale('stale')
       else if (data || refused) showStale('staleComments')
       else plain()
@@ -178,9 +191,8 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
       // Nothing was reviewed: no merge and no overwrite. A draft that is there (its comparison
       // does not read) can still be discarded.
       const missing = error instanceof GatewayError && error.status === 404
-      merge.disabled = true
-      overwrite.disabled = true
-      discard.disabled = missing
+      discardable = !missing
+      busy(false)
       body.replaceChildren(h('p', { class: 'review__failure', role: 'alert', 'data-testid': missing ? 'draft-none' : 'draft-compare-failed' }, missing ? t('noDraft', { name: path.split('/').pop() ?? path }) : `${t('compareFailed')}: ${(error as Error).message}`))
     }
   }
@@ -190,8 +202,8 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
       toast(t('mergeFailed'), 'error', refused)
       return
     }
-    // An overwrite goes only over a comparison that read, and over what it reviewed.
-    if (overwriting && !reviewed) return
+    // A merge goes only over a comparison that read, and an overwrite over what it reviewed.
+    if (!reviewed || reviewed.versions?.file === null) return
     const over = overwriting && reviewed?.versions !== undefined ? { versions: reviewed.versions } : {}
     busy(true)
     try {
@@ -203,7 +215,7 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
         // why; no overwrite is offered as if it would change that.
         toast(t('mergedDraftKept'), 'warning', warnings.join('\n'))
         notice('draft-kept', t('mergedDraftKept'), warnings)
-        keptMode = true
+        keptFile = answer.sha256
         plain()
         hooks.onKept?.()
         void load()
@@ -230,8 +242,7 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
       busy(false)
     }
   }
-  // Merging again after a kept merge goes over what the comparison since shows.
-  merge.addEventListener('click', () => void doMerge(keptMode))
+  merge.addEventListener('click', () => void doMerge(false))
   overwrite.addEventListener('click', () => void doMerge(true))
   discard.addEventListener('click', async () => {
     busy(true)
@@ -243,7 +254,6 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
         toast(t('discardKept'), 'warning', warnings.join('\n'))
         notice('draft-discard-kept', t('discardKept'), warnings)
         busy(false)
-        for (const button of [merge, overwrite]) button.disabled = reviewed === null
         return
       }
       toast(t('discarded'), 'info')

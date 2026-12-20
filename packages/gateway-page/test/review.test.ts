@@ -111,6 +111,7 @@ describe('the gateway page: merging a draft (document-data D18)', () => {
 })
 
 describe('the gateway page: a review that cannot compare or was refused (document-data D18)', () => {
+  let discardFails = false
   const reviewing = (compared: Array<Partial<Comparison> | Error>, merging: (body: unknown) => unknown) => {
     const merges: unknown[] = []
     const sent: string[] = []
@@ -122,7 +123,10 @@ describe('the gateway page: a review that cannot compare or was refused (documen
       },
       send: async (path: string, body: unknown) => {
         sent.push(path)
-        if (path === 'api/v1/kits/drafts/discard') return null
+        if (path === 'api/v1/kits/drafts/discard') {
+          if (discardFails) throw new GatewayError('busy', 500, 'failed', null)
+          return null
+        }
         merges.push(body)
         return merging(body)
       },
@@ -143,6 +147,22 @@ describe('the gateway page: a review that cannot compare or was refused (documen
     button('draft-discard').click()
     await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith('discarded'))
     expect(sent).toEqual(['api/v1/kits/drafts/discard'])
+  })
+
+  it('enables no merge after a discard that failed while the comparison did not read', async () => {
+    const { container, button, merges, sent } = reviewing([new GatewayError('the draft snapshot does not read', 500, 'unreadable', null)], () => null)
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="draft-compare-failed"]')).not.toBeNull())
+    discardFails = true
+    button('draft-discard').click()
+    expect(button('draft-discard').disabled).toBe(true)
+    await vi.waitFor(() => expect(sent).toEqual(['api/v1/kits/drafts/discard']))
+    await vi.waitFor(() => expect(button('draft-discard').disabled).toBe(false))
+    expect(button('draft-merge').disabled).toBe(true)
+    expect(button('draft-overwrite').disabled).toBe(true)
+    button('draft-merge').click()
+    button('draft-overwrite').click()
+    expect(merges).toEqual([])
+    discardFails = false
   })
 
   it('offers no overwrite when the comparison after a stale refusal does not read', async () => {
@@ -236,11 +256,16 @@ describe('the gateway page: the review follows the gateway’s draft answers', (
     expect(document.querySelector('[data-testid="draft-stale"]')?.textContent).toBe(t('staleBoth'))
   })
 
-  it('after a merge that kept its draft, shows its warnings, offers no overwrite, and merges again over what it compared', async () => {
+  it('after a merge that kept its draft, shows its warnings, offers no overwrite, and merges again only as the person chooses', async () => {
     const versions = { file: 'c'.repeat(64), data: 'none' }
     const kept = { path: 'a.ktable', merged: true, sha256: 'c'.repeat(64), draftKept: true, warnings: ['the document data of a.ktable was not read when the draft forked'] }
-    // Before the merge nothing changed; after it the file is the merged one, which the gateway calls stale.
-    const { button, merges, onDone, onKept } = reviewing([{ stale: false, changed: [], versions: { file: 'a'.repeat(64), data: 'none' } }, { stale: true, changed: ['file'], versions }], () => kept)
+    // Before the merge nothing changed; after it the file is the merged one, which the gateway calls
+    // stale: merging again is refused as such, and the overwrite then offered names what it compared.
+    const { button, merges, onDone, onKept } = reviewing([{ stale: false, changed: [], versions: { file: 'a'.repeat(64), data: 'none' } }, { stale: true, changed: ['file'], versions }], (body) => {
+      if (merges.length === 1) return kept
+      if ((body as { overwrite?: boolean }).overwrite) return { path: 'a.ktable', merged: true, sha256: 'd'.repeat(64) }
+      throw staleRefusal(['file'])
+    })
     await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
     button('draft-merge').click()
     await vi.waitFor(() => expect(onKept).toHaveBeenCalledTimes(1))
@@ -252,8 +277,53 @@ describe('the gateway page: the review follows the gateway’s draft answers', (
     expect(button('draft-discard').disabled).toBe(false)
     button('draft-merge').click()
     await vi.waitFor(() => expect(merges).toHaveLength(2))
-    expect(merges[1]).toEqual({ path: 'a.ktable', overwrite: true, versions })
+    // A plain merge never overwrites on its own.
+    expect(merges[1]).toEqual({ path: 'a.ktable', overwrite: false })
+    await vi.waitFor(() => expect(button('draft-overwrite').hidden).toBe(false))
+    await vi.waitFor(() => expect(button('draft-overwrite').disabled).toBe(false))
     expect(onDone).not.toHaveBeenCalled()
+    button('draft-overwrite').click()
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith('merged'))
+    expect(merges[2]).toEqual({ path: 'a.ktable', overwrite: true, versions })
+  })
+
+  it('after a merge that kept its draft, shows a change of the file made since that merge', async () => {
+    const merged = 'b'.repeat(64)
+    const later = { file: 'c'.repeat(64), data: 'none' }
+    const kept = { path: 'a.ktable', merged: true, sha256: merged, draftKept: true, warnings: ['the comments could not be kept'] }
+    // Another editor wrote the file after the merge and before the comparison read it again.
+    const { button, merges, onKept } = reviewing([{ stale: false, changed: [], versions: { file: 'a'.repeat(64), data: 'none' } }, { stale: true, changed: ['file'], versions: later }], () => kept)
+    await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
+    button('draft-merge').click()
+    await vi.waitFor(() => expect(onKept).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(button('draft-overwrite').hidden).toBe(false))
+    expect(document.querySelector<HTMLElement>('[data-testid="draft-stale"]')?.hidden).toBe(false)
+    expect(document.querySelector('[data-testid="draft-stale"]')?.textContent).toBe(t('stale'))
+    expect(button('draft-merge').hidden).toBe(true)
+    expect(merges).toEqual([{ path: 'a.ktable', overwrite: false }])
+  })
+
+  it('after a merge that kept its draft, still shows a change of the comments', async () => {
+    const merged = 'b'.repeat(64)
+    const kept = { path: 'a.ktable', merged: true, sha256: merged, draftKept: true, warnings: ['the draft could not be removed'] }
+    const { button, onKept } = reviewing([{ stale: false, changed: [], versions: { file: 'a'.repeat(64), data: '4' } }, { stale: true, changed: ['file', 'data'], versions: { file: merged, data: '7' } }], () => kept)
+    await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
+    button('draft-merge').click()
+    await vi.waitFor(() => expect(onKept).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(button('draft-overwrite').hidden).toBe(false))
+    expect(document.querySelector('[data-testid="draft-stale"]')?.textContent).toBe(t('staleComments'))
+  })
+
+  it('offers neither merge nor overwrite when the original does not read, and still discards', async () => {
+    const { button, merges, onDone } = reviewing([{ stale: true, changed: ['file'], versions: { file: null, data: 'none' } }], () => null)
+    await vi.waitFor(() => expect(button('draft-discard').disabled).toBe(false))
+    expect(button('draft-merge').disabled).toBe(true)
+    expect(button('draft-overwrite').disabled).toBe(true)
+    button('draft-overwrite').click()
+    button('draft-merge').click()
+    button('draft-discard').click()
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith('discarded'))
+    expect(merges).toEqual([])
   })
 
   it('says a document open with unsaved work keeps the draft from merging, and offers no overwrite', async () => {

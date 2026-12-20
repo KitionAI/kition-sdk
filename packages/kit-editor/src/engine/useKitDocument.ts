@@ -390,6 +390,31 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   }, [change, owed])
 
   /**
+   * The openings of the document, numbered: each `load` takes the next number, and only the latest
+   * one (and a read again in it, `keepMine`) changes the permission. One superseded meanwhile that
+   * finishes late, whether it succeeded or failed, changes nothing.
+   */
+  const openings = useRef(0)
+  /**
+   * The host's reads of the stored data, one at a time and in the order asked: the host holds the
+   * data version of the read it answered last, which is then always the latest opening's. A read
+   * whose opening was superseded before its turn is not made (`current`), so it cannot move that
+   * version past what the latest opening took in.
+   */
+  const hostReads = useRef<Promise<unknown>>(Promise.resolve())
+  const readInTurn = useCallback(
+    (wanted: string, current: () => boolean) => {
+      const turn = hostReads.current.then(() => {
+        if (!current()) throw new Error('the opening that asked for the stored document data was superseded')
+        return host.kdmStateRead!(wanted)
+      })
+      hostReads.current = turn.catch(() => undefined)
+      return turn
+    },
+    [host],
+  )
+
+  /**
    * Reads the stored document data and opens the file's `bytes` (as read at `stamp`) with it: the
    * one way this session decides whether the stored data came in (the host's check of it,
    * `checkStoredDocumentData`, then the engine taking it in). `settle` applies the verdict: stored
@@ -398,10 +423,13 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    * session, and the person is told. A comments part the engine could not take in (no
    * `reconcileComments`) is not read: the commits leave it out (`partRead`). `scratch` only checks:
    * nothing stored needs no engine, and the engine it opens is the caller's to dispose of.
+   * `current` says the opening that reads is still the latest: the host is read only then
+   * (`readInTurn`).
    */
-  const openStored = useCallback(async (bytes: () => Promise<ArrayBuffer>, stamp: string | null, scratch = false) => {
+  const openStored = useCallback(async (bytes: () => Promise<ArrayBuffer>, stamp: string | null, current: () => boolean, scratch = false) => {
     let unreadable = false
-    const found = await kdmStateToOpen(host, path, stamp, () => void (unreadable = true))
+    const reader = host.kdmStateRead ? { ...host, kdmStateRead: (wanted: string) => readInTurn(wanted, current) } : host
+    const found = await kdmStateToOpen(reader, path, stamp, () => void (unreadable = true))
     // A stored KDM state, or the comments part alone (no KDM state of this kit is kept, #7; or the
     // state did not read and the part checks on its own, D19).
     const stored = found && 'snapshot' in found ? found : null
@@ -425,11 +453,11 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       return !(unreadable || next?.storedUnread)
     }
     return { next, settle }
-  }, [canComment, commentName, host, manifest, path, readOnly])
+  }, [canComment, commentName, host, manifest, path, readInTurn, readOnly])
 
   /**
-   * A read of the stored data did not end in a verdict (a step on the way threw, or the opening
-   * was abandoned after the host answered it): the host may hold a newer version from that read
+   * A read of the latest opening did not end in a verdict (a step on the way threw after the host
+   * may have answered it): the host may hold a newer version from that read
    * than the document took in, so nothing is committed in this session until a fresh opening
    * completes, and the person is told.
    */
@@ -441,28 +469,32 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
 
   /** Reads the file into a new document and swaps it in; the old one stays on screen until then. */
   const load = useCallback(async (isCurrent: () => boolean) => {
+    // Only the latest opening decides the permission (`openings`).
+    const mine = ++openings.current
+    const latest = () => isCurrent() && openings.current === mine
     busyRef.current = true
     try {
       const { bytes, stamp } = await host.read(path)
-      if (!isCurrent()) return
+      if (!latest()) return
       const started = performance.now()
       // Nothing is committed while the stored data is read and taken in again.
       permission.current = 'reading'
       let opening: Awaited<ReturnType<typeof openStored>>
       try {
-        opening = await openStored(async () => bytes, stamp)
+        opening = await openStored(async () => bytes, stamp, latest)
       } catch (error) {
-        readFailed(error)
+        if (latest()) readFailed(error)
         throw error
       }
       const { next: opened, settle } = opening
       const next = opened!
-      setOpenMs(Math.round(performance.now() - started))
-      if (!isCurrent()) {
+      if (!latest()) {
+        // Superseded meanwhile: the latest opening decides the permission, and the host read for
+        // this one came before that opening's (`readInTurn`).
         next.dispose()
-        readFailed()
         return
       }
+      setOpenMs(Math.round(performance.now() - started))
       settle()
       partOwed.current = next.partOwed === true
       const previous = docRef.current
@@ -986,19 +1018,21 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     const fileChanged = Boolean(stampRef.current && now && now !== stampRef.current)
     const open = docRef.current
     if (!open) return
+    // A reload started meanwhile supersedes this read again: that opening decides the permission.
+    const opening = openings.current
+    const latest = () => docRef.current === open && openings.current === opening
     // Nothing is committed (a commenter's pending write neither) until the read again settles.
     permission.current = 'reading'
     let readable = false
     try {
       // The document's own bytes for the scratch engine: reading the file again would make it the
       // version the host saves over, and accept a file changed on disk unseen.
-      const { next, settle } = await openStored(async () => (await ordered(() => open.serialize())).bytes.slice().buffer as ArrayBuffer, stampRef.current, true)
+      const { next, settle } = await openStored(async () => (await ordered(() => open.serialize())).bytes.slice().buffer as ArrayBuffer, stampRef.current, latest, true)
       next?.dispose()
-      // Replaced meanwhile (a reload): that opening decided the permission.
-      if (docRef.current !== open) return
+      if (!latest()) return
       readable = settle()
     } catch (error) {
-      if (docRef.current !== open) return
+      if (!latest()) return
       // The host may hold the newer version from this read, which the document never took in.
       readFailed(error)
     }

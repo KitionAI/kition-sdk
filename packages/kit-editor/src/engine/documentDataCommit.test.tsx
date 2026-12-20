@@ -508,6 +508,78 @@ describe('one permission to commit document data: given only by a completed read
     }
   })
 
+  it('a superseded reload that finishes late changes nothing: the reload that completed commits', async () => {
+    engine()
+    const { host, data, file, writes } = storeHost()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const current = await openDocument(host)
+      // The first reload's engine opens slowly; the second reload starts and completes meanwhile.
+      let late!: (engine: unknown) => void
+      fake.engines.push(new Promise((resolve) => (late = resolve)))
+      engine()
+      await act(async () => current.session.reopen())
+      await act(async () => undefined)
+      await act(async () => current.session.reopen())
+      await act(async () => undefined)
+      const reloaded = current.session.doc
+      expect(fake.opened).toHaveLength(3)
+      // The first reload finishes now, with its own engine, and is set aside.
+      const stale = engine()
+      fake.engines.pop()
+      await act(async () => late(stale))
+      await act(async () => undefined)
+      expect(stale.dispose).toHaveBeenCalled()
+      expect(current.session.doc).toBe(reloaded)
+      expect(current.session.dataProblem).toBeNull()
+      await act(async () => void (await current.session.run('comment.add', {})))
+      await act(async () => void (await current.session.save()))
+      expect(file.writes).toBe(1)
+      expect(writes).toHaveLength(1)
+      expect(data.read).toBe(data.version)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('a superseded reload whose host read answers late does not move the version a commit goes over', async () => {
+    engine(null)
+    const { host, data, writes } = storeHost()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const current = await openDocument(host)
+      // The first reload's read of the stored data waits on the host.
+      let answer!: () => void
+      data.answer = () =>
+        new Promise<unknown>((resolve) => {
+          answer = () => {
+            data.read = data.version
+            resolve(null)
+          }
+        })
+      engine(null)
+      engine(null)
+      await act(async () => current.session.reopen())
+      await act(async () => undefined)
+      data.answer = null
+      // The second reload starts; meanwhile another editor commits a thread, then the first read answers.
+      await act(async () => current.session.reopen())
+      await act(async () => undefined)
+      data.version += 1
+      data.stored = { comments: part([other]) }
+      await act(async () => answer())
+      await act(async () => undefined)
+      expect(current.session.dataProblem).toBeNull()
+      await act(async () => void (await current.session.run('comment.add', {})))
+      await act(async () => void (await current.session.save()))
+      // The commit goes over the data the document took in: the other editor's thread is kept.
+      expect(writes).toHaveLength(1)
+      expect((data.stored as { comments: unknown }).comments).toEqual(part([other]))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('a commit that fails for another reason keeps the document from being replaced by a changed file', async () => {
     engine()
     engine()
