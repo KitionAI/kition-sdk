@@ -199,7 +199,7 @@ export class EditorView {
       connection = await mountKit(frame, {
         signal: abandon.signal,
         origin: location.origin,
-        host: { name: 'Kition gateway', version: '0.2.10' },
+        host: { name: 'Kition gateway', version: '0.2.11' },
         document: { path: this.path, name: nameOf(this.path), bytes: file.bytes, version: file.stamp, lend, readOnly },
         theme: kitTheme(),
         locale: kitLocale(),
