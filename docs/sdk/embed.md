@@ -24,15 +24,26 @@ const editor = await KitionEmbed.mount(element, {
   version the one before it wrote, and does not write the same bytes twice in a row, so a stale
   version always means the file changed elsewhere.
 - **Document data** is yours too, beside the file: `storage.documentData` keeps each document's KDM
-  state and comments part, committed together (`read(fileId, parts)` answers the parts and a
+  state ([what it is](architecture.md#the-file-is-the-document)) and comments part, committed together (`read(fileId, parts)` answers the parts and a
   version; `commit(fileId, parts, { fileVersion, expected })` writes them all or none, and throws
   `EmbedConflictError` when the version moved on). The comments part (`kition-comments/1`) is public
   JSON you can read for an inbox or search without starting the kit; for a file that cannot hold
-  comments (`.md`) it is their only copy. Without `documentData` such comments last only the session,
-  and the kit says so. It replaces `storage.replica`, which `mount` now refuses.
-- **Comment ids** in the `comments` and `commentChanged` events are `thread:…` and `comment:…`, the
-  same strings the comment commands take, so you reply with the ids you heard.
+  comments (`.md`) it is the record of the threads, which the KDM state also holds. Without
+  `documentData` such comments last only the session: the kit tells a person in `comment` mode so
+  at their first comment, and opens a new, unsaved document of such a format with commenting off;
+  a person in `edit` mode is not told. It replaces `storage.replica`, which `mount` now refuses.
+  Leave the parts out of `read` only when nothing is kept; throw when what you keep cannot be read:
+  the file opens all the same, the kit writes no data over yours for the rest of that session, and
+  tells the person. An answer the kit cannot use (a comments part that does not check) is taken as
+  nothing kept, and the next commit replaces it. A `commit` that throws does not fail the save
+  (`saved` has fired); the kit warns the person that the data was not kept, except for a conflict
+  refused during a save, which only your page hears (`conflict`).
+- **Comment ids** in the `comments` and `commentChanged` events are `thread:…` and `comment:…`. The
+  seven kits on the shared comment commands (Board, CAD, HTML, Note, Scene, Table, Vector) take the
+  same strings, so you reply with the ids you heard; the other nine name threads and comments their
+  own way in their commands ([Comments](comments.md#commands)).
 - **Identity and permissions** are yours: `edit`, `comment`, or `view` per person and file.
+  [Comments](comments.md) shows how your people, mentions and notices reach the kits' comments.
 - **One editor per document**: the embed does not co-edit.
 
 - **Checks**: `editor.check()` lists what the kit finds wrong with the document (`{ code,
@@ -129,6 +140,11 @@ const editor = await KitionEmbed.mount(element, { kit, file, storage, shortcuts:
 editor.on('shortcut', (key) => app.runShortcut(key))
 ```
 
+- `link` is `{ path?, name?, fileId? }`. The path decides: resolve `path` (or `name`) first, and
+  use `fileId` only when the path no longer resolves and the id is one you gave, to follow a file
+  you renamed or moved (ignore a `fileId` you did not give). Answer the target with its `fileId`
+  and current `path`: the embed opens that `fileId` with your `open` and tells the kit only whether
+  it opened. The link in the document is not rewritten. A link never names the target's `docId`.
 - The embed calls them only from a person's gesture in the kit and passes `openUrl` only
   `https:`, `http:`, and `mailto:` addresses; asking the person before opening an address is the
   page's job.
@@ -146,7 +162,7 @@ editor.on('draft', async ({ state }) => {
   const { summary, before, after } = await editor.draft.compare({ maxSize: 640 })
   showReview(summary, before, after) // created / changed / deleted objects, and PNGs of both sides
 })
-mergeButton.onclick = () => editor.draft.merge()     // one undo step, recorded as the agent's
+mergeButton.onclick = () => editor.draft.merge()     // one undo step of the person's, its changes the agent's
 discardButton.onclick = () => editor.draft.discard() // the document stays as it is
 ```
 

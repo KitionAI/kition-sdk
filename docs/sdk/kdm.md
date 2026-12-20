@@ -100,11 +100,11 @@ marks, for undo.
 ```json
 {"seq":42,"actor":"7f3a09c1e2b4d5a6","origin":["person","user:ann",null,1],
  "ops":[
-  {"op":"textDelete","id":"0193a5c4-...-c3","field":"text","index":0,"count":5,"was":[{"insert":"Ship "}]}
+  {"op":"textDelete","id":"02ySyoOnP98hlh7rXjzBc3","field":"text","index":0,"count":5,"was":[{"insert":"Ship "}]}
  ]}
 ```
 
-A change travels between the KDM states of one session (the engine, a page's mirror, a draft); it is
+A change travels between the KDM states of one session (the engine's, a page's mirror, a draft's); it is
 never written into the file.
 
 Changes apply in one order. A document's version is `(lineage, seq)`: which line of changes it is
@@ -161,21 +161,31 @@ shortened example from the [data architecture](../platform/data-architecture.md#
 
 ## What the host keeps beside the file
 
-What the file does not hold, the host keeps by the file's id, one part per kind of data. Kition
-Desktop, `kition gateway` and headless keep them in the workspace's document data,
-`.kition/data/<fileId>/` (the fileId the workspace's index gives the file); an embedding page keeps them through
-its `storage` provider ([embed.md](embed.md)).
+What the file does not hold is the document's data. The host keeps it by the id it gives the file,
+the `fileId` (not the `docId`, which stays inside the content), one part per kind of data. Kition
+Desktop, `kition gateway` and headless keep it in the workspace's `.kition/data/<fileId>/`, by the
+id the workspace's index (`.kition/data/index.json`) gives the file; a file renamed or moved
+outside Kition gets its id back by its content
+([document data](document-data.md#the-files-identity-is-yours-fileid)). Kition Desktop keeps the bytes of attachments in the workspace's
+`.kition/objects/`, shared by its documents. An embedding page keeps the document's data through
+its `storage` provider, by its own `file.id` ([embed.md](embed.md)).
 
 | Part | What it is |
 | --- | --- |
-| The KDM state | The model with its version: the editor's working copy. It keeps object ids and comment threads across a reopen when the file's format holds no ids or no comments |
-| Checkpoints | The document's history: states with a time, an origin and an optional label; restoring one is one change the person can undo |
+| The KDM state | The model with its version, as the editor holds it, stored as an opaque snapshot (`state.bin`). It keeps object ids and comment threads across a reopen when the file's format holds no ids or no comments ([architecture](architecture.md#the-file-is-the-document)). A stored one that does not read (the host's read fails, or the snapshot does not open) is not written over in that session, and the person is told |
+| The comments part | `comments.json` (`kition-comments/1`): the threads as `comment.list` reads them, with their mentions, committed with the KDM state in one write. For a format without comments it is the threads' home; otherwise a mirror of the file's comments |
+| Drafts | An agent's drafts of the document, until a person merges or discards them: on a workspace in `drafts/`, in an embedding page in the open editor |
+| Checkpoints | The document's history: states with a time, an origin and an optional label; restoring one is one change the person can undo. The workspace store keeps them for a host that records them; `kition gateway`, `kition mcp`, `kition serve` and the embed record none |
 | Attachment bytes | Stored by SHA-256, referenced from the document as `kition-asset:<sha256>` |
 | View state | Where the person was, zoom, open panels: per person, never in the file or the KDM state |
 
 When the file changed outside the kit, the kit opens the stored KDM state and writes the file's
-state over it as one `import` change, keyed by object id, so the document keeps its ids and its
-comment threads.
+state over it as one `import` change, keyed by object id, so the document keeps its ids, and, for
+a file whose format has no comments, its comment threads (a file with comments brings its own).
+Each time it opens the file, the kit also brings the stored comments part into the document once,
+whether or not the stored KDM state opened: for a `home` part the part's threads win, for a
+`mirror` the file's do, and the part gives back only the user ids of authors and mentioned people
+that the file cannot hold, on the comments the file has; a `mirror` part makes no thread.
 
 ## How the format evolves
 

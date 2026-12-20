@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 650" width="960" height="650" role="img" aria-labelledby="architecture-title architecture-desc">
   <title id="architecture-title">The pieces of a Kition integration and how they connect</title>
-  <desc id="architecture-desc">In the browser, your app code calls @kition/sdk/embed, which shows the kit editor in an iframe from your kit CDN and talks to it over the Kit UI protocol. The embed calls the providers and services you implement, which reach your servers: files, KDM states, users and permissions, notifications. Without a page, your code or your agent talks to the kition command line, which runs each kit's native executable over the Kit Process Protocol on a workspace folder.</desc>
+  <desc id="architecture-desc">In the browser, your app code calls @kition/sdk/embed, which shows the kit editor in an iframe from your kit CDN and talks to it over the Kit UI protocol. The embed calls the providers and services you implement, which reach your servers: files, document data (KDM state and comments), users and permissions, notifications. Without a page, your code or your agent talks to the kition command line, which runs each kit's native executable over the Kit Process Protocol on a workspace folder.</desc>
   <style>
     svg { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
     .bg { fill: #ffffff; }
@@ -79,8 +79,8 @@
   <text class="sub" x="790" y="126" text-anchor="middle">bytes and a version per file</text>
 
   <rect class="box" x="660" y="148" width="260" height="54" rx="8"/>
-  <text class="title" x="790" y="170" text-anchor="middle">KDM state</text>
-  <text class="sub" x="790" y="190" text-anchor="middle">the editor's working copy, per file</text>
+  <text class="title" x="790" y="170" text-anchor="middle">Document data</text>
+  <text class="sub" x="790" y="190" text-anchor="middle">KDM state and comments, per file</text>
 
   <rect class="box" x="660" y="212" width="260" height="54" rx="8"/>
   <text class="title" x="790" y="234" text-anchor="middle">Users and permissions</text>
@@ -133,6 +133,6 @@
   <rect class="box" x="800" y="500" width="120" height="110" rx="8"/>
   <text class="title" x="860" y="526" text-anchor="middle">Workspace</text>
   <text class="sub" x="860" y="550" text-anchor="middle">a folder of files</text>
-  <text class="sub mono" x="860" y="570" text-anchor="middle">.kition/</text>
-  <text class="sub" x="860" y="590" text-anchor="middle">(drafts)</text>
+  <text class="sub mono" x="860" y="570" text-anchor="middle">.kition/data/</text>
+  <text class="sub" x="860" y="590" text-anchor="middle">(document data)</text>
 </svg>

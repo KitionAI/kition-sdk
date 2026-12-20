@@ -37,7 +37,9 @@ stored.
 1. **Open.** `KitionEmbed.mount` asks your `identity` what the person may do with the file and
    who they are, reads the file through your `storage` (its bytes and a version), starts the kit's
    iframe and hands it the bytes, the mode and the person. If you keep document data
-   (`storage.documentData`), the kit asks for the stored KDM state and comments part. `editor.ready()` resolves when the
+   (`storage.documentData`, by your `file.id`), the kit asks for the stored KDM state and comments
+   part (`host/kdmStateRead`) and opens the file with them
+   ([what the KDM state is](#the-file-is-the-document)). `editor.ready()` resolves when the
    document is shown.
 2. **Edit and comment.** The kit tells the embed each change (`changed` event). While the person
    types `@` in a comment, the kit asks your `people.mention` service; when they post a comment
@@ -47,6 +49,11 @@ stored.
 3. **Save.** The person's Save (or your `editor.save()`) reaches your `storage.write` with the
    version the editor read. If the file changed elsewhere since, you refuse with
    `EmbedConflictError`: nothing is overwritten, the save fails, and your page hears `conflict`.
+   After the file is written, the kit commits the KDM state it saved with and the comments part
+   (`host/kdmStateWrite`, your `documentData.commit`). A commit that fails does not undo the save,
+   and your page has already heard `saved`: the kit warns the person that the document's data was
+   not kept. A commit you refuse as a conflict (`EmbedConflictError`) leaves the person no
+   notice on a save; your page hears `conflict` ([document data](document-data.md#one-commit-one-version)).
 4. **While open.** The kit asks `storage.stamp` for the file's current version. When it moved on
    (an agent saved the file, another tab did), the kit offers to reload.
 
@@ -103,9 +110,26 @@ open and save a file. Everything else is optional and adds a feature.
 `.md`, `.html`, `.dxf`, or one of Kition's own formats (`.kboard`, `.ktable`, ...). What the format
 can hold is written into the file, in the format's own way: the comments of a `.docx` file are
 the format's own comments. What it cannot hold is kept beside the file, by the host, one part per kind of data:
-the KDM state (the editor's working copy) and the comments part (`comments.json`), committed
-together (`storage.documentData`), the person's view state (`storage.viewState`), the KDM state's
-pictures and media (`storage.blob`).
+the KDM state and the comments part (`comments.json`), committed together
+(`storage.documentData`), the person's view state (`storage.viewState`), the KDM state's pictures
+and media (`storage.blob`).
+
+**The KDM state** is the kit's working model of the document: the [KDM](kdm.md)'s table of
+objects with its version, as the open editor holds it and as the host stores it beside the file
+(an opaque snapshot, `{ snapshot, blobs, fileStamp }`). It holds the ids of the document's objects,
+its comment threads and its current version. It is not a cache: a format with no
+place for object ids (`.md`, the paragraphs of a `.docx`) opened without it gets new ids, so what
+refers to the document's objects (links to an object, the checkpoints' objects) no longer matches
+them. Together with the comments part, it is the only place of the threads of a file whose format
+has no comments and of a person in `comment` mode, who saves no file. The kit reads and
+writes it through the Kit UI protocol (`host/kdmStateRead`, `host/kdmStateWrite`, capability
+`kdm-state`); `editor.kdmStateVersion()` gives its version, `null` when the kit keeps none. When
+reading the stored data fails (`documentData.read` throws) or its snapshot does not open, the file
+opens all the same, and for the rest of that session the kit writes no document data over what is
+kept (the file still saves), so a retry or a newer kit can read it; the kit tells the person that
+the document's comments and history are not shown and will not be overwritten. An answer the kit
+cannot use is taken as nothing kept
+([document data](document-data.md#when-the-data-does-not-read)).
 
 **Why.**
 
@@ -136,11 +160,13 @@ rule across the 16 kits, and a value has one name and one unit wherever it is re
 **Why.**
 
 - *One behaviour.* A command does the same thing whoever calls it, so what an agent did is what a
-  person could have done, and it is one undo step in the same history.
+  person could have done, and it is one undo step (an agent's step is undone in the agent's own
+  undo scope, [KDM](kdm.md#undo-per-author)).
 - *Testable.* A command takes a document and parameters and gives a changed document and an
   answer, so each one can be tested headless, without a browser.
 - *Learnable.* A shared action has one id in every kit (`edit.delete`, `comment.add`), so what you
-  wrote for one kit works in the next.
+  wrote for one kit works in the next. The comment commands' parameters are the exception in nine
+  kits, which have comment commands of their own ([Comments](comments.md#commands)).
 
 **For you.** Read commands from the kit's catalogue (`editor.commands.list`, `command.list`, the
 [generated reference](integration-reference.md)) rather than from the menus.
@@ -190,7 +216,7 @@ around it changes. Only the kit can resolve it, so the anchor is a token: you st
 back unchanged. `label` ("B4", "Slide 3") and `quote` are for showing to people.
 
 **For you.** Never build or edit an anchor's members yourself. To show where a thread is, show its
-`label` or `quote`.
+`label` or `quote`. [Comments](comments.md) has the rest of the comments integration.
 
 ### Roles are enforced in the frame and at the host boundary
 
@@ -200,7 +226,9 @@ refuses every edit of the content, and in `comment` it runs only its comment com
 checks again at the boundary: in `comment` and `view` it refuses the kit's saves (`not-allowed`),
 it offers each host service only when the mode allows it (comments, mentions and notices need
 comment rights; inserting a picture or renaming needs edit rights), and the agent port refuses
-writes (`read-only`).
+writes (`read-only`), comment writes included. Which comments a person may change, delete or move
+follows one rule by mode, KitCommon CM-C12, which the shared comment commands and the editor's
+comments panel apply ([Comments](comments.md#permissions)).
 
 **Why.** The kit knows which of its commands change the content, so it hides and refuses them in
 its own UI. The boundary is the part your page controls: even a kit that failed to refuse an edit
@@ -214,8 +242,8 @@ server for every write and every notification.
 | Data | In your page (embed) | Headless (`kition`) |
 | --- | --- | --- |
 | The document | your `storage`, by file id | a file in the workspace folder |
-| The KDM state, the editor's working copy | `storage.documentData`'s `kdmState`, by file id (its pictures and media inside it, or in `storage.blob` by hash), committed with the comments part; none without it | the workspace's document data, `.kition/data/<fileId>/state.bin` (kept by `kition gateway` for its editors; a headless kit rebuilds it from the file each time it opens it) |
-| The comments part: the threads as `comment.list` reads them, the home of the threads of a file whose format has no comments | `storage.documentData`'s `comments`, by file id, committed with the KDM state | `.kition/data/<fileId>/comments.json`, written with `state.bin` in one commit (by `kition gateway` for its editors) |
+| The KDM state, the kit's working model of the document | `storage.documentData`'s `kdmState`, by file id (its pictures and media inside it, or in `storage.blob` by hash), committed with the comments part; none without it | the workspace's document data, `.kition/data/<fileId>/state.bin` (kept by `kition gateway` for its editors; a headless kit rebuilds it from the file each time it opens it) |
+| The comments part: the threads as `comment.list` reads them, the home of the threads of a file whose format has no comments | `storage.documentData`'s `comments`, by file id, committed with the KDM state | `.kition/data/<fileId>/comments.json`, written with `state.bin` in one commit (by `kition gateway` for its editors, and by `kition mcp` and `kition serve` when they save) |
 | The person's view state (where they were, zoom, open panels) | `storage.viewState`; for the session only without it | none |
 | An agent's draft | in the open editor | the file's document data, `.kition/data/<fileId>/drafts/` |
 
