@@ -175,11 +175,10 @@ fn joined_file(text: &str, kdm_state: Option<&KdmState>) -> Result<String, RpcEr
 
 /// How the mock's `edit.undo` misbehaves, for hosts that check what an undo did
 /// (`KITION_KIT_MOCK_UNDO`): `leave` leaves an edit behind (the text before the step with `~`
-/// added), `grouped` takes back two steps at once, as a kit that groups edits does, and the undo
-/// right after it has nothing to undo (the group's other step).
+/// added), `grouped` takes back two steps at once, as a kit that groups edits does; the undo record
+/// before the group stays, so an undo after it takes back an earlier edit (a host that undoes once
+/// more than it needs removes work that is not the run's).
 static UNDO: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_UNDO").unwrap_or_default());
-/// The last undo took back a group ([`UNDO`] `grouped`).
-static GROUP_UNDONE: AtomicBool = AtomicBool::new(false);
 
 /// What `model.changes` answers instead of the change set (`KITION_KIT_MOCK_CHANGES`):
 /// `unavailable`, history that does not reach back (`changes: null`); `malformed`, a change set
@@ -193,6 +192,11 @@ static CHANGES: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MO
 static DESCRIBE_FAILS: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_DESCRIBE_FAILS").unwrap_or_default());
 /// The next `view.describe` fails ([`DESCRIBE_FAILS`]).
 static DESCRIBE_FAILS_NEXT: AtomicBool = AtomicBool::new(false);
+
+/// `file.save` writes the file and then fails as if its answer were lost
+/// (`KITION_KIT_MOCK_SAVE_FAILS=after-write`): the document is left as it was before the save
+/// (still dirty), for hosts that must not claim a save did not happen.
+static SAVE_FAILS: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_SAVE_FAILS").unwrap_or_default());
 
 /// The diagnostic `file.check` answers while the text holds [`TODO`]: a warning about the
 /// whole document, which goes once the text no longer holds it.
@@ -1678,6 +1682,9 @@ impl Kit {
                 return Err(error);
             }
         };
+        if SAVE_FAILS.as_str() == "after-write" {
+            return Err(RpcError::kit_detail(ErrorReason::IoError, "the file was written, and the answer was lost"));
+        }
         let saved = self.with_document(document_id, |document| {
             document.conflict = false;
             document.file = handle;
@@ -2016,9 +2023,6 @@ impl Kit {
                 "text.clear" if !document.text.is_empty() => {
                     document.history.push(std::mem::take(&mut document.text));
                 }
-                "edit.undo" if UNDO.as_str() == "grouped" && GROUP_UNDONE.swap(false, Ordering::SeqCst) => {
-                    return Err(RpcError::kit(ErrorReason::CommandDisabled));
-                }
                 "edit.undo" => match document.history.pop() {
                     Some(previous) => {
                         document.text = previous;
@@ -2028,7 +2032,6 @@ impl Kit {
                                 if let Some(earlier) = document.history.pop() {
                                     document.text = earlier;
                                 }
-                                GROUP_UNDONE.store(true, Ordering::SeqCst);
                             }
                             _ => {}
                         }

@@ -526,6 +526,159 @@ fn every_commit_has_a_new_generation() {
     assert!(!seen.contains(&again), "{seen:?}");
 }
 
+/// Runs `work` with the generation clock stopped at `now` (on this thread).
+fn at_time<T>(now: u64, work: impl FnOnce() -> T) -> T {
+    entry::CLOCK.with(|clock| clock.set(Some(now)));
+    let result = work();
+    entry::CLOCK.with(|clock| clock.set(None));
+    result
+}
+
+/// With the clock standing still (or set back), an entry deleted and written anew still gets a
+/// generation greater than every one it had: the last one given is kept outside the entry's
+/// folder, so a reader holding the deleted entry's generation cannot write over the new one.
+#[test]
+fn a_deleted_entry_never_gives_a_generation_again() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    let first = at_time(1_000, || ok(store.write_entry(W, &id, save(&meta, b"one", "v1", None))).written.generation);
+    ok(store.delete_entry(W, &id));
+    assert_eq!(ok(store.generation(&id)), Generation::NONE, "nothing stored");
+    let again = at_time(1_000, || ok(store.write_entry(W, &id, save(&meta, b"two", "v2", None))).written.generation);
+    assert!(again > first, "{again} after {first}");
+    // A reader that holds the deleted entry's generation is refused over the new one.
+    let stale =
+        Save { write: Write { meta: &meta, snapshot: b"x", version: "v3", blobs: None, comments: None }, checkpoint: None, expected: Some(first) };
+    assert_eq!(store.write_entry(W, &id, stale).err().and_then(|error| conflict_of(&error)), Some(again));
+    // The clock set back: still greater.
+    ok(store.delete_entry(W, &id));
+    let later = at_time(5, || ok(store.write_comments(W, &id, &meta, &part('a'), Some(Generation::NONE))));
+    assert!(later > again, "{later} after {again}");
+}
+
+/// When no greater generation is left, the write is refused and nothing is written.
+#[test]
+fn exhausted_generations_refuse_the_write() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    ok(store.write_entry(W, &id, save(&meta, b"one", "v1", None)));
+    ok(fs::write(root.join(DATA_DIR).join(format!("{id}.generation")), u64::MAX.to_string()));
+    let refused = store.write_entry(W, &id, save(&meta, b"two", "v2", None));
+    assert!(error_text(refused).contains(GENERATIONS_EXHAUSTED));
+    assert_eq!(ok(store.read_entry(&id)).map(|entry| entry.snapshot), Some(b"one".to_vec()), "nothing written");
+}
+
+/// A write whose checkpoint cannot be recorded after the entry was committed answers the committed
+/// generation with the failure, so the caller holds what is stored and does not retry over the
+/// generation it named before.
+#[test]
+fn a_failure_after_the_commit_carries_the_committed_generation() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    let read = ok(store.write_entry(W, &id, save(&meta, b"one", "v1", None))).written.generation;
+    // `states/` cannot be made: a file stands in its place.
+    ok(fs::write(root.join(DATA_DIR).join(&id).join("states"), b"in the way"));
+    let input = CheckpointInput { origin: "kit".into(), label: Some("named".into()), ..CheckpointInput::default() };
+    let write = Write { meta: &meta, snapshot: b"two", version: "v2", blobs: None, comments: None };
+    let error = store
+        .write_entry(W, &id, Save { write, checkpoint: Some(input), expected: Some(read) })
+        .err()
+        .unwrap_or_else(|| panic!("the checkpoint was recorded"));
+    let committed = committed_of(&error).unwrap_or_else(|| panic!("no committed generation: {error}"));
+    assert_eq!(ok(store.generation(&id)), committed);
+    assert_ne!(committed, read);
+    assert_eq!(ok(store.read_entry(&id)).map(|entry| entry.snapshot), Some(b"two".to_vec()));
+}
+
+/// `read_data` answers what is stored with the generation it read, as one: nothing, a comments
+/// part alone, the entry, or a state that does not read beside comments that do.
+#[test]
+fn read_data_answers_what_is_stored_with_its_generation() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    assert!(matches!(ok(store.read_data(&id)), Data::Nothing { generation } if generation.is_none()));
+    let alone = ok(store.write_comments(W, &id, &meta, &part('a'), Some(Generation::NONE)));
+    match ok(store.read_data(&id)) {
+        Data::Comments { comments, generation } => assert_eq!((comments, generation), (part('a'), alone)),
+        other => panic!("{other:?}"),
+    }
+    let write = Write { meta: &meta, snapshot: b"state", version: "v1", blobs: None, comments: Some(&part('b')) };
+    let saved = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(alone) })).written.generation;
+    match ok(store.read_data(&id)) {
+        Data::Entry(entry) => assert_eq!((entry.generation, entry.comments), (saved, Some(part('b')))),
+        other => panic!("{other:?}"),
+    }
+    ok(fs::write(root.join(DATA_DIR).join(&id).join("state.bin"), b"not the state"));
+    let data = ok(store.read_data(&id));
+    assert_eq!(data.generation(), None, "what does not read gives no generation to write over");
+    match data {
+        Data::Unreadable { error, comments } => {
+            assert!(is_damaged(&error));
+            assert_eq!(comments, Some((part('b'), saved)));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Two stores made apart for one workspace (one through a path with `..`) share the entry's
+/// critical section: a writer that compared its generation holds it until it published, so a second
+/// writer over the same generation waits, then is refused as a conflict.
+#[test]
+fn independent_stores_of_one_workspace_share_the_critical_section() {
+    let (_dir, root) = workspace();
+    let first = DocumentStore::new(&root);
+    let second = DocumentStore::new(root.join("..").join("workspace"));
+    let id = ok(first.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    let read = ok(first.write_entry(W, &id, save(&meta, b"s0", "v", None))).written.generation;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let committed = std::thread::scope(|scope| {
+        let committed = ok(first.with_entry(&id, |dir| {
+            // The first writer compared `read` and has not published yet: the second one starts.
+            let (other, other_meta, other_id, sender) = (second.clone(), meta.clone(), id.clone(), sender.clone());
+            scope.spawn(move || {
+                let write = Write { meta: &other_meta, snapshot: b"second", version: "v", blobs: None, comments: None };
+                let written = other.write_entry(W, &other_id, Save { write, checkpoint: None, expected: Some(read) });
+                let _ = sender.send(written.map(|saved| saved.written.generation));
+            });
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            assert!(receiver.try_recv().is_err(), "the second writer ran inside the first one's critical section");
+            let write = Write { meta: &meta, snapshot: b"first", version: "v", blobs: None, comments: None };
+            entry::write(&root, dir, &id, &write, Some(read)).map(|written| written.generation)
+        }));
+        committed
+    });
+    let second_result = receiver.recv().unwrap_or_else(|error| panic!("{error}"));
+    let error = second_result.err().unwrap_or_else(|| panic!("both writers committed over one generation"));
+    assert_eq!(conflict_of(&error), Some(committed), "{error}");
+    assert_eq!(ok(second.read_entry(&id)).map(|entry| entry.snapshot), Some(b"first".to_vec()));
+}
+
+/// The comparison is made again inside the entry's write, with the manifest it replaces: a write
+/// whose generation was replaced is refused there too.
+#[test]
+fn the_entry_write_compares_the_generation_it_replaces() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    let read = ok(store.write_entry(W, &id, save(&meta, b"s0", "v", None))).written.generation;
+    let now = ok(store.write_entry(W, &id, save(&meta, b"s1", "v", None))).written.generation;
+    let dir = root.join(DATA_DIR).join(&id);
+    let write = Write { meta: &meta, snapshot: b"stale", version: "v", blobs: None, comments: None };
+    assert_eq!(entry::write(&root, &dir, &id, &write, Some(read)).err().and_then(|error| conflict_of(&error)), Some(now));
+    assert_eq!(entry::write_comments(&root, &dir, &id, &meta, &part('a'), Some(read)).err().and_then(|error| conflict_of(&error)), Some(now));
+    assert_eq!(ok(store.read_entry(&id)).map(|entry| entry.snapshot), Some(b"s1".to_vec()));
+}
+
 /// Two writers read the same data and commit different comments over the same KDM version: the
 /// second, naming the generation it read, is refused and writes nothing, for a state write and
 /// for a comments part stored alone; the refusal names what is stored now.
@@ -574,18 +727,28 @@ fn concurrent_writers_never_both_commit_over_one_generation() {
     let meta = meta(&id, "a.md");
     ok(store.write_entry(W, &id, save(&meta, b"s0", "v", None)));
     let read = ok(store.generation(&id));
-    let taken: Vec<bool> = std::thread::scope(|scope| {
+    // Each writer has its own store, made apart from the others (not a clone), half of them
+    // through another spelling of the workspace's path.
+    let results: Vec<io::Result<Generation>> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..8u8)
             .map(|n| {
-                let (store, meta, id) = (store.clone(), meta.clone(), id.clone());
+                let root = if n % 2 == 0 { root.clone() } else { root.join("..").join("workspace") };
+                let (meta, id) = (meta.clone(), id.clone());
                 scope.spawn(move || {
+                    let store = DocumentStore::new(root);
                     let snapshot = [n];
                     let write = Write { meta: &meta, snapshot: &snapshot, version: "v", blobs: None, comments: None };
-                    store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read) }).is_ok()
+                    store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read) }).map(|saved| saved.written.generation)
                 })
             })
             .collect();
-        workers.into_iter().map(|worker| worker.join().unwrap_or(false)).collect()
+        workers.into_iter().map(|worker| worker.join().unwrap_or_else(|_| panic!("a writer panicked"))).collect()
     });
-    assert_eq!(taken.iter().filter(|taken| **taken).count(), 1, "{taken:?}");
+    let committed: Vec<Generation> = results.iter().filter_map(|result| result.as_ref().ok().copied()).collect();
+    assert_eq!(committed.len(), 1, "{results:?}");
+    for result in &results {
+        if let Err(error) = result {
+            assert_eq!(conflict_of(error), Some(committed[0]), "a refusal that is not the generation conflict: {error}");
+        }
+    }
 }

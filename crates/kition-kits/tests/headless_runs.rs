@@ -20,8 +20,8 @@
 //! `sdk.agent.headless-runs/changed-outside`, `sdk.agent.headless-runs/guard-off-outside`,
 //! `sdk.agent.headless-runs/create-folders`.
 //!
-//! The mock kit executable is built with the workspace (`cargo build -p kition-kit-mock`); when
-//! it is missing locally, tests that can skip it say so and pass. CI requires it.
+//! The mock kit executable is built with the workspace (`cargo build -p kition-kit-mock`); these
+//! tests fail without it, so none passes without running.
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
@@ -68,10 +68,7 @@ struct Fixture {
 impl Fixture {
     /// The kit `name` (the mock with `env`) on a workspace holding `files` (name, text).
     fn new(name: &str, env: &str, files: &[(&str, &str)]) -> Option<Self> {
-        let Some(mock) = mock_binary() else {
-            eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
-            return None;
-        };
+        let mock = mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
         let bin = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         for (file, text) in files {
@@ -266,6 +263,22 @@ async fn failed_over_unsaved(f: &Fixture, name: &str) -> Value {
     f.refused(&format!("{name}_run"), json!({ "path": path, "steps": [append(" a"), append(" b"), failing_step()] })).await
 }
 
+/// A save whose answer was lost after the kit wrote the file: whether it saved is not known, so
+/// nothing is rolled back (the file may hold the steps), the steps stay listed as `completed`,
+/// `saved` is not known, and the call is not to be retried (the steps would run twice).
+#[tokio::test]
+async fn a_save_that_may_have_written_is_not_rolled_back_nor_retried() {
+    let Some(f) = Fixture::new("savelost", "KITION_KIT_MOCK_SAVE_FAILS=after-write", &[("a.savelost", "hello")]) else { return };
+    let failed = f.refused("savelost_run", json!({ "path": "a.savelost", "steps": [append(" x")] })).await;
+    assert!(failed.get("rolledBack").is_none(), "{failed}");
+    assert_eq!(commands(&failed["completed"]), ["text.append"], "{failed}");
+    assert_eq!(failed["saved"], Value::Null, "{failed}");
+    assert!(failed["error"].get("retryable").is_none(), "{failed}");
+    assert!(failed["error"]["message"].as_str().unwrap_or_default().contains("is not known"), "{failed}");
+    assert_eq!(f.read("a.savelost"), "hello x", "the kit wrote the file");
+    f.shutdown().await;
+}
+
 /// An undo that leaves an edit behind: the document's changes since its version before the call
 /// are not empty, so the steps are not called rolled back, nor completed.
 #[tokio::test]
@@ -294,8 +307,9 @@ async fn rollback_that_cannot_be_verified_is_not_known() {
     }
 }
 
-/// One undo takes the run's two steps back (a kit that groups edits) and the next has nothing to
-/// undo: the state the undo left is verified against the version before the call, and it is back.
+/// One undo takes the run's two steps back (a kit that groups edits), and an earlier call's edit is
+/// still in the undo history: the state the undo left is verified against the version before the
+/// call after each undo, and the rollback stops there, so the earlier edit survives.
 #[tokio::test]
 async fn rollback_one_undo_that_takes_back_two_steps_is_verified_back() {
     let Some(f) = Fixture::new("grouped", "KITION_KIT_MOCK_UNDO=grouped", &[("a.grouped", "hello")]) else { return };

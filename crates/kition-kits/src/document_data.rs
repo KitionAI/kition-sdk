@@ -23,19 +23,33 @@
 //! A kit that serves neither method keeps none.
 //!
 //! A save commits over the data the document read when it opened, and over nothing else: opening
-//! records the store's commit generation of the data it brought in ([`Held::read`]), and the save's
-//! write names it, so the store refuses it when another writer (an editor page, another headless
-//! document, a draft's merge) committed since. The stored data is then left as it is and the save's
-//! warning says so: bringing the newer part in again would let it win over the document's own
-//! comments (a `home` part decides which threads exist), so the document is opened again instead.
-//! A document that read nothing of the file (a save under another name) commits only where nothing
-//! is stored.
+//! records the store's commit generation of the data it brought in, and the save's write names it,
+//! so the store refuses it when another writer (an editor page, another headless document, a
+//! draft's merge) committed since. The stored data is then left as it is and the save's warning
+//! says so: bringing the newer part in again would let it win over the document's own comments (a
+//! `home` part decides which threads exist), so the document is opened again instead. A document
+//! that read nothing of the file (a save under another name) commits only where nothing is stored.
+//!
+//! What a document read is a record of the document's session ([`Held`]), not of its path: it is
+//! made by an open that read the stored data and brought it in (a fresh open, and the open again
+//! of a document the kit read again from its file), kept as it is when an open answers the document
+//! already open with unsaved work (no second reconciliation over it), made again when the kit's
+//! document is replaced (its process restarted or reclaimed, an explicit reload, a change on
+//! disk), and dropped when the document closes. A document whose data did not read is held for its
+//! session only: the next fresh open that reads it may write again. A clean document reused while
+//! its stored data moved on is brought in line with it before it may write.
+//!
+//! The data a save has not kept yet (its comments, after the file was written) is marked pending
+//! on the session until [`keep`] keeps it, apart from the file's dirtiness: a document with
+//! pending data is not reconciled over, and its process is not reclaimed while it cannot be kept.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use kition_document_store::{Access, DocumentStore, Generation, STORE_READ_ONLY, Save, StoreLock, Write, conflict_of, file_stamp, is_damaged};
+use kition_document_store::{
+    Access, Data, DocumentStore, Generation, STORE_READ_ONLY, Save, StoreLock, Write, committed_of, conflict_of, file_stamp, is_damaged,
+};
 use kition_kdm::comments_part::{self, CommentsRole, KitionComments};
 use kition_kit_host::ClientError;
 use kition_kit_process_protocol::{CommandsExecuteParams, ErrorReason, Origin, RpcError, base64};
@@ -45,35 +59,119 @@ use sha2::{Digest, Sha256};
 use crate::definitions::KitDefinition;
 use crate::manager::{Caller, KitManager, RunningKit};
 
-/// The workspace paths whose stored document data did not read this session (not written over),
-/// and the generation of the data each headless document read of its file (what its saves commit
-/// over).
+/// The document a kit holds, as one session: the kit process (its namespace, new on every launch)
+/// and the kit's id of the document in it (new on every fresh open).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Incarnation {
+    pub(crate) namespace: String,
+    pub(crate) wire: String,
+}
+
+/// What a headless document read of its file's document data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Read {
+    /// Read and brought in at this generation (or committed at it since): its saves commit over it.
+    /// [`Generation::NONE`]: nothing was stored.
+    At(Generation),
+    /// What is stored did not read, or the kit could not bring it in: nothing is written over it
+    /// while this session lasts.
+    Unread,
+}
+
+struct Session {
+    path: String,
+    incarnation: Incarnation,
+    read: Read,
+    /// The file's stamp when the data was read or kept: an open that finds another one finds a
+    /// document the kit may have read again from its file.
+    stamp: Option<String>,
+    /// A save wrote the file and its data is not kept yet.
+    pending: bool,
+}
+
+/// What a session holds for an open: what it read, its file's stamp then, and whether it has data
+/// not kept yet.
+#[derive(Clone, Debug)]
+pub(crate) struct Recorded {
+    pub(crate) read: Read,
+    pub(crate) stamp: Option<String>,
+    pub(crate) pending: bool,
+}
+
+/// Each headless document's session record (public document id -> what it read of which path).
 #[derive(Default)]
 pub(crate) struct Held {
-    paths: Mutex<HashSet<String>>,
-    /// Document id -> (workspace path, generation read or last committed).
-    read: Mutex<HashMap<String, (String, Generation)>>,
+    sessions: Mutex<HashMap<String, Session>>,
 }
 
 impl Held {
-    fn hold(&self, path: &str) {
-        self.paths.lock().unwrap_or_else(PoisonError::into_inner).insert(path.to_owned());
+    fn sessions(&self) -> std::sync::MutexGuard<'_, HashMap<String, Session>> {
+        self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn holds(&self, path: &str) -> bool {
-        self.paths.lock().unwrap_or_else(PoisonError::into_inner).contains(path)
+    /// The document `document_id` (this `incarnation` of it) read the data of `path` as `read`.
+    pub(crate) fn begin(&self, document_id: &str, path: &str, incarnation: Incarnation, read: Read, stamp: Option<String>) {
+        let session = Session { path: path.to_owned(), incarnation, read, stamp, pending: false };
+        self.sessions().insert(document_id.to_owned(), session);
     }
 
-    /// The document `document_id` read (or committed) the data of `path` at `generation`.
-    pub(crate) fn read(&self, document_id: &str, path: &str, generation: Generation) {
-        self.read.lock().unwrap_or_else(PoisonError::into_inner).insert(document_id.to_owned(), (path.to_owned(), generation));
+    /// What this session of `document_id` read of `path`; `None` when it read nothing of it, or the
+    /// record is of a document the kit replaced since (another process or another document).
+    pub(crate) fn recorded(&self, document_id: &str, path: &str, incarnation: &Incarnation) -> Option<Recorded> {
+        let sessions = self.sessions();
+        let session = sessions.get(document_id).filter(|session| session.path == path && session.incarnation == *incarnation)?;
+        Some(Recorded { read: session.read, stamp: session.stamp.clone(), pending: session.pending })
     }
 
-    /// The generation of the data of `path` the document `document_id` read; `None` when it read none
-    /// (it was not opened from `path`, or what is stored did not read).
-    pub(crate) fn read_at(&self, document_id: &str, path: &str) -> Option<Generation> {
-        let read = self.read.lock().unwrap_or_else(PoisonError::into_inner);
-        read.get(document_id).filter(|(read_path, _)| read_path == path).map(|(_, generation)| *generation)
+    /// A save of `document_id` to `path` wrote, or is about to write, the file: its data is pending
+    /// until kept. A session with no record of `path` (a save under another name) gets one that read
+    /// nothing there.
+    pub(crate) fn mark_pending(&self, document_id: &str, path: &str, incarnation: &Incarnation) {
+        let mut sessions = self.sessions();
+        match sessions.get_mut(document_id).filter(|session| session.path == path && session.incarnation == *incarnation) {
+            Some(session) => session.pending = true,
+            None => {
+                let session =
+                    Session { path: path.to_owned(), incarnation: incarnation.clone(), read: Read::At(Generation::NONE), stamp: None, pending: true };
+                sessions.insert(document_id.to_owned(), session);
+            }
+        }
+    }
+
+    /// The session's data is kept (committed at `generation`, the file at `stamp`), or there was
+    /// none to keep (`generation` `None`).
+    fn kept(&self, document_id: &str, path: &str, incarnation: &Incarnation, generation: Option<Generation>, stamp: Option<String>) {
+        let mut sessions = self.sessions();
+        if let Some(session) = sessions.get_mut(document_id).filter(|session| session.path == path && session.incarnation == *incarnation) {
+            session.pending = false;
+            if let Some(generation) = generation {
+                session.read = Read::At(generation);
+                session.stamp = stamp;
+            }
+        } else if let Some(generation) = generation {
+            sessions.insert(
+                document_id.to_owned(),
+                Session { path: path.to_owned(), incarnation: incarnation.clone(), read: Read::At(generation), stamp, pending: false },
+            );
+        }
+    }
+
+    /// What is stored did not read: the session writes nothing over it from now on.
+    fn unread(&self, document_id: &str, path: &str, incarnation: &Incarnation) {
+        let mut sessions = self.sessions();
+        if let Some(session) = sessions.get_mut(document_id).filter(|session| session.path == path && session.incarnation == *incarnation) {
+            session.read = Read::Unread;
+        }
+    }
+
+    /// Whether the session of `document_id` has data a save did not keep.
+    pub(crate) fn pending(&self, document_id: &str) -> bool {
+        self.sessions().get(document_id).is_some_and(|session| session.pending)
+    }
+
+    /// The document closed, or the kit dropped it: its record goes.
+    pub(crate) fn forget(&self, document_id: &str) {
+        self.sessions().remove(document_id);
     }
 }
 
@@ -90,7 +188,7 @@ fn home_extensions(kit: &KitDefinition) -> Vec<String> {
         .collect()
 }
 
-fn role_of(kit: &KitDefinition, path: &str) -> CommentsRole {
+pub(crate) fn role_of(kit: &KitDefinition, path: &str) -> CommentsRole {
     let extension = path.rsplit_once('.').map(|(_, extension)| format!(".{}", extension.to_lowercase())).unwrap_or_default();
     if home_extensions(kit).contains(&extension) { CommentsRole::Home } else { CommentsRole::Mirror }
 }
@@ -99,70 +197,92 @@ fn missing_method(answer: &Result<Value, ClientError>) -> bool {
     matches!(answer, Err(ClientError::Rpc(error)) if error.code == RpcError::METHOD_NOT_FOUND)
 }
 
-/// After a headless `file.open` of the workspace file `path`: brings the stored comments part in.
-/// A stored part the kit cannot bring in (it serves no `model.reconcileComments`, the part does not
-/// read, the kit refuses it) holds the path for the session: [`keep`] does not write the
-/// document's own comments over it.
-pub(crate) async fn bring_in(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str) {
-    let Some(store) = kits.document_store() else { return };
-    let (comments, generation) = match stored_comments(store, path) {
-        Ok((Some(comments), generation)) => (comments, generation),
-        Ok((None, generation)) => {
-            kits.held_data().read(document_id, path, generation);
-            return;
-        }
-        Err(error) => {
-            eprintln!("[kition] the document data of {path} does not read; it is not written over this session: {error}");
-            kits.held_data().hold(path);
-            // Its comments still read without the state (standard D5); the document's saves do
-            // not write over them (the path is held), so no generation is recorded.
-            match comments_alone(store, path) {
-                Some(comments) => (comments, Generation::NONE),
-                None => return,
+/// The stamp of the workspace file `path` now (`None`: it does not read).
+pub(crate) fn stamp_of(kits: &KitManager, path: &str) -> Option<String> {
+    let root = kits.workspace_dir()?;
+    std::fs::metadata(root.join(path)).ok().map(|metadata| file_stamp(&metadata))
+}
+
+/// After a fresh headless open of the workspace file `path` (or one that replaced the kit's
+/// document): reads what is stored for the file, as one with its generation
+/// ([`DocumentStore::read_data`]), brings its comments part in (`model.reconcileComments`), and
+/// records the session ([`Held::begin`]). Permission to write over the stored data is the end of a
+/// read that read it and a reconciliation that took it in; anything else (data that does not read,
+/// a part that does not parse, a kit that serves no `model.reconcileComments` or refuses the
+/// part) records the session as [`Read::Unread`], so [`keep`] writes nothing over it while the
+/// session lasts. With `refresh`, the document is one reused clean while its stored data moved on:
+/// with no part stored now, a `home` part with no threads is brought in, so threads the store no
+/// longer holds go from it too.
+pub(crate) async fn bring_in(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str, refresh: bool) -> Read {
+    let incarnation = running.incarnation(document_id);
+    let stamp = stamp_of(kits, path);
+    let read = reconciled(kits, kit, running, path, document_id, refresh).await;
+    kits.held_data().begin(document_id, path, incarnation, read, stamp);
+    read
+}
+
+async fn reconciled(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str, refresh: bool) -> Read {
+    let Some(store) = kits.document_store() else { return Read::At(Generation::NONE) };
+    let unread = |why: String| {
+        eprintln!("[kition] {}: {why}; they are not written over while this document is open", kit.id);
+        Read::Unread
+    };
+    let file_id = match store.recognize(path) {
+        Ok(Some(file_id)) => file_id,
+        Ok(None) => return Read::At(Generation::NONE),
+        Err(error) => return unread(format!("the document data of {path} does not read: {error}")),
+    };
+    let data = match store.read_data(&file_id) {
+        Ok(data) => data,
+        Err(error) => return unread(format!("the document data of {path} does not read: {error}")),
+    };
+    let generation = data.generation();
+    let part = match (data.comments(), refresh) {
+        (Some(bytes), _) => match serde_json::from_slice::<Value>(bytes) {
+            Ok(part) => Some(part),
+            Err(error) => return unread(format!("the comments kept beside {path} do not read: {error}")),
+        },
+        (None, true) if generation.is_some() && role_of(kit, path) == CommentsRole::Home => {
+            let Some(sha256) = kits.workspace_dir().and_then(|root| file_sha256(&root.join(path))) else {
+                return unread(format!("{path} does not read"));
+            };
+            match KitionComments::from_list(CommentsRole::Home, &sha256, &json!({ "threads": [] })) {
+                Ok(part) => serde_json::from_slice(&part.to_json()).ok(),
+                Err(why) => return unread(format!("the comments of {path} could not be made: {why}")),
             }
         }
+        (None, _) => None,
     };
-    let part: Value = match serde_json::from_slice(&comments) {
-        Ok(part) => part,
-        Err(error) => {
-            eprintln!("[kition] {}: the comments kept beside {path} do not read; they are not written over this session: {error}", kit.id);
-            kits.held_data().hold(path);
-            return;
+    if let Some(part) = part {
+        let answer = running.request(Caller::User, "model.reconcileComments", json!({ "documentId": document_id, "part": part })).await;
+        if missing_method(&answer) {
+            return unread(format!("the kit cannot bring in the comments kept beside {path}"));
         }
-    };
-    let answer = running.request(Caller::User, "model.reconcileComments", json!({ "documentId": document_id, "part": part })).await;
-    if missing_method(&answer) {
-        eprintln!("[kition] {}: the kit cannot bring in the comments kept beside {path}; they are not written over this session", kit.id);
-        kits.held_data().hold(path);
-        return;
+        if let Err(error) = answer {
+            return unread(format!("the comments kept beside {path} could not be brought in: {error}"));
+        }
     }
-    if let Err(error) = answer {
-        eprintln!("[kition] {}: the comments kept beside {path} could not be brought in; they are not written over this session: {error}", kit.id);
-        kits.held_data().hold(path);
-        return;
-    }
-    if !kits.held_data().holds(path) {
-        kits.held_data().read(document_id, path, generation);
+    match (generation, data) {
+        (Some(generation), _) => Read::At(generation),
+        (None, Data::Unreadable { error, .. }) => unread(format!("the document data of {path} does not read: {error}")),
+        (None, _) => Read::Unread,
     }
 }
 
-/// The comments part stored for `path` and the generation of what is stored: the part written with
-/// its state, or one stored alone before any state (standard D5); `None`: no id, no part.
-fn stored_comments(store: &DocumentStore, path: &str) -> std::io::Result<(Option<Vec<u8>>, Generation)> {
-    let Some(file_id) = store.recognize(path)? else { return Ok((None, Generation::NONE)) };
-    match store.read_entry(&file_id)? {
-        Some(entry) => Ok((entry.comments, entry.generation)),
-        None => Ok(match store.read_comments_at(&file_id)? {
-            Some((comments, generation)) => (Some(comments), generation),
-            None => (None, store.generation(&file_id)?),
-        }),
+/// The generation stored for `path` now (`None`: it does not read).
+pub(crate) fn stored_generation(kits: &KitManager, path: &str) -> Option<Generation> {
+    let store = kits.document_store()?;
+    match store.file_id(path).ok()? {
+        None => Some(Generation::NONE),
+        Some(file_id) => store.read_data(&file_id).ok()?.generation(),
     }
 }
 
-/// The comments part stored for `path`, read without its state (`None`: none reads).
-fn comments_alone(store: &DocumentStore, path: &str) -> Option<Vec<u8>> {
-    let file_id = store.file_id(path).ok()??;
-    store.read_comments(&file_id).ok()?
+/// Whether the kit lists the comments of the open document `document_id` (`comment.list` is one of
+/// its commands): `false` only when it answers it has no such command.
+pub(crate) async fn lists_comments(running: &RunningKit, document_id: &str) -> bool {
+    let params = json!({ "documentId": document_id, "command": "comment.list", "params": {}, "origin": "user" });
+    !unknown_command(&running.request(Caller::User, "command.execute", params).await)
 }
 
 /// Whether `answer` says the kit has no such command (it lists no comments).
@@ -170,19 +290,37 @@ fn unknown_command(answer: &Result<Value, ClientError>) -> bool {
     missing_method(answer) || matches!(answer, Err(ClientError::Rpc(error)) if error.reason() == Some(ErrorReason::CommandNotFound))
 }
 
+/// What [`keep_outcome`] did with a document's comments.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Kept {
+    /// Kept beside the file (or what is stored is already them).
+    Kept,
+    /// The kit lists no comments (`comment.list` is none of its commands): it keeps none.
+    Unlisted,
+    /// Not kept, and why (a warning for the save's result).
+    NotKept(String),
+}
+
 /// After a headless save of the workspace file `path`: keeps the document's comments part. The
 /// answer is a warning for the save's result when they are not kept (logged too), another app
 /// holding the store included (standard D18); `None` when they are kept or the kit keeps none.
 pub(crate) async fn keep(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str) -> Option<String> {
-    let (Some(store), Some(root)) = (kits.document_store(), kits.workspace_dir()) else { return None };
+    match keep_outcome(kits, kit, running, path, document_id).await {
+        Kept::Kept | Kept::Unlisted => None,
+        Kept::NotKept(why) => Some(why),
+    }
+}
+
+/// [`keep`], saying whether the comments were kept, the kit keeps none, or they were not kept.
+pub(crate) async fn keep_outcome(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str) -> Kept {
+    let (Some(store), Some(root)) = (kits.document_store(), kits.workspace_dir()) else { return Kept::Unlisted };
+    let incarnation = running.incarnation(document_id);
     let warn = |why: String| {
         eprintln!("[kition] {}: {why}", kit.id);
-        Some(why)
+        Kept::NotKept(why)
     };
-    if kits.held_data().holds(path) {
-        return warn(format!(
-            "the comments kept beside {path} are left as they are this session (they did not read, or this kit could not bring them in), so the document's comments were not kept with the save"
-        ));
+    if kits.held_data().recorded(document_id, path, &incarnation).is_some_and(|recorded| recorded.read == Read::Unread) {
+        return warn(unread_warning(path));
     }
     let params = CommandsExecuteParams {
         document_id: document_id.to_owned(),
@@ -191,14 +329,19 @@ pub(crate) async fn keep(kits: &KitManager, kit: &KitDefinition, running: &Runni
         origin: Origin::User,
         origin_label: None,
     };
-    let Ok(params) = serde_json::to_value(params) else { return None };
+    let Ok(params) = serde_json::to_value(params) else { return warn(format!("the comments of {path} could not be listed")) };
     let answer = running.request(Caller::User, "command.execute", params).await;
     let list = match answer {
         Ok(answer) => answer.get("result").cloned().unwrap_or(Value::Null),
         // A kit that lists no comments keeps no part (and deletes none it did not read).
-        Err(_) if unknown_command(&answer) => return None,
+        Err(_) if unknown_command(&answer) => Value::Null,
         Err(error) => return warn(format!("the comments of {path} could not be listed, so they were not kept beside it: {error}")),
     };
+    // No list at all (no command, or a command that answers nothing): the kit lists no comments.
+    if list.is_null() {
+        kits.held_data().kept(document_id, path, &incarnation, None, None);
+        return Kept::Unlisted;
+    }
     let list = if list.is_array() { json!({ "threads": list }) } else { list };
     let state = running.request(Caller::User, "model.state", json!({ "documentId": document_id })).await;
     let headless_state = match &state {
@@ -206,13 +349,23 @@ pub(crate) async fn keep(kits: &KitManager, kit: &KitDefinition, running: &Runni
         Err(_) => None,
     };
     let lock = kits.store_lock().map(|lock| &**lock);
-    keep_listed(store, root, lock, kits.held_data(), kit, path, document_id, &list, headless_state).and_then(warn)
+    match keep_listed(store, root, lock, kits.held_data(), kit, path, (document_id, &incarnation), &list, headless_state) {
+        None => Kept::Kept,
+        Some(why) => warn(why),
+    }
+}
+
+fn unread_warning(path: &str) -> String {
+    format!(
+        "the comments kept beside {path} are left as they are while this document is open (they did not read, or this kit could not bring them in), so the document's comments were not kept with the save; open {path} again to read them"
+    )
 }
 
 /// [`keep`] once the document's comments are listed (`list`, `comment.list`'s answer) and its
 /// headless KDM state read: writes them as the part of `path` under `lock` (the host's hold on the
-/// store), else under a hold taken for the write, over the generation the document `document_id`
-/// read ([`Held::read_at`]; nothing stored when it read none). The answer is why they were not kept.
+/// store), else under a hold taken for the write, over the generation the document (its id and
+/// incarnation) read ([`Held::recorded`]; nothing stored when it read none). The answer is why they
+/// were not kept.
 #[allow(clippy::too_many_arguments)]
 fn keep_listed(
     store: &DocumentStore,
@@ -221,10 +374,15 @@ fn keep_listed(
     held: &Held,
     kit: &KitDefinition,
     path: &str,
-    document_id: &str,
+    (document_id, incarnation): (&str, &Incarnation),
     list: &Value,
     headless_state: Option<(Vec<u8>, Vec<u8>, String)>,
 ) -> Option<String> {
+    let expected = match held.recorded(document_id, path, incarnation).map(|recorded| recorded.read) {
+        Some(Read::Unread) => return Some(unread_warning(path)),
+        Some(Read::At(generation)) => generation,
+        None => Generation::NONE,
+    };
     let file = root.join(path);
     let (Some(sha256), Ok(metadata)) = (file_sha256(&file), std::fs::metadata(&file)) else {
         return Some(format!("the saved file {path} could not be read, so its comments were not kept beside it"));
@@ -234,7 +392,6 @@ fn keep_listed(
         Err(why) => return Some(format!("the comments of {path} are not a comments part, so they were not kept beside it: {why}")),
     };
     let stamp = file_stamp(&metadata);
-    let expected = held.read_at(document_id, path).unwrap_or(Generation::NONE);
     let written = match lock {
         Some(lock) => write(store, Access::of(lock), kit, path, &part, &stamp, headless_state, expected),
         None => {
@@ -247,11 +404,16 @@ fn keep_listed(
     let error = match written {
         Ok(generation) => {
             // The next save of this document commits over what this one committed.
-            held.read(document_id, path, generation);
+            held.kept(document_id, path, incarnation, Some(generation), Some(stamp));
             return None;
         }
         Err(error) => error,
     };
+    if let Some(generation) = committed_of(&error) {
+        // Committed, then a later step failed: the session holds what it committed.
+        held.kept(document_id, path, incarnation, Some(generation), Some(stamp));
+        return Some(format!("the comments of {path} were kept beside it, then a later step failed: {error}"));
+    }
     if conflict_of(&error).is_some() {
         return Some(format!(
             "the comments of {path} were not kept beside it: its document data changed since this document read it (another editor, save or merge committed it), so it is left as it is; open {path} again to see both"
@@ -263,7 +425,7 @@ fn keep_listed(
         ));
     }
     if is_damaged(&error) {
-        held.hold(path);
+        held.unread(document_id, path, incarnation);
     }
     Some(format!("the comments of {path} were not kept beside it: {error}"))
 }
@@ -358,6 +520,10 @@ mod tests {
         ok(store.file_id(path)).map_or(Generation::NONE, |file_id| ok(store.generation(&file_id)))
     }
 
+    fn session(wire: &str) -> Incarnation {
+        Incarnation { namespace: "process-1".to_owned(), wire: wire.to_owned() }
+    }
+
     fn entry(store: &DocumentStore, path: &str) -> Entry {
         let file_id = ok(store.file_id(path)).unwrap_or_else(|| panic!("no id"));
         ok(store.read_entry(&file_id)).unwrap_or_else(|| panic!("no entry"))
@@ -441,11 +607,15 @@ mod tests {
         let holder = StoreLock::open(&root);
         assert!(holder.is_writer());
         let held = Held::default();
-        let warning = keep_listed(&store, &root, None, &held, kit(), "a.memo", "doc-1", &list, None);
+        let warning = keep_listed(&store, &root, None, &held, kit(), "a.memo", ("doc-1", &session("1")), &list, None);
         assert!(warning.as_deref().is_some_and(|why| why.contains("another app") && why.contains("a.memo")), "{warning:?}");
         assert_eq!(ok(store.file_id("a.memo")).and_then(|file_id| ok(store.read_comments(&file_id))), None, "nothing written");
         holder.release();
-        assert_eq!(keep_listed(&store, &root, None, &held, kit(), "a.memo", "doc-1", &list, None), None, "kept once the store is free");
+        assert_eq!(
+            keep_listed(&store, &root, None, &held, kit(), "a.memo", ("doc-1", &session("1")), &list, None),
+            None,
+            "kept once the store is free"
+        );
         assert!(ok(store.file_id("a.memo")).and_then(|file_id| ok(store.read_comments(&file_id))).is_some());
     }
 
@@ -474,23 +644,61 @@ mod tests {
             ok(store.write_entry(Access::Writer, &file_id, Save { write, checkpoint: None, expected })).written.generation
         };
         let read = write_editor(&first, None);
-        held.read("doc-1", "a.memo", read);
+        held.begin("doc-1", "a.memo", session("1"), Read::At(read), None);
         // An editor commits newer comments over the same state and KDM version.
         let newer = part(CommentsRole::Home, "Newer").to_json();
         let committed = write_editor(&newer, Some(read));
-        let warning = keep_listed(&store, &root, None, &held, kit(), "a.memo", "doc-1", &list("Headless"), None);
+        let warning = keep_listed(&store, &root, None, &held, kit(), "a.memo", ("doc-1", &session("1")), &list("Headless"), None);
         assert!(warning.as_deref().is_some_and(|why| why.contains("changed since") && why.contains("a.memo")), "{warning:?}");
         assert_eq!(entry(&store, "a.memo").comments, Some(newer.clone()), "the newer comments stay");
         assert_eq!(entry(&store, "a.memo").generation, committed);
         // A document that read nothing of the file (saved under its name) writes over nothing.
-        let blind = keep_listed(&store, &root, None, &held, kit(), "a.memo", "doc-2", &list("Blind"), None);
+        let blind = keep_listed(&store, &root, None, &held, kit(), "a.memo", ("doc-2", &session("2")), &list("Blind"), None);
         assert!(blind.is_some(), "{blind:?}");
         assert_eq!(entry(&store, "a.memo").comments, Some(newer));
         // Read again, it commits, and its next save commits over its own commit.
-        held.read("doc-1", "a.memo", committed);
-        assert_eq!(keep_listed(&store, &root, None, &held, kit(), "a.memo", "doc-1", &list("Headless"), None), None);
-        assert_eq!(keep_listed(&store, &root, None, &held, kit(), "a.memo", "doc-1", &list("Headless again"), None), None);
+        held.begin("doc-1", "a.memo", session("1"), Read::At(committed), None);
+        assert_eq!(keep_listed(&store, &root, None, &held, kit(), "a.memo", ("doc-1", &session("1")), &list("Headless"), None), None);
+        assert_eq!(keep_listed(&store, &root, None, &held, kit(), "a.memo", ("doc-1", &session("1")), &list("Headless again"), None), None);
         assert!(entry(&store, "a.memo").comments.is_some_and(|bytes| String::from_utf8_lossy(&bytes).contains("Headless again")));
+    }
+
+    /// The record of what a document read belongs to its session: a replaced document (another
+    /// process, or another document under the same public id) has none and writes only where
+    /// nothing is stored; a session that did not read the data writes nothing over it, and a new
+    /// session of the same path, which read it, writes again; a closed document's record goes.
+    #[test]
+    fn what_a_document_read_is_its_sessions_record() {
+        let temp = ok(tempfile::tempdir());
+        let root = temp.path().join("workspace");
+        ok(std::fs::create_dir_all(&root));
+        ok(std::fs::write(root.join("a.memo"), b"text"));
+        let store = DocumentStore::new(&root);
+        let held = Held::default();
+        let list = json!({ "threads": [{ "id": "thread:t1", "anchor": { "page": "p1" }, "resolved": false,
+            "comments": [{ "id": "comment:c1", "author": "u_1", "body": "Kept" }] }] });
+        let stored = ok(write(&store, Access::Writer, kit(), "a.memo", &part(CommentsRole::Home, "Stored"), "s", None, Generation::NONE));
+        // The session that read it writes over it; the same public id in a restarted process does not.
+        held.begin("doc-1", "a.memo", session("1"), Read::At(stored), None);
+        let restarted = Incarnation { namespace: "process-2".to_owned(), wire: "1".to_owned() };
+        assert!(held.recorded("doc-1", "a.memo", &restarted).is_none());
+        let replaced = keep_listed(&store, &root, None, &held, kit(), "a.memo", ("doc-1", &restarted), &list, None);
+        assert!(replaced.is_some(), "a replaced document writes over nothing it did not read");
+        let stored_part = ok(store.read_comments(&ok(store.file_id("a.memo")).unwrap_or_default()));
+        assert!(stored_part.is_some_and(|bytes| String::from_utf8_lossy(&bytes).contains("Stored")));
+        // A session that did not read it writes nothing; a new session that read it writes.
+        held.begin("doc-1", "a.memo", session("2"), Read::Unread, None);
+        let warning = keep_listed(&store, &root, None, &held, kit(), "a.memo", ("doc-1", &session("2")), &list, None);
+        assert!(warning.is_some_and(|why| why.contains("left as they are")));
+        held.begin("doc-1", "a.memo", session("3"), Read::At(stored), None);
+        assert_eq!(keep_listed(&store, &root, None, &held, kit(), "a.memo", ("doc-1", &session("3")), &list, None), None);
+        // Pending data is the session's, apart from the file, until it is kept.
+        held.mark_pending("doc-1", "a.memo", &session("3"));
+        assert!(held.pending("doc-1"));
+        assert_eq!(keep_listed(&store, &root, None, &held, kit(), "a.memo", ("doc-1", &session("3")), &list, None), None);
+        assert!(!held.pending("doc-1"), "kept: nothing pending");
+        held.forget("doc-1");
+        assert!(held.recorded("doc-1", "a.memo", &session("3")).is_none());
     }
 
     /// A part that is the stored one still rewrites the entry when the file changed since the entry

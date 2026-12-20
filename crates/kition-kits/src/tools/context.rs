@@ -1477,18 +1477,27 @@ pub(crate) async fn set(kits: &KitManager, kit_id: &str, document_id: &str, step
 /// Refuses a run on a document open in its editor that names a context (the run's `target`, a
 /// step's `on` or `at`): the editor's run takes none, and none is accepted and ignored.
 pub(crate) fn refuse_in_editor(input: &Value, steps: &[Value], path: &str, editor: &str) -> Result<(), KitToolError> {
-    let member = if input.get("target").is_some_and(|target| !target.is_null()) {
-        Some("`target`")
-    } else if steps.iter().any(|step| step.get("on").is_some()) {
-        Some("a step's `on`")
-    } else if steps.iter().any(|step| step.get("at").is_some()) {
-        Some("a step's `at`")
-    } else {
-        None
-    };
-    match member {
+    if input.get("target").is_some_and(|target| !target.is_null()) {
+        return Err(not_in_editor("`target`", path, editor));
+    }
+    // The earliest step that names a context, with its index (C7: an earlier step's own refusal
+    // comes first).
+    let named = steps.iter().enumerate().find_map(|(index, step)| match (step.get("on"), step.get("at")) {
+        (Some(_), _) => Some((index, "a step's `on`".to_owned())),
+        (None, Some(at)) => Some((index, at_member(at))),
+        (None, None) => None,
+    });
+    match named {
         None => Ok(()),
-        Some(member) => Err(not_in_editor(member, path, editor)),
+        Some((index, member)) => Err(not_in_editor(&member, path, editor).at(Some(index)).context(&format!("step {index}: "))),
+    }
+}
+
+/// A step's `at` as a refusal names it: with the time it gave, when it gave one.
+fn at_member(at: &Value) -> String {
+    match at.get("time").filter(|time| !time.is_null()) {
+        Some(time) => format!("a step's `at` (`at.time` {time}: a time is the command's own parameter, in seconds)"),
+        None => format!("a step's `at` ({at})"),
     }
 }
 
@@ -1532,8 +1541,8 @@ pub(crate) fn in_editor(input: &Value, steps: &[Value], acts: &HashMap<String, A
                 target_member
             }));
         };
-        if at.is_some_and(|at| at.as_object().is_none_or(|at| at.iter().any(|(key, value)| key != "part" && !value.is_null()))) {
-            return Err(refused(at_member));
+        if let Some(at) = at.filter(|at| at.as_object().is_none_or(|at| at.iter().any(|(key, value)| key != "part" && !value.is_null()))) {
+            return Err(refused(&self::at_member(at)));
         }
         if on.is_some() && declared.targets.is_none() {
             return Err(refused(on_member));

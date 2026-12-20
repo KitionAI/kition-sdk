@@ -591,6 +591,132 @@ async fn an_unreadable_state_still_answers_its_comments_part() {
     assert_eq!(store.read_comments(&file_id).unwrap(), Some(comments));
 }
 
+/// A failure reading the stored snapshot that is not damage (here `state.bin` is a folder, so the
+/// read fails with an I/O error) still answers the comments part that reads without it, marked
+/// `unreadable` (document-data D5, D19), and nothing is written over the state.
+#[tokio::test]
+async fn an_io_error_reading_the_state_still_answers_its_comments_part() {
+    let f = fixture();
+    let uri = api("/kits/kdm-state?path=art/note.mocktext&kit=kit.mock");
+    let comments = json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
+        { "id": "thread:t1", "anchor": { "page": "p1" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Kept?" }] }
+    ] })
+    .to_string()
+    .into_bytes();
+    let mut body = 3u64.to_le_bytes().to_vec();
+    body.extend_from_slice(b"snpblobs");
+    body.extend_from_slice(&comments);
+    let put = |length: Option<usize>| {
+        let mut request =
+            Request::builder().method("PUT").uri(uri.clone()).header("kition-file-stamp", "\"5-1\"").header("kition-kdm-state-version", "AQI=");
+        if let Some(length) = length {
+            request = request.header("kition-comments-length", length.to_string());
+        }
+        request.body(Body::from(body.clone())).unwrap()
+    };
+    assert_eq!(send(&f.app, put(Some(comments.len()))).await.status, StatusCode::OK);
+    let store = kition_document_store::DocumentStore::new(&f.root);
+    let file_id = store.file_id("art/note.mocktext").unwrap().expect("the file has an id");
+    let folder = f.root.join(".kition/data").join(&file_id);
+    std::fs::remove_file(folder.join("state.bin")).unwrap();
+    std::fs::create_dir(folder.join("state.bin")).unwrap();
+    let error = store.read_entry(&file_id).expect_err("the state does not read");
+    assert!(!kition_document_store::is_damaged(&error), "an I/O error, not damage: {error}");
+    let read = call(&f.app, "GET", &uri, None).await;
+    assert_eq!((read.status, read.header("kition-kdm-state")), (StatusCode::OK, Some("unreadable")), "{}", read.json);
+    let mut expected = 0u64.to_le_bytes().to_vec();
+    expected.extend_from_slice(&comments);
+    assert_eq!(read.bytes, expected, "the comments part alone");
+    assert_ne!(send(&f.app, put(None)).await.status, StatusCode::OK, "a write keeping the part does not write over what does not read");
+    assert!(folder.join("state.bin").is_dir());
+}
+
+/// Many editors that read one data version write at once, each over the same KDM version, beside a
+/// headless-style writer with its own store of the workspace (made apart, not a clone of the
+/// server's): exactly one commits over that version and every other write is refused as a conflict
+/// naming what is stored now.
+#[tokio::test]
+async fn concurrent_writers_over_one_data_version_commit_once() {
+    let f = fixture();
+    let uri = api("/kits/kdm-state?path=art/note.mocktext&kit=kit.mock");
+    let part = |body: &str| {
+        json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
+            { "id": "thread:t1", "anchor": { "page": "p1" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": body }] }
+        ] })
+        .to_string()
+        .into_bytes()
+    };
+    let put = |expected: Option<String>, comments: Vec<u8>| {
+        let (app, uri) = (f.app.clone(), uri.clone());
+        async move {
+            let mut body = 3u64.to_le_bytes().to_vec();
+            body.extend_from_slice(b"snp");
+            body.extend_from_slice(&comments);
+            let mut request = Request::builder()
+                .method("PUT")
+                .uri(uri)
+                .header("kition-file-stamp", "\"5-1\"")
+                .header("kition-kdm-state-version", "AQ==")
+                .header("kition-comments-length", comments.len().to_string());
+            if let Some(expected) = expected {
+                request = request.header("kition-expected-data-version", expected);
+            }
+            send(&app, request.body(Body::from(body)).unwrap()).await
+        }
+    };
+    let first = put(Some("none".to_owned()), part("first")).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.json);
+    let read = first.data()["version"].as_str().expect("the data version").to_owned();
+    let generation: kition_document_store::Generation = read.parse().unwrap();
+    let file_id = kition_document_store::DocumentStore::new(&f.root).file_id("art/note.mocktext").unwrap().expect("an id");
+    let root = f.root.join("art").join("..");
+    let headless = {
+        let file_id = file_id.clone();
+        tokio::task::spawn_blocking(move || {
+            let store = kition_document_store::DocumentStore::new(root);
+            let entry = store.read_entry(&file_id).unwrap().expect("kept");
+            let comments = part("headless");
+            let write = kition_document_store::Write {
+                meta: &entry.meta,
+                snapshot: &entry.snapshot,
+                version: &entry.version,
+                blobs: entry.blobs.as_deref(),
+                comments: Some(&comments),
+            };
+            store
+                .write_entry(
+                    kition_document_store::Access::Writer,
+                    &file_id,
+                    kition_document_store::Save { write, checkpoint: None, expected: Some(generation) },
+                )
+                .map(|saved| saved.written.generation)
+        })
+    };
+    let pages: Vec<_> = (0..8).map(|n| tokio::spawn(put(Some(read.clone()), part(&format!("page {n}"))))).collect();
+    let mut committed = Vec::new();
+    let mut refused = Vec::new();
+    for page in pages {
+        let answer = page.await.unwrap();
+        match answer.status {
+            StatusCode::OK => committed.push(answer.data()["version"].as_str().expect("a version").to_owned()),
+            StatusCode::CONFLICT => {
+                assert_eq!(answer.reason(), &json!("conflict"), "{}", answer.json);
+                refused.push(answer.json["data"]["version"].as_str().expect("the stored version").to_owned());
+            }
+            other => panic!("neither a commit nor a conflict: {other} {}", answer.json),
+        }
+    }
+    match headless.await.unwrap() {
+        Ok(generation) => committed.push(generation.to_string()),
+        Err(error) => refused.push(kition_document_store::conflict_of(&error).unwrap_or_else(|| panic!("not a conflict: {error}")).to_string()),
+    }
+    assert_eq!(committed.len(), 1, "one commit over one version: {committed:?}");
+    assert_eq!(refused.len(), 8);
+    let now = kition_document_store::DocumentStore::new(&f.root).generation(&file_id).unwrap().to_string();
+    assert_eq!(committed[0], now);
+    assert!(refused.iter().all(|version| *version == now), "{refused:?} {now}");
+}
+
 /// While another Kition holds the store's writer lock, the gateway reads the KDM states and keeps
 /// none: a write is refused as `read-only`, so the kit tells the person.
 #[tokio::test]

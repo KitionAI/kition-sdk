@@ -50,7 +50,7 @@ use serde_json::Value;
 use crate::blobs::{self, BlobRecord};
 use crate::recognize::{BoundFile, bound_file};
 use crate::safety::{assert_safe, invalid, read_confined, write_atomically};
-use crate::{ENTRY_OTHER_FORMAT, check_meta, damaged, sha256_hex};
+use crate::{Committed, Conflict, ENTRY_OTHER_FORMAT, check_meta, damaged, sha256_hex};
 
 pub(crate) const META_FILE: &str = "meta.json";
 pub(crate) const STATE_FILE: &str = "state.bin";
@@ -84,8 +84,11 @@ impl FileRecord {
 /// compared for equality and carried as text ([`Display`](std::fmt::Display),
 /// [`FromStr`](std::str::FromStr)). [`Generation::NONE`] is "nothing committed" (no entry, or a
 /// manifest written before the store kept generations). A new commit's generation is greater than
-/// the one it replaces and than the time of day in milliseconds, so an entry deleted and written
-/// anew does not reuse a generation a reader may still hold.
+/// every one the file id had before, deleted entries included: the last one given is kept beside the
+/// entry's folder (`<folder>.generation`, which deleting the entry leaves), and the next is taken
+/// from it under the entry's critical section ([`allocate`]). It is also at least the time of day
+/// in milliseconds, so a store whose mark was lost still does not go back. When no greater value
+/// is left the write is refused ([`crate::GENERATIONS_EXHAUSTED`]).
 ///
 /// [`DocumentStore::write_entry`]: crate::DocumentStore::write_entry
 /// [`DocumentStore::write_comments`]: crate::DocumentStore::write_comments
@@ -100,11 +103,53 @@ impl Generation {
     pub fn is_none(self) -> bool {
         self == Self::NONE
     }
+}
 
-    /// The generation of a commit that replaces `self`.
-    fn next(self) -> Self {
-        Self(self.0.saturating_add(1).max(crate::now_ms()))
+/// The file beside `dir` that keeps the last generation given to its file id.
+fn mark_path(dir: &Path) -> io::Result<PathBuf> {
+    let name = dir.file_name().ok_or_else(|| invalid("a document folder has a name"))?;
+    Ok(dir.with_file_name(format!("{}.generation", name.to_string_lossy())))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's clock for [`allocate`] (`None`: the time of day).
+    pub(crate) static CLOCK: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+fn clock() -> u64 {
+    #[cfg(test)]
+    if let Some(now) = CLOCK.with(std::cell::Cell::get) {
+        return now;
     }
+    crate::now_ms()
+}
+
+/// The generation of a commit that replaces `current` in `dir`: greater than `current` and than the
+/// last one given to this file id (kept beside the folder, so a deleted entry's generations are
+/// never given again), and at least the time of day in milliseconds. The mark is written before the
+/// commit uses it. Callers hold the entry's critical section.
+pub(crate) fn allocate(root: &Path, dir: &Path, current: Generation) -> io::Result<Generation> {
+    let path = mark_path(dir)?;
+    assert_safe(root, &path, true)?;
+    let given = match read_confined(root, &path)? {
+        None => Generation::NONE,
+        Some(bytes) => match std::str::from_utf8(&bytes).ok().and_then(|text| text.trim().parse::<u64>().ok()) {
+            Some(last) => Generation(last),
+            None => {
+                eprintln!("document data: {} does not read; the next generation is taken from the entry and the clock", path.display());
+                Generation::NONE
+            }
+        },
+    };
+    let last = given.max(current);
+    let next = last
+        .0
+        .checked_add(1)
+        .ok_or_else(|| io::Error::other(format!("{}: no generation is left for this document", crate::GENERATIONS_EXHAUSTED)))?;
+    let next = Generation(next.max(clock()));
+    write_atomically(&path, next.0.to_string().as_bytes())?;
+    Ok(next)
 }
 
 impl std::fmt::Display for Generation {
@@ -391,8 +436,25 @@ fn remove_if_there(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Writes a state (see `Write`). Callers serialise access to the entry and check the meta.
-pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>) -> io::Result<Written> {
+/// Refuses a write that names `expected` when the settled entry holds another generation.
+fn compare(expected: Option<Generation>, current: Option<&Manifest>) -> io::Result<Generation> {
+    let now = current.map_or(Generation::NONE, |manifest| manifest.current.generation);
+    match expected {
+        Some(expected) if expected != now => Err(io::Error::other(Conflict { current: now })),
+        _ => Ok(now),
+    }
+}
+
+/// An error after the state (or the comments part) was renamed into place over a manifest that
+/// names it as pending: the commit is what a read answers from then on, so the error carries its
+/// generation. A first write (no manifest before it) is not read until its manifest is written.
+fn committed(generation: Generation, named: bool) -> impl Fn(io::Error) -> io::Error {
+    move |source| if named { io::Error::other(Committed { generation, source }) } else { source }
+}
+
+/// Writes a state (see `Write`), only over `expected` when it is given (compared here, with the
+/// manifest this write replaces). Callers serialise access to the entry and check the meta.
+pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>, expected: Option<Generation>) -> io::Result<Written> {
     assert_safe(root, dir, true)?;
     let current = match read_manifest(root, dir, file_id)? {
         Found::Missing => None,
@@ -406,6 +468,7 @@ pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>) -
         Some(manifest) => Some(settle(root, dir, file_id, manifest)?),
         None => None,
     };
+    let now = compare(expected, current.as_ref())?;
     fs::create_dir_all(dir)?;
     let blobs = match input.blobs {
         Some(bundle) => Some(blobs::store(root, dir, bundle)?),
@@ -419,13 +482,14 @@ pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>) -
     }
     let next = Stored {
         meta: input.meta.clone(),
-        generation: current.as_ref().map_or(Generation::NONE, |manifest| manifest.current.generation).next(),
+        generation: allocate(root, dir, now)?,
         state: Some(FileRecord::of(input.snapshot)),
         version: input.version.to_owned(),
         blobs,
         comments: input.comments.map(FileRecord::of),
         file: bound_file(root, input.meta, current.as_ref().map(|manifest| &manifest.current)),
     };
+    let named = current.is_some();
     if let Some(mut manifest) = current {
         // Named before the rename, so the state is never one the manifest does not know.
         manifest.pending = Some(next.clone());
@@ -433,19 +497,24 @@ pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>) -
     }
     let state_path = dir.join(STATE_FILE);
     assert_safe(root, &state_path, true)?;
-    write_atomically(&state_path, input.snapshot)?;
     let comments_path = dir.join(COMMENTS_FILE);
     assert_safe(root, &comments_path, true)?;
-    if input.comments.is_some() {
-        fs::rename(&next_path, &comments_path)?;
-    } else {
-        for stale in [&comments_path, &next_path] {
-            remove_if_there(stale)?;
+    write_atomically(&state_path, input.snapshot)?;
+    // From here a read answers this write (the pending record names the state on disk).
+    let generation = next.generation;
+    let finish = || {
+        if input.comments.is_some() {
+            fs::rename(&next_path, &comments_path)?;
+        } else {
+            for stale in [&comments_path, &next_path] {
+                remove_if_there(stale)?;
+            }
         }
-    }
-    let manifest = Manifest { format: FORMAT, current: next, pending: None };
-    write_manifest(root, dir, &manifest)?;
-    Ok(Written { version: manifest.current.version, generation: manifest.current.generation, blobs: manifest.current.blobs })
+        let manifest = Manifest { format: FORMAT, current: next, pending: None };
+        write_manifest(root, dir, &manifest)?;
+        Ok(Written { version: manifest.current.version, generation: manifest.current.generation, blobs: manifest.current.blobs })
+    };
+    finish().map_err(committed(generation, named))
 }
 
 /// Writes the comments part alone (`comments`, `kition-comments/1` JSON) for a document that has no
@@ -455,7 +524,14 @@ pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>) -
 /// state refuses it (the comments go with the state, in its write). The same steps as `write`:
 /// staged, named as pending, renamed, named. Answers the commit's generation. Callers serialise
 /// access to the entry and check the meta.
-pub(crate) fn write_comments(root: &Path, dir: &Path, file_id: &str, meta: &Value, comments: &[u8]) -> io::Result<Generation> {
+pub(crate) fn write_comments(
+    root: &Path,
+    dir: &Path,
+    file_id: &str,
+    meta: &Value,
+    comments: &[u8],
+    expected: Option<Generation>,
+) -> io::Result<Generation> {
     assert_safe(root, dir, true)?;
     let current = match read_manifest(root, dir, file_id)? {
         Found::Missing => None,
@@ -467,6 +543,7 @@ pub(crate) fn write_comments(root: &Path, dir: &Path, file_id: &str, meta: &Valu
         Some(manifest) => Some(settle(root, dir, file_id, manifest)?),
         None => None,
     };
+    let now = compare(expected, current.as_ref())?;
     if current.as_ref().is_some_and(|manifest| manifest.current.state.is_some()) {
         return Err(invalid(format!("{file_id} has a state: its comments part is written with it")));
     }
@@ -476,13 +553,14 @@ pub(crate) fn write_comments(root: &Path, dir: &Path, file_id: &str, meta: &Valu
     write_atomically(&next_path, comments)?;
     let next = Stored {
         meta: meta.clone(),
-        generation: current.as_ref().map_or(Generation::NONE, |manifest| manifest.current.generation).next(),
+        generation: allocate(root, dir, now)?,
         state: None,
         version: String::new(),
         blobs: None,
         comments: Some(FileRecord::of(comments)),
         file: bound_file(root, meta, current.as_ref().map(|manifest| &manifest.current)),
     };
+    let named = current.is_some();
     if let Some(mut manifest) = current {
         manifest.pending = Some(next.clone());
         write_manifest(root, dir, &manifest)?;
@@ -490,8 +568,9 @@ pub(crate) fn write_comments(root: &Path, dir: &Path, file_id: &str, meta: &Valu
     let comments_path = dir.join(COMMENTS_FILE);
     assert_safe(root, &comments_path, true)?;
     fs::rename(&next_path, &comments_path)?;
+    // From here a read answers this write (its record names the comments on disk).
     let generation = next.generation;
-    write_manifest(root, dir, &Manifest { format: FORMAT, current: next, pending: None })?;
+    write_manifest(root, dir, &Manifest { format: FORMAT, current: next, pending: None }).map_err(committed(generation, named))?;
     Ok(generation)
 }
 
@@ -621,7 +700,7 @@ mod tests {
     }
 
     fn put(root: &Path, dir: &Path, n: u64, bytes: &[u8], version: &str) -> Written {
-        ok(write(root, dir, FILE, &Write { meta: &meta(n), snapshot: bytes, version, blobs: None, comments: None }))
+        ok(write(root, dir, FILE, &Write { meta: &meta(n), snapshot: bytes, version, blobs: None, comments: None }, None))
     }
 
     fn names(dir: &Path) -> Vec<String> {
@@ -680,7 +759,13 @@ mod tests {
         // write does not replace it (#26: what does not read is not written over).
         ok(fs::write(dir.join(META_FILE), &before));
         assert!(is_damaged(read(&root, &dir, FILE)));
-        assert!(is_damaged(write(&root, &dir, FILE, &Write { meta: &meta(3), snapshot: b"three", version: "v3", blobs: None, comments: None })));
+        assert!(is_damaged(write(
+            &root,
+            &dir,
+            FILE,
+            &Write { meta: &meta(3), snapshot: b"three", version: "v3", blobs: None, comments: None },
+            None
+        )));
         assert_eq!(ok(fs::read(dir.join(STATE_FILE))), b"two");
         assert_eq!(ok(fs::read(dir.join(META_FILE))), before);
     }
@@ -695,14 +780,14 @@ mod tests {
         ok(fs::write(dir.join("changes/2.bin"), b"c"));
         let before = names(&dir);
         assert_eq!(ok(read(&root, &dir, FILE)), None, "another format reads as no entry");
-        let refused = write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"new", version: "v", blobs: None, comments: None });
+        let refused = write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"new", version: "v", blobs: None, comments: None }, None);
         assert!(refused.err().is_some_and(|error| error.to_string().starts_with(ENTRY_OTHER_FORMAT)));
         assert_eq!(names(&dir), before, "nothing of it is deleted or replaced");
         assert_eq!(ok(fs::read(dir.join("snapshot.bin"))), b"s");
         // A newer Kition's format is left alone the same way.
         ok(fs::write(dir.join(META_FILE), json!({ "format": FORMAT + 1, "fileId": FILE }).to_string()));
         assert_eq!(ok(read(&root, &dir, FILE)), None);
-        assert!(write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"new", version: "v", blobs: None, comments: None }).is_err());
+        assert!(write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"new", version: "v", blobs: None, comments: None }, None).is_err());
     }
 
     #[test]
@@ -711,13 +796,13 @@ mod tests {
         put(&root, &dir, 1, b"one", "v1");
         ok(fs::remove_file(dir.join(STATE_FILE)));
         assert!(is_damaged(read(&root, &dir, FILE)), "a missing state");
-        assert!(is_damaged(write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"x", version: "v", blobs: None, comments: None })));
+        assert!(is_damaged(write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"x", version: "v", blobs: None, comments: None }, None)));
         assert!(!dir.join(STATE_FILE).exists(), "a write does not replace a missing state");
         ok(fs::remove_dir_all(&dir));
         put(&root, &dir, 2, b"two", "v2");
         ok(fs::write(dir.join(META_FILE), b"{ not json"));
         assert!(is_damaged(read(&root, &dir, FILE)), "a manifest that does not read");
-        assert!(is_damaged(write(&root, &dir, FILE, &Write { meta: &meta(3), snapshot: b"x", version: "v", blobs: None, comments: None })));
+        assert!(is_damaged(write(&root, &dir, FILE, &Write { meta: &meta(3), snapshot: b"x", version: "v", blobs: None, comments: None }, None)));
         assert_eq!(ok(fs::read(dir.join(STATE_FILE))), b"two", "a damaged entry is not written over");
         let other = json!({ "format": FORMAT, "meta": { "fileId": "another" }, "state": FileRecord::of(b"two"), "version": "v2" });
         ok(fs::write(dir.join(META_FILE), other.to_string()));
@@ -786,7 +871,7 @@ mod tests {
     }
 
     fn put_with(root: &Path, dir: &Path, n: u64, bytes: &[u8], comments: Option<&[u8]>) {
-        ok(write(root, dir, FILE, &Write { meta: &meta(n), snapshot: bytes, version: &n.to_string(), blobs: None, comments }));
+        ok(write(root, dir, FILE, &Write { meta: &meta(n), snapshot: bytes, version: &n.to_string(), blobs: None, comments }, None));
     }
 
     /// The comments part is written and read with its state, and a write without one deletes it.
@@ -802,7 +887,7 @@ mod tests {
         assert_eq!(entry.comments, None);
         assert_eq!(names(&dir), vec![META_FILE, STATE_FILE]);
         // A part that does not read is refused, and nothing is written.
-        let refused = write(&root, &dir, FILE, &Write { meta: &meta(3), snapshot: b"three", version: "3", blobs: None, comments: Some(b"{}") });
+        let refused = write(&root, &dir, FILE, &Write { meta: &meta(3), snapshot: b"three", version: "3", blobs: None, comments: Some(b"{}") }, None);
         assert!(refused.is_err());
         assert_eq!(ok(read(&root, &dir, FILE)).map(|entry| entry.version), Some("2".to_owned()));
     }
@@ -913,13 +998,14 @@ mod tests {
     fn a_missing_blob_is_damage() {
         let (_temp, root, dir) = setup();
         let bundle = blobs::bundle(&[b"pixels"]);
-        let written = ok(write(&root, &dir, FILE, &Write { meta: &meta(1), snapshot: b"s", version: "v", blobs: Some(&bundle), comments: None }));
+        let written =
+            ok(write(&root, &dir, FILE, &Write { meta: &meta(1), snapshot: b"s", version: "v", blobs: Some(&bundle), comments: None }, None));
         assert!(written.blobs.is_some());
         let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
         assert_eq!(entry.blobs, Some(bundle));
         ok(fs::remove_dir_all(dir.join(blobs::BLOBS_DIR)));
         assert!(is_damaged(read(&root, &dir, FILE)));
-        assert!(is_damaged(write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"t", version: "v2", blobs: None, comments: None })));
+        assert!(is_damaged(write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"t", version: "v2", blobs: None, comments: None }, None)));
         assert_eq!(ok(fs::read(dir.join(STATE_FILE))), b"s", "a state whose blob is missing is not written over");
     }
 

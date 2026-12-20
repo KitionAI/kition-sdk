@@ -496,30 +496,26 @@ async fn read_kdm_state(State(state): State<KitsState>, _caller: RequireToken, Q
     let Some(file_id) = documents.store.file_id(path).map_err(|error| store_error(path, &error))? else {
         return Ok(none());
     };
-    // The data's version is read with the data it versions: the entry's, or the comments part's.
-    let (entry, alone, generation, unreadable) = match documents.store.read_entry(&file_id) {
+    // The data's version is read with the data it versions, as one (`read_data`): the entry's, or
+    // the comments part's.
+    use kition_document_store::Data;
+    let (entry, alone, generation, unreadable) = match documents.store.read_data(&file_id).map_err(|error| store_error(path, &error))? {
         // Another kit's KDM state: the comments part alone, for the kit to bring into the file.
-        Ok(Some(entry)) if entry.meta["kit"].as_str() != Some(query.kit.as_str()) => {
+        Data::Entry(entry) if entry.meta["kit"].as_str() != Some(query.kit.as_str()) => {
             let generation = entry.generation;
             (None, Some(entry.comments), generation, false)
         }
-        Ok(Some(entry)) => {
+        Data::Entry(entry) => {
             let generation = entry.generation;
             (Some(entry), None, generation, false)
         }
         // No state yet: a comments part stored alone (standard D5), if any.
-        Ok(None) => {
-            let comments = documents.store.read_comments_at(&file_id).map_err(|error| store_error(path, &error))?;
-            let generation = comments.as_ref().map_or(kition_document_store::Generation::NONE, |(_, generation)| *generation);
-            (None, Some(comments.map(|(bytes, _)| bytes)), generation, false)
-        }
-        // A state that does not read: its comments part, when it reads without it (D5, D19), else
-        // the error.
-        Err(error) if kition_document_store::is_damaged(&error) => match documents.store.read_comments_at(&file_id) {
-            Ok(Some((bytes, generation))) => (None, Some(Some(bytes)), generation, true),
-            _ => return Err(store_error(path, &error)),
-        },
-        Err(error) => return Err(store_error(path, &error)),
+        Data::Comments { comments, generation } => (None, Some(Some(comments)), generation, false),
+        Data::Nothing { generation } => (None, Some(None), generation, false),
+        // A state that does not read (damaged, or a failure reading it): its comments part, when it
+        // reads without it (D5, D19), else the error.
+        Data::Unreadable { comments: Some((bytes, generation)), .. } => (None, Some(Some(bytes)), generation, true),
+        Data::Unreadable { error, comments: None } => return Err(store_error(path, &error)),
     };
     let data_version = data_version(generation).and_then(|version| http::HeaderValue::from_str(&version).ok());
     let versioned = |mut response: Response| {
@@ -598,12 +594,14 @@ async fn write_kdm_state(
         Some(Ok(version)) => Some(version.parse::<kition_document_store::Generation>().ok().filter(|generation| !generation.is_none())),
         Some(Err(_)) => return Err(ApiError::new(400, 40009, "Kition-Expected-Data-Version is the data version a read answered, or `none`")),
     };
-    let documents = documents(&state)?;
-    let access = kition_document_store::Access::of(&documents.lock);
-    let store = documents.store.clone();
+    // The blocking work keeps the server's hold on the store (`Documents`, whose drop releases the
+    // writer lock) until it is done, and asks whether it is the writer when it writes.
+    let documents = Arc::clone(documents(&state)?);
     let (path_owned, kit) = (path.to_owned(), query.kit.clone());
     let (snapshot, blobs) = (snapshot.to_vec(), blobs.to_vec());
     let written = tokio::task::spawn_blocking(move || {
+        let store = &documents.store;
+        let access = kition_document_store::Access::of(&documents.lock);
         let file_id = store.assign_file_id(&path_owned)?;
         let meta = json!({ "fileId": file_id, "kit": kit, "path": path_owned, "fileStamp": stamp });
         let save = |comments: Option<&[u8]>, expected| {
@@ -620,23 +618,25 @@ async fn write_kdm_state(
             return save(given.as_deref(), expected).map(Ok);
         }
         // No part given: the stored one stays (a part stored alone, before any state, too:
-        // standard D5), read and written over the same generation, so a part committed meanwhile
-        // is not replaced by the older one. Without an expected version (an external caller) a
-        // commit in between only makes it read again.
+        // standard D5), read with its generation as one and written over that generation, so a
+        // part committed meanwhile is not replaced by the older one. Without an expected version
+        // (an external caller) a commit in between only makes it read again. Data that does not
+        // read is not written over.
         for _ in 0..8 {
-            let (kept, generation) = match store.read_entry(&file_id)? {
-                Some(entry) => (entry.comments, entry.generation),
-                None => match store.read_comments_at(&file_id)? {
-                    Some((bytes, generation)) => (Some(bytes), generation),
-                    None => (None, store.generation(&file_id)?),
-                },
+            let data = store.read_data(&file_id)?;
+            let generation = match (&data, data.generation()) {
+                (_, Some(generation)) => generation,
+                (kition_document_store::Data::Unreadable { error, .. }, None) => {
+                    return Err(std::io::Error::new(error.kind(), error.to_string()));
+                }
+                (_, None) => return Err(std::io::Error::other("the document data does not read")),
             };
             if let Some(expected) = expected
                 && expected != generation
             {
                 return Ok(Err(generation));
             }
-            match save(kept.as_deref(), Some(generation)) {
+            match save(data.comments(), Some(generation)) {
                 Err(error) if expected.is_none() && kition_document_store::conflict_of(&error).is_some() => continue,
                 written => return written.map(Ok),
             }
@@ -654,14 +654,20 @@ async fn write_kdm_state(
         .with_data(json!({ "reason": "conflict", "version": data_version(current) }))
     };
     let saved = match written {
-        Ok(Ok(saved)) => saved,
+        Ok(Ok(saved)) => saved.written.generation,
         Ok(Err(current)) => return Err(conflict(current)),
-        Err(error) => match kition_document_store::conflict_of(&error) {
-            Some(current) => return Err(conflict(current)),
-            None => return Err(store_error(path, &error)),
+        Err(error) => match (kition_document_store::conflict_of(&error), kition_document_store::committed_of(&error)) {
+            (Some(current), _) => return Err(conflict(current)),
+            // The state was committed and a step after it failed: the write happened, so the answer
+            // is its version (what the page writes over next), with what failed.
+            (None, Some(committed)) => {
+                let warning = format!("the KDM state of `{path}` was kept, then: {error}");
+                return Ok(ok(json!({ "path": path, "bytes": body.len(), "version": data_version(committed), "warnings": [warning] })));
+            }
+            (None, None) => return Err(store_error(path, &error)),
         },
     };
-    Ok(ok(json!({ "path": path, "bytes": body.len(), "version": data_version(saved.written.generation) })))
+    Ok(ok(json!({ "path": path, "bytes": body.len(), "version": data_version(saved) })))
 }
 
 // The person's view state of a document (Kit UI protocol `host/viewStateRead`,
@@ -1063,9 +1069,16 @@ fn draft_error(error: kition_kits::drafts::DraftError) -> ApiError {
     let (status, code) = match error.code {
         "not-found" => (404, 40403),
         "stale" => (409, 40905),
+        "unsaved" => (409, 40915),
         _ => (400, 40003),
     };
-    ApiError::new(status, code, error.message).with_data(json!({ "reason": error.code }))
+    let mut data = json!({ "reason": error.code });
+    if let Some(Value::Object(more)) = &error.data {
+        for (key, value) in more {
+            data[key] = value.clone();
+        }
+    }
+    ApiError::new(status, code, error.message).with_data(data)
 }
 
 /// `GET /kits/drafts`: the workspace's headless drafts, oldest first, each with `stale`.
@@ -1094,13 +1107,23 @@ struct MergeDraftBody {
     /// Replaces the file even though it changed since the draft forked (drops those edits).
     #[serde(default)]
     overwrite: bool,
+    /// The versions the comparison answered (`{ file, data }`), which an overwrite names: the merge
+    /// is refused as `stale` when either moved since; changed comments are replaced only so.
+    #[serde(default)]
+    versions: Option<Value>,
 }
 
 /// `POST /kits/drafts/merge`: writes the draft of `path` as the file; refused as `stale` (409)
 /// when the file changed since the draft forked, unless `overwrite`.
 async fn merge_draft(State(state): State<KitsState>, _caller: RequireToken, JsonBody(body): JsonBody<MergeDraftBody>) -> ApiResult<Response> {
     let path = workspace_path(&body.path)?;
-    let answer = kition_kits::drafts::merge(&state.kits, path, body.overwrite).await.map_err(draft_error)?;
+    let reviewed = match &body.versions {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(kition_kits::drafts::Versions::from_json(value).ok_or_else(|| {
+            ApiError::new(400, 40003, "`versions` is `{ file, data }`, as a comparison answers it").with_data(json!({ "reason": "invalid" }))
+        })?),
+    };
+    let answer = kition_kits::drafts::merge(&state.kits, path, body.overwrite, reviewed.as_ref()).await.map_err(draft_error)?;
     Ok(ok(answer))
 }
 
