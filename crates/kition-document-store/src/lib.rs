@@ -619,6 +619,17 @@ impl DocumentStore {
         self.with_entry(file_id, |dir| entry::generation(&self.root, dir, file_id))
     }
 
+    /// The generation the manifest of `file_id` names now, under the entry's critical section, read
+    /// from the manifest alone (the state, blobs and comments are not read; only a manifest naming a
+    /// write in flight is resolved from the files): a cheap check of whether the data moved on, for
+    /// callers that poll it. It does not say the data reads: a reader reads it
+    /// ([`DocumentStore::read_data`]), and a writer's guarded write checks it whole.
+    /// [`Generation::NONE`]: nothing, or data of another format; `STORE_DAMAGED` when the manifest does
+    /// not read.
+    pub fn named_generation(&self, file_id: &str) -> io::Result<Generation> {
+        self.with_entry(file_id, |dir| entry::named_generation(&self.root, dir, file_id))
+    }
+
     /// Writes `file_id`'s state, and records the checkpoint asked with it, as the store's writer;
     /// with [`Save::expected`], only when that generation is the one stored ([`DATA_CONFLICT`]
     /// otherwise, nothing written). A step after the commit that fails (the checkpoint, the

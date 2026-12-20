@@ -393,6 +393,19 @@ pub(crate) fn generation(root: &Path, dir: &Path, file_id: &str) -> io::Result<G
     }
 }
 
+/// The generation the manifest of `dir` names now, read from the manifest alone: the state, its
+/// blobs and comments are not read. Only a manifest that names a write in flight (`pending`) is
+/// resolved from the files, as [`generation`] does, since which of its two records the folder holds
+/// depends on them. [`Generation::NONE`] when it holds no entry (or one of another format);
+/// `STORE_DAMAGED` when the manifest does not read. Callers serialise access to the entry.
+pub(crate) fn named_generation(root: &Path, dir: &Path, file_id: &str) -> io::Result<Generation> {
+    match read_manifest(root, dir, file_id)? {
+        Found::Missing | Found::Other(_) => Ok(Generation::NONE),
+        Found::Current(manifest) if manifest.pending.is_none() => Ok(manifest.current.generation),
+        Found::Current(manifest) => Ok(held(root, dir, file_id, *manifest, false)?.stored.generation),
+    }
+}
+
 /// The comments `record` names and whether they are still staged: `comments.json`, or the staged
 /// comments of a write that stopped after renaming its state.
 fn read_comments(root: &Path, dir: &Path, record: &FileRecord) -> Option<(Vec<u8>, bool)> {
@@ -446,10 +459,35 @@ fn compare(expected: Option<Generation>, current: Option<&Manifest>) -> io::Resu
 }
 
 /// An error after the state (or the comments part) was renamed into place over a manifest that
-/// names it as pending: the commit is what a read answers from then on, so the error carries its
-/// generation. A first write (no manifest before it) is not read until its manifest is written.
-fn committed(generation: Generation, named: bool) -> impl Fn(io::Error) -> io::Error {
-    move |source| if named { io::Error::other(Committed { generation, source }) } else { source }
+/// names the write as pending: the write is committed only when the folder's files select its
+/// record now (what a read answers, [`held`]), and the error then carries its generation. When they
+/// still select the record before it (a write whose state bytes are the same and whose comments
+/// were not renamed into place), nothing was committed and the error is the failure alone. A first
+/// write (no manifest before it) is not read until its manifest is written. Callers hold the
+/// entry's critical section.
+fn committed(root: &Path, dir: &Path, file_id: &str, generation: Generation, named: bool) -> impl Fn(io::Error) -> io::Error {
+    move |source| {
+        let selected = match read_manifest(root, dir, file_id) {
+            Ok(Found::Current(manifest)) if named => held(root, dir, file_id, *manifest, false).ok().map(|held| held.stored.generation),
+            _ => None,
+        };
+        if selected == Some(generation) { io::Error::other(Committed { generation, source }) } else { source }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's failure of the rename of the staged comments into place.
+    pub(crate) static FAIL_COMMENTS_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Renames the staged comments into place.
+fn rename_staged(next: &Path, comments: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    if FAIL_COMMENTS_RENAME.with(std::cell::Cell::get) {
+        return Err(io::Error::other("the staged comments could not be renamed (test)"));
+    }
+    fs::rename(next, comments)
 }
 
 /// Writes a state (see `Write`), only over `expected` when it is given (compared here, with the
@@ -504,7 +542,7 @@ pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>, e
     let generation = next.generation;
     let finish = || {
         if input.comments.is_some() {
-            fs::rename(&next_path, &comments_path)?;
+            rename_staged(&next_path, &comments_path)?;
         } else {
             for stale in [&comments_path, &next_path] {
                 remove_if_there(stale)?;
@@ -514,7 +552,7 @@ pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>, e
         write_manifest(root, dir, &manifest)?;
         Ok(Written { version: manifest.current.version, generation: manifest.current.generation, blobs: manifest.current.blobs })
     };
-    finish().map_err(committed(generation, named))
+    finish().map_err(committed(root, dir, file_id, generation, named))
 }
 
 /// Writes the comments part alone (`comments`, `kition-comments/1` JSON) for a document that has no
@@ -570,7 +608,8 @@ pub(crate) fn write_comments(
     fs::rename(&next_path, &comments_path)?;
     // From here a read answers this write (its record names the comments on disk).
     let generation = next.generation;
-    write_manifest(root, dir, &Manifest { format: FORMAT, current: next, pending: None }).map_err(committed(generation, named))?;
+    write_manifest(root, dir, &Manifest { format: FORMAT, current: next, pending: None })
+        .map_err(committed(root, dir, file_id, generation, named))?;
     Ok(generation)
 }
 

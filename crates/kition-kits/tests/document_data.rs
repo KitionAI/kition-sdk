@@ -38,13 +38,18 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_threads("1")
+    }
+
+    /// The mock with `KITION_KIT_MOCK_THREADS=<threads>` (`0`: it keeps no comments).
+    fn with_threads(threads: &str) -> Self {
         let mock = binary::mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
         let bin = tempfile::tempdir().unwrap();
         let executable = bin.path().join("kition-example");
         std::fs::write(
             &executable,
             format!(
-                "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.example:example KITION_KIT_MOCK_VERSION=0.1.0 KITION_KIT_MOCK_KDM_STATE=full KITION_KIT_MOCK_THREADS=1 exec '{}' \"$@\"\n",
+                "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.example:example KITION_KIT_MOCK_VERSION=0.1.0 KITION_KIT_MOCK_KDM_STATE=full KITION_KIT_MOCK_THREADS={threads} exec '{}' \"$@\"\n",
                 mock.display()
             ),
         )
@@ -67,9 +72,14 @@ impl Fixture {
 
     /// Commits `bodies` as the comments part of the file, as an editor does.
     fn commit(&self, bodies: &[&str]) -> kition_document_store::Generation {
+        self.commit_at(FILE, bodies)
+    }
+
+    /// Commits `bodies` as the comments part of the workspace file `path`.
+    fn commit_at(&self, path: &str, bodies: &[&str]) -> kition_document_store::Generation {
         let store = self.store();
-        let file_id = store.assign_file_id(FILE).unwrap();
-        let meta = json!({ "fileId": file_id, "kit": "kit.example", "path": FILE, "fileStamp": "s" });
+        let file_id = store.assign_file_id(path).unwrap();
+        let meta = json!({ "fileId": file_id, "kit": "kit.example", "path": path, "fileStamp": "s" });
         let lock = kition_document_store::StoreLock::open(&self.root());
         let access = kition_document_store::Access::of(&lock);
         let part = part(&self.root(), bodies);
@@ -96,8 +106,13 @@ impl Fixture {
 
     /// The comment bodies stored beside the file, sorted.
     fn stored(&self) -> Vec<String> {
+        self.stored_at(FILE)
+    }
+
+    /// The comment bodies stored beside the workspace file `path`, sorted.
+    fn stored_at(&self, path: &str) -> Vec<String> {
         let store = self.store();
-        let Some(file_id) = store.file_id(FILE).unwrap() else { return Vec::new() };
+        let Some(file_id) = store.file_id(path).unwrap() else { return Vec::new() };
         let Some(bytes) = store.read_data(&file_id).unwrap().comments().map(<[u8]>::to_vec) else { return Vec::new() };
         bodies(&serde_json::from_slice(&bytes).unwrap())
     }
@@ -343,4 +358,65 @@ async fn a_listed_draft_follows_its_file_renamed() {
     let discarded = kition_kits::drafts::discard(&f.kits, "Renamed.example").await.unwrap_or_else(|error| panic!("{}", error.message));
     assert_eq!(discarded["discarded"], true, "{discarded}");
     f.kits.shutdown().await;
+}
+
+/// A clean document whose comments a save could not keep (another app held the store) and whose
+/// file then changed on disk keeps them across the reread: the kits keep them with the stored ones
+/// once the store is free, and never write an empty list over the stored comments.
+#[tokio::test]
+async fn comments_a_save_did_not_keep_survive_a_change_on_disk() {
+    let f = Fixture::new();
+    f.commit(&["Stored"]);
+    let id = f.open().await;
+    f.comment(&id, "Added").await;
+    let holder = kition_document_store::StoreLock::open(&f.root());
+    assert!(holder.is_writer());
+    let warnings = f.save(&id).await;
+    assert!(warnings.iter().any(|warning| warning.contains("another app")), "{warnings:?}");
+    std::fs::write(f.root().join(FILE), "plan, changed elsewhere").unwrap();
+    f.kits.changed_on_disk(FILE).await;
+    holder.release();
+    assert_eq!(f.held(&id).await, ["Added", "Stored"], "the comments not kept stay in the document read again");
+    f.kits.shutdown().await;
+    assert_eq!(f.stored(), ["Added", "Stored"]);
+}
+
+/// A kit that can neither bring the stored comments in nor list a document's comments keeps none:
+/// its save leaves the stored comments as they are and nothing pending, so a merge of a draft of
+/// the file is not refused as `unsaved`.
+#[tokio::test]
+async fn a_kit_that_keeps_no_comments_leaves_nothing_pending() {
+    let f = Fixture::with_threads("0");
+    f.commit(&["Stored"]);
+    f.file_draft("plan", "plan, drafted");
+    let id = f.open().await;
+    f.append(&id, " more").await;
+    let warnings = f.save(&id).await;
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(f.stored(), ["Stored"], "the stored comments stay as they are");
+    let merged = kition_kits::drafts::merge(&f.kits, FILE, true, None).await.unwrap_or_else(|error| panic!("{}: {}", error.code, error.message));
+    assert_eq!(merged["merged"], true, "{merged}");
+    assert_eq!(f.stored(), ["Stored"]);
+    f.kits.shutdown().await;
+}
+
+/// Save As onto a file whose document data is stored: the file is written, the conflict on the
+/// target's data is a warning of the save (its stored comments stay), and the document goes on at
+/// the target without that keep being tried again.
+#[tokio::test]
+async fn save_as_onto_a_file_with_stored_data_warns_and_goes_on() {
+    let f = Fixture::new();
+    let target = "Other.example";
+    f.commit_at(target, &["Theirs"]);
+    let id = f.open().await;
+    f.comment(&id, "Mine").await;
+    let view = f.kits.save_as(Caller::Agent, "kit.example", &id, target, None).await.unwrap_or_else(|error| panic!("{error}"));
+    assert!(view.warnings.iter().any(|warning| warning.contains("changed since") && warning.contains(target)), "{:?}", view.warnings);
+    assert_eq!(view.path.as_deref(), Some(target));
+    assert_eq!(std::fs::read_to_string(f.root().join(target)).unwrap(), "plan");
+    assert_eq!(f.stored_at(target), ["Theirs"], "the target's stored comments stay");
+    let again = f.kits.document(Caller::Agent, "kit.example", &id).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(again.path.as_deref(), Some(target));
+    f.kits.shutdown().await;
+    assert_eq!(f.stored_at(target), ["Theirs"]);
 }

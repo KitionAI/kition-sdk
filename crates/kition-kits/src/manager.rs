@@ -1880,8 +1880,10 @@ impl KitManager {
         if view.path != running.path {
             // Retire the old file's worker after Save As. Its source slot can then open the old
             // file independently; this public document id reopens the destination on next use.
+            // The document that moved is not kept again here: its file is written and its data was
+            // kept above, or not (the save's warning says why); the destination reopens it.
             let persisted = self.persist_drafts(&running).await.map_err(|error| saved(KitError::Unavailable(error)))?;
-            self.save_dirty(&running, &persisted).await.map_err(|error| saved(KitError::from_client(kit, error)))?;
+            self.save_dirty(&running, &persisted, Some(document_id)).await.map_err(|error| saved(KitError::from_client(kit, error)))?;
             running.stop().await;
             let mut held = self.inner.running.lock().await;
             if held.get(&running.slot).is_some_and(|held| Arc::ptr_eq(held, &running)) {
@@ -1999,13 +2001,34 @@ impl KitManager {
                 continue;
             };
             for document in list.documents.iter().filter(|document| kit.path_of(&document.document_id).as_deref() == Some(path)) {
-                let _ = kit.host.notify::<methods::DocumentDidChangeOnDisk>(&DocumentRef { document_id: kit.wire_id(&document.document_id) }).await;
+                use crate::document_data::{Unkept, before_reread, carry_across};
+                let id = &document.document_id;
+                let data = !document.dirty && !path.starts_with(".kition/");
+                // A clean document with data a save did not keep (comments only the document data
+                // holds) would lose them to the reread: they are listed first and carried across it;
+                // when they cannot be listed, the kit is not told, so the document keeps them.
+                let unkept = match self.workspace_dir() {
+                    Some(root) if data && self.held_data().pending(id) => before_reread(kit.definition, &kit, path, id, root).await,
+                    _ => Unkept::Nothing,
+                };
+                if let Unkept::Unlisted(why) = &unkept {
+                    eprintln!(
+                        "[kition] {}: {path} changed on disk; its document is not read again from it, as that would drop the comments a save did not keep beside it ({why})",
+                        kit.definition.id
+                    );
+                    continue;
+                }
+                let _ = kit.host.notify::<methods::DocumentDidChangeOnDisk>(&DocumentRef { document_id: kit.wire_id(id) }).await;
+                if let Unkept::Part(part) = unkept {
+                    carry_across(self, kit.definition, &kit, path, id, part).await;
+                    continue;
+                }
                 // A clean document is read again from its file: what it read of the document data
                 // does not hold for it, so it reads that again (the kit takes this request after the
                 // notification, on the same connection). One with unsaved work keeps its record.
-                if !document.dirty && !self.held_data().pending(&document.document_id) && !path.starts_with(".kition/") {
-                    self.held_data().forget(&document.document_id);
-                    crate::document_data::bring_in(self, kit.definition, &kit, path, &document.document_id, false).await;
+                if data && !self.held_data().pending(id) {
+                    self.held_data().forget(id);
+                    crate::document_data::bring_in(self, kit.definition, &kit, path, id, false).await;
                 }
             }
         }
@@ -2124,7 +2147,7 @@ impl KitManager {
         for kit in stopping {
             match self.persist_drafts(&kit).await {
                 Ok(persisted) => {
-                    if let Err(error) = self.save_dirty(&kit, &persisted).await {
+                    if let Err(error) = self.save_dirty(&kit, &persisted, None).await {
                         eprintln!("[kition] {}: stopping with work that was not kept: {error}", kit.definition.id);
                     }
                 }
@@ -2139,10 +2162,11 @@ impl KitManager {
     /// does (`document_data::keep`): shared by idle reclaim, shutdown and the retirement after Save
     /// As. A clean document whose data a save did not keep is kept now too. A dirty document with
     /// no file of its own that was not stored, a save that fails, or data that is not kept is an
-    /// error: idle reclaim then keeps the process (and its unsaved work) running.
-    async fn save_dirty(&self, kit: &Arc<RunningKit>, persisted: &[String]) -> Result<(), ClientError> {
+    /// error: idle reclaim then keeps the process (and its unsaved work) running. `moved` is the
+    /// document a Save As just wrote elsewhere, which is left as that save left it.
+    async fn save_dirty(&self, kit: &Arc<RunningKit>, persisted: &[String], moved: Option<&str>) -> Result<(), ClientError> {
         let list: DocumentListResult = serde_json::from_value(kit.exchange(Caller::User, "file.list", serde_json::json!({})).await?)?;
-        for document in &list.documents {
+        for document in list.documents.iter().filter(|document| moved != Some(document.document_id.as_str())) {
             let pending = self.held_data().pending(&document.document_id);
             if !document.dirty && !pending {
                 continue;
@@ -2210,7 +2234,7 @@ impl KitManager {
         let saved = crate::control::DOCUMENT
             .scope(key, async {
                 match self.persist_drafts(kit).await {
-                    Ok(persisted) => self.save_dirty(kit, &persisted).await.is_ok(),
+                    Ok(persisted) => self.save_dirty(kit, &persisted, None).await.is_ok(),
                     Err(_) => false,
                 }
             })

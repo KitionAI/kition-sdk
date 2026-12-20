@@ -757,3 +757,34 @@ async fn a_merge_whose_comments_were_not_kept_keeps_the_draft() {
     assert!(has_draft(workspace), "the draft is not discarded");
     assert_eq!(stored_bodies(workspace), Vec::<String>::new(), "nothing was stored");
 }
+
+/// A merge that keeps its draft (here its folder cannot be removed) answers the versions it left,
+/// as a comparison names them (`versions: { file, data }`): the next comparison, whose changes since
+/// the fork are the merge's own, answers the same versions; once another writer commits, they differ.
+#[tokio::test]
+async fn a_kept_merge_answers_the_versions_it_left() {
+    let (_kit, executable) = commenting_kit("1");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    commit_comments(workspace, &comments_part(workspace, &["Stored"]));
+    draft_with(workspace, &executable, json!([{ "command": "comment.add", "params": { "body": "From the draft" } }])).await;
+    let store = kition_document_store::DocumentStore::new(workspace);
+    let drafts_dir = store.drafts_dir(&store.file_id("Plan.example").unwrap().unwrap()).unwrap();
+    std::fs::set_permissions(&drafts_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let (merged, ok) = drafts(workspace, &executable, &["merge", "Plan.example"]).await;
+    std::fs::set_permissions(&drafts_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(ok, "{merged}");
+    assert_eq!(merged["draftKept"], true, "{merged}");
+    assert_eq!(stored_bodies(workspace), vec!["From the draft", "Stored"], "the merge committed the draft's comments");
+    assert_eq!(merged["versions"]["file"], json!(sha256(&workspace.join("Plan.example"))), "{merged}");
+    assert!(merged["versions"]["data"].as_str().is_some_and(|data| data != "none"), "{merged}");
+    let (compared, ok) = drafts(workspace, &executable, &["compare", "Plan.example"]).await;
+    assert!(ok, "{compared}");
+    assert_eq!(compared["changed"], json!(["data"]), "the merge's commit of the comments: {compared}");
+    assert_eq!(compared["versions"], merged["versions"], "the changes are the merge's own");
+    commit_comments(workspace, &comments_part(workspace, &["Another"]));
+    let (again, ok) = drafts(workspace, &executable, &["compare", "Plan.example"]).await;
+    assert!(ok, "{again}");
+    assert_ne!(again["versions"]["data"], merged["versions"]["data"], "another writer's commit since the merge");
+}

@@ -45,9 +45,12 @@
 //! The comparison and the list say what changed since the fork, the file and the data apart
 //! (`changed: ["file", "data"]`, `stale` when either did), and the versions they were made against
 //! (`versions: { file, data }`: the file's SHA-256, and the data's version, `none` for nothing
-//! stored, `null` when it does not read). A merge that is `stale` says the same in its refusal; one
-//! with overwrite names the versions the person reviewed and is refused as `stale` again when
-//! either moved since. A merge refuses while the file's headless document holds work not kept yet
+//! stored, `null` when its manifest does not read; read from the manifest alone, as a list polls it).
+//! A merge that is `stale` says the same in its refusal; one with overwrite names the versions the
+//! person reviewed and is refused as `stale` again when either moved since. A merge answers the
+//! versions it left (`versions`: the merged file's SHA-256, and the data's version after it, its own
+//! commit or what it found), so a comparison of a draft it kept whose versions are those shows only
+//! the merge's own changes. A merge refuses while the file's headless document holds work not kept yet
 //! (`unsaved`), replaces the file only when it is still the one the staleness check read, and
 //! removes the draft only when it is still the draft it merged; a removal that fails keeps the
 //! draft and says so.
@@ -500,7 +503,8 @@ impl Staleness {
 /// `workspace`) and the document data stored for `file_id`.
 fn staleness(store: &DocumentStore, workspace: &Path, path: &str, file_id: &str, meta: &Value) -> Staleness {
     let file = std::fs::read(workspace.join(path)).ok().map(|bytes| sha256(&bytes));
-    let stored = store.read_data(file_id).ok().and_then(|data| data.generation());
+    // The generation the manifest names, read without the state: a list polls this for every draft.
+    let stored = store.named_generation(file_id).ok();
     let data = match fork_data(meta) {
         ForkData::Read(generation) => stored != Some(generation),
         ForkData::Nothing => stored != Some(Generation::NONE),
@@ -895,7 +899,9 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool, reviewed: Opt
         if !kits.replace_file_if(path, &bytes, &file_now)? {
             return Err(replaced_since());
         }
-        return Ok(merged(kits, path, &folder, &bytes, warnings, merging.as_deref()).await);
+        // A copy's merge commits no document data: what is stored is what the check read.
+        let left = Versions { file: Some(sha256(&bytes)), data: stale.stored.map(data_version) };
+        return Ok(merged(kits, path, &folder, warnings, merging.as_deref(), &left).await);
     }
     let draft = std::fs::read(folder.dir.join(DRAFT)).map_err(|error| io(path, &error))?;
     let blobs = std::fs::read(folder.dir.join(BLOBS)).ok();
@@ -919,6 +925,8 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool, reviewed: Opt
         ForkData::Read(generation) => Some(generation),
         ForkData::Nothing => Some(Generation::NONE),
     };
+    // The data's version the merge left: its own commit, or (nothing committed) what the check read.
+    let mut data_left = stale.stored;
     if written.is_ok() {
         match over {
             Some(generation) => {
@@ -933,6 +941,11 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool, reviewed: Opt
                     Kept::Unlisted => {}
                     Kept::NotKept(why) => warnings.push(why),
                 }
+                // What the draft's document holds after keeping: the generation it committed, or
+                // the one it was granted when nothing was committed.
+                if let Some(Read::At(generation)) = kits.data_read(kit, &id, path).await {
+                    data_left = Some(generation);
+                }
             }
             None => warnings.push(format!(
                 "the document data of {path} was not read when the draft forked, so the draft's comments were not kept beside it and what is stored is left as it is"
@@ -940,7 +953,9 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool, reviewed: Opt
         }
     }
     let _ = kits.close(kit.id, &id, true).await;
-    Ok(merged(kits, path, &folder, &written?, warnings, merging.as_deref()).await)
+    let written = written?;
+    let left = Versions { file: Some(sha256(&written)), data: data_left.map(data_version) };
+    Ok(merged(kits, path, &folder, warnings, merging.as_deref(), &left).await)
 }
 
 /// The warning for comments a `file` draft's copy holds that only the document data could keep
@@ -978,14 +993,16 @@ fn is_unknown_command(error: &KitError) -> bool {
         || error.to_string().contains("method not found")
 }
 
-/// After a merge wrote `bytes` as `path`: the kits' documents of the file are closed (they are
+/// After a merge wrote the draft as `path`: the kits' documents of the file are closed (they are
 /// behind it now; the next open reads it again), and the answer says so, with the `warnings` of
 /// its document data. The draft is gone, unless its comments were not kept (`warnings`): it may
 /// hold their only copy, so it stays for the person to merge again with overwrite, or discard, and
 /// the answer says it was kept (`draftKept`). It is removed only while it is still the draft that
 /// was merged (`merging`, its revision then); one changed meanwhile, or a removal that fails, stays
-/// and the answer says so.
-async fn merged(kits: &KitManager, path: &str, folder: &Folder, bytes: &[u8], mut warnings: Vec<String>, merging: Option<&str>) -> Value {
+/// and the answer says so. `left` is what the merge left (`versions: { file, data }`, as a
+/// comparison names them): a comparison of a kept draft whose versions are these changed nothing
+/// since the merge but the merge itself.
+async fn merged(kits: &KitManager, path: &str, folder: &Folder, mut warnings: Vec<String>, merging: Option<&str>, left: &Versions) -> Value {
     kits.close_file(path).await;
     if warnings.is_empty() {
         match discard_folder(kits, path, folder, merging).await {
@@ -996,7 +1013,7 @@ async fn merged(kits: &KitManager, path: &str, folder: &Folder, bytes: &[u8], mu
     } else {
         changed(kits, path);
     }
-    let mut answer = json!({ "path": path, "merged": true, "sha256": sha256(bytes) });
+    let mut answer = json!({ "path": path, "merged": true, "sha256": left.file, "versions": left.to_json() });
     if !warnings.is_empty() {
         answer["warnings"] = json!(warnings);
         answer["draftKept"] = json!(true);

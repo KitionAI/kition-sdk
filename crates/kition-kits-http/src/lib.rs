@@ -599,12 +599,16 @@ async fn write_kdm_state(
     let documents = Arc::clone(documents(&state)?);
     let (path_owned, kit) = (path.to_owned(), query.kit.clone());
     let (snapshot, blobs) = (snapshot.to_vec(), blobs.to_vec());
+    // The generation the last write named: what is stored when it failed before it committed.
+    let named = Arc::new(std::sync::Mutex::new(None::<kition_document_store::Generation>));
+    let last_named = Arc::clone(&named);
     let written = tokio::task::spawn_blocking(move || {
         let store = &documents.store;
         let access = kition_document_store::Access::of(&documents.lock);
         let file_id = store.assign_file_id(&path_owned)?;
         let meta = json!({ "fileId": file_id, "kit": kit, "path": path_owned, "fileStamp": stamp });
-        let save = |comments: Option<&[u8]>, expected| {
+        let save = |comments: Option<&[u8]>, expected: Option<kition_document_store::Generation>| {
+            *last_named.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = expected;
             let write = kition_document_store::Write { meta: &meta, snapshot: &snapshot, version: &version, blobs: Some(&blobs), comments };
             store.write_entry(access, &file_id, kition_document_store::Save { write, checkpoint: None, expected })
         };
@@ -664,7 +668,19 @@ async fn write_kdm_state(
                 let warning = format!("the KDM state of `{path}` was kept, then: {error}");
                 return Ok(ok(json!({ "path": path, "bytes": body.len(), "version": data_version(committed), "warnings": [warning] })));
             }
-            (None, None) => return Err(store_error(path, &error)),
+            // Nothing was committed: the generation stored is still the one the write named.
+            (None, None) => {
+                let failed = store_error(path, &error);
+                let named = *named.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                return Err(match named {
+                    Some(stored) => {
+                        let mut data = if failed.data.is_object() { failed.data.clone() } else { json!({}) };
+                        data["version"] = json!(data_version(stored));
+                        failed.with_data(data)
+                    }
+                    None => failed,
+                });
+            }
         },
     };
     Ok(ok(json!({ "path": path, "bytes": body.len(), "version": data_version(saved) })))

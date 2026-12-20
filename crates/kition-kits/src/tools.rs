@@ -4825,7 +4825,8 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     let was = Was {
         dirty: view.dirty,
         version: if view.dirty { document_version(kits, &view).await } else { None },
-        file: file_sha256(kits, &path),
+        // Only a clean document is put back by its file: one with unsaved edits never uses it.
+        file: if view.dirty { None } else { file_sha256(kits, &path) },
         incarnation: kits.current_incarnation(&view.document_id).await,
     };
     // The kit's selection and current part before the call, put back after it.
@@ -4910,7 +4911,9 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     // rolls back and restores again.
     let unrestored = context::restore_noted(kits, view.kit_id, &view.document_id, &saved).await.unwrap_or_default();
     if save && view.dirty {
-        let before_save = file_sha256(kits, &path);
+        // The file as the call began on it when that was read (a clean document): read once. A file
+        // that changed since reads as changed after a failed save, which is reported as not known.
+        let before_save = if was.dirty { file_sha256(kits, &path) } else { was.file.clone() };
         match kits.save_checked(Caller::Agent, view.kit_id, &view.document_id).await {
             Ok(saved_view) => view = saved_view,
             // The save failed, and the file is not the one it was before the save (or cannot be
@@ -5301,8 +5304,8 @@ async fn prepare(kits: &KitManager, view: &DocumentView, step: &context::Planned
 }
 
 /// The document a run starts from: whether it held unsaved edits, and then its version (`model.version`;
-/// none when the kit has no object model); its file's SHA-256 (`None`: it did not read), and the
-/// document as the kit held it (`None`: unknown).
+/// none when the kit has no object model); when it held none, its file's SHA-256 (`None`: it did not
+/// read, or the document held unsaved edits), and the document as the kit held it (`None`: unknown).
 struct Was {
     dirty: bool,
     version: Option<String>,

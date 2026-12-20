@@ -596,6 +596,64 @@ fn a_failure_after_the_commit_carries_the_committed_generation() {
     assert_eq!(ok(store.read_entry(&id)).map(|entry| entry.snapshot), Some(b"two".to_vec()));
 }
 
+/// A write that keeps the same state bytes and replaces the comments, whose staged comments cannot
+/// be renamed into place, committed nothing: the folder still selects the record before it, so the
+/// failure carries no committed generation, the generation stored stays the one the writer read,
+/// and the next write over that generation is not refused.
+#[test]
+fn a_failure_before_the_commit_is_published_carries_no_committed_generation() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    let write = Write { meta: &meta, snapshot: b"same", version: "v1", blobs: None, comments: Some(&part('a')) };
+    let read = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: None })).written.generation;
+    entry::FAIL_COMMENTS_RENAME.with(|fail| fail.set(true));
+    let write = Write { meta: &meta, snapshot: b"same", version: "v1", blobs: None, comments: Some(&part('b')) };
+    let failed = store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read) });
+    entry::FAIL_COMMENTS_RENAME.with(|fail| fail.set(false));
+    let error = failed.err().unwrap_or_else(|| panic!("the rename did not fail"));
+    assert_eq!(committed_of(&error), None, "nothing was committed: {error}");
+    assert_eq!(ok(store.generation(&id)), read);
+    assert_eq!(ok(store.read_entry(&id)).and_then(|entry| entry.comments), Some(part('a')), "the comments read are the stored ones");
+    let write = Write { meta: &meta, snapshot: b"same", version: "v1", blobs: None, comments: Some(&part('b')) };
+    let retried = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read) })).written.generation;
+    assert_ne!(retried, read);
+    assert_eq!(ok(store.read_entry(&id)).and_then(|entry| entry.comments), Some(part('b')));
+}
+
+/// The generation the manifest names is read without the state: a state that no longer reads does
+/// not change it (a full read says it is damaged), and a manifest naming a write in flight is
+/// resolved from the files as a read resolves it.
+#[test]
+fn the_named_generation_is_read_from_the_manifest() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    assert_eq!(ok(store.named_generation(&id)), Generation::NONE, "nothing stored");
+    let meta = meta(&id, "a.md");
+    let first = ok(store.write_entry(W, &id, save(&meta, b"one", "v1", None))).written.generation;
+    assert_eq!(ok(store.named_generation(&id)), first);
+    let dir = root.join(DATA_DIR).join(&id);
+    let manifest = ok(fs::read(dir.join("meta.json")));
+    ok(fs::write(dir.join("state.bin"), b"not the state"));
+    assert!(store.generation(&id).is_err_and(|error| is_damaged(&error)));
+    assert_eq!(ok(store.named_generation(&id)), first, "the state is not read");
+    // A write in flight whose state was renamed into place: the pending record is the one stored.
+    ok(fs::write(dir.join("state.bin"), b"one"));
+    let second = ok(store.write_entry(W, &id, save(&meta, b"two", "v2", None))).written.generation;
+    let mut value: Value = ok(serde_json::from_slice(&manifest).map_err(io::Error::other));
+    let mut pending = value.clone();
+    pending.as_object_mut().map(|object| object.remove("format"));
+    pending["generation"] = json!(second);
+    pending["version"] = json!("v2");
+    pending["state"] = json!({ "sha256": sha256_hex(b"two"), "size": 3 });
+    value["pending"] = pending;
+    ok(fs::write(dir.join("meta.json"), value.to_string()));
+    assert_eq!(ok(store.named_generation(&id)), second);
+    assert_eq!(ok(store.generation(&id)), second);
+}
+
 /// `read_data` answers what is stored with the generation it read, as one: nothing, a comments
 /// part alone, the entry, or a state that does not read beside comments that do.
 #[test]

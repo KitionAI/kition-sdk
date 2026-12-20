@@ -42,6 +42,9 @@
 //! The data a save has not kept yet (its comments, after the file was written) is marked pending
 //! on the session until [`keep`] keeps it, apart from the file's dirtiness: a document with
 //! pending data is not reconciled over, and its process is not reclaimed while it cannot be kept.
+//! When the file of a clean document with pending comments changes on disk, the comments are listed
+//! before the kit reads the file again and brought back into the document read again
+//! ([`before_reread`], [`carry_across`]); a kit that confirms it lists no comments has none pending.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -269,12 +272,13 @@ async fn reconciled(kits: &KitManager, kit: &KitDefinition, running: &RunningKit
     }
 }
 
-/// The generation stored for `path` now (`None`: it does not read).
+/// The generation the manifest of `path` names now, read without the state
+/// ([`DocumentStore::named_generation`]; `None`: it does not read).
 pub(crate) fn stored_generation(kits: &KitManager, path: &str) -> Option<Generation> {
     let store = kits.document_store()?;
     match store.file_id(path).ok()? {
         None => Some(Generation::NONE),
-        Some(file_id) => store.read_data(&file_id).ok()?.generation(),
+        Some(file_id) => store.named_generation(&file_id).ok(),
     }
 }
 
@@ -288,6 +292,61 @@ pub(crate) async fn lists_comments(running: &RunningKit, document_id: &str) -> b
 /// Whether `answer` says the kit has no such command (it lists no comments).
 fn unknown_command(answer: &Result<Value, ClientError>) -> bool {
     missing_method(answer) || matches!(answer, Err(ClientError::Rpc(error)) if error.reason() == Some(ErrorReason::CommandNotFound))
+}
+
+/// What a clean document whose data a save did not keep holds before the kit reads its changed file
+/// again ([`before_reread`]).
+pub(crate) enum Unkept {
+    /// Nothing the reread drops: the kit lists no comments, or the file holds them (a `mirror`).
+    Nothing,
+    /// Its comments, as the `home` part of the file as it is now, to bring into the document read again.
+    Part(Value),
+    /// Its comments could not be listed: the reread would drop them unkept, so the kit is not told.
+    Unlisted(String),
+}
+
+/// Before the kit reads the file `path` again for a clean document with data a save did not keep
+/// (a change on disk): the comments the reread would drop, which only the document data holds (a
+/// `home` part), listed now so they are carried across it ([`carry_across`]).
+pub(crate) async fn before_reread(kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str, root: &Path) -> Unkept {
+    if role_of(kit, path) != CommentsRole::Home {
+        return Unkept::Nothing;
+    }
+    let params = json!({ "documentId": document_id, "command": "comment.list", "params": {}, "origin": "user" });
+    let answer = running.request(Caller::User, "command.execute", params).await;
+    let list = match answer {
+        Ok(answer) => answer.get("result").cloned().unwrap_or(Value::Null),
+        Err(_) if unknown_command(&answer) => return Unkept::Nothing,
+        Err(error) => return Unkept::Unlisted(format!("the comments of {path} could not be listed: {error}")),
+    };
+    if list.is_null() {
+        return Unkept::Nothing;
+    }
+    let list = if list.is_array() { json!({ "threads": list }) } else { list };
+    let Some(sha256) = file_sha256(&root.join(path)) else { return Unkept::Unlisted(format!("{path} does not read")) };
+    match KitionComments::from_list(CommentsRole::Home, &sha256, &list).ok().and_then(|part| serde_json::from_slice(&part.to_json()).ok()) {
+        Some(part) => Unkept::Part(part),
+        None => Unkept::Unlisted(format!("the comments of {path} are not a comments part")),
+    }
+}
+
+/// After the kit read the file `path` again for a document whose comments were listed before it
+/// ([`before_reread`]): brings them into the document read again, so its record (what it read, and
+/// that its data is pending) stays true and a later keep writes them. When they cannot be brought in,
+/// the document no longer holds them: nothing is pending, and nothing is written over the stored
+/// data while this session lasts (its comments are not the ones it read).
+pub(crate) async fn carry_across(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str, part: Value) {
+    let answer = running.request(Caller::User, "model.reconcileComments", json!({ "documentId": document_id, "part": part })).await;
+    if let Err(error) = answer {
+        eprintln!(
+            "[kition] {}: {path} changed on disk and was read again; the comments a save had not kept beside it could not be brought back in ({error}), so they are lost from the document, and the stored ones are left as they are",
+            kit.id
+        );
+        let incarnation = running.incarnation(document_id);
+        let held = kits.held_data();
+        held.kept(document_id, path, &incarnation, None, None);
+        held.unread(document_id, path, &incarnation);
+    }
 }
 
 /// What [`keep_outcome`] did with a document's comments.
@@ -319,9 +378,9 @@ pub(crate) async fn keep_outcome(kits: &KitManager, kit: &KitDefinition, running
         eprintln!("[kition] {}: {why}", kit.id);
         Kept::NotKept(why)
     };
-    if kits.held_data().recorded(document_id, path, &incarnation).is_some_and(|recorded| recorded.read == Read::Unread) {
-        return warn(unread_warning(path));
-    }
+    // Listed first, also for a session that did not read the stored data: a kit that confirms it
+    // lists no comments has none to keep (the stored data stays as it is), so nothing stays pending.
+    let unread = kits.held_data().recorded(document_id, path, &incarnation).is_some_and(|recorded| recorded.read == Read::Unread);
     let params = CommandsExecuteParams {
         document_id: document_id.to_owned(),
         command: "comment.list".to_owned(),
@@ -334,10 +393,17 @@ pub(crate) async fn keep_outcome(kits: &KitManager, kit: &KitDefinition, running
     let list = match answer {
         Ok(answer) => answer.get("result").cloned().unwrap_or(Value::Null),
         // A kit that lists no comments keeps no part (and deletes none it did not read).
-        Err(_) if unknown_command(&answer) => Value::Null,
+        Err(_) if unknown_command(&answer) => {
+            kits.held_data().kept(document_id, path, &incarnation, None, None);
+            return Kept::Unlisted;
+        }
+        Err(_) if unread => return warn(unread_warning(path)),
         Err(error) => return warn(format!("the comments of {path} could not be listed, so they were not kept beside it: {error}")),
     };
-    // No list at all (no command, or a command that answers nothing): the kit lists no comments.
+    if unread {
+        return warn(unread_warning(path));
+    }
+    // No list at all (a command that answers nothing): the kit lists no comments.
     if list.is_null() {
         kits.held_data().kept(document_id, path, &incarnation, None, None);
         return Kept::Unlisted;
