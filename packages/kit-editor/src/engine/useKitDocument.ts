@@ -244,12 +244,13 @@ export type KitDataProblem = 'unreadable' | 'unkept'
 const FILE_CHECK_MS = 2000
 
 /**
- * `kdmState` without a deletion of its comments part (`comments: null`): a part this session did
- * not read may hold comments the document lacks, so the commit leaves it out and the host keeps it.
+ * `kdmState` without its comments part: a part this session did not read and take in may hold
+ * comments the document lacks, so the commit neither replaces it nor deletes it (`comments: null`):
+ * the part is left out and the host keeps the stored one.
  */
 function withoutUnreadPart<S extends { comments?: unknown }>(kdmState: S): S {
-  if (kdmState.comments !== null) return kdmState
-  const { comments: _deleted, ...rest } = kdmState
+  if (!('comments' in kdmState)) return kdmState
+  const { comments: _left, ...rest } = kdmState
   return rest as S
 }
 
@@ -299,8 +300,9 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /** The opened document has comments its stored KDM state keeps no comments part of: written once (#13). */
   const partOwed = useRef(false)
   /**
-   * The stored comments part was read in this session (the host answered `kdmStateRead`): only then
-   * may a commit delete it (`comments: null`). Otherwise a commit leaves the part out (`withoutUnreadPart`).
+   * The stored comments part was read in this session (the host answered `kdmStateRead` with data
+   * that checks) and the engine took it in: only then may a commit replace or delete it
+   * (`comments: null`). Otherwise a commit leaves the part out (`withoutUnreadPart`).
    */
   const partRead = useRef(false)
   const unkept = useCallback(() => setDataProblem((problem) => problem ?? 'unkept'), [])
@@ -310,9 +312,19 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    * edits reads the data again and saves once more (`keepMine`), loading reopens the document.
    */
   const [dataChanged, setDataChanged] = useState(false)
+  /**
+   * `dataChanged` for the file check: while the person has not resolved it, the document holds
+   * data that was not kept, so it is never replaced by a changed file without asking (`checkFile`).
+   */
+  const dataUnresolved = useRef(false)
   const dataConflict = useCallback(() => {
+    dataUnresolved.current = true
     setDataChanged(true)
     setConflict(true)
+  }, [])
+  const dataResolved = useCallback(() => {
+    dataUnresolved.current = false
+    setDataChanged(false)
   }, [])
   const repaintsRef = useRef<ReturnType<typeof repaintStore> | null>(null)
   repaintsRef.current ??= repaintStore()
@@ -353,47 +365,72 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     plainOwed.current = false
   }, [change, owed])
 
+  /**
+   * Reads the stored document data and opens the file's `bytes` (as read at `stamp`) with it: the
+   * one way this session decides whether the stored data came in (the host's check of it,
+   * `checkStoredDocumentData`, then the engine taking it in). `settle` applies the verdict: stored
+   * data the host could not read, or the engine could not take in (a snapshot that does not open, a
+   * comments part it could not reconcile, #1), is held: no KDM state is written over it in this
+   * session, and the person is told. A comments part the engine could not take in (no
+   * `reconcileComments`) is not read: the commits leave it out (`partRead`). `scratch` only checks:
+   * nothing stored needs no engine, and the engine it opens is the caller's to dispose of.
+   */
+  const openStored = useCallback(async (bytes: () => Promise<ArrayBuffer>, stamp: string | null, scratch = false) => {
+    let unreadable = false
+    const found = await kdmStateToOpen(host, path, stamp, () => void (unreadable = true))
+    // A stored KDM state, or the comments part alone (no KDM state of this kit is kept, #7; or the
+    // state did not read and the part checks on its own, D19).
+    const stored = found && 'snapshot' in found ? found : null
+    const comments = found && !('snapshot' in found) ? found.comments : null
+    const name = path.split('/').filter(Boolean).pop() || path
+    const next = scratch && (!found || unreadable)
+      ? null
+      : await KitEngine.open(manifest, name, await bytes(), host.lend?.(path) ?? null, host.kdmStateWrite ? { stored, follow: true, ...(comments ? { comments } : {}) } : null, scratch || readOnly, !scratch && canComment, host.fonts ?? null, commentName)
+    /** Answers whether the stored data came in (or nothing is stored). */
+    const settle = () => {
+      if (unreadable || next?.storedUnread) {
+        if (next?.storedUnread) console.warn('[kit] the stored document data did not come in; it is not overwritten in this session:', next.storedUnread)
+        kdmStateHeld.current = true
+        setDataProblem('unreadable')
+      } else if (next?.partUnread) {
+        console.warn("[kit] the stored comments part did not come in (the kit's engine cannot reconcile it); it is not overwritten in this session")
+        setDataProblem('unreadable')
+      }
+      partRead.current = Boolean(host.kdmStateRead) && !unreadable && !next?.partUnread
+      return !(unreadable || next?.storedUnread)
+    }
+    return { next, settle }
+  }, [canComment, commentName, host, manifest, path, readOnly])
+
   /** Reads the file into a new document and swaps it in; the old one stays on screen until then. */
   const load = useCallback(async (isCurrent: () => boolean) => {
     busyRef.current = true
     try {
       const { bytes, stamp } = await host.read(path)
       if (!isCurrent()) return
-      let unreadable = false
-      const found = await kdmStateToOpen(host, path, stamp, () => void (unreadable = true))
-      if (!isCurrent()) return
-      // A stored KDM state, or the comments part alone (no KDM state of this kit is kept, #7).
-      const stored = found && 'snapshot' in found ? found : null
-      const comments = found && !('snapshot' in found) ? found.comments : null
       const started = performance.now()
-      const name = path.split('/').filter(Boolean).pop() || path
-      const next = await KitEngine.open(manifest, name, bytes, host.lend?.(path) ?? null, host.kdmStateWrite ? { stored, follow: true, ...(comments ? { comments } : {}) } : null, readOnly, canComment, host.fonts ?? null, commentName)
+      const { next: opened, settle } = await openStored(async () => bytes, stamp)
+      const next = opened!
       setOpenMs(Math.round(performance.now() - started))
       if (!isCurrent()) {
         next.dispose()
         return
       }
-      // Stored data the host could not read, or the engine could not take in (a snapshot that does
-      // not open, a comments part it could not reconcile, #1), is not written over in this session.
-      if (unreadable || next.storedUnread) {
-        if (next.storedUnread) console.warn('[kit] the stored document data did not come in; it is not overwritten in this session:', next.storedUnread)
-        kdmStateHeld.current = true
-        setDataProblem('unreadable')
-      }
+      settle()
       partOwed.current = next.partOwed === true
-      partRead.current = Boolean(host.kdmStateRead) && !unreadable
       const previous = docRef.current
       docRef.current = next
       stampRef.current = stamp
       setDoc(next)
       setConflict(false)
+      dataResolved()
       setFailure(null)
       refresh()
       previous?.dispose()
     } finally {
       busyRef.current = false
     }
-  }, [canComment, commentName, host, manifest, path, readOnly, refresh])
+  }, [dataResolved, host, openStored, path, refresh])
 
   useEffect(() => {
     let current = true
@@ -440,7 +477,9 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         // reload below would throw it away.
         await settled()
         if (!isCurrent() || busyRef.current || docRef.current !== open) return
-        if (open.info.dirty) {
+        // Unsaved edits, or document data a commit could not keep yet (`dataUnresolved`): the
+        // person decides; the changed file never replaces them unseen.
+        if (open.info.dirty || dataUnresolved.current) {
           setConflict(true)
           return
         }
@@ -840,9 +879,9 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   }, [host, manifest, ordered, path, readOnly, refresh])
 
   const reopen = useCallback(() => {
-    setDataChanged(false)
+    dataResolved()
     setAttempt((value) => value + 1)
-  }, [])
+  }, [dataResolved])
 
   /**
    * The file is now `stamp`, and the document already holds it (the host's `document/held`: a
@@ -860,21 +899,36 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   )
 
   /**
-   * Keeps the unsaved edits; the next save (once this settles) replaces the newer file. Stored data
-   * that changed elsewhere (`dataChanged`) is read again first (`host/kdmStateRead`: the host then
-   * commits over the version read, never over data unseen) and the document saves once more (a
-   * commenter's session writes its KDM state again).
+   * Keeps the unsaved edits. For a file changed on disk, the next save (once this settles) replaces
+   * the newer file. For stored data that changed elsewhere (`dataChanged`), the data is read again
+   * first and checked as on opening (`openStored`, on a scratch engine): data that does not read is
+   * held and the person told, and nothing is committed; otherwise the host commits over the version
+   * read, never over data unseen, and the document saves once more (a commenter's session writes
+   * its KDM state again). Resolving the data never accepts the file: a file that changed on disk
+   * meanwhile stays a conflict the person resolves on its own.
    */
   const keepMine = useCallback(async () => {
-    setConflict(false)
-    const stamp = await host.stamp(path).catch(() => null)
-    if (stamp) stampRef.current = stamp
-    if (!dataChanged) return
-    setDataChanged(false)
-    await host.kdmStateRead?.(path)
+    const now = await host.stamp(path).catch(() => null)
+    if (!dataChanged) {
+      setConflict(false)
+      if (now) stampRef.current = now
+      return
+    }
+    const fileChanged = Boolean(stampRef.current && now && now !== stampRef.current)
+    const open = docRef.current
+    if (!open) return
+    // The document's own bytes for the scratch engine: reading the file again would make it the
+    // version the host saves over, and accept a file changed on disk unseen.
+    const { next, settle } = await openStored(async () => (await ordered(() => open.serialize())).bytes.slice().buffer as ArrayBuffer, stampRef.current, true)
+    next?.dispose()
+    if (docRef.current !== open) return
+    const readable = settle()
+    dataResolved()
+    setConflict(fileChanged)
+    if (!readable || fileChanged) return
     if (readOnly) keepComments()
     else await saveWith()
-  }, [dataChanged, host, keepComments, path, readOnly, saveWith])
+  }, [dataChanged, dataResolved, host, keepComments, openStored, ordered, path, readOnly, saveWith])
 
   const repaintView: KitRepaints = useMemo(() => {
     const view = { get: repaints.get, subscribe: repaints.subscribe }

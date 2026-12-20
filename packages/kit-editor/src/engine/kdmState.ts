@@ -15,7 +15,7 @@
  * (`isDataConflict`: another editor committed first) is never merged or forced: the editor reads
  * the data again and saves once more (`useKitDocument`'s `conflict`).
  */
-import { historyErrorReason } from '@kition/kit-ui-protocol'
+import { checkStoredDocumentData, historyErrorReason, unreadableDocumentData, unreadableDocumentDataComments } from '@kition/kit-ui-protocol'
 import type { KitCheckpoint, KitCheckpointRequest, KitHost, KitStoredComments, KitViewState } from './kitHost'
 import type { KitModuleKdmState, KitSavedKdmState } from './kitModule'
 
@@ -32,19 +32,26 @@ import type { KitModuleKdmState, KitSavedKdmState } from './kitModule'
  * comments part stored with it (UI-R8), which the engine reconciles into the document once it opened.
  * When the host keeps a comments part and no KDM state of this kit (another kit's state, or none,
  * #7), the part alone (`{ comments }`): the file opens plainly and the engine reconciles the part,
- * so the next save keeps those comments instead of deleting them.
+ * so the next save keeps those comments instead of deleting them. A read that failed but still gave
+ * the comments part, checked (`unreadableDocumentData`), answers the part alone too, for the engine
+ * to reconcile, while `unreadable` holds the stored data.
  */
 export async function kdmStateToOpen(host: KitHost, path: string, stamp?: string | null, unreadable?: (error: unknown) => void): Promise<KitModuleKdmState | KitStoredComments | null> {
   if (!host.kdmStateRead) return null
   try {
-    const stored = await host.kdmStateRead(path)
+    // Checked here too, whatever the host: stored data that does not check is not "none" (D5).
+    const checked = checkStoredDocumentData(await host.kdmStateRead(path))
+    if (!checked.readable) throw unreadableDocumentData(checked.problem, checked.comments)
+    const stored = checked.answer
     if (!stored) return null
-    if (!('snapshot' in stored)) return stored.comments ? { comments: stored.comments } : null
+    if (!('snapshot' in stored)) return { comments: stored.comments }
     return { snapshot: stored.snapshot, blobs: stored.blobs, fileUnchanged: typeof stamp === 'string' && stored.fileStamp === stamp, comments: stored.comments ?? null }
   } catch (error) {
     console.warn('[kit] could not read the stored document KDM state; it is not overwritten in this session', error)
     unreadable?.(error)
-    return null
+    // A comments part that checks on its own is still reconciled into the document (D19).
+    const comments = unreadableDocumentDataComments(error)
+    return comments ? { comments } : null
   }
 }
 

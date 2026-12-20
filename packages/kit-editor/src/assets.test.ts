@@ -48,6 +48,15 @@ describe('assets (kition-asset references)', () => {
     expect(reader.service.mock.calls.map(([name]) => name)).toEqual(['asset.get'])
   })
 
+  it('inserts nothing through a host that offers only asset.put: a reference it cannot give back is not kept (K4)', async () => {
+    const writer = host()
+    const only = { hasService: (name: string) => name === 'asset.put', service: writer.service } as never as Parameters<typeof putAsset>[0]
+    expect(hostKeepsAssets(only)).toBe(false)
+    expect(await putAsset(only, new Uint8Array([1]), 'image/png')).toBeNull()
+    expect(await putAssetRef(only, new Uint8Array([1]), 'image/png')).toBeNull()
+    expect(writer.service).not.toHaveBeenCalled()
+  })
+
   it('checks the services as the protocol does: put needs edit rights, get a well-formed hash', () => {
     expect(serviceAllowed('asset.put', { readOnly: true })).toBe(false)
     expect(serviceAllowed('asset.get', { readOnly: true })).toBe(true)

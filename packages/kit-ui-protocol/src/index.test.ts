@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { HOST_SERVICES, parseKitionComments, isTemplateThumbnail, parseTemplate, parseTemplateList, TEMPLATE_LIST_LIMIT, TEMPLATE_THUMBNAIL_LIMIT, serviceAllowed, parseClipboardContent, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isDocumentRelativePath, isGeneratePurpose, linkPathFrom, LINK_TEXT_LIMIT, LINKS_CHANGED_LIMIT, parseLinksChanged, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
+import { HOST_SERVICES, checkStoredDocumentData, unreadableDocumentData, unreadableDocumentDataComments, parseKitionComments, isTemplateThumbnail, parseTemplate, parseTemplateList, TEMPLATE_LIST_LIMIT, TEMPLATE_THUMBNAIL_LIMIT, serviceAllowed, parseClipboardContent, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isDocumentRelativePath, isGeneratePurpose, linkPathFrom, LINK_TEXT_LIMIT, LINKS_CHANGED_LIMIT, parseLinksChanged, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
 
 /** A connected host/kit pair of peers, over a real `MessageChannel`. */
 function peers() {
@@ -372,5 +372,32 @@ describe('the comments part (parseKitionComments)', () => {
     expect(parseKitionComments(part({ person: 'u7', name: 'Ada', start: 3, length: 3 }))).toBeNull()
     expect(parseKitionComments(part({ person: 'u7', name: ' ', start: 3, length: 3 }))).toBeNull()
     expect(parseKitionComments(part({ person: 'u7', name: 'Bo', start: 4, length: 2 }))).toBeNull()
+  })
+})
+
+describe('checkStoredDocumentData: one verdict on stored document data for every reader (document-data D5, D19)', () => {
+  const part = { format: 'kition-comments/1', role: 'home', file: { sha256: 'a'.repeat(64) }, threads: [] }
+  const state = { snapshot: new ArrayBuffer(1), blobs: new ArrayBuffer(0), fileStamp: 'v1' }
+
+  it('reads nothing stored, a comments part alone and a complete KDM state', () => {
+    expect(checkStoredDocumentData(null)).toEqual({ readable: true, answer: null })
+    expect(checkStoredDocumentData({ comments: part })).toEqual({ readable: true, answer: { comments: part } })
+    for (const comments of [undefined, null, part]) {
+      expect(checkStoredDocumentData({ ...state, ...(comments !== undefined ? { comments } : {}) })).toEqual({ readable: true, answer: { ...state, comments: comments ?? null } })
+    }
+  })
+
+  it('reads everything else as stored data that cannot be read, and keeps a part that checks on its own', () => {
+    for (const value of [undefined, 0, '', false, {}, [], { comments: null }, { comments: 0 }, { comments: { format: 'other' } }, { blobs: new ArrayBuffer(1), fileStamp: 'v1' }, { ...state, snapshot: new Uint8Array(1) }, { ...state, fileStamp: 7 }, { ...state, comments: { format: 'other' } }]) {
+      expect(checkStoredDocumentData(value), JSON.stringify(value)).toMatchObject({ readable: false, comments: null })
+    }
+    expect(checkStoredDocumentData({ fileStamp: 'v1', comments: part })).toMatchObject({ readable: false, comments: part })
+  })
+
+  it('carries the part that checks in the read failure, and nothing else', () => {
+    expect(unreadableDocumentDataComments(unreadableDocumentData('x', part as never))).toEqual(part)
+    expect(unreadableDocumentDataComments(unreadableDocumentData('x'))).toBeNull()
+    expect(unreadableDocumentDataComments(new KitRpcError(-32000, 'x', { reason: 'unreadable', comments: { format: 'other' } }))).toBeNull()
+    expect(unreadableDocumentDataComments(new KitRpcError(-32000, 'x', { reason: 'conflict', comments: part }))).toBeNull()
   })
 })

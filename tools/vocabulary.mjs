@@ -1694,8 +1694,11 @@ function renderText(report) {
 // ---------------------------------------------------------------------------------------------------
 // Command line
 
-/** Checks whose finding on one kit depends on what the other kits hold. */
-const CROSS_KIT_CHECKS = new Set(['crossKitUnit', 'crossKitKind'])
+/**
+ * Checks whose finding on one kit depends on what the other kits hold: `twoNames` reports a name
+ * only when no other kit stores the kept name with another kind of value.
+ */
+const CROSS_KIT_CHECKS = new Set(['crossKitUnit', 'crossKitKind', 'twoNames'])
 
 /** Whether a run over `kits` sees every finding: it ran every kit of `all`, and every one is `present`. */
 export function coversAllKits({ kits, all = KITS, present = kits }) {
@@ -1774,7 +1777,9 @@ export function main(argv = process.argv.slice(2)) {
   // The list only gets shorter: a known id the kits cleared is removed from it. Only a run over all
   // kits fails on one; a kit's own run (its CI checks against this repository's main) only notes it,
   // so a kit that clears a finding can land before the id is removed here.
-  const present = model.kits.filter((kit) => fs.existsSync(path.join(o.root, `kition-${kit}`)))
+  // A kit counts as there only when its inputs loaded: a folder without its storage schema (an
+  // incomplete checkout) is not covered, so no finding of it is called stale.
+  const present = model.loaded.filter((kit) => kit.schema).map((kit) => kit.kit)
   const stale = staleKnown([...known], findings, { kits: model.kits, all: KITS, present })
   if (stale.length && coversAllKits({ kits: model.kits, all: KITS, present })) {
     failed = true

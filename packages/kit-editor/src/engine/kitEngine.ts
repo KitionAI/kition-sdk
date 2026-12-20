@@ -208,6 +208,8 @@ export class KitEngine {
   storedUnread: string | null = null
   /** The stored KDM state has no comments part while the opened document has comments: write it once (#13). */
   partOwed = false
+  /** A comments part was given to `open` and the engine could not take it in (no `reconcileComments`): it counts as not read. */
+  partUnread = false
 
   private fonts: KitFonts | null = null
 
@@ -230,11 +232,12 @@ export class KitEngine {
     worker.onerror = (event) => engine.fail(new Error(event.message || 'the kit engine stopped'))
     try {
       const stored = kdmState?.stored
-      const answer = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, commentName, lendsFonts: fonts !== null }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo & { storedUnread?: string; partOwed?: boolean }
-      const { storedUnread, partOwed, ...info } = answer
+      const answer = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, commentName, lendsFonts: fonts !== null }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo & { storedUnread?: string; partOwed?: boolean; partUnread?: boolean }
+      const { storedUnread, partOwed, partUnread, ...info } = answer
       engine.info = info
       engine.storedUnread = storedUnread ?? null
       engine.partOwed = partOwed === true
+      engine.partUnread = partUnread === true
       return engine
     } catch (error) {
       engine.dispose()

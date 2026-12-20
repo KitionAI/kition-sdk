@@ -58,7 +58,7 @@ function fakeDocument(threads: unknown[] | null, reconcile?: (part: string) => s
 const stored = (comments?: KitionComments | null) => ({ snapshot: new Uint8Array([7]).buffer, blobs: new ArrayBuffer(0), ...(comments !== undefined ? { comments } : {}) })
 
 async function open(kdmState: KitEngineKdmState, manifest = { kitId: 'kit.test' } as KitModuleManifest) {
-  return (await handle({ method: 'open', manifest, name: 'a.md', bytes: new ArrayBuffer(1), lent: null, kdmState })).value as { storedUnread?: string; partOwed?: boolean }
+  return (await handle({ method: 'open', manifest, name: 'a.md', bytes: new ArrayBuffer(1), lent: null, kdmState })).value as { storedUnread?: string; partOwed?: boolean; partUnread?: boolean }
 }
 
 describe('the engine worker and the stored document data', () => {
@@ -101,6 +101,16 @@ describe('the engine worker and the stored document data', () => {
     const answer = await open({ stored: null, follow: true, comments: part([thread]) })
     expect(reconciled).toEqual([JSON.stringify(part([thread]))])
     expect(answer.storedUnread).toBeUndefined()
+  })
+
+  it('tells the page a comments part an engine without reconcileComments could not take in (D11)', async () => {
+    for (const kdmState of [{ stored: stored(part([thread])), follow: true }, { stored: null, follow: true, comments: part([thread]) }]) {
+      fakeDocument([])
+      delete (fake.doc as { reconcileComments?: unknown }).reconcileComments
+      expect((await open(kdmState)).partUnread).toBe(true)
+    }
+    fakeDocument([thread])
+    expect((await open({ stored: stored(part([thread])), follow: true })).partUnread).toBeUndefined()
   })
 
   it('asks for the comments part once when the stored KDM state has none and the document has comments (#13)', async () => {

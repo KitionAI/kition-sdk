@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { KIT_UI_PROTOCOL, KitPeer, KitRpcError, type HostPeer, type KitUiConfig } from '@kition/kit-ui-protocol'
+import { KIT_UI_PROTOCOL, KitPeer, KitRpcError, type HostPeer, type KitUiConfig, unreadableDocumentDataComments } from '@kition/kit-ui-protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { withObjectLease } from './lease'
 import { applyTheme, connectHost } from './host'
@@ -153,6 +153,30 @@ describe('connectHost', () => {
         answer = { ...state, ...bad, comments: null }
         await expect(read()).rejects.toThrow(/KDM state/)
       }
+    } finally {
+      connection.close()
+      hostPeer.close()
+    }
+  })
+
+  it('reads a KDM state without its snapshot, and a falsy value that is not null, as unreadable (D5)', async () => {
+    const { hostPeer, connectionPromise, initPromise } = connectForTest({ id: 'kit.test', version: '2', capabilities: ['ai', 'kdm-state'] }, ['kdm-state'])
+    const connection = await connectionPromise
+    connection.opened()
+    await initPromise
+    const part = { format: 'kition-comments/1', role: 'home', file: { sha256: 'a'.repeat(64) }, threads: [] }
+    let answer: unknown = null
+    hostPeer.handle('host/kdmStateRead', () => answer as never)
+    try {
+      const read = () => connection.files.kdmStateRead!('a.psd')
+      for (const bad of [{ blobs: new ArrayBuffer(1), fileStamp: 'v1' }, { fileStamp: 'v1', comments: part }, 0, '', false, { comments: null }, { comments: 0 }]) {
+        answer = bad
+        await expect(read(), JSON.stringify(bad)).rejects.toThrow()
+      }
+      // The comments part that checks on its own goes with the failure, for the kit to reconcile (D19).
+      answer = { blobs: new ArrayBuffer(1), fileStamp: 'v1', comments: part }
+      const refused = await read().catch((error: unknown) => error)
+      expect(unreadableDocumentDataComments(refused)).toEqual(part)
     } finally {
       connection.close()
       hostPeer.close()

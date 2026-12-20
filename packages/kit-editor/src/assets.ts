@@ -3,10 +3,10 @@
  * `asset.get`): the document refers to an attachment as `kition-asset:<sha256>` and never holds
  * its bytes. On the person's machine the host keeps them in the workspace (`.kition/objects/`), on
  * Kition One in its object store; a copy sent to someone else is packed with them. Reading needs
- * only `asset.get` (a read-only host may offer it alone, UI-V4); keeping new bytes needs
- * `asset.put`. Without the service it needs, a call answers `null` and stores or reads nothing; a
- * kit that gets `null` from `putAsset` refuses the insert and says why, and never writes the bytes
- * into the document instead (kit-assets K4).
+ * only `asset.get` (a read-only host may offer it alone, UI-V4); keeping new bytes needs both
+ * services, so the reference can be read back. Without the services it needs, a call answers
+ * `null` and stores or reads nothing; a kit that gets `null` from `putAsset` refuses the insert and
+ * says why, and never writes the bytes into the document instead (kit-assets K4).
  */
 import { assetRefOf, type AssetRef } from '@kition/kdm'
 import { assetHashOf, assetRef } from '@kition/kit-ui-protocol'
@@ -21,9 +21,13 @@ export function hostKeepsAssets(host: Assets) {
   return Boolean(host.hasService?.('asset.put') && host.hasService?.('asset.get'))
 }
 
-/** Keeps `bytes` in the host's store; answers its reference, or `null` when the host takes none (no `asset.put`). */
+/**
+ * Keeps `bytes` in the host's store; answers its reference, or `null` when the host does not keep
+ * attachments (`hostKeepsAssets`): a reference the same host cannot give back (`asset.put` without
+ * `asset.get`) is not kept (kit-assets K4).
+ */
 export async function putAsset(host: Assets, bytes: ArrayBuffer | Uint8Array, mime: string, name?: string): Promise<string | null> {
-  if (!host.hasService?.('asset.put')) return null
+  if (!hostKeepsAssets(host)) return null
   const buffer = bytes instanceof Uint8Array ? bytes.slice().buffer : bytes.slice(0)
   const { hash } = await host.service('asset.put', { bytes: buffer as ArrayBuffer, mime, ...(name ? { name } : {}) })
   return assetRef(hash)

@@ -1151,6 +1151,57 @@ export function parseKitionComments(value: unknown): KitionComments | null {
 }
 
 /**
+ * What a read of a document's stored data (`host/kdmStateRead`'s answer) gives, decided once for
+ * every path that reads it (the editor opening its document, its read again after a data conflict,
+ * an embedding page and the gateway page answering for their store):
+ * - `readable`: nothing is stored (`null`), the comments part alone (`{ comments }`, a part that
+ *   checks), or a complete KDM state (`snapshot` and `blobs` bytes, a string `fileStamp`) with no
+ *   part, `comments: null`, or a part that checks. `answer` is it, as checked.
+ * - not readable: anything else, a KDM state without `snapshot`, a part that does not check, a
+ *   falsy value that is not `null`. It is stored data that cannot be read, never "none": the
+ *   session writes nothing over it (document-data D5). `comments` is the comments part when it
+ *   checks on its own while the KDM state does not, so the kit still reconciles it (D19).
+ */
+export type StoredDocumentDataCheck =
+  | { readable: true; answer: KdmStateAndComments | StoredCommentsOnly | null }
+  | { readable: false; problem: string; comments: KitionComments | null }
+
+export function checkStoredDocumentData(value: unknown): StoredDocumentDataCheck {
+  if (value === null) return { readable: true, answer: null }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { readable: false, problem: 'the stored document data is not an object', comments: null }
+  const record = value as Record<string, unknown>
+  const comments = record.comments == null ? null : parseKitionComments(record.comments)
+  if (record.comments != null && !comments) return { readable: false, problem: 'the stored comments part is not a kition-comments/1 part', comments: null }
+  if (!('snapshot' in record) && !('blobs' in record) && !('fileStamp' in record)) {
+    return comments ? { readable: true, answer: { comments } } : { readable: false, problem: 'the stored document data holds neither a KDM state nor a comments part', comments: null }
+  }
+  if (!(isArrayBuffer(record.snapshot) && isArrayBuffer(record.blobs) && typeof record.fileStamp === 'string')) {
+    return { readable: false, problem: 'the stored KDM state lacks its snapshot or blobs bytes, or its fileStamp string', comments }
+  }
+  return { readable: true, answer: { snapshot: record.snapshot, blobs: record.blobs, fileStamp: record.fileStamp, comments } }
+}
+
+/** `error.data.reason` of a `host/kdmStateRead` that failed because the stored data cannot be read (code -32000). */
+export const DOCUMENT_DATA_UNREADABLE = 'unreadable'
+
+/**
+ * The failure a host answers `host/kdmStateRead` with when the stored data cannot be read
+ * (`checkStoredDocumentData`, or a store that cannot give the KDM state whole): the kit opens the
+ * file and writes nothing over the data. `comments`, the part when it checks on its own, goes with
+ * it so the kit still reconciles it (D19).
+ */
+export function unreadableDocumentData(problem: string, comments: KitionComments | null = null) {
+  return new KitRpcError(-32000, problem, { reason: DOCUMENT_DATA_UNREADABLE, ...(comments ? { comments } : {}) })
+}
+
+/** The comments part a failed `host/kdmStateRead` (`unreadableDocumentData`) still gives, checked; `null` when it gives none. */
+export function unreadableDocumentDataComments(error: unknown): KitionComments | null {
+  if (!(error instanceof KitRpcError) || typeof error.data !== 'object' || error.data === null) return null
+  const data = error.data as { reason?: unknown; comments?: unknown }
+  return data.reason === DOCUMENT_DATA_UNREADABLE && data.comments != null ? parseKitionComments(data.comments) : null
+}
+
+/**
  * Checks a `host/service` request against UI-V3: a defined service and its params' shapes and
  * limits. Answers the params as checked, or `null`.
  */

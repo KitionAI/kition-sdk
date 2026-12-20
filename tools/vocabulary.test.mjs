@@ -413,9 +413,28 @@ describe('stale known findings', () => {
     expect(partial.output).not.toContain('stale known finding')
   })
 
-  it('in a run over all kits, fails --check on a stale id and names it', () => {
+  it('leaves a twoNames finding to a run over all kits: whether a name is the kept one depends on the other kits', () => {
+    const twoNames = 'S7|slide|storage|Item.alt|twoNames|alt'
+    expect(staleKnown([twoNames], [], { kits: ['slide'], all, present: all })).toEqual([])
+    expect(staleKnown([twoNames], [], { kits: all, all, present: all })).toEqual([twoNames])
+  })
+
+  /** A workspace where every kit has a minimal storage schema, and the kits in `bare` only an empty folder. */
+  const everyKit = (bare = []) => {
     const { root, sdk } = workspace()
-    for (const kit of KITS) fs.mkdirSync(path.join(root, `kition-${kit}`), { recursive: true })
+    for (const kit of KITS) {
+      if (kit === 'slide') continue
+      const dir = path.join(root, `kition-${kit}`)
+      fs.rmSync(dir, { recursive: true, force: true })
+      if (bare.includes(kit)) { fs.mkdirSync(dir, { recursive: true }); continue }
+      fs.mkdirSync(path.join(dir, 'crates/kdm/kdm-model/model'), { recursive: true })
+      fs.writeFileSync(path.join(dir, 'crates/kdm/kdm-model/model/schema.json'), JSON.stringify({ kdm: 1, kit: `kit.${kit}`, schemaVersion: 1, root: 'File', types: { File: { fields: { title: { kind: 'string' } } } } }))
+    }
+    return { root, sdk }
+  }
+
+  it('in a run over all kits, fails --check on a stale id and names it', () => {
+    const { root, sdk } = everyKit()
     const known = path.join(temp, 'stale-known-all.json')
     const args = ['--root', root, '--sdk', sdk, '--known', known]
     const run = (extra) => {
@@ -432,6 +451,25 @@ describe('stale known findings', () => {
     const stale = run(['--check'])
     expect(stale.code).toBe(1)
     expect(stale.output).toContain(`stale known finding: ${gone}`)
+  })
+
+  it('does not count a kit whose storage schema did not load as covered: its known ids are not stale', () => {
+    const { root, sdk } = everyKit(['vector'])
+    const known = path.join(temp, 'stale-known-bare.json')
+    const run = (extra) => {
+      const lines = []
+      const log = console.log; const error = console.error
+      console.log = () => {}; console.error = (...line) => lines.push(line.join(' '))
+      try { return { code: main(['--root', root, '--sdk', sdk, '--known', known, ...extra]), output: lines.join('\n') } } finally { console.log = log; console.error = error }
+    }
+    expect(run(['--write-known', known]).code).toBe(0)
+    const ids = JSON.parse(fs.readFileSync(known, 'utf8')).findings
+    const gone = 'W1|vector|storage|Shape.gone|alias|gone'
+    fs.writeFileSync(known, JSON.stringify({ format: 1, findings: [...ids, gone] }))
+    const checked = run(['--check'])
+    expect(checked.code).toBe(0)
+    expect(checked.output).not.toContain(gone)
+    expect(checked.output).not.toContain('stale known finding')
   })
 })
 

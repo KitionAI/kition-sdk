@@ -257,6 +257,45 @@ describe('capabilities', () => {
     expect((await documentData.read('f1', ['comments'])).comments).toBeNull()
   })
 
+  it('answers stored data that does not check as data that cannot be read, and moves its data version only for data that checks (D5)', async () => {
+    const comments = { format: 'kition-comments/1' as const, role: 'home' as const, file: { sha256: 'a'.repeat(64) }, threads: [] }
+    const state = { snapshot: encode('s'), blobs: new ArrayBuffer(0), fileStamp: 'v1' }
+    let stored: Record<string, unknown> = {}
+    const documentData = {
+      read: async () => ({ kdmState: null, comments: null, ...stored, version: 'd2' }),
+      commit: async () => ({ version: 'd3' }),
+    } as never
+    const bad: Array<Record<string, unknown>> = [
+      { kdmState: state, comments: { format: 'other' } },
+      { comments: 0 },
+      { comments: '' },
+      { comments: false },
+      { kdmState: { blobs: new ArrayBuffer(0), fileStamp: 'v1' } },
+    ]
+    for (const answer of bad) {
+      stored = answer
+      const { handlers, version } = setUp({ documentData }) as ReturnType<typeof setUp> & { version: { data?: string | null } }
+      await expect(handlers.kdmStateRead!({ path: 'Launch.pptx' }), JSON.stringify(answer)).rejects.toThrow()
+      expect(version.data, JSON.stringify(answer)).toBeUndefined()
+    }
+    stored = { kdmState: state, comments }
+    const { handlers, version } = setUp({ documentData }) as ReturnType<typeof setUp> & { version: { data?: string | null } }
+    expect(await handlers.kdmStateRead!({ path: 'Launch.pptx' })).toMatchObject({ fileStamp: 'v1', comments })
+    expect(version.data).toBe('d2')
+  })
+
+  it('still gives a comments part that checks when the KDM state stored with it cannot be read (D19)', async () => {
+    const comments = { format: 'kition-comments/1' as const, role: 'home' as const, file: { sha256: 'a'.repeat(64) }, threads: [] }
+    const documentData = {
+      read: async () => ({ kdmState: { blobs: new ArrayBuffer(0), fileStamp: 'v1' }, comments, version: 'd2' }),
+      commit: async () => ({ version: 'd3' }),
+    } as never
+    const { handlers } = setUp({ documentData })
+    const refused = await Promise.resolve(handlers.kdmStateRead!({ path: 'Launch.pptx' })).catch((error: unknown) => error)
+    expect(refused).toBeInstanceOf(KitRpcError)
+    expect((refused as KitRpcError).data).toEqual({ reason: 'unreadable', comments })
+  })
+
   it('reports the document’s changes', () => {
     const { handlers, onChanged } = setUp()
     handlers.changed({ dirty: true, revision: 3, title: 'Launch', by: 'agent' })

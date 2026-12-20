@@ -365,11 +365,14 @@ function commentsOwed(open: KitModuleDocument) {
  * Brings the opened document's comment threads in line with the stored comments part (UI-R8):
  * the engine's `reconcileComments` (`export_kit_session!`), once, whether or not the stored
  * snapshot opened. An engine without it keeps the threads its open gave (the file's, or the
- * snapshot's). A failure leaves the document as it opened and is told (`unread`): the stored part
+ * snapshot's), and the part counts as not read (`unconsumed`): the page neither writes a part over
+ * it nor deletes it in that session. A failure leaves the document as it opened and is told (`unread`): the stored part
  * may hold comments the document now lacks, so the editor does not write over it (#1).
  */
-function reconcileStoredComments(open: KitModuleDocument, stored: KitionComments | null | undefined, unread: (why: string) => void) {
-  if (!stored || typeof open.reconcileComments !== 'function') return
+function reconcileStoredComments(open: KitModuleDocument, stored: KitionComments | null | undefined, unread: (why: string) => void, unconsumed: () => void) {
+  if (!stored) return
+  // An engine without it cannot take the part in: the part is not read, and the page writes none over it.
+  if (typeof open.reconcileComments !== 'function') return unconsumed()
   try {
     open.reconcileComments(JSON.stringify(stored))
   } catch (error) {
@@ -876,7 +879,8 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       const stored = request.kdmState?.stored ?? null
       doc = openWithStored(sdk, request.manifest, request.name, opened, stored, (why) => unread.push(why))
       // The part stored with the KDM state, or alone (no KDM state of this kit is stored, #7).
-      reconcileStoredComments(doc, stored ? stored.comments : request.kdmState?.comments, (why) => unread.push(why))
+      let partUnread = false
+      reconcileStoredComments(doc, stored ? stored.comments : request.kdmState?.comments, (why) => unread.push(why), () => void (partUnread = true))
       lendsFonts = request.lendsFonts === true
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
       resetLiveBlobs()
@@ -893,7 +897,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       // A KDM state stored without a comments part (one kept before comments.json) while the
       // document has comments: the page writes the part once, so it is kept beside the file (#13).
       const partOwed = stored !== null && !stored.comments && !unread.length && commentsOwed(doc)
-      return { value: unread.length || partOwed ? { ...value, ...(unread.length ? { storedUnread: unread.join('; ') } : {}), ...(partOwed ? { partOwed } : {}) } : value }
+      return { value: unread.length || partOwed || partUnread ? { ...value, ...(unread.length ? { storedUnread: unread.join('; ') } : {}), ...(partOwed ? { partOwed } : {}), ...(partUnread ? { partUnread } : {}) } : value }
     }
     case 'create': {
       const sdk = await loadKitModule(request.manifest)

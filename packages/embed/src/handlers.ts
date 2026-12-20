@@ -8,7 +8,7 @@
 import { isOpenableUrl, KitRpcError, type KitHostHandlers, type StoredKdmState } from '@kition/kit-host'
 import { EmbedConflictError } from './errors'
 import { lacksBlobs } from './blobs'
-import type { KitionComments } from '@kition/kit-ui-protocol'
+import { checkStoredDocumentData, unreadableDocumentData, type KitionComments } from '@kition/kit-ui-protocol'
 import type { DocumentChange, DocumentDataStore, EmbedNotice, StorageProvider } from './types'
 
 /**
@@ -105,6 +105,14 @@ export async function stampOf(storage: StorageProvider, fileId: string): Promise
 
 function storedKdmState(kdmState: StoredKdmState): StoredKdmState {
   return { snapshot: toArrayBuffer(kdmState.snapshot), blobs: toArrayBuffer(kdmState.blobs), fileStamp: kdmState.fileStamp }
+}
+
+/** A stored KDM state as `host/kdmStateRead` answers it: its bytes as ArrayBuffers, members it lacks left out (then it does not check). */
+function answerKdmState(kdmState: StoredKdmState): Record<string, unknown> {
+  const bytes = (value: unknown) => (ArrayBuffer.isView(value) || Object.prototype.toString.call(value) === '[object ArrayBuffer]' ? { value: toArrayBuffer(value as ArrayBuffer) } : null)
+  const snapshot = bytes(kdmState.snapshot)
+  const blobs = bytes(kdmState.blobs)
+  return { ...(snapshot ? { snapshot: snapshot.value } : {}), ...(blobs ? { blobs: blobs.value } : {}), ...('fileStamp' in kdmState ? { fileStamp: kdmState.fileStamp } : {}) }
 }
 
 export function createHandlers(files: DocumentFiles): KitHostHandlers {
@@ -262,14 +270,24 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       // The stored KDM state whatever its stamp (UI-R1): the kit opens with it, and with the
       // comments part committed with it (UI-R8).
       const stored = await documentData.read(file.id, ['kdmState', 'comments'])
-      // A KDM state that lacks a blob it refers to cannot be read whole: the kit is told it cannot
-      // be read, so it opens the file, commits nothing over the stored data, and says so (D5).
-      if (stored.kdmState && lacksBlobs(stored.kdmState)) throw new Error(`the stored KDM state of ${file.name} lacks blobs the blob store does not have`)
+      // The answer is checked as the kit checks it (`checkStoredDocumentData`): stored data that
+      // does not check, or a KDM state that lacks a blob it refers to (it cannot be read whole), is
+      // data that cannot be read: the kit opens the file, commits nothing over it, and says so (D5).
+      // A comments part that checks on its own still goes with the failure, for the kit to
+      // reconcile (D19). The data version moves only for an answer that checks.
+      const kdmState = stored.kdmState ?? null
+      const comments = stored.comments === undefined ? null : stored.comments
+      const answer = kdmState ? { ...answerKdmState(kdmState), comments } : comments === null ? null : { comments }
+      const checked = checkStoredDocumentData(answer)
+      if (!checked.readable) throw unreadableDocumentData(`the stored document data of ${file.name} cannot be read: ${checked.problem}`, checked.comments)
+      if (kdmState && lacksBlobs(kdmState)) {
+        const part = checked.answer && 'comments' in checked.answer ? (checked.answer.comments ?? null) : null
+        throw unreadableDocumentData(`the stored KDM state of ${file.name} lacks blobs the blob store does not have`, part)
+      }
       version.data = stored.version ?? null
-      if (stored.kdmState) return { ...storedKdmState(stored.kdmState), comments: stored.comments ?? null }
       // The comments part alone (no KDM state kept yet): the kit opens the file and brings the part
       // in, so its next commit keeps these comments rather than deleting them.
-      return stored.comments ? { comments: stored.comments } : null
+      return checked.answer
     }
     handlers.kdmStateWrite = async ({ path, comments, ...kdmState }) => {
       // Before the first save there is no file to keep it for (TH8). The save's own write, which
