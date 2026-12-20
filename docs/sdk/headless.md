@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: The kits' native executables with no page: installing them, the ways to drive them, the rules a host keeps, how executables are found, drafts.
+read-when: You open, edit, render or save documents on a server or in a script with no editor, and must choose between kition serve, a Node script and kition mcp.
+deeper: hosts.md, script.md, ../platform/reference/kit-process-protocol.md
+---
+
 # Headless: kits without a page
 
 Every kit has a native executable, `kition-<kit>` (for example `kition-note`), that opens, edits,

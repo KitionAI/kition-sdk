@@ -1,3 +1,10 @@
+---
+layer: architecture
+summary: The Kit Harness Protocol explained: the three layers, what KHP defines and guarantees, a session, how Kition implements it, and why each main part is built so.
+read-when: You need how an agent talks to a kit (tools, all-or-none steps, checks, drafts) or why KHP is shaped this way, before you implement or use it.
+deeper: kca.md, kdm.md, agent.md
+---
+
 # KHP: how an agent talks to a kit
 
 This page explains the Kit Harness Protocol (KHP), the top of Kition's three layers: the open

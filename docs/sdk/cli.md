@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: The kition command line: installing it, its commands, local media, agents, the gateway, the kit store, kit index and registries, environment, troubleshooting.
+read-when: You install kition, install or upgrade kits in its store, run kition mcp, serve or gateway, or debug a kit that will not install or start.
+deeper: agent.md, hosts.md, gateway-page.md, distribution.md#kit-packages-and-the-kit-index
+---
+
 # The `kition` command line: kits on demand
 
 `kition` is one small program with no kit inside. Kits are listed in a kit index, downloaded into

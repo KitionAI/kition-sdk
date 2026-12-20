@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: The typed object model of @kition/sdk/script: one script on an embedded editor, in Node with the WebAssembly engine, or through a headless executable.
+read-when: You write TypeScript that reads and edits a document as typed objects, in a page with an editor or in Node, and need how to open the document.
+deeper: ../platform/reference/object-model.md, ../platform/sets/object-model.md, headless.md
+---
+
 # Script: the object model (`@kition/sdk/script`)
 
 The full reference is [the object model reference](../platform/reference/object-model.md).

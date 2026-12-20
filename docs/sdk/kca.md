@@ -1,3 +1,10 @@
+---
+layer: architecture
+summary: The Kit Control API explained: commands, objects and one vocabulary across the 16 kits, the checks that keep names stable, and the reason for each naming rule.
+read-when: You add or rename a kit command, object field, enum value or unit, or need why commands are named by object and why a name carries no unit.
+deeper: khp.md, kdm.md, ../platform/sets/object-model.md
+---
+
 # KCA: what an agent can read and change
 
 This page explains the Kit Control API (KCA), the middle of Kition's three layers: the API that

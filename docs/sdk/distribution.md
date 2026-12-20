@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: What a Kition SDK release produces: kition on npm and its installers, the glibc floor, kit packages and the kit index, the bundles being retired, and releasing.
+read-when: You fetch a specific SDK release or platform package, check which kits and versions a release holds, or run, rehearse or recover a release.
+deeper: cli.md#the-kit-index, headless.md
+---
+
 # Distribution: the SDK release and its bundles
 
 > The per-platform SDK bundle is being retired as the way customers get the kits. Get them with

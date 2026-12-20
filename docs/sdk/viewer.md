@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: The read-only KitionViewer: showing a file in your page by its name, what a viewer may take out, the files it opens, your assistant on the document, loading.
+read-when: You preview attachments (.docx, .xlsx, .pptx, .pdf and more) read-only in your page, optionally with your own assistant answering about the open file.
+deeper: embed.md#two-modes-an-editor-or-a-read-only-viewer-with-your-assistant, url.md#a-read-only-viewer
+---
+
 # Viewer: preview many kinds of file, and ask your assistant about them (`KitionViewer`)
 
 Most files in an OA or CRM system are attachments: a contract in `.docx`, a quote in `.xlsx`, a

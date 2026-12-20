@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: Mounting a kit editor in your page with @kition/sdk/embed: storage and identity providers, editor or viewer mode, links and shortcuts, agent drafts, agentPort.
+read-when: You embed a kit editor in your web page and need what to pass to mount, which mode to choose, or how your agent works in the open editor.
+deeper: ../platform/reference/embed.md, viewer.md, url.md, comments.md, document-data.md
+---
+
 # Embed: kit editors in your page (`@kition/sdk/embed`)
 
 The full reference is [the embed reference](../platform/reference/embed.md). This page is the SDK view: what a customer

@@ -1,3 +1,9 @@
+---
+layer: guide
+summary: The generated command reference for agents: how to build and check it with tools/docs-gen, and where the llms.txt, commands.jsonl and command pages are.
+read-when: You need a kit's command parameters without a running kit, or regenerate the command reference after a kit's catalogue changed.
+---
+
 # Generated integration reference for agents
 
 The command reference comes from the same committed kit catalogues that describe commands

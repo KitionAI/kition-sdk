@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: How kition mcp gives an MCP client the kits' tools on a workspace folder: connecting, the tools, what a write or an outside change changed, receipts, drafts.
+read-when: You connect an MCP client or your own agent to the kits through kition mcp, or need what its tools report after a write, an outside change or a draft.
+deeper: cli.md#your-agent, khp.md, agents-why.md, gateway-page.md
+---
+
 # Agent: kit tools over MCP
 
 `kition mcp` is a stdio MCP server, a command of `kition`, the Kition command line (`@kition/cli`

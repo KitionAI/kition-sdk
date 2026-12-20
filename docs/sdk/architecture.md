@@ -1,3 +1,10 @@
+---
+layer: architecture
+summary: How a Kition integration fits together: the pieces, the open-edit-save path, and the reason for each design decision, from the iframe to roles.
+read-when: You plan an integration and need what you build on your side, what the kit and Kition provide, and why, before you read a guide.
+deeper: embed.md, hosts.md, document-data.md, ../architecture/README.md
+---
+
 # Architecture: how an integration fits together, and why
 
 This page is the map. It names the pieces of an integration, shows how they talk when a document

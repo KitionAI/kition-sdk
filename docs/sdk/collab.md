@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: Co-editing is in Kition One, not the SDK: the SDK's ways in are single-user, and the open sync protocol, package and crates serve hosts that build their own.
+read-when: You want several people to edit one document at once, or you build co-editing yourself on the sync protocol.
+deeper: ../platform/reference/sync-protocol.md, ../platform/sets/collab.md, ../platform/managed-collab.md
+---
+
 # Co-editing
 
 Several people editing one document at the same time (co-editing, rooms, presence, share links)

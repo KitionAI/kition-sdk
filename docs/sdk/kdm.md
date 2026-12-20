@@ -1,3 +1,10 @@
+---
+layer: architecture
+summary: The Kit Data Model explained: one table of objects, the schema, transactions with an origin, undo per author, drafts, the file and what is kept beside it.
+read-when: You need how a kit's document is stored and changed (objects, transactions, undo, drafts) before you build on its data or its history.
+deeper: ../platform/data-model.md, document-data.md, kca.md
+---
+
 # KDM: how a document is stored
 
 This page explains the Kit Data Model (KDM), the bottom of Kition's three layers: the one data

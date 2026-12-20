@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: Driving the kits from any language through kition serve: starting it, JSON-line requests by path, errors, hosts that serve files themselves, a desktop app.
+read-when: You write a host in Python, Go or another language that opens a workspace's files in kits through kition serve and its JSON lines.
+deeper: headless.md, ../platform/reference/kit-process-protocol.md, ../platform/kits/host.md
+---
+
 # Hosts in any language
 
 A host is a program that opens a person's files in Kition's kits: a desktop app, a server, a

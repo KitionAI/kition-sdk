@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: What a document keeps beside its file: the file id you give, its parts (KDM state, comments), one commit per version, unreadable data, workspaces.
+read-when: You implement storage.documentData for an embedded editor, or need where a document's KDM state, comments and drafts are kept and why.
+deeper: kdm.md#what-the-host-keeps-beside-the-file, comments.md#where-the-data-lives, ../platform/data-architecture.md
+---
+
 # Document data: what a document keeps beside its file
 
 This page is about the storage under every Kition editor: what is written into the person's file,

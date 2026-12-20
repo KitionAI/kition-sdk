@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: Comment threads in every kit wired to your product's people at three levels, with permissions, anchors, stored data, commands, errors and a reference.
+read-when: You add comments to an embedded editor: who writes and may be mentioned, notifying the people mentioned, permissions, or keeping threads in your own store.
+deeper: document-data.md#the-comments-part, architecture.md#a-comments-anchor-is-an-opaque-token, embed.md
+---
+
 # Comments: threads in the document, people from your product
 
 People discuss a document in comment threads: a thread sits at a place in the document (a range of

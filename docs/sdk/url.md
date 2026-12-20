@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: URL embedding with @kition/sdk/embed/server: run the embed server, mint a signed iframe URL, answer its HTTP callbacks, hear the editor, security notes.
+read-when: You cannot run the embed in your own page and want your server to mint an iframe URL for one person and one file, to edit or to read.
+deeper: ../platform/url-embedding.md, embed.md
+---
+
 # URL embedding: a kit editor in an iframe (`@kition/sdk/embed/server`)
 
 For integrators that cannot run [`@kition/sdk/embed`](embed.md) in their own page:

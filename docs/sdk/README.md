@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: The Kition SDK front page: the Command and Script APIs, the ways in (embed, viewer, URL, headless, command line), getting kits, versions, licence.
+read-when: You are new to the Kition SDK and must choose how to use the kits: in your web page, on a server, from the command line or for an agent.
+deeper: architecture.md, embed.md, headless.md, cli.md, agent.md
+---
+
 # Kition SDK
 
 Version **0.2.11** (`sdk.json`; changes in [CHANGELOG.md](../../CHANGELOG.md)).

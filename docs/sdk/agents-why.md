@@ -1,3 +1,10 @@
+---
+layer: architecture
+summary: Why an agent edits documents more reliably through kits than by screenshots or by rewriting file bytes: nine principles, each with its mechanism and an example.
+read-when: You judge whether to give an agent kits instead of screen control or file rewriting, or design an agent surface and need the reasons behind it.
+deeper: khp.md, kca.md, agent.md
+---
+
 # Why agents work well with Kition: the principles
 
 This page explains why an AI agent can create, edit and check documents through Kition's kits more

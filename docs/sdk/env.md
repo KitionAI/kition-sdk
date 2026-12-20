@@ -1,3 +1,10 @@
+---
+layer: guide
+summary: How kit-env turns a headless kit into a deterministic training and evaluation environment: task generation, scoring with a reward, traces, its Rust API, limits.
+read-when: You generate editing tasks with ground truth from a folder of files, score an agent's attempt, emit traces, or declare what a kit needs to be sampled.
+deeper: agent.md, ../platform/sets/object-model.md, ../platform/kits/call-context.md#projected-objects
+---
+
 # A kit as an environment: tasks, rewards, traces
 
 An object type may declare `creation.fields`, a valid seed for
