@@ -13,7 +13,7 @@ import type { GatewayPageDraft, GatewayPageStatus } from '../index'
 import { Bridge } from './bridge'
 import { filesOption } from './files'
 import { GatewayError, type Gateway } from './gateway'
-import { hostHandlers, readFile, stampFile } from './host'
+import { type Held, hostHandlers, readFile, stampFile } from './host'
 import { bytes, kitLocale, t } from './i18n'
 import { agentInspect, declaredEditorState } from './inspect'
 import { chooseKit, extensionOf, shortName, type EditorEntry, type KitStatus } from './kits'
@@ -45,7 +45,7 @@ export class EditorView {
   private status: GatewayPageStatus = 'opening'
   private readonly cleanups: Array<() => void> = []
   private draft: GatewayPageDraft = null
-  private readonly held = { version: null as string | null }
+  private readonly held: Held = { version: null }
   private reviewing: { close: () => void } | null = null
   /** The kit only views the file's type: the editor opens it read-only. */
   private readOnly = false
@@ -181,6 +181,8 @@ export class EditorView {
     if (files) this.cleanups.push(() => void files.end())
     const lend = { root: await this.lendRoot(), folder: this.path.split('/').slice(0, -1).join('/') }
     this.held.version = file.stamp
+    // The document data is read again by the editor this mounts.
+    this.held.data = undefined
     const frame = h('iframe', {
       class: 'kit-frame',
       title: nameOf(this.path),

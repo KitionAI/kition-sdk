@@ -695,22 +695,45 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool) -> Result<Val
             ),
         ));
     }
-    let bytes = if is_file_mode(&meta) {
+    let mut warnings = Vec::new();
+    if is_file_mode(&meta) {
+        // A copy of the file: the comments part stored for it was never brought into the copy, so
+        // it is left as it is (a merge deletes no part it did not read).
         let copy = kits.resolve_own(&copy_path(kits, path, &folder, "draft")?)?;
-        std::fs::read(copy).map_err(|error| io(path, &error))?
-    } else {
-        let draft = std::fs::read(folder.dir.join(DRAFT)).map_err(|error| io(path, &error))?;
-        let blobs = std::fs::read(folder.dir.join(BLOBS)).ok();
-        let id = open_kdm_state(kits, kit, path, &draft, blobs.as_deref()).await?;
-        let saved = kits.headless_request(Caller::User, kit, "model.save", json!({ "documentId": id })).await;
-        let _ = kits.close(kit.id, &id, true).await;
-        decode(&saved?["data"], "file")?
-    };
-    kits.write_file(path, &bytes, FileWrite::Save { document: path })?;
-    // Documents the kits hold of the file are now behind it; the next open reads it again.
+        let bytes = std::fs::read(copy).map_err(|error| io(path, &error))?;
+        kits.write_file(path, &bytes, FileWrite::Save { document: path })?;
+        return Ok(merged(kits, path, &folder, &bytes, warnings).await);
+    }
+    let draft = std::fs::read(folder.dir.join(DRAFT)).map_err(|error| io(path, &error))?;
+    let blobs = std::fs::read(folder.dir.join(BLOBS)).ok();
+    let id = open_kdm_state(kits, kit, path, &draft, blobs.as_deref()).await?;
+    let written = async {
+        let saved = kits.headless_request(Caller::User, kit, "model.save", json!({ "documentId": id })).await?;
+        let bytes = decode(&saved["data"], "file")?;
+        kits.write_file(path, &bytes, FileWrite::Save { document: path })?;
+        Ok::<_, DraftError>(bytes)
+    }
+    .await;
+    // The draft's comments (forked with its KDM state, from the file's comments part) are kept
+    // beside the merged file as a save of it keeps them.
+    if written.is_ok() {
+        warnings.extend(kits.keep_document_data(kit, path, &id).await);
+    }
+    let _ = kits.close(kit.id, &id, true).await;
+    Ok(merged(kits, path, &folder, &written?, warnings).await)
+}
+
+/// After a merge wrote `bytes` as `path`: the kits' documents of the file are closed (they are
+/// behind it now; the next open reads it again), the draft is gone, and the answer says so, with
+/// the `warnings` of its document data.
+async fn merged(kits: &KitManager, path: &str, folder: &Folder, bytes: &[u8], warnings: Vec<String>) -> Value {
     kits.close_file(path).await;
-    discard_folder(kits, path, &folder).await;
-    Ok(json!({ "path": path, "merged": true, "sha256": sha256(&bytes) }))
+    discard_folder(kits, path, folder).await;
+    let mut answer = json!({ "path": path, "merged": true, "sha256": sha256(bytes) });
+    if !warnings.is_empty() {
+        answer["warnings"] = json!(warnings);
+    }
+    answer
 }
 
 /// Discards the draft of `path` (A14): the file stays as it is.

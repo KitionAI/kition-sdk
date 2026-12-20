@@ -223,3 +223,42 @@ describe('the gateway page reads a comments part kept alone (document-data-1218 
     expect(await host.kdmStateRead!({ path: 'notes/a.md' })).toEqual({ comments })
   })
 })
+
+describe('the gateway page commits the document data over the version it read (document-data D7)', () => {
+  it('sends the data version it read, and turns the gateway\'s conflict into the editor\'s', async () => {
+    let stored: string | null = null
+    const sent: Array<{ method?: string; headers: Headers }> = []
+    const gateway = {
+      fetch: async (_path: string, init: RequestInit = {}) => {
+        const headers = new Headers(init.headers)
+        sent.push({ method: init.method, headers })
+        if (init.method !== 'PUT') return new Response(null, { status: 204, headers: stored ? { 'Kition-Data-Version': stored } : {} })
+        const expected = headers.get('Kition-Expected-Data-Version')
+        if (expected !== null && expected !== (stored ?? 'none')) {
+          return new Response(JSON.stringify({ code: 40914, message: 'changed since it was read', data: { reason: 'conflict', version: stored } }), { status: 409 })
+        }
+        stored = headers.get('Kition-Kdm-State-Version')
+        return new Response(JSON.stringify({ code: 0, data: { version: stored } }), { status: 200 })
+      },
+    } as unknown as Gateway
+    const write = async (host: ReturnType<typeof hostHandlers>, version: number) =>
+      await host.kdmStateWrite!({ path: 'notes/a.md', snapshot: new ArrayBuffer(3), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new Uint8Array([version]).buffer })
+    const first = hostHandlers(gateway, 'kit.note', 'notes/a.md', false, { version: null })
+    const second = hostHandlers(gateway, 'kit.note', 'notes/a.md', false, { version: null })
+    // Both editors open the document: nothing is stored yet.
+    expect(await first.kdmStateRead!({ path: 'notes/a.md' })).toBeNull()
+    expect(await second.kdmStateRead!({ path: 'notes/a.md' })).toBeNull()
+    await write(first, 1)
+    expect(sent.at(-1)?.headers.get('Kition-Expected-Data-Version')).toBe('none')
+    // The second commits over data it did not read: the editor's conflict, and nothing is written.
+    const refused = await write(second, 2).catch((error: unknown) => error)
+    expect(refused).toMatchObject({ code: -32000, data: { reason: 'conflict' } })
+    expect(stored).toBe('AQ==')
+    // Read again, it commits over what the first wrote; the first, behind now, is refused.
+    await second.kdmStateRead!({ path: 'notes/a.md' })
+    await write(second, 2)
+    expect(sent.at(-1)?.headers.get('Kition-Expected-Data-Version')).toBe('AQ==')
+    expect(stored).toBe('Ag==')
+    await expect(write(first, 3)).rejects.toMatchObject({ data: { reason: 'conflict' } })
+  })
+})

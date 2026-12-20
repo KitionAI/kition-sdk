@@ -52,6 +52,14 @@ pub enum Caller {
     Agent,
 }
 
+/// Why [`KitManager::save_checked`] failed: the file was not saved, or it was and the document
+/// could not be read after it.
+#[derive(Debug)]
+pub(crate) enum SaveFailure {
+    NotSaved(KitError),
+    Unread(KitError),
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum KitError {
     #[error("`{0}` is not a known kit")]
@@ -180,8 +188,8 @@ pub struct DocumentView {
     /// Kit-defined structure from `view.describe`, for example layers.
     pub details: Map<String, Value>,
     /// What a save did not keep and the person or agent should know: the document's comments not
-    /// kept beside its file in the workspace's document data (a failure other than Kition Desktop
-    /// holding the store). Only a save's answer has any.
+    /// kept beside its file in the workspace's document data (another app holding the store
+    /// included). Only a save's answer has any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
 }
@@ -732,6 +740,17 @@ impl KitManager {
     pub(crate) async fn headless_request(&self, caller: Caller, kit: &'static KitDefinition, method: &str, params: Value) -> Result<Value, KitError> {
         let running = self.running_for(kit, &params).await?;
         running.request(caller, method, params).await.map_err(|error| KitError::from_client(kit, error))
+    }
+
+    /// Keeps the document data of the workspace file `path` from the headless document
+    /// `document_id` (its comments part), as a save of it to `path` does
+    /// ([`crate::document_data::keep`]); the answer is why they were not kept.
+    pub(crate) async fn keep_document_data(&self, kit: &'static KitDefinition, path: &str, document_id: &str) -> Option<String> {
+        let running = match self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await {
+            Ok(running) => running,
+            Err(error) => return Some(format!("the comments of {path} were not kept beside it: {error}")),
+        };
+        crate::document_data::keep(self, kit, &running, path, document_id).await
     }
 
     /// The Kit AI bridge to the renderer's open kit editors.
@@ -1661,17 +1680,30 @@ impl KitManager {
         files
     }
 
+    /// Saves the document to its file. A read of the document that fails after the file was saved
+    /// is an error that says the file was saved ([`KitManager::save_checked`] tells the two apart).
     pub async fn save(&self, caller: Caller, kit_id: &str, document_id: &str) -> Result<DocumentView, KitError> {
+        self.save_checked(caller, kit_id, document_id).await.map_err(|failure| match failure {
+            SaveFailure::NotSaved(error) => error,
+            SaveFailure::Unread(error) => {
+                KitError::Unavailable(format!("the document was saved to its file, but reading it after the save failed: {error}"))
+            }
+        })
+    }
+
+    /// [`KitManager::save`], saying whether the file was saved when it fails.
+    pub(crate) async fn save_checked(&self, caller: Caller, kit_id: &str, document_id: &str) -> Result<DocumentView, SaveFailure> {
         let key = self.document_key(&serde_json::json!({ "documentId": document_id }));
         self.in_document(key, self.save_inner(caller, kit_id, document_id)).await
     }
 
-    async fn save_inner(&self, caller: Caller, kit_id: &str, document_id: &str) -> Result<DocumentView, KitError> {
-        let kit = self.definition(kit_id)?;
+    async fn save_inner(&self, caller: Caller, kit_id: &str, document_id: &str) -> Result<DocumentView, SaveFailure> {
+        let kit = self.definition(kit_id).map_err(SaveFailure::NotSaved)?;
         let inner = document_id;
         let params = DocumentRef { document_id: inner.to_owned() };
-        let (running, _) = self.call::<methods::DocumentSave>(kit, caller, &params).await?;
-        let mut view = self.document(caller, kit_id, document_id).await?;
+        let (running, _) = self.call::<methods::DocumentSave>(kit, caller, &params).await.map_err(SaveFailure::NotSaved)?;
+        // The file is saved from here on: a failure is no longer "not saved".
+        let mut view = self.document(caller, kit_id, document_id).await.map_err(SaveFailure::Unread)?;
         if let Some(path) = view.path.clone() {
             view.warnings.extend(crate::document_data::keep(self, kit, &running, &path, document_id).await);
             let _ = self.inner.saves.send(SavedFile { kit_id: view.kit_id, path, document_id: document_id.to_owned() });

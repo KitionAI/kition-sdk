@@ -455,6 +455,54 @@ async fn the_comments_part_is_kept_with_the_kdm_state() {
     assert_eq!(alone.bytes, expected);
 }
 
+/// Two editors of one file (document-data standard D7): a read answers the data's version, a write
+/// names the version it read, and the later write over data the other committed since is refused
+/// (`409`, `conflict`), so it never replaces the other's comments part; read again, it writes.
+#[tokio::test]
+async fn the_later_of_two_editors_is_refused_over_data_it_did_not_read() {
+    let f = fixture();
+    let uri = api("/kits/kdm-state?path=art/note.mocktext&kit=kit.mock");
+    let part = |body: &str| {
+        json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
+            { "id": "thread:t1", "anchor": { "page": "p1" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": body }] }
+        ] })
+        .to_string()
+        .into_bytes()
+    };
+    let put = |version: &'static str, expected: &str, comments: Vec<u8>| {
+        let (app, uri, expected) = (f.app.clone(), uri.clone(), expected.to_owned());
+        async move {
+            let mut body = 3u64.to_le_bytes().to_vec();
+            body.extend_from_slice(b"snp");
+            body.extend_from_slice(&comments);
+            let request = Request::builder()
+                .method("PUT")
+                .uri(uri)
+                .header("kition-file-stamp", "\"5-1\"")
+                .header("kition-kdm-state-version", version)
+                .header("kition-comments-length", comments.len().to_string())
+                .header("kition-expected-data-version", expected);
+            send(&app, request.body(Body::from(body)).unwrap()).await
+        }
+    };
+    let first = call(&f.app, "GET", &uri, None).await;
+    assert_eq!((first.status, first.header("kition-data-version")), (StatusCode::NO_CONTENT, None), "nothing stored yet");
+    // Both editors read nothing; the first to write commits.
+    assert_eq!(put("AQ==", "none", part("A")).await.status, StatusCode::OK);
+    let read = call(&f.app, "GET", &uri, None).await;
+    assert_eq!(read.header("kition-data-version"), Some("AQ=="), "a read answers the data's version");
+    let refused = put("Ag==", "none", part("B")).await;
+    assert_eq!((refused.status, refused.reason()), (StatusCode::CONFLICT, &json!("conflict")), "{}", refused.json);
+    assert_eq!(refused.json["data"]["version"], "AQ==", "{}", refused.json);
+    let store = kition_document_store::DocumentStore::new(&f.root);
+    let file_id = store.file_id("art/note.mocktext").unwrap().expect("the file has an id");
+    assert_eq!(store.read_entry(&file_id).unwrap().expect("kept").comments, Some(part("A")), "the first editor's comments stay");
+    // Read again, the second editor writes over the version it read.
+    assert_eq!(put("Ag==", "AQ==", part("A and B")).await.status, StatusCode::OK);
+    assert_eq!(store.read_entry(&file_id).unwrap().expect("kept").comments, Some(part("A and B")));
+    assert_eq!(put("Aw==", "AQ==", part("stale")).await.status, StatusCode::CONFLICT, "a version since replaced");
+}
+
 /// While another Kition holds the store's writer lock, the gateway reads the KDM states and keeps
 /// none: a write is refused as `read-only`, so the kit tells the person.
 #[tokio::test]

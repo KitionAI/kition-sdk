@@ -44,7 +44,7 @@ pub use errors::{ErrorCode, KitToolError};
 use crate::bridge::{BridgeFailure, LiveDocument};
 use crate::definitions::known;
 use crate::drafts::{self, DraftState};
-use crate::manager::{Caller, DocumentView, KitDefinition, KitError, KitManager, PreviewRequest};
+use crate::manager::{Caller, DocumentView, KitDefinition, KitError, KitManager, PreviewRequest, SaveFailure};
 use kition_kit_process_protocol::Origin;
 
 const PREVIEW_SIZE: u32 = 1024;
@@ -384,8 +384,6 @@ fn inspect_target_schema(kit: &KitDefinition) -> Value {
     json!({ "type": "object", "additionalProperties": false, "description": "Supply only the view you need: `{id, time}` for one frame, `{id, range: {start, duration}, frames}` for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "id": { "type": "string", "description": "What to look at, by its typed id as the inspect tool lists it: a part (`slide:257`), a composition or sequence (`comp:3`, `sequence:2`), a layer or clip (`layer:12`, `clip:4`)." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "oneOf": [{ "type": "string", "description": "A spreadsheet's cells (`A1:J20`)." }, { "type": "object", "additionalProperties": false, "required": ["start", "duration"], "properties": { "start": { "type": "number", "minimum": 0 }, "duration": { "type": "number", "exclusiveMinimum": 0 } }, "description": "A timeline's span in seconds, for a contact sheet of `frames`." }] }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } } } })
 }
 
-/// A run step's `at`: `part` as the kit names its parts, and `time` only for a kit that does not
-/// name its parts by id alone (a timeline's kit).
 /// A step's `at`: only `part`. A time is a command's own parameter, never the step's (`at.time` is
 /// refused, [`context::plan_for`]).
 fn at_schema(_kit: &KitDefinition, part: Value) -> Value {
@@ -497,7 +495,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: run.clone(),
             description: format!(
-                "Edit a {noun} in {name} by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by {commands}; `on` names the objects a step acts on by the ids {inspect} lists, and `at` where it acts (a part, a time). A step that creates an object may be named (`as: \"card\"`); a later step of the same run then writes `\"$card\"` wherever it gives that object's id (in `on` or in `params`), so one call can create an object and format, connect, group or animate it. The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and rolls the run back: the file and the document are as they were before the call, and nothing is saved. Answers each step's result and a short document summary. {} {BASIS} With `draft`, the steps edit your draft of the file instead (never saved); call {ready} when it is done.",
+                "Edit a {noun} in {name} by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by {commands}; `on` names the objects a step acts on by the ids {inspect} lists, and `at.part` the part it acts in (a time is the command's own parameter, in seconds). A step that creates an object may be named (`as: \"card\"`); a later step of the same run then writes `\"$card\"` wherever it gives that object's id (in `on` or in `params`), so one call can create an object and format, connect, group or animate it. The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and rolls the run back: the file and the document are as they were before the call, and nothing is saved. Answers each step's result and a short document summary. {} {BASIS} With `draft`, the steps edit your draft of the file instead (never saved); call {ready} when it is done.",
                 receipts::DESCRIBED
             ),
             input_schema: json!({
@@ -2070,7 +2068,16 @@ fn timed_view_input(
 async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
     let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
     if let Err(refused) = refuse_editor_only(kit, action, input) {
-        return Some(Err(refused));
+        // An earlier step's own refusal comes first (C7).
+        let earlier = match (action, refused.index) {
+            (Action::Run, Some(index)) => {
+                let given = given::given(kit, input);
+                let steps = given["steps"].as_array().map(Vec::as_slice).unwrap_or_default();
+                context::refusal_before(kit, steps, given.get("target"), index)
+            }
+            _ => None,
+        };
+        return Some(Err(earlier.unwrap_or(refused)));
     }
     // The call a model meant that filled in every optional parameter (`basis: ""`, every kit's
     // `target` members): `given.rs`.
@@ -3311,7 +3318,8 @@ fn refuse_export_path(kits: &KitManager, kit: &KitDefinition, steps: &[Value]) -
 /// (`{"scope":"agent"}`, engine contract 2 E14a, KitModel 1.1 M12a), so an agent's undo or
 /// revert takes back only its own steps and never the person's. An agent does not give `scope`
 /// (`edit.undo#scope` and `edit.redo#scope` are closed to agents by default, refused before the
-/// run); one reaches here only in a kit that opens it (`false`), and then it stays.
+/// run); one reaches here only in a kit that opens it (`false`), and then it stays. `params` that
+/// are not an object (nor absent or `null`) are left as given, refused as for any other command.
 fn in_agent_scope(steps: &[Value]) -> Vec<Value> {
     steps
         .iter()
@@ -3322,8 +3330,8 @@ fn in_agent_scope(steps: &[Value]) -> Vec<Value> {
             }
             let mut step = step.clone();
             if let Some(object) = step.as_object_mut() {
-                let params = object.entry("params").or_insert_with(|| Value::Object(Map::new()));
-                if !params.is_object() {
+                let params = object.entry("params").or_insert(Value::Null);
+                if params.is_null() {
                     *params = Value::Object(Map::new());
                 }
                 if let Some(params) = params.as_object_mut() {
@@ -4514,8 +4522,12 @@ async fn with_native_analyses(kits: &KitManager, kit: &KitDefinition, path: &str
     out
 }
 
-/// File-only media operations are independent of the live composition. Evaluate them in the
-/// native kit before sending the project edits together, preserving the editor's rollback boundary.
+/// File-only media operations are independent of the live composition. Motion's native kit runs
+/// them on the file before the project edits go to the editor together, which keeps the editor's
+/// rollback boundary: so a native step runs before the editor's steps whatever its place in the
+/// call, and the answer says so when that changed the order. A native step writes files only and is
+/// never rolled back: a failure, the editor's or a native step's, lists the native steps that ran
+/// as `completed` (they stay), beside what the editor says of its own.
 async fn run_in_editor(
     kits: &KitManager,
     kit: &KitDefinition,
@@ -4525,25 +4537,28 @@ async fn run_in_editor(
     draft: bool,
 ) -> Result<Value, KitToolError> {
     let steps = with_native_analyses(kits, kit, &document.path, steps).await;
+    let is_native = |step: &Value| kit.id == "kit.motion" && media::native(step["command"].as_str().unwrap_or_default());
+    // Every native step's parameters are checked before any of them runs.
+    for (index, step) in steps.iter().enumerate() {
+        if is_native(step) && step.get("params").is_some_and(|params| !params.is_object()) {
+            return Err(KitToolError::invalid(format!("step {index}: `params` must be an object. Nothing was run.")).at(Some(index)));
+        }
+    }
     let mut editor = Vec::new();
     let mut positions = Vec::new();
     let mut native = Vec::new();
     let mut view = None;
     for (index, step) in steps.iter().enumerate() {
         let command = step["command"].as_str().unwrap_or_default();
-        if kit.id == "kit.motion" && media::native(command) {
+        if is_native(step) {
             if view.is_none() {
-                view = Some(kits.open(Caller::Agent, &document.path).await?);
+                view = Some(kits.open(Caller::Agent, &document.path).await.map_err(|error| native_failed(KitToolError::from(error), &native))?);
             }
             if let Some(view) = &view {
-                let params = match step.get("params") {
-                    None => Map::new(),
-                    Some(value) => value.as_object().cloned().ok_or_else(|| KitToolError::invalid("params must be an object").at(Some(index)))?,
-                };
-                let executed = kits
-                    .execute(Caller::Agent, view.kit_id, &view.document_id, command, params)
-                    .await
-                    .map_err(|e| KitToolError::from(e).at(Some(index)).context(&format!("step {index} (`{command}`): ")))?;
+                let params = step.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+                let executed = kits.execute(Caller::Agent, view.kit_id, &view.document_id, command, params).await.map_err(|error| {
+                    native_failed(KitToolError::from(error).at(Some(index)).context(&format!("step {index} (`{command}`): ")), &native)
+                })?;
                 native.push((index, json!({"command":command,"changed":false,"result":executed.result})));
             }
         } else {
@@ -4562,23 +4577,85 @@ async fn run_in_editor(
     let mut answer = kits.bridge().call(document, "run", args).await.map_err(|failure| {
         let mut err = live_run_failure(kit, editor.len(), failure);
         err.index = err.index.and_then(|index| positions.get(index).copied());
-        err
+        with_native_failure(err, &native, &positions)
     })?;
-    if !native.is_empty()
-        && let Some(done) = answer["completed"].as_array_mut()
-    {
-        let last = done.last().filter(|step| step["result"]["closed"] == true).and_then(|_| positions.get(done.len() - 1)).copied();
-        for (index, entry) in native {
-            if last.is_some_and(|last| index > last) {
-                break;
-            }
-            done.insert(index.min(done.len()), entry);
-        }
-        if let Some(last) = last {
-            answer["notRun"] = json!(steps.len() - last - 1);
-        }
-    }
+    with_native_answer(&mut answer, native, &positions);
     Ok(answer)
+}
+
+/// The native steps that ran, by their place in the call: `` step 0 (`media.probe`) ``.
+fn native_steps(native: &[(usize, Value)]) -> String {
+    let listed: Vec<String> =
+        native.iter().map(|(index, entry)| format!("step {index} (`{}`)", entry["command"].as_str().unwrap_or_default())).collect();
+    listed.join(", ")
+}
+
+/// A native step that failed, or could not start: the native steps before it ran, on the file, and
+/// stay; no editor step ran.
+fn native_failed(mut error: KitToolError, native: &[(usize, Value)]) -> KitToolError {
+    if native.is_empty() {
+        error.message.push_str(" Nothing was run.");
+        return error;
+    }
+    error.message.push_str(&format!(
+        " The native file operation(s) {} ran before it and stay (they are not rolled back); none of the editor's steps ran, and nothing was saved.",
+        native_steps(native)
+    ));
+    let completed: Vec<Value> = native.iter().map(|(_, entry)| entry.clone()).collect();
+    error.with_output(json!({ "completed": completed, "saved": false }))
+}
+
+/// The editor's failure with the native steps that ran before the editor's steps: they stay, so
+/// they join `completed`, in the call's order with the editor's steps that stay.
+fn with_native_failure(mut error: KitToolError, native: &[(usize, Value)], positions: &[usize]) -> KitToolError {
+    if native.is_empty() {
+        return error;
+    }
+    error.message.push_str(&format!(
+        " The native file operation(s) {} ran before the editor's steps, on the file, and stay (they are not rolled back).",
+        native_steps(native)
+    ));
+    if let Some(done) = error.output.as_mut().and_then(|output| output.get_mut("completed")).and_then(Value::as_array_mut) {
+        *done = merged(std::mem::take(done), positions, native);
+    }
+    error
+}
+
+/// The editor's `completed` (the steps at `positions`, in order) with the native steps put in at
+/// their places in the call.
+fn merged(editor: Vec<Value>, positions: &[usize], native: &[(usize, Value)]) -> Vec<Value> {
+    let mut placed: Vec<(usize, Value)> =
+        editor.into_iter().enumerate().map(|(at, entry)| (positions.get(at).copied().unwrap_or(usize::MAX), entry)).collect();
+    placed.extend(native.iter().cloned());
+    placed.sort_by_key(|(index, _)| *index);
+    placed.into_iter().map(|(_, entry)| entry).collect()
+}
+
+/// A run's answer with the native steps in `completed` at their places in the call; when a native
+/// step came after an editor step, the answer's `note` says that it ran first. After a terminal
+/// close, `notRun` counts the editor's steps that did not run (the native steps all ran).
+fn with_native_answer(answer: &mut Value, native: Vec<(usize, Value)>, positions: &[usize]) {
+    if native.is_empty() {
+        return;
+    }
+    let Some(done) = answer["completed"].as_array_mut() else { return };
+    let ran = done.len();
+    let last = done.last().filter(|step| step["result"]["closed"] == true).and_then(|_| positions.get(ran - 1)).copied();
+    let moved: Vec<(usize, Value)> = native.iter().filter(|(index, _)| positions.first().is_some_and(|first| first < index)).cloned().collect();
+    *done = merged(std::mem::take(done), positions, &native);
+    if last.is_some() {
+        answer["notRun"] = json!(positions.len() - ran);
+    }
+    if !moved.is_empty() {
+        let note = format!(
+            "Motion runs its native file operations before the editor's steps: {} ran before the steps given ahead of it, on the file.",
+            native_steps(&moved)
+        );
+        answer["note"] = json!(match answer["note"].as_str() {
+            Some(before) => format!("{before} {note}"),
+            None => note,
+        });
+    }
 }
 
 async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToolResult {
@@ -4671,7 +4748,9 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     // Whether the document held unsaved edits before the call: a failed run puts it back as it
     // was (KHP A53) by undoing the run's steps; one that had none and is not clean after that is
     // reopened from its file.
-    let was_dirty = view.dirty;
+    // A document with unsaved edits is put back by undo alone; its version before the call (a kit
+    // with an object model) checks that the undo put it back.
+    let was = Was { dirty: view.dirty, version: if view.dirty { document_version(kits, &view).await } else { None } };
     // The kit's selection and current part before the call, put back after it.
     let saved = context::save(kits, view.kit_id, &view.document_id).await?;
     let acts = if context::any_on(steps) || context::any_path(steps) {
@@ -4691,11 +4770,11 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     for (index, step) in planned.iter().enumerate() {
         let step = &match bound.resolve(index, step) {
             Ok(step) => step,
-            Err(failure) => return Err(rolled_back(kits, &path, &view, was_dirty, done, &saved, failure).await),
+            Err(failure) => return Err(rolled_back(kits, &path, &view, &was, done, &saved, failure).await),
         };
         if let Err(failure) = prepare(kits, &view, step, &path).await {
             let failure = failure.at(Some(index)).context(&format!("step {index} (`{}`): ", step.command));
-            return Err(rolled_back(kits, &path, &view, was_dirty, done, &saved, failure).await);
+            return Err(rolled_back(kits, &path, &view, &was, done, &saved, failure).await);
         }
         let since = named_version(kits, view.kit_id, &view.document_id, step).await;
         let executed = match current_system() {
@@ -4731,7 +4810,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
                     failure.code = ErrorCode::COMMAND_FAILED;
                 }
                 let failure = step_failed(index, &step.command, failure);
-                return Err(rolled_back(kits, &path, &view, was_dirty, done, &saved, failure).await);
+                return Err(rolled_back(kits, &path, &view, &was, done, &saved, failure).await);
             }
         }
     }
@@ -4740,11 +4819,20 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     // rolls back and restores again.
     let unrestored = context::restore_noted(kits, view.kit_id, &view.document_id, &saved).await.unwrap_or_default();
     if save && view.dirty {
-        match kits.save(Caller::Agent, view.kit_id, &view.document_id).await {
+        match kits.save_checked(Caller::Agent, view.kit_id, &view.document_id).await {
             Ok(saved_view) => view = saved_view,
-            Err(error) => {
+            Err(SaveFailure::NotSaved(error)) => {
                 let failure = KitToolError::from(error).context("saving failed: ");
-                return Err(rolled_back(kits, &path, &view, was_dirty, done, &saved, failure).await);
+                return Err(rolled_back(kits, &path, &view, &was, done, &saved, failure).await);
+            }
+            // The file holds the steps now: nothing is rolled back, and the error says so.
+            Err(SaveFailure::Unread(error)) => {
+                let ran = done.len();
+                return Err(KitToolError::from(error)
+                    .context(&format!(
+                        "`{path}` was saved with the {ran} step(s), but reading the document after the save failed, so the document's comments were not kept beside it with this save: "
+                    ))
+                    .with_output(json!({ "completed": done, "saved": true })));
             }
         }
     }
@@ -4934,10 +5022,11 @@ fn refuse_names_in_editor(kit: &KitDefinition, document: &LiveDocument, steps: &
 }
 
 /// The steps of a run in an editor that takes a call context (capability `context`, C3b), planned
-/// as on the headless path ([`context::plan`]): `on` written into the command's targets or made
-/// the selection, the part from `at.part` or the run's `target`, the time from `at.time`. Each goes
-/// to the editor as `{command, params, context?}`; the editor sets `context` in the agent's own
-/// editor state, so the person's selection, part and time do not move. What the commands act on
+/// as on the headless path ([`context::plan_for`]): `on` written into the command's targets or
+/// made the selection, the part from `at.part` or the run's `target` (a step's `at.time` is
+/// refused: a time is the command's own parameter, in seconds). Each goes to the editor as
+/// `{command, params, context?}`; the editor sets `context` in the agent's own editor state, so
+/// the person's selection and part do not move. What the commands act on
 /// comes from the editor's command list (their schemas' `x-khp-role` and `x-khp-reads`).
 async fn live_steps(
     kits: &KitManager,
@@ -5084,39 +5173,83 @@ async fn prepare(kits: &KitManager, view: &DocumentView, step: &context::Planned
     context::set(kits, view.kit_id, &view.document_id, step).await
 }
 
+/// The document a run starts from: whether it held unsaved edits, and then its version (`model.version`;
+/// none when the kit has no object model).
+struct Was {
+    dirty: bool,
+    version: Option<String>,
+}
+
+/// The document's version (`model.version`), when the kit can say it.
+async fn document_version(kits: &KitManager, view: &DocumentView) -> Option<String> {
+    let answer = kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.version", Map::new()).await.ok()?;
+    answer["version"].as_str().map(str::to_owned)
+}
+
+/// How far a failed run's document was put back.
+enum Restored {
+    /// As it was before the call.
+    Back(DocumentView),
+    /// Not put back at all: every step stays.
+    Kept(String),
+    /// Put back in part, or not to the state before the call: which steps stay is not known.
+    Unknown(String, DocumentView),
+}
+
 /// A failed `<prefix>_run` is atomic (KHP A53): the session's document is put back as it was before
 /// the call and nothing is saved. The error lists the steps that ran before the failure as
-/// `rolledBack`, with `completed` empty; when the document cannot be put back it says so, and the
-/// steps that stay are `completed`. Either way the kit's editor state is then put back as `saved`
-/// (on the reopened document when the document was reopened).
+/// `rolledBack`, with `completed` empty. When the document cannot be put back at all it says so,
+/// and the steps that stay are `completed`; when it was put back only in part, or not to the state
+/// before the call, it says that which steps stay is not known and lists none of them as either.
+/// Either way the kit's editor state is then put back as `saved` (on the reopened document when the
+/// document was reopened).
 async fn rolled_back(
     kits: &KitManager,
     path: &str,
     view: &DocumentView,
-    was_dirty: bool,
+    was: &Was,
     done: Vec<Value>,
     saved: &context::Saved,
     mut failure: KitToolError,
 ) -> KitToolError {
-    match restore(kits, path, view, was_dirty, &done).await {
-        Ok(restored) => {
-            if !done.is_empty() {
-                failure.message.push_str(&format!(
-                    " The {} step(s) before it were rolled back: `{path}` is as it was before the call, and nothing was saved.",
-                    done.len()
-                ));
-            }
-            failure.message.push_str(&context::restore_noted(kits, restored.kit_id, &restored.document_id, saved).await.unwrap_or_default());
-            failure.with_output(json!({ "completed": [], "rolledBack": done, "saved": false, "document": document_summary_json(&restored) }))
+    let restored = restore(kits, path, view, was, &done).await;
+    let now = match &restored {
+        Restored::Back(now) | Restored::Unknown(_, now) => now,
+        Restored::Kept(_) => view,
+    };
+    let noted = context::restore_noted(kits, now.kit_id, &now.document_id, saved).await.unwrap_or_default();
+    let (told, output) = rollback_report(path, done, &restored, view);
+    failure.message.push_str(&told);
+    failure.message.push_str(&noted);
+    failure.with_output(output)
+}
+
+/// What a failed run's error says of the steps before the failing one, and its output: `rolledBack`
+/// when the document was put back, `completed` when none of them was taken back, neither when which
+/// of them stay is not known.
+fn rollback_report(path: &str, done: Vec<Value>, restored: &Restored, view: &DocumentView) -> (String, Value) {
+    let ran = done.len();
+    match restored {
+        Restored::Back(now) => {
+            let told = if done.is_empty() {
+                String::new()
+            } else {
+                format!(" The {ran} step(s) before it were rolled back: `{path}` is as it was before the call, and nothing was saved.")
+            };
+            (told, json!({ "completed": [], "rolledBack": done, "saved": false, "document": document_summary_json(now) }))
         }
-        Err(reason) => {
-            failure.message.push_str(&format!(
-                " The {} step(s) before it could not be rolled back ({reason}): they stay in `{path}`, unsaved; undo them (`edit.undo`) or save to keep them.",
-                done.len()
-            ));
-            failure.message.push_str(&context::restore_noted(kits, view.kit_id, &view.document_id, saved).await.unwrap_or_default());
-            failure.with_output(json!({ "completed": done, "saved": false, "document": document_summary_json(view) }))
-        }
+        Restored::Kept(reason) => (
+            format!(
+                " The {ran} step(s) before it could not be rolled back ({reason}): they stay in `{path}`, unsaved; undo them (`edit.undo`) or save to keep them."
+            ),
+            json!({ "completed": done, "saved": false, "document": document_summary_json(view) }),
+        ),
+        Restored::Unknown(reason, now) => (
+            format!(
+                " The {ran} step(s) before it were not cleanly rolled back ({reason}): which of them stay in `{path}` is not known, and nothing was saved. Inspect the document before going on."
+            ),
+            json!({ "saved": false, "document": document_summary_json(now) }),
+        ),
     }
 }
 
@@ -5124,46 +5257,104 @@ async fn rolled_back(
 /// step that changed it, in the agent's undo scope, so the undo history of earlier calls stays
 /// (KHP A53: the session's document is as it was). A document that had no unsaved edits and is
 /// not clean after the undo (or cannot be undone) is closed without saving and opened again from
-/// its file, which loses its undo history but never its file. Answers the document as it now is.
-async fn restore(kits: &KitManager, path: &str, view: &DocumentView, was_dirty: bool, done: &[Value]) -> Result<DocumentView, String> {
-    let now = kits.document(Caller::Agent, view.kit_id, &view.document_id).await.map_err(|error| error.to_string())?;
+/// its file, which loses its undo history but never its file. One that had unsaved edits is checked
+/// against its version before the call when the kit can say it (`model.changes`): an undo that
+/// left a difference is not called a rollback.
+async fn restore(kits: &KitManager, path: &str, view: &DocumentView, was: &Was, done: &[Value]) -> Restored {
+    let now = match kits.document(Caller::Agent, view.kit_id, &view.document_id).await {
+        Ok(now) => now,
+        Err(error) => return Restored::Kept(error.to_string()),
+    };
     let changed = done.iter().filter(|step| step.get("changed") != Some(&Value::Bool(false))).count();
-    if !was_dirty && !now.dirty && changed == 0 {
-        return Ok(now);
+    if !was.dirty && !now.dirty && changed == 0 {
+        return Restored::Back(now);
     }
     // A host's system steps are in no undo history: a document that was clean is read again from
     // its file; one with unsaved edits keeps the steps (undoing the agents' scope would take
     // another's edit).
     let undone = if current_system().is_some() {
-        Err("a system write is in no undo history".to_owned())
+        Err(("a system write is in no undo history".to_owned(), 0, None))
     } else {
         undo_steps(kits, view, now, done, changed).await
     };
-    if was_dirty {
-        return undone;
+    if was.dirty {
+        let unchanged = match &undone {
+            Ok(now) => unchanged_since(kits, now, was.version.as_deref()).await,
+            Err(_) => None,
+        };
+        return undone_outcome(view, changed, undone, unchanged);
     }
     match undone {
-        Ok(now) if !now.dirty => Ok(now),
+        Ok(now) if !now.dirty => Restored::Back(now),
         _ => {
-            kits.close(view.kit_id, &view.document_id, true).await.map_err(|error| error.to_string())?;
-            kits.open(Caller::Agent, path).await.map_err(|error| error.to_string())
+            if let Err(error) = kits.close(view.kit_id, &view.document_id, true).await {
+                return Restored::Kept(error.to_string());
+            }
+            match kits.open(Caller::Agent, path).await {
+                Ok(now) => Restored::Back(now),
+                Err(error) => Restored::Kept(error.to_string()),
+            }
         }
     }
 }
 
-/// Undoes the `changed` steps of `done` that changed the document, in the agent's undo scope.
-async fn undo_steps(kits: &KitManager, view: &DocumentView, mut now: DocumentView, done: &[Value], changed: usize) -> Result<DocumentView, String> {
-    if done.iter().any(|step| matches!(step["command"].as_str(), Some("edit.undo" | "edit.redo"))) {
-        return Err("the steps undid or redid edits themselves".into());
+/// What undoing the `changed` steps of a run on a document with unsaved edits did: put it back when
+/// every undo was made and the document is not known to differ from before the call (`unchanged`,
+/// from its version before the call); nothing when no undo was made; otherwise not known.
+fn undone_outcome(
+    view: &DocumentView,
+    changed: usize,
+    undone: Result<DocumentView, (String, usize, Option<DocumentView>)>,
+    unchanged: Option<bool>,
+) -> Restored {
+    match (undone, unchanged) {
+        (Ok(now), Some(false)) => {
+            Restored::Unknown(format!("undoing {changed} step(s) did not return the document to its state before the call"), now)
+        }
+        (Ok(now), _) => Restored::Back(now),
+        (Err((reason, 0, _)), _) => Restored::Kept(reason),
+        (Err((reason, made, now)), _) => {
+            Restored::Unknown(format!("{made} of the {changed} undo(s) were made, then {reason}"), now.unwrap_or_else(|| view.clone()))
+        }
     }
-    for _ in 0..changed {
+}
+
+/// Whether the document `now` is as it was at `version` (`model.changes` since it lists nothing);
+/// `None` without a version or when the kit cannot say.
+async fn unchanged_since(kits: &KitManager, now: &DocumentView, version: Option<&str>) -> Option<bool> {
+    let params = Map::from_iter([("since".to_owned(), json!(version?))]);
+    let answer = kits.model(Caller::Agent, now.kit_id, &now.document_id, "model.changes", params).await.ok()?;
+    let changes = answer.get("changes").filter(|changes| changes.is_object())?;
+    Some(["created", "changed", "moved", "deleted"].iter().all(|member| changes[*member].as_array().is_none_or(Vec::is_empty)))
+}
+
+/// Undoes the `changed` steps of `done` that changed the document, in the agent's undo scope. On
+/// failure: why, how many undos were made, and the document after the last of them.
+async fn undo_steps(
+    kits: &KitManager,
+    view: &DocumentView,
+    mut now: DocumentView,
+    done: &[Value],
+    changed: usize,
+) -> Result<DocumentView, (String, usize, Option<DocumentView>)> {
+    if done.iter().any(|step| matches!(step["command"].as_str(), Some("edit.undo" | "edit.redo"))) {
+        return Err(("the steps undid or redid edits themselves".into(), 0, None));
+    }
+    for made in 0..changed {
+        let last = (made > 0).then(|| now.clone());
         let mut params = Map::new();
         params.insert("scope".into(), Value::String("agent".into()));
-        let undone = kits.execute(Caller::Agent, view.kit_id, &view.document_id, "edit.undo", params).await.map_err(|error| error.to_string())?;
+        let undone = match kits.execute(Caller::Agent, view.kit_id, &view.document_id, "edit.undo", params).await {
+            Ok(undone) => undone,
+            Err(error) => return Err((error.to_string(), made, last)),
+        };
         if !undone.changed {
-            return Err("the kit had nothing more to undo".into());
+            return Err(("the kit had nothing more to undo".into(), made, last));
         }
-        now = undone.document.ok_or("the document was closed while undoing")?;
+        now = match undone.document {
+            Some(document) => document,
+            None => return Err(("the document was closed while undoing".into(), made + 1, None)),
+        };
     }
     Ok(now)
 }
@@ -6407,6 +6598,167 @@ mod tests {
                 .err()
                 .unwrap_or_else(|| panic!("a time is refused"));
         assert!(time.message.contains("`at.time` is not taken"), "{}", time.message);
+    }
+
+    /// Motion's native file operations run before the editor's steps (R2): the answer lists them at
+    /// their places in the call and says when one ran ahead of a step given before it; a failure
+    /// lists the ones that ran as `completed` (they stay), beside what the editor rolled back.
+    #[test]
+    fn native_steps_that_ran_are_reported_where_they_stand() {
+        let native = vec![(1, json!({ "command": "media.probe", "changed": false })), (3, json!({ "command": "media.trim", "changed": false }))];
+        let positions = [0, 2];
+        // The editor rolled its two steps back: the native ones stay, in the call's order.
+        let told = json!({ "step": 1, "completed": [], "rolledBack": [{ "command": "layer.add" }] });
+        let failure =
+            KitToolError::new(ErrorCode::COMMAND_FAILED, "failed").with_output(json!({ "completed": [], "rolledBack": told["rolledBack"] }));
+        let failure = with_native_failure(failure, &native, &positions);
+        let output = failure.output.clone().unwrap_or_default();
+        assert_eq!(commands_of(&output["completed"]), ["media.probe", "media.trim"], "{output}");
+        assert_eq!(commands_of(&output["rolledBack"]), ["layer.add"], "{output}");
+        assert!(
+            failure.message.contains("step 1 (`media.probe`), step 3 (`media.trim`) ran before the editor's steps")
+                && failure.message.contains("stay"),
+            "{}",
+            failure.message
+        );
+        // A native step that fails after another ran: that one stays, no editor step ran.
+        let failed = native_failed(KitToolError::new(ErrorCode::Failed, "step 3 (`media.trim`): no such file.").at(Some(3)), &native[..1]);
+        assert_eq!(commands_of(&failed.output.clone().unwrap_or_default()["completed"]), ["media.probe"]);
+        assert!(failed.message.contains("none of the editor's steps ran"), "{}", failed.message);
+        // Success: in the call's order, and the answer says a native step ran ahead.
+        let mut answer = json!({ "completed": [{ "command": "layer.add" }, { "command": "layer.set" }], "saved": true });
+        with_native_answer(&mut answer, native.clone(), &positions);
+        assert_eq!(commands_of(&answer["completed"]), ["layer.add", "media.probe", "layer.set", "media.trim"], "{answer}");
+        assert!(answer["note"].as_str().is_some_and(|note| note.contains("before the editor's steps")), "{answer}");
+        // Native steps given first ran in order: nothing to say.
+        let mut answer = json!({ "completed": [{ "command": "layer.add" }] });
+        with_native_answer(&mut answer, vec![(0, json!({ "command": "media.probe" }))], &[1]);
+        assert!(answer.get("note").is_none(), "{answer}");
+        // A terminal close: every native step ran; `notRun` counts the editor's steps that did not.
+        let mut answer = json!({ "completed": [{ "command": "file.close", "result": { "closed": true } }] });
+        with_native_answer(&mut answer, native, &[0, 2]);
+        assert_eq!((answer["completed"].as_array().map(Vec::len), answer["notRun"].clone()), (Some(3), json!(1)), "{answer}");
+    }
+
+    fn commands_of(list: &Value) -> Vec<String> {
+        list.as_array().into_iter().flatten().filter_map(|entry| entry["command"].as_str().map(str::to_owned)).collect()
+    }
+
+    fn view_with(summary: &str) -> DocumentView {
+        DocumentView {
+            kit_id: "kit.x",
+            document_id: "d1".to_owned(),
+            path: Some("a.x".to_owned()),
+            title: "a.x".to_owned(),
+            format: "x".to_owned(),
+            read_only: false,
+            dirty: true,
+            can_undo: true,
+            can_redo: false,
+            conflict: false,
+            version: 1,
+            summary: summary.to_owned(),
+            details: Map::new(),
+            warnings: Vec::new(),
+        }
+    }
+
+    /// A failed run on a document with unsaved edits (R2): `completed` lists only steps whose edits
+    /// stay, `rolledBack` only steps taken back. An undo made only in part, or one after which the
+    /// document is not as it was before the call, lists neither and says which steps stay is not
+    /// known; no undo made keeps every step as `completed`.
+    #[test]
+    fn a_rollback_reports_only_what_it_knows() {
+        let view = view_with("before");
+        let done = vec![json!({ "command": "text.append" }), json!({ "command": "text.append" }), json!({ "command": "text.append" })];
+        let report = |restored: Restored| rollback_report("a.x", done.clone(), &restored, &view);
+        // Two of three undos made, then the kit had nothing more to undo.
+        let partly = undone_outcome(&view, 3, Err(("the kit had nothing more to undo".to_owned(), 2, Some(view_with("partly")))), None);
+        let (told, output) = report(partly);
+        assert!(output.get("completed").is_none() && output.get("rolledBack").is_none(), "{output}");
+        assert!(told.contains("is not known") && told.contains("2 of the 3 undo(s)"), "{told}");
+        assert_eq!(output["document"]["summary"], "partly", "the document as it is now: {output}");
+        // Every undo made, but the document differs from its version before the call.
+        let differs = undone_outcome(&view, 3, Ok(view_with("after")), Some(false));
+        let (told, output) = report(differs);
+        assert!(output.get("completed").is_none() && output.get("rolledBack").is_none(), "{output}");
+        assert!(told.contains("did not return the document to its state before the call"), "{told}");
+        // Every undo made and the document as before (or no version to check it by).
+        for unchanged in [Some(true), None] {
+            let (told, output) = report(undone_outcome(&view, 3, Ok(view_with("before")), unchanged));
+            assert_eq!((output["completed"].clone(), output["rolledBack"].as_array().map(Vec::len)), (json!([]), Some(3)), "{output}");
+            assert!(told.contains("were rolled back"), "{told}");
+        }
+        // No undo made: every step stays.
+        let (told, output) = report(undone_outcome(&view, 3, Err(("a system write is in no undo history".to_owned(), 0, None)), None));
+        assert_eq!(output["completed"].as_array().map(Vec::len), Some(3), "{output}");
+        assert!(output.get("rolledBack").is_none() && told.contains("could not be rolled back"), "{told}");
+    }
+
+    /// Every refusal is checked before anything runs, and the earliest step's is answered (C7):
+    /// a later step's `at.time`, run-context or editor-only refusal never hides an earlier step's
+    /// own error, and for one step its own error comes first.
+    #[tokio::test]
+    async fn the_earliest_steps_refusal_is_answered() {
+        let manifest = json!({ "id": "kit.earliest", "name": "Earliest", "version": "0.1.0", "formats": [{ "role": "edit", "extensions": ["earliest"] }],
+            "agent": { "prefix": "earliest", "on": "none", "editorOnly": { "shape.insert": "shape.add" } } });
+        let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        crate::definitions::register([&kit]);
+        let acts = std::collections::HashMap::new();
+        let index = |steps: Value| {
+            context::plan_for(kit, steps.as_array().map_or(&[][..], Vec::as_slice), None, &acts, true)
+                .err()
+                .map(|error| (error.index, error.message))
+                .unwrap_or_else(|| panic!("refused: {steps}"))
+        };
+        let bad = json!({ "command": "shape.set", "params": 5 });
+        let (at, message) = index(json!([bad, { "command": "shape.set", "at": { "time": 2 } }]));
+        assert_eq!(at, Some(0), "{message}");
+        assert!(message.contains("`params` is 5"), "{message}");
+        let (at, message) = index(json!([bad, { "command": "shape.set", "on": ["shape:1"] }]));
+        assert_eq!(at, Some(0), "{message}");
+        let (at, message) = index(json!([{ "command": "shape.set", "as": "a" }, { "command": "shape.set", "params": { "id": "$b" } }, bad]));
+        assert_eq!(at, Some(1), "{message}");
+        // One step: its own error, then its context's, then its time's.
+        let (at, message) = index(json!([{ "command": "shape.set", "params": 5, "on": ["shape:1"], "at": { "time": 2 } }]));
+        assert_eq!(at, Some(0));
+        assert!(message.contains("`params` is 5"), "{message}");
+        let (_, message) = index(json!([{ "command": "shape.set", "on": ["shape:1"], "at": { "time": 2 } }]));
+        assert!(message.contains("`on` is not taken"), "{message}");
+        // An editor-only command is refused before the kit is asked anything, after an earlier
+        // step's own refusal.
+        let kits = KitManager::new(Some(std::env::temp_dir()), vec![(kit, None)]);
+        let kits = &kits;
+        let refused = |steps: Value| async move {
+            let input = json!({ "path": "a.earliest", "steps": steps });
+            let refused = call(kits, "earliest_run", &input).await.unwrap_or_else(|| panic!("a tool")).err().unwrap_or_else(|| panic!("refused"));
+            (refused.index, refused.message)
+        };
+        let (at, message) = refused(json!([bad, { "command": "shape.insert" }])).await;
+        assert_eq!(at, Some(0), "{message}");
+        let (at, message) = refused(json!([{ "command": "shape.set", "at": { "time": 1 } }, { "command": "shape.insert" }])).await;
+        assert_eq!(at, Some(0), "{message}");
+        assert!(message.contains("`at.time` is not taken"), "{message}");
+        let (at, message) = refused(json!([{ "command": "shape.set" }, { "command": "shape.insert", "at": { "time": 1 } }])).await;
+        assert_eq!(at, Some(1), "{message}");
+        assert!(message.contains("`shape.insert` is the editor's"), "{message}");
+    }
+
+    /// An agent's `edit.undo` or `edit.redo` whose `params` is not an object is refused at its
+    /// step as any other command's (S3), not run with the value replaced.
+    #[test]
+    fn an_undo_whose_params_are_not_an_object_is_refused() {
+        crate::definitions::fixture_kits();
+        let manifest = json!({ "id": "kit.undoparams", "name": "X", "formats": [{ "id": "x", "extensions": ["undoparams"], "role": "edit" }], "agent": { "prefix": "undoparams" } });
+        let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        for params in [json!("agent"), json!(3), json!([])] {
+            let steps = in_agent_scope(&[json!({ "command": "text.append" }), json!({ "command": "edit.undo", "params": params })]);
+            assert_eq!(steps[1]["params"], params, "left as given");
+            let refused = context::plan_for(kit, &steps, None, &Default::default(), true).err().unwrap_or_else(|| panic!("refused: {params}"));
+            assert_eq!((refused.code, refused.index), (ErrorCode::InvalidParams, Some(1)), "{}", refused.message);
+        }
+        let steps = in_agent_scope(&[json!({ "command": "edit.redo", "params": null })]);
+        assert_eq!(steps[0]["params"], json!({ "scope": "agent" }));
     }
 
     /// A parameter that names objects of a type whose tool ids carry a prefix says that id form

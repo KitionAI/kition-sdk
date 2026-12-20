@@ -81,7 +81,7 @@ impl KitsState {
             let lock = Arc::new(kition_document_store::StoreLock::open(store.root()));
             // The headless documents' comments parts are written under the same hold.
             self.kits.share_store_lock(Arc::clone(&lock));
-            self.documents = Some(Arc::new(Documents { store: store.clone(), lock }));
+            self.documents = Some(Arc::new(Documents { store: store.clone(), lock, writes: std::sync::Mutex::default() }));
         }
         self
     }
@@ -399,11 +399,20 @@ async fn install_editor(State(state): State<KitsState>, _caller: RequireToken, J
 // decides whether a KDM state still belongs to its file. A stored state that does not read is an
 // error (`500`, `unreadable`), never "none", so the kit tells the person and does not write over
 // it (document-data standard D5, D18).
+//
+// The data's version is the version of the stored KDM state (any kit's): a read answers it in
+// `Kition-Data-Version` (absent when no KDM state is stored), and a write names the one it read in
+// `Kition-Expected-Data-Version` (`none` when none was stored). A write whose expected version is
+// not the stored one is refused (`409`, `conflict`, with the stored `version`), so the later of two
+// editors never replaces what the other committed (document-data standard D7); the page then reads
+// the data again.
 
 /// The document data the KDM state routes keep, and this server's hold on the store's writer lock.
 pub struct Documents {
     pub store: kition_document_store::DocumentStore,
     pub lock: Arc<kition_document_store::StoreLock>,
+    /// Held across a write's check of the expected version and the write itself.
+    writes: std::sync::Mutex<()>,
 }
 
 impl Drop for Documents {
@@ -418,6 +427,12 @@ const KDM_STATE_VERSION_HEADER: &str = "kition-kdm-state-version";
 const COMMENTS_LENGTH_HEADER: &str = "kition-comments-length";
 /// On a read: `none` when the answer is the comments part alone (no KDM state of the asking kit).
 const KDM_STATE_HEADER: &str = "kition-kdm-state";
+/// On a read: the version of the stored KDM state (any kit's); absent when none is stored.
+const DATA_VERSION_HEADER: &str = "kition-data-version";
+/// On a write: the data version the page read (`none`: none was stored).
+const EXPECTED_DATA_VERSION_HEADER: &str = "kition-expected-data-version";
+/// A write's `Kition-Expected-Data-Version` for data with no stored KDM state.
+const NO_DATA_VERSION: &str = "none";
 
 #[derive(Deserialize)]
 struct KdmStateQuery {
@@ -425,11 +440,8 @@ struct KdmStateQuery {
     kit: String,
 }
 
-fn documents(state: &KitsState) -> ApiResult<&Documents> {
-    state
-        .documents
-        .as_deref()
-        .ok_or_else(|| ApiError::new(404, 40403, "this server keeps no KDM states").with_data(json!({ "reason": "unsupported" })))
+fn documents(state: &KitsState) -> ApiResult<&Arc<Documents>> {
+    state.documents.as_ref().ok_or_else(|| ApiError::new(404, 40403, "this server keeps no KDM states").with_data(json!({ "reason": "unsupported" })))
 }
 
 /// A store failure as the page reads it: `read-only` while another process (Kition Desktop) holds
@@ -472,14 +484,21 @@ async fn read_kdm_state(State(state): State<KitsState>, _caller: RequireToken, Q
         // No state yet: a comments part stored alone (standard D5), if any.
         None => Some(documents.store.read_comments(&file_id).map_err(|error| store_error(path, &error))?),
     };
+    let data_version = entry.as_ref().and_then(|entry| http::HeaderValue::from_str(&entry.version).ok());
+    let versioned = |mut response: Response| {
+        if let Some(version) = &data_version {
+            response.headers_mut().insert(DATA_VERSION_HEADER, version.clone());
+        }
+        response
+    };
     if let Some(comments) = alone {
-        let Some(comments) = comments else { return Ok(none()) };
+        let Some(comments) = comments else { return Ok(versioned(none())) };
         let mut response =
             ([(header::CONTENT_TYPE, "application/octet-stream".to_owned()), (header::CACHE_CONTROL, "no-store".to_owned())], frame(&[], &comments))
                 .into_response();
         response.headers_mut().insert(COMMENTS_LENGTH_HEADER, http::HeaderValue::from(comments.len()));
         response.headers_mut().insert(KDM_STATE_HEADER, http::HeaderValue::from_static("none"));
-        return Ok(response);
+        return Ok(versioned(response));
     }
     let Some(entry) = entry else { return Ok(none()) };
     let stamp = entry.meta["fileStamp"].as_str().unwrap_or_default().to_owned();
@@ -495,7 +514,7 @@ async fn read_kdm_state(State(state): State<KitsState>, _caller: RequireToken, Q
     if !comments.is_empty() {
         response.headers_mut().insert(COMMENTS_LENGTH_HEADER, http::HeaderValue::from(comments.len()));
     }
-    Ok(response)
+    Ok(versioned(response))
 }
 
 /// `PUT /kits/kdm-state?path=&kit=`: keeps the KDM state `kit`'s editor saved with `path`, written
@@ -533,17 +552,32 @@ async fn write_kdm_state(
         return Err(ApiError::new(400, 40006, "a KDM state write names the version its snapshot holds (Kition-Kdm-State-Version, base64)"));
     };
     let stamp = headers.get(FILE_STAMP_HEADER).and_then(|value| value.to_str().ok()).unwrap_or_default().to_owned();
+    // The data version the page read: `Some(None)` when none was stored, `None` when it names none.
+    let expected = match headers.get(EXPECTED_DATA_VERSION_HEADER).map(http::HeaderValue::to_str) {
+        None => None,
+        Some(Ok(NO_DATA_VERSION)) => Some(None),
+        Some(Ok(version)) => Some(Some(version.to_owned())),
+        Some(Err(_)) => return Err(ApiError::new(400, 40009, "Kition-Expected-Data-Version is the data version a read answered, or `none`")),
+    };
     let documents = documents(&state)?;
     let access = kition_document_store::Access::of(&documents.lock);
-    let store = documents.store.clone();
+    let held = Arc::clone(documents);
     let (path_owned, kit) = (path.to_owned(), query.kit.clone());
     let (snapshot, blobs) = (snapshot.to_vec(), blobs.to_vec());
     let written = tokio::task::spawn_blocking(move || {
+        let _writing = held.writes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let store = &held.store;
         let file_id = store.assign_file_id(&path_owned)?;
+        let stored = store.read_entry(&file_id)?;
+        if let Some(expected) = &expected
+            && expected.as_deref() != stored.as_ref().map(|entry| entry.version.as_str())
+        {
+            return Ok(Err(stored.map(|entry| entry.version)));
+        }
         let meta = json!({ "fileId": file_id, "kit": kit, "path": path_owned, "fileStamp": stamp });
         let comments = match comments {
             Some(given) => given,
-            None => match store.read_entry(&file_id)? {
+            None => match stored {
                 Some(entry) => entry.comments,
                 // A part stored alone, before any state (standard D5), stays too.
                 None => store.read_comments(&file_id)?,
@@ -551,11 +585,21 @@ async fn write_kdm_state(
         };
         let write =
             kition_document_store::Write { meta: &meta, snapshot: &snapshot, version: &version, blobs: Some(&blobs), comments: comments.as_deref() };
-        store.write_entry(access, &file_id, kition_document_store::Save { write, checkpoint: None })
+        store.write_entry(access, &file_id, kition_document_store::Save { write, checkpoint: None }).map(Ok)
     })
     .await
     .map_err(|error| ApiError::new(500, 50000, error.to_string()))?;
-    let saved = written.map_err(|error| store_error(path, &error))?;
+    let saved = match written.map_err(|error| store_error(path, &error))? {
+        Ok(saved) => saved,
+        Err(current) => {
+            return Err(ApiError::new(
+                409,
+                40914,
+                format!("the document data of `{path}` changed since it was read (another editor committed it): read it again, then write"),
+            )
+            .with_data(json!({ "reason": "conflict", "version": current })));
+        }
+    };
     Ok(ok(json!({ "path": path, "bytes": body.len(), "version": saved.written.version })))
 }
 

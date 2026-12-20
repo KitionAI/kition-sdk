@@ -11,7 +11,10 @@
  * - `host/kdmStateRead`, `host/kdmStateWrite`: the KDM state the editor keeps for its document and
  *   the comments part written with it (UI-R8), in the workspace's document data
  *   (`/api/v1/kits/kdm-state`, the part at the body's end, `Kition-Comments-Length`); a state the gateway cannot read or
- *   keep is an error the kit tells the person about, never "none"; the gateway keeps no checkpoints
+ *   keep is an error the kit tells the person about, never "none"; a write goes over the data's
+ *   version the editor last read or wrote (`Kition-Expected-Data-Version`, document-data standard
+ *   D7), and one the gateway refuses because another editor committed since is the editor's
+ *   `conflict`: it reads the data again and saves once more; the gateway keeps no checkpoints
  *   (no capability `checkpoints`);
  * - `host/viewStateRead`, `host/viewStateWrite`: the person's view state of the document, in the
  *   gateway's own data outside the workspace (`/api/v1/kits/view-state`).
@@ -144,8 +147,15 @@ export function unpackViewState(packed: ArrayBuffer): KitViewState {
   return bytes.byteLength ? { state: state as Record<string, unknown>, bytes } : { state: state as Record<string, unknown> }
 }
 
+/**
+ * What an editor holds of its document: the file's version it read or wrote (`version`), and the
+ * document data's version it last read or committed (`data`; `null`: none was stored; absent: not
+ * read yet).
+ */
+export type Held = { version: string | null; data?: string | null }
+
 /** The host handlers for the kit `kit` editing `document`, read-only or not. */
-export function hostHandlers(gateway: Gateway, kit: string, document: string, readOnly: boolean, held: { version: string | null }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'kdmStateRead' | 'kdmStateWrite' | 'viewState'> {
+export function hostHandlers(gateway: Gateway, kit: string, document: string, readOnly: boolean, held: Held): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'kdmStateRead' | 'kdmStateWrite' | 'viewState'> {
   const own = (wanted: string) => {
     const path = cleanPath(wanted)
     if (path !== document) throw new Error(`${wanted} is not this editor's document`)
@@ -182,8 +192,10 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
     kdmStateRead: async ({ path: wanted }) => {
       const path = own(wanted)
       const response = await gateway.fetch(`api/v1/kits/kdm-state?${new URLSearchParams({ path, kit })}`)
+      if (response.status !== 204 && !response.ok) await read(response)
+      // A write goes over this version from now on.
+      held.data = response.headers.get('kition-data-version')
       if (response.status === 204) return null
-      if (!response.ok) await read(response)
       const unpacked = unpackKdmState(await response.arrayBuffer(), response.headers.get('kition-file-stamp') ?? '', Number(response.headers.get('kition-comments-length') ?? 0) || 0)
       // The comments part alone: the gateway keeps no KDM state of this kit for the file.
       if (response.headers.get('kition-kdm-state') === 'none') return unpacked?.comments ? { comments: unpacked.comments } : null
@@ -196,17 +208,29 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
       // The comments part goes in the same request, so the gateway commits it with the KDM state:
       // `null` deletes the stored part (a length of 0), absent keeps it (no length).
       const part = comments ? new TextEncoder().encode(JSON.stringify(comments)) : comments === null ? new Uint8Array() : null
+      // Over the data's version the editor last read or wrote (the kit reads its KDM state when it
+      // opens the document; a write before any read names none).
+      const expected: Record<string, string> = held.data === undefined ? {} : { 'Kition-Expected-Data-Version': held.data ?? 'none' }
       const response = await gateway.fetch(`api/v1/kits/kdm-state?${new URLSearchParams({ path, kit })}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/octet-stream',
           'Kition-File-Stamp': fileStamp,
           'Kition-Kdm-State-Version': base64(version),
+          ...expected,
           ...(part ? { 'Kition-Comments-Length': String(part.byteLength) } : {}),
         },
         body: packKdmState({ snapshot, blobs }, part),
       })
-      await read(response)
+      try {
+        const written = await read<{ version?: string } | null>(response)
+        if (written?.version) held.data = written.version
+      } catch (error) {
+        // Another editor committed since this one read: the editor's data conflict. Nothing is
+        // merged here; the version stays the one read until the editor reads the data again.
+        if (error instanceof GatewayError && error.reason === 'conflict') throw new KitRpcError(-32000, `the document data of ${path} changed elsewhere since it was read`, { reason: 'conflict' })
+        throw error
+      }
     },
     // The person's, not the document's: kept for a read-only document too (UI-S4).
     viewState: {

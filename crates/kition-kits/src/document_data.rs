@@ -17,8 +17,9 @@
 //!
 //! Only the store's writer writes (`.kition/data/store.lock`): a host that holds the lock
 //! (`kition serve`, [`KitManager::share_store_lock`]) writes under it; another takes it for the
-//! write and lets it go. While Kition Desktop holds it the part is not kept (logged). Any other
-//! reason the part is not kept comes back in the save's result (`DocumentView::warnings`).
+//! write and lets it go. While another app (Kition Desktop) holds it the part is not kept. Every
+//! reason the part is not kept comes back in the save's result (`DocumentView::warnings`), and is
+//! logged.
 //! A kit that serves neither method keeps none.
 
 use std::collections::HashSet;
@@ -132,9 +133,8 @@ fn unknown_command(answer: &Result<Value, ClientError>) -> bool {
 }
 
 /// After a headless save of the workspace file `path`: keeps the document's comments part. The
-/// answer is a warning for the save's result when they are not kept for a reason the person or
-/// agent should know (logged too); `None` when they are kept, the kit keeps none, or Kition
-/// Desktop holds the store (it keeps the data while it runs; logged).
+/// answer is a warning for the save's result when they are not kept (logged too), another app
+/// holding the store included (standard D18); `None` when they are kept or the kit keeps none.
 pub(crate) async fn keep(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str) -> Option<String> {
     let (Some(store), Some(root)) = (kits.document_store(), kits.workspace_dir()) else { return None };
     let warn = |why: String| {
@@ -162,21 +162,38 @@ pub(crate) async fn keep(kits: &KitManager, kit: &KitDefinition, running: &Runni
         Err(error) => return warn(format!("the comments of {path} could not be listed, so they were not kept beside it: {error}")),
     };
     let list = if list.is_array() { json!({ "threads": list }) } else { list };
-    let file = root.join(path);
-    let (Some(sha256), Ok(metadata)) = (file_sha256(&file), std::fs::metadata(&file)) else {
-        return warn(format!("the saved file {path} could not be read, so its comments were not kept beside it"));
-    };
-    let part = match KitionComments::from_list(role_of(kit, path), &sha256, &list) {
-        Ok(part) => part,
-        Err(why) => return warn(format!("the comments of {path} are not a comments part, so they were not kept beside it: {why}")),
-    };
     let state = running.request(Caller::User, "model.state", json!({ "documentId": document_id })).await;
     let headless_state = match &state {
         Ok(answer) => decoded(answer),
         Err(_) => None,
     };
+    keep_listed(store, root, kits.store_lock().map(|lock| &**lock), kits.held_data(), kit, path, &list, headless_state).and_then(warn)
+}
+
+/// [`keep`] once the document's comments are listed (`list`, `comment.list`'s answer) and its
+/// headless KDM state read: writes them as the part of `path` under `lock` (the host's hold on the
+/// store), else under a hold taken for the write. The answer is why they were not kept.
+#[allow(clippy::too_many_arguments)]
+fn keep_listed(
+    store: &DocumentStore,
+    root: &Path,
+    lock: Option<&StoreLock>,
+    held: &Held,
+    kit: &KitDefinition,
+    path: &str,
+    list: &Value,
+    headless_state: Option<(Vec<u8>, Vec<u8>, String)>,
+) -> Option<String> {
+    let file = root.join(path);
+    let (Some(sha256), Ok(metadata)) = (file_sha256(&file), std::fs::metadata(&file)) else {
+        return Some(format!("the saved file {path} could not be read, so its comments were not kept beside it"));
+    };
+    let part = match KitionComments::from_list(role_of(kit, path), &sha256, list) {
+        Ok(part) => part,
+        Err(why) => return Some(format!("the comments of {path} are not a comments part, so they were not kept beside it: {why}")),
+    };
     let stamp = file_stamp(&metadata);
-    let written = match kits.store_lock() {
+    let written = match lock {
         Some(lock) => write(store, Access::of(lock), kit, path, &part, &stamp, headless_state),
         None => {
             let lock = StoreLock::open(root);
@@ -187,13 +204,14 @@ pub(crate) async fn keep(kits: &KitManager, kit: &KitDefinition, running: &Runni
     };
     let error = written.err()?;
     if error.to_string().starts_with(STORE_READ_ONLY) {
-        eprintln!("[kition] {}: the comments of {path} are not kept beside it while another app holds the document store: {error}", kit.id);
-        return None;
+        return Some(format!(
+            "the comments of {path} were not kept beside it: another app (such as Kition Desktop) holds the workspace's document data, so this save wrote the file only"
+        ));
     }
     if is_damaged(&error) {
-        kits.held_data().hold(path);
+        held.hold(path);
     }
-    warn(format!("the comments of {path} were not kept beside it: {error}"))
+    Some(format!("the comments of {path} were not kept beside it: {error}"))
 }
 
 /// `model.state`'s snapshot, blobs and version.
@@ -323,6 +341,28 @@ mod tests {
         let refused = write(&store, Access::ReadOnly, kit(), "a.memo", &first, "\"4-2\"", None);
         assert!(refused.is_err());
         assert_eq!(entry(&store, "a.memo").comments, Some(second.to_json()));
+    }
+
+    /// While another app holds the workspace's document store, a save keeps no comments part and
+    /// its answer says so (standard D18), as for every other reason they are not kept.
+    #[test]
+    fn a_held_store_is_a_warning_of_the_save() {
+        let temp = ok(tempfile::tempdir());
+        let root = temp.path().join("workspace");
+        ok(std::fs::create_dir_all(&root));
+        ok(std::fs::write(root.join("a.memo"), b"text"));
+        let store = DocumentStore::new(&root);
+        let list = json!({ "threads": [{ "id": "thread:t1", "anchor": { "page": "p1" }, "resolved": false,
+            "comments": [{ "id": "comment:c1", "author": "u_1", "body": "Kept?" }] }] });
+        let holder = StoreLock::open(&root);
+        assert!(holder.is_writer());
+        let held = Held::default();
+        let warning = keep_listed(&store, &root, None, &held, kit(), "a.memo", &list, None);
+        assert!(warning.as_deref().is_some_and(|why| why.contains("another app") && why.contains("a.memo")), "{warning:?}");
+        assert_eq!(ok(store.file_id("a.memo")).and_then(|file_id| ok(store.read_comments(&file_id))), None, "nothing written");
+        holder.release();
+        assert_eq!(keep_listed(&store, &root, None, &held, kit(), "a.memo", &list, None), None, "kept once the store is free");
+        assert!(ok(store.file_id("a.memo")).and_then(|file_id| ok(store.read_comments(&file_id))).is_some());
     }
 
     /// A part that is the stored one still rewrites the entry when the file changed since the entry
