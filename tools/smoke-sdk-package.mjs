@@ -254,7 +254,7 @@ console.log(JSON.stringify({ kdmState: typeof kdm.KdmState?.load, parseSchema: t
   // A host app's page (as Kition Desktop's) importing the KDM, sync, the object model and the
   // extension host together: one KDM, counted by a schema error each copy of its code has once.
   const kdms = (files) => files.map(({ text }) => text).join('\n').split(KDM_MARKER).length - 1
-  const host = await bundle('page-host', `import { KdmState } from '${SDK}/kdm'\nimport { SyncClient } from '${SDK}/sync'\nimport { openDocument, portFromConnection } from '${SDK}/script'\nimport '${SDK}/script/kits'\nimport { ExtensionHost, iframeSandbox } from '${SDK}/extensions'\nimport { WORKER_RUNTIME } from '${SDK}/extensions/runtime'\nwindow.used = { KDM state, SyncClient, openDocument, portFromConnection, ExtensionHost, iframeSandbox, WORKER_RUNTIME }\n`)
+  const host = await bundle('page-host', `import { KdmState } from '${SDK}/kdm'\nimport { SyncClient } from '${SDK}/sync'\nimport { openDocument, portFromConnection } from '${SDK}/script'\nimport '${SDK}/script/kits'\nimport { ExtensionHost, iframeSandbox } from '${SDK}/extensions'\nimport { WORKER_RUNTIME } from '${SDK}/extensions/runtime'\nwindow.used = { KdmState, SyncClient, openDocument, portFromConnection, ExtensionHost, iframeSandbox, WORKER_RUNTIME }\n`)
   assert.equal(kdms(host), 1, `a page importing ${SDK}/kdm, /sync, /script, /script/kits, /extensions and /extensions/runtime holds one KDM`)
   const hostBytes = host.reduce((sum, { text }) => sum + Buffer.byteLength(text), 0)
   pass(`a page importing ${SDK}/kdm, /sync, /script, /script/kits, /extensions and /extensions/runtime: one KDM (${(hostBytes / 1e6).toFixed(2)} MB of JavaScript in ${host.length} files)`)
