@@ -5,6 +5,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.9
+
 - `KitTemplates 1.0`, kit and headless side: a new document from a template.
   - The engine contract member `instantiate_format(bytes, format, params)` (engine rule E23):
     `KitDocument::instantiate_format`, exported by `export_kit_document!` as the static
