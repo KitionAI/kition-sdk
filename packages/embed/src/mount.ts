@@ -36,9 +36,29 @@ export type EmbedDependencies = {
    * draft's review and the agent's object-model calls use the page's or the bundled kit's schema.
    */
   packageSchema?: (url: string) => Promise<object | undefined>
+  /**
+   * Reads the kit package's manifest (`kit.json` at the URL given), for which formats keep their
+   * comments only in the comments part (`collaboration.comments.home`). Without it, or when it
+   * cannot be read, every format is taken to be such a format.
+   */
+  packageManifest?: (url: string) => Promise<object | undefined>
 }
 
-const DEFAULT_DEPENDENCIES: EmbedDependencies = { mountKit, packageSchema: fetchPackageSchema }
+const DEFAULT_DEPENDENCIES: EmbedDependencies = { mountKit, packageSchema: fetchPackageSchema, packageManifest: fetchPackageSchema }
+
+/**
+ * Whether a file named `name` keeps its comments only in the document's comments part (`home`),
+ * by the kit's `kit.json` `collaboration.comments.home`, or in the file itself (`mirror`: `.docx`,
+ * `.xlsx`, `.pptx`, `.pdf`, `.psd`, a `.k*` file). A manifest that is not this kit's, or none,
+ * answers `home`, the role whose comments a page without document data would lose.
+ */
+export function commentRoleOf(name: string, kitId: string, manifest: object | undefined): 'home' | 'mirror' {
+  const read = manifest as { id?: unknown; collaboration?: { comments?: { home?: unknown } } } | undefined
+  if (!read || read.id !== kitId) return 'home'
+  const home = read.collaboration?.comments?.home
+  const extension = extensionOf(name)
+  return Array.isArray(home) && home.some((entry) => typeof entry === 'string' && entry.replace(/^\./, '').toLowerCase() === extension) ? 'home' : 'mirror'
+}
 
 /**
  * How long, after a new document's first save, the editor waits for the kit to hand its document
@@ -180,6 +200,13 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   let dirty = false
   // A new document's first save: settled once the kit handed its document data to the new file.
   let handover = deferred()
+  let manifest: Promise<object | undefined> | null = null
+  /** The comment role of a new document's format (`commentRoleOf`), from the kit package's `kit.json`, read once. */
+  async function commentRole(name: string) {
+    const read = dependencies.packageManifest
+    manifest ??= read ? read(new URL('kit.json', base).href).catch(() => undefined) : Promise.resolve(undefined)
+    return commentRoleOf(name, kit.id, await manifest)
+  }
 
   function dropFrame() {
     frame?.remove()
@@ -205,10 +232,12 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     const sentLocale = locale
     const sentUi = ui
     // Who comments, for a kit that keeps comment threads, once the page names the person. A new
-    // document's comments are handed to its file at the first save through `storage.documentData`;
-    // a page without it would lose them when the saved file opens again, so commenting is off until
-    // then, and the person is told why (document data D8, D18).
-    const commentsOff = template !== null && !documentData
+    // document in a format whose comments live only in the comments part (`home`) hands them to its
+    // file at the first save through `storage.documentData`; a page without it would lose them when
+    // the saved file opens again, so commenting is off until then, and the person is told why
+    // (document data D8, D18). A format that holds its comments (`mirror`) keeps them in the bytes
+    // the first save writes, so commenting stays on.
+    const commentsOff = template !== null && !documentData && (await commentRole(template.name)) === 'home'
     const comments = options.identity || openMode === 'comment' || commentsOff ? { me: user?.id ?? null, ...(user?.name ? { name: user.name } : {}), canComment: openMode !== 'view' && !commentsOff } : undefined
     if (commentsOff) setTimeout(() => !destroyed && emit('notify', { level: 'info', message: 'Comments are off for this new document: this page keeps no comments for it.' }))
     const mounted = await dependencies.mountKit(next, {

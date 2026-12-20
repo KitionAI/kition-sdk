@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-template-comments-mirror
+feature: sdk.template.embed
+intent: >-
+  Without storage.documentData, a new document from a template keeps commenting on before its first
+  save when its format holds its comments (mirror: .docx, .xlsx, .pptx, .pdf, .psd, a .k* file),
+  because the first save writes them into the file; commenting is off, with a notice, only for a
+  format whose comments live only in the comments part (home, the kit package's kit.json
+  collaboration.comments.home), or when that manifest cannot be read.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: KitTemplates 1.0 review (TPL-B6-fix3), license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, "keeps commenting on without document data"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-19"

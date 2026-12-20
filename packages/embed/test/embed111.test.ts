@@ -170,6 +170,33 @@ describe('KitEmbed 1.11: a new document from a template (EM35)', () => {
     await vi.waitFor(() => expect(notices.some((notice) => /Comments are off/.test(notice))).toBe(true))
   })
 
+  it('keeps commenting on without document data for a format that holds its comments (mirror), off for one whose comments live only in the comments part (home)', async () => {
+    const manifest = { id: 'kit.note', collaboration: { comments: { home: ['.md', '.markdown'] } } }
+    const open = async (name: string, read: object | null = manifest) => {
+      const notices: string[] = []
+      const kit = templateKit()
+      const mountKit = vi.fn(kit.mountKit)
+      const packageManifest = vi.fn(async (_url: string) => read ?? undefined)
+      const provider = templates({ read: async () => ({ name, bytes: new TextEncoder().encode('template') }) })
+      const opened = await mountEmbed(document.body.appendChild(document.createElement('div')), { kit: KIT, template: { id: 'trip' }, templates: provider, storage: memoryStorage().storage }, { mountKit, packageManifest })
+      opened.on('notify', (notice) => notices.push(notice.message))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      return { comments: (mountKit.mock.calls[0]![1] as MountOptions).document.comments, notices, packageManifest }
+    }
+    // Mirror: the first save writes the comments into the file's bytes.
+    const mirror = await open('Trip.knotet')
+    expect(mirror.comments?.canComment ?? true).toBe(true)
+    expect(mirror.notices.some((notice) => /Comments are off/.test(notice))).toBe(false)
+    expect(mirror.packageManifest).toHaveBeenCalledWith('https://kits.example.com/note-ui/kit.json')
+    // Home: only the comments part would hold them, and this page keeps none.
+    const home = await open('Trip.md')
+    expect(home.comments).toMatchObject({ canComment: false })
+    expect(home.notices.some((notice) => /Comments are off/.test(notice))).toBe(true)
+    // A manifest that cannot be read, or is another kit's: taken as home.
+    expect((await open('Trip.knotet', null)).comments).toMatchObject({ canComment: false })
+    expect((await open('Trip.knotet', { ...manifest, id: 'kit.doc' })).comments).toMatchObject({ canComment: false })
+  })
+
   it('applies the page\'s static mode after the first save when it answers no permissions', async () => {
     const { editor, kit, mounted } = setUp({ identity: undefined, permissions: { mode: 'comment' } })
     const opened = await editor
