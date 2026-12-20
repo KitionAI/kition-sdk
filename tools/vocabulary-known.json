@@ -11,7 +11,7 @@
   "C1|film|param|graphics.resetDuration duration|time|s",
   "C1|layout|param|file.export advanceSeconds|time|s",
   "C1|layout|param|file.export advanceSeconds|unitInName|advanceSeconds",
-  "C1|pdf|param|view.rotate degrees|angleDirection|counterClockwise",
+  "C1|pdf|param|view.rotate angle|angleDirection|counterClockwise",
   "C1|photo|param|file.print paper|length|pt",
   "C1|photo|param|opacity|crossKitKind|boolean",
   "C1|photo|param|select.colorRange fuzziness|ratio|percent",
