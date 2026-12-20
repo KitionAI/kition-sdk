@@ -33,7 +33,10 @@ part alone, or `null`; `checkStoredDocumentData` (`packages/kit-ui-protocol`) de
 whether it is one of these, and anything else is data that cannot be read. `useKitDocument` gives
 the session its one permission to commit document data (`none`, `reading`, `consumed`,
 `conflict`): only a read whose data the engine took in makes it `consumed`, and the session
-commits only then. `KitEngine.open` starts the engine in a Web Worker and opens the file with
+commits only then. Only the latest opening of the document (an open, a reload, a read again after a
+conflict) changes that permission, and the host is read in the order asked: a reload superseded
+meanwhile that finishes late changes neither the permission nor the data version a commit goes
+over. `KitEngine.open` starts the engine in a Web Worker and opens the file with
 what was stored:
 
 1. **The file first.** The file is the record of the content.
@@ -133,7 +136,13 @@ with the version it read as `expected`. Then `document_data::keep` writes the co
 (`comment.list`) for the file just saved, over the generation the document read: `home` for an
 extension the kit's `kit.json` names in `collaboration.comments.home`, `mirror` otherwise. Idle
 reclaim and shutdown save and keep the same way; a process whose data is not kept is not
-reclaimed.
+reclaimed. A kit that confirms it has no `comment.list` has nothing pending, so its process can be
+reclaimed. When the file of a clean document whose comments are still to be kept changes on disk,
+the comments are listed first and brought into the document read again (`before_reread`,
+`carry_across`); when they cannot be listed, the document is not read again, so it keeps them. Save
+As onto a file that already has stored data writes the target once; the conflict on the target's
+data is a warning of the save, and that keep is not tried again when the document moves to the
+target.
 
 **What can go wrong.**
 
@@ -177,7 +186,13 @@ draft's saved bytes (`model.save`, or the copy) over the file. A merge of a KDM-
 keeps the draft's comments part beside the file as a save does, over the generation the fork read
 (`draft.json` `dataRead`, `dataGeneration`). When it could not, the file is merged, the draft is
 kept, and the answer carries `warnings` and `draftKept: true`; a fork that did not read the data,
-and a copy of the file, leave the stored part as it is.
+and a copy of the file, leave the stored part as it is. Every merge answers `sha256` and the
+versions it left, `versions: { file, data }` (the merged file's SHA-256, and the data's version
+after its own commit, or as found): a comparison of a kept draft with those versions holds only the
+merge's own changes. Merging a kept draft again is a plain merge, which is refused as `stale`; the
+person then chooses to merge with overwrite, naming the versions compared. A comparison whose
+original does not read (`versions.file: null`) offers only Discard, and no merge is offered without
+a comparison that read.
 
 **What can go wrong.** In a page, a merge where both sides changed the same thing is refused,
 naming each collision, and changes nothing; a person who may not edit cannot merge (`read-only`),

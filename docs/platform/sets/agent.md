@@ -373,7 +373,9 @@ trusting that its commands did what it meant.
   merge keeps the draft's comments only over that generation (an overwrite
   over the versions the person compared), and a draft that did not read the
   data writes no comments over it. A merge whose comments were not kept
-  merges the file and keeps the draft. A merge is refused while the file's
+  merges the file and keeps the draft. A merge answers the versions it left
+  (the file's hash and the data's generation), so a comparison of a draft it
+  kept with those versions holds only the merge's own changes. A merge is refused while the file's
   document holds unsaved edits or data not kept (`unsaved`). Merge and
   discard are the person's actions, never agent tools (A14).
 - **A17** *Drafts and the object model.* A batch on a draft goes to the
@@ -455,9 +457,9 @@ kition-kits-mcp --schemas | --list-kits | --help
 
   | Command | Prints |
   | --- | --- |
-  | `drafts list` | `[{ version: 1, path, kit, mode: 'kdmState' \| 'file', kdmStateError?, dataRead: 'read' \| 'none' \| 'unknown', dataGeneration?, listsComments, state: 'open' \| 'ready', baseSha256, created, updated, stale, changed, versions }]` (times in Unix milliseconds; `changed` lists `file` and `data` when each changed since the draft began, `stale` when it lists any; `versions` is `{ file, data }`, the file's SHA-256 and the data's version, `none` for nothing stored, `null` when it does not read; `path` is the one the file id is bound to now; `kdmStateError`, in `file` mode, the kit's error that kept the draft from forking the file's KDM state) |
+  | `drafts list` | `[{ version: 1, path, kit, mode: 'kdmState' \| 'file', kdmStateError?, dataRead: 'read' \| 'none' \| 'unknown', dataGeneration?, listsComments, state: 'open' \| 'ready', baseSha256, created, updated, stale, changed, versions }]` (times in Unix milliseconds; `changed` lists `file` and `data` when each changed since the draft began, `stale` when it lists any; `versions` is `{ file, data }`, the file's SHA-256 and the data's version, `none` for nothing stored, `null` when the file, or the file id's manifest, does not read (the data's version is read from the manifest alone); `path` is the one the file id is bound to now; `kdmStateError`, in `file` mode, the kit's error that kept the draft from forking the file's KDM state) |
   | `drafts compare <path> [--previews]` | `{ path, kit, mode, state, stale, changed, versions, diff, diffUnavailable?, summary: { base?, draft? }, previews?: { base?, draft? } }`: `diff` is the bounded A13 comparison (`{ created, changed, moved, deleted, texts, truncated?, renumbered? }`) for any declared object model in either mode; `null` with a reason when unavailable; previews are base64 PNG |
-  | `drafts merge <path> [--overwrite [--file-version <sha256> --data-version <version>]]` | `{ path, merged: true, sha256, warnings?, draftKept? }` (`warnings`: why the comments part was not kept beside the merged file, or why the draft could not be removed; `draftKept: true` with them, the draft stays). `--overwrite` alone replaces a changed file; changed comments need the `versions` a comparison answered, and the merge is refused as `stale` again when either moved since |
+  | `drafts merge <path> [--overwrite [--file-version <sha256> --data-version <version>]]` | `{ path, merged: true, sha256, versions, warnings?, draftKept? }` (`versions`: `{ file, data }` as the merge left them, as compare names them, so a comparison of a kept draft with those versions holds only the merge's own changes; `warnings`: why the comments part was not kept beside the merged file, or why the draft could not be removed; `draftKept: true` with them, the draft stays; merging it again is a plain merge, refused as `stale`, then an overwrite naming the versions compared). `--overwrite` alone replaces a changed file; changed comments need the `versions` a comparison answered, and the merge is refused as `stale` again when either moved since |
   | `drafts discard <path>` | `{ path, discarded: true }`, or `{ path, discarded: false, warnings }` when the draft could not be removed |
 
   Compare keeps at most 50 objects and 50 entries per nested list; long values use the receipt's

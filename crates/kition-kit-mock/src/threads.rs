@@ -50,11 +50,10 @@ fn replace(kdm_state: &mut KdmState, threads: &[Value], origin: &Origin) -> Resu
                     tx.delete(tag)?;
                 }
             }
-            let mut at = is_thread.iter().filter(|thread| !**thread).count();
-            for thread in threads {
+            let kept = is_thread.iter().filter(|thread| !**thread).count();
+            for (offset, thread) in threads.iter().enumerate() {
                 let tag = tx.create("Tag", Map::from_iter([("name".to_owned(), json!(thread.to_string()))]))?;
-                tx.list_insert(&root, "tags", at, &tag)?;
-                at += 1;
+                tx.list_insert(&root, "tags", kept + offset, &tag)?;
             }
             Ok(())
         })

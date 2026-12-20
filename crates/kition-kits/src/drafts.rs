@@ -61,7 +61,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use kition_document_store::{DocumentStore, FileLock, Generation};
 
-use crate::document_data::{Kept, Read};
+use crate::document_data::{Keeping, Read};
 use kition_kdm::tool_ids::ToolIds;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -932,14 +932,14 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool, reviewed: Opt
             Some(generation) => {
                 kits.grant_read(kit, &id, path, Read::At(generation)).await;
                 match kits.keep_document_data_outcome(kit, path, &id).await {
-                    Kept::Kept => {}
+                    Keeping::Kept => {}
                     // A kit that lists no comments now, though it listed them when the draft forked:
                     // the draft's comments were not kept.
-                    Kept::Unlisted if meta["listsComments"] != false => warnings.push(format!(
+                    Keeping::Unlisted if meta["listsComments"] != false => warnings.push(format!(
                         "the kit did not list the draft's comments, so they were not kept beside {path}; the draft keeps them"
                     )),
-                    Kept::Unlisted => {}
-                    Kept::NotKept(why) => warnings.push(why),
+                    Keeping::Unlisted => {}
+                    Keeping::NotKept(why) => warnings.push(why),
                 }
                 // What the draft's document holds after keeping: the generation it committed, or
                 // the one it was granted when nothing was committed.

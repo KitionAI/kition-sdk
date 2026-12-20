@@ -757,10 +757,15 @@ impl KitManager {
     /// `document_id` (its comments part), as a save of it to `path` does
     /// ([`crate::document_data::keep_outcome`]): whether the comments were kept, the kit keeps
     /// none, or they were not kept.
-    pub(crate) async fn keep_document_data_outcome(&self, kit: &'static KitDefinition, path: &str, document_id: &str) -> crate::document_data::Kept {
+    pub(crate) async fn keep_document_data_outcome(
+        &self,
+        kit: &'static KitDefinition,
+        path: &str,
+        document_id: &str,
+    ) -> crate::document_data::Keeping {
         let running = match self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await {
             Ok(running) => running,
-            Err(error) => return crate::document_data::Kept::NotKept(format!("the comments of {path} were not kept beside it: {error}")),
+            Err(error) => return crate::document_data::Keeping::NotKept(format!("the comments of {path} were not kept beside it: {error}")),
         };
         crate::document_data::keep_outcome(self, kit, &running, path, document_id).await
     }

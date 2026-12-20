@@ -64,7 +64,9 @@ part that does (`Kition-Kdm-State: unreadable`) reaches the editor as a read fai
 the part, which the editor reconciles. The page writes before any read only when the gateway
 answers `204` (nothing stored for this kit), over that version, and after a read that failed it
 writes nothing. A write's answer gives the next version (`version`, `null` for nothing stored);
-`warnings` in it are logged in the console, since `host/kdmStateWrite` has no member for them.
+`warnings` in it (a write the store holds as committed, with a step after the commit that failed)
+are logged in the console, since `host/kdmStateWrite` has no member for them. A write that committed
+nothing is a failure, whose `data.version` is the generation still stored.
 When another writer of the same file (an editor, a headless save, a draft's merge) committed since,
 the gateway refuses the write (`409 conflict`) and the page hands that to the editor as its data
 conflict: the file's save stands, and the person chooses to keep their edits (the data is read
@@ -177,11 +179,16 @@ draft is always a headless draft, even when the file is open). After a merge the
 merged file, also one made outside the page (a host's review card). A merge refused as `stale`
 compares again, says whether the file, its comments or both changed since the draft forked, and
 offers "Merge and overwrite" instead, which names the `versions` that comparison read (the gateway
-refuses it again when either moved since); without a comparison that read, nothing is merged or
-overwritten, and the draft can still be discarded. With unsaved edits in the editor, Merge is
-refused until they are saved; so is one the gateway refuses as `unsaved`, which the review says. A
-merge that kept its draft (`draftKept`: its comments were not kept) shows its warnings and leaves
-the review open, the editor taking the merged file, to merge again or discard. A discard the gateway
+refuses it again when either moved since). Nothing is merged or overwritten without a comparison
+that read, nor when the comparison's original does not read (`versions.file: null`): the draft can
+then only be discarded. With unsaved edits in the editor, Merge is refused until they are saved; so
+is one the gateway refuses as `unsaved`, which the review says. A merge that kept its draft
+(`draftKept`: its comments were not kept, or the draft could not be removed) shows its warnings and
+leaves the review open, the editor taking the merged file, to merge again or discard. Its answer
+names the versions the merge left (`versions: { file, data }`): a comparison of the kept draft with
+those versions holds only that merge's own changes and shows no change notice; a version that
+differs is shown as a change. Merging again is a plain merge, which the gateway refuses as `stale`;
+the person then chooses "Merge and overwrite", with the versions compared. A discard the gateway
 answers `discarded: false` keeps the review on the draft, with its warnings.
 
 Leaving the page with unsaved edits asks first (`beforeunload`). A host that closes the frame

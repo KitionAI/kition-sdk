@@ -681,7 +681,7 @@ await drafts.merge(draft.path) // the person approved: the draft becomes the fil
 | --- | --- |
 | `drafts list` | `{ drafts: [{ path, kit, mode, state, baseSha256, dataRead, created, updated, stale, changed, versions }] }`; a draft's `path` is the one its file id is bound to now |
 | `drafts compare <path> [--previews]` | `{ path, kit, mode, state, stale, changed, versions, diff, summary: { base, draft }, previews? }`; `diff` is `{ created, changed, moved, deleted, texts, truncated?, renumbered? }`, using the receipt vocabulary and ids for any declared object model; otherwise `null` with `diffUnavailable` |
-| `drafts merge <path> [--overwrite [--file-version <sha256> --data-version <version>]]` | `{ path, merged, sha256, warnings?, draftKept? }`; a draft of the KDM state keeps its comments part beside the file as a save does, over the data the fork read; when it could not (or the fork did not read the data), the file is merged, the draft is kept (`draftKept: true`) and `warnings` says why. Refused as `stale` when the file or its comments changed since the draft forked, and as `unsaved` while the file's headless document holds unsaved edits or data not kept |
+| `drafts merge <path> [--overwrite [--file-version <sha256> --data-version <version>]]` | `{ path, merged, sha256, versions, warnings?, draftKept? }`; a draft of the KDM state keeps its comments part beside the file as a save does, over the data the fork read; when it could not (or the fork did not read the data, or the draft could not be removed), the file is merged, the draft is kept (`draftKept: true`) and `warnings` says why. `versions` is `{ file, data }` as the merge left them: a comparison of a kept draft with those versions holds only the merge's own changes. Refused as `stale` when the file or its comments changed since the draft forked, and as `unsaved` while the file's headless document holds unsaved edits or data not kept |
 | `drafts discard <path>` | `{ path, discarded }`; `discarded: false` with `warnings` when the draft could not be removed |
 
 Compare keeps at most 50 objects, 50 entries per nested list, and 80 Unicode characters per
@@ -690,14 +690,17 @@ File copies export and pair their states. See [the comparison shape and limits](
 
 What changed since the fork is said for the file and its document data apart: `changed` lists
 `file`, `data` or both, `stale` is true when it lists any, and `versions` is `{ file, data }`, the
-file's SHA-256 and the data's version (`none` for nothing stored, `null` when it does not read).
+file's SHA-256 (`null` when the file does not read) and the data's version, read from the file id's
+manifest alone (`none` for nothing stored, `null` when the manifest does not read).
 `dataRead` in `draft.json` says what the fork read of the data: `read` (at `dataGeneration`),
 `none` (nothing was stored) or `unknown` (it did not read, the kit could not bring it in, or the
 draft is a copy of the file); a fork that did not read the data never writes comments over it, with
 or without overwrite. `--overwrite` alone replaces only a changed file; changed comments are
 replaced only when the overwrite names the `versions` compare answered (`--file-version`,
 `--data-version`, `null` for data that did not read), and the merge is refused as `stale` again when
-either moved since.
+either moved since. After a merge that kept its draft, merging again is a plain merge, which is
+refused as `stale` (the file is the merged one now); the person then merges with overwrite, naming
+the versions of a comparison that read.
 
 A refusal prints `{ "error": { code, message, data? } }` and exits with status 1 (`not-found`,
 `stale` with `changed` and `versions` in `data`, `unsaved`, `invalid`, or a tool's error code). A

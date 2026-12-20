@@ -699,7 +699,7 @@ fn independent_stores_of_one_workspace_share_the_critical_section() {
     let read = ok(first.write_entry(W, &id, save(&meta, b"s0", "v", None))).written.generation;
     let (sender, receiver) = std::sync::mpsc::channel();
     let committed = std::thread::scope(|scope| {
-        let committed = ok(first.with_entry(&id, |dir| {
+        ok(first.with_entry(&id, |dir| {
             // The first writer compared `read` and has not published yet: the second one starts.
             let (other, other_meta, other_id, sender) = (second.clone(), meta.clone(), id.clone(), sender.clone());
             scope.spawn(move || {
@@ -711,8 +711,7 @@ fn independent_stores_of_one_workspace_share_the_critical_section() {
             assert!(receiver.try_recv().is_err(), "the second writer ran inside the first one's critical section");
             let write = Write { meta: &meta, snapshot: b"first", version: "v", blobs: None, comments: None };
             entry::write(&root, dir, &id, &write, Some(read)).map(|written| written.generation)
-        }));
-        committed
+        }))
     });
     let second_result = receiver.recv().unwrap_or_else(|error| panic!("{error}"));
     let error = second_result.err().unwrap_or_else(|| panic!("both writers committed over one generation"));

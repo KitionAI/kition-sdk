@@ -317,12 +317,17 @@ document moves between them and an embedded editor without conversion:
   in again; a document whose kit process was replaced, or that the kit read again from a changed
   file, reads the data again before it writes; a clean reused document follows stored data that
   moved on. Every path that saves a document keeps its data: a save, idle reclaim, shutdown. A kit
-  process holding data a save did not keep is not reclaimed while it cannot be kept.
+  process holding data a save did not keep is not reclaimed while it cannot be kept; a kit that
+  confirms it has no `comment.list` has nothing to keep, and its process can be reclaimed. When the
+  file of a clean document whose comments are still to be kept changes on disk, they are listed
+  first and carried across the reread; when they cannot be listed, the document is not read again.
 - **Headless saves say what was not kept.** When `kition mcp` or `kition serve` saves a document
   and cannot keep its comments part (the stored part did not read or could not be brought in,
   another writer committed since the document read, the comments could not be listed, the store
   failed, or another application such as Kition Desktop holds the store's writer lock), the save's
-  answer carries `warnings`, and the stored data is left as it was. Merging an agent's draft of the
+  answer carries `warnings`, and the stored data is left as it was. Save As onto a file that
+  already has stored data writes the target once, and the conflict on the target's data is a
+  warning of the save. Merging an agent's draft of the
   KDM state keeps the part as a save does, over the data the draft read when it forked; when that
   data changed since, the merge is refused as `stale`, and when the comments are not kept the file
   is merged, the draft is kept, and the answer says so (`draftKept`, `warnings`). A draft that did

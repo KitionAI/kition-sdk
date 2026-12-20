@@ -351,7 +351,7 @@ pub(crate) async fn carry_across(kits: &KitManager, kit: &KitDefinition, running
 
 /// What [`keep_outcome`] did with a document's comments.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Kept {
+pub(crate) enum Keeping {
     /// Kept beside the file (or what is stored is already them).
     Kept,
     /// The kit lists no comments (`comment.list` is none of its commands): it keeps none.
@@ -365,18 +365,18 @@ pub(crate) enum Kept {
 /// holding the store included (standard D18); `None` when they are kept or the kit keeps none.
 pub(crate) async fn keep(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str) -> Option<String> {
     match keep_outcome(kits, kit, running, path, document_id).await {
-        Kept::Kept | Kept::Unlisted => None,
-        Kept::NotKept(why) => Some(why),
+        Keeping::Kept | Keeping::Unlisted => None,
+        Keeping::NotKept(why) => Some(why),
     }
 }
 
 /// [`keep`], saying whether the comments were kept, the kit keeps none, or they were not kept.
-pub(crate) async fn keep_outcome(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str) -> Kept {
-    let (Some(store), Some(root)) = (kits.document_store(), kits.workspace_dir()) else { return Kept::Unlisted };
+pub(crate) async fn keep_outcome(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str) -> Keeping {
+    let (Some(store), Some(root)) = (kits.document_store(), kits.workspace_dir()) else { return Keeping::Unlisted };
     let incarnation = running.incarnation(document_id);
     let warn = |why: String| {
         eprintln!("[kition] {}: {why}", kit.id);
-        Kept::NotKept(why)
+        Keeping::NotKept(why)
     };
     // Listed first, also for a session that did not read the stored data: a kit that confirms it
     // lists no comments has none to keep (the stored data stays as it is), so nothing stays pending.
@@ -395,7 +395,7 @@ pub(crate) async fn keep_outcome(kits: &KitManager, kit: &KitDefinition, running
         // A kit that lists no comments keeps no part (and deletes none it did not read).
         Err(_) if unknown_command(&answer) => {
             kits.held_data().kept(document_id, path, &incarnation, None, None);
-            return Kept::Unlisted;
+            return Keeping::Unlisted;
         }
         Err(_) if unread => return warn(unread_warning(path)),
         Err(error) => return warn(format!("the comments of {path} could not be listed, so they were not kept beside it: {error}")),
@@ -406,7 +406,7 @@ pub(crate) async fn keep_outcome(kits: &KitManager, kit: &KitDefinition, running
     // No list at all (a command that answers nothing): the kit lists no comments.
     if list.is_null() {
         kits.held_data().kept(document_id, path, &incarnation, None, None);
-        return Kept::Unlisted;
+        return Keeping::Unlisted;
     }
     let list = if list.is_array() { json!({ "threads": list }) } else { list };
     let state = running.request(Caller::User, "model.state", json!({ "documentId": document_id })).await;
@@ -416,7 +416,7 @@ pub(crate) async fn keep_outcome(kits: &KitManager, kit: &KitDefinition, running
     };
     let lock = kits.store_lock().map(|lock| &**lock);
     match keep_listed(store, root, lock, kits.held_data(), kit, path, (document_id, &incarnation), &list, headless_state) {
-        None => Kept::Kept,
+        None => Keeping::Kept,
         Some(why) => warn(why),
     }
 }

@@ -252,17 +252,17 @@ that fails leaves the image out ([what a write changed](../sdk/agent.md#what-a-w
 ## Drafts
 
 `draft: true`, or `--drafts` unless the call says `draft: false`, sends the edits to the draft of
-the file (`run_on_draft`). The workspace keeps one headless draft per file, shared by every agent
-connection. On `kition mcp` and `kition gateway` the draft is headless even when an editor has the
-file open (`kits.headless_drafts()`). `drafts.rs` keeps it in the file's document data,
-`.kition/data/<fileId>/drafts/`: a fork of the file's KDM state (`model.export`, `model.open`) in
-`kdmState` mode, or a copy of the file in `file` mode when the fork fails. Draft edits run like a
-headless run on that document and are stored in the draft after each run that completed steps,
-never in the file. The agent calls `<prefix>_draft_ready`; only the person merges or discards
+the file (`run_on_draft`). All agent connections share one draft per file. On `kition mcp` and
+`kition gateway` it is headless even with the file open in an editor (`kits.headless_drafts()`).
+`drafts.rs` keeps it in the file's document data, `.kition/data/<fileId>/drafts/`: a fork of the
+file's KDM state (`model.export`, `model.open`) in `kdmState` mode, or a copy of the file in `file`
+mode when the fork fails. A draft run that completed steps stores them in the draft, never in the
+file. The agent calls `<prefix>_draft_ready`; only the person merges or discards
 (`kition mcp drafts`, the gateway's `/api/v1/kits/drafts`). A merge is `stale` when the file or its
 data changed since the fork, unless the person overwrites (changed comments only with the
-`versions` compared), `unsaved` while the document holds work not kept, and keeps the draft when
-its comments are not kept ([drafts](../sdk/agent.md#drafts); [document data](../standards/document-data.md) D11).
+`versions` compared), and `unsaved` while the document holds work not kept; it keeps the draft when
+its comments are not kept, and answers the `versions` it left, so a comparison of a kept draft with
+them holds only its own changes ([drafts](../sdk/agent.md#drafts); [document data](../standards/document-data.md) D11).
 
 ## The save
 

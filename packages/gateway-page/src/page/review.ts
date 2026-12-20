@@ -41,8 +41,11 @@ export type Comparison = {
   previews?: { base?: string; draft?: string }
 }
 
-/** What `POST /api/v1/kits/drafts/merge` answers. */
-export type MergeAnswer = { path: string; merged: boolean; sha256: string; warnings?: string[]; draftKept?: boolean }
+/**
+ * What `POST /api/v1/kits/drafts/merge` answers: `versions`, the versions the merge left (`{ file, data }`,
+ * as a comparison names them; absent from an older gateway).
+ */
+export type MergeAnswer = { path: string; merged: boolean; sha256: string; versions?: { file: string | null; data: string | null }; warnings?: string[]; draftKept?: boolean }
 
 /** How many entries of each list the review shows before "and N more". */
 const LISTED = 50
@@ -136,13 +139,15 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
     discard.disabled = on || !discardable
   }
   /**
-   * The file a merge wrote while keeping the draft (`draftKept`, its `sha256`): a comparison whose
-   * `versions.file` is exactly that file reports `changed: ["file"]` because of that merge, which the
-   * review does not call a change made elsewhere. Any other difference is shown, and merging again
-   * is a plain merge: the gateway refuses it as `stale`, and the overwrite it then offers is the
-   * person's choice after seeing what changed.
+   * What a merge that kept the draft (`draftKept`) left: the versions it answers, or (an older gateway
+   * that answers none) the file it wrote (`sha256`). A comparison whose `versions` equal the merge's
+   * in both members holds only that merge's own changes, which the review does not call changes made
+   * elsewhere; each member that differs is shown as a change. Without the merge's versions only a
+   * `file` change whose `versions.file` is the merged file is set aside. Merging again is a plain
+   * merge: the gateway refuses it as `stale`, and the overwrite it then offers is the person's choice
+   * after seeing what changed.
    */
-  let keptFile: string | null = null
+  let keptMerge: { file: string; versions?: MergeAnswer['versions'] } | null = null
   const notice = (testId: string, title: string, lines: string[] = []) => {
     kept.replaceChildren(h('p', {}, title), ...lines.map((line) => h('p', {}, line)))
     kept.setAttribute('data-testid', testId)
@@ -178,10 +183,19 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
       // Which changed: the comparison's, else the refusal's, else a stale file, or (refused while
       // the file is not stale) its comments.
       const changed: string[] | undefined = comparison.changed?.length ? comparison.changed : (refused?.changed ?? comparison.changed)
-      // The file the kept merge wrote, and only that file, is not a change made elsewhere.
-      const merged = !refused && keptFile !== null && comparison.versions?.file === keptFile
-      const file = (changed ? changed.includes('file') : comparison.stale) && !merged
-      const data = changed ? changed.includes('data') : Boolean(refused) && !file
+      const since = refused ? null : keptMerge
+      let file: boolean
+      let data: boolean
+      if (since?.versions && comparison.versions) {
+        // Since the kept merge, what changed is what is no longer the version the merge left.
+        file = comparison.versions.file !== since.versions.file
+        data = comparison.versions.data !== since.versions.data
+      } else {
+        // The file the kept merge wrote, and only that file, is not a change made elsewhere.
+        const merged = since !== null && comparison.versions?.file === since.file
+        file = (changed ? changed.includes('file') : comparison.stale) && !merged
+        data = changed ? changed.includes('data') : Boolean(refused) && !file
+      }
       if (file && data) showStale('staleBoth')
       else if (file) showStale('stale')
       else if (data || refused) showStale('staleComments')
@@ -215,7 +229,7 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
         // why; no overwrite is offered as if it would change that.
         toast(t('mergedDraftKept'), 'warning', warnings.join('\n'))
         notice('draft-kept', t('mergedDraftKept'), warnings)
-        keptFile = answer.sha256
+        keptMerge = { file: answer.sha256, versions: answer.versions }
         plain()
         hooks.onKept?.()
         void load()
