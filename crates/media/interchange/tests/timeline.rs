@@ -387,3 +387,93 @@ fn every_typed_member_round_trips_through_open_timeline_io_without_extension_val
     let blank = Clip::new(d.id, d.item, &d.name, d.label, d.start, d.duration, d.source_in);
     assert_eq!(format!("{:?}", d), format!("{:?}", Clip { link: d.link, ..blank }));
 }
+
+/// What the timeline types is no product's own: a kit reads it from another kit's OpenTimelineIO
+/// document. The ids, the effect descriptions and the extension values stay their producer's.
+#[test]
+fn typed_members_are_read_from_another_producers_open_timeline_io() {
+    let mut t = timeline();
+    let seq = t.sequence_mut(100).unwrap();
+    (seq.width, seq.height, seq.par, seq.sample_rate) = (1280, 720, (10, 11), 96_000);
+    seq.ext = Some(json!({"own": 1}));
+    seq.markers.push(kition_media_timeline::Marker {
+        id: 500,
+        start: Tick(3),
+        duration: Tick(7),
+        name: "Act".into(),
+        comment: String::new(),
+        kind: kition_media_timeline::MarkerKind::Chapter,
+        color: Label::Forest,
+    });
+    let v = &mut seq.video_tracks[0];
+    (v.locked, v.ext) = (true, Some(json!({"own": 2})));
+    let c = &mut v.clips[0];
+    c.transform.position = animated(Value::Point(Point::new(100.5, -20.0)), Value::Point(Point::new(640.0, 360.0)), Interpolation::Bezier);
+    c.transform.scale = Property::number(0.5);
+    c.transform.rotation = Property::number(15.0);
+    c.opacity = Property::number(0.25);
+    c.blend = BlendMode::Screen;
+    c.label = Label::Teal;
+    c.effects.push(effect("glow", "Glow", EffectKind::Video, vec![param("amount", "Amount", 7.0)]));
+    let want = c.clone();
+    let x = &mut v.transitions[0];
+    x.standard = Some(StandardTransition::Wipe(WipeFrom::North));
+    x.effect = effect("edge", "Edge Sweep", EffectKind::VideoTransition, vec![]);
+    let a = &mut seq.audio_tracks[0];
+    a.volume = -3.0;
+    a.clips[0].volume = Property::number(-6.0);
+    a.clips[0].gain = 4.5;
+
+    let (otio, _) = exported(&t, Format::Otio);
+    let (read, report) = import(&otio, Format::Otio, None, &other_producer(), &TestCatalog).unwrap();
+    let got = read.sequence(read.sequences[0]).unwrap();
+    assert_eq!((got.width, got.height, got.par, got.sample_rate), (1280, 720, (10, 11), 96_000));
+    let m = &got.markers[0];
+    assert_eq!((m.start, m.duration, m.kind, m.color), (Tick(3), Tick(7), kition_media_timeline::MarkerKind::Chapter, Label::Forest));
+    let v = &got.video_tracks[0];
+    assert!(v.locked);
+    let c = &v.clips[0];
+    assert_eq!((&c.transform.position, &c.transform.scale), (&want.transform.position, &want.transform.scale));
+    assert_eq!((&c.transform.rotation, &c.opacity, c.blend, c.label), (&want.transform.rotation, &want.opacity, want.blend, want.label));
+    let a = &got.audio_tracks[0];
+    assert_eq!((a.volume, a.clips[0].volume.clone(), a.clips[0].gain), (-3.0, Property::number(-6.0), 4.5));
+    assert!(c.link.is_some() && c.link == a.clips[0].link, "linked picture and sound stay linked");
+
+    // Only its producer knows an effect by its description; a standard transition is the reader's own.
+    assert!(c.effects.is_empty() && report.mentions("glow"), "{report}");
+    let x = &v.transitions[0];
+    assert_eq!((x.effect.id.as_str(), x.standard), ("mix", Some(StandardTransition::Wipe(WipeFrom::North))));
+    assert_eq!((&got.ext, &v.ext, &c.ext), (&None, &None, &None), "another producer's own data is not read");
+}
+
+/// Two nested sequences of one name are two sequences for a reader that is not their producer too,
+/// and one played twice is one.
+#[test]
+fn nested_sequences_of_one_name_stay_apart_for_another_producer() {
+    let mut t = timeline();
+    let mut nested = |id: u64, source: i64| {
+        let mut seq = Sequence::new(640, 360, RATE, false);
+        let mut v = Track::new(id + 1, TrackKind::Video, "Video 1".into());
+        v.clips.push(Clip::new(id + 2, 200, "Shot", Label::Iris, Tick(0), RATE.tick_of(20), RATE.tick_of(source)));
+        seq.video_tracks.push(v);
+        t.items.insert(id, kition_media_timeline::Item { id, name: "Inner".into(), label: Label::Forest, kind: ItemKind::Sequence(Box::new(seq)) });
+    };
+    nested(600, 0);
+    nested(700, 40);
+    let track = &mut t.sequence_mut(100).unwrap().video_tracks[0];
+    track.transitions.clear();
+    track.clips = [600, 700, 600]
+        .into_iter()
+        .zip(0i64..)
+        .map(|(item, i)| Clip::new(800 + i as u64, item, "Inner", Label::Iris, RATE.tick_of(i * 20), RATE.tick_of(20), Tick(0)))
+        .collect();
+    let (otio, _) = exported(&t, Format::Otio);
+    for reader in [producer(), other_producer()] {
+        let (read, _) = import(&otio, Format::Otio, None, &reader, &TestCatalog).unwrap();
+        let clips = &read.sequence(read.sequences[0]).unwrap().video_tracks[0].clips;
+        assert_eq!(clips[0].item, clips[2].item, "{}", reader.name);
+        assert_ne!(clips[0].item, clips[1].item, "{}", reader.name);
+        let source = |c: &Clip| read.sequence(c.item).unwrap().video_tracks[0].clips[0].source_in;
+        assert_eq!((source(&clips[0]), source(&clips[1])), (Tick(0), RATE.tick_of(40)), "{}", reader.name);
+    }
+}

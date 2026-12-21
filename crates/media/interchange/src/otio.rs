@@ -7,12 +7,12 @@
 //!
 //! Times are written as frames at the sequence rate (`rate` is the exact rate as a float, e.g.
 //! 23.976023976023978) and read back exactly by snapping the rate to its rational form. What OTIO
-//! has no schema for round-trips through the producer's metadata (`metadata.<namespace>`): the
-//! sequence settings, labels, links, groups, a clip's fixed properties (transform, opacity, blend
-//! mode, time remapping, volume, channel volume, pan, gain) with their keyframes, effect
-//! descriptions, track state, media info, generators; and, under `ext`, the producer's own data
-//! (each object's `ext`), which is never mixed with the typed members. The layout is in the crate
-//! README ("OpenTimelineIO metadata").
+//! has no schema for is in each object's metadata, in two places. What the timeline types (sequence
+//! settings, labels, links, groups, a clip's fixed properties with their keyframes, track state,
+//! media info, generators, standard transitions) is under [`SHARED`], which every kit reads. What
+//! only its producer understands (its item ids, its effect descriptions and, under `ext`, its own
+//! data: each object's `ext`) is under `metadata.<namespace>`, which only that producer reads. The
+//! layout is in the crate README ("OpenTimelineIO metadata").
 //! Nested sequences are `Stack` items inside tracks; a clip's effects are `Effect` items.
 
 use std::collections::HashMap;
@@ -77,12 +77,17 @@ fn schema_name(v: &Value) -> &str {
     schema(v).split('.').next().unwrap_or("")
 }
 
-/// The producer's metadata object of an OTIO object.
+/// The members under a namespace of an OTIO object's metadata.
 fn fc<'v>(v: &'v Value, ns: &str) -> Option<&'v Value> {
     v.get("metadata").and_then(|m| m.get(ns))
 }
 
-/// The producer's metadata object: an object's typed members, and its `ext` (the producer's own
+/// The members the timeline types, in an object's metadata.
+fn shared(v: &Value) -> Option<&Value> {
+    fc(v, SHARED)
+}
+
+/// A producer's own members of an object, and its `ext` (the producer's own
 /// data) under `ext`, so that neither can stand for the other.
 fn with_ext(mut typed: Value, ext: Option<&Value>) -> Value {
     if let (Value::Object(m), Some(e)) = (&mut typed, ext) {
@@ -97,7 +102,7 @@ fn ext_of(meta: Option<&Value>) -> Option<Value> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Typed values in the producer's metadata
+// Typed values in the metadata
 // ---------------------------------------------------------------------------------------------
 
 /// A number; NaN (an automatic point coordinate) is `null`.
@@ -338,12 +343,8 @@ fn read_fixed(c: &mut Clip, m: &Value) {
     }
 }
 
-/// `{namespace: value}`.
-fn ns_object(ns: &str, v: Value) -> Value {
-    let mut m = Map::new();
-    m.insert(ns.to_string(), v);
-    Value::Object(m)
-}
+/// The metadata namespace of the members the timeline types: no product's own, read by every kit.
+const SHARED: &str = "kition-timeline";
 
 /// An effect's display name, or its id when the kit gave it none.
 fn name_of(v: &Value) -> String {
@@ -404,21 +405,27 @@ pub(crate) fn export(t: &Timeline, seq: u64, opts: &ExportOptions, producer: &Pr
         "OTIO_SCHEMA": "Timeline.1",
         "name": name,
         "global_start_time": rt(rate.tick_of(seq.start_timecode), rate),
-        "metadata": x.ns(x.seq_meta(seq_id)),
+        "metadata": x.seq_meta(seq_id),
         "tracks": stack,
     });
     serde_json::to_string_pretty(&tl).map_err(|e| Error::Other(e.to_string()))
 }
 
 impl Exp<'_, '_> {
-    fn ns(&self, v: Value) -> Value {
-        ns_object(&self.producer.namespace, v)
+    /// An object's metadata: the timeline's typed members, and the producer's own (left out when
+    /// there are none).
+    fn meta(&self, shared: Value, own: Value) -> Value {
+        let mut m = Map::new();
+        m.insert(SHARED.into(), shared);
+        if own.as_object().is_some_and(|o| !o.is_empty()) {
+            m.insert(self.producer.namespace.clone(), own);
+        }
+        Value::Object(m)
     }
 
     fn seq_meta(&self, id: u64) -> Value {
         let Some((it, s)) = self.p.item(id).and_then(|it| Some((it, it.as_sequence()?))) else { return json!({}) };
         let mut m = json!({
-            "item": id,
             "label": it.label,
             "start_timecode": s.start_timecode,
             "width": s.width,
@@ -431,7 +438,7 @@ impl Exp<'_, '_> {
         if let Some(e) = s.extent {
             m["extent_ticks"] = json!(e.0);
         }
-        with_ext(m, s.ext.as_ref())
+        self.meta(m, with_ext(json!({"item": id}), s.ext.as_ref()))
     }
 
     /// The `Stack` for a sequence; `range` = (source in, duration) when nested in a track.
@@ -456,7 +463,7 @@ impl Exp<'_, '_> {
             "effects": [],
             "markers": markers,
             "enabled": true,
-            "metadata": if range.is_some() { self.ns(self.seq_meta(id)) } else { json!({}) },
+            "metadata": if range.is_some() { self.seq_meta(id) } else { json!({}) },
         })
     }
 
@@ -486,7 +493,7 @@ impl Exp<'_, '_> {
             "effects": [],
             "markers": [],
             "enabled": t.enabled,
-            "metadata": self.ns(with_ext(json!({"locked": t.locked, "channels": t.channels, "volume_db": t.volume}), t.ext.as_ref())),
+            "metadata": self.meta(json!({"locked": t.locked, "channels": t.channels, "volume_db": t.volume}), with_ext(json!({}), t.ext.as_ref())),
         })
     }
 
@@ -500,7 +507,7 @@ impl Exp<'_, '_> {
                     | StandardTransition::FilmDissolve
             )
         );
-        let mut m = json!({"align": x.align, "reverse": x.reverse, "effect": effect_json(&x.effect)});
+        let mut m = json!({"align": x.align, "reverse": x.reverse});
         if let Some(s) = x.standard {
             let (word, from) = standard_words(s);
             m["standard"] = json!(word);
@@ -514,7 +521,7 @@ impl Exp<'_, '_> {
             "transition_type": if dissolve { "SMPTE_Dissolve" } else { "Custom_Transition" },
             "in_offset": rt(cut - x.start, rate),
             "out_offset": rt(x.end() - cut, rate),
-            "metadata": self.ns(with_ext(m, x.ext.as_ref())),
+            "metadata": self.meta(m, with_ext(json!({"effect": effect_json(&x.effect)}), x.ext.as_ref())),
         })
     }
 
@@ -524,7 +531,7 @@ impl Exp<'_, '_> {
             return json!({"OTIO_SCHEMA": "MissingReference.1", "name": name, "available_range": null, "metadata": {}});
         };
         let avail = tr(m.info.start_timecode.map(|f| m.frame_rate().tick_of(f)).unwrap_or(Tick::ZERO), m.info.duration, rate);
-        let meta = self.ns(json!({"item": item, "label": self.p.item(item).map(|i| i.label), "info": m.info, "offline": m.offline}));
+        let meta = self.meta(json!({"label": self.p.item(item).map(|i| i.label), "info": m.info, "offline": m.offline}), json!({"item": item}));
         match &m.source {
             MediaSource::Generator(g) => {
                 let own = format!("{}Generator", self.producer.name.split_whitespace().collect::<String>());
@@ -534,7 +541,7 @@ impl Exp<'_, '_> {
                     "generator_kind": match g { Generator::ColorMatte { .. } => "SolidColor", Generator::BlackVideo => "black", Generator::BarsAndTone => "SMPTEBars", _ => own.as_str() },
                     "parameters": match g { Generator::ColorMatte { color } => json!({"color": color}), _ => json!({}) },
                     "available_range": avail,
-                    "metadata": self.ns(json!({"item": item, "generator": g, "info": m.info})),
+                    "metadata": self.meta(json!({"generator": g, "info": m.info}), json!({"item": item})),
                 })
             }
             MediaSource::File { path } => {
@@ -551,7 +558,7 @@ impl Exp<'_, '_> {
         let base = it.item;
         let mut effects = Vec::new();
         if let Some(h) = it.frame_hold {
-            effects.push(json!({"OTIO_SCHEMA": "FreezeFrame.1", "name": "", "effect_name": "FreezeFrame", "time_scalar": 0.0, "metadata": self.ns(json!({"hold": h}))}));
+            effects.push(json!({"OTIO_SCHEMA": "FreezeFrame.1", "name": "", "effect_name": "FreezeFrame", "time_scalar": 0.0, "metadata": self.meta(json!({"hold": h}), json!({}))}));
         } else if it.speed != 1.0 || it.reverse {
             let s = if it.reverse { -it.speed } else { it.speed };
             effects.push(json!({"OTIO_SCHEMA": "LinearTimeWarp.1", "name": "", "effect_name": "LinearTimeWarp", "time_scalar": s, "metadata": {}}));
@@ -561,7 +568,7 @@ impl Exp<'_, '_> {
                 "OTIO_SCHEMA": "Effect.1",
                 "name": effect_name(e),
                 "effect_name": e.id,
-                "metadata": self.ns(json!({"effect": effect_json(e)})),
+                "metadata": self.meta(json!({}), json!({"effect": effect_json(e)})),
             }));
         }
         let mut meta = json!({
@@ -572,7 +579,7 @@ impl Exp<'_, '_> {
         if let Value::Object(m) = &mut meta {
             fixed_json(it, m);
         }
-        let meta = with_ext(meta, it.ext.as_ref());
+        let own = with_ext(json!({}), it.ext.as_ref());
         let markers: Vec<Value> = it.markers.iter().map(|m| self.marker_json(m, rate)).collect();
         let _ = kind;
         if matches!(self.p.item(base).map(|i| &i.kind), Some(ItemKind::Sequence(_))) {
@@ -586,7 +593,8 @@ impl Exp<'_, '_> {
             s["effects"] = json!(effects);
             s["markers"] = json!(markers);
             s["enabled"] = json!(it.enabled);
-            s["metadata"][self.producer.namespace.as_str()]["clip"] = meta;
+            s["metadata"][SHARED]["clip"] = meta;
+            s["metadata"][self.producer.namespace.as_str()]["clip"] = own;
             return s;
         }
         if let Some(clip) = crate::common::uncarried_clip(self.p, it, rate) {
@@ -607,7 +615,7 @@ impl Exp<'_, '_> {
             "enabled": it.enabled,
             "media_references": {"DEFAULT_MEDIA": mref},
             "active_media_reference_key": "DEFAULT_MEDIA",
-            "metadata": self.ns(meta),
+            "metadata": self.meta(meta, own),
         })
     }
 
@@ -618,7 +626,7 @@ impl Exp<'_, '_> {
             "comment": m.comment,
             "color": color_name(m.color),
             "marked_range": tr(m.start, m.duration, rate),
-            "metadata": self.ns(json!({"kind": m.kind, "label": m.color, "start_ticks": m.start.0, "duration_ticks": m.duration.0})),
+            "metadata": self.meta(json!({"kind": m.kind, "label": m.color, "start_ticks": m.start.0, "duration_ticks": m.duration.0}), json!({})),
         })
     }
 }
@@ -680,7 +688,7 @@ fn first_rate(v: &Value) -> Option<FrameRate> {
     v.get("children").and_then(Value::as_array).into_iter().flatten().find_map(first_rate)
 }
 
-/// The sequence settings the producer's metadata gives (`width`, `height`, `frame_rate`, `par`,
+/// The sequence settings the metadata gives (`width`, `height`, `frame_rate`, `par`,
 /// `sample_rate`, `drop_frame`, `extent_ticks`), over `seq`.
 fn read_settings(seq: &mut Sequence, m: &Value) {
     let u32_of = |k: &str| m.get(k).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
@@ -708,7 +716,8 @@ fn read_settings(seq: &mut Sequence, m: &Value) {
 }
 
 impl Imp<'_, '_> {
-    fn fc<'v>(&self, v: &'v Value) -> Option<&'v Value> {
+    /// What an object's metadata gives of its producer's own: `None` for another producer's.
+    fn own<'v>(&self, v: &'v Value) -> Option<&'v Value> {
         fc(v, self.ns)
     }
 
@@ -724,9 +733,10 @@ impl Imp<'_, '_> {
             }
             _ => tl,
         };
-        let meta = self.fc(tl).or_else(|| self.fc(stack));
+        let meta = shared(tl).or_else(|| shared(stack));
+        let ext = ext_of(self.own(tl).or_else(|| self.own(stack)));
         let rate = tl.get("global_start_time").and_then(read_rate).or_else(|| first_rate(stack)).unwrap_or_default();
-        let id = self.sequence(stack, &name, meta, rate);
+        let id = self.sequence(stack, &name, meta, ext, rate);
         if let Some(st) = tl.get("global_start_time").and_then(read_rt)
             && let Some(s) = self.b.p.sequence_mut(id)
         {
@@ -735,12 +745,12 @@ impl Imp<'_, '_> {
         id
     }
 
-    fn sequence(&mut self, stack: &Value, name: &str, meta: Option<&Value>, rate: FrameRate) -> u64 {
+    fn sequence(&mut self, stack: &Value, name: &str, meta: Option<&Value>, ext: Option<Value>, rate: FrameRate) -> u64 {
         let mut seq = sequence_for(rate, 1920, 1080, false);
         if let Some(m) = meta {
             read_settings(&mut seq, m);
         }
-        seq.ext = ext_of(meta);
+        seq.ext = ext;
         let id = self.b.reserve_sequence(name, &seq, None);
         if let Some(l) = meta.and_then(|m| m.get("label")).and_then(|l| serde_json::from_value::<Label>(l.clone()).ok())
             && let Some(it) = self.b.p.item_mut(id)
@@ -774,13 +784,13 @@ impl Imp<'_, '_> {
             track.name = n;
         }
         track.enabled = t.get("enabled").and_then(Value::as_bool).unwrap_or(true);
-        if let Some(m) = self.fc(t) {
+        track.ext = ext_of(self.own(t));
+        if let Some(m) = shared(t) {
             track.locked = m.get("locked").and_then(Value::as_bool).unwrap_or(false);
             track.volume = m.get("volume_db").and_then(Value::as_f64).unwrap_or(0.0);
             if let Some(c) = m.get("channels").and_then(|c| serde_json::from_value::<AudioChannels>(c.clone()).ok()) {
                 track.channels = c;
             }
-            track.ext = ext_of(Some(m));
         }
         if t.get("markers").and_then(Value::as_array).is_some_and(|m| !m.is_empty()) {
             let ms = self.markers(t);
@@ -833,19 +843,18 @@ impl Imp<'_, '_> {
             }
             let inn = c.get("in_offset").and_then(read_rt).unwrap_or(Tick::ZERO);
             let out = c.get("out_offset").and_then(read_rt).unwrap_or(Tick::ZERO);
-            let meta = self.fc(c);
+            let meta = shared(c);
             let n = name_of(c);
             let ty = c.get("transition_type").and_then(Value::as_str).unwrap_or("SMPTE_Dissolve");
             let doc_name = if n.is_empty() { ty } else { &n };
-            // The producer's own transition is described in its metadata; any other is what its
-            // name stands for in the kit.
-            let (effect, standard) = match meta.and_then(|m| m.get("effect")).and_then(read_effect) {
-                Some(e) => {
-                    let word = meta.and_then(|m| m.get("standard")).and_then(Value::as_str);
-                    let from = meta.and_then(|m| m.get("wipe_from")).and_then(Value::as_str);
-                    (e, word.and_then(|w| read_standard(w, from)))
-                }
-                None => transition_effect(doc_name, kind == TrackKind::Audio, self.catalog, self.report),
+            // The producer's own transition is described in its metadata; another kit's is the
+            // reader's for the standard transition it is; any other is what its name stands for.
+            let standard = meta.and_then(|m| read_standard(m.get("standard")?.as_str()?, m.get("wipe_from").and_then(Value::as_str)));
+            let own = self.own(c);
+            let (effect, standard) = match (own.and_then(|m| m.get("effect")).and_then(read_effect), standard) {
+                (Some(e), _) => (e, standard),
+                (None, Some(s)) => (self.catalog.transition(s), standard),
+                (None, None) => transition_effect(doc_name, kind == TrackKind::Audio, self.catalog, self.report),
             };
             let align = meta.and_then(|m| m.get("align")).and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or(if inn == Tick::ZERO {
                 TransitionAlign::StartAtCut
@@ -855,7 +864,7 @@ impl Imp<'_, '_> {
                 TransitionAlign::CenterAtCut
             });
             let reverse = meta.and_then(|m| m.get("reverse")).and_then(Value::as_bool).unwrap_or(false);
-            let ext = ext_of(meta);
+            let ext = ext_of(own);
             track.transitions.push(Transition {
                 id: self.b.alloc(),
                 effect,
@@ -873,7 +882,7 @@ impl Imp<'_, '_> {
         seq.tracks_mut(kind).push(track);
     }
 
-    fn apply_clip_meta(&mut self, ti: &mut Clip, c: &Value, meta: Option<&Value>) {
+    fn apply_clip_meta(&mut self, ti: &mut Clip, c: &Value, meta: Option<&Value>, own: Option<&Value>) {
         ti.enabled = c.get("enabled").and_then(Value::as_bool).unwrap_or(true);
         for e in c.get("effects").and_then(Value::as_array).into_iter().flatten() {
             match schema_name(e) {
@@ -887,9 +896,9 @@ impl Imp<'_, '_> {
                     }
                 }
                 "FreezeFrame" => {
-                    ti.frame_hold = Some(self.fc(e).and_then(|m| m.get("hold")).and_then(|h| h.as_i64()).map(Tick).unwrap_or(ti.source_in));
+                    ti.frame_hold = Some(shared(e).and_then(|m| m.get("hold")).and_then(|h| h.as_i64()).map(Tick).unwrap_or(ti.source_in));
                 }
-                _ => match self.fc(e).and_then(|m| m.get("effect")).and_then(read_effect) {
+                _ => match self.own(e).and_then(|m| m.get("effect")).and_then(read_effect) {
                     Some(effect) => ti.effects.push(effect),
                     None => {
                         let n = e.get("effect_name").and_then(Value::as_str).unwrap_or("effect");
@@ -898,8 +907,8 @@ impl Imp<'_, '_> {
                 },
             }
         }
+        ti.ext = ext_of(own);
         let Some(m) = meta else { return };
-        ti.ext = ext_of(Some(m));
         read_fixed(ti, m);
         if let Some(l) = m.get("label").and_then(|l| serde_json::from_value::<Label>(l.clone()).ok()) {
             ti.label = l;
@@ -956,16 +965,28 @@ impl Imp<'_, '_> {
         for m in &mut ti.markers {
             m.start -= origin;
         }
-        let meta = self.fc(c).cloned();
-        self.apply_clip_meta(&mut ti, c, meta.as_ref());
+        let own = self.own(c).cloned();
+        self.apply_clip_meta(&mut ti, c, shared(c), own.as_ref());
         Some(ti)
     }
 
     fn nested(&mut self, c: &Value, kind: TrackKind, pos: Tick) -> Option<Clip> {
         let _ = kind;
         let (src_in, dur) = c.get("source_range").and_then(read_tr)?;
-        let meta = self.fc(c);
-        let key = format!("stack:{}", meta.and_then(|m| m.get("item")).and_then(Value::as_u64).map(|i| i.to_string()).unwrap_or_else(|| name_of(c)));
+        let (meta, own) = (shared(c), self.own(c));
+        // One sequence played twice is one item: its producer's id says so, else its name, settings
+        // and content.
+        let key = match own.and_then(|m| m.get("item")).and_then(Value::as_u64) {
+            Some(id) => format!("stack:{id}"),
+            None => {
+                let mut settings = meta.cloned().unwrap_or_default();
+                if let Some(m) = settings.as_object_mut() {
+                    m.remove("clip");
+                }
+                format!("stack:{}", json!([name_of(c), settings, c.get("children")]))
+            }
+        };
+        let (ext, own_clip) = (ext_of(own), own.and_then(|m| m.get("clip")).cloned());
         let item = match self.b.find_media(&key) {
             Some(i) => i,
             None => {
@@ -973,21 +994,20 @@ impl Imp<'_, '_> {
                 let mut inner = c.clone();
                 inner["source_range"] = Value::Null;
                 let name = name_of(c);
-                let id = self.sequence(&inner, if name.is_empty() { "Nested Sequence" } else { &name }, meta, rate);
+                let id = self.sequence(&inner, if name.is_empty() { "Nested Sequence" } else { &name }, meta, ext, rate);
                 self.b.register_media(&key, id);
                 id
             }
         };
         let name = name_of(c);
         let mut ti = self.b.clip(item, if name.is_empty() { "Nested Sequence" } else { &name }, pos, dur, src_in);
-        let clip_meta = meta.and_then(|m| m.get("clip")).cloned();
         // Stack markers belong to the nested sequence, not the clip instance.
-        self.apply_clip_meta(&mut ti, c, clip_meta.as_ref());
+        self.apply_clip_meta(&mut ti, c, meta.and_then(|m| m.get("clip")), own_clip.as_ref());
         Some(ti)
     }
 
     fn media(&mut self, r: &Value, clip_name: &str, kind: TrackKind, avail: Option<(Tick, Tick)>) -> Option<u64> {
-        let meta = self.fc(r);
+        let meta = shared(r);
         let info: Option<MediaInfo> = meta.and_then(|m| m.get("info")).and_then(|i| serde_json::from_value(i.clone()).ok());
         let name = {
             let n = name_of(r);
@@ -1085,7 +1105,7 @@ impl Imp<'_, '_> {
         let mut out = Vec::new();
         for m in v.get("markers").and_then(Value::as_array).into_iter().flatten() {
             let (mut start, mut duration) = m.get("marked_range").and_then(read_tr).unwrap_or((Tick::ZERO, Tick::ZERO));
-            let meta = self.fc(m);
+            let meta = shared(m);
             if let Some(s) = meta.and_then(|x| x.get("start_ticks")).and_then(Value::as_i64)
                 && (Tick(s) - start).abs() < Tick(TICKS_PER_SECOND / 1000)
             {

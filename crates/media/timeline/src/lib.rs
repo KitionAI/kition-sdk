@@ -36,7 +36,8 @@ use serde::{Deserialize, Serialize};
 
 /// The product that writes or reads a document, which the formats name where they name one: AAF
 /// and OMF identification and tagged values, the OpenTimelineIO metadata key, the Final Cut Pro 7
-/// XML generator ids, the FCPXML uids. A reader recognises only the producer it is given.
+/// XML generator ids, the FCPXML uids. A reader recognises only the producer it is given; what this
+/// crate types is read whoever wrote it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Producer {
     /// The product's name, for example `Kition Film`.

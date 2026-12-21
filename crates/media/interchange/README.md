@@ -93,21 +93,30 @@ OMF carries no video at all.
 
 ## OpenTimelineIO metadata
 
-What OpenTimelineIO has no schema for is written in each object's `metadata`, under the producer's
-namespace (`metadata.<namespace>`); a reader reads only its own producer's namespace. Each object's
-`ext` (the producer's own data, which this crate does not interpret) is written as it is under the
-member `ext` of that object, beside the typed members and never merged with them, and read back as
-it was; an object without `ext` has no `ext` member.
+What OpenTimelineIO has no schema for is written in each object's `metadata`, in two places:
 
-| OTIO object | Typed members |
+- `metadata.kition-timeline`: the members the timeline types. They belong to no product, and every
+  kit reads them, so a clip's size, transform or level survives from one kit to another.
+- `metadata.<namespace>` of the producer: what only that product understands, which only it reads.
+  This is its item ids, its effect descriptions, and each object's `ext` (the producer's own data,
+  which this crate does not interpret), written as it is under the member `ext` and read back as it
+  was. An object without any of these has no such namespace.
+
+| OTIO object | Typed members, under `kition-timeline` |
 |---|---|
-| `Timeline` (and a nested `Stack`) | `item`, `label`, `start_timecode` (frames), `width`, `height`, `frame_rate` (`{numerator, denominator}`), `par` (`[n, d]`), `sample_rate`, `drop_frame`, `extent_ticks` (when the sequence has an extent); a nested `Stack` has the clip that plays it under `clip` |
+| `Timeline` (and a nested `Stack`) | `label`, `start_timecode` (frames), `width`, `height`, `frame_rate` (`{numerator, denominator}`), `par` (`[n, d]`), `sample_rate`, `drop_frame`, `extent_ticks` (when the sequence has an extent); a nested `Stack` has the clip that plays it under `clip` |
 | `Track` | `locked`, `channels`, `volume_db` |
 | `Clip` | `label`, `link`, `group`, `gain_db`, `scale_to_frame`, `source_in_ticks`, `duration_ticks`; the fixed properties `transform` (`enabled`, `position`, `scale`, `scale_width`, `uniform_scale`, `rotation`, `origin`, `anti_flicker`), `opacity`, `blend`, `time_remap`, `volume_db`, `channel_volume_db` (`[left, right]`), `pan`, and `source_channels`, each only when it is not at its default |
-| `Effect` (one per clip effect, after any time warp; `effect_name` is the effect id) | `effect`: the description |
-| `Transition` | `align`, `reverse`, `effect` (the description), `standard` and, for a wipe, `wipe_from` |
-| media references | `item`, `label`, `info`, `offline`; a generator also `generator` |
+| `FreezeFrame` | `hold` (ticks) |
+| `Transition` | `align`, `reverse`, `standard` and, for a wipe, `wipe_from` |
+| media references | `label`, `info`, `offline`; a generator also `generator` |
 | `Marker` | `kind`, `label`, `start_ticks`, `duration_ticks` |
+
+| OTIO object | The producer's own members, under its namespace, beside `ext` |
+|---|---|
+| `Timeline`, a nested `Stack`, media references | `item`; a nested `Stack` has the `ext` of the clip that plays it under `clip` |
+| `Effect` (one per clip effect, after any time warp; `effect_name` is the effect id) | `effect`: the description |
+| `Transition` | `effect`: the description |
 
 A property is `{"value": V}`, with `"keyframes"` when it is animated: each `{"time": ticks,
 "value": V, "interpolation", "out_influence", "in_influence"}` (times relative to the clip, as the
@@ -116,8 +125,10 @@ timeline holds them). A value `V` is an object with one member naming its kind: 
 `{"bool": true}`, `{"choice": {"word", "options"}}`, `{"text": "…"}`, `{"curve": [[x, y], …]}`; a
 value no format carries is `null`. An effect description is `{"id", "name", "category", "kind",
 "enabled", "params": [{"id", "label", "default": V, "value": property}]}` and its `ext`. A
-transition the producer described is read back as described; any other is what its name stands for
-in the reader's catalogue.
+transition the producer described is read back as described; another kit's is the reader's own for
+its `standard`; any other is what its name stands for in the reader's catalogue. Another kit's
+effect is reported and left out. A nested sequence is one item however often it is played: by its
+producer's `item`, or, for another reader, by its name, settings and content.
 
 ## Tests
 
@@ -128,4 +139,5 @@ files) run film projects through this crate. Here, `src/*` unit tests cover time
 conversions and `tests/timeline.rs` the timeline-level behaviour: ids kept and counted, typed
 fixed properties, effect descriptions read through a catalogue, the producer in every format,
 extension values in OpenTimelineIO, and every typed member of a clip (animated) and of a sequence
-through OpenTimelineIO with no extension values.
+through OpenTimelineIO with no extension values,
+and the typed members read by a kit that is not the document's producer.
