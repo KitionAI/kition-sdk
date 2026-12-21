@@ -1,0 +1,29 @@
+[package]
+name = "kition-media-interchange"
+description = "Timeline interchange: CMX 3600 EDL, Final Cut Pro 7 XML, FCPXML, OpenTimelineIO, AAF and OMF, read into and written from a neutral timeline"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "allow"
+needless_range_loop = "allow"
+type_complexity = "allow"
+
+[dependencies]
+kition-media-time = { path = "../time" }
+kition-media-color = { path = "../color" }
+kition-media-source = { path = "../source" }
+kition-media-cfb = { path = "../cfb" }
+kition-media-timeline = { path = "../timeline" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+roxmltree = "0.21"

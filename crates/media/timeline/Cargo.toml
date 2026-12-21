@@ -1,0 +1,24 @@
+[package]
+name = "kition-media-timeline"
+description = "A neutral edit timeline (bins, media, sequences, tracks, clips, transitions, markers, effect descriptions) and its keyframe evaluation, the model the interchange formats read and write"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "allow"
+needless_range_loop = "allow"
+type_complexity = "allow"
+
+[dependencies]
+kition-media-time = { path = "../time" }
+kition-media-source = { path = "../source" }
+serde = { workspace = true }
+serde_json = { workspace = true }
