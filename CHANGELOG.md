@@ -5,6 +5,16 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `kition-document-store`: commits of one computer's processes exclude each other
+  (`.kition/data/commit.lock`), and a writer that was taken over writes nothing. `delete_entry`
+  takes the generation the caller read (`None` deletes whatever is stored). A damaged stored state
+  or blob is written again, and a lock's holder is asked of the system by its error number.
+- A failed save after an agent's run in the editor puts the run back when the file changed outside,
+  or else names the steps that stay. A receipt of footprints alone says how many objects changed,
+  and `motion_media` publishes its output schema.
+- `@kition/sdk/script`: a draft merge names the file and data versions it reviewed (`reviewed`).
+- A draft that is being read can be replaced on Windows.
+
 ## 0.2.11
 
 - Changes since 0.2.10.

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-commit-after-takeover
+feature: sdk.host.document-store
+intent: >-
+  A process whose store lock was taken over since its last heartbeat writes and deletes nothing; a commit waits for another process that is committing; deleting names the generation read.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-document-store, filter: a_writer_that_was_taken_over_writes_nothing }
+  - cargo-test: { package: kition-document-store, filter: a_commit_waits_for_another_process_that_is_committing }
+  - cargo-test: { package: kition-document-store, filter: deletes_only_the_data_the_deleter_read }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 120

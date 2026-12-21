@@ -121,7 +121,7 @@ features:
     priority: P0
     status: has
     paths: [crates/kition-kits/src/tools/**, crates/kition-kdm/src/schema.rs, packages/kdm/src/schema.ts, crates/kition-kdm/src/comment.rs, packages/kdm/src/comment.ts, crates/kition-kit-mock/src/comments.rs]
-    cases: [regressions/issue-c8-fix-22-raw-contract, regressions/issue-c8-fix-22-raw-readonly, regressions/issue-c8-fix-22-editor-batch-receipts, regressions/issue-c8-fix-22-command-ref-contract, regressions/issue-c8-fix-22-batch-planning-cost, regressions/issue-c8-fix-22-native-plan-ops, regressions/issue-comment-batch-contract, regressions/issue-32-raw-move, regressions/issue-32-move-replay]
+    cases: [regressions/issue-c8-fix-22-raw-contract, regressions/issue-c8-fix-22-raw-readonly, regressions/issue-c8-fix-22-editor-batch-receipts, regressions/issue-c8-fix-22-command-ref-contract, regressions/issue-c8-fix-22-batch-planning-cost, regressions/issue-c8-fix-22-native-plan-ops, regressions/issue-comment-batch-contract, regressions/issue-32-raw-move, regressions/issue-32-move-replay, regressions/issue-media-output-schema, regressions/issue-names-in-map-order]
     since: "2026-11-16"
   - id: sdk.model.undo-footprint
     title: Each scoped undo and redo step exposes its original objects and fields for command premises
@@ -209,7 +209,7 @@ features:
     priority: P0
     status: has
     paths: [tools/check-manifest.mjs, tools/check-manifest.test.mjs, schemas/kit.schema.json, docs/platform/kits/manifest.md, docs/platform/kits/engine.md]
-    cases: [sdk.platform.engine-session-members/check-manifest, regressions/issue-manifest-merge-optional, regressions/issue-manifest-month]
+    cases: [sdk.platform.engine-session-members/check-manifest, regressions/issue-manifest-merge-optional, regressions/issue-manifest-month, regressions/issue-agent-save-refused]
     since: "2026-11-24"
   - id: sdk.model.content-encoding
     title: A person's file holds the document's content as one deterministic JSON encoding (content.json), the same bytes for the same state
@@ -260,7 +260,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kition-kdm/src/diff.rs, crates/kition-kdm/src/footprint.rs, packages/kdm/src/diff.ts, crates/kition-kits/src/tools/receipts.rs]
-    cases: [regressions/issue-c8-fix-20-located-receipts]
+    cases: [regressions/issue-c8-fix-20-located-receipts, regressions/issue-footprint-only-receipt]
     since: "2026-11-16"
   - id: sdk.agent.kdm-state-reread
     title: Rereads enumerate detached KDM state objects and let kits carry their identities across file reloads
@@ -481,6 +481,7 @@ features:
       - sdk.agent.draft-objects/review
       - regressions/issue-mock-kdm-state-save
       - regressions/issue-embed-agent-principal
+      - regressions/issue-drafts-reviewed-versions
     since: "2026-11-16"
   - id: sdk.host.call-deadline
     title: Every managed kit request has a bounded deadline and a typed timeout
@@ -2433,6 +2434,9 @@ features:
       - crates/kition-document-store/**
     cases:
       - sdk.host.document-store/store
+      - regressions/issue-commit-after-takeover
+      - regressions/issue-damaged-checkpoint-state
+      - regressions/issue-ended-process-lock
     since: "2026-12-18"
   - id: sdk.host.comments-part
     title: "A document's comments part (comments.json, kition-comments/1: the threads as comment.list reads them, with mentions) is checked by one reader in Rust and TypeScript, written with the KDM state in one commit by every host (the document store, kition gateway, the embed's storage.documentData, the dev host), and reconciled into the document on opening: a home part makes the threads its own, a mirror part only gives back user ids"

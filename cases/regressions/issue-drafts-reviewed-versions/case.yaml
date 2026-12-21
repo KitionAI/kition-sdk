@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-drafts-reviewed-versions
+feature: sdk.agent.draft-objects
+intent: >-
+  A script merges a draft over changed comments by naming the versions the person reviewed, and hears the warnings and whether the draft was kept.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/script/test/drafts.test.ts] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 120

@@ -11,7 +11,7 @@ import type { Origin } from '@kition/kdm'
 import type { HostConnection } from './host'
 import type { KitAgentState, KitCallContext, KitEngine, KitEngineInfo } from './engine/kitEngine'
 import type { KitCommand, KitModuleManifest } from './engine/kitModule'
-import { useKitDocument, type KitDocumentOptions, type KitRunOptions } from './engine/useKitDocument'
+import { isFileChangedError, useKitDocument, type KitDocumentOptions, type KitRunOptions } from './engine/useKitDocument'
 import type { RasterRect } from './engine/rasterViewport'
 import { agentCommands, notAllowed, refusedStep, uiState } from './uiConfig'
 import { READ_ONLY_REASON, commentCommands, commenterHistory, isReadOnlyError, refusedReadOnly } from './engine/readOnly'
@@ -684,8 +684,27 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       }
       if (completed.some((step) => step.changed)) edited(by, open.info.revision)
       const saveAllowed = !readOnly && !uiState(host.ui.get(), 'action:save').denied
-      if (save && saveAllowed && open.info.dirty) await latest.current.save()
+      if (save && saveAllowed && open.info.dirty) {
+        try {
+          await latest.current.save()
+        } catch (error) {
+          throw await unsavedRun(open, completed, error, steps, track, options(null), by)
+        }
+      }
       return open.agentReply({ completed, saved: save && saveAllowed && !open.info.dirty })
+    }
+    /**
+     * The failure of a run whose steps all ran and whose save failed (KHP A53). When the file changed
+     * elsewhere nothing was written, so the steps are rolled back as after a failing step. After any
+     * other failure the file may hold them already: they stay, and the answer says so.
+     */
+    const unsavedRun = async (open: KitEngine, completed: RunStep[], error: unknown, steps: AiRunParams['steps'], track: { last: number | null; meanwhile: boolean }, undoOptions: KitRunOptions, by: KitEditedBy) => {
+      const last = steps.length - 1
+      const failure = new KitRpcError(error instanceof KitRpcError ? error.code : -32000, `the steps ran, but the document could not be saved: ${errorText(error)}`, error instanceof KitRpcError ? error.data : undefined)
+      // A host's change is no undo step of anyone's: there is nothing to take it back with.
+      if (isFileChangedError(error) && by.by !== 'system') return rolledBackRun(open, completed, failure, steps[last].command, last, track, undoOptions, by)
+      const fields = failure.data && typeof failure.data === 'object' ? failure.data : {}
+      return new KitRpcError(failure.code, `${failure.message} The ${completed.length} step(s) stay in the open document, and the file may hold them or not: inspect it before going on.`, { ...fields, completed })
     }
     /**
      * Puts the live document back after the agent's step `index` failed (KHP A53): each earlier

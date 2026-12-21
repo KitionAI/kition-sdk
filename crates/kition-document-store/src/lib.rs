@@ -471,6 +471,16 @@ impl DocumentStore {
         self.guards.exclusive(&folder_name(file_id), || work(&dir))
     }
 
+    /// Runs `work`, a commit to `file_id`'s folder, as the store's one writer: alone in this process,
+    /// and alone among this computer's processes from what it compares to what it writes. Waiting for
+    /// another process's commit keeps no reader of this one waiting.
+    fn commit<T>(&self, access: Access, file_id: &str, work: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
+        validate_file_id(file_id)?;
+        access.check()?;
+        let _commit = lock::CommitLock::take(&self.root)?;
+        self.with_entry(file_id, work)
+    }
+
     /// Runs `work` while this process and every other one leave the index alone.
     fn with_index<T>(&self, work: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
         let path = self.index_path();
@@ -641,10 +651,8 @@ impl DocumentStore {
         if let Some(input) = &save.checkpoint {
             history::check_input(input)?;
         }
-        self.with_entry(file_id, |dir| {
-            access.check()?;
+        self.commit(access, file_id, |dir| {
             check_expected(&self.root, dir, file_id, save.expected)?;
-            ensure_store(&self.root)?;
             // Data of another format, or a state and comments no manifest names, is kept aside,
             // so the document saves anew.
             entry::set_aside(&self.root, dir, file_id)?;
@@ -691,20 +699,20 @@ impl DocumentStore {
         expected: Option<Generation>,
     ) -> io::Result<Generation> {
         check_meta(file_id, meta)?;
-        self.with_entry(file_id, |dir| {
-            access.check()?;
+        self.commit(access, file_id, |dir| {
             check_expected(&self.root, dir, file_id, expected)?;
-            ensure_store(&self.root)?;
             entry::set_aside(&self.root, dir, file_id)?;
             entry::write_comments(&self.root, dir, file_id, meta, comments, expected)
         })
     }
 
     /// Deletes everything `file_id`'s folder holds (its file was deleted, or the person chose to
-    /// drop a damaged state), drafts included.
-    pub fn delete_entry(&self, access: Access, file_id: &str) -> io::Result<()> {
-        self.with_entry(file_id, |dir| {
-            access.check()?;
+    /// drop a damaged state), drafts included. With `expected`, only when that generation is the one
+    /// stored ([`DATA_CONFLICT`] otherwise); `None` deletes whatever is stored, as for data that does
+    /// not read.
+    pub fn delete_entry(&self, access: Access, file_id: &str, expected: Option<Generation>) -> io::Result<()> {
+        self.commit(access, file_id, |dir| {
+            check_expected(&self.root, dir, file_id, expected)?;
             if !dir.is_dir() {
                 return Ok(());
             }
@@ -742,8 +750,7 @@ impl DocumentStore {
     /// Renames or redescribes the kit's checkpoint `id` (`CHECKPOINT_READ_ONLY` for another
     /// origin's).
     pub fn update_checkpoint(&self, access: Access, file_id: &str, id: &str, edit: Edit) -> io::Result<Checkpoint> {
-        access.check()?;
-        self.with_entry(file_id, |dir| {
+        self.commit(access, file_id, |dir| {
             let updated = history::update(&self.root, dir, id, edit)?;
             self.collect(dir, file_id)?;
             Ok(updated)
@@ -752,8 +759,7 @@ impl DocumentStore {
 
     /// Deletes the kit's checkpoint `id`.
     pub fn delete_checkpoint(&self, access: Access, file_id: &str, id: &str) -> io::Result<()> {
-        access.check()?;
-        self.with_entry(file_id, |dir| {
+        self.commit(access, file_id, |dir| {
             history::delete(&self.root, dir, id)?;
             self.collect(dir, file_id)
         })

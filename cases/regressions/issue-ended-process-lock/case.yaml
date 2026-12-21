@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-ended-process-lock
+feature: sdk.host.document-store
+intent: >-
+  Whether the process that holds a lock still runs is asked of the system by its error number, on every Unix and in every language, so a dead holder is taken over at once.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-document-store, filter: knows_whether_a_process_runs_by_the_systems_answer }
+  - cargo-test: { package: kition-document-store, filter: takes_over_the_lock_of_a_process_that_ended }
+  - cargo-test: { package: kition-document-store, filter: a_short_lock_has_one_holder_and_outlives_no_dead_one }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 120

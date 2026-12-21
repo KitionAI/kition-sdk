@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { FileChangedError } from './engine/useKitDocument'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act } from 'react'
@@ -27,7 +28,7 @@ type Pending = { resolve: (list: KitCommand[]) => void }
  * the test when `hold`; a recording `run`; and a `save` spy.
  */
 const fake = vi.hoisted(() => ({ session: null as unknown }))
-vi.mock('./engine/useKitDocument', () => ({ useKitDocument: () => fake.session }))
+vi.mock('./engine/useKitDocument', async (original) => ({ ...(await original<typeof import('./engine/useKitDocument')>()), useKitDocument: () => fake.session }))
 
 function fakeSession(hold: boolean) {
   const pending: Pending[] = []
@@ -856,6 +857,34 @@ describe('useKitSession', () => {
         expect(session.save).not.toHaveBeenCalled()
       })
     }
+
+    // regressions/issue-agent-save-refused
+    it('rolls the steps back when the save is refused because the file changed, and says they stay when the file may hold them', async () => {
+      for (const { error, undone } of [{ error: new FileChangedError('art/Poster.psd'), undone: true }, { error: new Error('the connection closed'), undone: false }]) {
+        const { hostPeer, session, doc } = await mount()
+        ;(doc.info as Record<string, unknown>).origins = true
+        ;(doc.info as Record<string, unknown>).dirty = true
+        const calls: string[] = []
+        session.run.mockImplementation(async (id: string) => {
+          calls.push(id)
+          doc.info.revision += 1
+          return null
+        })
+        session.save.mockRejectedValueOnce(error)
+        const failure = (await act(async () => hostPeer.request('ai/run', { steps: [{ command: 'layer.new' }, { command: 'image.crop' }], save: true }).catch((caught: unknown) => caught))) as KitRpcError
+        const steps = [{ command: 'layer.new', changed: true, result: null }, { command: 'image.crop', changed: true, result: null }]
+        expect(failure).toBeInstanceOf(KitRpcError)
+        expect(failure.message).toContain('the steps ran, but the document could not be saved')
+        if (undone) {
+          expect(calls).toEqual(['layer.new', 'image.crop', 'edit.undo', 'edit.undo'])
+          expect(failure.data).toMatchObject({ completed: [], rolledBack: steps })
+        } else {
+          expect(calls).toEqual(['layer.new', 'image.crop'])
+          expect(failure.data).toEqual({ completed: steps })
+          expect(failure.message).toContain('stay in the open document')
+        }
+      }
+    })
 
     it('undoes only as many steps as it can, and says which stay', async () => {
       const run: LiveRun = { name: 'partial', steps: [{ command: 'layer.new' }, { command: 'filter.blur' }, { command: 'image.crop' }], script: { fails: 2, unchanged: [], personEditsBefore: [], origins: true, undoChanges: true }, calls: [], editor: { message: '', data: null } }

@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-agent-save-refused
+feature: sdk.platform.engine-session-members
+intent: >-
+  An agent's run whose save is refused because the file changed is rolled back; after any other failed save the answer names the steps that stay.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 120

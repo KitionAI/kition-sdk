@@ -134,5 +134,8 @@ export {
   type WorkspaceDraft,
   type WorkspaceDrafts,
   type WorkspaceDraftsOptions,
+  type DraftDiscard,
+  type DraftMerge,
+  type DraftVersions,
 } from './drafts'
 export * from './index'

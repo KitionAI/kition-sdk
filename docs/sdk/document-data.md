@@ -280,6 +280,7 @@ document moves between them and an embedded editor without conversion:
   data/
     index.json             workspace path -> fileId
     store.lock             the one writer of the parts below
+    commit.lock            held by the system lock while one process commits
     <fileId>.generation    the last commit generation given to the file id
     <fileId>/
       meta.json            the manifest: the kit, the state's hash and version, the commit's
@@ -299,9 +300,10 @@ document moves between them and an embedded editor without conversion:
   history. Any process may add to the index and keep a document's drafts, under short locks of
   their own, so an agent without an editor works beside an open editor. Within that process every
   store of the workspace shares one critical section per document: a write compares the generation
-  it names with the stored one and commits in the same section. Across processes the lock is the
-  only exclusion: a process that slept until its lock went stale and was taken over may still
-  write until its next heartbeat sees the new holder.
+  it names with the stored one and commits in the same section. Across the processes of
+  one computer a commit also holds the system's lock on `commit.lock` and reads `store.lock` again
+  under it, so a process that slept and was taken over writes nothing. Two computers sharing the
+  folder by file sync have `store.lock` alone.
 - **Generations.** Each commit's generation is greater than every one the file id had before; the
   last one given is kept beside the entry (`<fileId>.generation`), so it is never given again, also
   after the entry is deleted.

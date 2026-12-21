@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-media-output-schema
+feature: sdk.agent.raw-contract
+intent: >-
+  The Motion media tool, which is none of the ten kit actions, publishes an output schema that takes its answers and its errors.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: the_media_tool_publishes_its_output }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 120

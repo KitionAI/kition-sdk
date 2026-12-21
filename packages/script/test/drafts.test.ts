@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DraftCommandError, workspaceDrafts } from '../src/drafts'
+import { DraftCommandError, workspaceDrafts, type DraftVersions } from '../src/drafts'
 
 /** A stand-in `kition-kits-mcp`: answers as `drafts` does, echoing its arguments. */
 function fakeServer() {
@@ -36,6 +36,14 @@ describe('workspaceDrafts', () => {
     expect(compared.args).toEqual(['drafts', 'compare', 'a.xlsx', '--previews', '--workspace', '/work', '--kit', 'sheet=/bin/kition-sheet', '--kits-dir', '/kits'])
     expect(await drafts.merge('a.xlsx', { overwrite: true })).toMatchObject({ merged: true })
     expect(await drafts.discard('a.xlsx')).toMatchObject({ discarded: true })
+  })
+
+  // regressions/issue-drafts-reviewed-versions
+  it('names the versions the person reviewed in a merge', async () => {
+    const args = async (reviewed: DraftVersions) => ((await drafts.merge('a.xlsx', { overwrite: true, reviewed })) as unknown as { args: string[] }).args.slice(3, -6)
+    expect(await args({ file: 'f1', data: 'd2' })).toEqual(['--overwrite', '--file-version', 'f1', '--data-version', 'd2'])
+    // Data that did not read is a version of its own, not one left out.
+    expect(await args({ file: 'f1', data: null })).toEqual(['--overwrite', '--file-version', 'f1', '--data-version', 'null'])
   })
 
   it('throws the refusal with its code', async () => {

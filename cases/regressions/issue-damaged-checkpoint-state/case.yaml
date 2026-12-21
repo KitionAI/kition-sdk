@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-damaged-checkpoint-state
+feature: sdk.host.document-store
+intent: >-
+  A stored state file that is damaged at the same length is written again, and a checkpoint names the state it was recorded with, not another at the same version.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-document-store, filter: a_damaged_state_file_of_the_same_length_is_written_again }
+  - cargo-test: { package: kition-document-store, filter: a_checkpoint_of_another_state_at_the_same_version_is_its_own }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 120

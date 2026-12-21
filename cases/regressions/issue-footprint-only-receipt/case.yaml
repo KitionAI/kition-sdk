@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-footprint-only-receipt
+feature: sdk.agent.located-receipts
+intent: >-
+  A receipt whose changes are stated by a footprint alone counts the objects that changed, and its published schema takes the value they were given.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_receipt_that_is_a_footprint_alone_says_what_changed }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 120

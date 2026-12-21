@@ -67,6 +67,27 @@ export type DraftDiff = {
   }
 }
 
+/**
+ * The versions a draft was compared with or a merge left: the file's SHA-256 (`null`: no file) and
+ * the document data's version (`none`: nothing stored; `null`: it did not read).
+ */
+export type DraftVersions = { file: string | null; data: string | null }
+
+/** What `drafts merge` answers. */
+export type DraftMerge = {
+  path: string
+  merged: true
+  sha256: string | null
+  versions: DraftVersions
+  /** What did not go as asked although the file was written, such as comments not stored. */
+  warnings?: string[]
+  /** The draft is still there (`warnings` says why). */
+  draftKept?: true
+}
+
+/** What `drafts discard` answers; `discarded: false` with `warnings` when the draft could not be removed. */
+export type DraftDiscard = { path: string; discarded: boolean; warnings?: string[] }
+
 /** What `drafts compare` answers. */
 export type DraftComparison = {
   path: string
@@ -74,6 +95,8 @@ export type DraftComparison = {
   mode: 'kdmState' | 'file'
   state: 'open' | 'ready'
   stale: boolean
+  /** What this comparison looked at: a merge with `overwrite` names them (`reviewed`). */
+  versions: DraftVersions
   /** Bounded object comparison in either mode; `null` when unavailable (`diffUnavailable` says why). */
   diff: DraftDiff | null
   diffUnavailable?: string
@@ -111,10 +134,13 @@ export type WorkspaceDraftsOptions = {
 export type WorkspaceDrafts = {
   list: () => Promise<WorkspaceDraft[]>
   compare: (path: string, options?: { previews?: boolean }) => Promise<DraftComparison>
-  /** Writes the draft as the file. Refused (`stale`) when the file changed since the draft forked, unless `overwrite`. */
-  merge: (path: string, options?: { overwrite?: boolean }) => Promise<{ path: string; merged: true; sha256: string }>
-  discard: (path: string) => Promise<{ path: string; discarded: true }>
+  /** Writes the draft as the file. Refused (`stale`) when the file changed since the draft forked, unless `overwrite`; comments changed since are written over only with `reviewed`, the `versions` of the comparison the person saw, and it is refused again when either moved since. */
+  merge: (path: string, options?: { overwrite?: boolean; reviewed?: DraftVersions }) => Promise<DraftMerge>
+  discard: (path: string) => Promise<DraftDiscard>
 }
+
+/** The options naming what was reviewed; `null` is a version of its own (data that did not read). */
+const reviewedArgs = (reviewed?: DraftVersions) => (reviewed ? [...(reviewed.file === null ? [] : ['--file-version', reviewed.file]), '--data-version', reviewed.data ?? 'null'] : [])
 
 /** The drafts of `options.workspace`, through `kition-kits-mcp drafts`. */
 export function workspaceDrafts(options: WorkspaceDraftsOptions): WorkspaceDrafts {
@@ -139,7 +165,7 @@ export function workspaceDrafts(options: WorkspaceDraftsOptions): WorkspaceDraft
   return {
     list: async () => ((await run(['list'])) as { drafts: WorkspaceDraft[] }).drafts,
     compare: async (path, compareOptions) => (await run(['compare', path, ...(compareOptions?.previews ? ['--previews'] : [])])) as DraftComparison,
-    merge: async (path, mergeOptions) => (await run(['merge', path, ...(mergeOptions?.overwrite ? ['--overwrite'] : [])])) as { path: string; merged: true; sha256: string },
-    discard: async (path) => (await run(['discard', path])) as { path: string; discarded: true },
+    merge: async (path, mergeOptions) => (await run(['merge', path, ...(mergeOptions?.overwrite ? ['--overwrite'] : []), ...reviewedArgs(mergeOptions?.reviewed)])) as DraftMerge,
+    discard: async (path) => (await run(['discard', path])) as DraftDiscard,
   }
 }

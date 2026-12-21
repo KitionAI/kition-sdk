@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-names-in-map-order
+feature: sdk.agent.raw-contract
+intent: >-
+  A kit's agent names write and describe their members in one order, in a host whose JSON maps keep the order they were read in as in one that sorts them.
+layer: gate
+source: { kind: issue, from: Kition Desktop's CI, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_composed_member_reads_and_writes_as_one }
+  - cargo-test: { package: kition-kits, filter: describe_lists_the_agent_names }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 180

@@ -178,13 +178,16 @@ fn read_meta(dir: &Path) -> Option<Value> {
 }
 
 // Shutdown and idle reclaim can flush an already reviewed draft. Keep the previous
-// file readable if the process exits in the middle of that write.
+// file readable if the process exits in the middle of that write, and to who is reading it:
+// Windows refuses `NamedTempFile::persist` over a file that is open, `std::fs::rename` does it.
 fn replace_part(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut staged = tempfile::NamedTempFile::new_in(dir)?;
     staged.write_all(bytes)?;
-    staged.persist(dir.join(name)).map_err(|error| error.error)?;
-    Ok(())
+    let staged = staged.into_temp_path().keep().map_err(|error| error.error)?;
+    std::fs::rename(&staged, dir.join(name)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&staged);
+    })
 }
 
 fn write_meta(dir: &Path, path: &str, meta: &Value) -> Result<(), KitToolError> {

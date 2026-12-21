@@ -12,6 +12,7 @@ it('workspaceDrafts preserves the bounded generic Rust comparison and numeric id
     mode: 'file',
     state: 'ready',
     stale: true,
+    versions: { file: 'f1', data: 'none' },
     diff: {
       created: [{ id: 4, type: 'Clip', fields: ['opacity'], values: { opacity: 100 }, at: { parent: '20', field: 'clips', index: 2 } }],
       changed: [{ id: 1, type: 'Clip', fields: ['effects.0.amount'], edits: [{ field: 'effects.0.amount', before: 5, after: 9, named: 'blur.amount' }] }],

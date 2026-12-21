@@ -35,6 +35,7 @@ per person and per device.
     .gitignore               keeps the store out of the workspace's Git history
     index.json               workspace path -> fileId
     store.lock               the one writer of the parts below
+    commit.lock              held by the system lock while one process commits
     <fileId>.generation      the last commit generation given to this file id (kept when the entry is deleted)
     <fileId>/
       meta.json              the manifest: the kit, the state's hash and version, the commit's generation, the bound file's path, SHA-256 and size
@@ -151,9 +152,8 @@ overwritten.
 | D2 (CAD) | kition-cad `bindings/wasm/src/lib.rs` | Saving a `.dxf` writes it again with the DXF writer, which leaves out comment threads; only an agent's save of an unchanged drawing with no unsaved comments gives back the bytes as read. |
 | D3 (Layout) | kition-layout `crates/engine/engine/src/cmd/file.rs`, `src/recovery.rs` | Outside a host, `file.recovery.save` writes unsaved documents to a recovery folder of the engine's own; a hosted session refuses it. |
 | D6 (Vector) | kition-vector `kit.json`, `bindings/wasm/src/lib.rs` | Declares `.svg` comments `home`, and the SVG it saves for a drawing made as SVG also carries the drawing's `.kvector` package, threads and attachments included, in `<metadata>`. |
-| D7 (kition-sdk) | `crates/kition-document-store/src/lock.rs`, `src/lib.rs` | The compare-and-write holds within one process. One process writes a workspace's document data at a time, by `store.lock`, and that is the limit: a process that slept past the lock's staleness, and whose lock was taken over, may still write until its next heartbeat finds the lock file naming another process. |
+| D7 (kition-sdk) | `crates/kition-document-store/src/lock.rs` | Two computers sharing a workspace by file sync have `store.lock` alone, which arrives late: `commit.lock` excludes the processes of one computer only, and so does nothing on a file system without locks. |
 | D7 (kition-sdk) | `crates/kition-kits/src/drafts.rs` (`merge`) | A draft merge is not serialised with every other operation on the document: it checks what changed, writes the file, then commits the draft's comments over the generation the fork read. Comments committed in between are found only after the file is written; the merge then keeps the draft and says so in `warnings`. |
-| D7 (kition-sdk) | `crates/kition-document-store/src/lib.rs` (`delete_entry`) | Deleting a document's data names no expected generation: it removes what is stored whatever was committed since the deleter read it. |
 | D17 (Photo) | kition-photo `crates/engine/engine/src/kdm_bridge.rs` | Writes the KDM `docId` into PSD and PSB files in a private `kDId` block and reads it on open; a fork writes a new one. |
 | D18 (kition-sdk) | `packages/gateway-page/src/page/host.ts` | `PUT /api/v1/kits/kdm-state` answers `warnings` when a step after the commit failed; `host/kdmStateWrite` has no member that carries them, so the page logs them in the console and the kit does not hear them. |
 
@@ -166,3 +166,4 @@ overwritten.
 | 2026-12-20 | First version of this page. D19 (reconciling the comments part) is a new id for a rule the source stated without one; D7 states the version-checked commit, D8 session-only use, D11 deleting a document's data. |
 | 2026-12-20 | D5 covers stored data that does not check; D7 names the gateway's version check; D11 says an editor never deletes a part it did not read; D8 covers an editor's comments on a file whose format holds none; D8 and D18 name their tests. |
 | 2026-12-20 | D5 names the one check of what was read and the writes allowed before a read; D7 the store's commit generation and the editor's one permission to commit; D8 attachments need `asset.put` and `asset.get`; D11 headless saves and drafts that did not read the data; D18 a merge that keeps its draft and the conflict told once; D19 the part a failed read gives. Departures: no exclusion across processes after a lock takeover, draft merges, deleting an entry, write warnings on the gateway. |
+| 2026-12-21 | D7: commits of one computer's processes exclude each other (`commit.lock`), a writer that was taken over writes nothing, and deleting names a generation. Two departures removed. |
