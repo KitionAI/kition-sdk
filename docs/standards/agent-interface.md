@@ -115,10 +115,8 @@ editor's and naming `drawing.insert {kind: "shape", frame}`; nothing runs. A clo
 | R2 (PDF) | kition-pdf `bindings/wasm/src/agent.rs` | Page content without an id in the file is `paragraph:<page>/<n>` and the like, `<n>` its place, which changes when the page does. |
 | R12 (PDF) | kition-pdf `agent/guide.md` | The start section has 3,998 characters, and no test checks its length. |
 | R12 (Photo) | kition-photo `agent/guide.md` | The table of symptoms and fixes follows the start section's end marker. |
-| R12, T3 (Doc) | kition-doc tests | No test runs the start example or checks the section's length. |
 | R13 (Doc) | kition-doc `bindings/wasm/src/commands.json` | `drawing.transform`'s description does not say that `frame` takes one object. |
 | C7 (kition-sdk) | `crates/kition-kits/src/tools.rs` (`call_as_inner`, `refuse_editor_only`); `crates/kition-kits/src/tools/context.rs` (`refusal_before`) | A command or parameter closed to agents (`agent.editorOnly`) is refused before the kit's command declarations are read. An earlier step's refusal that is found only with them (a parameter its closed schema does not name, a value of the wrong type, whole objects in `on` in a kit whose `on` names ranges) is then not answered; the later step's closed command is. |
-| T1 (Doc) | kition-doc tests | No written-forms test per type; `an_agent_writes_each_thing_one_way` checks single forms. |
 | T5 (Slide) | kition-slide `real_decks.rs` | No test found runs a two-step call with `basis` on each corpus file; this one runs one-step writes, on the corpus only when it is named. |
 
 ## Changes
@@ -130,3 +128,4 @@ editor's and naming `drawing.insert {kind: "shape", frame}`; nothing runs. A clo
 | 2026-12-20 | First version of this page, with C7 (a step's own error) and C8 (the start section first). |
 | 2026-12-20 | C7 also says the earliest step's refusal is answered; its departure (a closed command in a later step answered first) is gone. |
 | 2026-12-20 | C7 lists the refusals ranked by step; R11 says a refusal of `at` names the time given and a failed call may say which steps stay is not known. Departure: an earlier step's refusal that needs the command declarations against a later closed command. |
+| 2026-12-21 | Departures: Doc has the start example test (R12, T3) and the written-forms test (T1). |

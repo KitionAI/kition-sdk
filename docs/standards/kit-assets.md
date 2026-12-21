@@ -129,7 +129,6 @@ await run('image.insert', { image }) // { asset: "kition-asset:9f86...", mime: "
 
 | Rule | Where | What it does instead |
 | --- | --- | --- |
-| R5 (Table) | kition-table `web/src/editor/table/lib/assetAttachments.ts`, `crates/engine/file/src/assets.rs` | Builds and parses `kition-asset:` URLs with its own prefix and pattern, in TypeScript and in Rust. |
 | K1 (Vector) | kition-vector `web/src/io/VectorFileIo.tsx`, `web/src/io/files.ts` | Places, drops and pastes pictures with `file.place` and `clipboard.importImage`, which pass the bytes to the engine; the engine keeps them as the drawing's image blobs. |
 | K4 (Table) | kition-table `crates/engine/file/src/assets.rs` | Without a host, `attachment.add` keeps the bytes in the session and names them `kition-blob:<sha256>`. |
 
@@ -144,3 +143,4 @@ await run('image.insert', { image }) // { asset: "kition-asset:9f86...", mime: "
 | 2026-12-20 | The SDK editor's `getAsset` and `assetUrl` need only `asset.get`; the H2 departure is gone. |
 | 2026-12-20 | K4: inserting needs `asset.put` and `asset.get` (`putAsset` answers `null` through a host that offers `asset.put` alone); reading needs `asset.get`. |
 | 2026-12-20 | P2: the package is `kition-package/2`; a manifest naming any other format, `kition-package/1` included, is refused. |
+| 2026-12-21 | Departures: Table builds and parses `kition-asset:` references with the SDK's helpers (R5). |
