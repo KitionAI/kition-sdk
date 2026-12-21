@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 /**
  * The engine worker with the document data the host stored (document-data-1218 review fixes #1,
- * #7, #13): a stored snapshot that does not open, or a comments part that cannot be reconciled, is
+ * #7): a stored snapshot that does not open, or a comments part that cannot be reconciled, is
  * told to the page (`storedUnread`), which then writes nothing over it; a comments part stored
- * without a KDM state of this kit is reconciled into the document opened from its file; a stored
- * KDM state without a comments part, for a document with comments, asks the page to write the part
- * once (`partOwed`); and a save that makes no comments part leaves it out rather than deleting the
- * stored one.
+ * without a KDM state of this kit is reconciled into the document opened from its file; and a save
+ * that makes no comments part leaves it out rather than deleting the stored one.
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { KitionComments } from '@kition/kit-ui-protocol'
@@ -63,7 +61,7 @@ function fakeDocument(threads: unknown[] | null, reconcile?: (part: string) => s
 const stored = (comments?: KitionComments | null) => ({ snapshot: new Uint8Array([7]).buffer, blobs: new ArrayBuffer(0), ...(comments !== undefined ? { comments } : {}) })
 
 async function open(kdmState: KitEngineKdmState, manifest = { kitId: 'kit.test' } as KitModuleManifest) {
-  return (await handle({ method: 'open', manifest, name: 'a.md', bytes: new ArrayBuffer(1), lent: null, kdmState })).value as { storedUnread?: string; partOwed?: boolean; partUnread?: boolean }
+  return (await handle({ method: 'open', manifest, name: 'a.md', bytes: new ArrayBuffer(1), lent: null, kdmState })).value as { storedUnread?: string; partUnread?: boolean }
 }
 
 describe('the engine worker and the stored document data', () => {
@@ -74,7 +72,6 @@ describe('the engine worker and the stored document data', () => {
     try {
       const answer = await open({ stored: stored(null), follow: true })
       expect(answer.storedUnread).toContain('schema 9 is newer')
-      expect(answer.partOwed).toBeUndefined()
     } finally {
       fake.refuseStored = false
       warn.mockRestore()
@@ -113,7 +110,6 @@ describe('the engine worker and the stored document data', () => {
     fakeDocument([thread])
     const answer = await open({ stored: stored(part([thread])), follow: true })
     expect(answer.storedUnread).toBeUndefined()
-    expect(answer.partOwed).toBeUndefined()
   })
 
   it('reconciles a comments part stored without a KDM state of this kit into the file it opened (#7)', async () => {
@@ -131,15 +127,6 @@ describe('the engine worker and the stored document data', () => {
     }
     fakeDocument([thread])
     expect((await open({ stored: stored(part([thread])), follow: true })).partUnread).toBeUndefined()
-  })
-
-  it('asks for the comments part once when the stored KDM state has none and the document has comments (#13)', async () => {
-    fakeDocument([thread])
-    expect((await open({ stored: stored(null), follow: true })).partOwed).toBe(true)
-    fakeDocument([])
-    expect((await open({ stored: stored(null), follow: true })).partOwed).toBeUndefined()
-    fakeDocument([thread])
-    expect((await open({ stored: null, follow: true })).partOwed).toBeUndefined()
   })
 
   it('leaves the comments part out of a save that makes none, and deletes it when the document has none (#7)', async () => {

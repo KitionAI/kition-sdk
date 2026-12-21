@@ -3,7 +3,7 @@ id: sdk.template.instantiate/package-format
 feature: sdk.template.instantiate
 intent: >-
   kition-package reads and writes the package a template travels in (KitTemplates 1.0 TA6, TA7):
-  kition-package/1 and /2 are packages and any other ZIP is not; an unknown package format, a
+  kition-package/2 is a package and any other ZIP is not; any other package format, a
   manifest that does not read, a missing or climbing document and a comments part that does not
   read are refused; an object whose bytes do not hash to its name is left out; a text package's
   links come back as kition-asset references; references are found in bytes and in deflated

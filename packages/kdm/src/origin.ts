@@ -52,22 +52,22 @@ export function checkOrigin(origin: unknown): asserts origin is Origin {
 /**
  * The commit message of every transaction (standard 2.0 rule M5a): its origin and the schema version
  * of the KDM state that made it, a JSON array `[kind, principal, label, schemaVersion]`, identical to
- * the Rust encoding. `decodeOrigin` reads it too (it reads the first three elements); a message
- * written before rule M5a has no fourth element.
+ * the Rust encoding. `decodeOrigin` reads it too (it reads the first three elements).
  */
 export function encodeCommit(origin: Origin, schemaVersion: number): string {
   return JSON.stringify([origin.kind, origin.principal, origin.label ?? null, schemaVersion])
 }
 
 /**
- * A commit message's origin and author schema version (`null` when the message predates rule
- * M5a or names none), or `null` when the message is not a KDM commit message.
+ * A commit message's origin and author schema version, or `null` when the message is not a KDM
+ * commit message (one without a whole-number schema version as its fourth element is not).
  */
-export function decodeCommit(text: string): { origin: Origin; schemaVersion: number | null } | null {
+export function decodeCommit(text: string): { origin: Origin; schemaVersion: number } | null {
   const origin = decodeOrigin(text)
   if (origin === null) return null
   const version = (JSON.parse(text) as unknown[])[3]
-  return { origin, schemaVersion: typeof version === 'number' && Number.isInteger(version) && version >= 0 ? version : null }
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 0 || version > 0xffff_ffff) return null
+  return { origin, schemaVersion: version }
 }
 
 export function decodeOrigin(text: string): Origin | null {

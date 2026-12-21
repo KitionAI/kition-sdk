@@ -1,6 +1,6 @@
 [package]
 name = "kition-package"
-description = "The Kition package (kition-package/1 and /2): a document with the attachments it refers to, read and written for templates and copies that leave their storage."
+description = "The Kition package (kition-package/2): a document with the attachments it refers to, read and written for templates and copies that leave their storage."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

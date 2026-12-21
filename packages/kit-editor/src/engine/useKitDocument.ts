@@ -322,8 +322,6 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    * the person chose completes, a changed file never replaces the document unseen (`checkFile`).
    */
   const dataPending = useRef(false)
-  /** The opened document has comments its stored KDM state keeps no comments part of: written once (#13). */
-  const partOwed = useRef(false)
   /**
    * The stored comments part was read in this session (the host answered `kdmStateRead` with data
    * that checks) and the engine took it in: only then may a commit replace or delete it
@@ -496,7 +494,6 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       }
       setOpenMs(Math.round(performance.now() - started))
       settle()
-      partOwed.current = next.partOwed === true
       const previous = docRef.current
       docRef.current = next
       stampRef.current = stamp
@@ -835,15 +832,6 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     if (!keepsComments || kdmStateNow === null || kdmStateNow === kept.current.version) return
     keepComments()
   }, [keepComments, keepsComments, kdmStateNow])
-  // A document whose stored KDM state was kept before its comments part existed (an older `.md`):
-  // the part is written once on opening, with the KDM state as it opened, so the comments are kept
-  // beside the file (a copy sent before any save carries them, #13). Not for a viewer, who writes
-  // nothing.
-  useEffect(() => {
-    if (!doc || !partOwed.current || (readOnly && !canComment)) return
-    partOwed.current = false
-    keepComments()
-  }, [canComment, doc, keepComments, readOnly])
 
   /** The document's KDM state, for the host's `kdmState/*` (only when the host keeps KDM states). */
   const kdmState = useMemo(() => {

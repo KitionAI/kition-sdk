@@ -292,7 +292,7 @@ describe('instantiating a template in the page (section 3)', () => {
 
   it('reads a text document\'s package, turning its relative links back into references (TA7)', async () => {
     const hash = await hashOf(objectBytes)
-    const bytes = await packageOf({ 'kition.json': json({ format: 'kition-package/1', kit: 'kit.note', assets: 'assets/', document: 'Trip.md' }), 'Trip.md': text(`![a](assets/${hash}.png)`), [`assets/${hash}.png`]: objectBytes })
+    const bytes = await packageOf({ 'kition.json': json({ format: 'kition-package/2', kit: 'kit.note', assets: 'assets/', document: 'Trip.md' }), 'Trip.md': text(`![a](assets/${hash}.png)`), [`assets/${hash}.png`]: objectBytes })
     const unpacked = await unpackTemplatePackage(bytes)
     expect(decode(unpacked!.document)).toBe(`![a](kition-asset:${hash})`)
     expect(unpacked!.objects.get(hash)).toEqual({ bytes: objectBytes, mime: 'image/png' })
@@ -313,6 +313,13 @@ describe('instantiating a template in the page (section 3)', () => {
       copied: [{ asset: `kition-asset:${hash}`, mime: 'image/png', size: objectBytes.length }],
       missing: [{ asset: `kition-asset:${absent}`, mime: 'application/octet-stream' }],
     })
+  })
+
+  it('refuses a kition-package/1 with a message naming the format read (P2)', async () => {
+    const old = await packageOf({ 'kition.json': json({ format: 'kition-package/1', kit: 'kit.note', document: 'document/a.md' }), 'document/a.md': text('x') })
+    const error = await unpackTemplatePackage(old).then(() => null, (thrown: KitTemplateError) => thrown)
+    expect(error?.reason).toBe('template-invalid')
+    expect(error?.message).toBe('the package\'s kition.json names the format "kition-package/1", not kition-package/2')
   })
 
   it('takes a ZIP without kition.json as a document, and refuses a package that claims to be one and is not (TA6)', async () => {

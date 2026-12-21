@@ -147,9 +147,10 @@ committed together:
   format has no place for comments (`role: 'home'`: `.md`, `.html`, `.dxf`, `.svg`, [all of
   them](#where-the-data-lives)) it is the record of the threads: when the editor opens, the part's
   threads replace the document's. The KDM state holds the same threads, and a kit that opens a
-  KDM state with threads and no part writes the part again; keep both. For a format with comments
-  (`role: 'mirror'`) the file's comments win, and the part gives back the user ids of authors and
-  mentioned people that the file cannot hold, on the comments the file still has.
+  KDM state with threads and no part writes the part with its next commit; keep both. For a
+  format with comments (`role: 'mirror'`) the file's comments win, and the part gives back the
+  user ids of authors and mentioned people that the file cannot hold, on the comments the file
+  still has.
 
 `commit` carries `expected`, the data's version the editor last read or committed (`null`: none
 was kept). Before any read (a new file's first save) the editor reads your data first and commits

@@ -37,4 +37,10 @@ describe('readChangeList', () => {
     expect(reasonOf(() => readChangeList(list([{ seq: 4, actor: '2', origin: 'person', ops: [] }])))).toBe('encoding')
     expect(reasonOf(() => readChangeList(bytes('not json')))).toBe('encoding')
   })
+
+  it('refuses a change whose origin has no schema version (rule M5a)', () => {
+    for (const origin of [['person', 'user:test', null], ['person', 'user:test', null, '2']]) {
+      expect(() => readChangeList(list([{ seq: 4, actor: '2', origin, ops: [] }]))).toThrow('a change has no valid `origin`')
+    }
+  })
 })

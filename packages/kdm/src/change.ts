@@ -13,7 +13,7 @@ import { parseOp, type Op } from './store'
 import type { JsonValue } from './value'
 
 /** One change: its number on the document's line, its actor (16 hex digits), its origin, and its operations. */
-export type Change = { seq: number; actor: string; origin: Origin; schemaVersion: number | null; ops: Op[] }
+export type Change = { seq: number; actor: string; origin: Origin; schemaVersion: number; ops: Op[] }
 
 /** A change list: the line it continues, the version it follows, and its changes. */
 export type ChangeList = { lineage: string; after: number; afterActor: string | null; changes: Change[] }
@@ -67,7 +67,7 @@ function parseChange(value: JsonValue, schema: Schema): Change {
 }
 
 /** One change of a change list as {@link readChangeList} answers it: its operations in their JSON form. */
-export type ListedChange = { seq: number; actor: string; origin: Origin; schemaVersion: number | null; ops: JsonValue[] }
+export type ListedChange = { seq: number; actor: string; origin: Origin; schemaVersion: number; ops: JsonValue[] }
 
 /** A change list as {@link readChangeList} answers it. */
 export type ListedChanges = { docId: string; lineage: string; after: number; afterActor: string | null; changes: ListedChange[] }

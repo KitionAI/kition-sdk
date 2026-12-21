@@ -144,7 +144,7 @@ its host through `host/write` and `host/kdmStateWrite` (Kit UI protocol) or `sto
 | Code | Its job |
 | --- | --- |
 | `crates/kition-container` | The Kition document file: a ZIP of `mimetype`, `meta.json` and `content.json`, bytes only |
-| `crates/kition-package` | The package (`kition-package/1` and `/2`): a document and the attachments it refers to, and in `/2` its comments part when it has one, for templates and copies |
+| `crates/kition-package` | The package (`kition-package/2`): a document, the attachments it refers to and its comments part when it has one, for templates and copies |
 | `crates/kition-document-store` | The workspace's document data under `.kition/data/`: the path-to-`fileId` index, each document's KDM state, comments part, blobs, checkpoints and drafts, one writer at a time |
 
 ## Which way the dependencies go

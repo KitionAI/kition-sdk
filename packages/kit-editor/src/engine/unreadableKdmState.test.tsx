@@ -33,7 +33,7 @@ vi.mock('./kitEngine', () => ({
 const encode = (text: string) => new TextEncoder().encode(text)
 
 /** An engine whose every command moves its KDM state's version; it saves its file and takes its KDM state on request. */
-function engine(opened: { storedUnread?: string; partOwed?: boolean } = {}) {
+function engine(opened: { storedUnread?: string } = {}) {
   let version = 0
   const snapshot = () => ({ revision: version, dirty: version > 0, width: 1, height: 1, canUndo: false, canRedo: false, inspected: {}, kdmState: new Uint8Array([version]) })
   const kdmState = () => ({ snapshot: encode(`state ${version}`).buffer as ArrayBuffer, blobs: new ArrayBuffer(0), version: new Uint8Array([version]).buffer as ArrayBuffer })
@@ -185,30 +185,16 @@ describe('the comments part alone opens with the file (document-data-1218 review
   })
 })
 
-describe('a stored KDM state without its comments part gets it on opening (document-data-1218 review fix #13)', () => {
-  it('writes the KDM state with its part once, under the stamp of the file as read', async () => {
-    const open = engine({ partOwed: true })
-    const { host, files, writes } = readableHost({ snapshot: encode('old').buffer as ArrayBuffer, blobs: new ArrayBuffer(0), fileStamp: 'v1' })
-    await openDocument(host, {})
-    await settle()
-    expect(open.kdmStateSnapshot).toHaveBeenCalledTimes(1)
-    expect(writes).toHaveLength(1)
-    expect(writes[0]!.fileStamp).toBe('v1')
-    expect(files).toEqual([])
-  })
-
-  it('writes nothing for a viewer, nor when no part is owed', async () => {
-    const viewer = engine({ partOwed: true })
-    const first = readableHost({ snapshot: encode('old').buffer as ArrayBuffer, blobs: new ArrayBuffer(0), fileStamp: 'v1' })
-    await openDocument(first.host, { readOnly: true })
-    await settle()
-    expect(viewer.kdmStateSnapshot).not.toHaveBeenCalled()
-    expect(first.writes).toEqual([])
-    const plain = engine()
-    const second = readableHost({ snapshot: encode('old').buffer as ArrayBuffer, blobs: new ArrayBuffer(0), fileStamp: 'v1' })
-    await openDocument(second.host, {})
-    await settle()
-    expect(plain.kdmStateSnapshot).not.toHaveBeenCalled()
-    expect(second.writes).toEqual([])
+describe('a stored KDM state without a comments part', () => {
+  it('is opened as it is: opening writes nothing, for an editor or a viewer', async () => {
+    for (const readOnly of [false, true]) {
+      const open = engine()
+      const { host, files, writes } = readableHost({ snapshot: encode('old').buffer as ArrayBuffer, blobs: new ArrayBuffer(0), fileStamp: 'v1' })
+      await openDocument(host, { readOnly })
+      await settle()
+      expect(open.kdmStateSnapshot).not.toHaveBeenCalled()
+      expect(writes).toEqual([])
+      expect(files).toEqual([])
+    }
   })
 })

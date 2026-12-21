@@ -105,9 +105,7 @@ pub struct MediaInfo {
     pub video: Option<VideoStreamInfo>,
     /// Every audio stream the container carries, in file order. Stream 0 is the one
     /// [`MediaSource::audio`] reads; the others are read with [`MediaSource::audio_stream`].
-    /// Project files written before multi-stream support hold a single `audio` object (or
-    /// `null`): both still load.
-    #[serde(default, alias = "audio", deserialize_with = "deserialize_audio_streams")]
+    #[serde(default)]
     pub audio_streams: Vec<AudioStreamInfo>,
     pub container: String,
     /// Timecode of the first frame (in frames at `video.frame_rate`), if the file carries one.
@@ -115,20 +113,6 @@ pub struct MediaInfo {
     pub start_timecode: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_size: Option<u64>,
-}
-
-/// Reads `audio_streams` from a list, or from the single optional stream older project files wrote.
-fn deserialize_audio_streams<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<AudioStreamInfo>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Streams {
-        Many(Vec<AudioStreamInfo>),
-        One(Option<AudioStreamInfo>),
-    }
-    Ok(match Streams::deserialize(d)? {
-        Streams::Many(v) => v,
-        Streams::One(o) => o.into_iter().collect(),
-    })
 }
 
 impl MediaInfo {

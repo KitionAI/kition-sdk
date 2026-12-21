@@ -59,7 +59,7 @@ export class KitTemplateError extends Error {
 const invalid = (message: string) => new KitTemplateError('template-invalid', message)
 const unsupported = (message: string) => new KitTemplateError('template-unsupported', message)
 
-const PACKAGE_FORMATS = ['kition-package/1', 'kition-package/2']
+const PACKAGE_FORMAT = 'kition-package/2'
 const MANIFEST = 'kition.json'
 const COMMENTS = 'comments.json'
 const DOCUMENT_DIR = 'document/'
@@ -183,7 +183,7 @@ export async function unpackTemplatePackage(bytes: Uint8Array, options: { commen
     }
     if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw invalid(`the package's ${MANIFEST} is not an object`)
     const format = typeof manifest.format === 'string' ? manifest.format : ''
-    if (!PACKAGE_FORMATS.includes(format)) throw invalid(`the package's ${MANIFEST} names the format ${JSON.stringify(format)}, not kition-package/1 or kition-package/2`)
+    if (format !== PACKAGE_FORMAT) throw invalid(`the package's ${MANIFEST} names the format ${JSON.stringify(format)}, not ${PACKAGE_FORMAT}`)
     const text = manifest.assets === TEXT_ASSETS_DIR
     const named = typeof manifest.document === 'string' ? manifest.document : ''
     const fileName = text ? named : named.startsWith(DOCUMENT_DIR) ? named.slice(DOCUMENT_DIR.length) : ''
@@ -191,7 +191,7 @@ export async function unpackTemplatePackage(bytes: Uint8Array, options: { commen
     let document = await zip.read(named)
     if (!document) throw invalid("the package's document is missing")
     let comments: Uint8Array | null = null
-    if (format === 'kition-package/2' && options.comments) {
+    if (options.comments) {
       comments = await zip.read(COMMENTS, COMMENTS_LIMIT)
       if (comments) {
         let part: unknown = null
@@ -441,7 +441,7 @@ export async function packTemplate(options: { kit: string; name: string; bytes: 
   const json = (value: unknown) => encoder.encode(`${JSON.stringify(value, null, 2)}\n`)
   const document = `${DOCUMENT_DIR}${options.name}`
   return writeZip([
-    { name: MANIFEST, bytes: json({ format: 'kition-package/2', kit: options.kit, document }) },
+    { name: MANIFEST, bytes: json({ format: PACKAGE_FORMAT, kit: options.kit, document }) },
     { name: document, bytes: options.bytes },
     ...objects.flatMap(({ hash, bytes, mime }) => [
       { name: `${OBJECTS_DIR}${hash}`, bytes },

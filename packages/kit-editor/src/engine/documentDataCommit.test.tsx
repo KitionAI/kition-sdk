@@ -24,6 +24,8 @@ vi.mock('./kitEngine', () => ({
     open: async (...args: unknown[]) => {
       fake.opened.push(args)
       const opened = fake.engines.shift() as { reconcile?: (given: unknown) => void } | undefined
+      // With no engine queued the opening fails, as KitEngine.open does: it throws.
+      if (!opened) throw new Error('no kit engine opens')
       // The engine takes in the comments part it is given (D19), alone or with the stored state.
       const given = args[4] as { stored?: { comments?: unknown } | null; comments?: unknown } | null
       opened?.reconcile?.(given?.comments ?? given?.stored?.comments ?? null)
@@ -51,7 +53,6 @@ function engine(comments?: KitionComments | null, took: { storedUnread?: string;
     info: snapshot(),
     storedUnread: took.storedUnread ?? null,
     partUnread: took.partUnread === true,
-    partOwed: false,
     reconcile: (given: unknown) => {
       if (current !== undefined && !took.partUnread && given) current = structuredClone(given) as KitionComments
     },
