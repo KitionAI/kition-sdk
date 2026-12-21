@@ -141,19 +141,37 @@ pub(crate) fn replay_for(changes: &Value, snapshot: &Snapshot) -> Result<(Vec<Va
 
 /// Gives a `create` the id of the object the receipt's `created` entry names when that is the
 /// object's id, so a replay makes the same object rather than one with a new id: always for a
-/// type that declares no tool id, and for one that does when the object has none (the receipt
-/// then shows the id kition-kdm minted). A tool id is not an object id: an object named by one
-/// still gets a new id. An id the document already holds fails the batch.
+/// type that declares no tool id or names its objects by their own id (`$id`), and for one that
+/// declares a tool id field when the object has no value there (the receipt then shows its object
+/// id, whatever its form: one kition-kdm minted or one a host chose). A tool id is not an object
+/// id: an object the receipt names by one still gets a new id. An id the document already holds
+/// fails the batch.
 fn with_id(create: &mut Value, created: &Value, snapshot: &Snapshot) {
     let ty = created["type"].as_str().unwrap_or_default();
     let tool = &snapshot.type_def(ty)["toolId"];
-    let declares_tool_id = tool.is_object();
-    // A type named by its own object id (`$id`): its typed id is the object id the replay gives it
-    // again, so the created object keeps the id its receipt named.
-    let own_id = tool["field"] == kition_kdm::OWN_ID;
-    if let Some(id) = created["id"].as_str().filter(|id| !declares_tool_id || own_id || crate::snapshot::minted_form(id)) {
+    if let Some(id) = created["id"].as_str().filter(|id| !names_by_tool_id(tool, &created["values"], id)) {
         create["id"] = json!(id);
     }
+}
+
+/// Whether a receipt names an object of a type whose tool id is `tool` by that tool id: the type
+/// declares a tool id field other than its own id, the object's `values` give it a value, and
+/// `id` ends with that value (after the prefix, and after the holder's tool id and `/` for a type
+/// whose tool id names its parent).
+fn names_by_tool_id(tool: &Value, values: &Value, id: &str) -> bool {
+    let Some(field) = tool["field"].as_str().filter(|field| *field != kition_kdm::OWN_ID) else { return false };
+    let value = match &values[field] {
+        Value::String(text) if !text.is_empty() => text.clone(),
+        Value::Number(number) => match number.as_i64() {
+            Some(whole) => whole.to_string(),
+            None => match number.as_f64().filter(|n| n.fract() == 0.0) {
+                Some(whole) => format!("{whole:.0}"),
+                None => return false,
+            },
+        },
+        _ => return false,
+    };
+    id.strip_suffix(value.as_str()).is_some_and(|head| head.is_empty() || head.ends_with([':', '/']))
 }
 
 pub(crate) fn creation_command(snapshot: &Snapshot, ty: &str, create: &Value) -> Option<Value> {
@@ -731,6 +749,44 @@ fn normalised(value: &Value, exact: bool) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A replayed creation keeps the receipt's id when the receipt names the object by its object
+    /// id: one kition-kdm minted and one a host chose, a hyphenated UUID among them (content C12;
+    /// such an id was dropped, and the replay made the object with a new id). An object the
+    /// receipt names by its tool id gets a new id, whatever the tool id's prefix or holder.
+    #[test]
+    fn a_replayed_creation_keeps_any_object_id_the_receipt_names_and_no_tool_id() {
+        let snapshot = Snapshot {
+            described: json!({"types":{
+                "Page":{"toolId":{"field":"number","prefix":"page:"},"fields":{"number":{"kind":"integer","optional":true},"name":{"kind":"string"}}},
+                "Note":{"toolId":{"field":"key","parent":true},"fields":{"key":{"kind":"string","optional":true}}},
+                "Field":{"toolId":{"field":"$id","prefix":"field:"},"fields":{"name":{"kind":"string"}}},
+                "Item":{"fields":{"name":{"kind":"string"}}}
+            }}),
+            root: "root".into(),
+            objects: Default::default(),
+            places: Default::default(),
+            owned: Default::default(),
+            owned_by: Default::default(),
+            schema: None,
+        };
+        let replayed = |ty: &str, id: &str, values: Value| {
+            let mut create = json!({"op":"create","type":ty});
+            with_id(&mut create, &json!({"type":ty,"id":id,"values":values}), &snapshot);
+            create.get("id").and_then(Value::as_str).map(str::to_owned)
+        };
+        let minted = kition_kdm::ObjectId::new().to_string();
+        let uuid = "0193a5c4-0000-7000-8000-000000000001";
+        for id in [minted.as_str(), uuid, "page-cover"] {
+            assert_eq!(replayed("Page", id, json!({"name":"A"})).as_deref(), Some(id), "Page without a number, `{id}`");
+            assert_eq!(replayed("Item", id, json!({"name":"A"})).as_deref(), Some(id), "Item `{id}`");
+            assert_eq!(replayed("Note", id, json!({})).as_deref(), Some(id), "Note without a key, `{id}`");
+        }
+        assert_eq!(replayed("Field", &format!("field:{uuid}"), json!({"name":"A"})), Some(format!("field:{uuid}")));
+        assert_eq!(replayed("Page", "page:3", json!({"number":3,"name":"A"})), None);
+        assert_eq!(replayed("Page", "page:3", json!({"number":3.0,"name":"A"})), None);
+        assert_eq!(replayed("Note", "page:3/intro", json!({"key":"intro"})), None);
+    }
 
     #[test]
     fn located_replay_requires_complete_matching_basis_and_context() {

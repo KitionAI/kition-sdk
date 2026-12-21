@@ -1085,9 +1085,10 @@ on the refs and maps that hold parts of an object, and keeping rows and columns 
 Exact known references inside maps and JSON values/keys also use tool ids in SDK replies
 (`modelReply`, `ToolIds::show_reply`). A reply is the kit's own JSON, so a reference is read
 from the text and its place: a string or a member name that is an object id the KDM minted (a
-UUID v7 in the compact form of 22 base-62 digits, or a UUID; also a member name whose
-`:`-separated parts all are) wherever it is; any other object id
-(one the kit chose, such as `project` for a singleton) only as the value, or an item of the value,
+UUID v7, or the UUID v8 of an object named by the content it was read from, in the compact form
+of 22 base-62 digits; also a member name whose `:`-separated parts all are) wherever it is; any
+other object id (one the kit or the host chose, such as `project` for a singleton or a UUID in
+hyphenated form) only as the value, or an item of the value,
 of a member that holds references: `id`, `ids`, `object`, `objects`, `target`, `targets`,
 `selection`, `parent`, or a name ending in `Id` or `Ids`. A member name that spells a chosen id,
 and a value elsewhere that equals one (`"note": "project"`), stay as the kit wrote them; text

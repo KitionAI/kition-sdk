@@ -47,7 +47,9 @@ has and which fields each type holds.
 | `tree` | object ids in order under parents | groups, outlines, layout items |
 
 **Ids.** The KDM gives every object an id (a UUID v7), so creating an object needs no coordination
-and two documents never share an id by accident. It writes the id in 22 base-62 digits
+and two documents never share an id by accident; an object a reader names by content it read (a
+comment thread by its id in the file) gets a UUID v8 derived from that content, the same on every
+read. It writes the id in 22 base-62 digits
 (`02ySyoOnP98hlh7rXjzBar`), which sort as the ids were created. Treat an id as opaque text:
 compare it exactly (base 62 tells `a` from `A`), and do not parse it or check its length. A KDM state also carries an internal id, the
 `docId` (a lowercase hyphenated UUID), which only tells which document a change belongs to: a

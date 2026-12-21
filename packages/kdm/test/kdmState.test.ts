@@ -150,6 +150,11 @@ describe('loading', () => {
     expect(both.get(compact, 'next')).toBe(B1)
     expect(objectIdValue(compact)).toBe(0x0193a5c40000700080000000000000a1n)
     expect(objectIdValue(B1)).toBeNull()
+    // The ids as the loaded state holds them (sorted by their bytes): the hyphenated one as it is
+    // written, with no value; the compact one with its value.
+    const loaded = both.objectsOfType('Page')
+    expect(loaded).toEqual([B1, compact])
+    expect(loaded.map((one) => objectIdValue(one))).toEqual([null, 0x0193a5c40000700080000000000000a1n])
   })
 
   it('refuses a list or tree naming no object of the document, a depth jump and a node named twice', () => {

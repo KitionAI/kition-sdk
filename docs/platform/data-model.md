@@ -284,13 +284,15 @@ idempotent and must not write files itself.
 | Change | The operations of one transaction, each addressed by object id and carrying what its inverse needs, with its actor, origin and number (`seq`) |
 | Transaction | The atomic operations one command makes; one change and one undo step; carries an `origin` |
 | Origin | `{ kind: person / agent / extension / import / system, principal, label }` |
-| Object | An addressable entity in the KDM with an `ObjectId` (UUID v7, written in 22 base-62 digits) and a schema type; the id is stable within an opening of the file, and across a reopen where the file or the host's store keeps it ("Ids within an opening and across a reopen" below) |
+| Object | An addressable entity in the KDM with an `ObjectId` (a UUID v7, or a UUID v8 named by the content it was read from, written in 22 base-62 digits; or text a host chose) and a schema type; the id is stable within an opening of the file, and across a reopen where the file or the host's store keeps it ("Ids within an opening and across a reopen" below) |
 | Blob | Immutable binary data, addressed by SHA-256 |
 | Version | `(lineage, seq)`: the line of changes a KDM state is on and how many of its changes the state holds |
 
 **Ids.** The KDM generates every `ObjectId` (UUID v7), so creating an
 object needs no coordination and two documents never share an id by
-accident. It writes the id in the compact form: the UUID's 128-bit value in
+accident. An object a reader names by content it read (a comment thread by
+the id its file format gives it) gets a name-based UUID v8 of that content
+(`ObjectId::derived`), so the same file read again names it the same. It writes the id in the compact form: the UUID's 128-bit value in
 base 62 (`0-9`, `A-Z`, `a-z`, in ASCII order), most significant digit
 first, always 22 digits (left-padded with `0`), such as
 `02ySyoOnP98hlh7rXjzBar`. That is 14 bytes less than the hyphenated UUID
@@ -405,9 +407,10 @@ fingerprinted with each such id read through the pairing, so a value that
 differs only by the ids of paired objects is unchanged. A load answers ids
 in refs, lists and trees by tool ids but ids inside json and maps as the kit
 stored them; the agent tools' server asks the kit for the tool id of each
-string there of the form of a minted id (a UUID v7 in the compact form, or
-a UUID) that names no object of the read, so a connector naming a shape by its object id names it alike in both
-reads.
+string there of the form of a minted id (a UUID v7 or v8 in the compact
+form) that names no object of the read, so a connector naming a shape by its
+object id names it alike in both reads. An id a host chose is the same in
+every read, so it is not asked.
 
 *Renumbered tool ids.* Another program may move tool ids between objects
 (two shapes swap their numbers, content unchanged). When an object paired

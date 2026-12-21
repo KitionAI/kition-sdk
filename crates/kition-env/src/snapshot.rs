@@ -1083,6 +1083,19 @@ pub(crate) fn quoted(text: &str) -> String {
 mod tests {
     use super::*;
 
+    /// A string inside a `json` or `map` value is asked of the kit (its id may be minted again on
+    /// every read) only in a form the object model mints: the compact form of a UUID v7 or v8. A
+    /// UUID in hyphenated form is an id a host chose (content C12), the same on every read; a
+    /// string of the compact form that is no UUID v7 or v8 is no minted id either.
+    #[test]
+    fn only_an_id_of_a_minted_form_is_asked_of_the_kit() {
+        assert!(minted_form(&kition_kdm::ObjectId::new().to_string()));
+        assert!(minted_form(&kition_kdm::ObjectId::derived("CommentThread", "1").to_string()));
+        for chosen in ["0193a5c4-0000-7000-8000-0000000000b1", "0193A5C4-0000-7000-8000-0000000000B1", "page:1", "0000000000000000000001"] {
+            assert!(!minted_form(chosen), "{chosen}");
+        }
+    }
+
     fn creation_graph(prefix: &str) -> Snapshot {
         let described = json!({"root":"Root","types":{
             "Root":{"fields":{"items":{"kind":"list","of":"Item"}}},

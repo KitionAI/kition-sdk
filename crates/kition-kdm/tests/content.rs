@@ -598,6 +598,14 @@ fn a_hyphenated_uuid_object_id_loads_as_an_id_a_host_chose() {
     assert_eq!(id(new).to_u128(), Some(0x0193_a5c4_0000_7000_8000_0000_0000_00a1));
     assert_eq!(id(hyphenated).to_u128(), None);
     assert!(!ObjectId::is_minted_form(hyphenated));
+    // The ids as the loaded state holds them (sorted by their bytes): the hyphenated one as it is
+    // written, with no value and not of a minted form; the compact one with its value.
+    let loaded = kdm_state.objects_of_type("Page");
+    assert_eq!(loaded.iter().map(ObjectId::as_str).collect::<Vec<_>>(), vec![hyphenated, new]);
+    let values: Vec<Option<u128>> = loaded.iter().map(ObjectId::to_u128).collect();
+    assert_eq!(values, vec![None, Some(0x0193_a5c4_0000_7000_8000_0000_0000_00a1)]);
+    assert!(!ObjectId::is_minted_form(loaded[0].as_str()));
+    assert_eq!(kdm_state.get(&loaded[0], "name").unwrap(), json!("host"));
     assert_bytes(&resaved(both.as_bytes()), both.as_bytes(), "both forms");
     let created = kdm_state.transact(&person(), |tx| tx.create("Page", fields(json!({ "name": "added", "next": hyphenated })))).unwrap();
     assert_eq!(created.as_str().len(), 22);

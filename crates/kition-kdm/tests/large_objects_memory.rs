@@ -2,7 +2,7 @@
 //! regressions/issue-kdm-large-documents). Kition Sheet holds a million cells as a million `Cell`
 //! objects, each named in one `map` keyed `<row id>:<column id>`. An object is held once: its id
 //! (in the compact form, inline, 24 bytes), its type and field names shared with every object, its values inline;
-//! a map key of two ids is their 32 bytes, an id value its 16.
+//! a map key of two ids is their values' 32 bytes, an id value its 22 characters, inline.
 //!
 //! The memory is the heap this test binary's allocator counts, with its peak; this file holds one
 //! test, so nothing else allocates while it measures. A fifth of a million cells keeps it a few

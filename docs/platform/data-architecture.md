@@ -81,8 +81,10 @@ motion, scene and sheet use it. Slide writes the same layout with its own copy o
 }}
 ```
 
-An object id is a UUID v7 written in the compact form: 22 base-62 digits (`0-9`, `A-Z`, `a-z`, in
-that order), most significant first, padded with `0`. It is 14 bytes shorter than the hyphenated
+An object id the KDM mints is a UUID v7 written in the compact form: 22 base-62 digits (`0-9`,
+`A-Z`, `a-z`, in that order), most significant first, padded with `0`. An object a reader names by
+content it read (a comment thread by its id in the file) gets a UUID v8 derived from that content,
+in the same form, so the same file read again names it the same. It is 14 bytes shorter than the hyphenated
 UUID, in every object line and in every list, tree, `ref` and map that names the object. The digits
 are in ASCII order and the width is fixed, so ids compare by their bytes as their values do: an
 object created later sorts later. A hyphenated UUID is no id the KDM mints (old files are not read
