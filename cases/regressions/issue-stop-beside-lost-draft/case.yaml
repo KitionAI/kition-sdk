@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-stop-beside-lost-draft
+feature: sdk.agent.headless-drafts
+intent: >-
+  Stopping the kits saves the file's own unsaved document also when the draft open beside it cannot be stored, or was merged or discarded by another process.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: document_data, filter: stopping_the_kits_saves_the_document_beside_a_draft_that_cannot_be_stored }
+  - cargo-test: { package: kition-kits, test: document_data, filter: stopping_the_kits_saves_the_document_beside_a_draft_that_is_gone }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 120

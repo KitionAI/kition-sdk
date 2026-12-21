@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-rollback-uncertain
+feature: sdk.agent.headless-runs
+intent: >-
+  A rollback reads the document again after an undo whose answer could not be read, so it never takes back an earlier edit; a failure whose steps may still be in the document is not marked retryable.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: headless_runs, filter: rollback_an_unread_undo_that_took_both_steps_back_is_the_last_one }
+  - cargo-test: { package: kition-kits, filter: a_failure_whose_steps_may_stay_is_not_retryable }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 120

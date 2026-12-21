@@ -1008,8 +1008,11 @@ features:
       - crates/kition-kits/src/mcp.rs
       - crates/kition-kits/src/tools.rs
       - crates/kition-kits/tests/drafts.rs
+      - crates/kition-kits/tests/document_data.rs
       - packages/script/src/drafts.ts
     cases:
+      - regressions/issue-draft-merge-interleaved
+      - regressions/issue-stop-beside-lost-draft
       - regressions/issue-draft-kdm-state-error
       - regressions/issue-c8-fix-18-drafts
       - regressions/issue-drafts-undeclared-kit
@@ -1123,6 +1126,7 @@ features:
     cases:
       - regressions/issue-outside-change-stale-document
       - regressions/issue-photo-source-placement
+      - regressions/issue-rollback-uncertain
       - sdk.agent.headless-runs/atomic-run
       - sdk.agent.headless-runs/changed-outside
       - sdk.agent.headless-runs/run-target

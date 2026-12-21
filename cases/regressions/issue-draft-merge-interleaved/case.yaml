@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-draft-merge-interleaved
+feature: sdk.agent.headless-drafts
+intent: >-
+  A merge or a discard of a draft waits for the call that holds the document; comments another process commits while a merge runs refuse it before the file is written, so neither the file nor the comments are replaced.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_merge_and_a_discard_wait_for_the_call_that_holds_the_document }
+  - cargo-test: { package: kition-kits, test: drafts, filter: a_merge_writes_nothing_when_comments_are_committed_while_it_runs }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 120

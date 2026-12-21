@@ -14,6 +14,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   and `motion_media` publishes its output schema.
 - `@kition/sdk/script`: a draft merge names the file and data versions it reviewed (`reviewed`).
 - A draft that is being read can be replaced on Windows.
+- A draft merge or discard waits for the call that holds the document, and comments committed
+  while a merge runs refuse it (`stale`) before the file is written.
+- Stopping the kits saves a file's unsaved document also when the draft beside it cannot be stored.
+- A failed run whose steps may still be in the document is not `retryable`, and its rollback never
+  undoes more than the run did after an undo whose answer could not be read.
 
 ## 0.2.11
 
