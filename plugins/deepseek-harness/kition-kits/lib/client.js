@@ -31,7 +31,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 }) : target, mod));
 let react = require("react");
 react = __toESM(react);
-// src/client/address.ts
+// plugins/deepseek-harness/kition-kits/src/client/address.ts
 /**
 * DeepSeek Harness's file addresses, as its right sidebar names a file (the tab's content id):
 * `dsh-resource://file/session/<session id>/<path>` (a path relative to the session's workspace
@@ -78,7 +78,7 @@ function extensionOf(path) {
 function isGatewayPageMessage(data) {
 	return typeof data === "object" && data !== null && data.kitionGatewayPage === 1 && typeof data.type === "string";
 }
-// src/client/frame.ts
+// plugins/deepseek-harness/kition-kits/src/client/frame.ts
 /**
 * The editor page's frame in a DeepSeek Harness tab and the host's side of its `postMessage`
 * protocol (kition-sdk docs/sdk/gateway-page.md): it tells the page the theme and the language,
@@ -221,7 +221,7 @@ var PageFrame = class {
 		window.removeEventListener("message", this.listener);
 	}
 };
-// src/client/gateway.ts
+// plugins/deepseek-harness/kition-kits/src/client/gateway.ts
 /** The host module's route `path`, relative to where DeepSeek Harness is served. */
 var route = (path) => new URL(path, document.baseURI).href;
 /** Asks the host module to open a session's file: its gateway started, the page's address. */
@@ -437,7 +437,7 @@ var draftingTurnOf = (sessionId, path) => {
 	const turns = draftingTurnsOf(sessionId, path).map(([turn]) => turn);
 	return turns.length ? Math.max(...turns) : null;
 };
-// src/client/i18n.ts
+// plugins/deepseek-harness/kition-kits/src/client/i18n.ts
 /** The browser module's words, in English and Chinese, as DeepSeek Harness's locale service takes them. */
 var NAMESPACE = "kitionKits";
 var en = {
@@ -568,6 +568,14 @@ var _kit_extensions_default = {
 		"kit": "doc",
 		"view": false
 	},
+	"dotm": {
+		"kit": "doc",
+		"view": false
+	},
+	"dotx": {
+		"kit": "doc",
+		"view": false
+	},
 	"dxf": {
 		"kit": "cad",
 		"view": false
@@ -668,6 +676,14 @@ var _kit_extensions_default = {
 		"kit": "pdf",
 		"view": false
 	},
+	"potm": {
+		"kit": "slide",
+		"view": true
+	},
+	"potx": {
+		"kit": "slide",
+		"view": false
+	},
 	"pptx": {
 		"kit": "slide",
 		"view": false
@@ -714,10 +730,10 @@ var _kit_extensions_default = {
 	},
 	"xltx": {
 		"kit": "sheet",
-		"view": true
+		"view": false
 	}
 };
-// src/client/kits.ts
+// plugins/deepseek-harness/kition-kits/src/client/kits.ts
 /**
 * Which kit opens which file, and how DeepSeek Harness is told. The table of the extensions each
 * published kit opens is generated at build time (build-client.mjs) from the kits' manifests: those
@@ -974,7 +990,7 @@ function cardActions(state) {
 		default: return ["open"];
 	}
 }
-// src/client/dialog.ts
+// plugins/deepseek-harness/kition-kits/src/client/dialog.ts
 var STYLE_ID = "kition-kits-dialog-style";
 var STYLE = `
 .kition-dialog-backdrop { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 0.35); }
@@ -1062,7 +1078,7 @@ function liveWindowRect(viewport, conversation) {
 		height
 	};
 }
-// src/client/index.ts
+// plugins/deepseek-harness/kition-kits/src/client/index.ts
 /**
 * @kition/dsh-kits, the browser module: a Kition kit's file opens in the kit's own editor in
 * DeepSeek Harness's right sidebar, and the person reviews what an agent did to kit files at the
