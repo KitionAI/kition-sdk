@@ -19,7 +19,7 @@ try {
     assets = path.join(shipped, 'assets')
     engine = path.join(shipped, 'engine')
   } else {
-    const archive = execFileSync('npm', ['pack', '@kition/slide@0.2.0', '--ignore-scripts', '--silent'], { cwd: tmp, encoding: 'utf8' }).trim()
+    const archive = execFileSync('npm', ['pack', '@kition/slide@0.2.7', '--ignore-scripts', '--silent'], { cwd: tmp, encoding: 'utf8' }).trim()
     execFileSync('tar', ['-xzf', archive, 'package/slide-ui/engine'], { cwd: tmp })
     engine = path.join(tmp, 'package/slide-ui/engine')
   }
@@ -74,8 +74,8 @@ try {
       await call('save')
       const saved = await call('markSaved')
       const before = await call('modelVersion')
-      const add = { command: 'slide.new', params: { at: 1, layout: 'blank' } }
-      const paint = { command: 'slide.background', params: { index: 1, color: { rgb: '#102B36' } } }
+      const add = { command: 'slide.new', params: { at: 2, layout: 'blank' } }
+      const paint = { command: 'slide.background', params: { color: { rgb: '#102B36' } } }
       const { token } = await plan({ action: 'begin', step: 1, steps: [add] })
       try {
         await plan({ action: 'read', token, method: 'under', params: { ...paint, step: 1 } })
@@ -86,7 +86,7 @@ try {
       const afterPlan = await call('modelVersion')
       await execute(add)
       await execute(paint)
-      const inspection = await execute({ command: 'slide.inspect', params: { index: 1 } })
+      const inspection = await call('execute', { command: 'slide.inspect', params: { index: 1 }, origin: { kind: 'person', principal: 'test' } })
       return { canUndo: saved.canUndo, token, before, afterPlan, after: await call('modelVersion'), slide: JSON.parse(inspection.result) }
     } finally {
       worker.terminate()
