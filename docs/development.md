@@ -133,6 +133,21 @@ a change to `schemas/vocabulary.lock.json`. A film or motion time is declared in
 in the kit's command schema; Kition converts it to the agent's one JSON number of seconds, so a
 `{seconds}` form or a member named `seconds` is a finding.
 
+## The kit dependency check
+
+`node tools/check-kit-deps.mjs --repo ../kition-<kit>` fails when a kit depends on another kit;
+without `--repo` it checks that kition-sdk depends on none (map invariant 8 in
+[architecture](architecture/README.md)). It reads the repository's tracked `Cargo.toml` files (every
+dependency table, a renamed `package`, a `git` or `path` source, `[patch]`), its `Cargo.lock` files
+(so a crate that only comes in transitively counts), its `package.json` files (npm aliases,
+overrides and linked checkouts included) and its `pnpm-lock.yaml` files; the kits are those of
+`published-kits.json`. It prints each file, dependency and kit, and exits 1; a folder without a
+`Cargo.toml` or a manifest it cannot read exits 2.
+
+This repository's CI run (`.github/workflows/ci.yml`) checks kition-sdk, and Kition's kit CI
+(`kit-ci.yml`, in the `Vocabulary` job) checks each kit with kition-sdk's `main`. A finding is fixed
+by moving what the two kits share into kition-sdk, not by copying it.
+
 ## Checked values and calls
 
 Three checks refuse a value or a call in the wrong shape, where a kit used to store or run it

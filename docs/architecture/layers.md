@@ -207,6 +207,7 @@ as optional peers.
 
 No crate or package here depends on a kit. A kit depends on kition-sdk through Git (Cargo) and
 npm (`@kition/sdk`), never the other way, and no kit depends on another (map invariant 8).
+[`tools/check-kit-deps.mjs`](../development.md#the-kit-dependency-check) checks both.
 
 ## A kit repository on the same layers
 

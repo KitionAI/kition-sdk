@@ -49,6 +49,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      # kition-sdk depends on no kit (each kit's CI run checks that the kit depends on no other).
+      - run: node tools/check-kit-deps.mjs
       # The kit registry (packages/script/kits) registers the schemas of the kit packages its modules
       # name, downloaded from npm: @kition/sdk@0.1.0 shipped older ones.
       - run: node tools/check-kit-registry.mjs
