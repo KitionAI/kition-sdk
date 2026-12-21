@@ -1752,6 +1752,7 @@ dependencies = [
  "kition-media-time",
  "rayon",
  "serde",
+ "serde_json",
  "thiserror",
 ]
 

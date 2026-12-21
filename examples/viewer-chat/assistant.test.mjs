@@ -2,7 +2,7 @@
 // agent port answers) and, for the model, a fake chat-completions server on loopback. No real model.
 import http from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createAssistant, matchingPassages, mockAssistant, modelAssistant, passagesOf } from './assistant.mjs'
+import { createAssistant, matchingPassages, mockAssistant, modelAssistant, passagesOf, readDocument } from './assistant.mjs'
 
 const BODY = '# Release plan\n\n1. Feature freeze on 26 January.\n2. Two weeks of beta.\n\n- [ ] Support team trained on deposits\n'
 
@@ -52,6 +52,24 @@ async function fakeModel() {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   return { url: `http://127.0.0.1:${server.address().port}/v1/chat/completions`, requests }
 }
+
+describe('reading a document', () => {
+  it('follows the ids the object model mints, not a hyphenated UUID', async () => {
+    const compact = '02ySyoOnP98hlh7rXjzBar'
+    const hyphenated = '0193a5c4-0000-7000-8000-0000000000b1'
+    const queried = []
+    const document = {
+      call: async (name, args) => {
+        if (name === 'note_inspect') return { isError: false, content: [], structuredContent: { document: { summary: '', details: {} } } }
+        queried.push(...args.objects)
+        const objects = args.objects.map((id) => ({ id, type: 'Page', fields: id === 'root' ? { pages: [compact, hyphenated] } : {} }))
+        return { isError: false, content: [], structuredContent: { objects } }
+      },
+    }
+    await readDocument(document, { prefix: 'note', tools: [{ name: 'note_query' }], path: 'a.md' })
+    expect(queried).toEqual(['root', compact])
+  })
+})
 
 describe('the Mock AI', () => {
   it('is the assistant without a configured model, and says it is a mock', () => {

@@ -48,8 +48,7 @@ has and which fields each type holds.
 
 **Ids.** The KDM gives every object an id (a UUID v7), so creating an object needs no coordination
 and two documents never share an id by accident. It writes the id in 22 base-62 digits
-(`02ySyoOnP98hlh7rXjzBar`), which sort as the ids were created; ids from before 2026-12-17 are
-hyphenated UUIDs and still read. Treat an id as opaque text: compare it exactly (base 62 tells `a`
+(`02ySyoOnP98hlh7rXjzBar`), which sort as the ids were created. Treat an id as opaque text: compare it exactly (base 62 tells `a`
 from `A`), and do not parse it or check its length. A KDM state also carries an internal id, the
 `docId` (a lowercase hyphenated UUID), which only tells which document a change belongs to: a
 change made in another document's KDM state is refused. It is not the file's identity: the host

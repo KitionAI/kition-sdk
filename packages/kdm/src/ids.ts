@@ -56,7 +56,6 @@ export const COMPACT_ID_LENGTH = 22
 
 const MAX_VALUE = (1n << 128n) - 1n
 const COMPACT = /^[0-9A-Za-z]{22}$/
-const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * The object id of a 128-bit value (a UUID's), in the compact form: its base-62 digits, most
@@ -75,22 +74,18 @@ export function objectIdFromValue(value: bigint): ObjectId {
 }
 
 /**
- * The 128-bit value of an object id in the compact form or of a UUID in lowercase hyphenated form
- * (the form ids were minted in before 2026-12-17; `objectIdFromValue` of it is the same id in the
- * compact form); `null` for an id in any other form (one a host chose, such as `page:1`).
+ * The 128-bit value of an object id in the compact form (`objectIdFromValue` of it is the same
+ * id); `null` for an id in any other form (one a host chose, such as `page:1`).
  */
 export function objectIdValue(id: string): bigint | null {
-  if (COMPACT.test(id)) {
-    let value = 0n
-    for (const digit of id) value = value * 62n + BigInt(DIGITS.indexOf(digit))
-    return value <= MAX_VALUE ? value : null
-  }
-  if (LOWER_UUID.test(id)) return BigInt(`0x${id.replaceAll('-', '')}`)
-  return null
+  if (!COMPACT.test(id)) return null
+  let value = 0n
+  for (const digit of id) value = value * 62n + BigInt(DIGITS.indexOf(digit))
+  return value <= MAX_VALUE ? value : null
 }
 
 /** A new object id: a UUID v7 (unique without coordination, roughly creation-ordered) in the compact form. */
-export const newObjectId = (): ObjectId => objectIdFromValue(objectIdValue(uuidV7()) ?? 0n)
+export const newObjectId = (): ObjectId => objectIdFromValue(BigInt(`0x${hex(uuidToBytes(uuidV7()))}`))
 
 /** A new document id: a document's durable identity, never changed by renaming or moving its file. */
 export const newDocId = (): string => uuidV7()

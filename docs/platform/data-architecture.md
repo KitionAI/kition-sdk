@@ -85,8 +85,9 @@ An object id is a UUID v7 written in the compact form: 22 base-62 digits (`0-9`,
 that order), most significant first, padded with `0`. It is 14 bytes shorter than the hyphenated
 UUID, in every object line and in every list, tree, `ref` and map that names the object. The digits
 are in ASCII order and the width is fixed, so ids compare by their bytes as their values do: an
-object created later sorts later. Ids written before 2026-12-17 are hyphenated UUIDs; they still
-read, and a file may hold both forms. The `docId` and the lineage stay lowercase hyphenated UUIDs,
+object created later sorts later. A hyphenated UUID is no id the KDM mints (old files are not read
+as they were): such text is an id a host chose, with no value. The `docId` and the lineage stay
+lowercase hyphenated UUIDs,
 as the `fileId` a host names a document's folder after does (`.kition/data/<fileId>/`): base 62
 tells `a` from `A`, which a case-insensitive file system does not.
 

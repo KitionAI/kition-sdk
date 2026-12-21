@@ -211,6 +211,9 @@ describe('schema', () => {
   })
 })
 
+/** The 128-bit value of a UUID (any form `uuidToBytes` reads). */
+const uuidValue = (text: string): bigint => BigInt(`0x${Array.from(uuidToBytes(text), (byte) => byte.toString(16).padStart(2, '0')).join('')}`)
+
 describe('ids', () => {
   it('makes unique UUID v7 object ids, in the compact form', () => {
     const ids = new Set(Array.from({ length: 1000 }, newObjectId))
@@ -224,24 +227,24 @@ describe('ids', () => {
   })
 
   it('writes an id later minted so that it sorts later by its bytes', () => {
-    const earlier = objectIdValue(uuidV7(1_794_182_400_000)) ?? 0n
-    const later = objectIdValue(uuidV7(1_794_182_400_001)) ?? 0n
+    const earlier = uuidValue(uuidV7(1_794_182_400_000))
+    const later = uuidValue(uuidV7(1_794_182_400_001))
     const [a, b] = [new TextEncoder().encode(objectIdFromValue(earlier)), new TextEncoder().encode(objectIdFromValue(later))]
     const at = a.findIndex((byte, index) => byte !== b[index])
     expect(at).toBeGreaterThanOrEqual(0)
     expect(a[at]).toBeLessThan(b[at])
   })
 
-  it('round-trips a 128-bit value through the compact form, and reads the hyphenated UUID of the same value', () => {
+  it('round-trips a 128-bit value through the compact form, and reads no value from the hyphenated UUID form', () => {
     const max = (1n << 128n) - 1n
     expect(objectIdFromValue(0n)).toBe('0000000000000000000000')
     expect(objectIdFromValue(max)).toBe('7n42DGM5Tflk9n8mt7Fhc7')
     expect(objectIdFromValue(0x0193a5c40000700080000000000000a1n)).toBe('02ySyoOnP98hlh7rXjzBar')
-    for (const value of [0n, 1n, 61n, 62n, max, max - 1n, ...Array.from({ length: 200 }, () => objectIdValue(uuidV7()) ?? 0n)]) {
+    for (const value of [0n, 1n, 61n, 62n, max, max - 1n, ...Array.from({ length: 200 }, () => uuidValue(uuidV7()))]) {
       const id = objectIdFromValue(value)
       expect(id).toHaveLength(COMPACT_ID_LENGTH)
       expect(objectIdValue(id)).toBe(value)
-      expect(objectIdValue(uuidFromBytes(uuidToBytes(value.toString(16).padStart(32, '0'))))).toBe(value)
+      expect(objectIdValue(uuidFromBytes(uuidToBytes(value.toString(16).padStart(32, '0'))))).toBeNull()
     }
     for (const other of ['zzzzzzzzzzzzzzzzzzzzzz', '7n42DGM5Tflk9n8mt7Fhc8', 'page:1', '', '0193A5C4-0000-7000-8000-0000000000A1', '000000000000000000000-']) {
       expect(objectIdValue(other)).toBeNull()

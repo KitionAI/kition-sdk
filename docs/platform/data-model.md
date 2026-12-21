@@ -296,10 +296,10 @@ first, always 22 digits (left-padded with `0`), such as
 `02ySyoOnP98hlh7rXjzBar`. That is 14 bytes less than the hyphenated UUID
 in every place that names the object, and since the digits are in ASCII
 order and the width is fixed, ids compare by their bytes as their values do,
-so ids keep their creation order. Ids minted before 2026-12-17 are UUIDs in
-lowercase hyphenated form; they read as before, and one document may hold
-both forms (`ObjectId::to_u128` / `objectIdValue` answer the 128-bit value of
-either). The `docId`, the lineage and an actor keep their forms, as the
+so ids keep their creation order (`ObjectId::to_u128` / `objectIdValue`
+answer the 128-bit value of an id in this form, and of no other). A UUID in
+hyphenated form is no id the KDM mints: it is an id a host chose, like
+`page:1`. The `docId`, the lineage and an actor keep their forms, as the
 `fileId` a host names a document's folder after does (`.kition/data/<fileId>/`):
 base 62 is case-sensitive while many file systems are not, so two ids
 differing only in case would name one folder. A kit engine may keep efficient local ids inside (`u32`, DXF

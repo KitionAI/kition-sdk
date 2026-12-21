@@ -105,7 +105,6 @@ pub struct MediaInfo {
     pub video: Option<VideoStreamInfo>,
     /// Every audio stream the container carries, in file order. Stream 0 is the one
     /// [`MediaSource::audio`] reads; the others are read with [`MediaSource::audio_stream`].
-    #[serde(default)]
     pub audio_streams: Vec<AudioStreamInfo>,
     pub container: String,
     /// Timecode of the first frame (in frames at `video.frame_rate`), if the file carries one.
@@ -223,5 +222,38 @@ impl MediaSource for OfflineSource {
     }
     fn audio(&self, _start: i64, frames: usize, sample_rate: u32) -> Result<AudioBuffer> {
         Ok(AudioBuffer::silence(sample_rate, self.info.audio().map_or(2, |a| a.channels as usize), frames))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info() -> MediaInfo {
+        MediaInfo {
+            name: "a.wav".into(),
+            kind: MediaKind::AudioOnly,
+            duration: Tick::default(),
+            video: None,
+            audio_streams: vec![AudioStreamInfo { sample_rate: 48_000, channels: 2, codec: "pcm".into(), bits_per_sample: Some(16) }],
+            container: "wav".into(),
+            start_timecode: None,
+            file_size: None,
+        }
+    }
+
+    #[test]
+    fn media_info_is_read_with_its_audio_streams_only() {
+        let stored = serde_json::to_value(info()).unwrap_or_default();
+        assert_eq!(serde_json::from_value::<MediaInfo>(stored.clone()).ok(), Some(info()));
+        // The single `audio` stream records held before multi-stream support is no member: the
+        // record lacks `audioStreams` and is refused, not read as a source without audio.
+        let mut single = stored;
+        if let Some(object) = single.as_object_mut() {
+            let streams = object.remove("audioStreams");
+            object.insert("audio".into(), streams.and_then(|streams| streams.get(0).cloned()).unwrap_or_default());
+        }
+        let refused = serde_json::from_value::<MediaInfo>(single).err().map(|error| error.to_string()).unwrap_or_default();
+        assert!(refused.contains("audioStreams"), "{refused}");
     }
 }

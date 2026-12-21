@@ -4,7 +4,7 @@
  * `cross-language.test.ts`, on the fixture the Rust KDM writes.
  */
 import { describe, expect, it } from 'vitest'
-import { KdmError, parseSchema, KdmState, Version } from '../src/index'
+import { KdmError, parseSchema, KdmState, Version, objectIdValue } from '../src/index'
 import { bytes, contentSchema, reasonOf } from './fixtures'
 
 const DOC = '0193a5c4-0000-7000-8000-000000000001'
@@ -140,20 +140,16 @@ describe('loading', () => {
     expect(load(content([`"page:1":{"$type":"Page","name":"a"}`])).exists('page:1')).toBe(true)
   })
 
-  it('reads object ids in the compact form beside ids in the hyphenated UUID form', () => {
+  it('reads a hyphenated UUID object id as an id a host chose, beside ids in the compact form', () => {
     const compact = '02ySyoOnP98hlh7rXjzBar'
     const both = load(content([
       `"${compact}":{"$type":"Page","name":"new","next":"${B1}"}`,
-      `"${A1}":{"$type":"Board","pages":["${B1}","${compact}"],"title":"a","vars":{"${compact}:${compact}":1,"${B1}:${B1}":2}}`,
-      `"${B1}":{"$type":"Page","name":"old","next":"${compact}"}`,
+      `"${B1}":{"$type":"Page","name":"host","next":"${compact}"}`,
     ]))
-    expect(both.list(A1, 'pages')).toEqual([B1, compact])
     expect(both.get(B1, 'next')).toBe(compact)
     expect(both.get(compact, 'next')).toBe(B1)
-    expect(both.mapGet(A1, 'vars', `${compact}:${compact}`)).toBe(1)
-    expect(both.objectsOfType('Page').sort()).toEqual([compact, B1].sort())
-    // Only ids in the hyphenated form, as every file before 2026-12-17.
-    expect(doc().list(A1, 'pages')).toEqual([B1, B2, B3])
+    expect(objectIdValue(compact)).toBe(0x0193a5c40000700080000000000000a1n)
+    expect(objectIdValue(B1)).toBeNull()
   })
 
   it('refuses a list or tree naming no object of the document, a depth jump and a node named twice', () => {

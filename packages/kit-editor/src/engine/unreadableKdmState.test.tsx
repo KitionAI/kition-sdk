@@ -33,7 +33,7 @@ vi.mock('./kitEngine', () => ({
 const encode = (text: string) => new TextEncoder().encode(text)
 
 /** An engine whose every command moves its KDM state's version; it saves its file and takes its KDM state on request. */
-function engine(opened: { storedUnread?: string } = {}) {
+function engine(opened: { storedUnread?: string; partOwed?: boolean } = {}) {
   let version = 0
   const snapshot = () => ({ revision: version, dirty: version > 0, width: 1, height: 1, canUndo: false, canRedo: false, inspected: {}, kdmState: new Uint8Array([version]) })
   const kdmState = () => ({ snapshot: encode(`state ${version}`).buffer as ArrayBuffer, blobs: new ArrayBuffer(0), version: new Uint8Array([version]).buffer as ArrayBuffer })
@@ -187,8 +187,10 @@ describe('the comments part alone opens with the file (document-data-1218 review
 
 describe('a stored KDM state without a comments part', () => {
   it('is opened as it is: opening writes nothing, for an editor or a viewer', async () => {
+    // `partOwed` is what an engine answered before 2026-12-20 for a stored KDM state holding
+    // comments without the part: the editor then wrote the part on opening. It writes nothing now.
     for (const readOnly of [false, true]) {
-      const open = engine()
+      const open = engine({ partOwed: true })
       const { host, files, writes } = readableHost({ snapshot: encode('old').buffer as ArrayBuffer, blobs: new ArrayBuffer(0), fileStamp: 'v1' })
       await openDocument(host, { readOnly })
       await settle()
