@@ -6,19 +6,23 @@
 //! `TimeRange.1` and `SerializableCollection.1` (several timelines).
 //!
 //! Times are written as frames at the sequence rate (`rate` is the exact rate as a float, e.g.
-//! 23.976023976023978) and read back exactly by snapping the rate to its rational form. Fields
-//! OTIO has no schema for (labels, links, groups, clip gain, track state, media info, generators,
-//! and the producer's own data: each object's `ext`) round-trip through the producer's metadata
-//! (`metadata.<namespace>`).
-//! Nested sequences are `Stack` items inside tracks.
+//! 23.976023976023978) and read back exactly by snapping the rate to its rational form. What OTIO
+//! has no schema for round-trips through the producer's metadata (`metadata.<namespace>`): the
+//! sequence settings, labels, links, groups, a clip's fixed properties (transform, opacity, blend
+//! mode, time remapping, volume, channel volume, pan, gain) with their keyframes, effect
+//! descriptions, track state, media info, generators; and, under `ext`, the producer's own data
+//! (each object's `ext`), which is never mixed with the typed members. The layout is in the crate
+//! README ("OpenTimelineIO metadata").
+//! Nested sequences are `Stack` items inside tracks; a clip's effects are `Effect` items.
 
 use std::collections::HashMap;
 
 use kition_media_source::{Generator, MediaInfo};
 use kition_media_time::{FrameRate, TICKS_PER_SECOND, Tick};
 use kition_media_timeline::{
-    AudioChannels, Catalog, Clip, ItemKind, Label, Marker, MarkerKind, MediaSource, Producer, Sequence, StandardTransition, Timeline, Track,
-    TrackKind, Transition, TransitionAlign,
+    AudioChannels, BlendMode, Catalog, Clip, Effect, EffectKind, Interpolation, ItemKind, Keyframe, Label, Marker, MarkerKind, MediaSource, Param,
+    Point, Producer, Property, Sequence, StandardTransition, Timeline, Track, TrackKind, Transform, Transition, TransitionAlign, Value as PValue,
+    WipeFrom,
 };
 use serde_json::{Map, Value, json};
 
@@ -78,16 +82,260 @@ fn fc<'v>(v: &'v Value, ns: &str) -> Option<&'v Value> {
     v.get("metadata").and_then(|m| m.get(ns))
 }
 
-/// The producer's metadata object: an object's `ext` members, then its typed members.
-fn compose(ext: Option<&Value>, typed: Value) -> Value {
-    let mut out = Map::new();
-    if let Some(Value::Object(e)) = ext {
-        out.extend(e.iter().map(|(k, v)| (k.clone(), v.clone())));
+/// The producer's metadata object: an object's typed members, and its `ext` (the producer's own
+/// data) under `ext`, so that neither can stand for the other.
+fn with_ext(mut typed: Value, ext: Option<&Value>) -> Value {
+    if let (Value::Object(m), Some(e)) = (&mut typed, ext) {
+        m.insert("ext".into(), e.clone());
     }
-    if let Value::Object(t) = typed {
-        out.extend(t);
+    typed
+}
+
+/// An object's `ext` as the producer wrote it.
+fn ext_of(meta: Option<&Value>) -> Option<Value> {
+    meta.and_then(|m| m.get("ext")).cloned()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Typed values in the producer's metadata
+// ---------------------------------------------------------------------------------------------
+
+/// A number; NaN (an automatic point coordinate) is `null`.
+fn num(v: f64) -> Value {
+    if v.is_nan() { Value::Null } else { json!(v) }
+}
+
+fn read_num(v: &Value) -> Option<f64> {
+    if v.is_null() { Some(f64::NAN) } else { v.as_f64() }
+}
+
+/// A value as a one-member object naming its kind (`{"number": 0.5}`, `{"point": [x, y]}`,
+/// `{"color": [r, g, b, a]}`, `{"bool": true}`, `{"choice": {"word", "options"}}`, `{"text": ""}`,
+/// `{"curve": [[x, y], …]}`); a value no format carries is `null`.
+fn value_json(v: &PValue) -> Value {
+    match v {
+        PValue::Number(n) => json!({"number": num(*n)}),
+        PValue::Point(p) => json!({"point": [num(p.x), num(p.y)]}),
+        PValue::Color(c) => json!({"color": c}),
+        PValue::Bool(b) => json!({"bool": b}),
+        PValue::Choice { word, options } => json!({"choice": {"word": word, "options": options}}),
+        PValue::Text(t) => json!({"text": t}),
+        PValue::Curve(c) => json!({"curve": c}),
+        PValue::Other => Value::Null,
     }
-    Value::Object(out)
+}
+
+fn read_value(v: &Value) -> Option<PValue> {
+    if v.is_null() {
+        return Some(PValue::Other);
+    }
+    let (kind, x) = v.as_object().filter(|o| o.len() == 1)?.iter().next()?;
+    Some(match kind.as_str() {
+        "number" => PValue::Number(read_num(x)?),
+        "point" => match x.as_array()?.as_slice() {
+            [px, py] => PValue::Point(Point::new(read_num(px)?, read_num(py)?)),
+            _ => return None,
+        },
+        "color" => PValue::Color(serde_json::from_value(x.clone()).ok()?),
+        "bool" => PValue::Bool(x.as_bool()?),
+        "choice" => PValue::Choice { word: x.get("word")?.as_str()?.to_string(), options: serde_json::from_value(x.get("options")?.clone()).ok()? },
+        "text" => PValue::Text(x.as_str()?.to_string()),
+        "curve" => PValue::Curve(serde_json::from_value(x.clone()).ok()?),
+        _ => return None,
+    })
+}
+
+/// A property: `{"value": V}`, with `"keyframes"` when it is animated (each `{"time": ticks,
+/// "value": V, "interpolation", "out_influence", "in_influence"}`).
+fn property_json(p: &Property) -> Value {
+    let mut o = Map::new();
+    o.insert("value".into(), value_json(&p.value));
+    if p.is_animated() {
+        let keys: Vec<Value> = p
+            .keyframes
+            .iter()
+            .map(|k| {
+                json!({
+                    "time": k.time.0,
+                    "value": value_json(&k.value),
+                    "interpolation": k.interpolation,
+                    "out_influence": k.out_influence,
+                    "in_influence": k.in_influence,
+                })
+            })
+            .collect();
+        o.insert("keyframes".into(), Value::Array(keys));
+    }
+    Value::Object(o)
+}
+
+fn read_property(v: &Value) -> Option<Property> {
+    let value = read_value(v.get("value")?)?;
+    let mut keyframes = Vec::new();
+    for k in v.get("keyframes").and_then(Value::as_array).into_iter().flatten() {
+        keyframes.push(Keyframe {
+            time: Tick(k.get("time")?.as_i64()?),
+            value: read_value(k.get("value")?)?,
+            interpolation: serde_json::from_value::<Interpolation>(k.get("interpolation")?.clone()).ok()?,
+            out_influence: k.get("out_influence")?.as_f64()?,
+            in_influence: k.get("in_influence")?.as_f64()?,
+        });
+    }
+    Some(Property { value, keyframes })
+}
+
+/// An effect description: `{"id", "name", "category", "kind", "enabled", "params": [{"id",
+/// "label", "default": V, "value": property}]}` and its `ext`.
+fn effect_json(e: &Effect) -> Value {
+    let params: Vec<Value> =
+        e.params.iter().map(|p| json!({"id": p.id, "label": p.label, "default": value_json(&p.default), "value": property_json(&p.value)})).collect();
+    with_ext(json!({"id": e.id, "name": e.name, "category": e.category, "kind": e.kind, "enabled": e.enabled, "params": params}), e.ext.as_ref())
+}
+
+fn read_effect(v: &Value) -> Option<Effect> {
+    let mut params = Vec::new();
+    for p in v.get("params")?.as_array()? {
+        params.push(Param {
+            id: p.get("id")?.as_str()?.to_string(),
+            label: p.get("label")?.as_str()?.to_string(),
+            default: read_value(p.get("default")?)?,
+            value: read_property(p.get("value")?)?,
+        });
+    }
+    Some(Effect {
+        id: v.get("id")?.as_str()?.to_string(),
+        name: v.get("name")?.as_str()?.to_string(),
+        category: serde_json::from_value(v.get("category")?.clone()).ok()?,
+        kind: serde_json::from_value::<EffectKind>(v.get("kind")?.clone()).ok()?,
+        enabled: v.get("enabled")?.as_bool()?,
+        params,
+        ext: ext_of(Some(v)),
+    })
+}
+
+/// A standard transition's word (and, for a wipe, the side it starts from).
+fn standard_words(s: StandardTransition) -> (&'static str, Option<&'static str>) {
+    match s {
+        StandardTransition::CrossDissolve => ("crossDissolve", None),
+        StandardTransition::FilmDissolve => ("filmDissolve", None),
+        StandardTransition::AdditiveDissolve => ("additiveDissolve", None),
+        StandardTransition::NonAdditiveDissolve => ("nonAdditiveDissolve", None),
+        StandardTransition::DipToBlack => ("dipToBlack", None),
+        StandardTransition::Wipe(from) => (
+            "wipe",
+            Some(match from {
+                WipeFrom::North => "north",
+                WipeFrom::East => "east",
+                WipeFrom::South => "south",
+                WipeFrom::West => "west",
+            }),
+        ),
+        StandardTransition::ConstantPower => ("constantPower", None),
+        StandardTransition::ConstantGain => ("constantGain", None),
+        StandardTransition::ExponentialFade => ("exponentialFade", None),
+    }
+}
+
+fn read_standard(word: &str, from: Option<&str>) -> Option<StandardTransition> {
+    Some(match word {
+        "crossDissolve" => StandardTransition::CrossDissolve,
+        "filmDissolve" => StandardTransition::FilmDissolve,
+        "additiveDissolve" => StandardTransition::AdditiveDissolve,
+        "nonAdditiveDissolve" => StandardTransition::NonAdditiveDissolve,
+        "dipToBlack" => StandardTransition::DipToBlack,
+        "wipe" => StandardTransition::Wipe(match from? {
+            "north" => WipeFrom::North,
+            "east" => WipeFrom::East,
+            "south" => WipeFrom::South,
+            "west" => WipeFrom::West,
+            _ => return None,
+        }),
+        "constantPower" => StandardTransition::ConstantPower,
+        "constantGain" => StandardTransition::ConstantGain,
+        "exponentialFade" => StandardTransition::ExponentialFade,
+        _ => return None,
+    })
+}
+
+/// A clip's fixed properties, each only when it is not at its default (`Clip::new`).
+fn fixed_json(c: &Clip, out: &mut Map<String, Value>) {
+    let d = Clip::new(0, 0, "", Label::Iris, Tick::ZERO, Tick::ZERO, Tick::ZERO);
+    let put = |out: &mut Map<String, Value>, key: &str, p: &Property, default: &Property| {
+        if p.differs_from(&default.value) {
+            out.insert(key.into(), property_json(p));
+        }
+    };
+    let (t, dt) = (&c.transform, &d.transform);
+    let mut tr = Map::new();
+    if !t.enabled {
+        tr.insert("enabled".into(), json!(false));
+    }
+    put(&mut tr, "position", &t.position, &dt.position);
+    put(&mut tr, "scale", &t.scale, &dt.scale);
+    put(&mut tr, "scale_width", &t.scale_width, &dt.scale_width);
+    if !t.uniform_scale {
+        tr.insert("uniform_scale".into(), json!(false));
+    }
+    put(&mut tr, "rotation", &t.rotation, &dt.rotation);
+    put(&mut tr, "origin", &t.origin, &dt.origin);
+    put(&mut tr, "anti_flicker", &t.anti_flicker, &dt.anti_flicker);
+    if !tr.is_empty() {
+        out.insert("transform".into(), Value::Object(tr));
+    }
+    put(out, "opacity", &c.opacity, &d.opacity);
+    if c.blend != d.blend {
+        out.insert("blend".into(), json!(c.blend));
+    }
+    put(out, "time_remap", &c.time_remap, &d.time_remap);
+    put(out, "volume_db", &c.volume, &d.volume);
+    if c.channel_volume.iter().zip(&d.channel_volume).any(|(p, d)| p.differs_from(&d.value)) {
+        out.insert("channel_volume_db".into(), json!([property_json(&c.channel_volume[0]), property_json(&c.channel_volume[1])]));
+    }
+    put(out, "pan", &c.pan, &d.pan);
+    if !c.source_channels.is_empty() {
+        out.insert("source_channels".into(), json!(c.source_channels));
+    }
+}
+
+/// The fixed properties `fixed_json` wrote, over a clip at its defaults.
+fn read_fixed(c: &mut Clip, m: &Value) {
+    let prop = |v: Option<&Value>| v.and_then(read_property);
+    if let Some(t) = m.get("transform") {
+        let d = Transform::default();
+        c.transform = Transform {
+            enabled: t.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+            position: prop(t.get("position")).unwrap_or(d.position),
+            scale: prop(t.get("scale")).unwrap_or(d.scale),
+            scale_width: prop(t.get("scale_width")).unwrap_or(d.scale_width),
+            uniform_scale: t.get("uniform_scale").and_then(Value::as_bool).unwrap_or(true),
+            rotation: prop(t.get("rotation")).unwrap_or(d.rotation),
+            origin: prop(t.get("origin")).unwrap_or(d.origin),
+            anti_flicker: prop(t.get("anti_flicker")).unwrap_or(d.anti_flicker),
+        };
+    }
+    if let Some(p) = prop(m.get("opacity")) {
+        c.opacity = p;
+    }
+    if let Some(b) = m.get("blend").and_then(|b| serde_json::from_value::<BlendMode>(b.clone()).ok()) {
+        c.blend = b;
+    }
+    if let Some(p) = prop(m.get("time_remap")) {
+        c.time_remap = p;
+    }
+    if let Some(p) = prop(m.get("volume_db")) {
+        c.volume = p;
+    }
+    if let Some([l, r]) = m.get("channel_volume_db").and_then(Value::as_array).map(Vec::as_slice)
+        && let (Some(l), Some(r)) = (read_property(l), read_property(r))
+    {
+        c.channel_volume = [l, r];
+    }
+    if let Some(p) = prop(m.get("pan")) {
+        c.pan = p;
+    }
+    if let Some(s) = m.get("source_channels").and_then(|s| serde_json::from_value::<Vec<u16>>(s.clone()).ok()) {
+        c.source_channels = s;
+    }
 }
 
 /// `{namespace: value}`.
@@ -169,14 +417,21 @@ impl Exp<'_, '_> {
 
     fn seq_meta(&self, id: u64) -> Value {
         let Some((it, s)) = self.p.item(id).and_then(|it| Some((it, it.as_sequence()?))) else { return json!({}) };
-        compose(
-            s.ext.as_ref(),
-            json!({
-                "item": id,
-                "label": it.label,
-                "start_timecode": s.start_timecode,
-            }),
-        )
+        let mut m = json!({
+            "item": id,
+            "label": it.label,
+            "start_timecode": s.start_timecode,
+            "width": s.width,
+            "height": s.height,
+            "frame_rate": s.frame_rate,
+            "par": [s.par.0, s.par.1],
+            "sample_rate": s.sample_rate,
+            "drop_frame": s.drop_frame,
+        });
+        if let Some(e) = s.extent {
+            m["extent_ticks"] = json!(e.0);
+        }
+        with_ext(m, s.ext.as_ref())
     }
 
     /// The `Stack` for a sequence; `range` = (source in, duration) when nested in a track.
@@ -231,7 +486,7 @@ impl Exp<'_, '_> {
             "effects": [],
             "markers": [],
             "enabled": t.enabled,
-            "metadata": self.ns(compose(t.ext.as_ref(), json!({"locked": t.locked, "channels": t.channels, "volume_db": t.volume}))),
+            "metadata": self.ns(with_ext(json!({"locked": t.locked, "channels": t.channels, "volume_db": t.volume}), t.ext.as_ref())),
         })
     }
 
@@ -245,13 +500,21 @@ impl Exp<'_, '_> {
                     | StandardTransition::FilmDissolve
             )
         );
+        let mut m = json!({"align": x.align, "reverse": x.reverse, "effect": effect_json(&x.effect)});
+        if let Some(s) = x.standard {
+            let (word, from) = standard_words(s);
+            m["standard"] = json!(word);
+            if let Some(f) = from {
+                m["wipe_from"] = json!(f);
+            }
+        }
         json!({
             "OTIO_SCHEMA": "Transition.1",
             "name": effect_name(&x.effect),
             "transition_type": if dissolve { "SMPTE_Dissolve" } else { "Custom_Transition" },
             "in_offset": rt(cut - x.start, rate),
             "out_offset": rt(x.end() - cut, rate),
-            "metadata": self.ns(compose(x.ext.as_ref(), json!({"align": x.align, "reverse": x.reverse}))),
+            "metadata": self.ns(with_ext(m, x.ext.as_ref())),
         })
     }
 
@@ -293,14 +556,23 @@ impl Exp<'_, '_> {
             let s = if it.reverse { -it.speed } else { it.speed };
             effects.push(json!({"OTIO_SCHEMA": "LinearTimeWarp.1", "name": "", "effect_name": "LinearTimeWarp", "time_scalar": s, "metadata": {}}));
         }
-        let meta = compose(
-            it.ext.as_ref(),
-            json!({
-                "label": it.label, "link": it.link, "group": it.group,
-                "gain_db": it.gain, "scale_to_frame": it.scale_to_frame, "source_in_ticks": it.source_in.0,
-                "duration_ticks": it.duration.0,
-            }),
-        );
+        for e in &it.effects {
+            effects.push(json!({
+                "OTIO_SCHEMA": "Effect.1",
+                "name": effect_name(e),
+                "effect_name": e.id,
+                "metadata": self.ns(json!({"effect": effect_json(e)})),
+            }));
+        }
+        let mut meta = json!({
+            "label": it.label, "link": it.link, "group": it.group,
+            "gain_db": it.gain, "scale_to_frame": it.scale_to_frame, "source_in_ticks": it.source_in.0,
+            "duration_ticks": it.duration.0,
+        });
+        if let Value::Object(m) = &mut meta {
+            fixed_json(it, m);
+        }
+        let meta = with_ext(meta, it.ext.as_ref());
         let markers: Vec<Value> = it.markers.iter().map(|m| self.marker_json(m, rate)).collect();
         let _ = kind;
         if matches!(self.p.item(base).map(|i| &i.kind), Some(ItemKind::Sequence(_))) {
@@ -408,24 +680,30 @@ fn first_rate(v: &Value) -> Option<FrameRate> {
     v.get("children").and_then(Value::as_array).into_iter().flatten().find_map(first_rate)
 }
 
-/// The picture, rate and sound a producer's sequence settings name (`width`, `height`,
-/// `frameRate`, `sampleRate`, `dropFrame`), over `seq`.
-fn apply_settings(seq: &mut Sequence, settings: &Value) {
-    let u32_of = |k: &str| settings.get(k).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
+/// The sequence settings the producer's metadata gives (`width`, `height`, `frame_rate`, `par`,
+/// `sample_rate`, `drop_frame`, `extent_ticks`), over `seq`.
+fn read_settings(seq: &mut Sequence, m: &Value) {
+    let u32_of = |k: &str| m.get(k).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
     if let Some(w) = u32_of("width") {
         seq.width = w;
     }
     if let Some(h) = u32_of("height") {
         seq.height = h;
     }
-    if let Some(r) = settings.get("frameRate").and_then(|r| serde_json::from_value::<FrameRate>(r.clone()).ok()) {
+    if let Some(r) = m.get("frame_rate").and_then(|r| serde_json::from_value::<FrameRate>(r.clone()).ok()) {
         seq.frame_rate = r;
     }
-    if let Some(sr) = u32_of("sampleRate") {
+    if let Some((n, d)) = m.get("par").and_then(|p| serde_json::from_value::<(u32, u32)>(p.clone()).ok()) {
+        seq.par = (n, d);
+    }
+    if let Some(sr) = u32_of("sample_rate") {
         seq.sample_rate = sr;
     }
-    if let Some(df) = settings.get("dropFrame").and_then(Value::as_bool) {
+    if let Some(df) = m.get("drop_frame").and_then(Value::as_bool) {
         seq.drop_frame = df && seq.frame_rate.supports_drop_frame();
+    }
+    if let Some(e) = m.get("extent_ticks").and_then(Value::as_i64) {
+        seq.extent = Some(Tick(e));
     }
 }
 
@@ -459,10 +737,10 @@ impl Imp<'_, '_> {
 
     fn sequence(&mut self, stack: &Value, name: &str, meta: Option<&Value>, rate: FrameRate) -> u64 {
         let mut seq = sequence_for(rate, 1920, 1080, false);
-        if let Some(st) = meta.and_then(|m| m.get("settings")) {
-            apply_settings(&mut seq, st);
+        if let Some(m) = meta {
+            read_settings(&mut seq, m);
         }
-        seq.ext = meta.cloned();
+        seq.ext = ext_of(meta);
         let id = self.b.reserve_sequence(name, &seq, None);
         if let Some(l) = meta.and_then(|m| m.get("label")).and_then(|l| serde_json::from_value::<Label>(l.clone()).ok())
             && let Some(it) = self.b.p.item_mut(id)
@@ -502,7 +780,7 @@ impl Imp<'_, '_> {
             if let Some(c) = m.get("channels").and_then(|c| serde_json::from_value::<AudioChannels>(c.clone()).ok()) {
                 track.channels = c;
             }
-            track.ext = Some(m.clone());
+            track.ext = ext_of(Some(m));
         }
         if t.get("markers").and_then(Value::as_array).is_some_and(|m| !m.is_empty()) {
             let ms = self.markers(t);
@@ -559,12 +837,15 @@ impl Imp<'_, '_> {
             let n = name_of(c);
             let ty = c.get("transition_type").and_then(Value::as_str).unwrap_or("SMPTE_Dissolve");
             let doc_name = if n.is_empty() { ty } else { &n };
-            // The producer's own transition rides in the metadata: the effect the name stands for
-            // is only its description, and nothing is reported about it.
-            let (effect, standard) = if meta.and_then(|m| m.get("effect")).is_some_and(Value::is_object) {
-                transition_effect(doc_name, kind == TrackKind::Audio, self.catalog, &mut Report::default())
-            } else {
-                transition_effect(doc_name, kind == TrackKind::Audio, self.catalog, self.report)
+            // The producer's own transition is described in its metadata; any other is what its
+            // name stands for in the kit.
+            let (effect, standard) = match meta.and_then(|m| m.get("effect")).and_then(read_effect) {
+                Some(e) => {
+                    let word = meta.and_then(|m| m.get("standard")).and_then(Value::as_str);
+                    let from = meta.and_then(|m| m.get("wipe_from")).and_then(Value::as_str);
+                    (e, word.and_then(|w| read_standard(w, from)))
+                }
+                None => transition_effect(doc_name, kind == TrackKind::Audio, self.catalog, self.report),
             };
             let align = meta.and_then(|m| m.get("align")).and_then(|a| serde_json::from_value(a.clone()).ok()).unwrap_or(if inn == Tick::ZERO {
                 TransitionAlign::StartAtCut
@@ -574,7 +855,7 @@ impl Imp<'_, '_> {
                 TransitionAlign::CenterAtCut
             });
             let reverse = meta.and_then(|m| m.get("reverse")).and_then(Value::as_bool).unwrap_or(false);
-            let ext = meta.cloned();
+            let ext = ext_of(meta);
             track.transitions.push(Transition {
                 id: self.b.alloc(),
                 effect,
@@ -608,16 +889,18 @@ impl Imp<'_, '_> {
                 "FreezeFrame" => {
                     ti.frame_hold = Some(self.fc(e).and_then(|m| m.get("hold")).and_then(|h| h.as_i64()).map(Tick).unwrap_or(ti.source_in));
                 }
-                _ => {
-                    if meta.and_then(|m| m.get("effects")).is_none() {
+                _ => match self.fc(e).and_then(|m| m.get("effect")).and_then(read_effect) {
+                    Some(effect) => ti.effects.push(effect),
+                    None => {
                         let n = e.get("effect_name").and_then(Value::as_str).unwrap_or("effect");
                         self.report.warn(format!("OTIO effect \"{n}\" is not supported"));
                     }
-                }
+                },
             }
         }
         let Some(m) = meta else { return };
-        ti.ext = Some(m.clone());
+        ti.ext = ext_of(Some(m));
+        read_fixed(ti, m);
         if let Some(l) = m.get("label").and_then(|l| serde_json::from_value::<Label>(l.clone()).ok()) {
             ti.label = l;
         }

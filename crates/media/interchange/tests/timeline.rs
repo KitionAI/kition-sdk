@@ -6,8 +6,8 @@ use kition_media_interchange::{ExportOptions, Format, Report, export, import};
 use kition_media_source::{AudioStreamInfo, MediaInfo, MediaKind, VideoStreamInfo};
 use kition_media_time::{FrameRate, TICKS_PER_SECOND, Tick};
 use kition_media_timeline::{
-    BlendMode, Catalog, Clip, Effect, EffectKind, ItemKind, Label, Media, MediaSource, Param, Producer, Property, Sequence, StandardTransition,
-    Timeline, Track, TrackKind, Transition, TransitionAlign, Value,
+    BlendMode, Catalog, Clip, Effect, EffectKind, Interpolation, ItemKind, Keyframe, Label, Media, MediaSource, Param, Point, Producer, Property,
+    Sequence, StandardTransition, Timeline, Track, TrackKind, Transform, Transition, TransitionAlign, Value, WipeFrom,
 };
 use serde_json::json;
 
@@ -248,4 +248,142 @@ fn extension_values_ride_along_in_open_timeline_io_for_their_producer_only() {
     let (read, _) = import(&otio, Format::Otio, None, &other_producer(), &TestCatalog).unwrap();
     let c = &read.sequence(read.sequences[0]).unwrap().video_tracks[0].clips[0];
     assert_eq!(c.ext, None, "another producer's metadata is not read");
+}
+
+/// A property animated over the clip: `a` at its start, `b` a second in, through every way a
+/// keyframe can leave (the static value is `a`).
+fn animated(a: Value, b: Value, interpolation: Interpolation) -> Property {
+    let mut k0 = Keyframe::new(Tick(0), a.clone());
+    k0.interpolation = interpolation;
+    k0.out_influence = 0.6;
+    let mut k1 = Keyframe::new(Tick(TICKS_PER_SECOND + 17), b);
+    k1.interpolation = Interpolation::Hold;
+    k1.in_influence = 0.2;
+    Property { value: a, keyframes: vec![k0, k1] }
+}
+
+#[test]
+fn every_typed_member_round_trips_through_open_timeline_io_without_extension_values() {
+    let mut t = timeline();
+    let rate = FrameRate::FPS_29_97;
+    let seq = t.sequence_mut(100).unwrap();
+    seq.width = 1280;
+    seq.height = 720;
+    seq.frame_rate = rate;
+    seq.par = (10, 11);
+    seq.sample_rate = 96_000;
+    seq.drop_frame = true;
+    seq.start_timecode = 107_892;
+    seq.extent = Some(Tick(40 * TICKS_PER_SECOND + 3));
+    let c = &mut seq.video_tracks[0].clips[0];
+    c.transform = Transform {
+        enabled: false,
+        position: animated(Value::Point(Point::new(100.5, -20.0)), Value::Point(Point::new(640.0, 360.0)), Interpolation::Bezier),
+        scale: animated(Value::Number(0.5), Value::Number(1.25), Interpolation::EaseIn),
+        scale_width: animated(Value::Number(0.75), Value::Number(2.0), Interpolation::EaseOut),
+        uniform_scale: false,
+        rotation: animated(Value::Number(-12.5), Value::Number(90.0), Interpolation::AutoBezier),
+        origin: animated(Value::Point(Point::new(3.0, 4.0)), Value::Point(Point::new(-8.0, 9.5)), Interpolation::ContinuousBezier),
+        anti_flicker: animated(Value::Number(0.1), Value::Number(0.9), Interpolation::Linear),
+    };
+    c.opacity = animated(Value::Number(0.25), Value::Number(0.8), Interpolation::Hold);
+    c.blend = BlendMode::Screen;
+    c.time_remap = animated(Value::Number(1.0), Value::Number(0.5), Interpolation::Linear);
+    c.volume = animated(Value::Number(-6.0), Value::Number(2.5), Interpolation::Linear);
+    c.channel_volume = [
+        animated(Value::Number(-3.0), Value::Number(-1.0), Interpolation::Linear),
+        animated(Value::Number(1.5), Value::Number(-4.0), Interpolation::Bezier),
+    ];
+    c.pan = animated(Value::Number(-0.5), Value::Number(0.75), Interpolation::Linear);
+    c.gain = 4.5;
+    c.scale_to_frame = true;
+    c.source_channels = vec![1, 0];
+    c.effects.push(Effect {
+        id: "glow".into(),
+        name: "Glow".into(),
+        category: vec!["Video Effects".into(), "Stylize".into()],
+        kind: EffectKind::Video,
+        enabled: false,
+        params: vec![
+            Param {
+                id: "amount".into(),
+                label: "Amount".into(),
+                default: Value::Number(0.0),
+                value: animated(Value::Number(2.0), Value::Number(7.0), Interpolation::Bezier),
+            },
+            Param {
+                id: "centre".into(),
+                label: "Centre".into(),
+                default: Value::Point(Point::new(0.0, 0.0)),
+                value: Property::new(Value::Point(Point::new(12.0, 34.0))),
+            },
+            Param {
+                id: "tint".into(),
+                label: "Tint".into(),
+                default: Value::Color([1.0, 1.0, 1.0, 1.0]),
+                value: Property::new(Value::Color([0.25, 0.5, 0.125, 1.0])),
+            },
+            Param { id: "invert".into(), label: "Invert".into(), default: Value::Bool(false), value: Property::new(Value::Bool(true)) },
+            Param {
+                id: "mode".into(),
+                label: "Mode".into(),
+                default: Value::Choice { word: "soft".into(), options: vec!["soft".into(), "hard".into()] },
+                value: Property::new(Value::Choice { word: "hard".into(), options: vec!["soft".into(), "hard".into()] }),
+            },
+            Param {
+                id: "caption".into(),
+                label: "Caption".into(),
+                default: Value::Text(String::new()),
+                value: Property::new(Value::Text("hello".into())),
+            },
+            Param {
+                id: "curve".into(),
+                label: "Curve".into(),
+                default: Value::Curve(vec![]),
+                value: Property::new(Value::Curve(vec![[0.0, 0.1], [1.0, 0.9]])),
+            },
+        ],
+        ext: None,
+    });
+    let want_clip = c.clone();
+    let x = &mut seq.video_tracks[0].transitions[0];
+    x.standard = Some(StandardTransition::Wipe(WipeFrom::North));
+    x.effect = effect("edge", "Edge Sweep", EffectKind::VideoTransition, vec![param("feather", "Feather", 0.3)]);
+    let want_transition = x.clone();
+    let want_seq = seq.clone();
+
+    let (otio, report) = exported(&t, Format::Otio);
+    assert!(!report.has_warnings(), "{report}");
+    let (read, report) = import(&otio, Format::Otio, None, &producer(), &TestCatalog).unwrap();
+    assert!(!report.has_warnings(), "{report}");
+    let got = read.sequence(read.sequences[0]).unwrap();
+    assert_eq!(
+        (got.width, got.height, got.frame_rate, got.par, got.sample_rate, got.drop_frame, got.start_timecode, got.extent),
+        (
+            want_seq.width,
+            want_seq.height,
+            want_seq.frame_rate,
+            want_seq.par,
+            want_seq.sample_rate,
+            want_seq.drop_frame,
+            want_seq.start_timecode,
+            want_seq.extent
+        ),
+        "sequence settings"
+    );
+    assert_eq!(got.ext, None);
+    let c = &got.video_tracks[0].clips[0];
+    let mut want = want_clip;
+    (want.id, want.item, want.link) = (c.id, c.item, c.link);
+    assert_eq!(c, &want, "every typed member of the clip");
+    let x = &got.video_tracks[0].transitions[0];
+    let mut want = want_transition;
+    (want.id, want.from, want.to) = (x.id, x.from, x.to);
+    assert_eq!(x, &want, "the transition's effect and the standard transition it is");
+
+    // A clip left at its defaults stays there: automatic points stay automatic.
+    let d = &got.video_tracks[0].clips[1];
+    assert!(d.transform.position.value.as_point().is_some_and(Point::is_auto) && d.transform.origin.value.as_point().is_some_and(Point::is_auto));
+    let blank = Clip::new(d.id, d.item, &d.name, d.label, d.start, d.duration, d.source_in);
+    assert_eq!(format!("{:?}", d), format!("{:?}", Clip { link: d.link, ..blank }));
 }

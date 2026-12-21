@@ -91,6 +91,34 @@ what was written instead:
 
 OMF carries no video at all.
 
+## OpenTimelineIO metadata
+
+What OpenTimelineIO has no schema for is written in each object's `metadata`, under the producer's
+namespace (`metadata.<namespace>`); a reader reads only its own producer's namespace. Each object's
+`ext` (the producer's own data, which this crate does not interpret) is written as it is under the
+member `ext` of that object, beside the typed members and never merged with them, and read back as
+it was; an object without `ext` has no `ext` member.
+
+| OTIO object | Typed members |
+|---|---|
+| `Timeline` (and a nested `Stack`) | `item`, `label`, `start_timecode` (frames), `width`, `height`, `frame_rate` (`{numerator, denominator}`), `par` (`[n, d]`), `sample_rate`, `drop_frame`, `extent_ticks` (when the sequence has an extent); a nested `Stack` has the clip that plays it under `clip` |
+| `Track` | `locked`, `channels`, `volume_db` |
+| `Clip` | `label`, `link`, `group`, `gain_db`, `scale_to_frame`, `source_in_ticks`, `duration_ticks`; the fixed properties `transform` (`enabled`, `position`, `scale`, `scale_width`, `uniform_scale`, `rotation`, `origin`, `anti_flicker`), `opacity`, `blend`, `time_remap`, `volume_db`, `channel_volume_db` (`[left, right]`), `pan`, and `source_channels`, each only when it is not at its default |
+| `Effect` (one per clip effect, after any time warp; `effect_name` is the effect id) | `effect`: the description |
+| `Transition` | `align`, `reverse`, `effect` (the description), `standard` and, for a wipe, `wipe_from` |
+| media references | `item`, `label`, `info`, `offline`; a generator also `generator` |
+| `Marker` | `kind`, `label`, `start_ticks`, `duration_ticks` |
+
+A property is `{"value": V}`, with `"keyframes"` when it is animated: each `{"time": ticks,
+"value": V, "interpolation", "out_influence", "in_influence"}` (times relative to the clip, as the
+timeline holds them). A value `V` is an object with one member naming its kind: `{"number": 0.5}`,
+`{"point": [x, y]}` (`null` for an automatic coordinate), `{"color": [r, g, b, a]}`,
+`{"bool": true}`, `{"choice": {"word", "options"}}`, `{"text": "…"}`, `{"curve": [[x, y], …]}`; a
+value no format carries is `null`. An effect description is `{"id", "name", "category", "kind",
+"enabled", "params": [{"id", "label", "default": V, "value": property}]}` and its `ext`. A
+transition the producer described is read back as described; any other is what its name stands for
+in the reader's catalogue.
+
 ## Tests
 
 The formats are tested through a kit's mapping: Kition Film's interchange tests (round trips of
@@ -98,5 +126,6 @@ every format at the broadcast rates, nested sequences, graphics and adjustment l
 structure against the specifications, embedded and consolidated audio, truncated and corrupted
 files) run film projects through this crate. Here, `src/*` unit tests cover time and URL
 conversions and `tests/timeline.rs` the timeline-level behaviour: ids kept and counted, typed
-fixed properties, effect descriptions read through a catalogue, the producer in every format, and
-extension values in OpenTimelineIO.
+fixed properties, effect descriptions read through a catalogue, the producer in every format,
+extension values in OpenTimelineIO, and every typed member of a clip (animated) and of a sequence
+through OpenTimelineIO with no extension values.
