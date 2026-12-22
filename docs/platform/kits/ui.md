@@ -131,8 +131,11 @@ For a custom people list, use `colourOf(peer.principal, peer.color)` for the swa
   command alone it is decided at once. A key that waited and that the tool, on the fresh answer,
   does not take is given back to where it would have gone had it not waited: the frame's own
   handling in its usual order (the kit's key handler, the shortcuts, Escape leaving Focus), exactly
-  once and before the input after it, on the focused element, or where it was pressed (its frame)
-  when the focus fell to the page meanwhile; it is never lost and never also given to the tool.
+  once and before the input after it, on the focused element (the text sink a click's answer
+  focused), or where it was pressed (its frame when that place is gone) when the focus fell to the
+  page meanwhile or went to a text field other than the sink, a command line the person types in
+  already: such a field never gets a key pressed elsewhere, so a kit's field needs no guard of its
+  own. The key is never lost and never also given to the tool.
   `useEngineTools`'s `escapable` only says whether a tool that takes text or is busy has something
   for Escape to cancel; a kit whose tool takes text only while it edits needs none. A character
   typed into the text sink stays text: a shortcut takes it only when the list read last says it

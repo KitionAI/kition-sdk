@@ -3,6 +3,7 @@ import type { KitToolMethod } from './kitEngine'
 import { HAND_TOOL, type KitPointer, type KitTool, type KitToolContext } from './kitTools'
 import type { RasterDecoration } from './rasterViewport'
 import { drawnOnce } from './decorations'
+import { isField } from '../fields'
 import { drawEngineOverlays, overlaysAnimate, overlayStyle as resolveOverlayStyle, type EngineOverlay, type OverlayDrawer, type OverlayStylePatch } from './engineOverlays'
 import { orderCommands, type KitChange } from './useKitDocument'
 
@@ -587,15 +588,21 @@ type HeldKey = { key: string; shift: boolean; target?: EventTarget | null }
 /**
  * Where a held key is given back: where the focus is now (the text sink a click's answer focused),
  * else where it was pressed, else that place's frame (the focus fell to the page because the
- * pressed control went away), so it reaches the frame's handling as it would have at once.
+ * pressed control went away), so it reaches the frame's handling as it would have at once. A text
+ * field that took the focus meanwhile (a command line the person types in already) never gets it:
+ * the key was pressed before the field had the keyboard, and an Escape would clear what was typed.
  */
 function givenBackTo(held: HeldKey): EventTarget {
-  const focused = document.activeElement
-  if (focused && focused !== document.body) return focused
   const pressed = held.target instanceof Element ? held.target : null
+  const focused = document.activeElement
+  if (focused && focused !== document.body && (focused === pressed || !takesTyping(focused))) return focused
   if (pressed?.isConnected) return pressed
-  const frame = pressed?.closest('.kui-app') ?? document.querySelector('.kui-app')
-  return frame ?? focused ?? document.body
+  return pressed?.closest('.kui-app') ?? document.querySelector('.kui-app') ?? document.body
+}
+
+/** Whether `element` is a field the person types in: an input, a text area, a select or editable content; not the text sink. */
+function takesTyping(element: Element) {
+  return isField(element) || (element instanceof HTMLElement && element.isContentEditable)
 }
 
 /**

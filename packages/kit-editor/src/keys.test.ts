@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { isField } from './editor'
+import { isField } from './fields'
 import { composingKey } from './host'
 import { keyCode } from './engine/engineTools'
 

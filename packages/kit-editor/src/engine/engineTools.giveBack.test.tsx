@@ -4,7 +4,8 @@
  * goes where it would have gone (UI U10c): waited for only behind an event that can change what
  * the tool takes (a press, a release, a click, a tool choice), and then given back to the frame
  * once, in order; at once behind a hover or a state query (a resize, a zoom). An arrow the tool
- * does not take reaches the kit's own key handler.
+ * does not take reaches the kit's own key handler. A text field that took the focus meanwhile gets
+ * no key pressed elsewhere: it goes back to where it was pressed.
  */
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -14,6 +15,7 @@ import { EditorFrame } from '../frame/EditorFrame'
 import { KitEditorProvider, type KitEditor } from '../editor'
 import { EMPTY_UI_CONFIG } from '../uiConfig'
 import { createUiStore } from '../uiStore'
+import { TextSink } from '../TextSink'
 import type { KitPointer, KitToolContext } from './kitTools'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -51,7 +53,7 @@ function fakeEditor() {
 }
 
 /** The frame around engine tools whose next answer waits for `release` once `hold` is called. */
-async function mount(answer: EngineToolResponse = idle) {
+async function mount(answer: EngineToolResponse = idle, sink = false) {
   let held: (() => void) | null = null
   let hold = false
   const sent: string[] = []
@@ -82,6 +84,7 @@ async function mount(answer: EngineToolResponse = idle) {
           }}
         >
           <div className="kui-canvas" />
+          {sink ? <TextSink active={tools.wantsText} onText={tools.typeText} onKey={(event) => tools.keyDown(event)} onCompose={tools.compose} /> : null}
         </EditorFrame>
       </KitEditorProvider>
     )
@@ -174,4 +177,106 @@ it('gives Escape to a tool taking text while its events are on their way', async
   kit.key({ key: 'Escape' })
   await kit.release()
   expect(kit.sent.filter((item) => item.startsWith('toolKey'))).toEqual(['toolKey Escape'])
+})
+
+/** A text field of the kit's beside the canvas, with the focus, that clears itself on Escape as a command line does. */
+function kitField(app: HTMLElement, make: () => HTMLElement = () => document.createElement('input')) {
+  const field = make()
+  const got: string[] = []
+  field.addEventListener('keydown', (event) => {
+    got.push(event.key)
+    if (event.key === 'Escape' && field instanceof HTMLInputElement) field.value = ''
+  })
+  app.append(field)
+  field.focus()
+  return { field, got }
+}
+
+it('gives a key back where it was pressed when a text field took the focus before the answer came', async () => {
+  const kit = await mount()
+  const canvas = kit.app.querySelector('.kui-canvas') as HTMLElement
+  const seen: string[] = []
+  canvas.addEventListener('keydown', (event) => void seen.push(event.key))
+  kit.hold()
+  act(() => void kit.tools.canvasTool.begin(at, context))
+  for (const key of ['Escape', 'ArrowDown', 'Delete']) act(() => void canvas.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })))
+  expect(seen).toEqual(['Escape', 'ArrowDown', 'Delete'])
+  const { field, got } = kitField(kit.app)
+  ;(field as HTMLInputElement).value = 'line'
+  await kit.release()
+  // Each reached the canvas a second time, given back, and its frame once.
+  expect(seen).toEqual(['Escape', 'ArrowDown', 'Delete', 'Escape', 'ArrowDown', 'Delete'])
+  expect(kit.own).toEqual(['ArrowDown'])
+  // The field has the focus and what was typed in it.
+  expect(got).toEqual([])
+  expect((field as HTMLInputElement).value).toBe('line')
+  expect(document.activeElement).toBe(field)
+})
+
+it.each([
+  ['a text area', () => document.createElement('textarea')],
+  ['a select', () => document.createElement('select')],
+  [
+    'editable content',
+    () => {
+      const editable = document.createElement('div')
+      editable.tabIndex = 0
+      // jsdom has no isContentEditable.
+      Object.defineProperty(editable, 'isContentEditable', { value: true })
+      return editable
+    },
+  ],
+])('gives no key to %s that took the focus, and gives it to the frame when the pressed place went away', async (_name, make) => {
+  const kit = await mount()
+  const place = document.createElement('div')
+  place.className = 'kui-canvas'
+  kit.app.append(place)
+  kit.hold()
+  act(() => void kit.tools.canvasTool.begin(at, context))
+  act(() => void place.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })))
+  place.remove()
+  const { got } = kitField(kit.app, make)
+  await kit.release()
+  expect(got).toEqual([])
+  expect(kit.own).toEqual(['ArrowDown'])
+})
+
+it('gives a Backspace pressed before the field had the focus to the tool that takes text', async () => {
+  const kit = await mount(text)
+  kit.hold()
+  act(() => void kit.tools.canvasTool.begin(at, context))
+  kit.key({ key: 'Backspace' })
+  const { got } = kitField(kit.app)
+  await kit.release()
+  expect(got).toEqual([])
+  expect(kit.sent.filter((item) => item.startsWith('toolKey'))).toEqual(['toolKey Backspace'])
+})
+
+it('leaves Tab, undo keys and the keys of a composition where they are pressed: they are never held', async () => {
+  const kit = await mount()
+  kit.hold()
+  act(() => void kit.tools.canvasTool.begin(at, context))
+  const seen: string[] = []
+  kit.app.addEventListener('keydown', (event) => void seen.push(event.key))
+  kit.key({ key: 'Tab' })
+  kit.key({ key: 'z', code: 'KeyZ', metaKey: true })
+  kit.key({ key: 'z', code: 'KeyZ', ctrlKey: true })
+  kit.key({ key: 'Enter', isComposing: true })
+  kitField(kit.app)
+  await kit.release()
+  expect(seen).toEqual(['Tab', 'z', 'z', 'Enter'])
+})
+
+it('gives a key to the text sink that is composing by now: it was pressed before the composition', async () => {
+  const kit = await mount(text, true)
+  act(() => kit.tools.refresh())
+  await kit.release()
+  const sink = document.querySelector('.kui-text-sink') as HTMLTextAreaElement
+  sink.focus()
+  kit.hold()
+  act(() => kit.tools.typeText('a'))
+  kit.key({ key: 'Backspace' })
+  act(() => void sink.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })))
+  await kit.release()
+  expect(kit.sent.filter((item) => item.startsWith('toolKey'))).toEqual(['toolKey Backspace'])
 })

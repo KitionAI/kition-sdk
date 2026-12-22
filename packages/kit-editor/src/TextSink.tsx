@@ -99,8 +99,10 @@ export function TextSink({ active, onText, onKey, onCompose }: { active: boolean
         if (!composing.current) flush()
       }}
       onKeyDown={(event) => {
-        // While composing, the input method owns every key (Enter commits the composition).
-        if (composing.current || composingKey(event.nativeEvent)) return
+        // While composing, the input method owns every key (Enter commits the composition). Not one
+        // the editor gives back (`useEngineTools`): it was pressed before the composition began, and
+        // left alone here it would be lost to the text and reach a shortcut (Backspace, Delete).
+        if ((composing.current && event.nativeEvent.isTrusted) || composingKey(event.nativeEvent)) return
         const command = event.metaKey || event.ctrlKey
         // Printable keys become input events (and so compose); the rest are the tool's.
         if (event.key.length === 1 && !command) return

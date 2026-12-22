@@ -26,6 +26,7 @@ import type { RasterDecoration, RasterRect, RasterView, RasterViewportStats } fr
 import { HAND_TOOL, type KitTool } from './engine/kitTools'
 import { stackDecorations } from './engine/decorations'
 import type { useEngineTools } from './engine/engineTools'
+import { isField } from './fields'
 import { uiState } from './uiConfig'
 import { commenterHistory, hiddenInReadOnly, isReadOnlyError, refusedReadOnly } from './engine/readOnly'
 import { buildCatalog, declaredIds, readOnlyElements } from './uiCatalog'
@@ -1592,16 +1593,6 @@ export type ZoomControlOptions = {
 }
 /** The status bar's zoom (CM-S2): zoom out, the slider, zoom in, and the percentage with its menu (Fit is in the menu). */
 const FRAME_ZOOM_PARTS = ['out', 'slider', 'in', 'value'] as const
-
-/** A field that keeps its own keys: any input, select, or text area but the text sink. */
-/** Input types that take no typed text: keys pressed on them are the editor's shortcuts. */
-const KEYLESS_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image'])
-
-/** Whether the target takes typed text (so the editor's shortcuts leave its keys alone). */
-export function isField(target: EventTarget | null) {
-  if (target instanceof HTMLInputElement) return !KEYLESS_INPUTS.has(target.type)
-  return target instanceof HTMLSelectElement || (target instanceof HTMLTextAreaElement && !target.classList.contains('kui-text-sink'))
-}
 
 /**
  * A right-click in a read-only document that no menu of the shell or the kit took (each prevents

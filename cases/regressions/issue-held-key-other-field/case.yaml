@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-held-key-other-field
+feature: sdk.editor.held-keys
+intent: >-
+  A key pressed on the canvas while the engine answers a click, and held until that answer, never
+  reaches a text field that took the focus meanwhile: it goes back to where it was pressed, or to
+  the frame when that place is gone. An Escape given back to Kition CAD's command line cleared the
+  command typed right after the click. The text sink still gets its keys, also one pressed before a
+  composition that has begun since; Tab, undo keys and a composition's own keys are never held.
+layer: gate
+source: { kind: issue, from: Kition CAD's test:interactions in kit CI, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/engineTools.giveBack.test.tsx] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"
