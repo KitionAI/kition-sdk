@@ -937,5 +937,10 @@
         "note": "The document's main story, a list of blocks (the .docx w:body); not the text of an object and not a comment's body."
       }
     ]
-  }
+  },
+  "sharedForms": [
+    { "concept": "where a gradient stop is", "member": "offset", "in": "(?:Stop|[sS]tops(?:\\[\\])?)$", "use": "position", "from": "office.Gradient's stops say position" },
+    { "concept": "manual kerning", "member": "value", "in": "[kK]erning<manual>$", "use": "amount", "from": "one name in every kit" },
+    { "concept": "a stroke's cap", "members": ["cap", "strokeCap"], "words": { "butt": "flat", "projecting": "square" }, "from": "office.Stroke's cap is flat, round or square" }
+  ]
 }

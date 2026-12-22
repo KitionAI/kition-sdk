@@ -1043,6 +1043,24 @@ const screenPixel = (e, concepts) => (e.side === 'param' || e.side === 'output')
 /** 7.1-77, 7.1-97: a paper's size or margin, by its path or description; `named` only the value called paper. */
 const paperContext = (e) => /(?:^|[ .])(?:paper|page|pageSetup)(?:[ .]|$)|\bplot\.pageSetup\b/.test(e.path ?? '') || /\bpaper/i.test(e.description ?? '') || e.name === 'paper'
 
+/**
+ * The shared types' form of a stored value a kit writes another way (`sharedForms` in the concepts):
+ * a member by another name (`offset` for a gradient stop's `position`) or an enum's word (`butt` for
+ * a stroke cap's `flat`). `{current, target, note}` or null; `word` is the enum value, for a word.
+ */
+export function sharedForm({ name, path }, concepts, word) {
+  if (!name) return null
+  const parent = (path ?? '').slice(0, Math.max(0, (path ?? '').lastIndexOf('.')))
+  for (const form of concepts?.sharedForms ?? []) {
+    if (word === undefined) {
+      if (form.member === name && new RegExp(form.in).test(parent)) return { current: name, target: form.use, note: `${form.concept}: ${form.from}` }
+    } else if (form.words && Object.hasOwn(form.words, word) && form.members.includes(name)) {
+      return { current: word, target: form.words[word], note: `${form.concept}: ${form.from}` }
+    }
+  }
+  return null
+}
+
 /** Unit verdicts for one entry against the kit's units: `[{current, target, severity, check, note}]`. */
 export function unitVerdicts(e, kitUnits, concepts) {
   const out = []
@@ -1224,6 +1242,8 @@ export function analyze(model, concepts) {
         const second = SECOND_WAY.exec(e.name)
         if (second && e.siblings.includes(second[1]) && !registeredName(e, concepts) && restatesStem(e, second[2], byPath.get(`${parentOf(e.path)}.${second[1]}`))) add({ ...e, rule: 'S7', check: 'secondMember', current: e.name, target: second[1], severity: 'review', note: `\`${e.name}\` beside \`${second[1]}\`: one concept stored in two members` })
       }
+      const form = storageSide && !['variant', 'item'].includes(e.where) ? sharedForm(e, concepts) : null
+      if (form) add({ ...e, rule: 'S7', check: 'sharedForm', ...form, severity: 'violation' })
       if (storageSide && e.tickString) add({ ...e, rule: 'S3', check: 'time', current: 'ticks as a decimal string', target: 'ticks as a JSON integer', severity: 'violation', note: 'section 3.2 and decision 3: one spelling, a JSON integer' })
       if (storageSide && e.twoSpellings) add({ ...e, rule: 'S3', check: 'time', current: 'integer or decimal string', target: 'ticks as a JSON integer', severity: 'violation', note: 'two spellings of one value; decision 3 keeps only the integer' })
       if (e.defaultNull && storageSide) add({ ...e, rule: 'S3', check: 'null', current: 'default null', target: 'leave the value out', severity: 'violation' })
@@ -1252,6 +1272,10 @@ export function analyze(model, concepts) {
     for (const en of part.enums) {
       // KHP's error codes are the protocol's words (kebab-case by the KHP specification), not the kit's.
       if (part.side === 'output' && /\berror(?:s\[\])?\.code$/.test(en.path)) continue
+      for (const word of storageSide ? en.values : []) {
+        const form = sharedForm(en, concepts, word)
+        if (form) add({ ...en, path: `${en.path} = ${word}`, rule: 'S7', check: 'sharedForm', ...form, severity: 'violation' })
+      }
       for (const v of enumVerdicts(en.values, concepts, en.origin)) {
         // A registered code (a standard's code or acronym, a decision of 7.1), and the names a user
         // gives (a parent page's prefix, A), are values as they are.

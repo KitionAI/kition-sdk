@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import {
   aliasVerdict, analyze, angleDirection, buildLock, buildModel, camel, controlPointsTuple, describedValues, effectiveHints, enumVerdicts, loadConcepts,
   main, parseTsCatalogue, parseTsType, pointTuple, registeredCode, registeredColourType, registeredCopy, registeredKind, registeredName, registeredUnit,
-  coversAllKits, KITS, sameNameKind, SETTLED, staleKnown, stringifyLock, unitHints, unitVerdicts, walkStorage,
+  coversAllKits, KITS, sameNameKind, SETTLED, sharedForm, staleKnown, stringifyLock, unitHints, unitVerdicts, walkStorage,
 } from './vocabulary.mjs'
 
 const concepts = loadConcepts()
@@ -17,6 +17,23 @@ const entry = (fields) => ({
   kit: 'slide', side: 'storage', path: 'Shape.x', name: 'x', owner: fields.name ?? 'x', where: 'field', typeName: 'Shape', siblings: [],
   kind: 'number', unit: null, unitDeclared: false, hints: [], direction: null, values: null, ref: null, description: null,
   members: null, tuple: null, itemKind: null, inner: [], ...fields,
+})
+
+describe('sharedForm', () => {
+  it("names the shared types' form of a gradient stop's place, a manual kerning and a stroke's cap", () => {
+    expect(sharedForm({ name: 'offset', path: 'GradientStop.offset' }, concepts)).toMatchObject({ current: 'offset', target: 'position' })
+    expect(sharedForm({ name: 'offset', path: 'Adjustment<gradientMap>.stops[].offset' }, concepts)).toMatchObject({ target: 'position' })
+    expect(sharedForm({ name: 'value', path: 'Kerning<manual>.value' }, concepts)).toMatchObject({ target: 'amount' })
+    expect(sharedForm({ name: 'cap', path: 'SwatchStroke.cap' }, concepts, 'projecting')).toMatchObject({ target: 'square' })
+    expect(sharedForm({ name: 'strokeCap', path: 'CharAttrs.strokeCap' }, concepts, 'butt')).toMatchObject({ target: 'flat' })
+  })
+
+  it('leaves an offset of something else, a plot style and the shared words alone', () => {
+    expect(sharedForm({ name: 'offset', path: 'LayerGradient.offset' }, concepts)).toBeNull()
+    expect(sharedForm({ name: 'offset', path: 'EffectValue<dropShadow>.offset' }, concepts)).toBeNull()
+    expect(sharedForm({ name: 'end', path: 'PlotStyle.end' }, concepts, 'butt')).toBeNull()
+    expect(sharedForm({ name: 'cap', path: 'StrokeLayer.cap' }, concepts, 'round')).toBeNull()
+  })
 })
 
 describe('parseTsType', () => {
