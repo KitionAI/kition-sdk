@@ -6,7 +6,7 @@
 //! A draft of `<path>` is a part of the file's document data: `.kition/data/<fileId>/drafts/`,
 //! `fileId` the id the workspace's index gives the file (`kition_document_store`; the first draft
 //! of a file gives it one). Any process keeps drafts, Kition Desktop's store writer or not: each
-//! change of a draft's folder holds the document's drafts lock (`drafts.lock`) for the few
+//! change of a draft's folder holds the document's drafts lock (`<fileId>.drafts.lock`) for the few
 //! milliseconds its files take. A draft is in one of two modes:
 //!
 //! - `kdmState`, when the kit's headless executable opens KDM states (`model.open`): the draft is

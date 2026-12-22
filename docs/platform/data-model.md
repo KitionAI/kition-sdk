@@ -686,7 +686,7 @@ again.
       history.json                   checkpoints
       states/<sha256>                each checkpoint's snapshot, stored once per content
       blobs/<sha256>                 blobs the file does not hold
-      drafts/                        an agent's draft (any process, under drafts.lock)
+      drafts/                        an agent's draft (any process, under <fileId>.drafts.lock)
 ```
 
 - The host stores a document's **snapshot** (section 7.4, C10: the content
