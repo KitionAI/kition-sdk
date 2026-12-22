@@ -1,0 +1,18 @@
+format: 1
+id: sdk.agent.late-launch/told
+feature: sdk.agent.late-launch
+intent: >-
+  A kit that does not report ready within the host's limit ends the call it was started for: `unavailable`, retryable,
+  saying that the kit could not start, that nothing was run and that the same call may be made again, for every tool,
+  whether the late launch is the server's first or the document's, and the file is as it was. The same call then answers.
+  A write on the revision an inspect answers after a late launch is told what another program changed and applies when
+  that is something else, is refused when the editor state it reads changed, and a file changed while the kit was away is
+  still found after a late restart.
+layer: gate
+source: { kind: issue, from: A guard test that failed when many kits started at once, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: late_launch }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

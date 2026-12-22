@@ -119,6 +119,12 @@ pub enum KitError {
 }
 
 impl KitError {
+    /// Whether the kit's process failed the request, not the kit's answer to it: it did not start in
+    /// time, stopped, or did not answer. The next request starts it again and may succeed.
+    pub(crate) fn unreached(&self) -> bool {
+        matches!(self, Self::Launch { .. } | Self::Stopped { .. } | Self::Timeout { .. } | Self::MemoryLimit { .. } | Self::Cancelled)
+    }
+
     pub(crate) fn from_client(kit: &'static KitDefinition, error: ClientError) -> Self {
         match error {
             ClientError::Rpc(error) if error.data.as_ref().and_then(|data| data.get("model")).is_some_and(Value::is_object) => {

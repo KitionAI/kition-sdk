@@ -3165,6 +3165,15 @@ features:
     cases: [sdk.agent.unknown-arguments/refused, sdk.agent.unknown-arguments/embed]
     since: "2026-12-22"
 
+  - id: sdk.agent.late-launch
+    title: A kit that did not start in time ends the call, which says so and that it can be made again, instead of going on without what it reads first
+    dimension: [ai, robustness]
+    priority: P1
+    status: has
+    paths: [crates/kition-kits/src/tools.rs, crates/kition-kits/src/manager.rs, crates/kition-kits/tests/late_launch.rs, crates/kition-kit-mock/src/main.rs, docs/platform/sets/agent.md]
+    cases: [sdk.agent.late-launch/told]
+    since: "2026-12-22"
+
   - id: sdk.agent.media-tool
     title: The tool that reads or converts a media file without a project names the source as each Motion command does, and takes and answers its times in seconds
     dimension: [ai]

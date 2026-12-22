@@ -1940,40 +1940,59 @@ async fn call_routed(kits: &KitManager, name: &str, input: &Value, options: Call
     kits.in_document(kits.document_key(input), call_timed(kits, name, input, options, agent, environment)).await
 }
 
+/// What the kit answered to a read a call needs before it runs, `None` when the kit refused it (the call
+/// then says why, in its own words). A kit that could not be reached ends the call: it did not start in
+/// time, say. The next request starts it again, so a call that went on would answer from a kit it had not
+/// read: a `revision` with no state behind it, which a later write is refused for or, worse, passes with.
+fn reached<T>(answer: Result<T, KitError>) -> Result<Option<T>, KitToolError> {
+    match answer {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if error.unreached() => {
+            let mut failure = KitToolError::from(error);
+            if failure.retryable {
+                failure.message = format!("{}. Nothing was run: make the same call again.", failure.message.trim_end_matches('.'));
+            }
+            Err(failure)
+        }
+        Err(_) => Ok(None),
+    }
+}
+
 /// The commands of `kit` whose parameters or answer hold a time (`unit: tick`, `kdm.Tick`), with
 /// those schemas: what [`call_timed`] converts. Read once per kit from its headless executable's
 /// command list, or, for a kit whose executable is not here in a host with editors, from the
-/// editor that has the call's `path` open; a kit with neither has none here.
-async fn timed_commands(
-    kits: &KitManager,
-    kit: &'static KitDefinition,
-    input: &Value,
-) -> std::sync::Arc<std::collections::HashMap<String, (Value, Option<Value>)>> {
-    type Timed = std::sync::Arc<std::collections::HashMap<String, (Value, Option<Value>)>>;
+/// editor that has the call's `path` open; a kit with neither has none here. An executable that could
+/// not be reached ([`reached`]) fails the call, whose times would go to the kit unconverted, unless that
+/// editor lists the commands.
+async fn timed_commands(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -> Result<Timed, KitToolError> {
     static TIMED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<&'static str, Timed>>> = std::sync::LazyLock::new(Default::default);
     if let Some(known) = TIMED.lock().ok().and_then(|known| known.get(kit.id).cloned()) {
-        return known;
+        return Ok(known);
     }
     if kit.executable.is_none() {
-        return Timed::default();
+        return Ok(Timed::default());
     }
-    let commands: Vec<(String, Value, Option<Value>)> = if kits.has_executable(kit.id) || !kits.editors() {
-        let Ok(commands) = kits.commands(Caller::Agent, kit.id, None, None).await else { return Timed::default() };
-        commands.into_iter().map(|command| (command.id, command.params, command.output)).collect()
-    } else {
-        let Ok(path) = kit_path(input, kit) else { return Timed::default() };
-        let Some(document) = live(kits, kit, &path).await else { return Timed::default() };
-        let Ok(answer) = kits.bridge().call(&document, "commands", json!({ "query": "" })).await else { return Timed::default() };
-        answer["commands"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|command| {
-                let id = command["id"].as_str()?.to_owned();
-                let output = command.get("output").or_else(|| command.get("outputSchema")).filter(|output| !output.is_null()).cloned();
-                Some((id, command.get("schema").or_else(|| command.get("params")).cloned().unwrap_or(Value::Null), output))
-            })
-            .collect()
+    let asked = kits.has_executable(kit.id) || !kits.editors();
+    let listed = if asked { reached(kits.commands(Caller::Agent, kit.id, None, None).await) } else { Ok(None) };
+    let commands: Vec<(String, Value, Option<Value>)> = match listed {
+        Ok(Some(commands)) => commands.into_iter().map(|command| (command.id, command.params, command.output)).collect(),
+        Ok(None) if asked => return Ok(Timed::default()),
+        unlisted => {
+            let unlisted = unlisted.map(|_| Timed::default());
+            let Ok(path) = kit_path(input, kit) else { return unlisted };
+            let Some(document) = live(kits, kit, &path).await else { return unlisted };
+            let Ok(answer) = kits.bridge().call(&document, "commands", json!({ "query": "" })).await else { return unlisted };
+            answer["commands"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|command| {
+                    let id = command["id"].as_str()?.to_owned();
+                    let output = command.get("output").or_else(|| command.get("outputSchema")).filter(|output| !output.is_null()).cloned();
+                    Some((id, command.get("schema").or_else(|| command.get("params")).cloned().unwrap_or(Value::Null), output))
+                })
+                .collect()
+        }
     };
     let timed: Timed = std::sync::Arc::new(
         commands
@@ -1985,8 +2004,11 @@ async fn timed_commands(
     if let Ok(mut known) = TIMED.lock() {
         known.insert(kit.id, std::sync::Arc::clone(&timed));
     }
-    timed
+    Ok(timed)
 }
+
+/// Commands by id, each with its parameters' and its answer's schema ([`timed_commands`]).
+type Timed = std::sync::Arc<std::collections::HashMap<String, (Value, Option<Value>)>>;
 
 /// A tool call with every time an agent writes and reads in seconds ([`time`]): the seconds of
 /// its run steps' and batch commands' parameters, and of a batch's field values, become the
@@ -1999,7 +2021,10 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
         return Some(Err(refused));
     }
     let commands = if matches!(action, Action::Run | Action::Batch | Action::Inspect | Action::Check) {
-        timed_commands(kits, kit, input).await
+        match timed_commands(kits, kit, input).await {
+            Ok(commands) => commands,
+            Err(failure) => return Some(Err(failure)),
+        }
     } else {
         Default::default()
     };
@@ -2008,8 +2033,11 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     let offered = action != Action::Batch || kit.agent.batch || environment;
     // A batch's operations are converted by the kit's description: read it now in a process where
     // nothing has yet (the batch reads its document before anything runs anyway).
-    if action == Action::Batch && offered {
-        described_now(kits, kit, input).await;
+    if action == Action::Batch
+        && offered
+        && let Err(failure) = described_now(kits, kit, input).await
+    {
+        return Some(Err(failure));
     }
     let fields = kits.described(kit.id).map(|described| time::timed_fields(&described)).unwrap_or_default();
     let mut input = input.clone();
@@ -2061,22 +2089,22 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
 /// The kit's description (`model.describe`), read from the call's headless document when no call
 /// has read it yet in this process, so a batch's seconds are converted on a cold process's first
 /// call as on a warm one's. A document open in its editor is the editor's to describe; one that
-/// cannot be read is left to the call, which says why.
-async fn described_now(kits: &KitManager, kit: &'static KitDefinition, input: &Value) {
+/// cannot be read is left to the call, which says why, and a kit that could not be reached
+/// ([`reached`]) fails the call, whose times would go to it unconverted.
+async fn described_now(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -> Result<(), KitToolError> {
     if kits.described(kit.id).is_some() || kit.executable.is_none() {
-        return;
+        return Ok(());
     }
-    let Ok(path) = kit_path(input, kit) else { return };
+    let Ok(path) = kit_path(input, kit) else { return Ok(()) };
     if live(kits, kit, &path).await.is_some() {
-        return;
+        return Ok(());
     }
-    let described = match kits.open(Caller::Agent, &path).await {
-        Ok(view) => kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.describe", Map::new()).await.ok(),
-        Err(_) => None,
-    };
+    let Some(view) = reached(kits.open(Caller::Agent, &path).await)? else { return Ok(()) };
+    let described = reached(kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.describe", Map::new()).await)?;
     if let Some(described) = described.filter(|described| described["types"].is_object()) {
         kits.remember_described(kit.id, &described);
     }
+    Ok(())
 }
 
 /// The seconds of `input` as ticks ([`call_timed`]).
@@ -2272,7 +2300,10 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         && outside::known(file)
         && (outside::moved(file) || served(kits, path).await.is_some_and(|now| Some(now) != outside::last_served(file)))
     {
-        outside_change(kits, path, file, key.as_deref()).await;
+        // A kit that could not be reached ends the call with the change still to be found by the next one.
+        if let Err(failure) = outside_change(kits, path, file, key.as_deref()).await {
+            return Some(Err(failure));
+        }
     }
     let mut notice = None;
     if let Some((_, file)) = &watched {
@@ -2352,7 +2383,11 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         } else {
             kits.open(Caller::Agent, path).await
         };
-        if let Ok(view) = view {
+        let view = match reached(view) {
+            Ok(view) => view,
+            Err(failure) => return Some(Err(failure)),
+        };
+        if let Some(view) = view {
             let state = match context::save(kits, view.kit_id, &view.document_id).await {
                 Ok(context::Saved::State(state)) => state,
                 _ => Value::Null,
@@ -2634,8 +2669,9 @@ async fn model_version(kits: &KitManager, kit_id: &str, document_id: &str) -> Op
 ///
 /// A document with unsaved edits keeps them (saving it is then a conflict) and what changed is
 /// unknown. A read that finds nothing changed (a file saved again as it was) is no change: no
-/// entry, nothing reported or refused.
-async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, key: Option<&str>) {
+/// entry, nothing reported or refused. A kit that could not be reached to read the file ([`reached`])
+/// is the call's failure.
+async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, key: Option<&str>) -> Result<(), KitToolError> {
     let held = kits.held(Caller::Agent, path).await;
     let last = outside::last_served(file);
     // A local editor transaction can advance the KDM state while the saved file stays put.
@@ -2653,7 +2689,7 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
             kits.inner.journals.append(key, journal::PERSON, Some(changes));
         }
         outside::served(file, served(kits, path).await);
-        return;
+        return Ok(());
     }
     let (view, before, reread) = match held {
         Some(view) if view.dirty => (Some(view), None, false),
@@ -2687,10 +2723,10 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
         }
         None => {
             let before = key.and_then(|key| kits.inner.history.snapshot(&kits.inner.journals, key));
-            (kits.open(Caller::Agent, path).await.ok(), before, true)
+            (reached(kits.open(Caller::Agent, path).await)?, before, true)
         }
     };
-    let Some(view) = view else { return };
+    let Some(view) = view else { return Ok(()) };
     let found = outside::changed(file, path, &view.summary).unwrap_or_else(|| outside::Outside {
         summary: format!("`{path}` was reloaded outside your calls. Inspect it again before editing."),
         detail: json!({"path":path,"now":view.summary,"reloaded":true}),
@@ -2742,11 +2778,12 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
             kits.inner.journals.forget_undo(key);
         }
         if changes.as_ref().is_some_and(guard::is_nothing) {
-            return;
+            return Ok(());
         }
         kits.inner.journals.append(key, journal::OUTSIDE, changes);
     }
     outside::note(file, &found);
+    Ok(())
 }
 
 /// What a tool call carries down to the code that answers it: the agent, the change set a

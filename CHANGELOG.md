@@ -17,6 +17,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   the argument: `drafts: true` edited the file, and `<prefix>_query` with `ids` answered the root
   object. The same holds for the agent port of an embedded editor, whose `<prefix>_inspect` now lists
   `part` and `context`.
+- An agent's tool call whose kit did not report ready in time, or stopped while the call read what it
+  needs first, fails with that (`unavailable`, retryable): nothing was run, and the same call can be
+  made again. The failure was dropped and the kit started a second time, so an inspect answered a
+  `revision` with no state behind it: the next write on it was refused as changed "in a way this server
+  cannot describe", or a changed editor state or a file changed meanwhile went untold. A run's times could
+  reach the kit unconverted.
 - `<prefix>_inspect` of a workbook or document open in an editor answers `content`, the rows or
   paragraphs its target names (`range`, `cell`, `paragraphs`), as it does for a closed file: from the
   document in the editor, unsaved edits included, or from the agent's draft there.
