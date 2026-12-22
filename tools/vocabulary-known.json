@@ -1,7 +1,6 @@
 {
  "format": 1,
  "findings": [
-  "C1|pdf|param|view.rotate angle|angleDirection|counterClockwise",
   "C1|scene|param|camera.handheld period|time|s",
   "C1|scene|param|render.set height|length|px",
   "C1|scene|param|render.set width|length|px",
@@ -19,13 +18,6 @@
   "S3|scene|storage|RenderSettings.height|length|px",
   "S3|scene|storage|RenderSettings.width|length|px",
   "S3|slide|storage|Comment.props.kept.tz|keyCase|kept.tz",
-  "S6|doc|storage|ColorKept.val|abbreviation|val",
-  "S6|doc|storage|Comment.props.paraId|abbreviation|paraId",
-  "S6|doc|storage|Document.derived.paraIds|abbreviation|paraIds",
-  "S6|doc|storage|KeptRel.relType|abbreviation|relType",
-  "S6|doc|storage|ParaProps.paraId|abbreviation|paraId",
-  "S6|doc|storage|RowProps.paraId|abbreviation|paraId",
-  "S6|doc|storage|TabStop.pos|abbreviation|pos",
   "S6|motion|storage|TextDocument.boxPos|abbreviation|boxPos",
   "S7|doc|storage|ParaProps.spaceAfterAuto|secondMember|spaceAfterAuto",
   "S7|doc|storage|ParaProps.spaceAfterLines|secondMember|spaceAfterLines",

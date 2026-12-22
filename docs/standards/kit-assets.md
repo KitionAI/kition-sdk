@@ -63,7 +63,7 @@ format (`.docx`, `.html`, ...) is not a package: the attachments go in as that f
 | K1 | **Every attachment that enters goes through `putAsset`**: insert, paste, drop, a copy from a web page, a generated picture. The document then holds `kition-asset:<hash>`. | review: each kit's attachment tests (Board's `pictures.mjs` and `editing.mjs`) |
 | K2 | **Showing, previewing and exporting read bytes through `getAsset` or `assetUrl`**, in one resolver per kit. | review: each kit's attachment tests (Board's `pictures.mjs`) and the kit's resolver |
 | K3 | **A kit's file holds no attachment bytes in place of a reference** (no table of blobs in the format). The one exception is a self-contained Kition container (a `.k*` file written where no host keeps attachments: a headless run, a fixture, a drawing opened from a package): it may carry a copy of the bytes as top-level `assets/<hash>` entries beside the references, and such a copy counts only while its bytes hash to its name. | `crates/kition-package/src/tests.rs` and `packages/kit-editor/src/templates.test.ts` (embedded objects); review against `KitModel` M25, M30 |
-| K4 | **Without the host's asset services a kit refuses the insert and says why.** Inserting needs both `asset.put` and `asset.get`, so the reference can be read back; with `asset.put` alone `putAsset` keeps nothing and answers `null`. Reading needs only `asset.get`. A kit never falls back to writing the bytes into the document. | `packages/kit-editor/src/assets.test.ts` (no insert through `asset.put` alone); review: each kit's attachment tests (Board's `pictures.mjs` covers the missing store and its notice) |
+| K4 | **Without the host's asset services a kit refuses the insert and says why.** Inserting needs both `asset.put` and `asset.get`, so the reference can be read back; with `asset.put` alone `putAsset` keeps nothing and answers `null`. Reading needs only `asset.get`. A kit never falls back to writing the bytes into the document. A headless run, which has no host that keeps attachments, may insert into a self-contained Kition container, as K3 says: the bytes are the session's until the file is written with the reference and its `assets/<hash>` entry. | `packages/kit-editor/src/assets.test.ts` (no insert through `asset.put` alone); review: each kit's attachment tests (Board's `pictures.mjs` covers the missing store and its notice) |
 | K5 | **A kit's tests cover attachments**: after an insert the document holds a reference and the host the bytes; the picture shows again from the host; without the services the insert is refused with the notice. | review: each kit's `docs/quality.md` and attachment tests |
 
 ### A new document from a template
@@ -130,7 +130,6 @@ await run('image.insert', { image }) // { asset: "kition-asset:9f86...", mime: "
 | Rule | Where | What it does instead |
 | --- | --- | --- |
 | K1 (Vector) | kition-vector `web/src/io/VectorFileIo.tsx`, `web/src/io/files.ts` | Places, drops and pastes pictures with `file.place` and `clipboard.importImage`, which pass the bytes to the engine; the engine keeps them as the drawing's image blobs. |
-| K4 (Table) | kition-table `crates/engine/file/src/assets.rs` | Without a host, `attachment.add` keeps the bytes in the session and names them `kition-blob:<sha256>`. |
 
 ## Changes
 
@@ -144,3 +143,4 @@ await run('image.insert', { image }) // { asset: "kition-asset:9f86...", mime: "
 | 2026-12-20 | K4: inserting needs `asset.put` and `asset.get` (`putAsset` answers `null` through a host that offers `asset.put` alone); reading needs `asset.get`. |
 | 2026-12-20 | P2: the package is `kition-package/2`; a manifest naming any other format, `kition-package/1` included, is refused. |
 | 2026-12-21 | Departures: Table builds and parses `kition-asset:` references with the SDK's helpers (R5). |
+| 2026-12-21 | K4 says what K3 lets a headless run do; the Table departure is gone. |
