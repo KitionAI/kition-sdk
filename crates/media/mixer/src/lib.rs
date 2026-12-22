@@ -84,6 +84,7 @@ struct Channel {
     late: u64,
     sends: Vec<Way>,
     output: Option<(usize, Delay)>,
+    /// Whether it plays into its output: false when only others are soloed.
     heard: bool,
     peak: [f32; 2],
 }
@@ -101,10 +102,10 @@ impl Mixer {
     /// A mixer for `graph`; `sources` play into its strips, one or none for each, in their order.
     pub fn new(graph: &Graph, sources: Vec<Option<Box<dyn Source>>>, sample_rate: f32) -> Result<Mixer, GraphError> {
         let order = graph.order()?;
-        let heard = graph.heard();
+        let open = graph.open();
         let mut sources = sources.into_iter();
         let mut channels = Vec::with_capacity(graph.strips.len());
-        for (strip, heard) in graph.strips.iter().zip(heard) {
+        for (strip, ways) in graph.strips.iter().zip(&open) {
             let mut inserts = Vec::new();
             for insert in strip.inserts.iter().filter(|insert| insert.enabled) {
                 let effect = create_effect(&insert.effect, sample_rate, 2).ok_or_else(|| GraphError::UnknownEffect(insert.effect.clone()))?;
@@ -120,7 +121,7 @@ impl Mixer {
                 late: 0,
                 sends: Vec::new(),
                 output: None,
-                heard,
+                heard: ways.output,
                 peak: [0.0; 2],
             });
         }
@@ -143,7 +144,9 @@ impl Mixer {
             channels[at].sends = strip
                 .sends
                 .iter()
-                .map(|send| Way { to: send.to, level_db: send.level_db.clone(), pre_fader: send.pre_fader, delay: wait(send.to) })
+                .zip(&open[at].sends)
+                .filter(|(_, open)| **open)
+                .map(|(send, _)| Way { to: send.to, level_db: send.level_db.clone(), pre_fader: send.pre_fader, delay: wait(send.to) })
                 .collect();
             if at != graph.master {
                 let to = strip.output.unwrap_or(graph.master);
@@ -223,7 +226,7 @@ impl Mixer {
             let at = self.order[turn];
             let mut sound = std::mem::replace(&mut self.inputs[at], [[0.0; GRID]; 2]);
             let channel = &mut self.channels[at];
-            if !channel.heard {
+            if !channel.heard && channel.sends.is_empty() {
                 continue;
             }
             if let Some(source) = &mut channel.source {
@@ -261,6 +264,7 @@ impl Mixer {
             }
             match &mut channel.output {
                 None => self.inputs[at] = sound,
+                Some(_) if !channel.heard => {}
                 Some((to, delay)) => {
                     let input = &mut self.inputs[*to];
                     for i in 0..count {

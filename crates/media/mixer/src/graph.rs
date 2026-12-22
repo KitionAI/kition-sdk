@@ -131,28 +131,46 @@ impl Graph {
         walked
     }
 
-    /// Which strips are heard when some are soloed: those, what feeds them and what they feed. Whether
-    /// a strip is muted is not looked at. Every output and send must name a strip there is.
+    /// Which strips play into their output when some are soloed: those, what feeds them and what they
+    /// feed. A strip that only sends to one of them is not among them, though what it sends is heard.
+    /// Whether a strip is muted is not looked at. Every output and send must name a strip there is.
     pub fn heard(&self) -> Vec<bool> {
+        self.open().into_iter().map(|ways| ways.output).collect()
+    }
+
+    /// Which ways out of each strip are heard when some are soloed: all of a soloed strip's and of what
+    /// it feeds, and of the others those that lead to a soloed one. So a soloed submix has everything
+    /// sent to it, and what is sent there is not heard beside it.
+    pub(crate) fn open(&self) -> Vec<Open> {
         let count = self.strips.len();
         let soloed: Vec<usize> = (0..count).filter(|at| *at != self.master && self.strips[*at].solo).collect();
-        if soloed.is_empty() {
-            return vec![true; count];
-        }
         let spread = |next: &dyn Fn(usize) -> Vec<usize>| {
-            let mut reached = vec![false; count];
-            let mut open = soloed.clone();
-            while let Some(at) = open.pop() {
+            let mut reached = vec![soloed.is_empty(); count];
+            let mut waiting = soloed.clone();
+            while let Some(at) = waiting.pop() {
                 if !std::mem::replace(&mut reached[at], true) {
-                    open.extend(next(at));
+                    waiting.extend(next(at));
                 }
             }
             reached
         };
         let fed = spread(&|at| self.feeds(at).collect());
         let feeding = spread(&|at| (0..count).filter(|from| self.feeds(*from).any(|to| to == at)).collect());
-        (0..count).map(|at| at == self.master || fed[at] || feeding[at]).collect()
+        let strips = self.strips.iter().enumerate();
+        strips
+            .map(|(at, strip)| Open {
+                output: at == self.master || fed[at] || feeding[strip.output.unwrap_or(self.master)],
+                sends: strip.sends.iter().map(|send| fed[at] || feeding[send.to]).collect(),
+            })
+            .collect()
     }
+}
+
+/// Which ways out of a strip are heard.
+pub(crate) struct Open {
+    pub(crate) output: bool,
+    /// One for each of its sends.
+    pub(crate) sends: Vec<bool>,
 }
 
 #[cfg(test)]
@@ -205,5 +223,9 @@ mod tests {
         graph.strips[1].solo = false;
         graph.strips[3].solo = true;
         assert_eq!(graph.heard(), [true, true, true, true, false], "a submix with what feeds it");
+        graph.strips[3].solo = false;
+        graph.strips[4].solo = true;
+        assert_eq!(graph.heard(), [true, false, false, false, true], "what only sends to it is heard through it alone");
+        assert_eq!(graph.open()[1].sends, [true]);
     }
 }

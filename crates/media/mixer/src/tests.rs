@@ -172,3 +172,23 @@ fn an_unknown_effect_is_refused() {
     let graph = Graph { strips: vec![Strip { inserts: vec![insert("no-such", &[])], ..Strip::default() }], master: 0 };
     assert_eq!(Mixer::new(&graph, vec![], 48_000.0).err(), Some(GraphError::UnknownEffect("no-such".into())));
 }
+
+/// A soloed submix sounds as it does in the whole mix: what is sent to it is heard through it, and
+/// not beside it.
+#[test]
+fn a_soloed_submix_has_all_that_is_sent_to_it() {
+    let send = |level: f32| vec![Send { to: 3, level_db: Lane::fixed(level), pre_fader: false }];
+    let mut strips = vec![Strip::default(); 4];
+    strips[1].output = Some(3);
+    strips[2].sends = send(-20.0);
+    let level = |strips: &[Strip]| {
+        let sources = vec![None, click(10), click(10), None];
+        render(&mut Mixer::new(&Graph { strips: strips.to_vec(), master: 0 }, sources, 48_000.0).unwrap(), 64, 64)[0][10]
+    };
+    assert!(close(level(&strips), 2.1));
+    strips[3].solo = true;
+    assert!(close(level(&strips), 1.1), "one that plays into it, and a tenth of the one that sends");
+    strips[3].solo = false;
+    strips[2].solo = true;
+    assert!(close(level(&strips), 1.1), "one that sends, with what it sends");
+}
