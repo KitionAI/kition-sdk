@@ -33,6 +33,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `KdmState::load_content` reads the content of a person's file and refuses a host's snapshot in its
   place with an error of its own, `KdmError::HostSnapshot`. A kit calls it wherever it reads a file,
   and answers that file as damaged; `KdmState::load` stays the one for a stored state.
+- `motion_media` with `analyze` reads the movie: it gave Motion's `footage.analyze` its source as `file`,
+  which that command refuses (it takes `footage`).
 - `kition_headless::agent_ready::check` reads the fenced examples of a kit's `README.md` and
   `agent/guide.md`: a `"command"` they show that an agent may not run in the kit fails, with its line.
 - `kition_headless::agent_ready::check` asks that the steps of `edit.json` change the document together,

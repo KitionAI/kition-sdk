@@ -54,7 +54,8 @@
 //! launch environment can be tested. `KITION_KIT_MOCK_THREADS=1` gives documents comment threads kept in
 //! their object model (`comment.add`, `comment.list`, `model.reconcileComments`, `threads.rs`), so a
 //! host that keeps a document's comments part can be tested; `fail-list` makes `comment.list` fail
-//! (`fail-list:<file>` while that file exists).
+//! (`fail-list:<file>` while that file exists). `KITION_KIT_MOCK_MEDIA=1` adds the commands a motion kit
+//! reads a media file with, their times in ticks (`media.rs`).
 //! `KITION_KIT_MOCK_UNDO` (`leave`, `grouped`), `KITION_KIT_MOCK_CHANGES` (`unavailable`, `malformed`)
 //! and `KITION_KIT_MOCK_DESCRIBE_FAILS` (`after-undo`, `after-save`, `hang-after-save`) make its undo,
 //! its change sets and its reads misbehave, so a host's rollback and save reports can be tested.
@@ -64,6 +65,7 @@ mod deck;
 mod grid_moves;
 mod kit;
 mod matrix;
+mod media;
 mod order;
 mod outputs;
 mod paragraphs;

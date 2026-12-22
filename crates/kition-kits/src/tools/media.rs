@@ -17,23 +17,26 @@ const MEDIA_LABEL: &str = "media";
 
 pub(super) const TOOL: &str = "motion_media";
 
-const COMMANDS: &[(&str, &str)] = &[
-    ("analyze", "footage.analyze"),
-    ("probe", "media.probe"),
-    ("frame", "media.contactSheet"),
-    ("contact-sheet", "media.contactSheet"),
-    ("audio-report", "media.audioReport"),
-    ("decode-audio", "media.decodeAudio"),
-    ("cuts-on-beat", "media.cutsOnBeat"),
-    ("transcode", "media.transcode"),
-    ("remux", "media.remux"),
-    ("trim", "media.trim"),
-    ("concat", "media.concat"),
+/// Each command of the tool, the Motion command it runs, and that command's parameter for the
+/// source: what it reads is a `file`, except the footage a montage is cut from and the list of
+/// files joined into one.
+const COMMANDS: &[(&str, &str, &str)] = &[
+    ("analyze", "footage.analyze", "footage"),
+    ("probe", "media.probe", "file"),
+    ("frame", "media.contactSheet", "file"),
+    ("contact-sheet", "media.contactSheet", "file"),
+    ("audio-report", "media.audioReport", "file"),
+    ("decode-audio", "media.decodeAudio", "file"),
+    ("cuts-on-beat", "media.cutsOnBeat", "file"),
+    ("transcode", "media.transcode", "file"),
+    ("remux", "media.remux", "file"),
+    ("trim", "media.trim", "file"),
+    ("concat", "media.concat", "files"),
 ];
 
 pub(super) fn native(command: &str) -> bool {
     // Project footage analysis follows the active composition and its interpretation.
-    command.starts_with("media.") && COMMANDS.iter().any(|(_, id)| *id == command)
+    command.starts_with("media.") && COMMANDS.iter().any(|(_, id, _)| *id == command)
 }
 
 pub(super) fn spec() -> KitToolSpec {
@@ -123,15 +126,12 @@ async fn source_frame(kits: &KitManager, project: &DocumentView, mut params: Map
 
 async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<PathBuf, KitToolError>) -> KitToolResult {
     let Request { command, file, output, mut params } = serde_json::from_value(input.clone()).map_err(|e| KitToolError::invalid(e.to_string()))?;
-    let id = COMMANDS
-        .iter()
-        .find(|(name, _)| *name == command)
-        .map(|c| c.1)
-        .ok_or_else(|| KitToolError::invalid(format!("unknown media command {command}")))?;
+    let (_, id, source) =
+        *COMMANDS.iter().find(|(name, ..)| *name == command).ok_or_else(|| KitToolError::invalid(format!("unknown media command {command}")))?;
     if !kits.statuses().iter().any(|kit| kit.id == "kit.motion" && kit.installed) {
         return Err(KitToolError::new(ErrorCode::Unavailable, "Install the Motion kit with 'kition kit install motion'."));
     }
-    if params.contains_key("file") || command != "concat" && params.contains_key("files") {
+    if command != "concat" && [source, "file", "files"].iter().any(|name| params.contains_key(*name)) || params.contains_key("file") {
         return Err(KitToolError::invalid("Name the source in file. Only concat accepts additional params.files."));
     }
     let mut sources = vec![file.clone()];
@@ -195,19 +195,17 @@ async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<
         fs::copy(&src, dir.path().join(&relative)).map_err(|error| failed(format!("could not stage {name}: {error}")))?;
         staged.push(relative);
     }
-    if command == "concat" {
-        params.insert("files".into(), json!(staged));
-    } else {
-        params.insert("file".into(), json!(staged[0]));
-    }
+    params.insert(source.into(), if command == "concat" { json!(staged) } else { json!(staged[0]) });
 
     let scratch = kits.in_workspace(dir.path().to_path_buf());
     let result = async {
         let project = scratch.create_at(Caller::User, "Media.kmotion", Map::new()).await?;
-        if command == "frame" && !params.contains_key("width") {
-            return source_frame(&scratch, &project, params).await;
-        }
-        execute(&scratch, &project, id, params).await
+        let answer = if command == "frame" && !params.contains_key("width") {
+            source_frame(&scratch, &project, params).await?
+        } else {
+            execute(&scratch, &project, id, params).await?
+        };
+        Ok::<_, KitToolError>(answer)
     }
     .await;
     scratch.shutdown().await;

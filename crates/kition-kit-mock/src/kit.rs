@@ -1926,6 +1926,7 @@ impl Kit {
             .into_iter()
             .chain(slides)
             .chain(timeline)
+            .chain(crate::media::commands())
             .filter(|command| params.groups.as_ref().is_none_or(|groups| groups.contains(&command.group)))
             .collect();
         to_value(CommandsListResult { commands })
@@ -1948,6 +1949,9 @@ impl Kit {
         if params.command == "file.export" && outputs::on() {
             let result = self.with_document(&params.document_id, |document| Ok(outputs::export(&mut document.outputs, &params.params)))?;
             return to_value(CommandsExecuteResult { changed: false, result: Some(result) });
+        }
+        if let Some(answer) = crate::media::execute(&params.command, &params.params) {
+            return to_value(CommandsExecuteResult { changed: false, result: Some(answer?) });
         }
         if params.command == PROBE {
             return to_value(CommandsExecuteResult { changed: false, result: Some(probe()) });

@@ -1,0 +1,15 @@
+format: 1
+id: sdk.agent.media-tool/source
+feature: sdk.agent.media-tool
+intent: >-
+  `motion_media {"command": "analyze", "file": …}`, the first call of Motion's guide, reads the movie: the tool gives each
+  Motion command its source under the name that command declares (`footage.analyze` its `footage`, `media.*` a `file`),
+  and a source named again in `params` is refused.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: media_tool, filter: each_operation_names_its_source_as_its_command_does }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

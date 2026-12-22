@@ -3163,6 +3163,15 @@ features:
     cases: [sdk.agent.unknown-arguments/refused, sdk.agent.unknown-arguments/embed]
     since: "2026-12-22"
 
+  - id: sdk.agent.media-tool
+    title: The tool that reads or converts a media file without a project names the source as each Motion command does
+    dimension: [ai]
+    priority: P1
+    status: has
+    paths: [crates/kition-kits/src/tools/media.rs, crates/kition-kits/tests/media_tool.rs, crates/kition-kit-mock/src/media.rs]
+    cases: [sdk.agent.media-tool/source]
+    since: "2026-12-22"
+
   - id: sdk.agent.closed-reads
     title: The reads the agent tools already do are closed to agents in every kit, each refusal naming the tool
     dimension: [ai]
