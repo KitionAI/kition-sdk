@@ -15,6 +15,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `@kition/kit-editor`: a menu opened with the mouse keeps the keyboard until it closes, and typing then goes
   to the document again. The text sink took the keyboard back a frame after the click, so the arrows
   and Enter reached the document behind the open menu.
+- `@kition/kit-editor`, `@kition/kit-host`: a large file is no longer copied to be hashed or written, and the
+  host lets go of its bytes once the kit has opened them. The bytes given to `KitHost.write` are
+  given away: the caller does not read them again.
 - `KdmState::load_content` reads the content of a person's file and refuses a host's snapshot in its
   place with an error of its own, `KdmError::HostSnapshot`. A kit calls it wherever it reads a file,
   and answers that file as damaged; `KdmState::load` stays the one for a stored state.

@@ -286,8 +286,10 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
             },
             stamp: async (path) => (await peer.request('host/stamp', { path })).version,
             write: async (path, bytes, expected) => {
-              const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
-              return (await peer.request('host/write', { path, bytes: copy, mode: 'save', ...(expected === undefined ? {} : { expected }) }, { transfer: true })).version || null
+              // A whole buffer goes as it is: a copy of a large file holds the page and its memory twice.
+              const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+              const sent = (whole ? bytes.buffer : bytes.slice().buffer) as ArrayBuffer
+              return (await peer.request('host/write', { path, bytes: sent, mode: 'save', ...(expected === undefined ? {} : { expected }) }, { transfer: true })).version || null
             },
             lend: () => init.document.lend ?? null,
           }

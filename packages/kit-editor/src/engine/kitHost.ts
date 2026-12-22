@@ -47,7 +47,10 @@ export type KitHost = {
   read: (path: string) => Promise<{ bytes: ArrayBuffer; stamp: string | null }>
   /** The stamp of the file's current version, or null when it cannot tell. */
   stamp: (path: string) => Promise<string | null>
-  /** Replaces the file with `bytes` only if `expected` still matches; answers the new stamp. */
+  /**
+   * Replaces the file with `bytes` only if `expected` still matches; answers the new stamp. The
+   * bytes are given away: a host may transfer their buffer, so the caller does not read them again.
+   */
   write: (path: string, bytes: Uint8Array, expected?: string | null) => Promise<string | null | void>
   /**
    * The document's KDM state as the host stored it at the last save (the Kit UI protocol's `kdm-state`

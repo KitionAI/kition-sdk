@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-large-file-copies
+feature: sdk.editor.large-files
+intent: Opening and saving a large file made whole copies of it that nothing needed, 300 MB each for a 300 MB presentation. The engine's worker hashes the file where it is, and a save gives its bytes to the host as they are, unless they are part of a larger buffer.
+layer: gate
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.save.test.ts, packages/kit-editor/src/host.test.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+source:
+  kind: issue
+  from: large presentations in Kition Slide, 2026-12-22
+  license: owned
+timeout_s: 60
+since: "2026-12-22"

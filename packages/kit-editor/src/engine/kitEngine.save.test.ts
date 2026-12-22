@@ -58,6 +58,24 @@ describe('the engine worker saving', () => {
     expect((await handle({ method: 'saveWithKdmState' })).value).toMatchObject({ revision: 1, kdmState: null })
   })
 
+  it('hashes the file it opens and the file it saves where they are, without a copy', async () => {
+    fakeDocument()
+    const bytes = new Uint8Array([1])
+    Object.assign(fake.doc as object, { save: () => bytes, snapshot: () => new Uint8Array([7]), blobs: () => new Uint8Array(0), version: () => new Uint8Array(0) })
+    const file = new ArrayBuffer(1)
+    const digest = vi.spyOn(crypto.subtle, 'digest')
+    try {
+      await handle({ method: 'open', manifest: { kitId: 'kit.test' } as KitModuleManifest, name: 'a.kit', bytes: file, lent: null })
+      await handle({ method: 'saveWithKdmState' })
+      const hashed = digest.mock.calls.map(([, data]) => (ArrayBuffer.isView(data) ? data.buffer : data))
+      expect(hashed).toHaveLength(2)
+      expect(hashed[0]).toBe(file)
+      expect(hashed[1]).toBe(bytes.buffer)
+    } finally {
+      digest.mockRestore()
+    }
+  })
+
   it('marks the document saved only at the revision it was saved at', async () => {
     const state = fakeDocument()
     await open()

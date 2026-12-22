@@ -541,7 +541,12 @@ function checkpointRequest(value: unknown): KitCheckpointRequest {
  * Hands `frame` (already loaded with the kit's UI entry) its port and initializes it. Resolves
  * when the kit has opened the document; rejects with the kit's error otherwise.
  */
-export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promise<KitConnection> {
+export function mountKit(frame: HTMLIFrameElement, given: MountOptions): Promise<KitConnection> {
+  // The document's bytes are held only until the kit has opened them: what serves the session keeps
+  // `options`, and a large file kept there is in the page's memory for as long as the tab is open.
+  const { bytes, ...described } = given.document
+  let handed = bytes
+  const options: MountOptions = { ...given, document: described }
   const { handlers } = options
   const kdmStates = Boolean(handlers.kdmStateRead && handlers.kdmStateWrite)
   // Checkpoints name versions of the stored KDM state: served only with it.
@@ -820,7 +825,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
     })
     target.postMessage({ kitionKitUi: 1, protocol: KIT_UI_PROTOCOL, id }, options.origin, [channel.port2])
     // Each attempt sends the document's bytes; the transfer leaves this copy intact for the next.
-    const document = { ...options.document, bytes: options.document.bytes?.slice(0) }
+    const document = { ...options.document, bytes: handed?.slice(0) }
     const initialized = peer.request(
       'ui/initialize',
       { protocol: KIT_UI_PROTOCOL, host: options.host, document, theme: options.theme, locale: options.locale, shortcuts: options.shortcuts, capabilities, capabilitySets: options.capabilitySets ?? [], ui: options.ui },
@@ -843,6 +848,7 @@ export function mountKit(frame: HTMLIFrameElement, options: MountOptions): Promi
       void attempt?.files?.end()
     }
     const finish = () => {
+      handed = undefined
       clearTimeout(timer)
       window.removeEventListener('message', onMessage)
       options.signal?.removeEventListener('abort', onAbort)

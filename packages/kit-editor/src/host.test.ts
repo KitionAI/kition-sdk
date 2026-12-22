@@ -204,6 +204,30 @@ describe('connectHost', () => {
     }
   })
 
+  it('gives the saved bytes to the host without a copy, and only the view of a larger buffer', async () => {
+    const { hostPeer, connectionPromise, initPromise } = connectForTest({ id: 'kit.test', version: '2' }, [])
+    const connection = await connectionPromise
+    connection.opened()
+    await initPromise
+    const received: number[][] = []
+    hostPeer.handle('host/write', (params) => {
+      received.push([...new Uint8Array(params.bytes)])
+      return { path: params.path, version: 'v2' }
+    })
+    try {
+      const whole = new Uint8Array([1, 2, 3])
+      await connection.files.write('a.psd', whole, 'v1')
+      expect(whole.buffer.byteLength, 'the buffer itself went').toBe(0)
+      const shared = new Uint8Array([9, 4, 5, 9])
+      await connection.files.write('a.psd', shared.subarray(1, 3), 'v1')
+      expect([...shared], 'the rest of a larger buffer is not given away').toEqual([9, 4, 5, 9])
+      expect(received).toEqual([[1, 2, 3], [4, 5]])
+    } finally {
+      connection.close()
+      hostPeer.close()
+    }
+  })
+
   it("names the kit and its default display mode, and takes the host's modes", async () => {
     const { hostPeer, connectionPromise, initPromise } = connectForTest({ id: 'kit.test', version: '2', display: 'classic' }, [], { modes: { allowed: ['menus', 'classic'], default: 'menus' } })
     const connection = await connectionPromise
