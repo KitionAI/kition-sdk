@@ -192,3 +192,46 @@ fn a_soloed_submix_has_all_that_is_sent_to_it() {
     strips[2].solo = true;
     assert!(close(level(&strips), 1.1), "one that sends, with what it sends");
 }
+
+/// The sound of each strip as it is told, by the numbers of its samples.
+fn tapped(mixer: &mut Mixer, frames: usize, cut: usize) -> (Vec<[Vec<f32>; 2]>, [Vec<f32>; 2]) {
+    let mut strips = vec![[Vec::new(), Vec::new()]; mixer.channels.len()];
+    let (mut left, mut right) = (vec![0.0; frames], vec![0.0; frames]);
+    for (left, right) in left.chunks_mut(cut).zip(right.chunks_mut(cut)) {
+        mixer.process_tapped(left, right, &mut |strip, first, left, right| {
+            assert_eq!(strips[strip][0].len() as u64, first, "strip {strip} without a gap");
+            strips[strip][0].extend_from_slice(left);
+            strips[strip][1].extend_from_slice(right);
+        });
+    }
+    (strips, [left, right])
+}
+
+/// 1 is late and plays into 3, 2 sends to 3 and plays into the master, 4 plays half as loud to the left.
+#[test]
+fn each_strip_is_told_at_the_time_of_its_sound() {
+    let (effect, latency) = late_effect();
+    let late = Strip { inserts: vec![Insert { mix: Lane::fixed(0.0), ..insert(&effect, &[]) }], output: Some(3), ..Strip::default() };
+    let sends = Strip { sends: vec![Send { to: 3, ..Send::default() }], ..Strip::default() };
+    let left = Strip { volume_db: Lane::fixed(-6.0206), pan: Lane::fixed(-1.0), ..Strip::default() };
+    let mut graph = Graph { strips: vec![Strip::default(), late, sends, Strip::default(), left], master: 0 };
+    let make = |graph: &Graph| Mixer::new(graph, vec![None, click(5), click(70), None, click(70)], 48_000.0).unwrap();
+    let clicks = |side: &[f32]| -> Vec<(usize, f32)> {
+        side.iter().enumerate().filter(|(_, value)| **value != 0.0).map(|(at, value)| (at, (value * 1e3).round() / 1e3)).collect()
+    };
+    for cut in [1, 37, 64, 500] {
+        let (strips, mix) = tapped(&mut make(&graph), latency + 128, cut);
+        assert_eq!(
+            strips.iter().map(|[left, _]| clicks(left)).collect::<Vec<_>>(),
+            [vec![(5, 1.0), (70, 2.5)], vec![(5, 1.0)], vec![(70, 1.0)], vec![(5, 1.0), (70, 1.0)], vec![(70, 0.5)],]
+        );
+        assert_eq!(clicks(&strips[4][1]), []);
+        assert!(mix[0][latency..] == strips[0][0] && mix[1][latency..] == strips[0][1], "the master's is the mix");
+        assert!(mix == render(&mut make(&graph), latency + 128, 64), "telling changes nothing");
+    }
+    // Only what plays into its output is told.
+    graph.strips[3].solo = true;
+    let (strips, _) = tapped(&mut make(&graph), latency + 128, 64);
+    assert_eq!(strips.iter().map(|[left, _]| clicks(left).len()).collect::<Vec<_>>(), [2, 1, 0, 2, 0]);
+    assert!(strips[2][0].is_empty() && strips[4][0].is_empty());
+}

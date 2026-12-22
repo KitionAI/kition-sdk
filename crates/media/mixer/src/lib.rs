@@ -26,6 +26,12 @@ pub const SILENCE_DB: f32 = -96.0;
 
 type Block = [[f32; GRID]; 2];
 
+/// Hears the strips of a mix one by one: which strip, the number of the first sample, and its sound,
+/// left and right, after its volume and pan. The sound a late effect holds back has the number it
+/// would have had without it, so strips are told at the same times. The master's is the mix. A strip
+/// that does not play into its output, because others are soloed, is not told.
+pub type Tap<'a> = &'a mut dyn FnMut(usize, u64, &[f32], &[f32]);
+
 /// What plays into a strip.
 pub trait Source: std::marker::Send {
     /// Adds the sound of the samples from `start` on to `left` and `right`, which are as long as one
@@ -203,12 +209,17 @@ impl Mixer {
 
     /// The next `left.len()` samples of the mix. `right` is as long as `left`.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.process_tapped(left, right, &mut |_, _, _, _| {});
+    }
+
+    /// As [`Mixer::process`], and tells the sound of each strip.
+    pub fn process_tapped(&mut self, left: &mut [f32], right: &mut [f32], tap: Tap) {
         let frames = left.len().min(right.len());
         let mut done = 0;
         while done < frames {
             let room = GRID - (self.position % GRID as u64) as usize;
             let count = room.min(frames - done);
-            self.step(count);
+            self.step(count, tap);
             let mix = &mut self.inputs[self.master];
             left[done..done + count].copy_from_slice(&mix[0][..count]);
             right[done..done + count].copy_from_slice(&mix[1][..count]);
@@ -219,7 +230,7 @@ impl Mixer {
 
     /// Computes the next `count` samples, within one step of the grid, and leaves the mix in the
     /// master's input.
-    fn step(&mut self, count: usize) {
+    fn step(&mut self, count: usize, tap: Tap) {
         let start = self.position;
         let on_grid = start.is_multiple_of(GRID as u64);
         for turn in 0..self.order.len() {
@@ -261,6 +272,11 @@ impl Mixer {
                 let (left, right) = steady.unwrap_or_else(|| balance(pan.at(content(i))));
                 sound[0][i] *= left;
                 sound[1][i] *= right;
+            }
+            // The first `late` samples after a start hold nothing yet.
+            let early = channel.late.saturating_sub(start).min(count as u64) as usize;
+            if channel.heard && early < count {
+                tap(at, content(early), &sound[0][early..count], &sound[1][early..count]);
             }
             match &mut channel.output {
                 None => self.inputs[at] = sound,

@@ -4,7 +4,7 @@ mod common;
 
 use common::{RATE, export, make, note, part, play, score};
 use kition_media_music::mixer::{Curve, Graph, Insert, Key, Lane, Strip};
-use kition_media_music::{Part, Renderer, Score, ScoreError};
+use kition_media_music::{Export, Part, Renderer, Score, ScoreError};
 
 fn one(instrument: &str, notes: Vec<kition_media_music::PartNote>, length: u64) -> Score {
     Score { sample_rate: RATE, length, parts: vec![part(1, instrument, notes)], mix: Graph { strips: vec![Strip::default(); 2], master: 0 } }
@@ -99,6 +99,48 @@ fn an_export_ends_when_the_sound_has_died_away() {
 fn an_export_that_never_dies_away_ends_after_30_seconds() {
     let endless = one("hum", vec![note(1, 0, u64::from(RATE) * 100, 60.0)], 1_000);
     assert_eq!(export(&endless, 4_096)[0].len(), 1_000 + 30 * RATE as usize);
+}
+
+/// All that is told of an export: its sound, each strip's, and whether it was cut.
+fn listen(score: &Score, cut: usize) -> ([Vec<f32>; 2], Vec<Vec<f32>>, bool) {
+    let mut export = Export::new(score, &make).unwrap();
+    let mut strips = vec![Vec::new(); score.mix.strips.len()];
+    let (mut left, mut right) = (vec![0.0; cut], vec![0.0; cut]);
+    let mut out = [Vec::new(), Vec::new()];
+    loop {
+        let count = export.next_tapped(&mut left, &mut right, &mut |strip, first, left, _| {
+            assert_eq!(strips[strip].len() as u64, first, "strip {strip} without a gap");
+            strips[strip].extend_from_slice(left);
+        });
+        out[0].extend_from_slice(&left[..count]);
+        out[1].extend_from_slice(&right[..count]);
+        if count < cut {
+            return (out, strips, export.is_cut());
+        }
+    }
+}
+
+#[test]
+fn an_export_tells_its_strips_from_the_first_sample_on() {
+    let mut score = score();
+    score.parts[0].notes[0].start = 0;
+    let (whole, strips, cut) = listen(&score, 977);
+    assert!(whole == export(&score, 4_096) && !cut, "telling changes nothing");
+    // The effect on the master makes it late, and the strips before it are told from their start.
+    let mut late = score.clone();
+    late.mix.strips[0].inserts.push(Insert { effect: "limiter".into(), enabled: true, mix: Lane::fixed(1.0), ..Insert::default() });
+    assert!(kition_media_audio_dsp::create_effect("limiter", RATE as f32, 2).unwrap().latency() > 0);
+    let (_, behind, _) = listen(&late, 977);
+    for (at, (strip, behind)) in strips.iter().zip(&behind).enumerate().skip(1) {
+        assert!(strip[..24_000] == behind[..24_000] && strip.iter().any(|value| value.abs() > 0.01), "strip {at}");
+    }
+    // What plays into the master adds up to it, at its volume of -3 dB.
+    let gain = kition_media_audio_dsp::math::db_to_gain(-3.0);
+    for (at, mix) in whole[0].iter().enumerate() {
+        assert!(((strips[1][at] + strips[3][at]) * gain - mix).abs() < 1e-6, "{at}");
+    }
+    let endless = one("hum", vec![note(1, 0, u64::from(RATE) * 100, 60.0)], 1_000);
+    assert!(listen(&endless, 4_096).2, "it still sounds where it stops");
 }
 
 #[test]

@@ -4,7 +4,8 @@ feature: sdk.media.music
 intent: >-
   A mix of strips, sends and submixes follows its volumes, pans and lanes at the sample they are for, lines up strips
   whose effects answer late, refuses strips that feed one another in a ring and names them, and is the same to the bit
-  in pieces of any size.
+  in pieces of any size. The sound of each strip is told at its own time, also where the mix comes out
+  late.
 layer: gate
 dimension: function
 source: { kind: synthetic, from: plan music-kit-1222, license: owned }

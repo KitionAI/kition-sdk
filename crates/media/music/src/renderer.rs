@@ -1,6 +1,6 @@
 //! The score as sound from any sample on.
 
-use kition_media_mixer::{GRID, Mixer, Source};
+use kition_media_mixer::{GRID, Mixer, Source, Tap};
 use kition_media_synth::Instrument;
 
 use crate::part::Player;
@@ -39,13 +39,18 @@ impl Renderer {
     /// Goes to `sample`, with nothing of what sounded before. Notes held across it start there. What
     /// an effect answers late is computed here, so the next sample given is the one asked for.
     pub fn seek(&mut self, sample: u64) {
+        self.seek_tapped(sample, &mut |_, _, _, _| {});
+    }
+
+    /// As [`Renderer::seek`], and tells the sound of each strip that is computed here already.
+    pub(crate) fn seek_tapped(&mut self, sample: u64, tap: Tap) {
         self.mixer.seek(sample);
         let mut late = self.mixer.latency() as usize;
         let mut unheard = [[0.0; GRID]; 2];
         while late > 0 {
             let count = late.min(GRID);
             let [left, right] = &mut unheard;
-            self.mixer.process(&mut left[..count], &mut right[..count]);
+            self.mixer.process_tapped(&mut left[..count], &mut right[..count], tap);
             late -= count;
         }
         self.mixer.clear_peaks();
@@ -54,6 +59,11 @@ impl Renderer {
     /// The next `left.len()` samples. `right` is as long as `left`.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.mixer.process(left, right);
+    }
+
+    /// As [`Renderer::process`], and tells the sound of each strip.
+    pub fn process_tapped(&mut self, left: &mut [f32], right: &mut [f32], tap: Tap) {
+        self.mixer.process_tapped(left, right, tap);
     }
 
     /// The highest level of a strip after its volume since the last call, left and right.

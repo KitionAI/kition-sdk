@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use kition_media_mixer::GRID;
+use kition_media_mixer::{GRID, Tap};
 
 use crate::{MakeInstrument, Renderer, Score, ScoreError};
 
@@ -27,6 +27,7 @@ pub struct Export {
     certain: usize,
     computed: u64,
     over: bool,
+    cut: bool,
 }
 
 impl Export {
@@ -41,15 +42,22 @@ impl Export {
             certain: 0,
             computed: 0,
             over: false,
+            cut: false,
         })
     }
 
     /// Writes the next samples and answers how many: fewer than `left.len()` at the end, 0 after it.
     pub fn next(&mut self, left: &mut [f32], right: &mut [f32]) -> usize {
+        self.next_tapped(left, right, &mut |_, _, _, _| {})
+    }
+
+    /// As [`Export::next`], and tells the sound of each strip, from the first sample on. It is told
+    /// ahead of the samples given, and in the silence that ends the piece.
+    pub fn next_tapped(&mut self, left: &mut [f32], right: &mut [f32], tap: Tap) -> usize {
         let mut given = 0;
         for (left, right) in left.iter_mut().zip(right) {
             while self.certain == 0 && !self.over {
-                self.compute();
+                self.compute(tap);
             }
             if self.certain == 0 {
                 break;
@@ -62,11 +70,21 @@ impl Export {
         given
     }
 
+    /// Whether something still sounded 30 seconds after the end, where the sound stops. Known once
+    /// [`Export::next`] has given the last sample.
+    pub fn is_cut(&self) -> bool {
+        self.cut
+    }
+
     /// Computes one step of the grid and decides what it says about the sound held back.
-    fn compute(&mut self) {
+    fn compute(&mut self, tap: Tap) {
+        if self.computed == 0 {
+            // Again from the start, for the tap: strips are ahead of a mix that comes out late.
+            self.renderer.seek_tapped(0, tap);
+        }
         let mut sound = [[0.0; GRID]; 2];
         let [left, right] = &mut sound;
-        self.renderer.process(left, right);
+        self.renderer.process_tapped(left, right, tap);
         let first = self.computed;
         self.computed += GRID as u64;
         self.ahead.extend(left.iter().zip(right.iter()).map(|(l, r)| [*l, *r]));
@@ -76,6 +94,8 @@ impl Export {
         let given = self.computed - self.ahead.len() as u64;
         self.certain = self.certain.max(last.saturating_sub(given) as usize);
         let silent = self.computed.saturating_sub((given + self.certain as u64).max(self.length));
-        self.over = self.computed >= self.limit || (self.computed >= self.length && silent >= self.window);
+        let quiet = self.computed >= self.length && silent >= self.window;
+        self.over = self.computed >= self.limit || quiet;
+        self.cut = self.over && !quiet;
     }
 }
