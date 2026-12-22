@@ -740,13 +740,17 @@ bytes it read. What a kit whose file holds its model does:
 
 1. **Save.** `KitDocument::save(&self)` writes `content_snapshot()` into the
    file, inside its container.
-2. **Open, file alone.** `KdmState::load(schema, content, actor)`: a KDM state
-   of the file's state on a new lineage, at `seq` 0. `KdmState::load_from(schema,
-   reader, actor)` reads the same bytes from a reader in chunks (a container's
-   entry streamed as it unpacks), so a large `content.json` is never held whole
-   beside the store; it answers and refuses what `load` does.
+2. **Open, file alone.** `KdmState::load_content(schema, content, actor)`: a KDM
+   state of the file's state on a new lineage, at `seq` 0. It refuses a
+   snapshot, which a file never holds (C10), with an error of its own,
+   `KdmError::HostSnapshot`; the kit answers it as a damaged file. Every place
+   that reads a person's file calls it, `file.identity`, a fork and a template
+   too: `KdmState::load` takes a snapshot without saying so, and the document
+   would keep another session's line of changes.
 3. **Open, with the host's stored snapshot** (`openKdmState`):
-   `KdmState::load` of the snapshot, then `kition_kit::session::take_file(&mut
+   `KdmState::load` of the snapshot (what a host stored or a session handed over:
+   a snapshot, or content; `KdmState::load_from` reads the same from a reader in
+   chunks, so a large state is never held whole beside the store), then `kition_kit::session::take_file(&mut
    stored, &file)`: nothing when both hold the same state; otherwise the
    file's state written over the stored one as one `system` transaction
    labelled `import`, keyed by object id (`write_state`: registers, refs,

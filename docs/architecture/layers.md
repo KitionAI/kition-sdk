@@ -125,8 +125,8 @@ extensions they run) and the agents'; `import` and `system` changes are no undo 
 by the agent server's journal, not by the KDM ([KDM](../sdk/kdm.md), [data model](../platform/data-model.md)).
 
 What crosses into layer 6: the document's content as one canonical encoding
-(`KdmState::content_snapshot`, read back by `KdmState::load`), the KDM state's snapshot handed to
-the host as opaque bytes, and changes exported to other KDM states of the same session
+(`KdmState::content_snapshot`, read back by `KdmState::load_content`), the KDM state's snapshot
+handed to the host as opaque bytes, and changes exported to other KDM states of the same session
 (`export_changes`, `import_changes`).
 
 | Code | Its job |

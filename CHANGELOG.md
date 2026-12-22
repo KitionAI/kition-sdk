@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `KdmState::load_content` reads the content of a person's file and refuses a host's snapshot in its
+  place with an error of its own, `KdmError::HostSnapshot`. A kit calls it wherever it reads a file,
+  and answers that file as damaged; `KdmState::load` stays the one for a stored state.
 - A draft's state is `{ state, version }` everywhere: under `draft` in the answer of every agent tool
   that worked on the draft (it was `draft: true`), and beside `path` in what `<prefix>_draft_ready` and
   `<prefix>_draft_reopen` answer. `version` is another string after every change of the draft's

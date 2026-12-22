@@ -592,14 +592,16 @@ format page.
   the changes after it.
 - **M16** A snapshot (`snapshot`) is the document's content (M16b) with its
   version: for the host's store, drafts, a page's mirror and new KDM states.
-  `load` opens content or a snapshot.
+  `load` opens what a host stored: a snapshot, or content.
 - **M16b** A person's file holds no history. A kit whose file embeds its
   model MUST write `content_snapshot()` into the file (`content.json`, data
   model, "Content encoding" below), and MUST NOT write `snapshot()` there. The content
   holds the state alone: no version, lineage, actor, origin or time, so a
   document saved again unchanged is the same bytes, and two people who save
   the same state write the same bytes. It loads as the same document (same
-  `docId` and object ids) on a new lineage.
+  `docId` and object ids) on a new lineage. A kit MUST read a file's content
+  with `load_content`, which refuses a snapshot (`KdmError::HostSnapshot`), and
+  answer that file as damaged.
 - **M17** Changes and snapshots name their document (`docId`). A KDM state
   MUST refuse another document's (`KdmError::WrongDocument`), so two
   documents can never be mixed by mistake.
@@ -739,7 +741,8 @@ change after the first public release, so every rule below is a test
 (`crates/kition-kdm/tests/content.rs`, through `KdmState::load`, `KdmState::content_snapshot` and
 `KdmState::snapshot`) and the canonical fixtures under `crates/kition-kdm/tests/fixtures/content/`
 are its bytes: each fixture loads and saves to itself. Only Rust writes it, with one writer
-(`KdmState::content_snapshot`, `KdmState::snapshot`) and one reader (`KdmState::load`); other
+(`KdmState::content_snapshot`, `KdmState::snapshot`) and one reader, entered by
+`KdmState::load_content` for a file's content and by `KdmState::load` for a stored state; other
 implementations read it.
 
 ```text
@@ -761,7 +764,7 @@ implementations read it.
 | C8 | Each field's form depends on the state alone, never on the schema that writes it. A text is a string when no run carries a mark, else its runs, `[{"attributes":{...},"insert":"..."}]`, `attributes` left out of a run without marks, adjacent runs with different marks, no empty run (rule M19); a mark value `false` is a mark. A list is an array of object ids; a map is an object; a blob is its asset reference (`KitModel` M30); its bytes are the host's. |
 | C8a | A tree is flat: an array of `[depth,"<id>"]` pairs, its nodes in pre-order (each parent before its children, siblings in order), roots at depth 0; a pair's depth is at most the depth of the pair before it plus one (the first pair's is 0). A node's parent is the nearest pair before it one level up. Writing, reading and checking a tree use no recursion, so a tree may be of any depth. |
 | C9 | Fields the reader's schema does not declare (an object written under another schema version) are kept as they are, and so are objects of types it does not declare. A schema that gains a field, or marks on a text field, writes an older document's bytes unchanged. |
-| C10 | The content holds no version, lineage, actor, origin or time. A **snapshot** (the host's stored state, a draft's base, a new KDM state) is the same encoding with its `version` (C2); a file never holds one. |
+| C10 | The content holds no version, lineage, actor, origin or time. A **snapshot** (the host's stored state, a draft's base, a new KDM state) is the same encoding with its `version` (C2); a file never holds one, and `KdmState::load_content`, which reads a file's content, refuses one (`KdmError::HostSnapshot`). |
 | C11 | A key is written at most once in each JSON object at any depth (object ids, field names, map keys, keys inside `json` values, mark keys, header keys); a reader refuses bytes that repeat one, after decoding escapes (`"a"` and `"\u0061"` are the same key), and never keeps the first or the last. |
 | C12 | `docId` and `lineage` are UUIDs in lowercase hyphenated form. An object id is a non-empty string. A generated one is the 128-bit value of a UUID v7 (or, for an object named by content it was read from, of a name-based UUID v8 of that content) in base 62 (digits `0-9`, `A-Z`, `a-z`, in ASCII order), most significant first, left-padded with `0` to exactly 22 characters, so ids compare by their bytes as their values do. An object id in any other form is one a host chose (a UUID among them: no generated id is one). An object id that reads as a UUID (in any form a UUID parser accepts) is written in lowercase hyphenated form, and so are the ids a list, a tree, a `ref` field or a map of ids names. The `docId` and `lineage` keep the hyphenated form, which reads the same where case is ignored (two base-62 ids differing only in case would not). Hosts name a document's data folder after the host's `fileId` (document-data D17), never after the `docId`. |
 | C13 | In a file's content, the writer leaves out a list item or a tree node naming no object of the document (a deleted object's list entries stay in the store until the kit removes them), a tree node with its subtree, as reads skip it; a list or tree left with nothing is left out (C5). A file therefore never names a missing object, and a reader refuses a file whose list or tree names one. A snapshot (C10) holds the state exactly, such entries included, so a KDM state loaded from it at its version holds the same state as the one that wrote it and takes the same later changes. |

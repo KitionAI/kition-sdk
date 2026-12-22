@@ -232,8 +232,8 @@ features:
     dimension: [data-safety, conversion]
     priority: P0
     status: has
-    paths: [crates/kition-kdm/src/content.rs, crates/kition-kdm/tests/content.rs, crates/kition-kdm/tests/load_from.rs, crates/kition-kdm/tests/fixtures/content/**, docs/platform/data-model.md]
-    cases: [sdk.model.content-encoding/canonical-bytes, sdk.model.content-encoding/load-from]
+    paths: [crates/kition-kdm/src/content.rs, crates/kition-kdm/tests/content.rs, crates/kition-kdm/tests/load_from.rs, crates/kition-kdm/tests/load_content.rs, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/tests/fixtures/content/**, docs/platform/data-model.md]
+    cases: [sdk.model.content-encoding/canonical-bytes, sdk.model.content-encoding/load-from, regressions/issue-file-holds-snapshot]
     since: "2026-11-24"
   - id: sdk.host.document-fork
     title: A host reads the docId a file carries and forks a file into a new document through the kit (Kit Process Protocol file.identity, file.fork)

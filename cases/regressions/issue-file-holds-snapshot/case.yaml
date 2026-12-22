@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-file-holds-snapshot
+feature: sdk.model.content-encoding
+intent: >-
+  A person's file whose content.json is a host's snapshot (it has a `version`, wherever the key stands)
+  is refused, with an error a kit can tell from a damaged file, another kit's and a newer one (KitModel
+  C10). KdmState::load takes both and does not say which it read, so a kit opened such a file on
+  another session's line of changes, with items naming no object (C13). KdmState::load_content is
+  what a kit reads a file with; a stored state still opens with KdmState::load.
+layer: gate
+source:
+  kind: probe
+  from: a code audit of the kits' file readers
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: load_content }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-22"
