@@ -180,7 +180,7 @@ describe('mountKit', () => {
         calls.push(['ai/inspect', params])
         return {}
       })
-      kit.handle('draft/ready', () => ({ state: 'ready' as const, revision: 3 }))
+      kit.handle('draft/ready', () => ({ state: 'ready' as const, revision: 3, version: 'v3' }))
       kit.handle('draft/compare', (params) => {
         calls.push(['draft/compare', params])
         return { summary, before: 'a', after: 'b' }
@@ -189,7 +189,7 @@ describe('mountKit', () => {
         calls.push(['draft/merge', params])
         return { merged: true, summary }
       })
-      kit.handle('draft/discard', () => ({ state: 'none' as const, revision: null }))
+      kit.handle('draft/discard', () => ({ state: 'none' as const, revision: null, version: null }))
     })
     const connection = await mountKit(frame, {
       origin: 'http://127.0.0.1:3000',
@@ -204,10 +204,10 @@ describe('mountKit', () => {
     await connection.ai.run([{ command: 'slide.add' }], true, { draft: true })
     await connection.ai.run([{ command: 'slide.add' }], false)
     await connection.ai.inspect({ draft: true })
-    expect(await connection.draft.ready()).toEqual({ state: 'ready', revision: 3 })
+    expect(await connection.draft.ready()).toEqual({ state: 'ready', revision: 3, version: 'v3' })
     expect(await connection.draft.compare({ maxSize: 64 })).toEqual({ summary, before: 'a', after: 'b' })
     expect(await connection.draft.merge({ kind: 'agent', principal: 'user:1', label: 'Merged' }, { kdm: 1 })).toEqual({ merged: true, summary })
-    expect(await connection.draft.discard()).toEqual({ state: 'none', revision: null })
+    expect(await connection.draft.discard()).toEqual({ state: 'none', revision: null, version: null })
     expect(calls).toEqual([
       ['ai/run', { steps: [{ command: 'slide.add' }], save: true, draft: true }],
       ['ai/run', { steps: [{ command: 'slide.add' }], save: false }],
@@ -215,8 +215,8 @@ describe('mountKit', () => {
       ['draft/compare', { maxSize: 64 }],
       ['draft/merge', { origin: { kind: 'agent', principal: 'user:1', label: 'Merged' }, schema: { kdm: 1 } }],
     ])
-    kit!.notify('draft/changed', { state: 'open', revision: 1 })
-    await vi.waitFor(() => expect(heard).toEqual([{ state: 'open', revision: 1 }]))
+    kit!.notify('draft/changed', { state: 'open', revision: 1, version: 'v1' })
+    await vi.waitFor(() => expect(heard).toEqual([{ state: 'open', revision: 1, version: 'v1' }]))
     connection.close()
   })
 

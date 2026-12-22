@@ -11,7 +11,7 @@ const summary = { created: [{ id: 's', type: 'Slide', fields: ['shapes'] }], cha
 
 function fakeEngine() {
   const engine = {
-    info: { revision: 1 },
+    info: { revision: 1, kdmState: new Uint8Array([1, 5]) },
     width: 0,
     height: 0,
     disposed: false,
@@ -55,24 +55,42 @@ function draftOf() {
 describe('KitDraft', () => {
   it('opens on the first run, once, and refuses other calls without one', async () => {
     const { draft, host, heard } = draftOf()
-    expect(draft.info()).toEqual({ state: 'none', revision: null })
+    expect(draft.info()).toEqual({ state: 'none', revision: null, version: null })
     await expect(draft.engine(false)).rejects.toThrow(/no draft/)
     await expect(draft.ready()).rejects.toThrow(/no draft/)
     await expect(draft.merge({ kind: 'agent', principal: 'u' })).rejects.toThrow(/no draft/)
     const [first, second] = await Promise.all([draft.engine(true), draft.engine(true)])
     expect(first).toBe(second)
     expect(host.open).toHaveBeenCalledTimes(1)
-    expect(heard).toEqual([{ state: 'open', revision: 1 }])
+    expect(heard).toEqual([{ state: 'open', revision: 1, version: expect.stringMatching(/./) }])
   })
 
   it('goes ready, back to the agent, and back to open when the agent edits a ready draft', async () => {
     const { draft, heard } = draftOf()
     await draft.engine(true)
-    expect(await draft.ready()).toEqual({ state: 'ready', revision: 1 })
-    expect(await draft.reopen()).toEqual({ state: 'open', revision: 1 })
+    expect(await draft.ready()).toEqual({ state: 'ready', revision: 1, version: expect.stringMatching(/./) })
+    expect(await draft.reopen()).toEqual({ state: 'open', revision: 1, version: expect.stringMatching(/./) })
     await draft.ready()
     draft.edited()
     expect(heard.map((info) => info.state)).toEqual(['open', 'ready', 'open', 'ready', 'open'])
+  })
+
+  it("names the version of its content: kept by ready and reopen, moved by the draft's state, never another draft's (KHP A12)", async () => {
+    const { draft, engines } = draftOf()
+    await draft.engine(true)
+    const { version } = draft.info()
+    expect((await draft.ready()).version).toBe(version)
+    expect((await draft.reopen()).version).toBe(version)
+    // The engine's revision also moves with what is not content.
+    engines[0].info.revision += 1
+    expect(draft.info().version).toBe(version)
+    engines[0].info.kdmState = new Uint8Array([1, 6])
+    draft.edited()
+    expect(draft.info().version).not.toBe(version)
+    // Another draft forked from the same state, with as many changes.
+    await draft.discard()
+    await draft.engine(true)
+    expect(draft.info().version).not.toBe(version)
   })
 
   it('compares with the document, with both sides rendered when they can be', async () => {
@@ -123,14 +141,14 @@ describe('KitDraft', () => {
     expect([...new Uint8Array(engines[0].exported[0])]).toEqual([1, 2])
     expect(merged).toEqual([{ changes: [7], origin }])
     expect(engines[0].disposed).toBe(true)
-    expect(heard.at(-1)).toEqual({ state: 'none', revision: null })
+    expect(heard.at(-1)).toEqual({ state: 'none', revision: null, version: null })
     await expect(draft.merge(origin)).rejects.toThrow(/no draft/)
   })
 
   it('discards without touching the document, and closes with it', async () => {
     const { draft, engines, merged, host } = draftOf()
     await draft.engine(true)
-    expect(await draft.discard()).toEqual({ state: 'none', revision: null })
+    expect(await draft.discard()).toEqual({ state: 'none', revision: null, version: null })
     expect(engines[0].disposed).toBe(true)
     expect(merged).toEqual([])
     await draft.engine(true)

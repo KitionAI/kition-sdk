@@ -87,7 +87,7 @@ function outcome(data: Record<string, unknown>): { live: boolean; draft: boolean
     .map((block) => (isRecord(block) && typeof block.text === 'string' ? block.text : ''))
     .join('\n')
   if (!text) return null
-  return { live: /"live":true/.test(text), draft: /"draft":true/.test(text), kit: /"kit":"(kit\.[a-z0-9-]+)"/.exec(text)?.[1] ?? null, path: null }
+  return { live: /"live":true/.test(text), draft: /"draft":\{/.test(text), kit: /"kit":"(kit\.[a-z0-9-]+)"/.exec(text)?.[1] ?? null, path: null }
 }
 
 /** A `tool/result` (at `time`): its call's operation done or failed, with what it did. */

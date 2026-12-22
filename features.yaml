@@ -1038,6 +1038,7 @@ features:
       - regressions/issue-draft-replacement
       - regressions/issue-copy-draft-comments
       - regressions/issue-older-session-draft
+      - regressions/issue-draft-state-read
     since: "2026-11-16"
   - id: sdk.agent.object-model
     title: The object-model tools say how each field is written and refuse what a batch cannot set

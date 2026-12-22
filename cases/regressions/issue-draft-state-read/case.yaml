@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-draft-state-read
+feature: sdk.agent.headless-drafts
+intent: >-
+  No tool read an agent draft's state without changing it (KHP A12): an inspect said only that it
+  read a draft, and ready and reopen answered the state they had just set, so nobody could tell
+  whether a draft was still the one they saw. Every answer about a draft now names its state and
+  the version of its content; reading changes neither, ready and reopen keep the version, an edit
+  opens the draft and gives it another one, and an idle stop, another process and a failed run
+  leave both, for a fork of the KDM state and for a copy of the file.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: crates/kition-kits/tests/drafts.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_drafts_state_is_read_without_changing_it }
+  - cargo-test: { package: kition-kits, filter: a_state_drafts_version_moves_with_its_content_alone }
+  - cargo-test: { package: kition-kits, filter: an_editors_draft_is_answered_with_its_state_and_version }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-22"

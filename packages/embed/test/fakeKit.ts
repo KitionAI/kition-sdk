@@ -129,7 +129,7 @@ export class FakeEditor {
     const noDraft = async (): Promise<never> => {
       throw new Error('the fake kit keeps no drafts')
     }
-    const draftInfo = () => ({ state: editor.draftState, revision: editor.draftState === 'none' ? null : 1 })
+    const draftInfo = () => ({ state: editor.draftState, revision: editor.draftState === 'none' ? null : 1, version: editor.draftText === null ? null : `v:${editor.draftText}` })
     const draftMoved = () => options.handlers.draftChanged?.(draftInfo())
     const needDraft = () => {
       if (editor.draftState === 'none') throw new Error('there is no draft')
@@ -234,7 +234,7 @@ export class FakeEditor {
               return closeDraft()
             },
           }
-        : { state: async () => ({ state: 'none', revision: null }), ready: noDraft, reopen: noDraft, compare: noDraft, merge: noDraft, discard: noDraft },
+        : { state: async () => ({ state: 'none', revision: null, version: null }), ready: noDraft, reopen: noDraft, compare: noDraft, merge: noDraft, discard: noDraft },
       model: capabilities.includes('model')
         ? {
             describe: async () => ({ kit: kitId, schemaVersion: 1, root: 'Note', rootId: editor.ensure().note, types: NOTE_SCHEMA.types, commands: [] }),

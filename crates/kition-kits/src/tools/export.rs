@@ -191,12 +191,16 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
     }
     // The document a headless export reads, for a picture format's pages ([`headless`]).
     let mut headless_document = None;
+    // The draft exported, as every answer about a draft says it (KHP A12); none for the file.
+    let mut state = None;
     let (exported, live_editor, from_draft) = if reads_headless_draft(kits, kit, &path, draft, explicit).await {
         let id = drafts::document(kits, kit, &path, false).await?;
         headless_document = Some(id.clone());
+        state = Some(drafts::held_state(kits, &path, &id).await?);
         (headless(kits, kit.id, &id, export, params.clone()).await?, false, true)
     } else if draft && !kits.headless_drafts() && (live(kits, kit, &path).await.is_some() || explicit) {
         let document = draft_editor(kits, kit, &path).await?;
+        state = super::live_draft_state(kits, &document).await;
         (in_editor(kits, kit, &document, export, &params, true).await?, true, true)
     } else if let Some(document) = live(kits, kit, &path).await {
         // A saved movie can be encoded by the native kit. Preserve the composition selected in the
@@ -243,8 +247,8 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
                 "format": format,
                 "bytes": bytes.len(),
                 "live": live_editor,
-                "draft": from_draft,
             });
+            super::say_draft(&mut answer, state);
             // A picture holds one page: say which, when the document has more and none was asked for.
             if let Some(id) = headless_document.as_deref().filter(|_| one_picture(&format) && params.get("pages").is_none())
                 && let Some(note) = one_page_of_several(kits, kit.id, id, &format, &written).await
@@ -276,6 +280,8 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
         files.push(file);
     }
     let names: Vec<String> = files.iter().filter_map(|file| file["path"].as_str().map(|path| format!("`{path}`"))).collect();
+    let mut answer = json!({ "files": files, "format": format, "bytes": total, "live": live_editor });
+    super::say_draft(&mut answer, state);
     Ok(KitToolOutput::new(
         format!(
             "Exported {what} as {}: {} ({total} bytes).",
@@ -286,7 +292,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
             },
             names.join(", ")
         ),
-        json!({ "files": files, "format": format, "bytes": total, "live": live_editor, "draft": from_draft }),
+        answer,
     ))
 }
 

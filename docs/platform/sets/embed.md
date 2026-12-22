@@ -111,7 +111,7 @@ unchanged with a newer embed.
   of the document when `draft` is true.
 - **EM17** (1.3) *Reviewing an agent's draft.* `editor.draft` lets the page's
   person review what an agent did (A12 to A14):
-  - `state()` answers `{ state: 'none' | 'open' | 'ready', revision }`;
+  - `state()` answers `{ state: 'none' | 'open' | 'ready', revision, version }`;
   - `compare({ maxSize? })` answers `{ summary: { created, changed,
     moved, deleted, texts }, before, after }` (A13; `before` and `after` are
     renderings, `null` where the kit does not render);

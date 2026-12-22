@@ -14,7 +14,7 @@ function fakeServer() {
 const [command, sub, path] = args
 if (command !== 'drafts') process.exit(2)
 const answer =
-  sub === 'list' ? { drafts: [{ version: 1, path: 'a.xlsx', kit: 'kit.sheet', mode: 'kdmState', state: 'ready', baseSha256: 'x', created: 1, updated: 2, stale: false }], args } :
+  sub === 'list' ? { drafts: [{ version: 'v1', path: 'a.xlsx', kit: 'kit.sheet', mode: 'kdmState', state: 'ready', baseSha256: 'x', created: 1, updated: 2, stale: false }], args } :
   sub === 'merge' && !args.includes('--overwrite') ? { error: { code: 'stale', message: path + ' changed' } } :
   sub === 'merge' ? { path, merged: true, sha256: 'y', args } :
   sub === 'compare' ? { path, kit: 'kit.sheet', mode: 'kdmState', state: 'ready', stale: false, diff: null, summary: {}, args } :

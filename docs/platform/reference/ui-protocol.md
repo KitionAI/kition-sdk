@@ -985,13 +985,13 @@ it or discards it. A kit that keeps drafts lists `draft` in its
 | --- | --- | --- | --- |
 | `ai/run`, `ai/inspect`, `ai/preview` | host to kit | `draft: true` | as in section 2; `ai/run` opens a draft when there is none |
 | `model/batch` | host to kit | `draft: true` | as in section 7a, on the draft; a batch with operations opens a draft when there is none (capability `draft-model`) |
-| `draft/state` | host to kit | `{}` | `{ state, revision }` |
-| `draft/ready` | host to kit | `{}` | `{ state, revision }` |
-| `draft/reopen` | host to kit | `{}` | `{ state, revision }` |
+| `draft/state` | host to kit | `{}` | `{ state, revision, version }` |
+| `draft/ready` | host to kit | `{}` | `{ state, revision, version }` |
+| `draft/reopen` | host to kit | `{}` | `{ state, revision, version }` |
 | `draft/compare` | host to kit | `{ maxSize?, schema? }` | `{ summary, before, after }` |
 | `draft/merge` | host to kit | `{ origin, schema? }` | `{ merged, summary }` |
-| `draft/discard` | host to kit | `{}` | `{ state, revision }` |
-| `draft/changed` | kit to host (notification) | `{ state, revision }` | |
+| `draft/discard` | host to kit | `{}` | `{ state, revision, version }` |
+| `draft/changed` | kit to host (notification) | `{ state, revision, version }` | |
 
 - A kit that also lists `draft-model` runs object-model batches on the draft
   (`model/batch` with `draft: true`; a batch with operations makes the draft
@@ -999,7 +999,11 @@ it or discards it. A kit that keeps drafts lists `draft` in its
   batch to a kit that does not list `draft-model`: an older kit would run it
   on the document.
 - `state` is `none` (no draft), `open` (the agent works on it), or `ready`
-  (the agent asked for review); `revision` is the draft engine's.
+  (the agent asked for review); `revision` is the draft engine's; `version`
+  is the version of the draft's content, an opaque string, another one after
+  every change of the content and the same one while it stays (`null` with
+  `none`). Two drafts never share a version. `ai/inspect` with `draft: true`
+  answers the three under `draft`, and changes nothing.
 - The kit opens the draft on a fork of the document's KDM state, in a second
   engine. A draft's `ai/run` never saves and never touches the document,
   its undo history, or its file: after it, the live document's `ai/inspect`

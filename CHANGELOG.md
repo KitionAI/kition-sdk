@@ -5,6 +5,14 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A draft's state is `{ state, version }` everywhere: under `draft` in the answer of every agent tool
+  that worked on the draft (it was `draft: true`), and beside `path` in what `<prefix>_draft_ready` and
+  `<prefix>_draft_reopen` answer. `version` is another string after every change of the draft's
+  content and the same one while it stays, so `<prefix>_inspect` with `draft: true` tells whether a
+  draft is the one seen before, and changes nothing. An answer about the file has no `draft`
+  (`<prefix>_export` answered `false`), and `document` in an answer repeats none. `drafts list` and
+  `drafts compare` name the same `version` (the list's was the stored format's number), and the Kit UI
+  protocol's `DraftInfo` has it beside `revision`.
 - `kdm.Beat` and `kdm.MusicMap`: a position in music that follows the tempo (`"unit": "beat"`, 10,080 a
   quarter note), and the tempos, meters and sections of a piece. An agent reads and writes a beat as
   a number of quarter notes, converted where times in seconds are. `kition_kdm::music_map` gives the

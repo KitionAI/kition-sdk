@@ -60,9 +60,12 @@ describe('the turn projection', () => {
       result('a', undefined, 'Ran 1 commands on `a.md` in its open Note editor\n{"live":true,"document":{"kit":"kit.note"}}'),
       call('b', 'mcp__kition__kit_run', { path: 'b.md', steps: [] }),
       result('b', undefined, 'refused', true),
+      call('c', 'mcp__kition__kit_run', { path: 'c.md', steps: [] }),
+      result('c', undefined, 'Ran 1 commands on your draft of `c.md`\n{"draft":{"state":"open","version":"v1"},"saved":false}'),
     ])
     expect(state.files[0]).toMatchObject({ path: 'a.md', kit: 'kit.note', operations: [{ phase: 'done', live: true }] })
     expect(state.files[1].operations[0].phase).toBe('failed')
+    expect(state.files[2].operations[0]).toMatchObject({ phase: 'done', live: false, draft: true })
   })
 
   it('publishes the turn’s files at its Turn location, and nothing for a turn without kit files', () => {

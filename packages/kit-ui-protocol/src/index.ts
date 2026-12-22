@@ -501,10 +501,13 @@ export function parseSchemaReport(value: unknown): KitSchemaReport | null {
 /**
  * An agent's draft of the document (capability `draft`, section 7d; standard 2.0 A12 to A15): a
  * fork of the document's KDM state the agent edits instead of the live document. `open` while the
- * agent works on it, `ready` once it asks for review; `none` when there is no draft.
+ * agent works on it, `ready` once it asks for review; `none` when there is no draft. `version` is
+ * the version of its content: an opaque string, another one after every change of the content and
+ * the same one while it stays, ready or open; two drafts never share one. The agent's tools answer
+ * `{ state, version }` (KHP A12). `revision` is the draft engine's.
  */
 export type DraftState = 'none' | 'open' | 'ready'
-export type DraftInfo = { state: DraftState; revision: number | null }
+export type DraftInfo = { state: DraftState; revision: number | null; version: string | null }
 /** One object a draft created, changed (`fields`: the differing ones), or deleted. */
 export type DraftObjectChange = { id: string; type: string; fields: string[] }
 /** The object-level comparison of a draft with the live document (standard 2.0 A13). */

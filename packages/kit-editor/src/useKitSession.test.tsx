@@ -559,25 +559,25 @@ describe('useKitSession', () => {
       hostPeer.on('draft/changed', (info) => heard.push(info))
       const changed: unknown[] = []
       hostPeer.on('document/changed', (state) => changed.push(state))
-      expect(await hostPeer.request('draft/state', {})).toEqual({ state: 'none', revision: null })
+      expect(await hostPeer.request('draft/state', {})).toEqual({ state: 'none', revision: null, version: null })
       const answer = await hostPeer.request('ai/run', { steps: [{ command: 'image.crop' }, { command: 'layer.new' }], save: true, draft: true })
       expect(answer).toEqual({ completed: [{ command: 'image.crop', changed: true, result: { ok: true } }, { command: 'layer.new', changed: true, result: { ok: true } }], saved: false })
       expect(draftRan).toEqual(['image.crop', 'layer.new'])
       expect(ran).toEqual([])
       expect(session.save).not.toHaveBeenCalled()
       expect(session.draft.open).toHaveBeenCalledTimes(1)
-      expect(await hostPeer.request('ai/inspect', { draft: true })).toMatchObject({ revision: 2, summary: expect.stringContaining('draft'), draft: { state: 'open', revision: 2 } })
+      expect(await hostPeer.request('ai/inspect', { draft: true })).toMatchObject({ revision: 2, summary: expect.stringContaining('draft'), draft: { state: 'open', revision: 2, version: expect.stringMatching(/./) } })
       // `document/check` checks the document, or with `draft: true` the agent's draft.
       expect((await hostPeer.request('document/check', {})).diagnostics.map((found) => found.code)).toEqual(['test.live'])
       expect((await hostPeer.request('document/check', { draft: true })).diagnostics.map((found) => found.code)).toEqual(['test.draft'])
-      expect(await hostPeer.request('draft/ready', {})).toEqual({ state: 'ready', revision: 2 })
+      expect(await hostPeer.request('draft/ready', {})).toEqual({ state: 'ready', revision: 2, version: expect.stringMatching(/./) })
 
       const merged = await act(async () => hostPeer.request('draft/merge', { origin: { kind: 'agent', principal: 'user:a', label: 'Merged' }, schema: { kdm: 1 } }))
       expect(merged).toEqual({ merged: true, summary: expect.objectContaining({ changed: [expect.objectContaining({ id: 'p' })] }) })
       expect(session.draft.merge).toHaveBeenCalledWith(expect.any(ArrayBuffer), expect.any(ArrayBuffer), { kind: 'agent', principal: 'user:a', label: 'Merged' })
       expect(draftEngine.dispose).toHaveBeenCalled()
       await vi.waitFor(() => expect(heard.map((info) => (info as { state: string }).state)).toEqual(['open', 'open', 'ready', 'none']))
-      expect(await hostPeer.request('draft/state', {})).toEqual({ state: 'none', revision: null })
+      expect(await hostPeer.request('draft/state', {})).toEqual({ state: 'none', revision: null, version: null })
     })
 
     // regressions (kition-motion, 2026-12-11): an agent's run on the draft ran with no origin, so

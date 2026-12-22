@@ -63,11 +63,15 @@ describe('KitEmbed 1.3', () => {
 
     const ran = await call(port, 'note_run', { path: 'Notes.note', steps: [{ command: 'note.append', params: { text: ' world' } }] })
     expect(ran.isError).toBe(false)
-    expect(ran.structuredContent).toMatchObject({ live: true, draft: true, saved: false })
+    expect(ran.structuredContent).toMatchObject({ live: true, draft: { state: 'open', version: 'v: world' }, saved: false })
     expect(kit.last().text()).toBe('')
     expect((await call(port, 'note_inspect', { path: 'Notes.note', preview: false })).structuredContent.document.summary).toBe(' world')
-    expect((await call(port, 'note_draft_ready', { path: 'Notes.note' })).structuredContent).toEqual({ state: 'ready', revision: 1 })
-    expect(await opened.draft.state()).toEqual({ state: 'ready', revision: 1 })
+    expect((await call(port, 'note_draft_ready', { path: 'Notes.note' })).structuredContent).toEqual({ path: 'Notes.note', state: 'ready', version: 'v: world' })
+    // Read without changing it, by an inspect and by a check (KHP A12).
+    for (const tool of ['note_inspect', 'note_check']) {
+      expect((await call(port, tool, { path: 'Notes.note', draft: true })).structuredContent.draft).toEqual({ state: 'ready', version: 'v: world' })
+    }
+    expect(await opened.draft.state()).toEqual({ state: 'ready', revision: 1, version: 'v: world' })
 
     const compared = await opened.draft.compare()
     expect(compared.summary.texts[0]).toMatchObject({ before: '', after: ' world' })
@@ -75,7 +79,7 @@ describe('KitEmbed 1.3', () => {
     expect(merged.merged).toBe(true)
     expect(kit.last().text()).toBe(' world')
     expect(kit.last().merges).toEqual([{ kind: 'agent', principal: 'agent:reviewer', label: 'Reviewer' }])
-    expect(await opened.draft.state()).toEqual({ state: 'none', revision: null })
+    expect(await opened.draft.state()).toEqual({ state: 'none', revision: null, version: null })
     expect(heard).toEqual(['open', 'ready', 'none'])
   })
 
@@ -128,7 +132,7 @@ describe('KitEmbed 1.3', () => {
     await opened.ready()
     const port = opened.agentPort()
     await call(port, 'note_run', { path: 'Notes.note', steps: [{ command: 'note.append', params: { text: '!' } }] })
-    expect(await opened.draft.discard()).toEqual({ state: 'none', revision: null })
+    expect(await opened.draft.discard()).toEqual({ state: 'none', revision: null, version: null })
     expect(kit.last().text()).toBe('')
   })
 
@@ -173,7 +177,7 @@ describe('KitEmbed 1.3', () => {
     const { editor } = setUp({}, ['ai', 'kdm-state'])
     const opened = await editor
     await opened.ready()
-    expect(await opened.draft.state()).toEqual({ state: 'none', revision: null })
+    expect(await opened.draft.state()).toEqual({ state: 'none', revision: null, version: null })
     await expect(opened.draft.compare()).rejects.toMatchObject({ code: 'unsupported' })
     const ran = await call(opened.agentPort(), 'note_run', { path: 'Notes.note', steps: [{ command: 'note.append', params: { text: '!' } }] })
     expect(ran.structuredContent.error.code).toBe('unsupported')

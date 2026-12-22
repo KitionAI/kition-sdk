@@ -174,9 +174,9 @@ describe('KitEmbed 1.1', () => {
     const actions: unknown[] = []
     editor.on('draft', (info) => drafts.push(info))
     editor.on('action', (action) => actions.push(action))
-    mounted().handlers.draftChanged!({ state: 'ready', revision: 3 })
+    mounted().handlers.draftChanged!({ state: 'ready', revision: 3, version: 'v3' })
     mounted().handlers.action!({ id: 'submit', document: { path: 'Notes.note', dirty: true, revision: 2 } })
-    expect(drafts).toEqual([{ state: 'ready', revision: 3 }])
+    expect(drafts).toEqual([{ state: 'ready', revision: 3, version: 'v3' }])
     expect(actions).toEqual([{ id: 'submit', document: { path: 'Notes.note', dirty: true, revision: 2 } }])
   })
 

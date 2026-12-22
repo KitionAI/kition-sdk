@@ -167,7 +167,7 @@ Each kit whose executable is set adds its tools (prefix = the kit, such as `note
 | `<prefix>_commands` | search the kit's commands by keywords |
 | `<prefix>_run` | run command steps in order, then save (`{ path, target?, steps: [{ command, params?, on?, at?, as? }] }`: `on` the ids a step acts on, `at` `{ part? }` the part it acts in (a time is the command's own parameter, in seconds; `at.time` is refused), `as` a name a later step of the run writes as `"$name"` for the object this step creates; the kit's selection and current part are put back after the call; `preview: true` with `view` draws the after-picture at that view through the kit's render command) |
 | `<prefix>_query`, `<prefix>_batch` | read and edit objects through the object model (`_batch` only for a kit that declares `agent.batch`; an agent's call of it is refused otherwise, `unsupported`) |
-| `<prefix>_draft_ready`, `<prefix>_draft_reopen` | drafts a person reviews |
+| `<prefix>_draft_ready`, `<prefix>_draft_reopen` | drafts a person reviews; `{ path, state, version }` |
 | `<prefix>_check` | what the kit finds wrong with the file: `{ diagnostics: [{ code, severity, target, message, fix? }] }`; a diagnostic's `target` is an inspect's `target` as it is |
 | `<prefix>_create` | a new file at `path` (optional: `kind`, the `id` of one of the kit's `creates`, which must be the one with the path's extension; `from`, a workspace template file to start from, through the kit's `template.instantiate`; `size`, not together with `from`, and not offered by a kit whose new documents have no size, `agent.createSize: false`) |
 | `<prefix>_export` | the file written in another format the kit exports, as a new file `to` (`format`, `options` for the kit's export command) |
@@ -645,7 +645,12 @@ With `draft: true` on a call (or every call, with `--drafts`), the agent's edits
 **draft** of the file and the file stays as it is. The draft lives in the file's document data,
 `.kition/data/<fileId>/drafts/` (`draft.json`: `path`, `kit`, `mode`, `state`, `baseSha256`,
 `dataRead`, `dataGeneration`, `listsComments`, times), so it survives the server; `<prefix>_inspect`, `_query`, and `_check` with `draft: true` read it.
-The agent asks for review with `<prefix>_draft_ready`. It never merges: merge and discard are
+Each answer about the draft says its state under `draft`, `{ state, version }`: `state` is `open`
+or `ready`, and `version` names the content, another one after every change of it and the same one
+while it stays (ready, reopen, a read, a stopped and restarted kit). `<prefix>_inspect` with
+`draft: true` reads it and changes nothing, so a program tells whether a draft is the one it saw.
+The agent asks for review with `<prefix>_draft_ready`, which answers the same two members, as
+`<prefix>_draft_reopen` does. It never merges: merge and discard are
 not tools. On a server that keeps drafts this way (`kition mcp`, `kition gateway`) the draft is
 headless even when the file is open in an editor attached to the gateway: the editor keeps the
 person's document, shows a banner while a draft exists, and opens the person's review (a draft in
@@ -672,15 +677,15 @@ import { workspaceDrafts } from '@kition/sdk/script/node'
 
 const drafts = workspaceDrafts({ server: 'kition', serverArgs: ['mcp'], workspace })
 // with kits outside the store: { server: 'kition', serverArgs: ['mcp'], workspace, kitsDir: '<folder>' }
-const [draft] = await drafts.list() // { path, state: 'ready', stale, mode, … }
+const [draft] = await drafts.list() // { path, state: 'ready', version, stale, mode, … }
 const comparison = await drafts.compare(draft.path, { previews: true }) // { diff, summary, previews }
 await drafts.merge(draft.path) // the person approved: the draft becomes the file
 ```
 
 | Command | Answers |
 | --- | --- |
-| `drafts list` | `{ drafts: [{ path, kit, mode, state, baseSha256, dataRead, created, updated, stale, changed, versions }] }`; a draft's `path` is the one its file id is bound to now |
-| `drafts compare <path> [--previews]` | `{ path, kit, mode, state, stale, changed, versions, diff, summary: { base, draft }, previews? }`; `diff` is `{ created, changed, moved, deleted, texts, truncated?, renumbered? }`, using the receipt vocabulary and ids for any declared object model; otherwise `null` with `diffUnavailable` |
+| `drafts list` | `{ drafts: [{ path, kit, mode, state, version, baseSha256, dataRead, created, updated, stale, changed, versions }] }`; a draft's `path` is the one its file id is bound to now |
+| `drafts compare <path> [--previews]` | `{ path, kit, mode, state, version, stale, changed, versions, diff, summary: { base, draft }, previews? }`; `diff` is `{ created, changed, moved, deleted, texts, truncated?, renumbered? }`, using the receipt vocabulary and ids for any declared object model; otherwise `null` with `diffUnavailable` |
 | `drafts merge <path> [--overwrite [--file-version <sha256> --data-version <version>]]` | `{ path, merged, sha256, versions, warnings?, draftKept? }`; a draft of the KDM state keeps its comments part beside the file as a save does, over the data the fork read; when it could not (or the fork did not read the data, or the draft could not be removed), the file is merged, the draft is kept (`draftKept: true`) and `warnings` says why. `versions` is `{ file, data }` as the merge left them: a comparison of a kept draft with those versions holds only the merge's own changes. Refused as `stale` when the file or its comments changed since the draft forked, and as `unsaved` while the file's headless document holds unsaved edits or data not kept |
 | `drafts discard <path>` | `{ path, discarded }`; `discarded: false` with `warnings` when the draft could not be removed |
 

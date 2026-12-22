@@ -8,7 +8,6 @@ import { execFile } from 'node:child_process'
 
 /** A draft as `drafts list` answers it. */
 export type WorkspaceDraft = {
-  version: 1
   /** The file's workspace path. */
   path: string
   kit: string
@@ -17,6 +16,8 @@ export type WorkspaceDraft = {
   /** In `file` mode: the kit's error that kept the draft from forking the file's KDM state. */
   kdmStateError?: string
   state: 'open' | 'ready'
+  /** The version of the draft's content, as the agent's tools answer it (KHP A12): opaque, another one after every change of the content (`null`: it does not read). */
+  version: string | null
   /** The file's SHA-256 when the draft forked. */
   baseSha256: string
   /** Unix milliseconds. */
@@ -94,6 +95,8 @@ export type DraftComparison = {
   kit: string
   mode: 'kdmState' | 'file'
   state: 'open' | 'ready'
+  /** The version of the content compared, as in {@link WorkspaceDraft}. */
+  version: string | null
   stale: boolean
   /** What this comparison looked at: a merge with `overwrite` names them (`reviewed`). */
   versions: DraftVersions

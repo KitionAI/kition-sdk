@@ -543,7 +543,10 @@ describe('keeping the kit tools current, without a restart', async () => {
 
   it('keeps what each call did in the session log, for the review cards', () => {
     expect(presentation('kit_run', { path: 'a.md' }, { structuredContent: { live: true, saved: true, document: { kit: 'kit.note', path: 'a.md' } } })).toEqual({ kition: 1, tool: 'kit_run', path: 'a.md', kit: 'kit.note', live: true, draft: false, saved: true, created: false })
-    expect(presentation('kit_run', { path: 'b.ktable', draft: true }, { structuredContent: { draft: true, saved: false } })).toMatchObject({ path: 'b.ktable', kit: null, live: false, draft: true })
+    const drafted = { structuredContent: { draft: { state: 'open', version: 'v1' }, saved: false } }
+    expect(presentation('kit_run', { path: 'b.ktable', draft: true }, drafted)).toMatchObject({ path: 'b.ktable', kit: null, live: false, draft: true })
+    // The server's own mode made it a draft: the answer alone says so.
+    expect(presentation('kit_run', { path: 'b.ktable' }, drafted)).toMatchObject({ path: 'b.ktable', kit: null, live: false, draft: true })
     expect(presentation('kit_create', { path: 'c.md' }, {})).toMatchObject({ path: 'c.md', created: true })
     expect(registered.get('mcp__kition__kit_inspect').output.presentationMeta({ path: 'a.md' }, { content: [] })).toMatchObject({ kition: 1, path: 'a.md' })
   })

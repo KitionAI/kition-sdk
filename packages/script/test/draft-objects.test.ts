@@ -11,6 +11,7 @@ it('workspaceDrafts preserves the bounded generic Rust comparison and numeric id
     kit: 'kit.film',
     mode: 'file',
     state: 'ready',
+    version: 'v1',
     stale: true,
     versions: { file: 'f1', data: 'none' },
     diff: {

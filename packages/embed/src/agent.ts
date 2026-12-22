@@ -245,7 +245,15 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
   }
 
   async function draftState(connection: KitConnection): Promise<DraftInfo> {
-    return connection.capabilities.includes('draft') ? connection.draft.state() : { state: 'none', revision: null }
+    return connection.capabilities.includes('draft') ? connection.draft.state() : { state: 'none', revision: null, version: null }
+  }
+
+  /** A draft as every tool answers it (KHP A12): its state and the version of its content. */
+  const said = ({ state, version }: DraftInfo) => ({ state, version })
+
+  /** `draft` of a call that worked on the draft: its state after the call. Nothing for a call on the document. */
+  async function draftSaid(connection: KitConnection, draft: boolean) {
+    return draft ? { draft: said(await draftState(connection)) } : {}
   }
 
   // A commenter's own Undo and Redo can be enabled even when the kit labels them non-mutating.
@@ -327,13 +335,14 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
         if (explicit) throw new ToolError('draft-required', `\`${path}\` has no draft yet: edit it with \`draft: true\` first.`)
         draft = false
       }
-      const document = await connection.ai.inspect({ ...(draft ? { draft: true } : {}),
+      // The document says its draft too, for the host: the answer says it once.
+      const { draft: _said, ...document } = await connection.ai.inspect({ ...(draft ? { draft: true } : {}),
         ...(args.context ? { context: args.context as AiStep['context'] } : {}),
         ...(typeof args.part === 'number' ? { part: args.part } : {}),
       }).catch((error) => Promise.reject(fromKit(error, '')))
       const previews = args.preview === false ? [] : await preview(connection, draft, path)
       const summary = typeof document.summary === 'string' ? document.summary : ''
-      return { summary: draft ? `Opened your draft of \`${path}\`: ${summary}` : `Opened \`${path}\` in the page's editor: ${summary}`, output: { document, live: true, ...(draft ? { draft: true } : {}) }, previews }
+      return { summary: draft ? `Opened your draft of \`${path}\`: ${summary}` : `Opened \`${path}\` in the page's editor: ${summary}`, output: { document, live: true, ...(await draftSaid(connection, draft)) }, previews }
     },
     async commands(args) {
       checkPath(args)
@@ -360,7 +369,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
         const answer = await connection.ai.run(plain, false, { draft: true }).catch((error) => Promise.reject(fromKit(error, 'on the draft: ', 'command-failed')))
         return {
           summary: `Ran ${answer.completed.length} commands on your draft of \`${path}\`; the document is unchanged until the person merges the draft. Call ${name('draft_ready')} when it is done.`,
-          output: { ...answer, live: true, draft: true },
+          output: { ...answer, live: true, ...(await draftSaid(connection, true)) },
           previews: await preview(connection, true, path),
         }
       }
@@ -372,13 +381,13 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       const path = checkPath(args)
       const connection = await draftEditor(await host.opened())
       const info = await connection.draft.ready().catch((error) => Promise.reject(fromKit(error, '')))
-      return { summary: `Your draft of \`${path}\` is ready for review; the person will merge or discard it.`, output: info }
+      return { summary: `Your draft of \`${path}\` is ready for review; the person will merge or discard it.`, output: { path, ...said(info) } }
     },
     async draft_reopen(args) {
       const path = checkPath(args)
       const connection = await draftEditor(await host.opened())
       const info = await connection.draft.reopen().catch((error) => Promise.reject(fromKit(error, '')))
-      return { summary: `Your draft of \`${path}\` is back with you to keep editing.`, output: info }
+      return { summary: `Your draft of \`${path}\` is back with you to keep editing.`, output: { path, ...said(info) } }
     },
     async query(args) {
       const path = checkPath(args)
@@ -415,7 +424,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
         ids = current
       }
       const loaded = await load(connection, draft, ids.slice(0, limit).map((id) => ({ target: id, fields })))
-      const output: Args = { objects: loaded, total: ids.length, live: true, ...(draft ? { draft: true } : {}) }
+      const output: Args = { objects: loaded, total: ids.length, live: true, ...(await draftSaid(connection, draft)) }
       if (ids.length > limit) output.truncated = true
       if (args.describe === true) output.describe = await connection.model.describe(await host.schema?.()).catch((error) => Promise.reject(fromKit(error, '')))
       const shown = loaded.length
@@ -465,7 +474,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       const saved = save ? (await connection.save().catch((error) => Promise.reject(fromKit(error, 'the batch was applied but saving failed: ')))).saved : false
       return {
         summary: draft ? `Ran ${ops.length} operations on your draft of \`${path}\`; call ${name('draft_ready')} when it is done.` : `Ran ${ops.length} operations on \`${path}\` in the page's editor (${saved ? 'saved' : 'not saved'}).`,
-        output: { ...result, live: true, ...(draft ? { draft: true } : { saved }) },
+        output: { ...result, live: true, ...(draft ? await draftSaid(connection, true) : { saved }) },
       }
     },
     async check(args) {
@@ -477,7 +486,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       if (explicit && !draft) throw new ToolError('draft-required', `\`${path}\` has no draft yet: edit it with \`draft: true\` first.`)
       if (args.draft === false) draft = false
       const diagnostics = await connection.check(draft ? { draft: true } : undefined).catch((error) => Promise.reject(fromKit(error, '')))
-      return { summary: diagnosticsSummary(draft ? `your draft of \`${path}\`` : `\`${path}\``, diagnostics), output: { diagnostics } }
+      return { summary: diagnosticsSummary(draft ? `your draft of \`${path}\`` : `\`${path}\``, diagnostics), output: { diagnostics, ...(await draftSaid(connection, draft)) } }
     },
   }
 

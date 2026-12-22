@@ -569,7 +569,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     draft: {
       state: async () => {
         const current = await opened()
-        return current.capabilities.includes('draft') ? current.draft.state() : { state: 'none', revision: null }
+        return current.capabilities.includes('draft') ? current.draft.state() : { state: 'none', revision: null, version: null }
       },
       compare: async (compareOptions) => {
         const current = await reviewing()

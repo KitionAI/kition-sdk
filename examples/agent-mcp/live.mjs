@@ -26,7 +26,7 @@ const call = async (tool, args) => {
 
 const before = await call('note_inspect', { path: name, preview: false })
 const ran = await call('note_run', { path: name, steps: [{ command: 'block.append', params: { markdown: '## Drafted by the agent\n\n- [ ] Review this section' } }] })
-assert.equal(ran.draft, true, 'the agent edits a draft')
+assert.equal(ran.draft?.state, 'open', 'the agent edits a draft')
 const draft = await call('note_inspect', { path: name, preview: false, draft: true })
 const checked = await call('note_check', { path: name, draft: true })
 const ready = await call('note_draft_ready', { path: name })

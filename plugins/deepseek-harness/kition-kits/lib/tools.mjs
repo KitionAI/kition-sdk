@@ -64,7 +64,7 @@ export function presentation(tool, args, value) {
     path,
     kit: typeof document.kit === 'string' ? document.kit : null,
     live: output.live === true,
-    draft: output.draft === true || args?.draft === true,
+    draft: isRecord(output.draft) || args?.draft === true,
     saved: output.saved === true,
     created: tool === 'kit_create',
   }

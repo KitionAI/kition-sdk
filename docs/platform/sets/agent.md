@@ -75,7 +75,11 @@ run's mode.
 | `<prefix>_check` | `path`, `draft?` | `{ diagnostics }` and a summary (A22) |
 | `<prefix>_create` | `path` (the new file), `kind?` (the `id` of a `creates` entry), `from?` (a template file to start from), `size?` | `files` (A30) |
 | `<prefix>_export` | `path` (the document), `to` (the new file), `format?` (an `exports` extension; default the extension of `to`), `options?`, `draft?` | `files` (A30) |
-| `<prefix>_draft_ready`, `<prefix>_draft_reopen` | `path` | The draft's state |
+| `<prefix>_draft_ready`, `<prefix>_draft_reopen` | `path` | `{ path, state, version }`, the draft's state (A12) |
+
+An answer of any other tool that worked on the draft carries the draft's state
+under `draft`, `{ state, version }` (A12); an answer about the file has no
+`draft`.
 
 Every tool's input and output (its `structuredContent`) is published as JSON
 Schema: `kition-kits-mcp --schemas` prints `{ tools: { "<prefix>_<action>": {
@@ -331,7 +335,12 @@ trusting that its commands did what it meant.
   per agent run or per tool call. The draft's state is `open` while the agent
   works on it and `ready` once the agent asks for review; **Ready** and
   **Reopen** (back to `open`) MAY be the agent's calls, and an agent edit on
-  a ready draft makes it `open` again.
+  a ready draft makes it `open` again. A tool answers the state as
+  `{ state, version }`: `version` is an opaque string that changes whenever
+  the draft's content changes, and only then, so ready and reopen keep it.
+  `<prefix>_inspect` with `draft: true` answers it under `draft` and MUST NOT
+  change the draft; every other tool that worked on the draft answers it the
+  same way, after what the call did.
 - **A13** *Comparison.* Before merging, the person sees a comparison of the
   draft with the document as it is now: the object-level difference between
   the document's canonical state and the state merging the draft would give
@@ -457,8 +466,8 @@ kition-kits-mcp --schemas | --list-kits | --help
 
   | Command | Prints |
   | --- | --- |
-  | `drafts list` | `[{ version: 1, path, kit, mode: 'kdmState' \| 'file', kdmStateError?, dataRead: 'read' \| 'none' \| 'unknown', dataGeneration?, listsComments, state: 'open' \| 'ready', baseSha256, created, updated, stale, changed, versions }]` (times in Unix milliseconds; `changed` lists `file` and `data` when each changed since the draft began, `stale` when it lists any; `versions` is `{ file, data }`, the file's SHA-256 and the data's version, `none` for nothing stored, `null` when the file, or the file id's manifest, does not read (the data's version is read from the manifest alone); `path` is the one the file id is bound to now; `kdmStateError`, in `file` mode, the kit's error that kept the draft from forking the file's KDM state) |
-  | `drafts compare <path> [--previews]` | `{ path, kit, mode, state, stale, changed, versions, diff, diffUnavailable?, summary: { base?, draft? }, previews?: { base?, draft? } }`: `diff` is the bounded A13 comparison (`{ created, changed, moved, deleted, texts, truncated?, renumbered? }`) for any declared object model in either mode; `null` with a reason when unavailable; previews are base64 PNG |
+  | `drafts list` | `[{ version, path, kit, mode: 'kdmState' \| 'file', kdmStateError?, dataRead: 'read' \| 'none' \| 'unknown', dataGeneration?, listsComments, state: 'open' \| 'ready', baseSha256, created, updated, stale, changed, versions }]` (`version`: the draft's content version, as the agent's tools answer it, A12, `null` when it does not read; times in Unix milliseconds; `changed` lists `file` and `data` when each changed since the draft began, `stale` when it lists any; `versions` is `{ file, data }`, the file's SHA-256 and the data's version, `none` for nothing stored, `null` when the file, or the file id's manifest, does not read (the data's version is read from the manifest alone); `path` is the one the file id is bound to now; `kdmStateError`, in `file` mode, the kit's error that kept the draft from forking the file's KDM state) |
+  | `drafts compare <path> [--previews]` | `{ path, kit, mode, state, version, stale, changed, versions, diff, diffUnavailable?, summary: { base?, draft? }, previews?: { base?, draft? } }`: `diff` is the bounded A13 comparison (`{ created, changed, moved, deleted, texts, truncated?, renumbered? }`) for any declared object model in either mode; `null` with a reason when unavailable; previews are base64 PNG |
   | `drafts merge <path> [--overwrite [--file-version <sha256> --data-version <version>]]` | `{ path, merged: true, sha256, versions, warnings?, draftKept? }` (`versions`: `{ file, data }` as the merge left them, as compare names them, so a comparison of a kept draft with those versions holds only the merge's own changes; `warnings`: why the comments part was not kept beside the merged file, or why the draft could not be removed; `draftKept: true` with them, the draft stays; merging it again is a plain merge, refused as `stale`, then an overwrite naming the versions compared). `--overwrite` alone replaces a changed file; changed comments need the `versions` a comparison answered, and the merge is refused as `stale` again when either moved since |
   | `drafts discard <path>` | `{ path, discarded: true }`, or `{ path, discarded: false, warnings }` when the draft could not be removed |
 

@@ -43,7 +43,13 @@ export async function previewPng(engine: KitEngine, maxSize: number) {
   return canvas.toDataURL('image/png').replace(/^data:image\/png;base64,/, '')
 }
 
-type Open = { engine: KitEngine; base: ArrayBuffer; state: 'open' | 'ready' }
+/** `id` tells this draft from the document's other ones: two forks of one state count their changes alike. */
+type Open = { id: string; engine: KitEngine; base: ArrayBuffer; state: 'open' | 'ready' }
+
+const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+
+/** The version of the draft's content: its KDM state's (which the draft's engine follows), in this draft. */
+const versionOf = ({ id, engine: { info } }: Open) => `${id}-${info.kdmState ? hex(info.kdmState) : info.revision}`
 
 const NO_DRAFT = 'there is no draft of this document: run the agent with `draft: true` first'
 
@@ -58,7 +64,7 @@ export class KitDraft {
   /** The draft's state now. */
   info(): DraftInfo {
     const open = this.current
-    return open ? { state: open.state, revision: open.engine.info.revision } : { state: 'none', revision: null }
+    return open ? { state: open.state, revision: open.engine.info.revision, version: versionOf(open) } : { state: 'none', revision: null, version: null }
   }
 
   /** Runs `work` after the calls made before it. */
@@ -91,7 +97,7 @@ export class KitDraft {
           engine.dispose()
           throw new Error('the document was closed')
         }
-        this.current = { engine, base, state: 'open' }
+        this.current = { id: hex(crypto.getRandomValues(new Uint8Array(8))), engine, base, state: 'open' }
         this.tell()
       }
       return this.current.engine

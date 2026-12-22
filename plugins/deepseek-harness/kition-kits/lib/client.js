@@ -872,7 +872,7 @@ function outcome(data) {
 	if (!text) return null;
 	return {
 		live: /"live":true/.test(text),
-		draft: /"draft":true/.test(text),
+		draft: /"draft":\{/.test(text),
 		kit: /"kit":"(kit\.[a-z0-9-]+)"/.exec(text)?.[1] ?? null,
 		path: null
 	};
