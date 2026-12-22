@@ -1,6 +1,7 @@
-//! What an instrument is: notes in, stereo sound out.
+//! Instruments: notes in, stereo sound out.
 //!
-//! An instrument keeps three promises, so that a piece sounds the same however it is rendered:
+//! [`instruments`] lists them with their parameters, presets and pitches; [`create_instrument`] makes
+//! one. An instrument keeps three promises, so that a piece sounds the same however it is rendered:
 //!
 //! * **The same in pieces of any size.** What changes more slowly than every sample (a filter's
 //!   coefficients, an envelope's step) is computed where the sample's number is a multiple of
@@ -11,6 +12,19 @@
 //!
 //! `render`, `note_on`, `note_off` and `set_param` run on the audio thread: they do not allocate,
 //! lock or wait.
+
+#[cfg(feature = "bass")]
+mod bass;
+#[cfg(feature = "drums")]
+mod drums;
+#[cfg(feature = "electric-piano")]
+mod electric_piano;
+mod envelope;
+mod filter;
+mod poly;
+#[cfg(feature = "subtractive")]
+mod subtractive;
+mod wave;
 
 pub use kition_media_audio_dsp::{ParamSpec, Unit};
 
@@ -48,4 +62,81 @@ pub trait Instrument: Send {
     fn render(&mut self, start: u64, left: &mut [f32], right: &mut [f32]);
     /// How many notes are sounding, those let go of among them.
     fn active_voices(&self) -> usize;
+}
+
+/// A set of parameters that makes a sound worth starting from. What it leaves out has its default.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Preset {
+    /// A word that does not change.
+    pub id: &'static str,
+    pub name: &'static str,
+    pub params: &'static [(&'static str, f32)],
+}
+
+/// One of the sounds of an instrument that has a different one on every pitch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Drum {
+    pub pitch: u8,
+    /// A word that does not change.
+    pub id: &'static str,
+    pub name: &'static str,
+}
+
+/// The pitches an instrument is made for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pitches {
+    /// From the first to the last. It plays others too, and sounds worse on them.
+    Range(u8, u8),
+    /// These, and it is silent on others.
+    Drums(&'static [Drum]),
+}
+
+impl Pitches {
+    pub fn contains(&self, pitch: u8) -> bool {
+        match self {
+            Pitches::Range(lowest, highest) => (*lowest..=*highest).contains(&pitch),
+            Pitches::Drums(drums) => drums.iter().any(|drum| drum.pitch == pitch),
+        }
+    }
+}
+
+/// An instrument as it is chosen.
+#[derive(Clone, Copy, Debug)]
+pub struct InstrumentInfo {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub params: &'static [ParamSpec],
+    /// The first one is the defaults.
+    pub presets: &'static [Preset],
+    pub pitches: Pitches,
+    /// The most notes that sound at once. One more ends the one let go of first, or else the softest.
+    pub voices: usize,
+    /// Makes one for a sample rate.
+    pub create: fn(f32) -> Box<dyn Instrument>,
+}
+
+static INSTRUMENTS: &[&InstrumentInfo] = &[
+    #[cfg(feature = "drums")]
+    &drums::INFO,
+    #[cfg(feature = "bass")]
+    &bass::INFO,
+    #[cfg(feature = "subtractive")]
+    &subtractive::INFO,
+    #[cfg(feature = "electric-piano")]
+    &electric_piano::INFO,
+];
+
+/// Every instrument.
+pub fn instruments() -> impl Iterator<Item = &'static InstrumentInfo> {
+    INSTRUMENTS.iter().copied()
+}
+
+/// The instrument with this id.
+pub fn instrument_info(id: &str) -> Option<&'static InstrumentInfo> {
+    instruments().find(|info| info.id == id)
+}
+
+/// Makes the instrument with this id for a sample rate.
+pub fn create_instrument(id: &str, sample_rate: f32) -> Option<Box<dyn Instrument>> {
+    instrument_info(id).map(|info| (info.create)(sample_rate))
 }

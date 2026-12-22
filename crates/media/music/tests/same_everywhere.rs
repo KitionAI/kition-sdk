@@ -75,6 +75,47 @@ fn the_effects_of_music() {
     assert_eq!(digests, EFFECTS, "{digests:#x?}");
 }
 
+/// Each instrument with each of its presets, played over its pitches while its first parameters move.
+#[test]
+fn the_instruments_of_music() {
+    use kition_media_music::synth::{GRID, Note, create_instrument, instrument_info};
+    let digests = INSTRUMENTS.map(|(id, _)| {
+        let info = instrument_info(id).unwrap();
+        let pitches: Vec<u8> = (0..=127).filter(|pitch| info.pitches.contains(*pitch)).collect();
+        let mut out = Vec::new();
+        for preset in info.presets {
+            let mut instrument = create_instrument(id, 48_000.0).unwrap();
+            for (param, value) in preset.params {
+                assert!(instrument.set_param(param, *value));
+            }
+            for step in 0..300usize {
+                if step % 12 == 0 {
+                    let key = (step / 12) as u64;
+                    instrument.note_off(key.wrapping_sub(3));
+                    instrument.note_on(Note { key, pitch: f32::from(pitches[step * 7 % pitches.len()]), velocity: 0.3 + 0.1 * (step % 7) as f32 });
+                }
+                if step > 200 {
+                    let param = &info.params[step % info.params.len()];
+                    instrument.set_param(param.id, param.min + (param.max - param.min) * (step - 200) as f32 / 100.0);
+                }
+                let mut sound = [[0.0f32; GRID]; 2];
+                let [left, right] = &mut sound;
+                instrument.render((step * GRID) as u64, left, right);
+                out.extend(sound.into_iter().flatten());
+            }
+        }
+        assert!(out.iter().all(|sample| sample.is_finite()) && out.iter().any(|sample| sample.abs() > 0.01), "{id}");
+        (id, digest(out))
+    });
+    assert_eq!(digests, INSTRUMENTS, "{digests:#x?}");
+}
+
+const INSTRUMENTS: [(&str, u64); 4] = [
+    ("drums", 0x73e2_4fdd_fb9f_f584),
+    ("bass", 0xc4c6_6e30_389b_551d),
+    ("subtractive", 0x01d6_f384_1e55_2591),
+    ("electricPiano", 0x3e27_94a6_de43_73fd),
+];
 const EFFECTS: [(&str, u64); 11] = [
     ("simpleEq", 0xfed2_1da6_05b5_97e1),
     ("parametricEq", 0x1a1e_c6c4_889d_eb6f),

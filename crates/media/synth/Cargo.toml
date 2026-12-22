@@ -1,6 +1,6 @@
 [package]
 name = "kition-media-synth"
-description = "What an instrument is: notes in, stereo sound out"
+description = "Instruments: notes in, stereo sound out, the same in blocks of any size and on every platform"
 version.workspace = true
 publish = false
 edition.workspace = true
@@ -16,6 +16,14 @@ todo = "warn"
 too_many_arguments = "allow"
 needless_range_loop = "allow"
 type_complexity = "allow"
+
+# An instrument each, so that a kit links only what it plays.
+[features]
+default = ["drums", "bass", "subtractive", "electric-piano"]
+drums = []
+bass = []
+subtractive = []
+electric-piano = []
 
 [dependencies]
 kition-media-audio-dsp = { path = "../audio-dsp" }

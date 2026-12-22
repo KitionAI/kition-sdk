@@ -1,0 +1,17 @@
+format: 1
+id: sdk.media.music/instruments
+feature: sdk.media.music
+intent: >-
+  Every instrument is in tune, takes the times its envelope says, adds no false overtones, gives the same bits in pieces
+  of any size and after a reset, and survives any value of any parameter; one note too many ends the one let go of first
+  or the softest; a closed hat ends an open one; a drum sounds on its own pitch and no other pitch does; every preset is
+  one the instrument can take.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-synth, test: instruments }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

@@ -56,6 +56,9 @@ opt-level = 3
 [profile.dev.package.kition-media-audio-dsp]
 opt-level = 3
 
+[profile.dev.package.kition-media-synth]
+opt-level = 3
+
 [profile.dev.package.kition-media-mpeg2v]
 opt-level = 3
 
