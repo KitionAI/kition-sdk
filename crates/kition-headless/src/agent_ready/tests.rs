@@ -54,10 +54,22 @@ impl KitDocument for Probe {
             return match params["format"].as_str() {
                 Some("txt") => Ok(json!({ "data": base64::encode(format!("{:?}", self.greys()).as_bytes()) })),
                 Some("nothing") => Ok(json!({ "data": "" })),
+                // Files the host takes: two of them, one of which is empty or one there is not.
+                Some("stems") => Ok(json!({ "outputs": [{ "id": "left" }, { "id": "right" }] })),
+                Some("hollow") => Ok(json!({ "outputs": [{ "id": "left" }, { "id": "empty" }] })),
+                Some("gone") => Ok(json!({ "outputs": [{ "id": "left" }, { "id": "gone" }] })),
+                Some("none") => Ok(json!({ "outputs": [] })),
                 other => Err(format!("cannot export {other:?}")),
             };
         }
         self.0.execute(command, params)
+    }
+    fn take_output(&mut self, id: &str, _max: Option<usize>) -> Result<Vec<u8>, String> {
+        match id {
+            "left" | "right" => Ok(id.as_bytes().to_vec()),
+            "empty" => Ok(Vec::new()),
+            _ => Err(format!("there is no output {id}")),
+        }
     }
     fn inspect(&self) -> Result<Value, String> {
         let mut inspected = self.0.inspect()?;
@@ -329,6 +341,25 @@ fn exports_run_through_the_agent_export_command_and_answer_a_file() {
         check_with(&repo, &missing),
         Err(vec!["files: exports lists txt, but agent.export (its command and data) is missing, so nothing can export them (K21, A41)".to_owned()])
     );
+    let _ = std::fs::remove_dir_all(repo);
+}
+
+/// regressions/issue-agent-ready-export-outputs: a command may answer its files under `outputs`, which
+/// the host takes in chunks (`file.takeOutput`); the check asked for `agent.export.data` alone.
+#[test]
+fn an_export_may_answer_files_the_host_takes() {
+    let _turn = lent_turn();
+    BLANK.set(Severity::Info);
+    let repo = repo("export-outputs");
+    let export = json!({ "command": "probe.exportBytes", "data": "data", "params": { "ids": [] } });
+    let check = |extensions: &[&str]| {
+        let exports = extensions.iter().map(|extension| json!({ "extension": extension })).collect();
+        check_with(&repo, &exporting(exports, Some(export.clone())))
+    };
+    assert_eq!(check(&["stems", "txt"]), Ok(()));
+    let wrong = ["hollow", "gone", "none"];
+    let told = wrong.map(|format| format!("files: export {format}: probe.exportBytes answered no file in `data`"));
+    assert_eq!(check(&wrong), Err(told.to_vec()));
     let _ = std::fs::remove_dir_all(repo);
 }
 

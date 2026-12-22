@@ -426,11 +426,20 @@ fn uniformity(png_bytes: &[u8]) -> Result<Option<String>, String> {
     Ok((colours <= 1).then(|| "uniform (1 colour)".into()))
 }
 
+/// Whether an answer names files under `outputs` and the kit hands over bytes of each
+/// (`file.takeOutput`), as a kit does whose files are too large for one message.
+fn hands_over<B: KitBackend>(kit: &mut B, id: &str, answer: &Value) -> bool {
+    let outputs = answer["outputs"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut takes =
+        |output: &Value| output["id"].as_str().is_some_and(|output| kit.take_output(id, output, 1024 * 1024).is_ok_and(|bytes| !bytes.is_empty()));
+    !outputs.is_empty() && outputs.iter().all(&mut takes)
+}
+
 /// A29, A41: every `creates` entry makes a new, unsaved document without `error` diagnostics that
 /// saves; every `exports` extension is written by `agent.export.command`, as `<prefix>_export`
 /// writes it (Kition platform K21; KHP K5 gives an export entry no command), answering a file in
-/// `agent.export.data`; a handle the host never granted is refused, and the host grants none
-/// outside the workspace, whether the file exists or not.
+/// `agent.export.data`, or files under `outputs`; a handle the host never granted is refused, and the
+/// host grants none outside the workspace, whether the file exists or not.
 fn files<B: KitBackend>(package: &Package, kit: &mut B, workspace: &Workspace) -> Result<(), Vec<String>> {
     let mut failures = Vec::new();
     for entry in package.manifest["creates"].as_array().into_iter().flatten() {
@@ -504,14 +513,15 @@ fn files<B: KitBackend>(package: &Package, kit: &mut B, workspace: &Workspace) -
                 let mut params = fixed.clone();
                 params.insert("format".into(), json!(extension));
                 match kit.execute(&id, command, params, Origin::Agent) {
-                    Ok(executed) => match executed.result.as_ref().map(|result| &result[data]) {
-                        Some(Value::String(text)) => match base64::decode(text) {
-                            Some(bytes) if !bytes.is_empty() => {}
-                            Some(_) => failures.push(format!("export {extension}: {command} answered no file in `{data}`")),
-                            None => failures.push(format!("export {extension}: {command} answered a `{data}` that is not base64")),
-                        },
-                        _ => failures.push(format!("export {extension}: {command} answered no file in `{data}`")),
-                    },
+                    Ok(executed) => {
+                        let answer = executed.result.unwrap_or_default();
+                        match answer[data].as_str().map(base64::decode) {
+                            Some(Some(bytes)) if !bytes.is_empty() => {}
+                            Some(None) => failures.push(format!("export {extension}: {command} answered a `{data}` that is not base64")),
+                            _ if hands_over(kit, &id, &answer) => {}
+                            _ => failures.push(format!("export {extension}: {command} answered no file in `{data}`")),
+                        }
+                    }
                     Err(e) => failures.push(format!("export {extension}: {command}: {}", detail(&e))),
                 }
             }

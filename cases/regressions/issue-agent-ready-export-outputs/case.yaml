@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-agent-ready-export-outputs
+feature: sdk.testing.agent-ready
+intent: >-
+  The in-process Agent-ready check takes an export whose command answers its files under `outputs`
+  (KitFiles E16), which the host takes with `file.takeOutput`: each must hand over bytes. An empty
+  list, an output without bytes and one the kit does not have still fail as an answer with no file
+  in `agent.export.data` does. Before, the check asked for that field alone, failing a kit whose
+  export is too large for one message.
+layer: gate
+source:
+  kind: probe
+  from: SDK regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: agent_ready::tests::an_export_may_answer_files_the_host_takes }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-22"
+timeout_s: 60

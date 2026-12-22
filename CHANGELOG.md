@@ -40,6 +40,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   declares with `"unit": "tick"` (the beats of a sound) is answered in seconds too.
 - `kition_headless::agent_ready::check` reads the fenced examples of a kit's `README.md` and
   `agent/guide.md`: a `"command"` they show that an agent may not run in the kit fails, with its line.
+- `kition_headless::agent_ready::check` takes the files an export answers under `outputs`, where it asked
+  for `agent.export.data` alone.
 - `kition_headless::agent_ready::check` asks that the steps of `edit.json` change the document together,
   as KHP does: a step that changes nothing no longer fails a package.
 - A draft's state is `{ state, version }` everywhere: under `draft` in the answer of every agent tool

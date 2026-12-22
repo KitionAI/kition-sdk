@@ -1902,6 +1902,7 @@ features:
       - regressions/issue-agent-ready-all-failures
       - regressions/issue-agent-ready-spec-checks
       - regressions/issue-agent-ready-export-command
+      - regressions/issue-agent-ready-export-outputs
       - regressions/issue-agent-ready-edit-as-a-whole
       - regressions/issue-ci-binary-layout
       - regressions/issue-expected-folder-rename

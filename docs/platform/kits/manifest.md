@@ -259,7 +259,8 @@ Requirements:
   of a document or a diagnostic's target (KHP A39); `agent.export` (`command`,
   `data`, `params`) is how `<prefix>_export` writes each extension in
   `exports` as a new file (KHP A41) through a command that answers the file's
-  bytes. A manifest without `agent.describe` still works: the host words the
+  bytes in `data`, or its files under `outputs` (E16) for the host to take. A
+  manifest without `agent.describe` still works: the host words the
   tools from the kit's name and formats.
 
   `agent.describe.use` says what an agent makes one of the kit's files for
