@@ -35,6 +35,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   and answers that file as damaged; `KdmState::load` stays the one for a stored state.
 - `motion_media` with `analyze` reads the movie: it gave Motion's `footage.analyze` its source as `file`,
   which that command refuses (it takes `footage`).
+- `motion_media` and `kition media` take and answer the times of Motion's operations in seconds, as a run
+  does (`duration` was `3810240000000`, and a `trim`'s `start` was read as ticks). A list a command
+  declares with `"unit": "tick"` (the beats of a sound) is answered in seconds too.
 - `kition_headless::agent_ready::check` reads the fenced examples of a kit's `README.md` and
   `agent/guide.md`: a `"command"` they show that an agent may not run in the kit fails, with its line.
 - `kition_headless::agent_ready::check` asks that the steps of `edit.json` change the document together,

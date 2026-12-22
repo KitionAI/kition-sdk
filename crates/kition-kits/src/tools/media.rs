@@ -7,7 +7,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::{ErrorCode, KitToolError, KitToolOutput, KitToolResult, KitToolSpec};
+use super::{ErrorCode, KitToolError, KitToolOutput, KitToolResult, KitToolSpec, time};
 use kition_kit_process_protocol::types::Origin;
 
 use crate::{Caller, DocumentView, KitManager};
@@ -42,12 +42,12 @@ pub(super) fn native(command: &str) -> bool {
 pub(super) fn spec() -> KitToolSpec {
     KitToolSpec {
         name: TOOL.into(),
-        description: "Use native Motion to inspect or transform workspace media without a project. Analyze reports timed visual cues and palette for writing captions. For frame use params.time in seconds and omit width for source resolution. For concat give subsequent files in params.files in playback order. Specify output to write PNG, WAV, movie or JSON to a new workspace file.".into(),
+        description: "Use native Motion to inspect or transform workspace media without a project. Analyze reports timed visual cues and palette for writing captions. Every time is in seconds, given and answered. For frame use params.time and omit width for source resolution. For concat give subsequent files in params.files in playback order. Specify output to write PNG, WAV, movie or JSON to a new workspace file.".into(),
         input_schema: json!({"type":"object","additionalProperties":false,"required":["command","file"],"properties":{
             "command":{"type":"string","enum":COMMANDS.iter().map(|c| c.0).collect::<Vec<_>>()},
             "file":{"type":"string","description":"Workspace-relative source file or first concat input."},
             "output":{"type":"string","description":"Destination path. Its extension selects the output format for transforms."},
-            "params":{"type":"object","description":"Motion parameters such as time, times, width, from, to, format or files."}
+            "params":{"type":"object","description":"Motion parameters such as time, times, start, end (seconds), width, format or files."}
         }}),
         writes: true,
     }
@@ -86,7 +86,8 @@ async fn execute(kits: &KitManager, project: &DocumentView, id: &str, params: Ma
 }
 
 /// Motion limits the size of a contact-sheet tile. A source larger than a tile can still
-/// be exported as a PNG from a composition at its original dimensions and frame rate.
+/// be exported as a PNG from a composition at its original dimensions and frame rate. Its times
+/// are Motion's ticks.
 async fn source_frame(kits: &KitManager, project: &DocumentView, mut params: Map<String, Value>) -> Result<Value, KitToolError> {
     let file = params["file"].clone();
     let probe = execute(kits, project, "media.probe", Map::from_iter([("file".into(), file.clone())])).await?;
@@ -200,11 +201,24 @@ async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<
     let scratch = kits.in_workspace(dir.path().to_path_buf());
     let result = async {
         let project = scratch.create_at(Caller::User, "Media.kmotion", Map::new()).await?;
-        let answer = if command == "frame" && !params.contains_key("width") {
+        // The tool's caller writes and reads times in seconds, Motion ticks (V2): converted by what
+        // the command declares, as a run's steps are.
+        let listed = scratch.commands(Caller::User, project.kit_id, Some(&project.document_id), None).await?;
+        let declared = listed.into_iter().find(|listed| listed.id == id);
+        let mut params = Value::Object(params);
+        if let Some(declared) = &declared {
+            time::ticks_in(&declared.params, &mut params, "/params", "params")
+                .map_err(|why| KitToolError::invalid(format!("{why}. Nothing was run.")))?;
+        }
+        let params = params.as_object_mut().map(std::mem::take).unwrap_or_default();
+        let mut answer = if command == "frame" && !params.contains_key("width") {
             source_frame(&scratch, &project, params).await?
         } else {
             execute(&scratch, &project, id, params).await?
         };
+        if let Some(schema) = declared.and_then(|declared| declared.output) {
+            time::seconds_out(&schema, &mut answer);
+        }
         Ok::<_, KitToolError>(answer)
     }
     .await;

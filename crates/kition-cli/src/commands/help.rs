@@ -301,7 +301,7 @@ for concat in params.files, after FILE in playback order. A frame uses the sourc
 resolution by default. Set params.width to request a resized still.
 
   kition media frame input.mov --params '{\"time\":1.5}' --output still.png
-  kition media trim input.mp4 --params '{\"from\":1,\"to\":3}' --output excerpt.mp4
+  kition media trim input.mp4 --params '{\"start\":1,\"end\":3}' --output excerpt.mp4
   kition media concat first.mp4 --params '{\"files\":[\"second.mp4\"]}' --output joined.mp4
 "
         }

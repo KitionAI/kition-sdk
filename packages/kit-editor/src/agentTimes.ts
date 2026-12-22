@@ -131,8 +131,21 @@ export function quartersFromBeats(value: Json): Json {
 const clockOfUnit = (unit: unknown): Clock | null => (unit === 'tick' ? 'seconds' : unit === 'beat' ? 'quarters' : null)
 const clockOfType = (name: unknown): Clock | null => (name === 'kdm.Tick' ? 'seconds' : name === 'kdm.Beat' ? 'quarters' : null)
 
-/** What a JSON Schema node that is one time counts: by its `unit`, its `x-khp-type`, or a `$ref` to the type; null when it is none. */
+/**
+ * A JSON Schema list whose `unit` is that of the numbers in it (`{ type: 'array', unit: 'tick', items: { type: 'integer' } }`),
+ * written with the unit on its items, where a time is one number; null for a node that is no such list.
+ */
+function listOfTimes(node: Node): Node | null {
+  if (node.type !== 'array' || !clockOfUnit(node.unit)) return null
+  const { unit, ...list } = node
+  const items = isObject(node.items) ? node.items : {}
+  const numbers = items.type === undefined || ['array', 'integer', 'number'].includes(String(items.type))
+  return { ...list, items: numbers ? { unit, ...items } : items }
+}
+
+/** What a JSON Schema node that is one time counts: by its `unit`, its `x-khp-type`, or a `$ref` to the type; null when it is none. The `unit` of a list is its numbers' ({@link listOfTimes}). */
 function clockOf(node: Node): Clock | null {
+  if (node.type === 'array') return null
   const referred = typeof node.$ref === 'string' ? clockOfType(/kdm\.(?:Tick|Beat)$/.exec(node.$ref)?.[0]) : null
   return clockOfUnit(node.unit) ?? clockOfType(node['x-khp-type']) ?? referred
 }
@@ -149,6 +162,8 @@ export function holdsTime(node: unknown, depth = 0): boolean {
   if (Array.isArray(node)) return node.some((item) => holdsTime(item, depth + 1))
   if (!isObject(node)) return false
   if (clockOf(node) || sharedOf(node['x-khp-type']) || clockOfType(node.type)) return true
+  const list = listOfTimes(node)
+  if (list) return holdsTime(list, depth + 1)
   return Object.entries(node).some(([key, inner]) => key !== 'description' && holdsTime(inner, depth + 1))
 }
 
@@ -196,6 +211,8 @@ function walk(node: unknown, value: Json, name: string, convert: Convert): Json 
   if (clock) return convert(value, name, clock)
   const shared = sharedOf(node['x-khp-type'])
   if (shared) return walkDef(shared, value, name, convert)
+  const list = listOfTimes(node)
+  if (list) return walk(list, value, name, convert)
   const branches = (Array.isArray(node.oneOf) ? node.oneOf : Array.isArray(node.anyOf) ? node.anyOf : null) as Node[] | null
   if (branches) {
     const fits = (branch: Node) =>

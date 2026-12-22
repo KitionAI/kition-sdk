@@ -2427,6 +2427,7 @@ features:
       - docs/platform/reference/kit-process-protocol.md
     cases:
       - sdk.kpp.time-seconds/opt-in
+      - sdk.kpp.time-seconds/lists
     since: "2026-12-15"
   - id: sdk.cli.kit-store
     title: "kition installs kits from a kit index into a store under ~/.kition (each kit's npm package, its size, integrity, package.json and kit.json checked, atomic, no links, safe when two processes install at once), lists them offline, upgrades and removes them, and kition mcp installs a kit when the agent first names a file of it"
@@ -3164,12 +3165,12 @@ features:
     since: "2026-12-22"
 
   - id: sdk.agent.media-tool
-    title: The tool that reads or converts a media file without a project names the source as each Motion command does
+    title: The tool that reads or converts a media file without a project names the source as each Motion command does, and takes and answers its times in seconds
     dimension: [ai]
     priority: P1
     status: has
     paths: [crates/kition-kits/src/tools/media.rs, crates/kition-kits/tests/media_tool.rs, crates/kition-kit-mock/src/media.rs]
-    cases: [sdk.agent.media-tool/source]
+    cases: [sdk.agent.media-tool/source, sdk.agent.media-tool/seconds]
     since: "2026-12-22"
 
   - id: sdk.agent.closed-reads

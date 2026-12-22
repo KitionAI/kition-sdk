@@ -55,6 +55,23 @@ describe('times at the open editor’s agent boundary (as kition-kits tools::tim
     expect(secondsOut({ type: 'object', properties: { playhead: { unit: 'tick' }, layers: { type: 'array' } } }, { playhead: 3 * SECOND, layers: [1] })).toEqual({ playhead: 3, layers: [1] })
   })
 
+  it('reads the unit of a list as that of its numbers', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        beats: { type: 'array', unit: 'tick', items: { type: 'number' } },
+        ranges: { type: 'array', unit: 'tick', items: { type: 'array', items: { type: 'integer' } } },
+        size: { type: 'array', unit: 'px', items: { type: 'integer' } },
+      },
+    }
+    expect([holdsTime(schema), holdsTime(schema.properties.size)]).toEqual([true, false])
+    const seconds = { beats: [0.5, 1], ranges: [[0, 2]], size: [640, 360] }
+    const ticks = { beats: [SECOND / 2, SECOND], ranges: [[0, 2 * SECOND]], size: [640, 360] }
+    expect(paramsInTicks(schema, seconds)).toEqual(ticks)
+    expect(secondsOut(schema, ticks)).toEqual(seconds)
+    expect(() => paramsInTicks(schema, { beats: ['1'] })).toThrow('`params.beats[0]` is a time')
+  })
+
   it('writes a diagnostic’s time and its fix’s parameters in seconds', () => {
     const fix = { type: 'object', properties: { start: { unit: 'tick' } } }
     expect(diagnosticsOut([{ code: 'gap', severity: 'warning', target: { id: 'clip:1', time: 2 * SECOND }, fix: { command: 'clip.move', params: { start: SECOND } } }], (command) => (command === 'clip.move' ? fix : null))).toEqual([

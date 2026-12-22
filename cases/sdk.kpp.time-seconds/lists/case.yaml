@@ -1,0 +1,16 @@
+format: 1
+id: sdk.kpp.time-seconds/lists
+feature: sdk.kpp.time-seconds
+intent: >-
+  A list a command declares with `"unit": "tick"` (the beats of a sound) is a list of times: each of its numbers is
+  read and written as seconds, and shown so, by the server and by the open editor alike. It was answered in ticks.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit-process-protocol, filter: the_unit_of_a_list_is_that_of_its_numbers }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/agentTimes.test.ts, -t, "reads the unit of a list as that of its numbers"]
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

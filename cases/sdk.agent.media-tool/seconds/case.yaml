@@ -1,0 +1,14 @@
+format: 1
+id: sdk.agent.media-tool/seconds
+feature: sdk.agent.media-tool
+intent: >-
+  `motion_media` takes and answers every time as one number of seconds, in its answer and in the file it writes, where
+  the Motion command it runs takes and answers ticks; ticks given as seconds are refused.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: media_tool, filter: its_times_are_seconds_given_and_answered }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

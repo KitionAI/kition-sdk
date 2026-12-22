@@ -220,7 +220,8 @@ Result:
 #### Times in seconds (`time.seconds`)
 
 A film or motion kit declares every composition or sequence time in ticks
-(`"unit": "tick"` or `kdm.Tick`, 254,016,000,000 a second) and stores ticks.
+(`"unit": "tick"` or `kdm.Tick`, 254,016,000,000 a second) and stores ticks;
+the `unit` of a list is that of the numbers in it.
 A client that asks for `time.seconds` in `features` reads and writes those
 times on its connection as one JSON number of seconds (`1.5`), on the
 composition's or sequence's time, and the kit converts at the connection,

@@ -1,8 +1,8 @@
 //! The tool that reads a workspace media file without a project (`motion_media`), on a kit that
 //! declares those commands as Motion does: every operation names its source as the command it runs
-//! does.
+//! does, and its times are seconds, given and answered, where the command takes and answers ticks.
 //!
-//! Case: `sdk.agent.media-tool/source`.
+//! Cases: `sdk.agent.media-tool/source`, `sdk.agent.media-tool/seconds`.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -56,5 +56,23 @@ async fn each_operation_names_its_source_as_its_command_does() {
         assert_eq!(refused["code"], "invalid-params", "{refused}");
         assert!(refused["message"].as_str().unwrap_or_default().contains("Name the source in file"), "{refused}");
     }
+    kits.shutdown().await;
+}
+
+#[tokio::test]
+async fn its_times_are_seconds_given_and_answered() {
+    let (kits, dir) = motion();
+    let probed = media(&kits, json!({ "command": "probe", "file": "source.mp4", "output": "probe.json" })).await;
+    assert_eq!(probed.unwrap_or_else(|error| panic!("{error}"))["duration"], 15);
+    let written: Value = serde_json::from_slice(&std::fs::read(dir.path().join("probe.json")).unwrap()).unwrap();
+    assert_eq!(written["duration"], 15, "the file says what the answer says");
+
+    let report = |silence: Value| json!({ "command": "audio-report", "file": "source.mp4", "params": { "minSilence": silence } });
+    let reported = media(&kits, report(json!(0.75))).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(reported, json!({ "file": "source.mp4", "duration": 15, "minSilence": 0.75, "beats": [0.5, 1] }));
+    // Ticks are no second form.
+    let refused = media(&kits, report(json!(190_512_000_000_i64))).await.unwrap_err();
+    assert_eq!(refused["code"], "invalid-params", "{refused}");
+    assert!(refused["message"].as_str().unwrap_or_default().contains("`params.minSilence` is a time"), "{refused}");
     kits.shutdown().await;
 }
