@@ -12,6 +12,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   that took the focus meanwhile: it goes back to where it was pressed. An Escape pressed on the canvas
   cleared the command typed right after it. A Backspace or Delete given back to the text sink reaches
   the tool also when a composition has begun since.
+- `@kition/kit-editor`: a menu opened with the mouse keeps the keyboard until it closes, and typing then goes
+  to the document again. The text sink took the keyboard back a frame after the click, so the arrows
+  and Enter reached the document behind the open menu.
 - `KdmState::load_content` reads the content of a person's file and refuses a host's snapshot in its
   place with an error of its own, `KdmError::HostSnapshot`. A kit calls it wherever it reads a file,
   and answers that file as damaged; `KdmState::load` stays the one for a stored state.

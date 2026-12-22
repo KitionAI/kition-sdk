@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MenuButton, MenuItem } from '@kition/tessera/ui'
 import { TextSink } from './TextSink'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -98,5 +99,79 @@ describe('TextSink embedded focus ownership', () => {
     expect(press.defaultPrevented).toBe(false)
     input.remove()
     button.remove()
+  })
+})
+
+describe('TextSink and a menu opened with the pointer', () => {
+  /** A menu button beside the sink, and the frame after a pointerup, run by hand. */
+  const setUp = () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => frames.push(callback)))
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    act(() => root!.render(
+      <>
+        <MenuButton trigger={({ toggle }) => <button type="button" data-testid="file" onClick={toggle}>File</button>}>
+          <MenuItem label="Open" onSelect={() => undefined} testId="open" />
+          <MenuItem label="Export" onSelect={() => undefined} testId="export" />
+        </MenuButton>
+        <input data-testid="name" />
+        <TextSink active onText={() => undefined} onKey={() => false} />
+      </>,
+    ))
+    const find = (id: string) => host!.querySelector<HTMLElement>(`[data-testid=${id}]`)
+    return {
+      find,
+      sink: host.querySelector('textarea')!,
+      /** A press and its click, as a browser sends them; the frame after it waits for `frame`. */
+      click: (target: HTMLElement) => act(() => {
+        const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+        target.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+        if (target.dispatchEvent(down)) target.focus()
+        target.dispatchEvent(new Event('pointerup', { bubbles: true }))
+        target.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+        target.click()
+      }),
+      frame: () => act(() => frames.splice(0).forEach((run) => run(0))),
+      press: (key: string) => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))),
+    }
+  }
+
+  it('leaves the keyboard in the menu a click opened, so its arrows and Enter are the menu\'s', () => {
+    const { find, sink, click, frame, press } = setUp()
+    expect(document.activeElement).toBe(sink)
+    click(find('file')!)
+    expect(document.activeElement).toBe(find('open'))
+    frame()
+    expect(document.activeElement).toBe(find('open'))
+    press('ArrowDown')
+    expect(document.activeElement).toBe(find('export'))
+  })
+
+  it('takes the keyboard back when that menu closes, by Escape or a choice', () => {
+    const { find, sink, click, frame, press } = setUp()
+    click(find('file')!)
+    frame()
+    press('Escape')
+    expect(find('open')).toBeNull()
+    expect(document.activeElement).toBe(sink)
+    click(find('file')!)
+    frame()
+    click(find('export')!)
+    expect(find('open')).toBeNull()
+    expect(document.activeElement).toBe(sink)
+  })
+
+  it('leaves a field the person goes to from the menu alone, and a button they reach later by Tab', () => {
+    const { find, click, frame } = setUp()
+    click(find('file')!)
+    frame()
+    act(() => find('name')!.focus())
+    expect(document.activeElement).toBe(find('name'))
+    act(() => find('file')!.focus())
+    expect(document.activeElement).toBe(find('file'))
   })
 })

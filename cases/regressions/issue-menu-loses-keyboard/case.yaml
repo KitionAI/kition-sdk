@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-menu-loses-keyboard
+feature: sdk.editor.typing-focus
+intent: A menu opened with the mouse while a tool takes text keeps the keyboard until it closes, and then the text sink has it again. The sink took it back in the frame after the click, so the arrows moved Sheet's active cell behind its open File menu, and Sheet's file test (EXP-C33) lost the Enter pressed on File, Export when that frame came late.
+layer: gate
+source:
+  kind: issue
+  from: Kition Sheet browser tests, web/tests/gate-file.mjs EXP-C27/C33/C35
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/TextSink.test.tsx, -t, a menu opened with the pointer]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

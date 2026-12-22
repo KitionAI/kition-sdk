@@ -18,6 +18,9 @@ function editingElsewhere(sink: HTMLTextAreaElement | null) {
   return focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement || focused instanceof HTMLSelectElement || (focused instanceof HTMLElement && focused.isContentEditable)
 }
 
+/** An open menu the person is in: its rows hold the keyboard until it closes. */
+const inMenu = (element: EventTarget | null) => element instanceof Element && element.closest('[role="menu"]') != null
+
 /** The input method's cursor in the composition `text`, in characters: where `field` has it, else at the end. */
 function cursorIn(field: HTMLTextAreaElement, text: string) {
   const length = Array.from(text).length
@@ -34,13 +37,26 @@ export function TextSink({ active, onText, onKey, onCompose }: { active: boolean
   useEffect(() => {
     if (!active) return
     let pending: number | undefined
+    // A press opened a menu, which has the keyboard: the sink takes it back when the menu gives it up.
+    let afterMenu = false
     const focus = () => {
       pending = undefined
       // An embedded editor must not steal keyboard focus from its host or another
       // iframe when activation or a deferred pointer callback finishes loading.
-      if (document.hasFocus() && !editingElsewhere(field.current)) field.current?.focus({ preventScroll: true })
+      if (!document.hasFocus() || editingElsewhere(field.current)) return
+      // The click that ends in this frame may have opened a menu: its first row has the keyboard,
+      // and the arrows, Enter and Escape are the menu's while it is open.
+      afterMenu = inMenu(document.activeElement)
+      if (!afterMenu) field.current?.focus({ preventScroll: true })
     }
     focus()
+    // The menu closed (Escape, a choice, a press outside) and gives the focus to the button that
+    // opened it, or elsewhere: typing goes to the document again, as before the menu opened.
+    const onFocusIn = (event: FocusEvent) => {
+      if (!afterMenu || inMenu(event.target)) return
+      afterMenu = false
+      if (event.target !== field.current) focus()
+    }
     // A click on the canvas moves focus away; the next frame brings it back while typing, unless
     // the click put the caret in another field.
     const onPointerUp = () => {
@@ -58,7 +74,9 @@ export function TextSink({ active, onText, onKey, onCompose }: { active: boolean
     }
     window.addEventListener('pointerup', onPointerUp)
     window.addEventListener('mousedown', onMouseDown, true)
+    document.addEventListener('focusin', onFocusIn)
     return () => {
+      document.removeEventListener('focusin', onFocusIn)
       window.removeEventListener('pointerup', onPointerUp)
       window.removeEventListener('mousedown', onMouseDown, true)
       if (pending !== undefined) cancelAnimationFrame(pending)
