@@ -149,29 +149,54 @@ for (const [type, def] of Object.entries(schema.types)) {
   emit(`}`)
 }
 
-/** A DeepSeek Harness value spec as a TypeScript type. */
+/** The union of `types`: each once, and `Json` alone when any form is any value. */
+const union = (types) => (types.includes('Json') ? 'Json' : [...new Set(types)].join(' | '))
+
+/** A value spec of a command's parameters (`ParameterSchemaSpec`, KHP A5) as a TypeScript type. */
 function valueType(spec) {
   if (!spec || typeof spec !== 'object') return 'Json'
+  if (Object.hasOwn(spec, 'const')) return JSON.stringify(spec.const)
   if (Array.isArray(spec.enum) && spec.enum.length) return spec.enum.map((value) => JSON.stringify(value)).join(' | ')
+  if (Array.isArray(spec.oneOf) && spec.oneOf.length) return union(spec.oneOf.map((form) => valueType(withShared(spec, form))))
   switch (spec.type) {
     case 'string':
+    // A file parameter (KHP A28) takes the file's name: a path, or the handle the host granted.
+    case 'file':
       return 'string'
     case 'integer':
     case 'number':
       return 'number'
     case 'boolean':
       return 'boolean'
+    case 'null':
+      return 'null'
     case 'array':
       return `Array<${valueType(spec.items)}>`
     case 'object': {
-      if (!spec.properties) return '{ [key: string]: Json }'
-      const required = new Set(Object.entries(spec.properties).filter(([, inner]) => inner?.required === true).map(([name]) => name))
-      const fields = Object.entries(spec.properties).map(([name, inner]) => `${key(name)}${required.has(name) ? '' : '?'}: ${valueType(inner)}`)
+      const others = spec.additionalProperties
+      if (!spec.properties) return `{ [key: string]: ${others && typeof others === 'object' ? valueType(others) : 'Json'} }`
+      // A member is required by its own `required: true`, or by JSON Schema's list on the object.
+      const listed = Array.isArray(spec.required) ? spec.required : []
+      const fields = Object.entries(spec.properties).map(([name, inner]) => member(name, inner, inner?.required === true || listed.includes(name)))
+      // Members the schema does not name are taken too; `unknown` holds beside every named one.
+      if (others) fields.push('[key: string]: unknown')
       return `{ ${fields.join('; ')} }`
     }
     default:
       return 'Json'
   }
+}
+
+/** One form of `spec.oneOf`, with the members `spec` gives every object form. */
+function withShared(spec, form) {
+  if (!spec.properties || form?.type !== 'object') return form
+  return { ...form, properties: { ...spec.properties, ...form.properties }, additionalProperties: form.additionalProperties ?? spec.additionalProperties }
+}
+
+/** A named member with its description. */
+function member(name, spec, required) {
+  const doc = spec?.description ? `/** ${ascii(spec.description)} */ ` : ''
+  return `${doc}${key(name)}${required ? '' : '?'}: ${valueType(spec)}`
 }
 
 // A schema type named `Record` (kit.table) shadows TypeScript's own in this module.
@@ -195,10 +220,7 @@ if (commands.length) {
       emit(`  ${JSON.stringify(command.id)}: ${noParams}`)
       continue
     }
-    const fields = properties.map(([name, spec]) => {
-      const doc = spec?.description ? `/** ${ascii(spec.description)} */ ` : ''
-      return `${doc}${key(name)}${spec?.required === true ? '' : '?'}: ${valueType(spec)}`
-    })
+    const fields = properties.map(([name, spec]) => member(name, spec, spec?.required === true))
     emit(`  ${JSON.stringify(command.id)}: { ${fields.join('; ')} }`)
   }
   emit(`}`)

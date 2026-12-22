@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-store-read-between-commits
+feature: sdk.host.document-store
+intent: >-
+  A read of a document's stored data beside another process's commit answered the new comments with
+  the old state or no generation, or called the data damaged. What it answers is of one commit.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/kition-document-store/src/tests.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-document-store, filter: a_read_ }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"
+timeout_s: 600

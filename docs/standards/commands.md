@@ -195,7 +195,6 @@ Wrong: `{ "on": ["$chart"], "params": { "ids": ["$chart"] } }` names the object 
 | P6 (Table) | kition-table `commands.json` | `file.importCsv`, `file.previewImport` and `file.runImport` take the text as `content`. |
 | P7 (Slide, CAD) | kition-slide engine (`cmd/format.rs`); kition-cad engine (`cmd/settings.rs`) | Slide's `format.bold` and `format.italic` and CAD's `drafting.ortho` take `on` instead of `value`. |
 | P8 (kits) | kits whose schemas are converted from notation | A converted schema marks no parameter required unless the command opts in ([A6a](../platform/kits/engine.md#command-schemas-from-kit-command-notation)). |
-| F6 (kition-sdk) | `packages/script/kits/*.ts` | The checked-in typings are older than the kits' catalogues and still hold renamed ids, such as Board's `template.insert` and Note's `template.expand`. |
 
 ## Changes
 

@@ -243,6 +243,7 @@ export {
 export { loadPhrases, parsePhrases, parseRustPhrases, catalogNames, withPhrases, type Phrases } from './phrases'
 export { COMMAND_FALLBACK_ICON, commandIcon, registerCommandIcons, toolIcon } from './toolIcons'
 export { AUTOSAVE_MS, autosaveSwitch, type AutosaveOptions } from './frame/Autosave'
+export type { AgentAttachments, ReadAgentAttachments } from './agentAttachments'
 export { ASSET_REF_PREFIX, assetHashOf, assetRef, assetUrl, getAsset, hostKeepsAssets, putAsset, putAssetRef } from './assets'
 export { documentAssetHashes, holdNewDialog, instantiatedName, instantiateTemplate, isTemplateService, KitTemplateError, listTemplates, newDocumentFlow, openTemplate, packTemplate, saveAsTemplate, scanAssetHashes, templateAssetStore, templateFormatOf, templateGestureAllowed, templateNow, unpackTemplatePackage, type InstantiateTemplateOptions, type KitInstantiatedTemplate, type KitManifestFormat, type KitPackageObject, type KitTemplateAssetRef, type KitTemplateEngine, type KitTemplateHost, type KitTemplatePackage, type KitTemplateService } from './templates'
 export { templateGroups, useTemplates, type TemplateGroup, type TemplatesController } from './useTemplates'

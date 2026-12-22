@@ -3,7 +3,7 @@ layer: standard
 summary: A kit's attachments: documents hold only kition-asset references, the host keeps the bytes, and a copy sent away is one package.
 read-when: You add a way to insert, show or export a picture, video, sound or file in a kit, or write a host's attachment store or package code.
 rules: R1-R5, H1-H3, P1-P5, K1-K5, I1-I5
-checked-by: crates/kition-kdm/src/asset.rs; crates/kition-document-store/src/objects.rs; crates/kition-package/src/tests.rs; packages/kit-editor/src/assets.test.ts; packages/kit-editor/src/templates.test.ts; crates/kition-headless/src/template_ready.rs; crates/kition-kits/src/template_store.rs; crates/kition-cli/tests/template.rs
+checked-by: crates/kition-kdm/src/asset.rs; crates/kition-document-store/src/objects.rs; crates/kition-package/src/tests.rs; packages/kit-editor/src/assets.test.ts; packages/kit-editor/src/useKitSession.test.tsx; packages/kit-editor/src/templates.test.ts; crates/kition-headless/src/template_ready.rs; crates/kition-kits/src/template_store.rs; crates/kition-cli/tests/template.rs
 deeper: document-data.md, ../platform/sets/model.md, ../platform/reference/ui-protocol.md#7k-host-services-and-comment-anchors-capabilities-serviceid-comment-anchors, ../sdk/document-data.md#sending-a-document-to-someone-else
 ---
 
@@ -60,10 +60,10 @@ format (`.docx`, `.html`, ...) is not a package: the attachments go in as that f
 
 | # | Rule | Checked by |
 | --- | --- | --- |
-| K1 | **Every attachment that enters goes through `putAsset`**: insert, paste, drop, a copy from a web page, a generated picture. The document then holds `kition-asset:<hash>`. | review: each kit's attachment tests (Board's `pictures.mjs` and `editing.mjs`) |
+| K1 | **Every attachment that enters goes through `putAsset`**: insert, paste, drop, a copy from a web page, a generated picture, an agent's command that brings bytes. The document then holds `kition-asset:<hash>`. For an agent's command in an open editor the kit gives `useKitSession` its `agentAttachments`, which calls `putAssetRef` for it. | `packages/kit-editor/src/useKitSession.test.tsx` (an agent's command that brings an attachment); review: each kit's attachment tests (Board's `pictures.mjs` and `editing.mjs`) |
 | K2 | **Showing, previewing and exporting read bytes through `getAsset` or `assetUrl`**, in one resolver per kit. | review: each kit's attachment tests (Board's `pictures.mjs`) and the kit's resolver |
 | K3 | **A kit's file holds no attachment bytes in place of a reference** (no table of blobs in the format). The one exception is a self-contained Kition container (a `.k*` file written where no host keeps attachments: a headless run, a fixture, a drawing opened from a package): it may carry a copy of the bytes as top-level `assets/<hash>` entries beside the references, and such a copy counts only while its bytes hash to its name. | `crates/kition-package/src/tests.rs` and `packages/kit-editor/src/templates.test.ts` (embedded objects); review against `KitModel` M25, M30 |
-| K4 | **Without the host's asset services a kit refuses the insert and says why.** Inserting needs both `asset.put` and `asset.get`, so the reference can be read back; with `asset.put` alone `putAsset` keeps nothing and answers `null`. Reading needs only `asset.get`. A kit never falls back to writing the bytes into the document. A headless run, which has no host that keeps attachments, may insert into a self-contained Kition container, as K3 says: the bytes are the session's until the file is written with the reference and its `assets/<hash>` entry. | `packages/kit-editor/src/assets.test.ts` (no insert through `asset.put` alone); review: each kit's attachment tests (Board's `pictures.mjs` covers the missing store and its notice) |
+| K4 | **Without the host's asset services a kit refuses the insert and says why.** Inserting needs both `asset.put` and `asset.get`, so the reference can be read back; with `asset.put` alone `putAsset` keeps nothing and answers `null`. Reading needs only `asset.get`. A kit never falls back to writing the bytes into the document. A headless run, which has no host that keeps attachments, may insert into a self-contained Kition container, as K3 says: the bytes are the session's until the file is written with the reference and its `assets/<hash>` entry. | `packages/kit-editor/src/assets.test.ts` (no insert through `asset.put` alone); `packages/kit-editor/src/useKitSession.test.tsx` (an agent's command refused, with the reason); review: each kit's attachment tests (Board's `pictures.mjs` covers the missing store and its notice) |
 | K5 | **A kit's tests cover attachments**: after an insert the document holds a reference and the host the bytes; the picture shows again from the host; without the services the insert is refused with the notice. | review: each kit's `docs/quality.md` and attachment tests |
 
 ### A new document from a template
@@ -125,6 +125,28 @@ if (image === null) throw new PicturesUnavailable(t('picturesUnavailable')) // K
 await run('image.insert', { image }) // { asset: "kition-asset:9f86...", mime: "image/png", name: "logo.png", size: 48213 }
 ```
 
+An agent's command that adds an attachment to a document open in an editor. The engine runs in a
+worker and reaches no host, so the session keeps the bytes before the engine runs the command: the
+kit says which bytes the command brings, and which params name them once they are kept.
+
+```ts
+const SESSION: KitSessionOptions = {
+  agentAttachments: (command, params) =>
+    command === 'attachment.add' && typeof params.data === 'string'
+      ? {
+          files: [{ bytes: base64ToBytes(params.data), mime: String(params.mime), name: String(params.name) }],
+          // What the engine runs: the reference in place of the bytes.
+          params: ([asset]) => ({ table: params.table, record: params.record, field: params.field, asset }),
+        }
+      : null,
+}
+```
+
+It runs so in an `ai/run`, a `model/batch` and a premise plan, on the document and on the agent's
+draft. Without both services the step fails with the reason `unsupported` and says that the host
+keeps no attachments (K4); nothing of it ran. A person's command and the host's own change are never
+asked about: the kit's own interface calls `putAssetRef`.
+
 ## Departures today
 
 | Rule | Where | What it does instead |
@@ -144,3 +166,4 @@ await run('image.insert', { image }) // { asset: "kition-asset:9f86...", mime: "
 | 2026-12-20 | P2: the package is `kition-package/2`; a manifest naming any other format, `kition-package/1` included, is refused. |
 | 2026-12-21 | Departures: Table builds and parses `kition-asset:` references with the SDK's helpers (R5). |
 | 2026-12-21 | K4 says what K3 lets a headless run do; the Table departure is gone. |
+| 2026-12-22 | K1, K4: an agent's command in an open editor keeps its attachments through the session's `agentAttachments`. |

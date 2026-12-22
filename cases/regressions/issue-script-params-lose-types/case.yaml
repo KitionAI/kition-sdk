@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-script-params-lose-types
+feature: sdk.object-model.published
+intent: >-
+  The generator of the kits' command types wrote `Json` for a parameter with alternatives, null, a
+  file or a constant, and dropped the nested required members and the open objects of a schema.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: packages/script/test/generateKit.test.ts
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/script/test/generateKit.test.ts] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-22"
+timeout_s: 60

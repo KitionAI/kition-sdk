@@ -286,7 +286,8 @@ Requirements:
   passed to `context.set` as the step's `part` unchanged, and `slide`, `page`,
   `sheet`, `slideId` and `pageId` are `invalid-params` for an agent, saying the
   one form. A kit that declares it declares no `agent.parts`; its diagnostics
-  name the part in `target.part` (the id), not `page` or `slide`, and the
+  name the part in `target.part` (the id), not `page`, `slide` or `sheet`, and an
+  inspect given such a `target` goes to that part. The
   paragraphs `<prefix>_inspect` lists carry each one's `id` from the kit's
   `file.inspect` blocks.
 

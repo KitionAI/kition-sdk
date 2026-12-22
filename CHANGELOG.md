@@ -5,6 +5,20 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- An agent's batch in an open editor holds a lease for the objects its `create`, `set`, `delete` and
+  other object operations write, and is refused while another session holds one of them. A kit names
+  them with `useKitSession`'s `agentObjectScopes`; otherwise the batch holds the whole document.
+- `useKitSession`'s `agentAttachments`: an agent's command that brings an attachment has the host keep
+  its bytes and runs with the `kition-asset:` reference, in a run, a batch and a draft. A host
+  without `asset.put` and `asset.get` refuses it and says why.
+- `kition-document-store`: what a read answers is of one commit while another process commits; a
+  commit seen halfway is no longer read as damaged data, or as comments with no generation.
+- `<prefix>_create` takes `kind` (the `id` of one of the kit's `creates`) and `from` (a template file).
+- An inspect takes a diagnostic's `target` as it is: `objectId`, `path` and `cell` are listed, and the
+  `part` of a kit that names parts by id is the part read.
+- `@kition/sdk/script`: the kits' parameter types keep alternatives (`oneOf`), `null`, files, constants,
+  nested required members and open objects, which were typed `Json` or lost. They are generated from
+  the published kit packages again.
 - `kition-document-store`: a moved older store's data has a generation, so a writer that read
   nothing no longer replaces it, and headless kits move an older store before they first read it.
   The drafts folder and its lock refuse a link that leads out of the store.

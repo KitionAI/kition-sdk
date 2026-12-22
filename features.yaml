@@ -1128,6 +1128,7 @@ features:
       - crates/kition-kits/tests/document_data.rs
       - crates/kition-kit-mock/src/kit.rs
     cases:
+      - regressions/issue-create-kind-from
       - regressions/issue-outside-change-stale-document
       - regressions/issue-photo-source-placement
       - regressions/issue-rollback-uncertain
@@ -1163,6 +1164,7 @@ features:
       - docs/platform/reference/kit-process-protocol.md
       - docs/platform/reference/contract.md
     cases:
+      - regressions/issue-inspect-diagnostic-target
       - regressions/issue-check-context-editor-state
       - regressions/issue-declared-part-noun
       - regressions/issue-editor-run-context
@@ -1473,6 +1475,7 @@ features:
       - crates/kition-kits/tests/editor_only.rs
       - crates/kition-kits/tests/fixtures/live-runs.json
       - packages/kit-editor/src/useKitSession.ts
+      - packages/kit-editor/src/agentAttachments.ts
       - packages/kit-editor/src/engine/kitEngine.ts
       - packages/kit-editor/src/engine/kitEngine.worker.ts
       - crates/kition-kits/tests/fixtures/live-context.json
@@ -1494,6 +1497,8 @@ features:
       - crates/kition-kits/src/tools/guard.rs
       - packages/gateway-page/src/page/bridge.ts
     cases:
+      - regressions/issue-agent-attachment-in-editor
+      - regressions/issue-agent-batch-object-lease
       - regressions/issue-agent-batch-lease
       - regressions/issue-agent-own-undo-scope
       - regressions/issue-draft-call-state
@@ -1619,8 +1624,11 @@ features:
       - packages/script/kits/note.ts
       - packages/script/kits/index.ts
       - packages/script/scripts/sync-kits.mjs
+      - packages/script/scripts/generate-kit.mjs
       - packages/script/test/kits.test.ts
+      - packages/script/test/generateKit.test.ts
     cases:
+      - regressions/issue-script-params-lose-types
       - regressions/issue-agent-design-schema
     since: "2026-11-16"
   - id: sdk.kdm.encoding
@@ -2447,6 +2455,7 @@ features:
     paths:
       - crates/kition-document-store/**
     cases:
+      - regressions/issue-store-read-between-commits
       - sdk.host.document-store/store
       - regressions/issue-commit-after-takeover
       - regressions/issue-damaged-checkpoint-state

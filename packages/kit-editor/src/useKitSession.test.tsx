@@ -761,6 +761,50 @@ describe('useKitSession', () => {
       expect(calls).toEqual(['acquire * -', 'batch'])
     })
 
+    // regressions/issue-agent-batch-object-lease
+    it("holds the leases the kit names for the objects an agent's batch writes, once each, and lets them go after", async () => {
+      const asked = vi.fn((op: Record<string, unknown>) => (op.op === 'delete' ? ['shape:2', 'shape:3'] : [`${op.target}`]))
+      const { hostPeer, calls } = await batched({ agentLeaseScope: () => 'shape:9', agentObjectScopes: asked })
+      const ops = [{ op: 'set', target: 'shape:1', field: 'x', value: 1 }, { op: 'raw', target: 'shape:1' }, { op: 'delete', target: 'shape:2' }, { op: 'command', id: 'layer.new' }]
+      await act(async () => {
+        await hostPeer.request('model/batch', { ops })
+      })
+      expect(asked.mock.calls.map(([op]) => op.op)).toEqual(['set', 'raw', 'delete'])
+      expect(calls).toEqual(['acquire shape:1 -', 'acquire shape:2 -', 'acquire shape:3 -', 'acquire shape:9 -', 'batch', 'release shape:9', 'release shape:3', 'release shape:2', 'release shape:1'])
+    })
+
+    it("holds the whole document for an agent's object operation the kit cannot place", async () => {
+      const create = { op: 'create', type: 'Shape', in: 'root.shapes', fields: {} }
+      const failing = () => {
+        throw new Error('no such object')
+      }
+      for (const options of [{}, { agentLeaseScope: rewrites }, { agentObjectScopes: () => null }, { agentObjectScopes: () => [] }, { agentObjectScopes: failing }] as KitSessionOptions[]) {
+        const { hostPeer, calls } = await batched(options)
+        await act(async () => {
+          await hostPeer.request('model/batch', { ops: [{ op: 'command', id: 'layer.new' }, create] })
+        })
+        expect(calls).toEqual(['acquire * -', 'batch', 'release *'])
+      }
+    })
+
+    it("refuses an agent's object operation on what another session holds, and one it cannot place while anything is held", async () => {
+      const bob: KitLease = { scope: 'shape:1', holder: { principalId: 'p2', name: 'Bob', self: false } }
+      const { hostPeer, calls, notices } = await batched({ agentLeaseScope: rewrites, agentObjectScopes: (op) => (op.op === 'create' ? null : [`${op.target}`]) })
+      hostPeer.notify('lease/changed', { leases: [bob] })
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+      const send = (ops: Array<Record<string, unknown>>) => act(async () => hostPeer.request('model/batch', { ops }).catch((error: unknown) => error))
+      const free = { op: 'set', target: 'shape:2', field: 'x', value: 1 }
+      const held = await send([free, { op: 'delete', target: 'shape:1' }])
+      expect((held as KitRpcError).message).toContain('Bob holds the lease on `shape:1`')
+      expect((held as KitRpcError).data).toMatchObject({ index: 1 })
+      const unplaced = await send([{ op: 'create', type: 'Shape', in: 'root.shapes', fields: {} }])
+      expect((unplaced as KitRpcError).data).toMatchObject({ index: 0 })
+      expect(calls).toEqual([])
+      expect(notices).toHaveLength(2)
+      await send([free])
+      expect(calls).toEqual(['acquire shape:2 -', 'batch', 'release shape:2'])
+    })
+
     it('releases the lease when the step fails', async () => {
       const { hostPeer, calls, session } = await leased({ agentLeaseScope: rewrites })
       session.run.mockImplementation(async (id: string) => {
@@ -851,6 +895,82 @@ describe('useKitSession', () => {
       expect(leasing.calls).toEqual([])
       expect(scope).not.toHaveBeenCalled()
       expect(draftRan).toEqual([])
+    })
+  })
+
+  // regressions/issue-agent-attachment-in-editor
+  describe("an agent's command that brings an attachment (agentAttachments)", () => {
+    const HASH = 'c'.repeat(64)
+    const asset = { asset: `kition-asset:${HASH}`, mime: 'text/plain', name: 'a.txt', size: 2 }
+    const agentAttachments: KitSessionOptions['agentAttachments'] = (id, params) =>
+      id === 'layer.new' && typeof params.data === 'string'
+        ? { files: [{ bytes: new TextEncoder().encode(params.data), mime: 'text/plain', name: 'a.txt' }], params: ([kept]) => ({ table: params.table, asset: kept }) }
+        : null
+    const given = { command: 'layer.new', params: { table: 'table:1', data: 'hi' } }
+    const engineParams = { table: 'table:1', asset }
+
+    async function keeping(services: string[], options: KitSessionOptions = {}) {
+      const mounted = await mount(undefined, false, false, { agentAttachments, ...options }, null, services)
+      const put: Array<Record<string, unknown>> = []
+      mounted.hostPeer.handle('host/service', (request) => {
+        put.push(request as never)
+        return { hash: HASH } as never
+      })
+      const batch = vi.fn(async () => ({ refs: {}, results: [null], loaded: [] }))
+      Object.assign(mounted.doc.info, { model: { schema: null } })
+      Object.assign(mounted.session, { model: { batch } })
+      const premiseRead = vi.fn(async () => ({}))
+      Object.assign(mounted.doc, { premiseRead })
+      return { ...mounted, put, batch, premiseRead }
+    }
+    const both = ['service:asset.put', 'service:asset.get']
+
+    it('has the host keep the bytes and gives the engine the reference: in a run, a batch and a plan', async () => {
+      const { hostPeer, session, put, batch, premiseRead } = await keeping(both)
+      await act(async () => {
+        await hostPeer.request('ai/run', { steps: [given, { command: 'image.crop', params: { x: 1 } }], save: false })
+      })
+      expect(put).toEqual([{ service: 'asset.put', params: { bytes: expect.anything(), mime: 'text/plain', name: 'a.txt' } }])
+      expect([...((put[0]?.params as { bytes: Uint8Array }).bytes)]).toEqual([104, 105])
+      expect(session.run.mock.calls.map(([id, params]) => [id, params])).toEqual([['layer.new', engineParams], ['image.crop', { x: 1 }]])
+      const op = { op: 'command', id: given.command, params: given.params }
+      await act(async () => {
+        await hostPeer.request('model/batch', { ops: [op] })
+        await hostPeer.request('ai/premise', { method: 'plan', params: { action: 'begin', ops: [op], steps: [given], step: 1 } })
+      })
+      expect(batch).toHaveBeenCalledWith({ ops: [{ ...op, params: engineParams }] })
+      expect(premiseRead).toHaveBeenCalledWith('plan', { action: 'begin', ops: [{ ...op, params: engineParams }], steps: [{ ...given, params: engineParams }], step: 1 })
+    })
+
+    it("does the same on the agent's draft", async () => {
+      const { hostPeer, draftEngine, put } = await keeping(both)
+      await act(async () => {
+        await hostPeer.request('ai/run', { steps: [given], save: false, draft: true })
+      })
+      expect(put).toHaveLength(1)
+      expect(draftEngine.execute).toHaveBeenCalledWith('layer.new', engineParams, expect.objectContaining({ kind: 'agent' }))
+    })
+
+    it('refuses the command and says why where the host keeps no attachments, or cannot give them back', async () => {
+      for (const services of [[], ['service:asset.put'], ['service:asset.get']]) {
+        const { hostPeer, session, put, batch } = await keeping(services)
+        const failure = (await act(async () => hostPeer.request('ai/run', { steps: [given], save: false }).catch((error: unknown) => error))) as KitRpcError
+        expect(failure.message).toContain('it does not offer both asset.put and asset.get')
+        expect(failure.data).toMatchObject({ reason: 'unsupported', command: 'layer.new', step: 0 })
+        const refused = (await act(async () => hostPeer.request('model/batch', { ops: [{ op: 'command', id: given.command, params: given.params }] }).catch((error: unknown) => error))) as KitRpcError
+        expect(refused.message).toContain('it does not offer both asset.put and asset.get')
+        expect(refused.data).toMatchObject({ code: 'command-failed', index: 0 })
+        expect([put, session.run.mock.calls, batch.mock.calls]).toEqual([[], [], []])
+      }
+    })
+
+    it("leaves the host's own change as it is", async () => {
+      const { hostPeer, session, put } = await keeping(both)
+      await act(async () => {
+        await hostPeer.request('ai/run', { steps: [given], save: false, origin: 'system' })
+      })
+      expect(put).toEqual([])
+      expect(session.run.mock.calls[0]?.[1]).toEqual(given.params)
     })
   })
 

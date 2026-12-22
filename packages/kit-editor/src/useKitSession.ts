@@ -23,6 +23,7 @@ import { kitLeases, notifyLeaseRefusal, type KitLeases, type LeaseOptions, type 
 import { KIT_UI_CATALOGS } from './editor'
 import { createStrings } from './strings'
 import { refusedParam } from './editorOnly'
+import { withKeptAttachments, type ReadAgentAttachments } from './agentAttachments'
 import { diagnosticsOut, holdsTime, paramsInTicks, secondsOut } from './agentTimes'
 import { answersId, BoundNames, StepNameError, STEP_NAMES_CAPABILITY, stepNames, topCreated } from './stepNames'
 
@@ -241,6 +242,25 @@ export type KitSessionOptions = {
    * never shared until the person merges it. An error asking counts as no lease.
    */
   agentLeaseScope?: (command: string, params: Record<string, unknown>, engine: KitEngine) => string | null | Promise<string | null>
+  /**
+   * The leases an agent's object operation in a batch (`create`, `set`, `delete`, `raw` and every
+   * other `op` but `command`) must hold on the live document, for a kit that can name them: the
+   * scopes, as the kit names them for a person's edit, of every object the operation changes,
+   * creates in, moves or deletes with what is under it. `op` is the operation as the agent sent it,
+   * so its `target` may name an object an earlier operation creates (`$name`). Without this option,
+   * and whenever it answers `null` or no scope or throws, the batch takes the whole document (`*`):
+   * more than it needs, never less. Not asked when the host serves no leases or for the draft.
+   */
+  agentObjectScopes?: (op: Record<string, unknown>, engine: KitEngine) => readonly string[] | null | Promise<readonly string[] | null>
+  /**
+   * Reads the attachments an agent's command brings (its bytes, decoded), for a kit with such a
+   * command. The session has the host keep them (`asset.put`) and runs the command with the params
+   * the kit makes from their references; through a host that offers not both `asset.put` and
+   * `asset.get` the command is refused (`unsupported`) and nothing is added (kit-assets K4). Asked
+   * for each agent command, in a run, a batch and a premise plan, on the document and the draft
+   * alike; never for the person's commands or the host's own changes.
+   */
+  agentAttachments?: ReadAgentAttachments
   /** One renewal's length for an agent step's lease (milliseconds, `host/leaseAcquire`'s `ttl`); the host's own by default. */
   agentLeaseTtl?: number
   /**
@@ -651,6 +671,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
               const reads = !UNDO_OR_REDO.has(step.command) && menus.current.commands?.get(step.command)?.mutates === false
               return run(step.command, step.params ?? {}, null, { ...options(step.context ?? null), ...(reads ? { reads: true } : {}) })
             }
+            if (by.by === 'agent') step = { ...step, params: await keptParams(step.command, step.params, open) }
             result = await leasedStep(open, step.command, step.params ?? {}, index, runStep, by)
           } catch (error) {
             if (error instanceof KitRpcError && (error.data as { reason?: unknown } | undefined)?.reason === LEASE_HELD_REASON) throw error
@@ -774,6 +795,50 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       )
       return next
     }
+    /** What the engine runs for an agent's `command`: its params, their attachments kept by the host (`agentAttachments`). */
+    const keptParams = (command: string, params: Record<string, unknown> | undefined, engine: KitEngine) =>
+      withKeptAttachments(host, latestOptions.current.agentAttachments, command, params ?? {}, engine)
+    /** A batch's operations with their commands' attachments kept by the host; one it cannot keep fails the batch at its operation. */
+    const keptOps = async (ops: readonly unknown[], engine: KitEngine): Promise<unknown[]> => {
+      if (!latestOptions.current.agentAttachments) return [...ops]
+      const kept: unknown[] = []
+      for (const [index, given] of ops.entries()) {
+        const op = given as { op?: unknown; id?: unknown; params?: unknown } | null
+        if (op?.op !== 'command' || typeof op.id !== 'string') {
+          kept.push(given)
+          continue
+        }
+        try {
+          kept.push({ ...op, params: await keptParams(op.id, op.params as Record<string, unknown> | undefined, engine) })
+        } catch (error) {
+          throw new KitModelError({ code: 'command-failed', index, message: errorText(error) })
+        }
+      }
+      return kept
+    }
+    /** A premise plan's request (`ops`, then `steps`) as `keptOps` and `keptParams` make it; one that fails is that step's own error. */
+    const keptPlan = async (params: Record<string, unknown>, engine: KitEngine): Promise<Record<string, unknown>> => {
+      const ops = Array.isArray(params?.ops) ? params.ops : null
+      const steps = Array.isArray(params?.steps) ? (params.steps as Array<{ command: string; params?: Record<string, unknown> }>) : null
+      const planned = { ...params }
+      if (ops) {
+        planned.ops = await keptOps(ops, engine).catch((error: unknown) => {
+          throw error instanceof KitModelError ? new KitPlanStepError(error.data.index ?? 0, undefined, error) : error
+        })
+      }
+      if (steps) {
+        const kept: unknown[] = []
+        for (const [index, step] of steps.entries()) {
+          try {
+            kept.push({ ...step, params: await keptParams(step.command, step.params, engine) })
+          } catch (error) {
+            throw new KitPlanStepError((ops?.length ?? 0) + index, step.command, error)
+          }
+        }
+        planned.steps = kept
+      }
+      return planned
+    }
     /** The lease the kit says an agent's command needs (`agentLeaseScope`); empty when none. */
     const agentScope = async (open: KitEngine, command: string, params: Record<string, unknown>): Promise<string> => {
       try {
@@ -782,30 +847,45 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         return ''
       }
     }
+    /** The leases an object operation of a batch needs (`agentObjectScopes`): the whole document unless the kit names them. */
+    const objectScopes = async (open: KitEngine, op: Record<string, unknown>): Promise<readonly string[]> => {
+      try {
+        const scopes = (await latestOptions.current.agentObjectScopes?.(op, open)) ?? []
+        return scopes.length && scopes.every((scope) => typeof scope === 'string' && scope !== '') ? scopes : ['*']
+      } catch {
+        return ['*']
+      }
+    }
     /**
-     * Runs an agent's batch on the live document, one change, under every lease its commands need:
-     * all are held before it runs, and it does not run when another session has one. Its operations
-     * on objects name no lease, so they are refused only while another session holds the whole document.
+     * Runs an agent's batch on the live document, one change, under every lease its commands and
+     * its operations on objects need: all are held before it runs, and it does not run when
+     * another session has one. One that needs the whole document asks for that alone.
      */
-    const leasedBatch = async <R,>(open: KitEngine, ops: ReadonlyArray<{ op?: unknown; id?: unknown; params?: unknown }>, batch: () => Promise<R>, byAgent: boolean): Promise<R> => {
-      const leases = latestOptions.current.agentLeaseScope ? kitLeases(host) : null
+    const leasedBatch = async <R,>(open: KitEngine, ops: ReadonlyArray<Record<string, unknown>>, batch: () => Promise<R>, byAgent: boolean): Promise<R> => {
+      // A kit that names no scopes for commands still takes them for the objects it writes.
+      const leasing = latestOptions.current.agentLeaseScope != null || ops.some((op) => op?.op !== 'command')
+      const leases = leasing ? kitLeases(host) : null
       if (!leases?.available) return batch()
       const ttl = latestOptions.current.agentLeaseTtl
       const wanted = new Map<string, number>()
       for (const [index, op] of ops.entries()) {
-        const scope = op.op === 'command' && typeof op.id === 'string' ? await agentScope(open, op.id, (op.params ?? {}) as Record<string, unknown>) : ''
-        if (!wanted.has(scope)) wanted.set(scope, index)
+        const command = op?.op === 'command'
+        const scopes = !command ? await objectScopes(open, op) : typeof op.id === 'string' ? [await agentScope(open, op.id, (op.params ?? {}) as Record<string, unknown>)] : ['']
+        for (const scope of scopes) if (!wanted.has(scope)) wanted.set(scope, index)
+      }
+      const whole = wanted.get('*')
+      const needed: Array<[string, number]> = whole === undefined ? [...wanted] : [['*', whole]]
+      const refuse = (index: number) => (held: string, holder: KitLease['holder'] | null) => {
+        if (byAgent) notifyLeaseRefusal(host, holder, 'warning', strings('agentLeaseHeld', { name: holder?.name || strings('someone') }))
+        return new KitModelError({ code: 'command-failed', index, message: `operation ${index} is not allowed: ${holder?.name || 'another session'} holds the lease on \`${held}\`; nothing was run` })
+      }
+      // Known to be held already: refused before anything is asked for.
+      for (const [scope, index] of needed) {
+        const other = scope ? leases.heldByOther(scope) : null
+        if (other) throw refuse(index)(other.scope, other.holder)
       }
       // From the last scope inward, so the first operation's lease is asked for first.
-      const run = [...wanted].reduceRight<() => Promise<R>>(
-        (inner, [scope, index]) =>
-          () =>
-            withAgentLease(leases, scope, true, ttl, inner, (held, holder) => {
-              if (byAgent) notifyLeaseRefusal(host, holder, 'warning', strings('agentLeaseHeld', { name: holder?.name || strings('someone') }))
-              return new KitModelError({ code: 'command-failed', index, message: `operation ${index} is not allowed: ${holder?.name || 'another session'} holds the lease on \`${held}\`; nothing was run` })
-            }),
-        batch,
-      )
+      const run = needed.reduceRight<() => Promise<R>>((inner, [scope, index]) => () => withAgentLease(leases, scope, true, ttl, inner, refuse(index)), batch)
       return run()
     }
     /**
@@ -847,9 +927,10 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           const name = names[index] ?? null
           const since = await namedSince(engine, name)
           try {
-            result = await engine.execute(step.command, step.params ?? {}, origin, ...(own ? [{ state: own, set: step.context ?? null }] : []))
+            result = await engine.execute(step.command, await keptParams(step.command, step.params, engine), origin, ...(own ? [{ state: own, set: step.context ?? null }] : []))
           } catch (error) {
             if (error instanceof KitParamsError) throw new KitRpcError(-32000, `step ${index} (\`${step.command}\`) failed on the draft: ${error.message}`, { reason: INVALID_PARAMS_REASON, command: step.command, step: index, errors: error.errors })
+            if (error instanceof KitEngineRefusal) throw new KitRpcError(-32000, `step ${index} (\`${step.command}\`) failed on the draft: ${error.message}`, { reason: error.reason, command: step.command, step: index })
             throw new Error(`step ${index} (\`${step.command}\`) failed on the draft: ${errorText(error)}`)
           }
           let parsed: unknown = result
@@ -918,7 +999,10 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     peer.handle('ai/changes', (params) => kdmStateCall(() => latest.current.model.changes(String(params?.since ?? ''))))
     peer.handle('ai/premise', async ({ method, params }) => {
       try {
-        return await opened().premiseRead(method, params)
+        const open = opened()
+        // A plan runs the agent's operations and steps on a copy, so it runs what the engine will run.
+        const planned = method === 'plan' && latestOptions.current.agentAttachments ? await keptPlan(params, open) : params
+        return await open.premiseRead(method, planned)
       } catch (error) {
         throw error instanceof KitPlanStepError ? planStepFailure(error) : error
       }
@@ -947,12 +1031,15 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         if (onDraft !== true) {
           if (!ops.length) return latest.current.model.batch(request)
           // One agent write at a time: a failed run's rollback never meets a batch.
-          return oneAgentRun(() => leasedBatch(opened(), ops, () => latest.current.model.batch(request), byAgent))
+          return oneAgentRun(async () => {
+            const kept = byAgent ? { ...request, ops: await keptOps(ops, opened()) } : request
+            return leasedBatch(opened(), kept.ops as Array<Record<string, unknown>>, () => latest.current.model.batch(kept), byAgent)
+          })
         }
         // On the agent's draft (capability `draft-model`): the document, its undo history, and its
         // file are left alone. Only writes open a draft; a read answers from the one there is.
         const engine = await draftEngine(ops.length > 0)
-        const answer = await engine.modelBatch(request)
+        const answer = await engine.modelBatch(ops.length && byAgent ? { ...request, ops: await keptOps(ops, engine) } : request)
         if (ops.length) draft.edited()
         return answer
       }),

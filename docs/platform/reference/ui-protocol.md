@@ -930,10 +930,13 @@ foreign lease in that color. Hovering it or attempting the edit shows the holder
   lease runs nothing (the steps before it stay done) and fails `ai/run`
   with `data` `{ reason: "held", command, step, scope, holder? }`; the kit
   SHOULD also tell the person (`host/notify`). A `model/batch` on the live
-  document is one edit: the kit takes every lease its commands need before it
-  and runs nothing of it when another session holds one, or holds the whole
-  document (the error's `data` names the operation: `index`). It does not run
-  beside an `ai/run`. The agent's draft (section 7d)
+  document is one edit: the kit takes every lease its commands and its
+  operations on objects need before it and runs nothing of it when another
+  session holds one, or holds the whole document (the error's `data` names the
+  operation: `index`). An operation on objects (`create`, `set`, `delete`,
+  `raw`, a list or text edit) needs the leases a person's edit of the same
+  objects takes; where the kit does not say which, it needs the whole document
+  (`*`): more than it changes, never less. It does not run beside an `ai/run`. The agent's draft (section 7d)
   takes no leases: only its merge reaches the document.
 
 `@kition/sdk/editor`'s `kitLeases(host)`, `useLeases()`, and `useLease(scope)` do
@@ -942,7 +945,11 @@ without acquiring one. For agent steps, `useKitSession`'s `agentLeaseScope`
 option names each step's scope (a kit asks its engine, for example a
 `leaseScope` extra declared in `kit.json`), and the session takes and
 releases it, refuses held ones, and refuses a step that edits without a lease
-of its own while another session holds the whole document (`*`).
+of its own while another session holds the whole document (`*`). For the
+object operations of an agent's batch, `agentObjectScopes(op, engine)` names the
+scopes: every object the operation changes, creates in, moves, or deletes with
+what is under it. Without the option, and when it answers `null` or no scope or
+throws, the batch holds `*` while it runs.
 
 For a person's object edit, `withObjectLease(host, scope, edit)` starts the callback after
 acquisition, shows the holder through the host on refusal, and releases the acquired lease when
