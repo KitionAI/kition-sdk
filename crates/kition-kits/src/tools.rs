@@ -3771,6 +3771,7 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
             if let Some(content) = live_content(kits, &document, &inspection, &answer, input).await {
                 answer["content"] = content;
             }
+            lift_diagnostics(&mut answer);
             let state = take_editor_draft(&mut answer);
             say_draft(&mut answer, state);
             return Ok(KitToolOutput { previews, ..KitToolOutput::new(format!("Opened your draft of `{path}`: {summary}"), answer) });
@@ -3786,6 +3787,7 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
         if let Some(content) = live_content(kits, &document, &inspection, &answer, input).await {
             answer["content"] = content;
         }
+        lift_diagnostics(&mut answer);
         let rendered = if wants_preview { live_rendered_preview(kits, kit, &document, input, target_part(kit, input)).await? } else { None };
         let previews = match rendered {
             Some((previews, shows)) => {
@@ -3801,6 +3803,14 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
     }
     let view = kits.open(Caller::Agent, &path).await?;
     inspect_view(kits, kit, input, &path, view, false).await
+}
+
+/// The stored values the schema does not allow (A21a), which an open editor answers with the
+/// document, where a headless inspect answers them: beside it.
+fn lift_diagnostics(answer: &mut Value) {
+    if let Some(found) = answer.get_mut("document").and_then(Value::as_object_mut).and_then(|document| document.remove("diagnostics")) {
+        answer["diagnostics"] = found;
+    }
 }
 
 /// `<prefix>_inspect` on a document the headless kit holds: the file, or the agent's headless
@@ -3942,6 +3952,12 @@ async fn inspect_part(
     }
     if let Some(shows) = shows {
         answer["preview"] = shows;
+    }
+    // What the file stores and its schema does not allow (A21a): an inspection shows such a value
+    // as the kit read it, absent or its default.
+    let stored = kits.stored_diagnostics(Caller::Agent, view.kit_id, &view.document_id).await;
+    if !stored.is_empty() {
+        answer["diagnostics"] = Value::Array(stored);
     }
     let opened = if draft { format!("Opened your draft of `{path}`: {}", view.summary) } else { format!("Opened `{path}`: {}", view.summary) };
     Ok(KitToolOutput { previews, ..KitToolOutput::new(opened, answer) })

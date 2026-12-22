@@ -14,6 +14,9 @@ pub enum LiveRequest {
     Start(u64),
     Export,
     TouchedObjects(Vec<Vec<u8>>),
+    /// At most so many of the stored values the schema does not allow ([`KdmState::invalid_values`],
+    /// as JSON).
+    InvalidValues(usize),
     Accept(u64, Vec<u8>),
     Receive(u64, Vec<u8>, Option<LiveRepair>),
 }
@@ -34,6 +37,11 @@ impl Drop for Restore {
 }
 
 impl LiveRequest {
+    /// Whether the request only reads: it goes through the kit's export.
+    fn reads(&self) -> bool {
+        matches!(self, Self::Export | Self::TouchedObjects(_) | Self::InvalidValues(_))
+    }
+
     /// Routes exports and object inspection through the kit's export, and live writes through import, with a one-use
     /// ticket. The port's own return value includes any damage its view computed.
     pub fn through<T, E>(
@@ -53,7 +61,7 @@ impl LiveRequest {
 
     pub(crate) fn exporting(version: &Version) -> Option<Self> {
         CALL.with_borrow_mut(|call| match call {
-            Some(c) if &c.ticket == version && matches!(c.request, Some(Self::Export | Self::TouchedObjects(_))) => c.request.take(),
+            Some(c) if &c.ticket == version && c.request.as_ref().is_some_and(Self::reads) => c.request.take(),
             _ => None,
         })
     }
@@ -65,11 +73,7 @@ impl LiveRequest {
         }
         CALL.with_borrow_mut(|call| {
             let call = call.as_mut()?;
-            if call.ticket.encode() == bytes && !matches!(call.request, Some(Self::Export | Self::TouchedObjects(_))) {
-                call.request.take()
-            } else {
-                None
-            }
+            if call.ticket.encode() == bytes && !call.request.as_ref().is_some_and(Self::reads) { call.request.take() } else { None }
         })
     }
 
@@ -81,7 +85,7 @@ impl LiveRequest {
             Self::Accept(seq, bytes) => kdm_state.accept_live(seq, &bytes).map(|()| BTreeSet::new()),
             Self::Receive(seq, bytes, Some(repair)) => kdm_state.receive_live_repaired(seq, &bytes, |tx, _| repair(tx)),
             Self::Receive(seq, bytes, None) => kdm_state.receive_live_repaired(seq, &bytes, validate),
-            Self::Export | Self::TouchedObjects(_) => Err(KdmError::Encoding("a live export needs the read port".into())),
+            Self::Export | Self::TouchedObjects(_) | Self::InvalidValues(_) => Err(KdmError::Encoding("a live export needs the read port".into())),
         }
     }
 }

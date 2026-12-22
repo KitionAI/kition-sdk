@@ -238,6 +238,20 @@ describe('useKitSession', () => {
     expect((await hostPeer.request('ai/commands', { query: '' })).map((item) => item.id)).toEqual(['layer.add'])
   })
 
+  it("tells an agent's inspection the stored values the schema does not allow (A21a), when there are any", async () => {
+    const { doc, hostPeer } = await mount()
+    const stored = [{ code: 'film.invalid-value', severity: 'warning', target: { objectId: 'clip:4', path: 'speed' }, message: '`speed` stores "fast".' }]
+    const invalidValues = vi.fn(async () => stored)
+    Object.assign(doc, { invalidValues })
+    expect(await hostPeer.request('ai/inspect', {})).not.toHaveProperty('diagnostics')
+    expect(invalidValues).not.toHaveBeenCalled()
+    Object.assign(doc.info, { invalidValues: true })
+    expect((await hostPeer.request('ai/inspect', {})).diagnostics).toEqual(stored)
+    expect(await hostPeer.request('ai/inspect', { origin: 'system' })).not.toHaveProperty('diagnostics')
+    invalidValues.mockResolvedValue([])
+    expect(await hostPeer.request('ai/inspect', {})).not.toHaveProperty('diagnostics')
+  })
+
   it("answers the host's own read (`origin: 'system'`) with the person's editor state, and an agent's with the agent face", async () => {
     const { doc, hostPeer } = await mount()
     const agentInspect = vi.fn(async () => ({ layers: ['layer:1'], canUndo: false, canRedo: false }))

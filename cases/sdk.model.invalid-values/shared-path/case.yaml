@@ -1,0 +1,17 @@
+format: 1
+id: sdk.model.invalid-values/shared-path
+feature: sdk.model.invalid-values
+intent: >-
+  A headless kit's `file.check` answers `<kit>.invalid-value` warnings beside what the kit's own check finds, without
+  a line of the kit's code, for a kit with a session and one with a KDM state of its own; `stored: true` answers them
+  alone. `<prefix>_inspect` lists them as `diagnostics`, for a closed file and for one open in its editor, and a
+  document whose values the schema allows answers as before.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: invalid_value_tests }
+  - cargo-test: { package: kition-kits, test: invalid_values }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

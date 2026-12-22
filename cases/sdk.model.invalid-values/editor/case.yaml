@@ -1,0 +1,18 @@
+format: 1
+id: sdk.model.invalid-values/editor
+feature: sdk.model.invalid-values
+intent: >-
+  An open editor's check adds the stored values the schema does not allow, from the engine's `invalidValues()`, after
+  the errors of the kit's own check, and an agent's inspection lists them; a document that has made no KDM state is not
+  asked, which would make it, and an engine without the method answers as before.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.origin.test.ts, -t, "adds the stored values the schema does not allow"]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, "the stored values the schema does not allow"]
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

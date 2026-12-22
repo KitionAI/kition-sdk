@@ -627,8 +627,9 @@ async fn request<B: KitBackend>(
             Ok(json!({ "mimeType": "image/png", "width": image.width, "height": image.height, "data": base64::encode(&image.png) }))
         }
         "file.check" => {
+            let stored = params["stored"] == true;
             let target: p::DocumentRef = reply::params(params)?;
-            with_backend(shared, move |b| b.check(&target.document_id)).await
+            with_backend(shared, move |b| if stored { b.check_stored(&target.document_id) } else { b.check(&target.document_id) }).await
         }
         "file.identity" => {
             let identity: p::DocumentIdentityParams = reply::params(params)?;

@@ -312,6 +312,29 @@ trusting that its commands did what it meant.
   agent step. Answers list errors first. A kit without checks answers an
   empty list. An Agent-ready kit MUST answer it with a real check and a
   catalogue of its codes (A38).
+- **A21a** *A stored value the schema does not allow.* Opening a file refuses
+  no value of a field (content encoding C9), and a kit reads one its schema
+  does not allow (`speed` holding `"fast"`, a word an enum does not list, a
+  comment whose `mentions` is no list) as absent or as the default. The
+  answers of A22 and A23 therefore carry, beside what the kit's `check()`
+  finds, one diagnostic for each such value (`KitModel` M31a), which the
+  Kition SDK finds by itself; a kit writes no code for it, and does not use
+  the code for anything else:
+  - `code` is `<kit>.invalid-value` for every kit, `severity` `warning`;
+  - `target` is `{ objectId, path }`: the object by its tool id
+    ([object model](object-model.md) OM9; for an object without one, that of
+    the nearest object holding it), and the stored field with the path into
+    its value (`stops[1].at`);
+  - `message` says what is stored, what the schema expects, and that the file
+    keeps the value but it may be read as absent or as the default.
+
+  At most 20 are listed, then one with an empty `target` says how many more
+  there are. `<prefix>_inspect` answers the same list as `diagnostics` when
+  there are any. It is made when diagnostics or an inspection are asked for,
+  never on opening: the first time reads the document's values once, later
+  only the fields changed since. A document whose kit keeps no KDM state for
+  it has none. A kit lists the code in its check catalogue (A38) when one of
+  its fixtures holds such a value.
 - **A22** *The check tool.* A harness SHOULD offer `<prefix>_check` with
   `{ path, draft? }`, answering `{ diagnostics }` and a one-line summary of
   how many errors, warnings, and notes it found. It follows A12
@@ -319,7 +342,8 @@ trusting that its commands did what it meant.
   documents. A harness SHOULD tell the model to call it after editing. A
   harness MUST offer it for an Agent-ready kit (A35).
 - **A23** *Transports.* The [Kit Process Protocol](../reference/kit-process-protocol.md) serves diagnostics as
-  `file.check` `{ documentId }` → `{ diagnostics }`, listed as the
+  `file.check` `{ documentId, stored? }` → `{ diagnostics }` (`stored: true`:
+  only those of A21a, without the kit's own check), listed as the
   feature `file.check` in `kit.initialize`'s capabilities; the Kit UI
   protocol as the host request `document/check` `{ draft? }` →
   `{ diagnostics }`, from a kit that lists the capability `check`

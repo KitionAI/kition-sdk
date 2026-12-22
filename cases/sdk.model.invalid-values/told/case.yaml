@@ -1,0 +1,19 @@
+format: 1
+id: sdk.model.invalid-values/told
+feature: sdk.model.invalid-values
+intent: >-
+  A document holding values its schema does not allow (a `speed` of "fast", a word an enum does not list, a comment
+  whose `mentions` is no list) opens and saves the same bytes, and `KdmState::invalid_values` tells each one: the
+  object by its tool id, the path, what is stored and what is expected, at most as many as asked with how many more
+  there are. A type, a field or a mark the schema does not declare is no fault (C9), and the answer follows every
+  edit, undo, take-back and import as if the state were read afresh. Before, a kit read such a value as absent or as
+  its default and nothing said so.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: invalid_values }
+  - cargo-test: { package: kition-kit, filter: a_stored_value_the_schema_does_not_allow_is_a_warning_on_its_object }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

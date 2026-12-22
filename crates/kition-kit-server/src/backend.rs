@@ -313,6 +313,12 @@ pub trait KitBackend: Send + 'static {
         Err(RpcError::new(RpcError::METHOD_NOT_FOUND, "method not found: file.check"))
     }
 
+    /// `file.check` with `stored: true`: only the stored values the document's schema does not allow
+    /// (standard 2.0 A21a), which cost no check of the kit's own; none by default.
+    fn check_stored(&mut self, _id: &str) -> Result<Value, RpcError> {
+        Ok(serde_json::json!({ "diagnostics": [] }))
+    }
+
     /// `file.text` (`KitText 1.0`): the document's words, at most `limit` Unicode scalar
     /// values, as `{ text, truncated, parts? }`. Read-only. A kit that serves it lists the
     /// capability `document-text`; by default there is no such method.

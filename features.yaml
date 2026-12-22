@@ -3107,6 +3107,15 @@ features:
     cases: [sdk.model.content-conformance/violations, sdk.model.content-conformance/kit-helper, sdk.model.content-conformance/definitions, sdk.model.content-conformance/described-comment-thread, sdk.model.content-conformance/comment-mentions]
     since: "2026-12-05"
 
+  - id: sdk.model.invalid-values
+    title: A stored value the kit's schema does not allow is told as a diagnostic of every kit, and the file opens and saves as it is (KitModel M31a, KitAgent A21a)
+    dimension: [ai, robustness]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/kdm_state/invalid.rs, crates/kition-kdm/src/conformance.rs, crates/kition-kdm/src/live_port.rs, crates/kition-kit/src/diagnostics.rs, crates/kition-kit/src/lib.rs, crates/kition-headless/src/lib.rs, crates/kition-kits/src/manager.rs, crates/kition-kits/src/tools.rs, packages/kit-editor/src/engine/kitEngine.worker.ts, packages/kit-editor/src/useKitSession.ts, docs/platform/sets/model.md, docs/platform/sets/agent.md]
+    cases: [sdk.model.invalid-values/told, sdk.model.invalid-values/shared-path, sdk.model.invalid-values/editor]
+    since: "2026-12-22"
+
   - id: sdk.office.shared-type-definitions
     title: Machine-readable definitions of every shared type, and the format pages generated from a kit's schema
     dimension: [conversion]

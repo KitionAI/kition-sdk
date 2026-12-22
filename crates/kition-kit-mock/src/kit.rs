@@ -1126,7 +1126,20 @@ impl Kit {
                 })
             }
             "file.check" => {
+                let stored = params["stored"] == true;
                 let params: DocumentRef = parse(params)?;
+                // The stored values the schema does not allow (standard 2.0 A21a), of a file that keeps its KDM state.
+                let invalid: Vec<Value> = if *FILE_KDM_STATE {
+                    let found = self.with_document(&params.document_id, |document| {
+                        Ok(document.model()?.invalid_values(kition_kit::diagnostics::INVALID_VALUES_LISTED))
+                    })?;
+                    kition_kit::diagnostics::invalid_values(&found).iter().map(|found| json!(found)).collect()
+                } else {
+                    Vec::new()
+                };
+                if stored {
+                    return Ok(json!({ "diagnostics": invalid }));
+                }
                 let text = self.with_document(&params.document_id, |document| Ok(document.text.clone()))?;
                 let mut diagnostics: Vec<Value> = if text.contains(TODO) {
                     vec![json!({ "code": TODO_CODE, "severity": "warning", "target": {}, "message": "The text has a TODO left in it." })]
@@ -1136,6 +1149,7 @@ impl Kit {
                 if *DECK {
                     diagnostics.extend(self.with_document(&params.document_id, |document| Ok(deck::diagnostics(document.model()?)))?);
                 }
+                diagnostics.extend(invalid);
                 Ok(json!({ "diagnostics": diagnostics }))
             }
             "file.identity" if *FILE_KDM_STATE => {

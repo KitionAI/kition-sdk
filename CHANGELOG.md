@@ -5,6 +5,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A stored value the kit's schema does not allow (a clip whose `speed` is `"fast"`, a comment whose
+  `mentions` is no list) is told: `<prefix>_check`, `<prefix>_inspect` and an open editor's check
+  list it as the warning `<kit>.invalid-value`, with its object, its path, what is stored and what is
+  expected. Such a file opened, and still opens and saves the same bytes, but the kit read the value
+  as absent or as its default without a word. A kit changes no code: `KdmState::invalid_values` finds
+  them, and a violation of the conformance check says its `ViolationKind`.
 - `<prefix>_inspect` of a workbook or document open in an editor answers `content`, the rows or
   paragraphs its target names (`range`, `cell`, `paragraphs`), as it does for a closed file: from the
   document in the editor, unsaved edits included, or from the agent's draft there.

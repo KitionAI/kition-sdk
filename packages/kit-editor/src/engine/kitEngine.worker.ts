@@ -7,7 +7,7 @@
  */
 import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleLazyFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitFontsAnswer, KitModelChanges, KitToolMethod } from './kitEngine'
-import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, type KitionComments } from '@kition/kit-ui-protocol'
+import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, type KitDiagnostic, type KitionComments } from '@kition/kit-ui-protocol'
 import type { LazyFonts } from './lazyFonts'
 import { LentFonts, parseFontUses, type KitFontAsk, type KitFontHooks } from './lentFonts'
 import { lendFiles, lendHandle } from './lentFiles'
@@ -289,7 +289,21 @@ function engineCan(open: KitModuleDocument, what: 'undo' | 'redo') {
 const encodeOrigin = (origin: Origin) => JSON.stringify([origin.kind, origin.principal, origin.label ?? null])
 
 /** The shared contract's own methods, which `invoke` must not reach around. */
-const CONTRACT = new Set(['free', 'execute', 'agentInspect', 'agentCommands', 'agentCheck', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithKdmState', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
+const CONTRACT = new Set(['free', 'execute', 'agentInspect', 'agentCommands', 'agentCheck', 'invalidValues', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithKdmState', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
+
+const diagnosticsOf = (answer: string) => {
+  const { diagnostics } = JSON.parse(answer) as { diagnostics?: unknown }
+  return Array.isArray(diagnostics) ? (diagnostics as KitDiagnostic[]) : []
+}
+
+/**
+ * The stored values the schema does not allow (KHP A21a): none from an engine built before
+ * `invalidValues`, nor for a document that has made no KDM state yet, which stores none (asking
+ * would make it).
+ */
+function invalidValues(open: KitModuleDocument) {
+  return typeof open.invalidValues === 'function' && open.hasKdmState !== false ? diagnosticsOf(open.invalidValues()) : []
+}
 
 /** The KDM state's version when followed and made: asking an engine without one would make it. */
 function kdmStateVersion(open: KitModuleDocument) {
@@ -489,6 +503,7 @@ function inspectedInfo(open: KitModuleDocument): KitEngineInfo {
     model: modelSupport(open),
     ...(typeof open.executeAs === 'function' ? { origins: true } : {}),
     ...(typeof open.agentInspect === 'function' || typeof open.agentCommands === 'function' || typeof open.agentCheck === 'function' ? { agentFace: true } : {}),
+    ...(typeof open.invalidValues === 'function' ? { invalidValues: true } : {}),
     ...(contextHooks ? { context: true } : {}),
     ...(keepsChanges(open) ? { changes: true } : {}),
     ...(typeof open.premiseRead === 'function' ? { premises: true } : {}),
@@ -998,9 +1013,14 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       const open = opened()
       if (typeof open.check !== 'function') return { value: [] }
       // An agent's check is in its face (`agentCheck`) when the engine has one.
-      const answer = JSON.parse(request.agent === true && typeof open.agentCheck === 'function' ? open.agentCheck() : open.check()) as { diagnostics?: unknown }
-      return { value: Array.isArray(answer.diagnostics) ? answer.diagnostics : [] }
+      const found = diagnosticsOf(request.agent === true && typeof open.agentCheck === 'function' ? open.agentCheck() : open.check())
+      const invalid = invalidValues(open)
+      // Errors first, as every answer lists them; the stored values are warnings.
+      const errors = found.filter((diagnostic) => diagnostic.severity === 'error')
+      return { value: invalid.length ? [...errors, ...invalid, ...found.filter((diagnostic) => diagnostic.severity !== 'error')] : found }
     }
+    case 'invalidValues':
+      return { value: invalidValues(opened()) }
     case 'lendHandle': {
       lendHandle(request.handle, request.bytes ? new Uint8Array(request.bytes) : null)
       return { value: null }

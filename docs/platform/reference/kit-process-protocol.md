@@ -581,7 +581,7 @@ A kit built on the Kit Data Model lists these features in `kit.initialize`'s
 | `model.import` | `model.import` | `documentId`, `changes`, optional `blobs` | `{}` |
 | `model.export` | `model.export` | `documentId`, optional `since` | `{ changes, blobs? }` |
 | `model.save` | `model.save` | `documentId`, optional `format` | `{ data, format, name }` |
-| `file.check` | `file.check` | `documentId` | `{ diagnostics }` |
+| `file.check` | `file.check` | `documentId`, optional `stored` | `{ diagnostics }`; with `stored: true` only the stored values the schema does not allow (A21a), without the kit's own check |
 
 The batch and the KDM state methods are specified in
 [the object model reference](object-model.md) (Headless kits); diagnostics in

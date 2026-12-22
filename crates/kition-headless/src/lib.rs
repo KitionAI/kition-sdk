@@ -1467,6 +1467,16 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         self.kit.listed(command) && self.kit.offers_agent(&command.id)
     }
 
+    /// The stored values the document's schema does not allow (standard 2.0 A21a), from the KDM state
+    /// the object model reads; none for a kit without an object model.
+    fn invalid_values(&mut self, id: &str) -> Result<Vec<kition_kit::diagnostics::Diagnostic>, RpcError> {
+        let Some(read) = self.model.as_ref().map(|model| model.kdm_state) else { return Ok(Vec::new()) };
+        let index = self.position(id)?;
+        let open = &mut self.docs[index];
+        let kdm_state = read(&mut open.doc, &mut open.exchange).map_err(|error| model_error(&error))?;
+        Ok(kition_kit::diagnostics::invalid_values(&kdm_state.invalid_values(kition_kit::diagnostics::INVALID_VALUES_LISTED)))
+    }
+
     fn reply(&mut self, id: &str, value: Value) -> Result<Value, RpcError> {
         let Some(model) = &self.model else { return Ok(value) };
         let read = model.kdm_state;
@@ -1858,8 +1868,14 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         let index = self.position(id)?;
         let open = self.docs.get(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         self.lend_for(open.file.as_deref());
-        let report = kition_kit::diagnostics::report(&open.doc.check());
-        self.reply(id, report)
+        let mut found = open.doc.check();
+        found.extend(self.invalid_values(id)?);
+        self.reply(id, kition_kit::diagnostics::report(&found))
+    }
+
+    fn check_stored(&mut self, id: &str) -> Result<Value, RpcError> {
+        let found = self.invalid_values(id)?;
+        self.reply(id, kition_kit::diagnostics::report(&found))
     }
 
     fn text(&mut self, id: &str, limit: u64) -> Result<Value, RpcError> {
@@ -2340,6 +2356,8 @@ mod font_tests;
 mod gate_tests;
 #[cfg(test)]
 mod hosting_tests;
+#[cfg(test)]
+mod invalid_value_tests;
 #[cfg(test)]
 mod template_ready_tests;
 #[cfg(test)]

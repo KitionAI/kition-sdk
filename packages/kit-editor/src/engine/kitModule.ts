@@ -160,6 +160,12 @@ export interface KitModuleDocument {
    * answers them, naming objects in the agent's face. Optional: absent, an agent reads `check()`.
    */
   agentCheck?(): string
+  /**
+   * The stored values the document's schema does not allow, as JSON `{ diagnostics: [...] }` (KHP
+   * A21a): `export_kit_document!` answers it for every kit with a KDM state. The editor adds them to
+   * `check()` and to an agent's inspection.
+   */
+  invalidValues?(): string
   /** The ids of the commands that cannot run now, as JSON; optional in contract 1. */
   disabledCommands?(): string
   /** The document's diagnostics as JSON `{ diagnostics: [...] }` (KHP A21); optional, engines before it have none. */

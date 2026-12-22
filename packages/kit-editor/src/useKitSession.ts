@@ -562,7 +562,13 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         : { details: !hostRead && open.info.agentFace === true ? await open.agentInspect() : inspected }
       // An agent that speaks seconds (`times: "seconds"`) reads the details' times in seconds (kit.json `agent.details`).
       if (!hostRead && params.times === 'seconds' && host.agentDetails && at.details != null) at.details = secondsOut(host.agentDetails, at.details) as Record<string, unknown>
-      return open.agentReply({ path, kit: manifest.kitId, revision: open.info.revision, summary, dirty: isDraft ? false : dirty, canUndo, canRedo, ...at, ...(isDraft ? { draft: draft.info() } : {}) })
+      // What the document stores and its schema does not allow (A21a): the details show such a value as the kit read it.
+      const diagnostics = !hostRead && open.info.invalidValues === true ? await open.invalidValues() : []
+      return open.agentReply({
+        path, kit: manifest.kitId, revision: open.info.revision, summary, dirty: isDraft ? false : dirty, canUndo, canRedo, ...at,
+        ...(diagnostics.length ? { diagnostics } : {}),
+        ...(isDraft ? { draft: draft.info() } : {}),
+      })
     })
     peer.handle('document/check', async (params) => {
       // The host's own check (`origin: "system"`) is the person's; an agent's is in its face (`agentCheck`).

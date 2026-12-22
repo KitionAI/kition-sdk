@@ -342,6 +342,17 @@ A kit on the KDM ships `model/schema.json`:
     reference's pixel size, M30). A `format` (`hex`, `date`, ...) and a
     string's `minLength` and `maxLength` are checked. A unit is documentation
     and is not checked; a field left out is not a violation (M5).
+  - **M31a** *Told, not refused.* A document that does not conform still
+    opens and saves the same bytes (C9). What the schema does not declare (a
+    type, a field, a mark) is another version's and is no fault. A declared
+    field of a declared type holding a value the schema does not allow is
+    told: `KdmState::invalid_values` lists such values with the object, the
+    path, what is stored and what is expected, and a kit's diagnostics carry
+    them (`KitAgent` A21a). This covers the shared types too: a comment's
+    `author`, `mentions` or `resolved` of another kind is read as empty or
+    unresolved, and told here. A violation says which it is by its `kind`
+    (`Undeclared`, `Value`, or `Schema` for a definition that cannot be
+    checked), never only by its message.
   - The shared types' definitions are published in this language as
     `schemas/shared-types.json` (`kition_kdm::conformance::SharedTypes`).
     `kition_kdm::conformance::validate_content` checks a content against a
@@ -763,7 +774,7 @@ implementations read it.
 | C7 | In strings only `"`, `\` and U+0000 to U+001F are escaped: `\b`, `\f`, `\n`, `\r`, `\t`, the others `\u00xx` in lower case. Every other character is written as itself (`/`, U+007F, U+2028, characters outside the BMP). |
 | C8 | Each field's form depends on the state alone, never on the schema that writes it. A text is a string when no run carries a mark, else its runs, `[{"attributes":{...},"insert":"..."}]`, `attributes` left out of a run without marks, adjacent runs with different marks, no empty run (rule M19); a mark value `false` is a mark. A list is an array of object ids; a map is an object; a blob is its asset reference (`KitModel` M30); its bytes are the host's. |
 | C8a | A tree is flat: an array of `[depth,"<id>"]` pairs, its nodes in pre-order (each parent before its children, siblings in order), roots at depth 0; a pair's depth is at most the depth of the pair before it plus one (the first pair's is 0). A node's parent is the nearest pair before it one level up. Writing, reading and checking a tree use no recursion, so a tree may be of any depth. |
-| C9 | Fields the reader's schema does not declare (an object written under another schema version) are kept as they are, and so are objects of types it does not declare. A schema that gains a field, or marks on a text field, writes an older document's bytes unchanged. |
+| C9 | Fields the reader's schema does not declare (an object written under another schema version) are kept as they are, and so are objects of types it does not declare. A schema that gains a field, or marks on a text field, writes an older document's bytes unchanged. A declared field's value is kept too when the schema does not allow it, and is told as a diagnostic (M31a). |
 | C10 | The content holds no version, lineage, actor, origin or time. A **snapshot** (the host's stored state, a draft's base, a new KDM state) is the same encoding with its `version` (C2); a file never holds one, and `KdmState::load_content`, which reads a file's content, refuses one (`KdmError::HostSnapshot`). |
 | C11 | A key is written at most once in each JSON object at any depth (object ids, field names, map keys, keys inside `json` values, mark keys, header keys); a reader refuses bytes that repeat one, after decoding escapes (`"a"` and `"\u0061"` are the same key), and never keeps the first or the last. |
 | C12 | `docId` and `lineage` are UUIDs in lowercase hyphenated form. An object id is a non-empty string. A generated one is the 128-bit value of a UUID v7 (or, for an object named by content it was read from, of a name-based UUID v8 of that content) in base 62 (digits `0-9`, `A-Z`, `a-z`, in ASCII order), most significant first, left-padded with `0` to exactly 22 characters, so ids compare by their bytes as their values do. An object id in any other form is one a host chose (a UUID among them: no generated id is one). An object id that reads as a UUID (in any form a UUID parser accepts) is written in lowercase hyphenated form, and so are the ids a list, a tree, a `ref` field or a map of ids names. The `docId` and `lineage` keep the hyphenated form, which reads the same where case is ignored (two base-62 ids differing only in case would not). Hosts name a document's data folder after the host's `fileId` (document-data D17), never after the `docId`. |

@@ -50,6 +50,8 @@ export type KitEngineInfo = {
   changes?: boolean
   /** The engine answers kit-defined premise reads for the live editor. */
   premises?: boolean
+  /** The engine tells the stored values the document's schema does not allow (KHP A21a, `invalidValues`). */
+  invalidValues?: boolean
   /** The engine hands over the files its commands answer under `outputs` (E16, `takeOutput`). */
   outputs?: boolean
   /**
@@ -109,6 +111,7 @@ export type KitEngineRequest =
   | { method: 'agentCommands' }
   | { method: 'disabledCommands' }
   | { method: 'check'; agent?: boolean }
+  | { method: 'invalidValues' }
   | { method: 'lendHandle'; handle: string; bytes: ArrayBuffer | null }
   | { method: 'takeOutput'; id: string; max?: number }
   | { method: 'save' }
@@ -379,11 +382,20 @@ export class KitEngine {
   }
 
   /**
-   * The engine's diagnostics on the document (KHP A21), errors first; none from an engine without
-   * `check`. `agent`: as an agent reads them, the engine's `agentCheck()` (else `check()`).
+   * The engine's diagnostics on the document (KHP A21), errors first, with the stored values its
+   * schema does not allow (A21a); none from an engine without `check`. `agent`: as an agent reads
+   * them, the engine's `agentCheck()` (else `check()`).
    */
   async check(agent = false) {
     return (await this.call({ method: 'check', ...(agent ? { agent: true } : {}) })) as KitDiagnostic[]
+  }
+
+  /**
+   * The stored values the document's schema does not allow (KHP A21a), without the kit's own check:
+   * what an inspection adds. Only an engine whose `info.invalidValues` says so finds any.
+   */
+  async invalidValues() {
+    return (await this.call({ method: 'invalidValues' })) as KitDiagnostic[]
   }
 
   /**

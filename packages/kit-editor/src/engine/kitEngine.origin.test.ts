@@ -145,4 +145,28 @@ describe('the engine worker serving an agent through the editor', () => {
     expect((await handle({ method: 'check', agent: true })).value).toEqual([{ severity: 'error', message: 'shape:slide-1/3 overflows' }])
     expect((await handle({ method: 'check' })).value).toEqual([{ severity: 'error', message: 'shape 3 overflows' }])
   })
+
+  it('adds the stored values the schema does not allow (invalidValues, A21a) to a check, and answers them alone for an inspection', async () => {
+    const stored = { code: 'film.invalid-value', severity: 'warning', target: { objectId: 'clip:4', path: 'speed' }, message: '`speed` stores "fast".' }
+    const own = [{ code: 'film.missing-media', severity: 'error', target: {}, message: 'gone' }, { code: 'film.empty-track', severity: 'info', target: {}, message: 'empty' }]
+    const engine = { check: () => JSON.stringify({ diagnostics: own }), invalidValues: vi.fn(() => JSON.stringify({ diagnostics: [stored] })) }
+    fakeDocument(true)
+    Object.assign(fake.doc as object, engine)
+    expect(((await open()).value as { invalidValues?: boolean }).invalidValues).toBe(true)
+    for (const agent of [true, undefined]) expect((await handle({ method: 'check', agent })).value).toEqual([own[0], stored, own[1]])
+    expect((await handle({ method: 'invalidValues' })).value).toEqual([stored])
+    expect(engine.invalidValues).toHaveBeenCalledTimes(3)
+    // A document that has made no KDM state stores none, and is not made to; nor is an engine before the member asked.
+    fakeDocument(true)
+    Object.assign(fake.doc as object, engine)
+    Object.defineProperty(fake.doc as object, 'hasKdmState', { value: false })
+    await open()
+    expect((await handle({ method: 'check' })).value).toEqual(own)
+    fakeDocument(true)
+    Object.assign(fake.doc as object, { check: engine.check })
+    expect(((await open()).value as { invalidValues?: boolean }).invalidValues).toBeUndefined()
+    expect((await handle({ method: 'check' })).value).toEqual(own)
+    expect((await handle({ method: 'invalidValues' })).value).toEqual([])
+    expect(engine.invalidValues).toHaveBeenCalledTimes(3)
+  })
 })

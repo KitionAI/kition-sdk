@@ -218,7 +218,9 @@ serves it lists the capability `check`; a host MUST NOT send it to a kit
 that does not. It changes nothing, so a read-only document answers it, and
 with `draft: true` (capability `draft`, section 7d) it checks the agent's
 draft. kit-editor's `useKitSession` serves it from the engine's `check()`
-(none from an engine without one).
+(none from an engine without one), and adds the stored values the document's
+schema does not allow (`<kit>.invalid-value`, `KitAgent` A21a) from the
+engine's `invalidValues()`.
 
 An agent's check is the kit's agent face: the engine's `agentCheck()`
 (`KitDocument::agent_check`, which is `check()` unless the kit overrides it),
@@ -246,7 +248,7 @@ so an agent edits the live document the person sees:
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `ai/inspect` | `{ draft?, context?, part?, origin?, times? }` | `{ path, kit, dirty, revision, summary, details }` |
+| `ai/inspect` | `{ draft?, context?, part?, origin?, times? }` | `{ path, kit, dirty, revision, summary, details, diagnostics? }`; `diagnostics`, for an agent and only when there are any, the stored values the schema does not allow (A21a) |
 | `ai/commands` | `{ query }` | `[{ id, title, description, enabled, schema }]` |
 | `ai/run` | `{ steps: [{ command, params, context?, as? }], save, draft?, origin?, originLabel?, times? }` | `{ completed: [{ command, changed, result, as?, id? }], saved }` |
 | `ai/preview` | `{ maxSize, draft? }` | `{ png: <base64> }`, at most `maxSize` pixels on the longer side |
