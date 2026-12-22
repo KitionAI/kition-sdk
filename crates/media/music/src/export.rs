@@ -1,0 +1,81 @@
+//! The whole score as sound, until it has died away.
+
+use std::collections::VecDeque;
+
+use kition_media_mixer::GRID;
+
+use crate::{MakeInstrument, Renderer, Score, ScoreError};
+
+/// Below this the end of a piece is silence: −90 dB, less than a 16-bit sample tells.
+const SILENCE: f32 = 3.162_277_7e-5;
+
+/// The sound of a score from its start to its end, and then until it has been silent for half a
+/// second or 30 seconds have passed. That silence is not part of it.
+///
+/// It is the same however many samples are asked for at a time, and does not depend on what was
+/// played before.
+pub struct Export {
+    renderer: Renderer,
+    length: u64,
+    /// The longest silence inside the sound that dies away.
+    window: u64,
+    /// The sample it stops at even if something still sounds.
+    limit: u64,
+    /// Sound computed and not yet given.
+    ahead: VecDeque<[f32; 2]>,
+    /// How much of `ahead` is part of the sound for certain; the rest is silent so far.
+    certain: usize,
+    computed: u64,
+    over: bool,
+}
+
+impl Export {
+    pub fn new(score: &Score, make: MakeInstrument) -> Result<Export, ScoreError> {
+        let rate = u64::from(score.sample_rate);
+        Ok(Export {
+            renderer: Renderer::new(score, make)?,
+            length: score.length,
+            window: rate / 2,
+            limit: score.length + rate * 30,
+            ahead: VecDeque::new(),
+            certain: 0,
+            computed: 0,
+            over: false,
+        })
+    }
+
+    /// Writes the next samples and answers how many: fewer than `left.len()` at the end, 0 after it.
+    pub fn next(&mut self, left: &mut [f32], right: &mut [f32]) -> usize {
+        let mut given = 0;
+        for (left, right) in left.iter_mut().zip(right) {
+            while self.certain == 0 && !self.over {
+                self.compute();
+            }
+            if self.certain == 0 {
+                break;
+            }
+            let Some([l, r]) = self.ahead.pop_front() else { break };
+            (*left, *right) = (l, r);
+            self.certain -= 1;
+            given += 1;
+        }
+        given
+    }
+
+    /// Computes one step of the grid and decides what it says about the sound held back.
+    fn compute(&mut self) {
+        let mut sound = [[0.0; GRID]; 2];
+        let [left, right] = &mut sound;
+        self.renderer.process(left, right);
+        let first = self.computed;
+        self.computed += GRID as u64;
+        self.ahead.extend(left.iter().zip(right.iter()).map(|(l, r)| [*l, *r]));
+        let heard = left.iter().zip(right).rposition(|(l, r)| l.abs() > SILENCE || r.abs() > SILENCE);
+        // The piece lasts to its length, and after it to the last sample that is heard.
+        let last = heard.map_or(0, |at| first + at as u64 + 1).max(self.length.min(self.computed)).min(self.limit);
+        let given = self.computed - self.ahead.len() as u64;
+        self.certain = self.certain.max(last.saturating_sub(given) as usize);
+        let silent = self.computed.saturating_sub((given + self.certain as u64).max(self.length));
+        self.over = self.computed >= self.limit || (self.computed >= self.length && silent >= self.window);
+    }
+}

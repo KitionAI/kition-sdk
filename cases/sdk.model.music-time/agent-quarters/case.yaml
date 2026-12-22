@@ -1,0 +1,18 @@
+format: 1
+id: sdk.model.music-time/agent-quarters
+feature: sdk.model.music-time
+intent: >-
+  An agent writes and reads a position in music as a number of quarter notes, headless and in an open editor alike (one
+  table of cases for both), beside times in seconds in the same call; a bar and beat, an object or a number out of range
+  is refused.
+layer: gate
+dimension: ai
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, filter: "beat::" }
+  - cargo-test: { package: kition-kit-process-protocol, filter: "seconds::" }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/agentTimes.test.ts] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

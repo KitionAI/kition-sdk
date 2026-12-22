@@ -1,0 +1,208 @@
+//! What a mix is made of, and the order it is computed in.
+
+use crate::Lane;
+
+/// The most strips a graph has.
+pub const MAX_STRIPS: usize = 1024;
+
+/// An effect on a strip.
+#[derive(Clone, Debug, Default)]
+pub struct Insert {
+    /// An id of [`kition_media_audio_dsp::effects()`].
+    pub effect: String,
+    /// The parameters that differ from their defaults, by id.
+    pub params: Vec<(String, Lane)>,
+    pub enabled: bool,
+    /// How much of the effect is heard: 0 the sound before it, 1 only the effect.
+    pub mix: Lane,
+}
+
+/// A copy of a strip's sound to another strip.
+#[derive(Clone, Debug, Default)]
+pub struct Send {
+    /// The strip it goes to, by place.
+    pub to: usize,
+    pub level_db: Lane,
+    /// Taken before the strip's mute and volume.
+    pub pre_fader: bool,
+}
+
+/// One channel of the mixer. The sound passes its inserts, then mute and volume, then pan.
+#[derive(Clone, Debug, Default)]
+pub struct Strip {
+    pub inserts: Vec<Insert>,
+    pub volume_db: Lane,
+    /// Balance, −1 left to 1 right.
+    pub pan: Lane,
+    /// Silent from 0.5 up.
+    pub muted: Lane,
+    pub solo: bool,
+    pub sends: Vec<Send>,
+    /// The strip it plays into, by place; `None` is the master.
+    pub output: Option<usize>,
+}
+
+/// The strips and which of them is the master, the one that is heard.
+#[derive(Clone, Debug, Default)]
+pub struct Graph {
+    pub strips: Vec<Strip>,
+    pub master: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GraphError {
+    /// There are more than [`MAX_STRIPS`] strips.
+    TooManyStrips(usize),
+    /// The master, an output or a send names a strip there is not.
+    NoStrip(usize),
+    /// The master plays into, or sends to, another strip.
+    MasterFeeds,
+    /// These strips feed one another in a ring, each the next and the last the first.
+    Loop(Vec<usize>),
+    /// There is no effect with this id.
+    UnknownEffect(String),
+}
+
+impl std::fmt::Display for GraphError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GraphError::TooManyStrips(n) => write!(f, "a mix has at most {MAX_STRIPS} strips, not {n}"),
+            GraphError::NoStrip(at) => write!(f, "there is no strip {at}"),
+            GraphError::MasterFeeds => write!(f, "the master plays into no other strip"),
+            GraphError::Loop(ring) => write!(f, "strips {ring:?} feed one another in a ring"),
+            GraphError::UnknownEffect(id) => write!(f, "there is no effect `{id}`"),
+        }
+    }
+}
+
+impl std::error::Error for GraphError {}
+
+impl Graph {
+    /// Where strip `at` plays to: its output, then its sends.
+    pub(crate) fn feeds(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
+        let strip = &self.strips[at];
+        let output = (at != self.master).then_some(strip.output.unwrap_or(self.master));
+        output.into_iter().chain(strip.sends.iter().map(|send| send.to))
+    }
+
+    /// The strips in an order where each comes after every strip that feeds it.
+    pub fn order(&self) -> Result<Vec<usize>, GraphError> {
+        let count = self.strips.len();
+        if count > MAX_STRIPS {
+            return Err(GraphError::TooManyStrips(count));
+        }
+        if self.master >= count {
+            return Err(GraphError::NoStrip(self.master));
+        }
+        if self.strips[self.master].output.is_some() || !self.strips[self.master].sends.is_empty() {
+            return Err(GraphError::MasterFeeds);
+        }
+        let mut waiting = vec![0usize; count];
+        for to in (0..count).flat_map(|at| self.feeds(at)) {
+            *waiting.get_mut(to).ok_or(GraphError::NoStrip(to))? += 1;
+        }
+        let mut order: Vec<usize> = (0..count).filter(|at| waiting[*at] == 0).collect();
+        let mut next = 0;
+        while let Some(&at) = order.get(next) {
+            next += 1;
+            for to in self.feeds(at) {
+                waiting[to] -= 1;
+                if waiting[to] == 0 {
+                    order.push(to);
+                }
+            }
+        }
+        if order.len() == count { Ok(order) } else { Err(GraphError::Loop(self.ring(&waiting))) }
+    }
+
+    /// One ring among the strips still `waiting` for one that feeds them.
+    fn ring(&self, waiting: &[usize]) -> Vec<usize> {
+        // Each of them is fed by another of them: walk back until one comes up again.
+        let feeder = |of: usize| (0..waiting.len()).find(|at| waiting[*at] > 0 && self.feeds(*at).any(|to| to == of));
+        let mut walked: Vec<usize> = waiting.iter().position(|left| *left > 0).into_iter().collect();
+        while let Some(from) = walked.last().copied().and_then(feeder) {
+            if let Some(start) = walked.iter().position(|at| *at == from) {
+                walked.drain(..start);
+                walked.reverse();
+                break;
+            }
+            walked.push(from);
+        }
+        walked
+    }
+
+    /// Which strips are heard when some are soloed: those, what feeds them and what they feed.
+    pub(crate) fn heard(&self) -> Vec<bool> {
+        let count = self.strips.len();
+        let soloed: Vec<usize> = (0..count).filter(|at| *at != self.master && self.strips[*at].solo).collect();
+        if soloed.is_empty() {
+            return vec![true; count];
+        }
+        let spread = |next: &dyn Fn(usize) -> Vec<usize>| {
+            let mut reached = vec![false; count];
+            let mut open = soloed.clone();
+            while let Some(at) = open.pop() {
+                if !std::mem::replace(&mut reached[at], true) {
+                    open.extend(next(at));
+                }
+            }
+            reached
+        };
+        let fed = spread(&|at| self.feeds(at).collect());
+        let feeding = spread(&|at| (0..count).filter(|from| self.feeds(*from).any(|to| to == at)).collect());
+        (0..count).map(|at| at == self.master || fed[at] || feeding[at]).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn graph(outputs: &[Option<usize>], sends: &[(usize, usize)]) -> Graph {
+        let mut strips: Vec<Strip> = outputs.iter().map(|output| Strip { output: *output, ..Strip::default() }).collect();
+        for (from, to) in sends {
+            strips[*from].sends.push(Send { to: *to, ..Send::default() });
+        }
+        Graph { strips, master: 0 }
+    }
+
+    #[test]
+    fn a_strip_comes_after_what_feeds_it() {
+        // 1 → 3, 2 → master, 2 sends to 3, 3 → 4 → master.
+        let order = graph(&[None, Some(3), None, Some(4), None], &[(2, 3)]).order().unwrap();
+        let place = |strip: usize| order.iter().position(|at| *at == strip).unwrap();
+        assert_eq!(order.len(), 5);
+        assert!(place(1) < place(3) && place(2) < place(3) && place(3) < place(4) && place(4) < place(0));
+    }
+
+    #[test]
+    fn a_ring_is_refused_and_named() {
+        let Err(GraphError::Loop(mut ring)) = graph(&[None, None, Some(3), Some(4), None], &[(4, 2)]).order() else { panic!("a ring") };
+        assert_eq!(ring.len(), 3);
+        // In the order they feed one another: 2 → 3 → 4 → 2.
+        let first = ring.iter().position(|at| *at == 2).unwrap();
+        ring.rotate_left(first);
+        assert_eq!(ring, [2, 3, 4]);
+        assert_eq!(graph(&[None, Some(1)], &[]).order(), Err(GraphError::Loop(vec![1])), "a strip into itself");
+    }
+
+    #[test]
+    fn a_strip_that_is_not_there_is_refused() {
+        assert_eq!(graph(&[None, Some(7)], &[]).order(), Err(GraphError::NoStrip(7)));
+        assert_eq!(graph(&[None, None], &[(0, 1)]).order(), Err(GraphError::MasterFeeds));
+        assert_eq!(Graph::default().order(), Err(GraphError::NoStrip(0)));
+    }
+
+    #[test]
+    fn solo_keeps_the_way_to_the_master() {
+        let mut graph = graph(&[None, Some(3), Some(3), None, None], &[(1, 4)]);
+        assert_eq!(graph.heard(), [true; 5]);
+        graph.strips[1].solo = true;
+        assert_eq!(graph.heard(), [true, true, false, true, true], "its submix and the strip it sends to");
+        graph.strips[1].solo = false;
+        graph.strips[3].solo = true;
+        assert_eq!(graph.heard(), [true, true, true, true, false], "a submix with what feeds it");
+    }
+}

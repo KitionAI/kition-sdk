@@ -1,4 +1,4 @@
-//! Real-time audio signal processing (layer L1, dependency-free, `wasm32` clean).
+//! Real-time audio signal processing (layer L1, `wasm32` clean; its one dependency is `libm`).
 //!
 //! * [`loudness`] — ITU-R BS.1770-4 / EBU R128 loudness meter (momentary, short-term,
 //!   integrated, loudness range, sample peak, true peak) and the loudness-normalisation helper.
@@ -8,6 +8,7 @@
 //! * [`biquad`] — RBJ-cookbook biquads (TDF-II) with analytic magnitude response.
 //! * [`sync`] — offset between two recordings of one event (GCC-PHAT, sample-accurate).
 //! * [`resample`] — streaming, block-invariant rate conversion for playback on a device at another rate.
+//! * [`math`] — sine, exponential, logarithm and the like, the same to the bit on every platform.
 //! * [`channels`] — channel layouts, ITU-R BS.775 up/downmix, 5.1 mixdown types, the 5.1 panner.
 //!
 //! Conventions: audio is **planar f32** (`&mut [&mut [f32]]`, one slice per channel, all the same
@@ -26,6 +27,7 @@ pub mod ducking;
 pub mod effects;
 pub mod fft;
 pub mod loudness;
+pub mod math;
 pub mod offline;
 pub mod oversample;
 pub mod periodic;

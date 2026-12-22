@@ -1,0 +1,15 @@
+format: 1
+id: sdk.model.music-time/tick-of-a-beat
+feature: sdk.model.music-time
+intent: >-
+  A beat sounds at the tick the tempos before it give, worked out in whole numbers with one rounding a tempo: the same
+  as exact fractions give, never earlier for a later beat, and found again from its tick, through tempo ramps too.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, filter: "music_map::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

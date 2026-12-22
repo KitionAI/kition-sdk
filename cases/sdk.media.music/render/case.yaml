@@ -1,0 +1,16 @@
+format: 1
+id: sdk.media.music/render
+feature: sdk.media.music
+intent: >-
+  A note starts and ends at its own sample; a score is the same to the bit however it is asked for and in whatever order
+  its notes are given; playing from the middle lands on the sample asked for with held notes heard; an export ends where
+  the sound has died away; a score that cannot be played says why.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music, test: render }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

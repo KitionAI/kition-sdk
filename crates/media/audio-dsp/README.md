@@ -1,6 +1,6 @@
 # kition-media-audio-dsp
 
-Real-time audio signal processing. Layer **L1**, **no dependencies**, compiles for
+Real-time audio signal processing. Layer **L1**, one dependency (`libm`), compiles for
 `wasm32-unknown-unknown`, no `unsafe`. Written from the public standards
 (ITU-R BS.1770-4, EBU R128 / Tech 3341 / Tech 3342) and textbook DSP (RBJ cookbook biquads,
 Householder FDN, phase vocoder, spectral subtraction with the statistical late-reverberation

@@ -1,0 +1,108 @@
+//! Notes at their samples, the same sound however it is asked for, and where a file ends.
+
+mod common;
+
+use common::{RATE, export, make, note, part, play, score};
+use kition_media_music::mixer::{Graph, Insert, Lane, Strip};
+use kition_media_music::{Renderer, Score, ScoreError};
+
+fn one(instrument: &str, notes: Vec<kition_media_music::PartNote>, length: u64) -> Score {
+    Score { sample_rate: RATE, length, parts: vec![part(1, instrument, notes)], mix: Graph { strips: vec![Strip::default(); 2], master: 0 } }
+}
+
+#[test]
+fn a_note_starts_and_ends_at_its_own_sample() {
+    // The second note starts where the first ends: the first is let go of before it.
+    let score = one("pulse", vec![note(2, 200, 201, 60.0), note(1, 77, 200, 60.0)], 300);
+    for cut in [1, 64, 300] {
+        let [left, _] = play(&mut Renderer::new(&score, &make).unwrap(), 300, cut);
+        let heard: Vec<(usize, f32)> = left.into_iter().enumerate().filter(|(_, value)| value.abs() > 1e-6).collect();
+        assert_eq!(heard.len(), 3, "{heard:?}");
+        assert_eq!((heard[0].0, heard[1].0, heard[2].0), (77, 200, 201));
+        assert!((heard[0].1 - 0.8).abs() < 1e-6 && (heard[1].1 + 0.2).abs() < 1e-6 && (heard[2].1 + 1.0).abs() < 1e-6, "{heard:?}");
+    }
+}
+
+#[test]
+fn a_score_is_the_same_however_it_is_asked_for() {
+    let score = score();
+    let whole = play(&mut Renderer::new(&score, &make).unwrap(), 30_000, 30_000);
+    assert!(whole[0].iter().any(|value| value.abs() > 0.05));
+    for cut in [1, 7, 63, 64, 65, 128, 1_000, 4_096] {
+        assert!(play(&mut Renderer::new(&score, &make).unwrap(), 30_000, cut) == whole, "in pieces of {cut}");
+    }
+    let mut again = Renderer::new(&score, &make).unwrap();
+    play(&mut again, 5_555, 128);
+    again.seek(0);
+    assert!(play(&mut again, 30_000, 480) == whole, "from the start again");
+    let mut turned = score.clone();
+    turned.parts.reverse();
+    turned.parts.iter_mut().for_each(|part| part.notes.reverse());
+    assert!(play(&mut Renderer::new(&turned, &make).unwrap(), 30_000, 480) == whole, "its notes and parts in another order");
+}
+
+/// Playing from the middle: notes held there are heard, and an effect that answers late does not
+/// move the sound.
+#[test]
+fn seeking_lands_on_the_sample_asked_for() {
+    let late = kition_media_audio_dsp::effects()
+        .iter()
+        .find(|info| kition_media_audio_dsp::create_effect(info.id, 48_000.0, 2).is_some_and(|effect| effect.latency() > 0))
+        .unwrap();
+    let mut score = one("pulse", vec![note(1, 100, 9_000, 60.0), note(2, 5_010, 9_000, 60.0)], 9_000);
+    // The effect's own sound is left out, so what comes back is the pulse, late.
+    score.mix.strips[1].inserts.push(Insert { effect: late.id.into(), params: Vec::new(), enabled: true, mix: Lane::fixed(0.0) });
+    let mut renderer = Renderer::new(&score, &make).unwrap();
+    assert_eq!(play(&mut renderer, 101, 101)[0].iter().position(|value| *value != 0.0), Some(100));
+    renderer.seek(5_000);
+    assert_eq!(renderer.position(), 5_000);
+    let [left, _] = play(&mut renderer, 64, 64);
+    let heard: Vec<usize> = left.iter().enumerate().filter(|(_, value)| **value != 0.0).map(|(at, _)| at).collect();
+    assert_eq!(heard, [0, 10], "the held note at once, the next at its own sample");
+    assert_eq!(renderer.position(), 5_064);
+}
+
+#[test]
+fn an_export_ends_when_the_sound_has_died_away() {
+    let whole = export(&score(), 100_000);
+    for cut in [1, 64, 977] {
+        assert!(export(&score(), cut) == whole, "in pieces of {cut}");
+    }
+    // The last notes are let go of at 25,500 and fade for 1,000 samples.
+    assert!((26_400..=26_500).contains(&whole[0].len()), "{}", whole[0].len());
+    assert_eq!(export(&one("hum", vec![note(1, 0, 100, 60.0)], 10_001), 64)[0].len(), 10_001, "silence before the piece's end is part of it");
+    assert_eq!(export(&one("hum", vec![], 0), 64)[0].len(), 0);
+    // A silence shorter than half a second does not end it, one that is longer does.
+    assert_eq!(export(&one("pulse", vec![note(1, 10, 20_000, 60.0)], 100), 64)[0].len(), 20_001);
+    assert_eq!(export(&one("pulse", vec![note(1, 10, 40_000, 60.0)], 100), 64)[0].len(), 100);
+}
+
+#[test]
+fn an_export_that_never_dies_away_ends_after_30_seconds() {
+    let endless = one("hum", vec![note(1, 0, u64::from(RATE) * 100, 60.0)], 1_000);
+    assert_eq!(export(&endless, 4_096)[0].len(), 1_000 + 30 * RATE as usize);
+}
+
+#[test]
+fn a_score_that_cannot_be_played_says_why() {
+    let refused = |change: &dyn Fn(&mut Score)| {
+        let mut score = one("hum", vec![note(1, 0, 10, 60.0)], 10);
+        change(&mut score);
+        Renderer::new(&score, &make).err()
+    };
+    assert_eq!(refused(&|_| ()), None);
+    assert_eq!(refused(&|score| score.parts[0].strip = 2), Some(ScoreError::NoStrip { part: 0, strip: 2 }));
+    assert_eq!(refused(&|score| score.parts.push(part(1, "hum", vec![]))), Some(ScoreError::SharedStrip(1)));
+    assert_eq!(refused(&|score| score.parts[0].instrument = "organ".into()), Some(ScoreError::UnknownInstrument("organ".into())));
+    assert_eq!(
+        refused(&|score| score.parts[0].params.push(("warmth".into(), Lane::fixed(1.0)))),
+        Some(ScoreError::UnknownParam { instrument: "hum".into(), param: "warmth".into() })
+    );
+    for (end, pitch, velocity) in [(0, 60.0, 1.0), (10, 128.0, 1.0), (10, f32::NAN, 1.0), (10, 60.0, 0.0), (10, 60.0, 1.1), (10, 60.0, f32::NAN)] {
+        let bad = refused(&|score| {
+            score.parts[0].notes[0] = kition_media_music::PartNote { key: 7, start: 0, end, pitch, velocity };
+        });
+        assert_eq!(bad, Some(ScoreError::BadNote { part: 0, key: 7 }), "{end} {pitch} {velocity}");
+    }
+    assert!(matches!(refused(&|score| score.mix.strips[1].output = Some(1)), Some(ScoreError::Mix(_))));
+}

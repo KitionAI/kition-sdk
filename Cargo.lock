@@ -1523,6 +1523,7 @@ name = "kition-media-audio-dsp"
 version = "0.2.11"
 dependencies = [
  "kition-media-testkit",
+ "libm",
 ]
 
 [[package]]
@@ -1689,6 +1690,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kition-media-mixer"
+version = "0.2.11"
+dependencies = [
+ "kition-media-audio-dsp",
+]
+
+[[package]]
 name = "kition-media-mpeg2v"
 version = "0.2.11"
 dependencies = [
@@ -1703,6 +1711,16 @@ version = "0.2.11"
 dependencies = [
  "kition-media-testkit",
  "thiserror",
+]
+
+[[package]]
+name = "kition-media-music"
+version = "0.2.11"
+dependencies = [
+ "kition-media-audio-dsp",
+ "kition-media-mixer",
+ "kition-media-synth",
+ "wasm-bindgen-test",
 ]
 
 [[package]]
@@ -1774,6 +1792,13 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "kition-media-synth"
+version = "0.2.11"
+dependencies = [
+ "kition-media-audio-dsp",
 ]
 
 [[package]]

@@ -1,0 +1,20 @@
+//! Music as sound: notes played by instruments through a mix.
+//!
+//! * [`Score`] — what is played, with every time a sample. It has no tempo, bars, swing or loops: a
+//!   kit works those out from its document, so a timeline can hand over a score as well as a song.
+//! * [`Renderer`] — the score as sound from any sample on, for playing.
+//! * [`Export`] — the score from its start until it has died away, for a file.
+//!
+//! The same score gives the same samples however they are asked for, and on every platform as far as
+//! its instruments and effects keep to `kition_media_audio_dsp::math`.
+
+mod export;
+mod part;
+mod renderer;
+mod score;
+
+pub use export::Export;
+pub use kition_media_mixer as mixer;
+pub use kition_media_synth as synth;
+pub use renderer::{MakeInstrument, Renderer};
+pub use score::{Part, PartNote, Score, ScoreError};
