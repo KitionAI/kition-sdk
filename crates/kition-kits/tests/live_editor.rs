@@ -1195,7 +1195,7 @@ async fn inspect_sends_no_reader_to_an_editor_whose_kit_has_none() {
     let editor = rendering_editor("lvnoreader");
     let answer = editor.call("inspect", json!({ "target": { "range": "A1" } })).await.unwrap_or_else(|error| panic!("{error}"));
     assert!(answer.get("content").is_none(), "{answer}");
-    assert!(editor.got("run").is_empty(), "{:?}", editor.got("run"));
+    assert!(editor.got("run").is_empty() && editor.got("commands").is_empty(), "one call, as before: {:?}", editor.calls);
     editor.close().await;
 }
 

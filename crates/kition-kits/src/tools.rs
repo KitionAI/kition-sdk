@@ -1577,9 +1577,9 @@ async fn part_content(kits: &KitManager, view: &DocumentView, input: &Value) -> 
 /// [`part_content`] from the file's open editor (A7), unsaved edits and all, or from the agent's
 /// draft in it: what the editor's `inspect` (`answer`, asked with `inspection`) goes with. The
 /// readers run through its `ai/run` in the part the inspect named and are never saved. They run
-/// only in an editor whose kit has them, so no other kit is sent a command it does not know:
-/// `sheet.read` is in the agent's commands; `file.inspect`, which is not offered to agents, has
-/// text to read where the document's details list `blocks`.
+/// only for a document whose details say it has such content, so the inspect of any other kit
+/// makes no call more: `blocks`, a document's paragraphs, and `sheets`, a workbook's, whose kit
+/// must also list `sheet.read` (`file.inspect` is not offered to agents, so it is in no list).
 async fn live_content(kits: &KitManager, document: &LiveDocument, inspection: &Value, answer: &Value, input: &Value) -> Option<Value> {
     let target = input.get("target");
     if target.and_then(|t| t.get("slide").or_else(|| t.get("page"))).is_some() {
@@ -1600,6 +1600,9 @@ async fn live_content(kits: &KitManager, document: &LiveDocument, inspection: &V
     if answer["document"]["details"]["blocks"].is_array() {
         let result = read("file.inspect", Map::from_iter([("text".to_owned(), json!(true))])).await?;
         return Some(document_content(result["blocks"].as_array()?, paragraph_span(target)));
+    }
+    if !answer["document"]["details"]["sheets"].is_array() {
+        return None;
     }
     let listed = kits.bridge().call(document, "commands", json!({ "query": "sheet.read" })).await.ok()?;
     if !listed["commands"].as_array()?.iter().any(|command| command["id"] == "sheet.read") {
