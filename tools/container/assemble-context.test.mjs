@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { KIT_NAMES } from '../kit-naming.mjs'
+import { PUBLISHED_KITS } from '../published-kits.mjs'
 import { assemble, checkElf } from './assemble-context.mjs'
 
 const temporary = []
@@ -24,7 +24,7 @@ function fixture() {
   const elf = Buffer.alloc(20)
   elf.set([0x7f, 0x45, 0x4c, 0x46, 2, 1])
   elf.writeUInt16LE(62, 18)
-  for (const name of Object.keys(KIT_NAMES)) {
+  for (const name of PUBLISHED_KITS) {
     write(`repos/kition-${name}/kit.json`, JSON.stringify({ id: `kit.${name}`, headless: { executable: `kition-${name}` } }))
     write(`repos/kition-${name}/target/${target}/release/kition-${name}`, elf, 0o755)
   }
@@ -35,8 +35,8 @@ it('assembles every canonical kit and selected SDK sources, preserving asset pat
   const { dir, write, options } = fixture()
   write('assets/doc/resources/font.dat', 'font')
   const result = assemble({ ...options, assets: path.join(dir, 'assets') })
-  expect(result).toEqual({ kits: Object.keys(KIT_NAMES).sort(), platform: 'linux/amd64' })
-  expect(fs.readdirSync(path.join(options.out, 'bundles')).sort()).toEqual(Object.keys(KIT_NAMES).sort())
+  expect(result).toEqual({ kits: [...PUBLISHED_KITS].sort(), platform: 'linux/amd64' })
+  expect(fs.readdirSync(path.join(options.out, 'bundles')).sort()).toEqual([...PUBLISHED_KITS].sort())
   for (const name of result.kits) {
     const from = path.join(options.repos, `kition-${name}`)
     const to = path.join(options.out, 'bundles', name)

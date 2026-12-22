@@ -12,6 +12,7 @@
     "kition-html": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci", "xtask": false },
     "kition-layout": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
     "kition-motion": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
+    "kition-music": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
     "kition-note": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
     "kition-pdf": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },
     "kition-photo": { "check": "cargo fmt --all -- --check", "fullChecks": "kit-ci" },

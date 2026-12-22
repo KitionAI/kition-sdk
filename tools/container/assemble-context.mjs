@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { KIT_NAMES } from '../kit-naming.mjs'
+import { PUBLISHED_KITS } from '../published-kits.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const targets = Object.freeze({
@@ -46,7 +46,7 @@ export function assemble({ sdkRoot = root, repos = path.dirname(sdkRoot), out, t
   const destination = path.resolve(out)
   if (fs.existsSync(destination)) throw new Error('output already exists; choose a new directory')
   // Validate every kit before creating output: a missing kit is never silently omitted.
-  const kits = Object.keys(KIT_NAMES).sort().map((name) => {
+  const kits = [...PUBLISHED_KITS].sort().map((name) => {
     const repo = path.join(repos, `kition-${name}`)
     const manifest = path.join(repo, 'kit.json')
     const json = JSON.parse(fs.readFileSync(manifest, 'utf8'))

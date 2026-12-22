@@ -78,6 +78,13 @@
       "time": "tick",
       "wallClock": "ms"
     },
+    "music": {
+      "format": "own format",
+      "length": "px",
+      "fontSize": "px",
+      "time": "beat",
+      "wallClock": "tick"
+    },
     "scene": {
       "format": "glTF",
       "length": "m",

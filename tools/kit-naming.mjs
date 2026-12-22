@@ -4,7 +4,7 @@ import { lockPin } from './kit-lock.mjs'
 export const KIT_NAMES = Object.freeze({
   note: 'Note', doc: 'Doc', slide: 'Slide', sheet: 'Sheet', table: 'Table', board: 'Board',
   photo: 'Photo', film: 'Film', pdf: 'PDF', vector: 'Vector', layout: 'Layout',
-  motion: 'Motion', cad: 'CAD', html: 'HTML', design: 'Design', scene: 'Scene',
+  motion: 'Motion', cad: 'CAD', html: 'HTML', design: 'Design', scene: 'Scene', music: 'Music',
 })
 
 /** Structured syntax suffixes a Kition native format may use, one per real container (kit-matrix N7). */

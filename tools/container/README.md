@@ -1,7 +1,7 @@
 # All kits over MCP in one container
 
 This image runs `kition-kits-mcp` over **stdio**, with one persistent workspace
-mount. It serves the 16 kits in `tools/kit-naming.mjs`, rather than the smaller
+mount. It serves the 16 kits in `published-kits.json`, rather than the smaller
 kit selection in `sdk.json`. The binary has no HTTP listener mode: its CLI
 ends in `mcp::serve_stdio`. Kition's application HTTP endpoint is a separate
 service and is not provided by this image. No port is exposed.
