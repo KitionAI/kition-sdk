@@ -588,6 +588,22 @@ describe('useKitSession', () => {
       expect(draftEngine.execute).toHaveBeenCalledWith('image.crop', { x: 1 }, expect.objectContaining({ kind: 'agent', label: 'ai/run' }))
     })
 
+    it("runs a call on the draft in an editor state of the agent's own, a new one each call, each step with its context", async () => {
+      const { hostPeer, draftEngine } = await mount()
+      Object.assign(draftEngine.info, { context: true })
+      const states: Array<string | null> = []
+      draftEngine.execute.mockImplementation((async (_id: string, _params: unknown, _origin: unknown, agent?: { state: { state: string | null } }) => {
+        states.push(agent ? agent.state.state : 'none given')
+        if (agent) agent.state.state = `after ${states.length}`
+        return null
+      }) as never)
+      const steps = [{ command: 'layer.new', context: { part: { id: 'p2' } } }, { command: 'image.crop' }]
+      await hostPeer.request('ai/run', { steps, save: false, draft: true })
+      await hostPeer.request('ai/run', { steps: [{ command: 'image.crop' }], save: false, draft: true })
+      expect(states).toEqual([null, 'after 1', null])
+      expect(draftEngine.execute).toHaveBeenNthCalledWith(1, 'layer.new', {}, expect.anything(), expect.objectContaining({ set: { part: { id: 'p2' } } }))
+    })
+
     it('tells the kit of a merged draft (draftMerged), and of none when the merge is refused', async () => {
       const draftMerged = vi.fn()
       const { hostPeer } = await mount(undefined, false, false, { draftMerged })

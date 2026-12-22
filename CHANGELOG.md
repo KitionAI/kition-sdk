@@ -35,6 +35,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `agent.editorOnly` is no longer refused for the agent's own scope.
 - In a commenter's session an agent's comments are the agent's: the person's Undo leaves them, and
   the agent's leaves the person's.
+- An agent's call on the draft in an open editor runs in an editor state of its own with each step's
+  context, as on the document: what an earlier call selected or copied is gone.
 - `<prefix>_create` lists the new file with its `version` (KHP A30), as `<prefix>_export` does.
 - `kition-container`: a file with two entries of one name is refused as damaged, and one that would
   not open again (too large, too many entries, a name twice) is not written.

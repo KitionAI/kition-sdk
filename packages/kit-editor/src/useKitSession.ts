@@ -827,7 +827,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     }
     peer.handle('ai/preview', async ({ maxSize, draft: onDraft }) => ({ png: await previewPng(onDraft === true ? await draftEngine(false) : opened(), maxSize) }))
     /** Runs the agent's steps on the draft's engine, as `ai/run` runs them on the document. */
-    const runOnDraft = async (engine: KitEngine, steps: Array<{ command: string; params?: Record<string, unknown>; as?: string }>, origin: Origin, names: Array<string | null>) => {
+    const runOnDraft = async (engine: KitEngine, steps: Array<{ command: string; params?: Record<string, unknown>; as?: string; context?: KitCallContext | null }>, origin: Origin, names: Array<string | null>) => {
+      // The call's own editor state, as on the document: what a step selected or copied is gone after it.
+      const own: KitAgentState | null = engine.info.context === true ? { state: null } : null
       const completed: RunStep[] = []
       const bound = new BoundNames()
       let closed = false
@@ -845,7 +847,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           const name = names[index] ?? null
           const since = await namedSince(engine, name)
           try {
-            result = await engine.execute(step.command, step.params ?? {}, origin)
+            result = await engine.execute(step.command, step.params ?? {}, origin, ...(own ? [{ state: own, set: step.context ?? null }] : []))
           } catch (error) {
             if (error instanceof KitParamsError) throw new KitRpcError(-32000, `step ${index} (\`${step.command}\`) failed on the draft: ${error.message}`, { reason: INVALID_PARAMS_REASON, command: step.command, step: index, errors: error.errors })
             throw new Error(`step ${index} (\`${step.command}\`) failed on the draft: ${errorText(error)}`)

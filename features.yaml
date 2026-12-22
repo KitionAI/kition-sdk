@@ -1496,6 +1496,7 @@ features:
     cases:
       - regressions/issue-agent-batch-lease
       - regressions/issue-agent-own-undo-scope
+      - regressions/issue-draft-call-state
       - sdk.agent.live-editor/atomic-run
       - sdk.agent.live-editor/call-context
       - sdk.agent.live-editor/premise-guard
