@@ -95,6 +95,27 @@ fn an_export_ends_when_the_sound_has_died_away() {
     assert_eq!(export(&one("pulse", vec![note(1, 10, 40_000, 60.0)], 100), 64)[0].len(), 100);
 }
 
+/// Between a short note and its echo is a longer silence than ends a piece.
+#[test]
+fn a_late_echo_is_part_of_an_export() {
+    let set = |id: &str, value| (id.to_owned(), Lane::fixed(value));
+    let delay = Insert {
+        effect: "delay".into(),
+        params: vec![set("time", 2_000.0), set("feedback", 10.0), set("mix", 30.0)],
+        enabled: true,
+        mix: Lane::fixed(1.0),
+    };
+    let mut score = one("pulse", vec![note(1, 10, 2_000, 60.0)], 2_500);
+    assert_eq!(export(&score, 64)[0].len(), 2_500);
+    score.mix.strips[1].inserts.push(delay);
+    // The last echo above -90 dB is the fourth.
+    let [left, _] = export(&score, 977);
+    assert_eq!(left.len(), 2_000 + 4 * 2 * RATE as usize + 1);
+    assert!((left[2_000 + 2 * RATE as usize] + 0.3).abs() < 1e-3, "{}", left[2_000 + 2 * RATE as usize]);
+    score.mix.strips[1].inserts[0].enabled = false;
+    assert_eq!(export(&score, 64)[0].len(), 2_500, "one that is off is not waited for");
+}
+
 #[test]
 fn an_export_that_never_dies_away_ends_after_30_seconds() {
     let endless = one("hum", vec![note(1, 0, u64::from(RATE) * 100, 60.0)], 1_000);

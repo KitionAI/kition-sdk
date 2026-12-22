@@ -170,6 +170,21 @@ impl Mixer {
         self.channels[self.master].late
     }
 
+    /// The longest silence, in samples, between a sound and what is still to come of it, as the
+    /// effects are set now: the delays on the way with the most of them, one after the other.
+    pub fn echo(&self) -> u64 {
+        let mut held = vec![0u64; self.channels.len()];
+        for &at in &self.order {
+            let channel = &self.channels[at];
+            held[at] += channel.inserts.iter().map(|insert| insert.effect.echo() as u64).sum::<u64>();
+            let ways = channel.sends.iter().map(|send| send.to).chain(channel.output.iter().map(|(to, _)| *to));
+            for to in ways {
+                held[to] = held[to].max(held[at]);
+            }
+        }
+        held[self.master]
+    }
+
     /// The next sample the sources play.
     pub fn position(&self) -> u64 {
         self.position

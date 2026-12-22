@@ -4,7 +4,7 @@ feature: sdk.media.music
 intent: >-
   A note starts and ends at its own sample; a score is the same to the bit however it is asked for and in whatever order
   its notes are given; playing from the middle lands on the sample asked for with held notes heard; an export ends where
-  the sound has died away; a score that cannot be played says why. An export tells the sound of each strip from the
+  the sound has died away, the late echo of a delay included; a score that cannot be played says why. An export tells the sound of each strip from the
   first sample on, and whether something still sounded where it stops.
 layer: gate
 dimension: function

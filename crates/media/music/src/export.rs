@@ -10,14 +10,15 @@ use crate::{MakeInstrument, Renderer, Score, ScoreError};
 const SILENCE: f32 = 3.162_277_7e-5;
 
 /// The sound of a score from its start to its end, and then until it has been silent for half a
-/// second or 30 seconds have passed. That silence is not part of it.
+/// second or 30 seconds have passed. That silence is not part of it. Where a delay is still to answer,
+/// the half second begins after it.
 ///
 /// It is the same however many samples are asked for at a time, and does not depend on what was
 /// played before.
 pub struct Export {
     renderer: Renderer,
     length: u64,
-    /// The longest silence inside the sound that dies away.
+    /// The longest silence inside the sound that dies away, beside what a delay leaves.
     window: u64,
     /// The sample it stops at even if something still sounds.
     limit: u64,
@@ -94,7 +95,7 @@ impl Export {
         let given = self.computed - self.ahead.len() as u64;
         self.certain = self.certain.max(last.saturating_sub(given) as usize);
         let silent = self.computed.saturating_sub((given + self.certain as u64).max(self.length));
-        let quiet = self.computed >= self.length && silent >= self.window;
+        let quiet = self.computed >= self.length && silent >= self.window + self.renderer.echo();
         self.over = self.computed >= self.limit || quiet;
         self.cut = self.over && !quiet;
     }

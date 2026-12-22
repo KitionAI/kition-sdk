@@ -108,6 +108,21 @@ fn late_strips_line_up() {
     assert_eq!(sounding, [(latency + 5, &2.0)]);
 }
 
+/// The silence before an echo is that of the way with the longest delays, through sends too.
+#[test]
+fn an_echo_is_as_late_as_the_longest_way() {
+    let delay = |time| insert("delay", &[("time", time)]);
+    let strip = |inserts, output| Strip { inserts, output, ..Strip::default() };
+    let sent = Strip { sends: vec![Send { to: 3, level_db: Lane::fixed(0.0), pre_fader: false }], ..strip(vec![delay(500.0)], None) };
+    let strips = vec![strip(vec![], None), strip(vec![delay(1_500.0)], None), sent, strip(vec![delay(750.0), delay(500.0)], None)];
+    let echo = |strips: Vec<Strip>| Mixer::new(&Graph { strips, master: 0 }, vec![], 48_000.0).unwrap().echo();
+    assert_eq!(echo(strips.clone()), 48_000 * 7 / 4);
+    let mut late = strips;
+    late[0].inserts.push(delay(250.0));
+    assert_eq!(echo(late), 48_000 * 2);
+    assert_eq!(echo(vec![Strip::default(), strip(vec![insert("reverb", &[])], None)]), 0);
+}
+
 /// A lane acts on the sound at its own time, however late that sound comes out.
 #[test]
 fn a_lane_follows_the_sound_through_a_late_effect() {

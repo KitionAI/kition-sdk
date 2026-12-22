@@ -81,6 +81,9 @@ impl Delay {
 
 impl AudioEffect for Delay {
     param_plumbing!("delay");
+    fn echo(&self) -> usize {
+        (self.delay_ms() * 0.001 * self.sr).round() as usize
+    }
     fn reset(&mut self) {
         self.bufs.iter_mut().for_each(|b| b.iter_mut().for_each(|v| *v = 0.0));
         self.w = 0;
@@ -309,6 +312,7 @@ mod tests {
         d.set_param("bpm", 90.0);
         d.set_param("division", 2.0);
         assert!((d.delay_ms() - 666.666).abs() < 0.01);
+        assert_eq!(d.echo(), 32_000);
         d.set_param("bpm", 20.0);
         d.set_param("division", 0.0);
         assert_eq!(d.delay_ms(), Delay::MAX_MS);

@@ -66,6 +66,11 @@ impl Renderer {
         self.mixer.process_tapped(left, right, tap);
     }
 
+    /// The longest silence in the sound as it dies away that is not its end.
+    pub(crate) fn echo(&self) -> u64 {
+        self.mixer.echo()
+    }
+
     /// The highest level of a strip after its volume since the last call, left and right.
     pub fn take_peak(&mut self, strip: usize) -> [f32; 2] {
         self.mixer.take_peak(strip)

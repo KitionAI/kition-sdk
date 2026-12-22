@@ -41,6 +41,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   A score gives the same samples in pieces of any size and on every platform; what that takes is in
   `kition_media_audio_dsp::math`.
   `process_tapped` and `next_tapped` also tell the sound of each strip, so one rendering measures them all.
+  An export ends after half a second of silence, and waits for the echo of a delay longer than that.
 - `kition-media-synth` has four instruments: drums (36 sounds on the pitches of the General MIDI
   percussion map), a bass, a subtractive synthesizer and an electric piano. `instruments()` lists them
   with their parameters, five or six presets each, the pitches they are made for and how many notes sound at
