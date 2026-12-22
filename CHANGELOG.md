@@ -17,8 +17,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - An inspect takes a diagnostic's `target` as it is: `objectId`, `path` and `cell` are listed, and the
   `part` of a kit that names parts by id is the part read.
 - `@kition/sdk/script`: the kits' parameter types keep alternatives (`oneOf`), `null`, files, constants,
-  nested required members and open objects, which were typed `Json` or lost. They are generated from
-  the published kit packages again.
+  nested required members and open objects, which were typed `Json` or lost. They are generated
+  from the published kit packages again, except Scene's and Motion's.
 - `kition-document-store`: a moved older store's data has a generation, so a writer that read
   nothing no longer replaces it, and headless kits move an older store before they first read it.
   The drafts folder and its lock refuse a link that leads out of the store.
