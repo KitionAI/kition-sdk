@@ -123,7 +123,8 @@ Checks: the kit's own agent tests named by the T rules of
 [agent interface](../standards/agent-interface.md#rules) (written forms, read and write back, the
 start example, closed commands, the write guard). `kition_headless::agent_ready::check` runs the
 package's phases (schemas, act, verify, preview, files) in process, on a backend the kit's test
-makes, over a copy of `conformance/`; the Agent-ready suite of
+makes, over a copy of `conformance/`, and checks that the commands the fenced examples of `README.md`
+and `agent/guide.md` show are ones an agent may run (K17a); the Agent-ready suite of
 [conformance](../platform/conformance.md#agent-ready-profile) also launches the executable and calls
 the MCP tools. How a call is served is [one agent call](agent-path.md).
 

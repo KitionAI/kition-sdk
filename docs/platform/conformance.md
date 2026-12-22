@@ -122,7 +122,7 @@ claimed by a kit and by a host, at one of three stages: **Agent-ready core**,
 | Stage | Kit rules | Host rules | Suite phases |
 | --- | --- | --- | --- |
 | Agent-ready core | A34, A35, A38 (not the default answer), A39, K16, E20 | H10–H13 | 1 (without the catalogue), 2 (without the network test), 3, 5, 6 (not the default answer), 7, 11 |
-| Agent-ready | Core, plus A26, A36, A37, A38 (catalogue), A40 (overflow diagnostics), A41, K17 (`agent/checks.json`) | Core, plus A36's converted schemas and A41's writes through grants | All of 1–11; phase 8 for the overflow in `check` |
+| Agent-ready | Core, plus A26, A36, A37, A38 (catalogue), A40 (overflow diagnostics), A41, K17 (`agent/checks.json`), K17a (checked in the kit's repository) | Core, plus A36's converted schemas and A41's writes through grants | All of 1–11; phase 8 for the overflow in `check` |
 | Agent-ready complete | Agent-ready, plus A40 (layout answer), K17 (`agent/guide.md`), A44, a sandboxed run (H14) | Agent-ready, plus H14 | All, with phase 8 in full and phase 2 sandboxed |
 
 Kition's release tiers require these stages as

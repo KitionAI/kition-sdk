@@ -366,3 +366,30 @@ fn workspace_only_finds_what_the_kit_wrote_by_path() {
     assert_eq!(std::fs::read_to_string(repo.join("conformance/basic.mocktext")).unwrap(), "hello", "the repository's copy is untouched");
     let _ = std::fs::remove_dir_all(repo);
 }
+
+// cases/sdk.testing.agent-ready/examples (K17a): eight kits' READMEs showed commands an agent is refused, and
+// nothing said so: the check never read them.
+#[test]
+fn a_command_an_example_shows_is_one_an_agent_may_run() {
+    let _turn = lent_turn();
+    BLANK.set(Severity::Info);
+    let repo = repo("examples");
+    let write = |file: &str, steps: &str| std::fs::write(repo.join(file), format!("# Grid\n\n```json\n{steps}\n```\n")).unwrap();
+    // What an agent may run, a placeholder, and a word that is no command id.
+    write("README.md", r#"{"steps":[{"command":"grid.set","params":{}},{"command":"<command>"}]} {"command":"npx"}"#);
+    assert_eq!(check(&repo), Ok(()), "no guide is no fault");
+
+    write("README.md", r#"{"steps":[{"command":"grid.set"},{"command":"grid.paint"}]}"#);
+    write("agent/guide.md", "{\"command\":\"grid.exportPgm\"}\n{\"command\":\"probe.exportBytes\"}");
+    let mut manifest: Value = serde_json::from_str(&manifest()).unwrap();
+    manifest["agent"]["editorOnly"] = json!({ "probe.exportBytes": "grid_export {path, format}" });
+    assert_eq!(
+        check_with(&repo, &manifest.to_string()),
+        Err(vec![
+            "examples: README.md:4 shows `grid.paint`, which an agent may not run: the kit lists no such command".to_owned(),
+            "examples: agent/guide.md:5 shows `probe.exportBytes`, which an agent may not run: the kit keeps it for a person (agent.editorOnly)"
+                .to_owned(),
+        ])
+    );
+    let _ = std::fs::remove_dir_all(repo);
+}

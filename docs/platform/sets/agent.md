@@ -656,14 +656,14 @@ as its page, offers every document tool with schemas, checks and renders for
 real, and the host ships it and lists it with no setup. The profile adds no
 capability set; it turns optional members of this set into requirements for
 kits and hosts that claim it, and adds A34 to A41 and A44 here, host rules H10 to H14
-([host contract](../kits/host.md)), and manifest rules K16 and K17
+([host contract](../kits/host.md)), and manifest rules K16, K17 and K17a
 ([manifest](../kits/manifest.md)). The profile has three stages, each
 including the one before:
 
 | Stage | A kit | A host |
 | --- | --- | --- |
 | **Agent-ready core** | A34; A35; A38 (a check that is not the default answer); A39; K16; E20 | H10 to H13 |
-| **Agent-ready** | Core, plus A36; A37; A38 with its catalogue (K17 `agent/checks.json`); A40's overflow diagnostics; A41; A26 | Core, plus the converted schemas of A36 and A41's writes through grants |
+| **Agent-ready** | Core, plus A36; A37; A38 with its catalogue (K17 `agent/checks.json`); K17a (the examples a kit shows run); A40's overflow diagnostics; A41; A26 | Core, plus the converted schemas of A36 and A41's writes through grants |
 | **Agent-ready complete** | Agent-ready, plus A40's layout answer (layout kits); K17 `agent/guide.md`; A44; passes under the sandbox (H14) | Agent-ready, plus H14 |
 
 A conformance report names the stage: "`KitAgent 1.4`, Agent-ready core".

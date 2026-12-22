@@ -222,6 +222,14 @@ Requirements:
   (`schema` and `outputSchema`, engine contract 1): a kit tests that the file
   equals what it generates, and regenerates it when a command changes. A host that builds per-command tools reads it from the package
   when it cannot ask the engine; when it can, the engine's `commands()` wins.
+- **K17a** *(Agent-ready)* *An example runs.* Every command a fenced example
+  of the kit's `agent/guide.md`, or of its repository's `README.md`, shows
+  (`"command": "<id>"`) MUST be one an agent may run in that kit: a command
+  the engine lists and `agent.editorOnly` does not keep for a person. People
+  and models copy these examples, and one with an editor's command is refused
+  at its first step. A placeholder (`"<command>"`) names no command.
+  `kition_headless::agent_ready::check` reads both files, where they are
+  there, and names the file, the line and the id.
 - **K18** *(KitLinks 1.0; not yet implemented)* A kit whose documents link
   other files ([`KitLinks 1.0`](../sets/links.md)) lists the capability
   `links` and declares:

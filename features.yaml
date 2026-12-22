@@ -1895,8 +1895,10 @@ features:
     status: has
     paths:
       - crates/kition-headless/src/agent_ready.rs
+      - crates/kition-headless/src/agent_ready/examples.rs
       - crates/kition-headless/src/agent_ready/tests.rs
     cases:
+      - sdk.testing.agent-ready/examples
       - regressions/issue-agent-ready-all-failures
       - regressions/issue-agent-ready-spec-checks
       - regressions/issue-agent-ready-export-command

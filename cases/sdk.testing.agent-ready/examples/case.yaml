@@ -1,0 +1,17 @@
+format: 1
+id: sdk.testing.agent-ready/examples
+feature: sdk.testing.agent-ready
+intent: >-
+  The in-process Agent-ready check reads the fenced examples of the kit's `README.md` and `agent/guide.md`: each literal
+  `"command": "<id>"` must be a command an agent may run in that kit. One the kit does not have, and one it keeps for a
+  person (`agent.editorOnly`), fails with the file, the line and the id. A placeholder, a word that is no command id and
+  a file that is not there pass.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: agent_ready::tests::a_command_an_example_shows_is_one_an_agent_may_run }
+  - cargo-test: { package: kition-headless, filter: agent_ready::examples::tests::only_the_literal_ids_of_fenced_examples_are_read }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

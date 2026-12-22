@@ -19,8 +19,9 @@
 //! was (A18); a check that changes nothing, is clean on `basic` and yields each fixture's code (A21,
 //! A22, A38); a real preview (A39); and every `creates` entry and every `exports` extension (through
 //! `agent.export`, as `<prefix>_export` writes it) working, with handles
-//! the host never granted refused (A29, A41). The backend reads and writes the workspace through
-//! the host's `storage.*` ([`crate::HostFolder`]), as it does in a host.
+//! the host never granted refused (A29, A41); and every command the fenced examples of `README.md` and
+//! `agent/guide.md` show being one an agent may run in the kit (K17a). The backend reads and writes the
+//! workspace through the host's `storage.*` ([`crate::HostFolder`]), as it does in a host.
 //!
 //! A kit adds its own tests for what only it can say (framing to its content, a target's size). The
 //! same phases over MCP are `khp check`; this is the in-process form, so a kit sees a failure before
@@ -36,6 +37,7 @@ use kition_kit_server::{ErrorReason, KitBackend, OpenRequest, RpcError, Screensh
 use crate::HostFolder;
 use serde_json::{Map, Value, json};
 
+mod examples;
 mod workspace_only;
 pub use workspace_only::{WorkspaceOnly, workspace_only};
 
@@ -49,8 +51,14 @@ pub fn check<B: KitBackend>(manifest: &str, repo: &Path, kit: impl Fn() -> B) ->
     let (package, errors) = Package::read(&manifest, repo);
     let mut failures: Vec<String> = errors.into_iter().map(|e| format!("package: {e}")).collect();
     type Phase<B> = fn(&Package, &mut B, &Workspace) -> Result<(), Vec<String>>;
-    let phases: [(&str, Phase<B>); 5] =
-        [("schemas", schemas::<B>), ("act", act::<B>), ("verify", verify::<B>), ("preview", preview::<B>), ("files", files::<B>)];
+    let phases: [(&str, Phase<B>); 6] = [
+        ("schemas", schemas::<B>),
+        ("act", act::<B>),
+        ("verify", verify::<B>),
+        ("preview", preview::<B>),
+        ("files", files::<B>),
+        ("examples", shown::<B>),
+    ];
     for (name, phase) in phases {
         let outcome = Workspace::new(repo, name).and_then(|workspace| {
             let mut backend = kit();
@@ -76,6 +84,8 @@ struct Package {
     checks: Vec<(String, String)>,
     /// `conformance/edit.json`'s `steps`: `(command, params)`.
     edit: Vec<(String, Map<String, Value>)>,
+    /// The commands the fenced examples of `README.md` and `agent/guide.md` name.
+    shown: Vec<examples::Shown>,
 }
 
 impl Package {
@@ -155,7 +165,7 @@ impl Package {
                 Err(e) => errors.push(format!("conformance/edit.json: {e}")),
             }
         }
-        (Self { manifest: manifest.clone(), basic, codes, checks, edit }, errors)
+        (Self { manifest: manifest.clone(), basic, codes, checks, edit, shown: examples::read(repo) }, errors)
     }
 
     /// `basic`'s file name; a phase that opens it does not run without it, and says so.
@@ -522,6 +532,33 @@ fn files<B: KitBackend>(package: &Package, kit: &mut B, workspace: &Workspace) -
     if kit.open(OpenRequest { file: "fh_00000000000000000000000000000000", read_only: true, create: None }).is_ok() {
         failures.push("a handle the host never granted was opened".into());
     }
+    if failures.is_empty() { Ok(()) } else { Err(failures) }
+}
+
+/// K17a: every command an example of the kit's `README.md` or `agent/guide.md` shows is one an agent may
+/// run in the kit: listed on the agent's connection, for a new document or for `basic`.
+fn shown<B: KitBackend>(package: &Package, kit: &mut B, workspace: &Workspace) -> Result<(), Vec<String>> {
+    if package.shown.is_empty() {
+        return Ok(());
+    }
+    let mut offered = BTreeSet::new();
+    let mut listed = BTreeSet::new();
+    let id = package.basic.as_deref().ok().and_then(|basic| open(kit, workspace, basic).ok());
+    for id in [None, id.as_deref()].into_iter().take(1 + usize::from(id.is_some())) {
+        let failed = |e: RpcError| vec![format!("command.list failed: {}", e.message)];
+        offered.extend(kit.agent_commands(id).map_err(failed)?.into_iter().map(|command| command.id));
+        listed.extend(kit.commands(id).map_err(failed)?.into_iter().map(|command| command.id));
+    }
+    let failures: Vec<String> = package
+        .shown
+        .iter()
+        .filter(|shown| !offered.contains(&shown.command))
+        .map(|shown| {
+            let why =
+                if listed.contains(&shown.command) { "the kit keeps it for a person (agent.editorOnly)" } else { "the kit lists no such command" };
+            format!("{} shows `{}`, which an agent may not run: {why}", shown.at, shown.command)
+        })
+        .collect();
     if failures.is_empty() { Ok(()) } else { Err(failures) }
 }
 
