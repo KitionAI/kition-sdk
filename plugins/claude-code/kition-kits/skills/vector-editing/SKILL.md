@@ -86,7 +86,7 @@ your draft of the drawing and leave the file as it is; only the person merges or
 | Value | Form |
 |---|---|
 | Object id | `shape:<n>` for every object (path, text, group, compound path, image, symbol instance); `layer:<n>` for a layer or sublayer; `artboard:<n>`; `swatch:…`, `style:…`, `symbol:…`, `pattern:…` for the drawing's swatches, graphic styles, symbols and patterns |
-| `frame` | `{x, y, width, height, rotation?}` in px: the unturned box's top-left corner and size, turned `rotation` degrees clockwise about its centre (left out: 0). A vector object has no flip: `object.transform {flipH}` mirrors its geometry |
+| `frame` | `{x, y, width, height, rotation?}` in px: the unturned box's top-left corner and size, turned `rotation` degrees clockwise about its centre (left out: 0); an artboard's and an area text's box takes no `rotation`. A vector object has no flip: `object.transform {flipH}` mirrors its geometry |
 | Point | `[x, y]` in px |
 | `d` | SVG path data in the drawing's px (`"M 10 10 C 20 0 40 0 50 10 Z"`); an anchor is smooth when its handles line up |
 | `fills` | a list, bottom first, of fill items: one paint, `{color: kdm.Color}`, `{gradient}`, `{swatch: "swatch:…", tint?: 0..1}`, `{pattern: "pattern:…"}` or `{none: true}`, with `opacity?: 0..1`, `blend?`, `hidden?`. `[]`: no fill |

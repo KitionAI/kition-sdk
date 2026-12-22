@@ -113,7 +113,6 @@ editor's and naming `drawing.insert {kind: "shape", frame}`; nothing runs. A clo
 | R2 (Film) | kition-film `agent/guide.md` | An effect is named by its place in the clip's `effects`, from 0. |
 | R2 (Slide) | kition-slide `agent/guide.md` | A comment anchor's `page` is a slide's place from 0, as a string; an animation is named by its `index`. |
 | R2 (PDF) | kition-pdf `bindings/wasm/src/agent.rs` | Page content without an id in the file is `paragraph:<page>/<n>` and the like, `<n>` its place, which changes when the page does. |
-| R12 (PDF) | kition-pdf `agent/guide.md` | The start section has 3,998 characters, and no test checks its length. |
 | R12 (Photo) | kition-photo `agent/guide.md` | The table of symptoms and fixes follows the start section's end marker. |
 | R13 (Doc) | kition-doc `bindings/wasm/src/commands.json` | `drawing.transform`'s description does not say that `frame` takes one object. |
 | T5 (Slide) | kition-slide `real_decks.rs` | No test found runs a two-step call with `basis` on each corpus file; this one runs one-step writes, on the corpus only when it is named. |
@@ -129,3 +128,4 @@ editor's and naming `drawing.insert {kind: "shape", frame}`; nothing runs. A clo
 | 2026-12-20 | C7 lists the refusals ranked by step; R11 says a refusal of `at` names the time given and a failed call may say which steps stay is not known. Departure: an earlier step's refusal that needs the command declarations against a later closed command. |
 | 2026-12-21 | Departures: Doc has the start example test (R12, T3) and the written-forms test (T1). |
 | 2026-12-21 | C7 says that a refusal needing the command declarations is found after the others. That was a departure. |
+| 2026-12-22 | Departures: PDF's start section is within the limit, and a test checks it (R12). |

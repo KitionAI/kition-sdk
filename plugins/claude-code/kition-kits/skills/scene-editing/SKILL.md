@@ -119,7 +119,7 @@ draft of the scene and leave the file as it is.
 |---|---|
 | Make an object | `mesh.add {shape, …}` (`plane`, `cube`, `circle`, `uvSphere`, `icoSphere`, `cylinder`, `cone`, `torus`, `grid`, `backdrop`), `light.add`, `camera.add`, `empty.add`, `curve.add {shape}`, `text.add`, `lattice.add`: each takes `location`, `rotation`, `scale`, `name` and `parent` (and `material` where it has a surface) in the same call |
 | Bring in a file | `file.import {path}` → `{ids}` |
-| Change objects | `object.set {ids, name?, hidden?, material?, lineArt?, smooth?, smoothAngle?}` (`name` with one id; `material: null` takes it off) |
+| Change objects | `object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}` (`name` with one id; `material: null` takes it off) |
 | Place them | `object.transform {ids, location?, rotation?, scale?}` (the values to have), `object.lookAt {id, target}`, `object.parent {ids, parent}` (`parent: null` takes them off), `object.applyTransform`, `object.originToGeometry`, `object.convertToMesh {ids}` (curves and texts) |
 | Copy, delete | `edit.duplicate {ids, delta?}` → `{ids}`, `edit.delete {ids}` |
 | Shape a mesh | `mesh.setGeometry {id, positions, faces, smooth?}`; on its elements `{id, vertices?, faces?, …}`: `mesh.extrude`, `mesh.extrudeIndividual`, `mesh.inset`, `mesh.bevel`, `mesh.bevelVertices`, `mesh.loopCut {id, edge}`, `mesh.subdivide`, `mesh.bisect`, `mesh.spin`, `mesh.bridge`, `mesh.fill`, `mesh.merge`, `mesh.flip`, `mesh.deleteFaces`, `mesh.deleteVertices`, `mesh.dissolveVertices`, `mesh.dissolveEdges`, `mesh.dissolveFaces`, `mesh.separate`, `mesh.symmetrize`, `mesh.markSeam`, `mesh.clearSeam`, `mesh.edgeSlide`, `mesh.translate`, `mesh.rotate`, `mesh.scale`, `uv.unwrap`. Without `vertices` and `faces`, every vertex; on whole meshes `{ids}`: `mesh.recalculateNormals`, `uv.smartProject` |
@@ -161,7 +161,8 @@ export. In this render, lifting a part from a surface softens its shadow.
   of that many times from one view.
 - `"pass"`: `color` (the default), `id` (a flat colour per object, with a `legend`), `depth` or
   `wireframe`.
-- `scale` (up to 2) and `maxSize` (16 to 4096) size the picture.
+- `scale` (up to 2) and `maxSize` (16 to 4096, the default) size the picture: at scale 1 a view is the
+  render size, and each of the four views without a target half of it.
 
 Previews use the fast rasteriser: no noise, the same call answers the same picture.
 

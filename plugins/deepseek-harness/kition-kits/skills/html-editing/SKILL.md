@@ -24,8 +24,8 @@ cannot load, script errors and CSS filters the renderer does not draw.
 ## Start here
 
 One rule: a page is its HTML source. `html_inspect` reads it whole as `details.source`, and
-`file.setSource {"source"}` writes it whole; no command names an element. Your preview is always
-640 × 480 CSS pixels: `html_create` takes no `size`.
+`file.setSource {"source"}` writes it whole; no command names an element. Your page is laid
+out in 640 × 480 CSS pixels (`html_create` takes no `size`), and your preview shows it to its end.
 
 1. `html_create {"path": "Hours.html"}` for a new page, or `html_inspect {"path": …}` for one
    that exists: its `details.source` and `revision`.
@@ -75,6 +75,7 @@ The kit's prefix is `html`. Its tools are:
 | Tool | Does |
 |---|---|
 | `html_inspect` | The page as JSON (its whole source, the engine, and whether scripts run), with a preview on request |
+| `html_query` | The page's stored object, `page`, with its `source`; a comment thread by its id (`thread:…`) |
 | `html_commands` | Finds commands by keywords, each with its parameter schema |
 | `html_run` | Runs a list of command steps |
 | `html_check` | What is wrong with the page, as diagnostics |
@@ -84,7 +85,8 @@ The kit's prefix is `html`. Its tools are:
 
 Every tool takes `path`, the page's path in the workspace. With `draft: true` your edits go to
 your draft of the page and leave the file as it is; only the person merges or discards a draft.
-The kit has no object model, so it has no `html_query` or `html_batch`.
+`html_query {path}` reads the page as one stored object, whose `source` is the same text; writes go
+through `html_run`, so there is no `html_batch`.
 
 For a movie, use `html_export {"path":"Page.html","to":"Page.mp4","options":{"duration":3000,"fps":24}}`.
 Rendering starts at page load. It uses an independent clock, so clicks in the open preview
@@ -101,11 +103,16 @@ never fetched and an unavailable automatic recording stops the export.
 
 - A document is one page's **HTML source**. `html_inspect` answers the whole source
   (`details.source`), the same word [`file.setSource`](/kits/html/commands/file.setSource/) takes;
-  `preview: true` adds the rendered page.
+  `preview: true` adds the rendered page, and with `target: {path}` only the element that CSS
+  selector names, with a margin, wherever on the page it is: a diagnostic's `target`, or your own
+  (`#hours`), also for what a long page's preview leaves out.
 - There are no per-element commands and no element ids: you edit the page by writing its whole
   source.
-- Your preview is always **640 × 480 CSS pixels**: a page has no size of its own, and the person's
-  editor shows it at the size of their window.
+- Your page is always laid out in **640 × 480 CSS pixels** (`100vh` is 480): a page has no size of
+  its own, and the person's editor shows it at the size of their window. Your preview is that
+  viewport, longer when the page is: to the end of the content, at most 1920 × 2880 pixels of it.
+  A preview that leaves some out says the whole page's size in `preview.page`; look at the rest with
+  `target: {path}`.
 - [`preview.click`](/kits/html/commands/preview.click/) `{x, y}` takes **CSS pixels** on the rendered
   page, from its top-left corner `(0, 0)`, with `x` growing right and `y` growing down.
 - [`preview.advance`](/kits/html/commands/preview.advance/) `{duration}` takes a whole number of
@@ -153,7 +160,7 @@ html_check {"path": "index.html"}
 html_inspect {"path": "poster.html"}
 → details.source: "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Open studio</title></head>\n<body><h1>Open studio</h1><img src=\"images/poster.png\" alt=\"Poster\" width=\"120\"></body></html>\n"
 html_check {"path": "poster.html"}
-→ {"diagnostics": [{"code": "html.resource-unavailable", "severity": "error", "message": "The page asks for `images/poster.png`, which the kit cannot load, so it is missing."}]}
+→ {"diagnostics": [{"code": "html.resource-unavailable", "severity": "error", "target": {"path": "html > body > img"}, "message": "The page asks for `images/poster.png`, which the kit cannot load, so it is missing."}]}
 ```
 
 The kit you run does not load linked files, even ones in the workspace (only the editor's preview
@@ -191,7 +198,7 @@ html_inspect {"path": "flyer.html"}
 → details.source: "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Flyer</title></head>\n<body><h1>Open studio</h1></body></html>\n"
 html_run {"path": "flyer.html", "steps": [{"command": "file.setSource", "params": {"source": "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Flyer</title></head>\n<body><h1>Open studio</h1><img src=\"kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\" alt=\"Poster\" width=\"120\"></body></html>\n"}}]}
 html_check {"path": "flyer.html"}
-→ {"diagnostics": [{"code": "html.resource-unavailable", "severity": "error", "message": "The page asks for `kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08`, which the kit cannot load, so it is missing."}]}
+→ {"diagnostics": [{"code": "html.resource-unavailable", "severity": "error", "target": {"path": "html > body > img"}, "message": "The page asks for `kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08`, which the kit cannot load, so it is missing."}]}
 ```
 
 The kit you run holds no asset, so it reports the reference; the person's editor draws the picture

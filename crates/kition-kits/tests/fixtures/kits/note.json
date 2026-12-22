@@ -67,7 +67,8 @@
     "tools": "document",
     "drafts": true,
     "objectModel": true,
-    "layout": true,
+    "layout": false,
+    "render": "file.render",
     "export": { "command": "file.export", "data": "data" },
     "editorOnly": {
       "file.print": "the note_export tool {path, to, format: \"pdf\"}",
