@@ -702,6 +702,49 @@ describe('useKitSession', () => {
       expect(scope).toHaveBeenNthCalledWith(2, 'image.crop', { x: 1 }, expect.objectContaining({ info: expect.any(Object) }))
     })
 
+    /** `leased` over an engine with the object model, whose batches are recorded beside the calls. */
+    async function batched(options: KitSessionOptions, acquire?: (params: { scope: string }) => unknown) {
+      const mounted = await leased(options, acquire)
+      Object.assign(mounted.doc.info, { model: { schema: null } })
+      Object.assign(mounted.session, {
+        model: {
+          batch: vi.fn(async () => {
+            mounted.calls.push('batch')
+            return { results: [] }
+          }),
+        },
+      })
+      return mounted
+    }
+
+    it("runs an agent's batch under the leases its commands need, all taken before it and released after", async () => {
+      const { hostPeer, calls } = await batched({ agentLeaseScope: rewrites })
+      const ops = [{ op: 'set', target: 'root', field: 'title', value: 'Q3' }, { op: 'command', id: 'image.crop' }, { op: 'command', id: 'image.crop' }]
+      await act(async () => {
+        await hostPeer.request('model/batch', { ops })
+      })
+      expect(calls).toEqual(['acquire * -', 'batch', 'release *'])
+    })
+
+    it("runs nothing of an agent's batch while another session holds the document", async () => {
+      const { hostPeer, calls, notices } = await batched({ agentLeaseScope: rewrites }, () => {
+        throw new KitRpcError(-32000, 'held', { reason: LEASE_HELD_REASON, lease: alice })
+      })
+      const failure = await act(async () => hostPeer.request('model/batch', { ops: [{ op: 'command', id: 'layer.new' }, { op: 'command', id: 'image.crop' }] }).catch((error: unknown) => error))
+      expect((failure as Error).message).toContain('Alice holds the lease')
+      expect((failure as KitRpcError).data).toMatchObject({ index: 1 })
+      // The whole document held: an operation that needs no lease of its own is refused too.
+      hostPeer.notify('lease/changed', { leases: [alice] })
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+      const plain = await act(async () => hostPeer.request('model/batch', { ops: [{ op: 'set', target: 'root', field: 'title', value: 'Q3' }] }).catch((error: unknown) => error))
+      expect((plain as Error).message).toContain('Alice holds the lease')
+      expect(calls).toEqual(['acquire * -'])
+      expect(notices.length).toBe(2)
+      // A read needs no lease.
+      await act(async () => hostPeer.request('model/batch', { ops: [], load: [{ target: 'root' }] }))
+      expect(calls).toEqual(['acquire * -', 'batch'])
+    })
+
     it('releases the lease when the step fails', async () => {
       const { hostPeer, calls, session } = await leased({ agentLeaseScope: rewrites })
       session.run.mockImplementation(async (id: string) => {
@@ -878,9 +921,12 @@ describe('useKitSession', () => {
         if (undone) {
           expect(calls).toEqual(['layer.new', 'image.crop', 'edit.undo', 'edit.undo'])
           expect(failure.data).toMatchObject({ completed: [], rolledBack: steps })
+          // No step failed: the save did.
+          expect(failure.data).not.toHaveProperty('step')
+          expect(failure.data).not.toHaveProperty('command')
         } else {
           expect(calls).toEqual(['layer.new', 'image.crop'])
-          expect(failure.data).toEqual({ completed: steps })
+          expect(failure.data).toEqual({ completed: steps, savedUnknown: true })
           expect(failure.message).toContain('stay in the open document')
         }
       }

@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-older-session-draft
+feature: sdk.agent.headless-drafts
+intent: >-
+  Two processes had one file's draft open; the older one's next edit stored its draft over the newer
+  one and the newer edits were lost. A draft is stored only over the one its session read: the older
+  session's edit is refused as a conflict and the newer draft stays.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/kition-kits/tests/drafts.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: an_older_session_never_stores }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-21"

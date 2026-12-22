@@ -295,6 +295,43 @@ fn unknown_entries_are_written_back_byte_for_byte() {
     }
 }
 
+/// A file with two entries of one name is ambiguous and is not read: a reader that kept the last
+/// one would lose the other at the next save.
+#[test]
+fn a_name_that_appears_twice_is_damaged() {
+    for f in FORMATS {
+        let mut bytes = zip_of(&[
+            ("mimetype", f.media_type.as_bytes(), false),
+            ("meta.json", &meta_json(&f), true),
+            ("content.json", b"content", true),
+            ("later/a.bin", b"first", false),
+            ("later/b.bin", b"second", false),
+        ]);
+        assert!(f.read(&bytes).is_ok(), "two names");
+        while let Some(at) = bytes.windows(11).position(|w| w == b"later/b.bin") {
+            bytes[at..at + 11].copy_from_slice(b"later/a.bin");
+        }
+        assert!(damaged(f.read(&bytes)), "one name twice");
+    }
+}
+
+/// What does not read again is not written: two entries of one name, or parts past the limits.
+#[test]
+fn a_file_that_would_not_open_again_is_not_written() {
+    let f = FORMATS[0];
+    let refused = |extra: Vec<(String, Vec<u8>)>| matches!(f.write(&Container { extra, ..sample() }), Err(ContainerError::Damaged(_)));
+    assert!(refused(vec![("x/a".into(), b"1".to_vec()), ("x/a".into(), b"2".to_vec())]), "one name twice");
+    // With the three entries the container writes itself, 65,535: a ZIP64 archive.
+    let many = |count: usize| (0..count).map(|i| (format!("x/{i}"), Vec::new())).collect::<Vec<_>>();
+    assert!(refused(many(65_532)), "too many entries");
+    assert!(f.read(&f.write(&Container { extra: many(65_531), ..sample() }).unwrap()).is_ok(), "as many as reads again");
+    let entry = usize::try_from(MAX_ENTRY_BYTES).unwrap();
+    assert!(fits([("a", entry)].into_iter()).is_ok());
+    assert!(fits([("a", entry + 1)].into_iter()).is_err(), "one entry too large");
+    let names: Vec<String> = (0..=MAX_TOTAL_BYTES / MAX_ENTRY_BYTES).map(|i| i.to_string()).collect();
+    assert!(fits(names.iter().map(|name| (name.as_str(), entry))).is_err(), "together too large");
+}
+
 #[test]
 fn errors_name_their_kind() {
     for f in FORMATS {

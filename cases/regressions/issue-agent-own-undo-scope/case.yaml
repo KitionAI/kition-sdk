@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-agent-own-undo-scope
+feature: sdk.agent.live-editor
+intent: >-
+  A kit that names `edit.undo#scope` in `agent.editorOnly` had every undo of an agent refused in its
+  open editor, because Kition's tools put the agent's own scope in the step. That value is let
+  through; any other scope is still the person's.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: packages/kit-editor/src/editorOnly.test.ts
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/editorOnly.test.ts, -t, "the parameters a kit keeps for a person"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 60

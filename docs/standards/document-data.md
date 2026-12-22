@@ -170,4 +170,5 @@ overwritten.
 | 2026-12-21 | D7: a draft merge or discard is one of the document's calls, and a merge looks for newer comments again before it writes the file; the departure names what is left. |
 | 2026-12-21 | D7: a write over data that was read is refused when its file is another document since; a short lock is never taken from a process that still runs. The layout: Kition Desktop writes it with the SDK's crate, and an older `.kition/docs/` is moved when the writer lock is opened. |
 | 2026-12-21 | `drafts/`: a draft that is a copy of its file keeps its comments beside the copy, so they outlive the kit that held them. |
+| 2026-12-21 | `drafts/`: a draft is stored only over the one its session read. One another session stored since is left as it is, and the edit that would have replaced it is refused as a conflict. |
 | 2026-12-21 | D18 says what is answered when a step after the commit fails: the write is done, and the host logs the rest. That was a departure. |

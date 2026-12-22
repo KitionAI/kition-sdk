@@ -521,7 +521,10 @@ port (section 8.4) instead.
   premise guard work on it as on a headless file.
   A failed run's error says in its `data` what the editor rolled back
   (`completed`, `rolledBack`, `editedMeanwhile`), and the tool answers it as a
-  failed headless run (`index`, `rolledBack`, `completed`, `saved: false`).
+  failed headless run (`index`, `rolledBack`, `completed`, `saved: false`). A
+  failed save after the steps ran says `savedUnknown: true` there when the
+  file may have been written: the tool answers `saved: null` with
+  `savedUnknown: true`, names no step, and is not to be retried.
 
   A host that shows every kit in an editor but ships no headless executable
   (Kition Desktop) says so to the kits' runtime (`KitManager::with_editors`).

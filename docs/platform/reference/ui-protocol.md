@@ -454,6 +454,12 @@ of this; the agent's tools answer the error with `index`, `completed`,
 `rolledBack`, `editedMeanwhile` and `saved: false`
 ([agent tools](../sets/agent.md)).
 
+When every step ran and the save after them failed, `data` names no step
+(`step` and `command` are absent). When the file changed, the steps are
+taken back as above. Otherwise the save may have written the file: the steps
+stay (`completed`), `data` has `savedUnknown: true`, and the agent's tools
+answer `saved: null` with `savedUnknown: true`, not to be retried.
+
 ## 3. Kit to host
 
 ### `host/read` (request)
@@ -923,7 +929,11 @@ foreign lease in that color. Hovering it or attempting the edit shows the holder
   releases it after. A step refused because another session holds the
   lease runs nothing (the steps before it stay done) and fails `ai/run`
   with `data` `{ reason: "held", command, step, scope, holder? }`; the kit
-  SHOULD also tell the person (`host/notify`). The agent's draft (section 7d)
+  SHOULD also tell the person (`host/notify`). A `model/batch` on the live
+  document is one edit: the kit takes every lease its commands need before it
+  and runs nothing of it when another session holds one, or holds the whole
+  document (the error's `data` names the operation: `index`). It does not run
+  beside an `ai/run`. The agent's draft (section 7d)
   takes no leases: only its merge reaches the document.
 
 `@kition/sdk/editor`'s `kitLeases(host)`, `useLeases()`, and `useLease(scope)` do

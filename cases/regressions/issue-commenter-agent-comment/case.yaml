@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-commenter-agent-comment
+feature: sdk.editor.read-only
+intent: >-
+  In a commenter's read-only session an agent's comment was made as the person, whose Undo then took
+  it back, and the agent's undo could take back the person's own comment. Each runs as its caller and
+  undoes only its own comments.
+layer: gate
+dimension: collab
+source:
+  kind: synthetic
+  from: packages/kit-editor/src/engine/kitEngine.readOnly.test.ts
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.readOnly.test.ts, -t, "an agent's comment"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 60

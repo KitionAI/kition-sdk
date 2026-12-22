@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-unkept-comments-rollback
+feature: sdk.agent.headless-runs
+intent: >-
+  A document whose comments a save could not keep, because another app held the store, counted as
+  clean: a run that failed on it, or a batch of operations and commands, reopened it from its file
+  and the comments were gone while the answer said it was as before. A run is taken back by undo
+  alone there, and such a batch is refused before it runs.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/kition-kits/tests/document_data.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_save_did_not_keep }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-21"

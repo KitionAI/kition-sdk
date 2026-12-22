@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-agent-batch-lease
+feature: sdk.agent.live-editor
+intent: >-
+  An agent's `<prefix>_batch` in an open editor asked for no lease, so it changed what another
+  session was editing, and ran beside an agent's run. It runs one at a time with the runs, under the
+  leases its commands need, and nothing of it runs while another session holds one or the document.
+layer: gate
+dimension: collab
+source:
+  kind: synthetic
+  from: packages/kit-editor/src/useKitSession.test.tsx
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, "of an agent's batch|an agent's batch under"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 60

@@ -929,6 +929,7 @@ features:
       - regressions/issue-read-only-renamed-reads
       - regressions/issue-read-only-reason-hidden
       - regressions/issue-commenter-annotation-refused
+      - regressions/issue-commenter-agent-comment
       - regressions/issue-commenter-comments-lost
       - regressions/issue-commenter-comments-reopened
     since: "2026-11-25"
@@ -1020,6 +1021,7 @@ features:
       - regressions/issue-draft-merged-elsewhere
       - regressions/issue-draft-replacement
       - regressions/issue-copy-draft-comments
+      - regressions/issue-older-session-draft
     since: "2026-11-16"
   - id: sdk.agent.object-model
     title: The object-model tools say how each field is written and refuse what a batch cannot set
@@ -1123,11 +1125,13 @@ features:
       - crates/kition-kits/src/tools/outside.rs
       - crates/kition-kits/src/manager.rs
       - crates/kition-kits/tests/headless_runs.rs
+      - crates/kition-kits/tests/document_data.rs
       - crates/kition-kit-mock/src/kit.rs
     cases:
       - regressions/issue-outside-change-stale-document
       - regressions/issue-photo-source-placement
       - regressions/issue-rollback-uncertain
+      - regressions/issue-unkept-comments-rollback
       - sdk.agent.headless-runs/atomic-run
       - sdk.agent.headless-runs/changed-outside
       - sdk.agent.headless-runs/run-target
@@ -1461,6 +1465,8 @@ features:
     status: partial
     gap: "The gateway's editor page forwards every bridge member (capabilities, version, changes, premise; tested with the real Note editor through a relayed kition mcp); Kition's desktop host (kitBridge.ts) still answers kit/documents without capabilities and kit/call without version, changes and premise until it takes the same change"
     paths:
+      - packages/kit-editor/src/editorOnly.ts
+      - packages/kit-editor/src/editorOnly.test.ts
       - crates/kition-kits/src/tools.rs
       - crates/kition-kits/src/bridge.rs
       - crates/kition-kits/tests/live_editor.rs
@@ -1488,6 +1494,8 @@ features:
       - crates/kition-kits/src/tools/guard.rs
       - packages/gateway-page/src/page/bridge.ts
     cases:
+      - regressions/issue-agent-batch-lease
+      - regressions/issue-agent-own-undo-scope
       - sdk.agent.live-editor/atomic-run
       - sdk.agent.live-editor/call-context
       - sdk.agent.live-editor/premise-guard

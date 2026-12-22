@@ -626,6 +626,46 @@ describe('the engine worker, read-only for a commenter', () => {
     expect(threads()).toBe(1)
   })
 
+  it("runs an agent's comment as the agent, and keeps its undo apart from the person's", async () => {
+    const { state, threads } = kdmDocument()
+    const by: string[] = []
+    const document = fake.doc as unknown as { execute: (command: string) => string; executeAs?: unknown }
+    document.executeAs = (command: string, params: string) => {
+      by.push(`${command} ${params}`)
+      return document.execute(command)
+    }
+    await openAs('commenter')
+    const asAgent = (command: string, params: Record<string, unknown> = {}) => handle({ method: 'execute', command, params, origin: { kind: 'agent', principal: 'local' } })
+    // The person's comment is not the agent's to undo, nor the agent's the person's.
+    await execute('comment.add')
+    expect(by).toEqual([])
+    expect(isReadOnlyError(await refusal(asAgent('edit.undo', { scope: 'agent' })))).toBe(true)
+    await execute('edit.undo')
+    await asAgent('comment.add')
+    expect(by).toEqual(['comment.add {}'])
+    expect(threads()).toBe(1)
+    const ran = state.ran.length
+    expect(isReadOnlyError(await refusal(execute('edit.undo')))).toBe(true)
+    expect(state.ran.length).toBe(ran)
+    await asAgent('edit.undo', { scope: 'agent' })
+    expect(by).toEqual(['comment.add {}', 'edit.undo {"scope":"agent"}'])
+    expect(threads()).toBe(0)
+  })
+
+  it("takes back an agent's comment command that changed the content too in the agent's undo", async () => {
+    const { text, threads } = kdmDocument()
+    const by: string[] = []
+    const document = fake.doc as unknown as { execute: (command: string) => string; executeAs?: unknown }
+    document.executeAs = (command: string, params: string) => {
+      by.push(`${command} ${params}`)
+      return document.execute(command)
+    }
+    await openAs('commenter')
+    expect(isReadOnlyError(await refusal(handle({ method: 'execute', command: 'comment.sneak', params: {}, origin: { kind: 'agent', principal: 'local' } })))).toBe(true)
+    expect(by).toEqual(['comment.sneak {}', 'edit.undo {"scope":"agent"}'])
+    expect([text(), threads()]).toEqual(['Hello', 0])
+  })
+
   it("takes back and refuses an Undo whose engine history reaches past the commenter's comments", async () => {
     const { text, threads, ownerEdit } = kdmDocument()
     await openAs('commenter')

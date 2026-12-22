@@ -216,8 +216,8 @@ The first failing step stops the call and the call is rolled back
   read's own code, not retryable; a failed save that may have written: `saved: null`,
   `savedUnknown: true`.
 - **Live.** `live_run_failure` reads the editor's own `completed`, `rolledBack` and
-  `editedMeanwhile`. A step refused for another session's lease keeps the steps before it; an
-  editor that reports neither list leaves them unknown, and the message tells the agent to inspect.
+  `editedMeanwhile`, and `savedUnknown` (`saved: null`) for a save that failed. A step refused for
+  another session's lease keeps those before it; without either list they are unknown: inspect.
 - **Draft.** A failed draft run reloads the draft as stored before the call; when that fails, the
   completed steps stay and are stored in the draft.
 

@@ -22,6 +22,22 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   while a merge runs refuse it (`stale`) before the file is written.
 - An agent's draft that is a copy of a file whose format has no place for comments keeps them
   (`drafts/comments.json`) when its kit stops.
+- That draft also keeps its comments when its kit stopped as idle and is started again.
+- An older session no longer stores its draft over a newer one: the edit is refused as a conflict
+  and the newer draft stays. Discarding a draft no longer hangs while its kit is being stopped.
+- A run or batch that fails on a document whose comments the last save could not keep never reopens
+  the document from its file, which lost those comments.
+- A failed save after an agent's run in an open editor answers `saved: null` with `savedUnknown`
+  where the file may have been written (it said `saved: false`), and names no failing step.
+- An agent's batch in an open editor runs under the leases its commands need, one at a time with
+  the agent's runs, and gives no parameter the kit keeps for a person.
+- An agent's `edit.undo` in the open editor of a kit that names `edit.undo#scope` in
+  `agent.editorOnly` is no longer refused for the agent's own scope.
+- In a commenter's session an agent's comments are the agent's: the person's Undo leaves them, and
+  the agent's leaves the person's.
+- `<prefix>_create` lists the new file with its `version` (KHP A30), as `<prefix>_export` does.
+- `kition-container`: a file with two entries of one name is refused as damaged, and one that would
+  not open again (too large, too many entries, a name twice) is not written.
 - Stopping the kits saves a file's unsaved document also when the draft beside it cannot be stored.
 - A failed run whose steps may still be in the document is not `retryable`, and its rollback never
   undoes more than the run did after an undo whose answer could not be read.

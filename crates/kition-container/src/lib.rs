@@ -185,6 +185,10 @@ impl Format {
         if zip.len() > MAX_ENTRIES {
             return Err(damaged(format!("{} entries (at most {MAX_ENTRIES})", zip.len())));
         }
+        // The archive holds one entry a name, the last one: a file with two is ambiguous.
+        if zip.has_duplicate_names() {
+            return Err(damaged("an entry name appears twice"));
+        }
         // A ZIP64 archive has a ZIP64 end record, found by its locator before the end record.
         if uses_zip64(bytes) {
             return Err(damaged("ZIP64 archives are not read"));
@@ -261,7 +265,9 @@ impl Format {
     /// Writes a file: the entries in the order of the crate docs, unknown entries last, in their
     /// order (an unsafe name, or one of the three entries above, is left out). `meta.format`,
     /// `meta.formatVersion` and `meta.kit` are set here. The same parts give the same bytes: every
-    /// entry carries the ZIP's fixed date (1980-01-01).
+    /// entry carries the ZIP's fixed date (1980-01-01). Parts over the limits a reader keeps
+    /// ([`MAX_ENTRY_BYTES`], [`MAX_TOTAL_BYTES`], and the 65,534 entries that need no ZIP64) or two
+    /// under one name are an error: the file would not open again.
     pub fn write(&self, container: &Container) -> Result<Vec<u8>, ContainerError> {
         let io = |error: std::io::Error| damaged(error.to_string());
         let zip_io = |error: zip::result::ZipError| damaged(error.to_string());
@@ -269,6 +275,11 @@ impl Format {
         meta.format = self.name.to_owned();
         meta.format_version = FORMAT_VERSION;
         meta.kit = self.kit.to_owned();
+        let known = |name: &str| name == MIMETYPE || name == META || name == CONTENT;
+        let extra: Vec<&(String, Vec<u8>)> = container.extra.iter().filter(|(name, _)| safe_name(name) && !known(name)).collect();
+        let json = serde_json::to_vec_pretty(&meta).map_err(|error| damaged(error.to_string()))?;
+        let known_sizes = [(MIMETYPE, self.media_type.len()), (META, json.len()), (CONTENT, container.content.len())];
+        fits(known_sizes.into_iter().chain(extra.iter().map(|(name, bytes)| (name.as_str(), bytes.len()))))?;
         let mut out = Cursor::new(Vec::new());
         {
             let mut zip = zip::ZipWriter::new(&mut out);
@@ -280,15 +291,10 @@ impl Format {
             zip.start_file(MIMETYPE, stored).map_err(zip_io)?;
             zip.write_all(self.media_type.as_bytes()).map_err(io)?;
             zip.start_file(META, deflate).map_err(zip_io)?;
-            let json = serde_json::to_vec_pretty(&meta).map_err(|error| damaged(error.to_string()))?;
             zip.write_all(&json).map_err(io)?;
             zip.start_file(CONTENT, deflate.compression_level(Some(CONTENT_LEVEL))).map_err(zip_io)?;
             zip.write_all(&container.content).map_err(io)?;
-            let known = |name: &str| name == MIMETYPE || name == META || name == CONTENT;
-            for (name, bytes) in &container.extra {
-                if !safe_name(name) || known(name) {
-                    continue;
-                }
+            for (name, bytes) in extra {
                 zip.start_file(name.as_str(), deflate).map_err(zip_io)?;
                 zip.write_all(bytes).map_err(io)?;
             }
@@ -354,6 +360,30 @@ pub fn safe_name(name: &str) -> bool {
         && !name.split('/').any(|part| part == ".." || part == ".")
         && name.as_bytes().get(1).is_none_or(|b| *b != b':')
         && !name.contains('\0')
+}
+
+/// Whether entries of these names and uncompressed sizes make a file that reads again.
+fn fits<'a>(entries: impl Iterator<Item = (&'a str, usize)>) -> Result<(), ContainerError> {
+    let mut names = HashSet::new();
+    let mut total = 0u64;
+    for (name, size) in entries {
+        if !names.insert(name) {
+            return Err(damaged(format!("{name} appears twice")));
+        }
+        let size = size as u64;
+        if size > MAX_ENTRY_BYTES {
+            return Err(damaged(format!("{name} is too large")));
+        }
+        total = total.saturating_add(size);
+    }
+    // From 65,535 entries on the archive is a ZIP64 one, which a reader refuses.
+    if names.len() >= usize::from(u16::MAX) {
+        return Err(damaged(format!("{} entries (a file with {} or more does not read again)", names.len(), u16::MAX)));
+    }
+    if total > MAX_TOTAL_BYTES {
+        return Err(damaged("the archive is too large"));
+    }
+    Ok(())
 }
 
 fn damaged(message: impl Into<String>) -> ContainerError {

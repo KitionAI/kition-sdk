@@ -50,6 +50,9 @@ export function refusedParam(editorOnly: KitEditorOnly | undefined, steps: Reado
     const params = step.params
     if (params === null || typeof params !== 'object') continue
     for (const [param, instead] of editorOnlyParams(editorOnly, step.command)) {
+      // Kition's tools put the agent's own scope in every undo step they forward, also in a kit
+      // that names the parameter itself.
+      if (param === 'scope' && params.scope === 'agent' && (step.command === 'edit.undo' || step.command === 'edit.redo')) continue
       if (Object.hasOwn(params, param)) {
         return { step: index, command: step.command, param, message: `step ${index}: \`${param}\` of \`${step.command}\` is the editor's, not an agent's parameter: use ${instead}. Nothing was run.` }
       }
