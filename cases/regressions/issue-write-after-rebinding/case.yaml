@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-write-after-rebinding
+feature: sdk.host.document-store
+intent: >-
+  A write over data that was read is refused, and changes nothing, when the index gives its file to another document since.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-document-store, filter: a_write_for_a_file_that_is_another_document_now_is_refused }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 120

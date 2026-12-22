@@ -1,0 +1,15 @@
+format: 1
+id: sdk.host.document-store/older-store
+feature: sdk.host.document-store
+intent: >-
+  Opening the writer lock moves the store of an older Kition into place, keeping both copies of a document both have, and leaves everything where it is on any doubt.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-document-store, filter: the_writer_lock_moves_an_older_store_first }
+  - cargo-test: { package: kition-document-store, filter: migrate }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-21"
+timeout_s: 120

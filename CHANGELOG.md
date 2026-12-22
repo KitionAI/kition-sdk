@@ -9,6 +9,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   (`.kition/data/commit.lock`), and a writer that was taken over writes nothing. `delete_entry`
   takes the generation the caller read (`None` deletes whatever is stored). A damaged stored state
   or blob is written again, and a lock's holder is asked of the system by its error number.
+- `kition-document-store`: opening the writer lock moves an older Kition's `.kition/docs/` to
+  `.kition/data/` (`StoreLock::status` says `moveFailed`), `receive_history` gives a new document
+  the checkpoints it came with, a write that names the generation it read is refused when its file
+  is another document since, and a short lock is not taken from a process that still runs.
 - A failed save after an agent's run in the editor puts the run back when the file changed outside,
   or else names the steps that stay. A receipt of footprints alone says how many objects changed,
   and `motion_media` publishes its output schema.

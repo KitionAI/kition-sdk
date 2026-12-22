@@ -50,8 +50,9 @@ per person and per device.
     sha256/<first two hex>/<hash>.json   { "mime", "size" }
 ```
 
-`kition gateway`, `kition mcp` and `kition serve` write this layout with the SDK's
-`kition-document-store` crate; Kition Desktop writes the same layout with its own implementation.
+`kition gateway`, `kition mcp`, `kition serve` and Kition Desktop write this layout with the SDK's
+`kition-document-store` crate. Opening a workspace's writer lock moves the data an older Kition kept
+in `.kition/docs/` here first; while it cannot be moved nothing is written, and the host says why.
 An embedding page keeps the KDM state and the comments part through `storage.documentData`
 ([embed](../platform/reference/embed.md)); checkpoints and drafts are kept by workspace hosts.
 
@@ -168,3 +169,4 @@ overwritten.
 | 2026-12-20 | D5 names the one check of what was read and the writes allowed before a read; D7 the store's commit generation and the editor's one permission to commit; D8 attachments need `asset.put` and `asset.get`; D11 headless saves and drafts that did not read the data; D18 a merge that keeps its draft and the conflict told once; D19 the part a failed read gives. Departures: no exclusion across processes after a lock takeover, draft merges, deleting an entry, write warnings on the gateway. |
 | 2026-12-21 | D7: commits of one computer's processes exclude each other (`commit.lock`), a writer that was taken over writes nothing, and deleting names a generation. Two departures removed. |
 | 2026-12-21 | D7: a draft merge or discard is one of the document's calls, and a merge looks for newer comments again before it writes the file; the departure names what is left. |
+| 2026-12-21 | D7: a write over data that was read is refused when its file is another document since; a short lock is never taken from a process that still runs. The layout: Kition Desktop writes it with the SDK's crate, and an older `.kition/docs/` is moved when the writer lock is opened. |

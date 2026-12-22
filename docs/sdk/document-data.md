@@ -303,7 +303,8 @@ document moves between them and an embedded editor without conversion:
   it names with the stored one and commits in the same section. Across the processes of
   one computer a commit also holds the system's lock on `commit.lock` and reads `store.lock` again
   under it, so a process that slept and was taken over writes nothing. Two computers sharing the
-  folder by file sync have `store.lock` alone.
+  folder by file sync have `store.lock` alone. The short locks are never taken from a process of
+  this computer that still runs, however long it was suspended.
 - **Generations.** Each commit's generation is greater than every one the file id had before; the
   last one given is kept beside the entry (`<fileId>.generation`), so it is never given again, also
   after the entry is deleted.
