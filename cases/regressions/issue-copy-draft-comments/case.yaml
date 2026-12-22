@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-copy-draft-comments
+feature: sdk.agent.headless-drafts
+intent: >-
+  An agent's draft that is a copy of the file (a kit whose KDM state does not fork) lost its comments
+  when the kit that held them stopped as idle or with the program, when the file's format has no
+  place for comments. They are kept beside the copy, brought back in by the next kit that opens it,
+  and a merge says it did not keep them and keeps the draft. Kept comments that do not read are never
+  written over.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/kition-kits/tests/drafts.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_copy_drafts_comments }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-21"

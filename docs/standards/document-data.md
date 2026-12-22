@@ -64,7 +64,7 @@ An embedding page keeps the KDM state and the comments part through `storage.doc
 | `state.bin` | the KDM state: the model with its version, the kit's opaque bytes | working state, not a cache | the content is rebuilt from the file and `comments.json`; the change history starts again, and in a format that does not keep object ids in the file the ids change, so links to them and old checkpoints may no longer match |
 | `comments.json` | the comments part: `comment.list`'s threads in the `kition-comments/1` envelope | `mirror` when the file holds comments; user data (`home`) when it cannot | `mirror`: written again at the next save. `home`: the comments are lost |
 | `history.json`, `states/` | checkpoints: time, origin, label, version, snapshot | user data | the version history; the document itself is whole |
-| `drafts/` | an agent's drafts not merged yet | user data | the drafts |
+| `drafts/` | an agent's drafts not merged yet; a draft that is a copy of a file that cannot hold comments keeps them beside the copy | user data | the drafts |
 
 A comments part's `role` follows the file's format: `home` for the extensions a kit lists in
 `kit.json` `collaboration.comments.home` (`.md`, `.html`, `.dxf`, `.svg`, ...), `mirror` for every
@@ -170,3 +170,4 @@ overwritten.
 | 2026-12-21 | D7: commits of one computer's processes exclude each other (`commit.lock`), a writer that was taken over writes nothing, and deleting names a generation. Two departures removed. |
 | 2026-12-21 | D7: a draft merge or discard is one of the document's calls, and a merge looks for newer comments again before it writes the file; the departure names what is left. |
 | 2026-12-21 | D7: a write over data that was read is refused when its file is another document since; a short lock is never taken from a process that still runs. The layout: Kition Desktop writes it with the SDK's crate, and an older `.kition/docs/` is moved when the writer lock is opened. |
+| 2026-12-21 | `drafts/`: a draft that is a copy of its file keeps its comments beside the copy, so they outlive the kit that held them. |

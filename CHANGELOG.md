@@ -20,6 +20,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A draft that is being read can be replaced on Windows.
 - A draft merge or discard waits for the call that holds the document, and comments committed
   while a merge runs refuse it (`stale`) before the file is written.
+- An agent's draft that is a copy of a file whose format has no place for comments keeps them
+  (`drafts/comments.json`) when its kit stops.
 - Stopping the kits saves a file's unsaved document also when the draft beside it cannot be stored.
 - A failed run whose steps may still be in the document is not `retryable`, and its rollback never
   undoes more than the run did after an undo whose answer could not be read.
