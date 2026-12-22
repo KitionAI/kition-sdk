@@ -158,16 +158,21 @@ The engine contract is specified member by member in
   `files/read`, and lends its bytes to the engine under the handle for the
   command's run ([`KitFiles 1.2`](../sets/files.md) section 6.1), so a web
   engine keeps such commands instead of leaving them out.
-- **E16** *(KitFiles 1.0; not yet implemented)* *Outputs.* An engine never
-  writes files. A command that produces files answers `{ outputs: [{ id,
-  suggestedName, mime }] }` and keeps their bytes; the binding takes each
-  with the engine member `takeOutput(id) -> bytes` (in chunks for stepped
-  exports, E8, until it answers an empty chunk) and writes it to the handle
-  the command's params named, or to a handle it creates with `files/create`
-  ([`KitFiles 1.2`](../sets/files.md) FA7, FA9; in a page,
-  `@kition/sdk/editor` does it, section 6.1). An engine MUST NOT keep an
+- **E16** *(KitFiles 1.0)* *Outputs.* An engine never writes files. A command
+  that produces files answers `{ outputs: [{ id, suggestedName, mime, size }] }`
+  and keeps their bytes; the binding takes each with the engine member
+  `takeOutput(id, max?) -> bytes`, the next chunk of at most `max` bytes, until
+  it has `size` bytes. In a page, `@kition/sdk/editor` writes a person's outputs
+  to the handle the command's params named, or to a handle it creates with
+  `files/create` ([`KitFiles 1.2`](../sets/files.md) FA7, FA9, section 6.1). An
+  agent's export is written by its host, which takes the chunks with
+  `file.takeOutput` from a headless kit
+  ([Kit Process Protocol](../reference/kit-process-protocol.md) section 5.7)
+  and with `ai/takeOutput` from an open editor
+  ([Kit UI protocol](../reference/ui-protocol.md)). An engine MUST NOT keep an
   output after it was taken, and drops outputs nobody took when the document
-  closes.
+  closes; both bindings also drop what is left of an agent's outputs when its
+  next command runs. In Rust, `kition_kit::outputs::Outputs` keeps them.
 - **E17** *(KitLinks 1.0; not yet implemented)* *Links.* An engine whose
   documents link other files exports the extra `linksOf() -> JSON`: every
   outgoing link of the current state, in document order, in the shape of

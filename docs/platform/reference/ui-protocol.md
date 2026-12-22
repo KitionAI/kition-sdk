@@ -250,6 +250,7 @@ so an agent edits the live document the person sees:
 | `ai/commands` | `{ query }` | `[{ id, title, description, enabled, schema }]` |
 | `ai/run` | `{ steps: [{ command, params, context?, as? }], save, draft?, origin?, originLabel?, times? }` | `{ completed: [{ command, changed, result, as?, id? }], saved }` |
 | `ai/preview` | `{ maxSize, draft? }` | `{ png: <base64> }`, at most `maxSize` pixels on the longer side |
+| `ai/takeOutput` | `{ output, max?, draft? }` | (capability `outputs`) `{ bytes }`, an ArrayBuffer: the next chunk of a file a run answered |
 | `ai/version` | `{}` | (capability `changes`) `{ version }`, the KDM state's version, base64 |
 | `ai/changes` | `{ since, schema? }` | (capability `changes`) `{ changes, version }`, or `{ changes: null, unavailable, version }` |
 
@@ -269,6 +270,15 @@ whose manifest declares no `engine.editorState` has all of `details` read as
 the document. The person's selection reaches an agent through
 `ai/selection` (section 7h), and an agent's step acts in an editor state of
 its own (below), so the agent needs none of it in the document.
+
+**A run's files.** A step whose command makes files may answer them as
+`outputs`, `[{ id, suggestedName, mime, size }]` (engine contract
+[E16](../kits/engine.md)). A kit that lists the capability `outputs` hands
+their bytes over with `ai/takeOutput`: at most `max` bytes a call, 8 MiB when
+absent and never more. The host takes chunks until it has `size` bytes; the kit
+then forgets the output. The next `ai/run` on the same document (or draft)
+drops what nobody took. An `id` no `ai/run` answered, such as a file the person
+is exporting, is refused with reason `invalid-params`.
 
 **The agent's read and the host's read.** A kit with an agent face of its own
 (`agentInspect()` in its engine, `KitDocument::agent_inspect`) answers an

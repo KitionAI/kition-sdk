@@ -6,7 +6,7 @@
  */
 import { withheldCommand } from './display'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DATA_CONFLICT_CAPABILITY, isArrayBuffer, HOST_ORIGIN_LABEL, INVALID_PARAMS_REASON, KitRpcError, LEASE_HELD_REASON, ORIGIN_LABEL, type AiRunParams, type DocumentChangeBy, type KitLease } from '@kition/kit-ui-protocol'
+import { DATA_CONFLICT_CAPABILITY, isArrayBuffer, HOST_ORIGIN_LABEL, INVALID_PARAMS_REASON, KitRpcError, LEASE_HELD_REASON, ORIGIN_LABEL, OUTPUT_CHUNK_BYTES, type AiRunParams, type DocumentChangeBy, type KitLease } from '@kition/kit-ui-protocol'
 import type { Origin } from '@kition/kdm'
 import type { HostConnection } from './host'
 import type { KitAgentState, KitCallContext, KitEngine, KitEngineInfo } from './engine/kitEngine'
@@ -469,6 +469,8 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         ...(doc.info.context ? ['context'] : []),
         ...(doc.info.changes ? ['changes'] : []),
         ...(doc.info.premises ? ['premises'] : []),
+        // `outputs`: `ai/takeOutput` hands over the files a step answered under `outputs`.
+        ...(doc.info.outputs ? ['outputs'] : []),
         // `step-names`: an agent's `ai/run` honours a step's `as` and a later step's `$name`.
         STEP_NAMES_CAPABILITY,
       ])
@@ -579,6 +581,25 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // A read-only document lists its editing commands as not enabled.
       return matching(readOnly ? listed.map((command) => (refusedReadOnly(command, comments) ? { ...command, enabled: false } : command)) : listed, query)
     })
+    /** The outputs (E16) the agent's last run on an engine answered: the next run drops them. */
+    const untaken = new WeakMap<KitEngine, string[]>()
+    const dropOutputs = async (engine: KitEngine) => {
+      const ids = untaken.get(engine) ?? []
+      untaken.delete(engine)
+      for (const id of ids) await engine.takeOutput(id).catch(() => undefined)
+    }
+    const noteOutputs = (engine: KitEngine, result: unknown) => {
+      const outputs = (result as { outputs?: unknown } | null)?.outputs
+      if (!Array.isArray(outputs)) return
+      untaken.set(engine, [...(untaken.get(engine) ?? []), ...outputs.flatMap((output: { id?: unknown } | null) => (typeof output?.id === 'string' ? [output.id] : []))])
+    }
+    peer.handle('ai/takeOutput', async ({ output, max, draft: onDraft }) => {
+      const engine = onDraft === true ? await draftEngine(false) : opened()
+      // Only what an agent's run made: a file the person is exporting is not the agent's to take.
+      if (!untaken.get(engine)?.includes(output)) throw new KitRpcError(-32000, `there is no output ${output}`, { reason: INVALID_PARAMS_REASON })
+      const chunk = await engine.takeOutput(output, Math.min(OUTPUT_CHUNK_BYTES, Math.max(1, max ?? OUTPUT_CHUNK_BYTES)))
+      return { bytes: chunk.buffer as ArrayBuffer }
+    })
     peer.handle('ai/run', async (params) => {
       const { steps, save, draft: onDraft } = params
       const by = runAs(params)
@@ -644,6 +665,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const options = (set: KitCallContext | null): KitRunOptions => ({ ...(skipUnchanged ? { skipUnchangedPaint: true } : {}), origin, ...(own ? { agent: { state: own, set } } : {}) })
       running.current = by
       try {
+        await dropOutputs(open)
         for (const [index, given] of steps.entries()) {
           let before = open.info.revision
           let result: string | null
@@ -692,6 +714,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           } catch {
             // A plain string result stays a string.
           }
+          noteOutputs(open, parsed)
           track.last = open.info.revision
           const changed = open.info.revision !== before
           bound.bind(index, step.command, name, parsed, await namedCreated(open, since, parsed))
@@ -914,6 +937,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const bound = new BoundNames()
       let closed = false
       try {
+        await dropOutputs(engine)
         for (const [index, given] of steps.entries()) {
           const before = engine.info.revision
           let result: string | null
@@ -939,6 +963,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           } catch {
             // A plain string result stays a string.
           }
+          noteOutputs(engine, parsed)
           const changed = engine.info.revision !== before
           bound.bind(index, step.command, name, parsed, await namedCreated(engine, since, parsed))
           completed.push(namedEntry({ command: step.command, changed, result: parsed }, name, bound))

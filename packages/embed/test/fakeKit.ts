@@ -186,6 +186,9 @@ export class FakeEditor {
           return { completed, saved: save ? (await editor.save()).saved : false }
         },
         preview: async () => ({ png: '' }),
+        takeOutput: async () => {
+          throw new Error('the fake kit answers no outputs')
+        },
         premise: async () => {
           throw new Error('the fake kit does not answer premise reads')
         },

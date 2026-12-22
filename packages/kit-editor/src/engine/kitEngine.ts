@@ -50,6 +50,8 @@ export type KitEngineInfo = {
   changes?: boolean
   /** The engine answers kit-defined premise reads for the live editor. */
   premises?: boolean
+  /** The engine hands over the files its commands answer under `outputs` (E16, `takeOutput`). */
+  outputs?: boolean
   /**
    * Whether the engine's module has both static members a template needs in the page, `forkFile`
    * and `instantiateFormat` (`KitTemplates 1.0` TI1, E23): the shared gallery is offered only then.

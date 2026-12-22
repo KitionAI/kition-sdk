@@ -100,6 +100,14 @@ describe('files through the engine worker', () => {
     await expect(handle({ method: 'invoke', name: 'takeOutput', args: [id] })).rejects.toThrow(/no method takeOutput/)
   })
 
+  it('says whether the engine hands outputs over', async () => {
+    const info = async () => (await handle({ method: 'open', manifest: { kitId: 'kit.test' } as KitModuleManifest, name: 'a.kit', bytes: new ArrayBuffer(1), lent: null })).value as object
+    fakeDocument()
+    expect(await info()).toHaveProperty('outputs', true)
+    fakeDocument({ outputs: false })
+    expect(await info()).not.toHaveProperty('outputs')
+  })
+
   it('an engine without outputs refuses every id', async () => {
     fakeDocument({ outputs: false })
     await open()

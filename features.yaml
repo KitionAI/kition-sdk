@@ -1567,6 +1567,33 @@ features:
       - regressions/issue-export-command-sources
       - regressions/issue-export-own-format
     since: "2026-11-16"
+  - id: sdk.agent.export-outputs
+    title: "`<prefix>_export` writes a file of any size and several files of one export (stems) from a command's outputs (E16), taken in chunks of at most 8 MiB headless (`file.takeOutput`) and from an open editor (`ai/takeOutput`); a kit without the feature exports as before"
+    dimension: [ai, function]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools/export.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/tests/export_outputs.rs
+      - crates/kition-headless/src/lib.rs
+      - crates/kition-kit/src/outputs.rs
+      - crates/kition-kit-mock/src/outputs.rs
+      - crates/kition-kit-process-protocol/src/types.rs
+      - crates/kition-kit-server/src/server.rs
+      - packages/gateway-page/src/page/bridge.ts
+      - packages/kit-editor/src/useKitSession.ts
+      - packages/kit-host/src/index.ts
+      - packages/kit-ui-protocol/src/index.ts
+      - schemas/kit-process-protocol.schema.json
+      - docs/platform/reference/kit-process-protocol.md
+      - docs/platform/reference/ui-protocol.md
+      - docs/platform/kits/engine.md
+    cases:
+      - sdk.agent.export-outputs/headless
+      - sdk.agent.export-outputs/open-editor
+    since: "2026-12-22"
+
   - id: sdk.agent.manifest-edit-export
     title: An edit format may also be listed in exports (KHP K5); its export writes a new file that is not the open document, Save and Save As write the document, and the Export dialog still offers exactly exports (KitCommon CM-F4)
     dimension: [ai, function]

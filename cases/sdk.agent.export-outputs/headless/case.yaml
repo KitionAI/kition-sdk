@@ -1,0 +1,24 @@
+format: 1
+id: sdk.agent.export-outputs/headless
+feature: sdk.agent.export-outputs
+intent: >-
+  A headless kit that lists `file.takeOutput` answers an export's files as `outputs`: a file larger
+  than one protocol message (64 MiB) arrives whole, two stems are two new files named from `to` and
+  what tells them apart, and a picture for each page keeps its page's name. A kit that does not list
+  the feature exports each page on its own, with the same files. The binding hands an output over in
+  chunks of at most 8 MiB, forgets it with its last byte, and drops what nobody took when the
+  document's next command runs.
+layer: gate
+dimension: ai
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, export_outputs, headless_] }
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --lib, "tools::export::tests"] }
+  - exec: { cmd: [cargo, test, -q, -p, kition-headless, --lib, a_commands_outputs_are_taken_in_chunks_or_dropped_by_the_next_command] }
+  - exec: { cmd: [cargo, test, -q, -p, kition-kit-process-protocol, --test, schema, taking_an_output_matches_the_schema] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-22"
+timeout_s: 900

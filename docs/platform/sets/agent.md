@@ -519,6 +519,9 @@ port (section 8.4) instead.
   between the agents' calls, which no call made, is the person's (when the
   editor's `kit.changed` said so) or `other`'s, so `basis`, `others` and the
   premise guard work on it as on a headless file.
+  An editor that lists `outputs` answers the `kit/call` tool `take_output`
+  (`{ output, draft? }`) with `{ data }`, the next chunk in base64 of a file
+  the last `run` answered under a step's `outputs` (E16).
   A failed run's error says in its `data` what the editor rolled back
   (`completed`, `rolledBack`, `editedMeanwhile`), and the tool answers it as a
   failed headless run (`index`, `rolledBack`, `completed`, `saved: false`). A
@@ -752,7 +755,13 @@ them yet.
   with `create: { format }` on the `create` handle, or `file.open` of the
   template and `file.saveAs` to the handle, followed by `file.save`;
   `<prefix>_export` is `file.export`, whose bytes the engine hands back
-  as outputs (E16). The Kition SDK's `kition-headless` implements both from
+  as outputs (E16). The host takes them in chunks and writes each as a new
+  file: `file.takeOutput` headless, the bridge's `take_output` in an open
+  editor. One output is the file `to`. A picture for each of several pages is
+  `to`'s stem with the page (`Deck-2.png`); any other set of files is `to`'s
+  stem with what tells the outputs apart in their `suggestedName`s and their
+  own extensions (`mix - Drums.wav`), as CM-F11 names them. The host writes
+  nothing when an output is not whole. The Kition SDK's `kition-headless` implements both from
   `KitDocument::create` and `KitDocument::save`, so a kit declares its
   formats and, for multi-file or long exports, an E16 output command.
 

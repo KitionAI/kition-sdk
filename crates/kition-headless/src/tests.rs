@@ -704,6 +704,7 @@ fn notes_kit() -> KitInfo {
         agent_label: false,
         instantiates: Vec::new(),
         templates: false,
+        outputs: false,
     }
 }
 
@@ -989,6 +990,94 @@ fn a_hosts_change_joins_no_undo_history() {
     let refused = plain.execute_system(&id, "grid.set", set, "emailsync").unwrap_err();
     assert_eq!(refused.code, ErrorReason::CommandDisabled.code(), "a kit with no origin-aware engine keeps no change out of undo");
     assert!(!plain.document(&id).unwrap().dirty, "and changes nothing");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A document whose command `song.export` makes two files (engine contract E16).
+struct Song {
+    grid: GridDocument,
+    outputs: kition_kit::outputs::Outputs,
+}
+
+impl KitDocument for Song {
+    fn open(name: &str, bytes: &[u8]) -> Result<Self, String> {
+        Ok(Self { grid: GridDocument::open(name, bytes)?, outputs: Default::default() })
+    }
+    fn create(name: &str, width: u32, height: u32) -> Result<Self, String> {
+        Ok(Self { grid: GridDocument::create(name, width, height)?, outputs: Default::default() })
+    }
+    fn width(&self) -> u32 {
+        self.grid.width()
+    }
+    fn height(&self) -> u32 {
+        self.grid.height()
+    }
+    fn revision(&self) -> u64 {
+        self.grid.revision()
+    }
+    fn dirty(&self) -> bool {
+        self.grid.dirty()
+    }
+    fn render(&self, x: f64, y: f64, scale: f64, width: u32, height: u32) -> Result<Vec<u8>, String> {
+        self.grid.render(x, y, scale, width, height)
+    }
+    fn render_area(&self, x0: i32, y0: i32, x1: i32, y1: i32, width: u32, height: u32) -> Result<Vec<u8>, String> {
+        self.grid.render_area(x0, y0, x1, y1, width, height)
+    }
+    fn execute(&mut self, command: &str, params: Value) -> Result<Value, String> {
+        if command != "song.export" {
+            return self.grid.execute(command, params);
+        }
+        let mix = self.outputs.keep(vec![7; FILE_CHUNK + 5], "Song.wav", "audio/wav");
+        let stem = self.outputs.keep(b"stem".to_vec(), "Song - Bass.wav", "audio/wav");
+        Ok(kition_kit::outputs::answer(&[mix, stem]))
+    }
+    fn inspect(&self) -> Result<Value, String> {
+        self.grid.inspect()
+    }
+    fn commands(&self) -> Vec<KitCommand> {
+        let mut commands = self.grid.commands();
+        commands.push(KitCommand { id: "song.export".into(), enabled: true, mutates: false, ..Default::default() });
+        commands
+    }
+    fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String> {
+        self.grid.save(name)
+    }
+    fn mark_saved(&mut self) {
+        self.grid.mark_saved();
+    }
+    fn take_output(&mut self, id: &str, max: Option<usize>) -> Result<Vec<u8>, String> {
+        self.outputs.take(id, max)
+    }
+}
+
+/// `file.takeOutput`: a kit whose manifest lists it hands over a command's files in chunks, and the
+/// document's next command drops what nobody took.
+#[test]
+fn a_commands_outputs_are_taken_in_chunks_or_dropped_by_the_next_command() {
+    let _turn = lent_turn();
+    let root = workspace("take-output");
+    let file = root.join("a.grid");
+    std::fs::write(&file, GridDocument::create("a.grid", 2, 2).unwrap().save(None).unwrap()).unwrap();
+    let mut kit = Headless::<Song>::new(KitInfo { outputs: true, ..self::kit() });
+    assert!(kit.hands_over_outputs(), "kit.initialize lists file.takeOutput");
+    assert!(!Headless::<Song>::new(self::kit()).hands_over_outputs(), "only a kit whose manifest lists it");
+    let folder = serve(&mut kit, &root);
+    let id = open(&mut kit, &folder, "a.grid").id;
+    let export = |kit: &mut Headless<Song>| {
+        let answer = kit.execute(&id, "song.export", Map::new(), Origin::User).unwrap().result.unwrap();
+        answer["outputs"].as_array().unwrap().iter().map(|output| output["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    let first = export(&mut kit);
+    assert_eq!(kit.take_output(&id, &first[0], FILE_CHUNK).unwrap().len(), FILE_CHUNK);
+    assert_eq!(kit.take_output(&id, &first[0], FILE_CHUNK).unwrap(), [7; 5]);
+    assert!(kit.take_output(&id, &first[0], FILE_CHUNK).is_err(), "taken whole, then forgotten");
+    let second = export(&mut kit);
+    assert_eq!(kit.docs[0].doc.outputs.len(), 2, "the stem nobody took is gone");
+    let refused = kit.take_output(&id, &first[1], FILE_CHUNK).unwrap_err();
+    assert_eq!(refused.reason(), Some(ErrorReason::InvalidParams));
+    assert_eq!(kit.take_output(&id, &second[1], 2).unwrap(), b"st");
+    kit.close(&id, true).unwrap();
     let _ = std::fs::remove_dir_all(root);
 }
 

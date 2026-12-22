@@ -524,6 +524,18 @@ async fn request<B: KitBackend>(
             let written = with_backend(shared, move |b| b.export(&export.document_id, &export.file, &export.format, export.options.as_ref())).await?;
             Ok(json!({ "name": written.name, "version": written.version }))
         }
+        "file.takeOutput" => {
+            let take: p::DocumentTakeOutputParams = reply::params(params)?;
+            let max = usize::try_from(take.max.unwrap_or(u64::MAX)).unwrap_or(usize::MAX).clamp(1, p::FILE_CHUNK);
+            let chunk = with_backend(shared, move |b| {
+                if !b.hands_over_outputs() {
+                    return Err(RpcError::method_not_found("file.takeOutput"));
+                }
+                b.take_output(&take.document_id, &take.output, max)
+            })
+            .await?;
+            Ok(json!(p::DocumentTakeOutputResult { data: base64::encode(&chunk) }))
+        }
         "file.reload" => {
             let target: p::DocumentRef = reply::params(params)?;
             let info = with_backend(shared, move |b| b.reload(&target.document_id)).await?;
@@ -933,33 +945,27 @@ fn context_params(params: Value, members: &[&str]) -> Result<(String, serde_json
 }
 
 /// `kit.initialize`'s `capabilities`: the backend's, with the object model's features when it
-/// serves one, `file.identity` when it says how its files carry their identity, and
-/// `template.instantiate` when it also gives its template formats.
+/// serves one, `file.identity` when it says how its files carry their identity,
+/// `template.instantiate` when it also gives its template formats, `command.agentLabel` when it
+/// keeps the agent's name, and `file.takeOutput` when it hands over its commands' files.
 fn capabilities_of<B: KitBackend>(backend: &mut B) -> Value {
     let serves = backend.serves_model();
     let mut capabilities = with_model_features(backend.capabilities(), serves);
-    if backend.file_identity().is_some()
-        && let Some(object) = capabilities.as_object_mut()
-        && let Some(features) = object.entry("features").or_insert_with(|| Value::Array(Vec::new())).as_array_mut()
-        && !features.iter().any(|known| known == p::DOCUMENT_IDENTITY_FEATURE)
-    {
-        features.push(Value::String(p::DOCUMENT_IDENTITY_FEATURE.to_owned()));
-    }
-    // `template.instantiate` forks first (TI1): it needs the kit's file identity.
-    if backend.template_formats().is_some()
-        && backend.file_identity().is_some()
-        && let Some(object) = capabilities.as_object_mut()
-        && let Some(features) = object.entry("features").or_insert_with(|| Value::Array(Vec::new())).as_array_mut()
-        && !features.iter().any(|known| known == p::TEMPLATE_FEATURE)
-    {
-        features.push(Value::String(p::TEMPLATE_FEATURE.to_owned()));
-    }
-    if backend.takes_agent_label()
-        && let Some(object) = capabilities.as_object_mut()
-        && let Some(features) = object.entry("features").or_insert_with(|| Value::Array(Vec::new())).as_array_mut()
-        && !features.iter().any(|known| known == p::AGENT_LABEL_FEATURE)
-    {
-        features.push(Value::String(p::AGENT_LABEL_FEATURE.to_owned()));
+    let identity = backend.file_identity().is_some();
+    for (served, feature) in [
+        (identity, p::DOCUMENT_IDENTITY_FEATURE),
+        // `template.instantiate` forks first (TI1): it needs the kit's file identity.
+        (identity && backend.template_formats().is_some(), p::TEMPLATE_FEATURE),
+        (backend.takes_agent_label(), p::AGENT_LABEL_FEATURE),
+        (backend.hands_over_outputs(), p::TAKE_OUTPUT_FEATURE),
+    ] {
+        if served
+            && let Some(object) = capabilities.as_object_mut()
+            && let Some(features) = object.entry("features").or_insert_with(|| Value::Array(Vec::new())).as_array_mut()
+            && !features.iter().any(|known| known == feature)
+        {
+            features.push(Value::String(feature.to_owned()));
+        }
     }
     capabilities
 }

@@ -69,7 +69,8 @@ motion kit's times in seconds, as Kition's MCP tools show them.
   kit creates the pipe with remote clients rejected; the launch token is the
   access control.
 - Maximum message size is 64 MiB. File bytes travel base64 in chunks of at
-  most 8 MiB (`storage.read`, `storage.write`, section 5.1).
+  most 8 MiB (`storage.read`, `storage.write`, section 5.1; `file.takeOutput`,
+  section 5.7).
 
 ## 3. Launch
 
@@ -534,6 +535,37 @@ not found`.
   KDM state's bytes and how to put others in their place, and the server loads,
   reads and copies the KDM state. Hosts call them through `kition-kit-host`'s
   `HeadlessKit::identity` and `HeadlessKit::fork`.
+
+### 5.7 Taking a command's outputs
+
+A command that makes files may answer them as outputs: `outputs`, a list of
+`{ id, suggestedName, mime, size }` (engine contract
+[E16](../kits/engine.md)). The answer names the files and does not hold their
+bytes, so a command can make a file of any size, or several (a song's stems),
+where `data` in an answer is one file within the message limit (section 2). A
+kit that hands the bytes over lists the feature `file.takeOutput` in
+`capabilities.features` and its manifest's `headless.features` (K9); a kit
+that does not answers `-32601 method not found`; a host reads the feature
+and never probes by calling.
+
+| Method | Direction | Parameters | Result |
+| --- | --- | --- | --- |
+| `file.takeOutput` | request, host | `documentId`, `output` (the output's `id`), optional `max` (bytes; at most, and when absent, 8 MiB) | `{ data }`: the output's next bytes, base64 |
+
+- The host takes chunks until it has `size` bytes. The kit may answer fewer
+  than asked, never none before the end; an output of `size` 0 is taken once.
+  A total other than `size` is a failed export, and the host writes nothing.
+- The answer with the last byte ends the output: the kit forgets it, and
+  taking it again, like an `id` the kit never answered, fails
+  `-32022 invalid_params`.
+- An output nobody took is dropped when the document's next `command.execute`
+  runs, or when the document closes. A host therefore takes an answer's outputs
+  before it sends the document another command.
+- The host names and writes the files; the kit's `suggestedName` is a name to
+  start from, never a path ([`KitAgent`](../sets/agent.md) A41).
+- A kit on `kition-headless` implements `KitDocument::take_output` (with
+  `kition_kit::outputs::Outputs`) and lists the feature in its manifest; the
+  binding serves the request.
 
 ## 5a. Object model and diagnostics
 

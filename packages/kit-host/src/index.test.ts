@@ -220,6 +220,32 @@ describe('mountKit', () => {
     connection.close()
   })
 
+  // sdk.agent.export-outputs/open-editor
+  it("takes a chunk of a run's output from the kit (capability outputs)", async () => {
+    const calls: unknown[] = []
+    const frame = fakeFrame((port) => {
+      const kit = new KitPeer(port, 'k')
+      kit.handle('ui/initialize', async () => ({ kit: { id: 'kit.slide', version: '0.1.0' }, capabilities: ['ai', 'outputs'] }))
+      kit.handle('ai/takeOutput', (params) => {
+        calls.push(params)
+        return { bytes: new Uint8Array([1, 2, 3]).buffer }
+      })
+    })
+    const connection = await mountKit(frame, {
+      origin: 'http://127.0.0.1:3000',
+      host: { name: 'Test host', version: '1' },
+      document: { path: 'talks/Launch.pptx', name: 'Launch.pptx', bytes: new ArrayBuffer(4), version: 'v1' },
+      theme,
+      locale: 'en-US',
+      shortcuts: [],
+      handlers: handlers(),
+    })
+    expect([...new Uint8Array(await connection.ai.takeOutput('out-1'))]).toEqual([1, 2, 3])
+    await connection.ai.takeOutput('out-1', { max: 2, draft: true })
+    expect(calls).toEqual([{ output: 'out-1' }, { output: 'out-1', max: 2, draft: true }])
+    connection.close()
+  })
+
   it("passes an agent step's context to the kit and asks what an agent write changed (C3b)", async () => {
     const calls: Array<[string, unknown]> = []
     const frame = fakeFrame((port) => {

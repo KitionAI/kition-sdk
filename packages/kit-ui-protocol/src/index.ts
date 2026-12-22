@@ -1483,6 +1483,9 @@ export function hostRequestErrorReason(error: unknown): KitGenerateErrorReason |
   return null
 }
 
+/** The most bytes one `ai/takeOutput` answers. */
+export const OUTPUT_CHUNK_BYTES = 8 * 1024 * 1024
+
 /** Requests the host sends, with their params and results. */
 export type HostToKit = {
   'ui/initialize': [InitializeParams, InitializeResult]
@@ -1511,6 +1514,13 @@ export type HostToKit = {
    */
   'ai/changes': [{ since: string; schema?: object }, { changes: Record<string, unknown> | null; unavailable?: string; version: string }]
   'ai/preview': [{ maxSize: number; draft?: boolean }, { png: string }]
+  /**
+   * (capability `outputs`) The next chunk of a file the last `ai/run` answered under a step's
+   * `outputs` (engine contract E16), by the output's `id`: at most `max` bytes, 8 MiB when absent
+   * and never more. Take chunks until the output's `size`; the kit then forgets it. The next
+   * `ai/run` drops what nobody took. `draft: true` takes from the agent's draft.
+   */
+  'ai/takeOutput': [{ output: string; max?: number; draft?: boolean }, { bytes: ArrayBuffer }]
   /** The draft (capability `draft`, section 7d). */
   'draft/state': [Record<string, never>, DraftInfo]
   /** The agent asks for review; the agent may call it (through its host). */

@@ -491,6 +491,7 @@ function inspectedInfo(open: KitModuleDocument): KitEngineInfo {
     ...(contextHooks ? { context: true } : {}),
     ...(keepsChanges(open) ? { changes: true } : {}),
     ...(typeof open.premiseRead === 'function' ? { premises: true } : {}),
+    ...(typeof open.takeOutput === 'function' ? { outputs: true } : {}),
     ...(templateStatics ? { templates: true } : {}),
     schema,
   }

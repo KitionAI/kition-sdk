@@ -422,6 +422,11 @@ export type KitConnection = {
     commands: (query: string) => Promise<Array<Record<string, unknown>>>
     run: (steps: AiStep[], save: boolean, options?: Pick<AiRunParams, 'draft' | 'origin' | 'originLabel' | 'times'>) => Promise<AiRunResult>
     preview: (maxSize: number, options?: { draft?: boolean }) => Promise<{ png: string }>
+    /**
+     * (capability `outputs`) The next chunk, at most 8 MiB, of a file the last `run` answered under
+     * a step's `outputs`: take chunks until the output's `size`. The next `run` drops what nobody took.
+     */
+    takeOutput: (output: string, options?: { max?: number; draft?: boolean }) => Promise<ArrayBuffer>
     /** (2.9, capability `changes`) The KDM state's version, base64: what `changes` takes back. */
     version: () => Promise<string>
     /** Read-only callbacks for the SDK premise guard (capability `premises`). */
@@ -933,6 +938,8 @@ function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilit
           ...(options?.times ? { times: options.times } : {}),
         }),
       preview: (maxSize, options) => peer.request('ai/preview', options?.draft ? { maxSize, draft: true } : { maxSize }),
+      takeOutput: async (output, options) =>
+        (await peer.request('ai/takeOutput', { output, ...(options?.max !== undefined ? { max: options.max } : {}), ...(options?.draft ? { draft: true } : {}) })).bytes,
       version: async () => (await peer.request('ai/version', {})).version,
       premise: (method, params) => peer.request('ai/premise', { method, params }),
       changes: (since, schema) => peer.request('ai/changes', schema ? { since, schema } : { since }),

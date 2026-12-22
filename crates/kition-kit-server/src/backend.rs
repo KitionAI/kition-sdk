@@ -278,6 +278,19 @@ pub trait KitBackend: Send + 'static {
         false
     }
 
+    /// `file.takeOutput` (section 5.7): the next bytes, at most `max`, of the file a command of the
+    /// document answered under `outputs` as `output` (engine contract E16). The call that answers
+    /// the last byte forgets it. Only called when [`KitBackend::hands_over_outputs`].
+    fn take_output(&mut self, _id: &str, output: &str, _max: usize) -> Result<Vec<u8>, RpcError> {
+        Err(RpcError::kit_detail(ErrorReason::InvalidParams, format!("there is no output {output}")))
+    }
+
+    /// Whether it hands over the files its commands answer under `outputs`
+    /// ([`KitBackend::take_output`]): `kit.initialize` then lists the feature `file.takeOutput`.
+    fn hands_over_outputs(&self) -> bool {
+        false
+    }
+
     /// `command.execute` with origin `system`: the host's change on the person's behalf, by the
     /// host feature `label` (`emailsync`). It is no undo step in any history (section 6): neither
     /// the person's nor an agent's undo takes it back. A backend that cannot keep a change out of

@@ -154,6 +154,22 @@ describe('the gateway page: the Kit AI bridge', () => {
     expect(batch).toEqual({ results: [null], loaded: [], saved: true })
   })
 
+  // sdk.agent.export-outputs/open-editor
+  it('hands over the next chunk of a file a run answered, from the document or the draft', async () => {
+    const { map } = editors(['outputs', 'draft'])
+    const asked: unknown[] = []
+    Object.assign(map.get('tables/tasks.ktable')!.connection.ai, {
+      takeOutput: async (output: string, options: unknown) => (asked.push([output, options]), new Uint8Array([0, 255, 7]).buffer),
+    })
+    const take = (args: Record<string, unknown>) => answer(map, 'kit/call', { path: 'tables/tasks.ktable', kit: 'kit.table', tool: 'take_output', arguments: args })
+    expect(await take({ output: 'out-1' })).toEqual({ data: 'AP8H' })
+    await take({ output: 'out-2', draft: true })
+    expect(asked).toEqual([['out-1', {}], ['out-2', { draft: true }]])
+    const { map: without } = editors([])
+    const refused = await answer(without, 'kit/call', { path: 'tables/tasks.ktable', tool: 'take_output', arguments: { output: 'out-1' } }).catch((error: unknown) => failure(error))
+    expect(refused).toMatchObject({ code: -32000, data: { code: 'unsupported' } })
+  })
+
   it('runs a host’s system write as the app it names', async () => {
     const { map, asked } = editors(['context', 'changes', 'model'])
     const steps = [{ command: 'cell.set', params: { value: 1 } }]

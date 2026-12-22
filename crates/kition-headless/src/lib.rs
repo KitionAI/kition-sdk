@@ -127,6 +127,10 @@ pub struct KitInfo {
     /// it through [`KitDocument::instantiate_format`] (with [`Headless::with_file_identity`], since it
     /// forks first). Opt-in, as `agent_label` is.
     pub templates: bool,
+    /// The manifest lists the feature `file.takeOutput` (`headless.features`): the kit hands over
+    /// the files its commands answer under `outputs` through [`KitDocument::take_output`]. Opt-in,
+    /// as `agent_label` is.
+    pub outputs: bool,
 }
 
 impl KitInfo {
@@ -204,6 +208,9 @@ impl KitInfo {
             templates: manifest["headless"]["features"]
                 .as_array()
                 .is_some_and(|features| features.iter().any(|feature| feature == kition_kit_server::protocol::TEMPLATE_FEATURE)),
+            outputs: manifest["headless"]["features"]
+                .as_array()
+                .is_some_and(|features| features.iter().any(|feature| feature == kition_kit_server::protocol::TAKE_OUTPUT_FEATURE)),
             opened: manifest["agent"]["editorOnly"]
                 .as_object()
                 .map(|commands| commands.iter().filter(|(_, instead)| **instead == Value::Bool(false)).map(|(id, _)| id.clone()).collect())
@@ -278,6 +285,8 @@ struct Open<D> {
     conflict: bool,
     /// The object model's scratch KDM state, for documents served through their [`KdmStatePort`].
     exchange: Exchange,
+    /// The outputs the last command answered (engine contract E16), dropped when the next one runs.
+    outputs: Vec<String>,
 }
 
 struct Planned<D> {
@@ -1291,6 +1300,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             version: None,
             conflict: false,
             exchange: Exchange::new(),
+            outputs: Vec::new(),
         });
         self.borrow_fonts(self.docs.len() - 1);
         let info = self.info(self.docs.len() - 1)?;
@@ -1372,6 +1382,10 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         self.lend_for(open.file.as_deref());
         let run_as = self.run_as;
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
+        // Outputs nobody took are dropped, not kept for as long as the document is open.
+        for output in std::mem::take(&mut open.outputs) {
+            let _ = open.doc.take_output(&output, None);
+        }
         let before = open.doc.revision();
         let result = run_gated(gate, || match (acting, run_as) {
             (Acting::Agent(label), Some(run_as)) => run_as(&mut open.doc, command, params, &agent_origin(label)),
@@ -1384,6 +1398,9 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             return Ok(Executed { changed: false, result: Some(result) });
         }
         let changed = open.doc.revision() != before;
+        if self.kit.outputs {
+            open.outputs = result["outputs"].as_array().into_iter().flatten().filter_map(|output| output["id"].as_str().map(str::to_owned)).collect();
+        }
         if changed {
             self.borrow_fonts(index);
         }
@@ -1644,6 +1661,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
             version,
             conflict: false,
             exchange: Exchange::new(),
+            outputs: Vec::new(),
         });
         self.borrow_fonts(self.docs.len() - 1);
         self.info(self.docs.len() - 1)
@@ -1776,6 +1794,16 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
 
     fn takes_agent_label(&self) -> bool {
         self.kit.agent_label
+    }
+
+    fn take_output(&mut self, id: &str, output: &str, max: usize) -> Result<Vec<u8>, RpcError> {
+        let index = self.position(id)?;
+        let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
+        open.doc.take_output(output, Some(max)).map_err(|message| RpcError::kit_detail(ErrorReason::InvalidParams, message))
+    }
+
+    fn hands_over_outputs(&self) -> bool {
+        self.kit.outputs
     }
 
     /// The whole document at the request's `scale` (KHP A39), brought down to fit `maxSize`, by

@@ -12,6 +12,7 @@
  */
 import type { KitConnection } from '@kition/kit-host'
 import type { Gateway } from './gateway'
+import { base64 } from './host'
 
 /** An editor open here, as the bridge sees it. */
 export type BridgeEditor = {
@@ -95,6 +96,10 @@ async function call(editor: BridgeEditor, tool: string, args: Args): Promise<unk
       // A run that closed the document leaves nothing to inspect.
       const closed = result.closed === true || (result.completed.at(-1)?.result as { closed?: unknown } | null)?.closed === true
       return closed ? { ...result } : { ...result, document: await inspect() }
+    }
+    case 'take_output': {
+      if (!can('outputs')) throw new BridgeRefusal(`${editor.path} is open in an editor that hands over no files of its commands`, { code: 'unsupported' })
+      return { data: base64(await connection.ai.takeOutput(String(args.output ?? ''), onDraft)) }
     }
     case 'describe':
     case 'batch': {

@@ -1,0 +1,23 @@
+format: 1
+id: sdk.agent.export-outputs/open-editor
+feature: sdk.agent.export-outputs
+intent: >-
+  An export in an open editor that lists the capability `outputs` answers its files as `outputs`; the
+  host takes each in chunks over the Kit AI bridge (`take_output`) and `ai/takeOutput`, from the
+  document or the agent's draft, and writes new files. The editor hands over only what the agent's
+  last run made and drops it when the next run starts. An output shorter than its size writes
+  nothing, and an editor without the capability is never asked.
+layer: gate
+dimension: ai
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, export_outputs, open_editor_] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, "answers as outputs"] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.files.test.ts] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-host/src/index.test.ts, -t, "capability outputs"] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/gateway-page/test/page.test.ts, -t, "a file a run answered"] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-22"
+timeout_s: 900

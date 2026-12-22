@@ -112,7 +112,7 @@ Kition's `src/features/kits/module/kitModule.ts`):
 | `disabledCommands()` | JSON array of the ids of the commands that cannot run now. Hosts ask after every change for menu and shortcut states, so it must be cheap; `KitDocument::disabled_commands` defaults to deriving it from `commands()`, and kits whose commands carry schemas answer it directly. Optional in contract 1: hosts fall back to `commands()` when it is missing |
 | `save(name?)` | The document as file bytes. It must **not** mark the document saved |
 | `markSaved()` | Marks the last `save` as written. Kition calls it only after the file reached the disk |
-| `takeOutput(id)` | Optional (E16, [`KitFiles 1.2`](../sets/files.md)): the next chunk of the bytes of an output a command answered in `outputs`, empty once all were taken; the engine then forgets the output |
+| `takeOutput(id, max?)` | Optional (E16, [`KitFiles 1.2`](../sets/files.md)): the next chunk of the bytes of an output a command answered in `outputs`, at most `max` bytes when given; the engine forgets the output with its last byte, and taking it again throws |
 | `editorState()`, `restoreEditorState(state)`, `setContext(context)` | The editor-state hooks (`KitDocument::editor_state`, `restore_editor_state`, `set_context`) as JSON text: the state that is not the document (`null` for a kit that keeps none), putting it back, and setting what one command reads from a call context `{ on?, part?, time? }`. `export_kit_document!` adds them. An editor runs an agent's step in an editor state of the agent's own with them, so the person's selection, part and time do not move ([Kit UI protocol](ui-protocol.md) section 2, capability `context`) |
 | `free()` | Releases the document |
 

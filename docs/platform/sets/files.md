@@ -222,7 +222,7 @@ read granted files and hand back what they produce:
   `kition_kit::host::read_range("fh_…", offset, len)` and `size`, served by
   the binding from the same synchronous ranged-read path as lent files.
 - **E16** answers a command that produces files with `{ outputs: [{ id,
-  suggestedName, mime }] }` and keeps the bytes; the binding takes each with
+  suggestedName, mime, size }] }` and keeps the bytes; the binding takes each with
   the engine member `takeOutput(id)` and writes it to the handle the
   command's params named, or to a handle it creates with `files/create`.
 

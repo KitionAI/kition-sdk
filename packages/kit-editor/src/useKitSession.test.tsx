@@ -898,6 +898,58 @@ describe('useKitSession', () => {
     })
   })
 
+  // sdk.agent.export-outputs/open-editor
+  describe("the files an agent's run answers as outputs (E16, ai/takeOutput)", () => {
+    /** An engine that keeps `files` by id until they are taken whole. */
+    const keeping = () => {
+      const files = new Map<string, number[]>()
+      const takeOutput = vi.fn(async (id: string, max = Infinity) => {
+        const left = files.get(id)
+        if (!left) throw new Error(`there is no output ${id}`)
+        const chunk = left.splice(0, max)
+        if (!left.length) files.delete(id)
+        return new Uint8Array(chunk)
+      })
+      let made = 0
+      const make = () => {
+        const id = `out-${(made += 1)}`
+        files.set(id, [1, 2, 3, 4, 5])
+        return JSON.stringify({ outputs: [{ id, suggestedName: 'Song.wav', mime: 'audio/wav', size: 5 }] })
+      }
+      return { files, takeOutput, make }
+    }
+    const taken = async (peer: HostPeer, output: string, options: { max?: number; draft?: boolean } = {}) => [...new Uint8Array((await peer.request('ai/takeOutput', { output, ...options })).bytes)]
+    const exporting = { steps: [{ command: 'image.crop' }], save: false }
+
+    it('are handed over in chunks, and dropped by the next run', async () => {
+      const { hostPeer, doc, session, kit } = await mount()
+      const engine = keeping()
+      Object.assign(doc, { takeOutput: engine.takeOutput })
+      session.run.mockImplementation(async () => engine.make())
+      await act(async () => void (await hostPeer.request('ai/run', exporting)))
+      expect(await taken(hostPeer, 'out-1', { max: 3 })).toEqual([1, 2, 3])
+      expect(await taken(hostPeer, 'out-1', { max: 3 })).toEqual([4, 5])
+      await expect(taken(hostPeer, 'out-1')).rejects.toThrow(/no output out-1/)
+      await act(async () => void (await hostPeer.request('ai/run', exporting)))
+      await act(async () => void (await hostPeer.request('ai/run', exporting)))
+      expect([...engine.files.keys()]).toEqual(['out-3'])
+      // What the person exports is theirs: no agent's run made it.
+      await act(async () => void (await kit().run('image.crop')))
+      await expect(taken(hostPeer, 'out-4')).rejects.toThrow(/no output out-4/)
+      expect(engine.files.has('out-4')).toBe(true)
+    })
+
+    it("come from the agent's draft when it made them", async () => {
+      const { hostPeer, draftEngine } = await mount()
+      const engine = keeping()
+      Object.assign(draftEngine, { takeOutput: engine.takeOutput })
+      draftEngine.execute.mockImplementation((async () => engine.make()) as never)
+      await act(async () => void (await hostPeer.request('ai/run', { ...exporting, draft: true })))
+      await expect(taken(hostPeer, 'out-1')).rejects.toThrow(/no output out-1/)
+      expect(await taken(hostPeer, 'out-1', { draft: true })).toEqual([1, 2, 3, 4, 5])
+    })
+  })
+
   // regressions/issue-agent-attachment-in-editor
   describe("an agent's command that brings an attachment (agentAttachments)", () => {
     const HASH = 'c'.repeat(64)

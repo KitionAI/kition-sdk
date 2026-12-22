@@ -22,6 +22,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `useKitSession`'s `agentAttachments`: an agent's command that brings an attachment has the host keep
   its bytes and runs with the `kition-asset:` reference, in a run, a batch and a draft. A host
   without `asset.put` and `asset.get` refuses it and says why.
+- `<prefix>_export` writes a file of any size and several files of one export (a song's stems), headless
+  and from an open editor: a command answers its files as `outputs`, and Kition takes their bytes in
+  chunks of at most 8 MiB (Kit Process Protocol `file.takeOutput`, a feature a kit lists in
+  `headless.features`; Kit UI protocol `ai/takeOutput`, editor capability `outputs`). Several files are
+  named from `to` and what tells them apart (`mix - Drums.wav`).
 - `kition-document-store`: what a read answers is of one commit while another process commits; a
   commit seen halfway is no longer read as damaged data, or as comments with no generation.
 - `<prefix>_create` takes `kind` (the `id` of one of the kit's `creates`) and `from` (a template file).
