@@ -17,6 +17,12 @@ Bytes the document names but does not hold: a picture, a clip, a font, a kept pa
 | `name` | string |  |  | The name the bytes had where they were added. |
 | `size` | integer (≥ 0) |  |  | The number of bytes. |
 
+## kdm.Beat
+
+A position or a length in music, stored in beat units, 10,080 a quarter note, as a JSON integer within 65,536 quarter notes either way. An agent writes and reads it as a JSON number of quarter notes (`1.5`), a position counted from 0 at the start of the song; Kition converts it exactly at the agent boundary.
+
+Value: integer (≥ -660602880, ≤ 660602880).
+
 ## kdm.BlendMode
 
 How a layer or an effect combines with what is below it, one word (member `blend`). A kit draws a subset, which it declares in kit.json `agent.values`.
@@ -140,6 +146,16 @@ A stored link to another document or a web address (KitLinks LR-S1).
 | `kind` | one of `link`, `embed`, `card`, `media` |  | required | How the target is shown: a link, an embedded view, a card, or media. |
 | `target` | object: `fileId`, `name`, `path`, `url` |  | required | What the link names: a path, a name, a web address; with the host's file id as a hint. |
 | `view` | object |  |  | What part of the target is shown, in the target kit's terms (`{"slide": "s-3"}`). |
+
+## kdm.MusicMap
+
+The tempos and meters of a piece of music, written and read whole, and, where it is handed to another kit, its sections. Kition computes when a beat sounds from it, the same everywhere.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `meters` | array of object: `denominator`, `numerator`, `start` |  | required | The meters (time signatures), the first from 0, in increasing order, each on a bar line. |
+| `sections` | array of object: `duration`, `name`, `start` |  |  | The named parts in order, not overlapping. |
+| `tempos` | array of object: `bpm`, `ramp`, `start` |  | required | The tempos, the first from 0, in increasing order. |
 
 ## kdm.Tick
 

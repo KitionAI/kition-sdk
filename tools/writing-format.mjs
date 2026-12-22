@@ -95,31 +95,52 @@ function typeOf(node) {
 /** Ticks in a second (`kition_kdm::tick::TICKS_PER_SECOND`). */
 const TICKS_PER_SECOND = 254_016_000_000n
 
-/** Whether a parameter is one time (`unit: tick`, `x-khp-type: kdm.Tick`): an agent writes it in seconds. */
-export const isTime = (node) => node?.unit === 'tick' || node?.['x-khp-type'] === 'kdm.Tick' || node?.type === 'kdm.Tick'
+/** Beat units in a quarter note (`kition_kdm::beat::BEATS_PER_QUARTER`). */
+const BEATS_PER_QUARTER = 10_080n
 
-/** Whether a parameter holds times inside it (`kdm.TimeRange`, `kdm.Keys`, a member marked as a time). */
-const holdsTime = (node) => {
-  if (!node || typeof node !== 'object') return false
-  if (isTime(node) || ['kdm.TimeRange', 'kdm.Keys'].includes(node['x-khp-type'])) return true
-  return Object.entries(node).some(([key, inner]) => key !== 'description' && holdsTime(inner))
+const isOne = (unit, type) => (node) => node?.unit === unit || node?.['x-khp-type'] === type || node?.type === type
+
+/** Whether a parameter is one time (`unit: tick`, `x-khp-type: kdm.Tick`): an agent writes it in seconds. */
+export const isTime = isOne('tick', 'kdm.Tick')
+
+/** Whether a parameter is one position or length in music (`unit: beat`, `kdm.Beat`): an agent writes it in quarter notes. */
+export const isBeat = isOne('beat', 'kdm.Beat')
+
+/** Whether a parameter is, or holds inside it, a value of one of these kinds. */
+const holds = (is, types) => {
+  const within = (node) => {
+    if (!node || typeof node !== 'object') return false
+    if (is(node) || types.includes(node['x-khp-type'])) return true
+    return Object.entries(node).some(([key, inner]) => key !== 'description' && within(inner))
+  }
+  return within
 }
+/** Whether a parameter holds times inside it (`kdm.TimeRange`, `kdm.Keys`, a member marked as a time). */
+const holdsTime = holds(isTime, ['kdm.TimeRange', 'kdm.Keys'])
+/** Whether a parameter holds positions in music inside it (`kdm.MusicMap`, a member marked as one). */
+const holdsBeat = holds(isBeat, ['kdm.MusicMap'])
 
 /** The seconds an agent reads for `ticks`: the shortest decimal (at most 12 places) that is the same tick, as kition_kdm::tick writes it. */
-export function secondsOfTicks(ticks) {
-  if (!Number.isSafeInteger(ticks)) return ticks
-  const t = BigInt(ticks)
-  const nearest = (seconds) => {
-    const [, sign, whole, fraction = ''] = /^(-?)(\d+)(?:\.(\d+))?$/.exec(seconds) ?? []
-    const twice = (2n * BigInt(`${whole}${fraction}`) * TICKS_PER_SECOND) / 10n ** BigInt(fraction.length)
+export const secondsOfTicks = (ticks) => shortestDecimal(ticks, TICKS_PER_SECOND, 12)
+
+/** The quarter notes an agent reads for beat units, as kition_kdm::beat writes them (at most 5 places). */
+export const quartersOfBeats = (units) => shortestDecimal(units, BEATS_PER_QUARTER, 5)
+
+/** The shortest decimal (at most `most` places) that is the same number of units, at `perOne` units to 1. */
+function shortestDecimal(value, perOne, most) {
+  if (!Number.isSafeInteger(value)) return value
+  const t = BigInt(value)
+  const nearest = (number) => {
+    const [, sign, whole, fraction = ''] = /^(-?)(\d+)(?:\.(\d+))?$/.exec(number) ?? []
+    const twice = (2n * BigInt(`${whole}${fraction}`) * perOne) / 10n ** BigInt(fraction.length)
     const magnitude = (twice + 1n) / 2n
     return sign === '-' ? -magnitude : magnitude
   }
-  for (let places = 0; places <= 12; places += 1) {
+  for (let places = 0; places <= most; places += 1) {
     const scaled = t * 10n ** BigInt(places)
-    let units = scaled / TICKS_PER_SECOND
-    const remainder = scaled % TICKS_PER_SECOND
-    if (2n * (remainder < 0n ? -remainder : remainder) >= TICKS_PER_SECOND) units += scaled < 0n ? -1n : 1n
+    let units = scaled / perOne
+    const remainder = scaled % perOne
+    if (2n * (remainder < 0n ? -remainder : remainder) >= perOne) units += scaled < 0n ? -1n : 1n
     const negative = units < 0n
     const digits = (negative ? -units : units).toString().padStart(places + 1, '0')
     const whole = places ? digits.slice(0, -places) : digits
@@ -127,7 +148,7 @@ export function secondsOfTicks(ticks) {
     const text = `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`
     if (nearest(text) === t) return Number(text)
   }
-  return Number(t) / Number(TICKS_PER_SECOND)
+  return Number(t) / Number(perOne)
 }
 
 /**
@@ -145,17 +166,22 @@ function paramsOf(command) {
     })
 }
 
+/** A parameter's default as the agent writes it. */
+const agentDefault = (node) => (isTime(node) ? secondsOfTicks(node.default) : isBeat(node) ? quartersOfBeats(node.default) : node.default)
+
 function describeParam(name, node) {
-  // A time is written as the agent writes it: a number of seconds (Kition converts it to ticks).
-  if (isTime(node)) {
-    const parts = [`${code(name)} number, seconds`]
+  // A time is written as the agent writes it: a number of seconds, or of quarter notes in music
+  // (Kition converts it to ticks or beat units).
+  if (isTime(node) || isBeat(node)) {
+    const parts = [`${code(name)} number, ${isTime(node) ? 'seconds' : 'quarter notes'}`]
     if (node.required) parts.push('required')
-    if ('default' in node) parts.push(`default ${code(JSON.stringify(secondsOfTicks(node.default)))}`)
+    if ('default' in node) parts.push(`default ${code(JSON.stringify(agentDefault(node)))}`)
     if (node.description) parts.push(node.description.replace(/\s+/g, ' ').trim())
     return parts.join(', ')
   }
   const parts = [`${code(name)} ${typeOf(node)}`]
   if (holdsTime(node)) parts.push('its times in seconds')
+  if (holdsBeat(node)) parts.push('its positions in quarter notes')
   if (node.required) parts.push('required')
   if ('default' in node) parts.push(`default ${code(JSON.stringify(node.default))}`)
   if (Array.isArray(node.enum)) parts.push(`one of ${node.enum.map((value) => code(value)).join(' | ')}`)
@@ -169,6 +195,7 @@ const cell = (text) => String(text).replaceAll('|', '\\|')
 export function writingFormat({ manifest, commands, guide = '', engineVersion }) {
   const prefix = manifest.agent?.prefix ?? manifest.id.replace(/^kit\./, '')
   const usesTicks = commands.some((command) => paramsOf(command).some(([, node]) => holdsTime(node)))
+  const usesBeats = commands.some((command) => paramsOf(command).some(([, node]) => holdsBeat(node)))
   const lines = [
     `# ${manifest.name} writing format`,
     '',
@@ -195,6 +222,7 @@ export function writingFormat({ manifest, commands, guide = '', engineVersion })
     "takes the engine's default (listed where the engine states one). Commands marked (reads) answer",
     'without changing the document.',
     ...(usesTicks ? ['For parameters marked seconds, enter a number such as `1.5`. Kition converts it to ticks.'] : []),
+    ...(usesBeats ? ['For parameters marked quarter notes, enter a number such as `1.5`, and a third as `0.3333`. Kition converts it to beat units.'] : []),
     '',
   ]
 
@@ -209,7 +237,7 @@ export function writingFormat({ manifest, commands, guide = '', engineVersion })
         entry.commands.push(command.id)
         enums.set(key, entry)
       }
-      if ('default' in node) defaults.push({ command: command.id, name, value: isTime(node) ? secondsOfTicks(node.default) : node.default })
+      if ('default' in node) defaults.push({ command: command.id, name, value: agentDefault(node) })
     }
   }
 

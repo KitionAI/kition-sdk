@@ -5,6 +5,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `kdm.Beat` and `kdm.MusicMap`: a position in music that follows the tempo (`"unit": "beat"`, 10,080 a
+  quarter note), and the tempos, meters and sections of a piece. An agent reads and writes a beat as
+  a number of quarter notes, converted where times in seconds are. `kition_kdm::music_map` gives the
+  tick a beat sounds at, the same on every platform. `beat` is now a unit of every schema: a kit
+  does not declare it in `units`.
 - An agent's batch in an open editor holds a lease for the objects its `create`, `set`, `delete` and
   other object operations write, and is refused while another session holds one of them. A kit names
   them with `useKitSession`'s `agentObjectScopes`; otherwise the batch holds the whole document.

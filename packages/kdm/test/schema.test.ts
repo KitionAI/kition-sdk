@@ -434,7 +434,7 @@ describe('domain units, scalar units, empty words, hex and dates (M29, M31)', ()
     const parsed = parseSchema(
       schema(
         {
-          start: { kind: 'integer', unit: 'beat' },
+          start: { kind: 'integer', unit: 'pulse' },
           turn: { kind: 'number', unit: 'deg', description: 'The rotation, clockwise.' },
           at: { kind: 'json', type: 'Vector', unit: 'm' },
           fingerprint: { kind: 'json', format: 'hex', minLength: 8, maxLength: 8 },
@@ -442,11 +442,11 @@ describe('domain units, scalar units, empty words, hex and dates (M29, M31)', ()
           word: { kind: 'json', values: ['a', ''] },
           side: { kind: 'enum', values: ['', 'b'] },
         },
-        { beat: { description: 'a beat of the music' }, du: {} },
+        { pulse: { description: 'a pulse of the machine' }, du: {} },
         { Vector: { items: { kind: 'number' } } },
       ),
     )
-    expect(parsed.units).toEqual({ beat: { description: 'a beat of the music' }, du: {} })
+    expect(parsed.units).toEqual({ pulse: { description: 'a pulse of the machine' }, du: {} })
     expect(parsed.types.A?.fields.turn).toEqual({ kind: 'number', unit: 'deg', description: 'The rotation, clockwise.' })
     expect(parsed.types.A?.fields.at).toEqual({ kind: 'json', type: 'Vector', unit: 'm' })
     expect(parsed.types.A?.fields.fingerprint).toEqual({ kind: 'json', format: 'hex', minLength: 8, maxLength: 8 })
@@ -457,19 +457,19 @@ describe('domain units, scalar units, empty words, hex and dates (M29, M31)', ()
     expect(impliedKind({ format: 'hex', maxLength: 4 })).toBe('string')
     expect(() => checkValue(parsed, 'A', 'at', 'anything')).not.toThrow()
     expect(() => checkValue(parsed, 'A', 'fingerprint', 'xyz')).not.toThrow()
-    expect(() => parseSchema(schema({ m: { kind: 'text', marks: { m: { expand: 'after', unit: 'beat' } } } }, { beat: {} }))).not.toThrow()
+    expect(() => parseSchema(schema({ m: { kind: 'text', marks: { m: { expand: 'after', unit: 'pulse' } } } }, { pulse: {} }))).not.toThrow()
   })
   it('refuses what kition-kdm refuses', () => {
     for (const [fields, units] of [
-      [{ x: { kind: 'number', unit: 'beat' } }, {}],
-      [{ x: { kind: 'json', members: { a: { unit: 'beat' } } } }, { beats: {} }],
+      [{ x: { kind: 'number', unit: 'pulse' } }, {}],
+      [{ x: { kind: 'json', members: { a: { unit: 'pulse' } } } }, { pulses: {} }],
       [{ x: { kind: 'string', unit: 'pt' } }, {}],
       [{ x: { kind: 'map', unit: 'pt' } }, {}],
       [{ x: { kind: 'json', unit: 'pt', members: { a: {} } } }, {}],
       [{ x: { kind: 'number' } }, { pt: {} }],
       [{ x: { kind: 'number' } }, { tick: {} }],
       [{ x: { kind: 'number' } }, { '1/s': {} }],
-      [{ x: { kind: 'number' } }, { beat: { size: 1 } }],
+      [{ x: { kind: 'number' } }, { pulse: { size: 1 } }],
       [{ x: { kind: 'json', members: { a: { minLength: 3, maxLength: 2 } } } }, {}],
       [{ x: { kind: 'json', members: { a: { kind: 'number', maxLength: 2 } } } }, {}],
       [{ x: { kind: 'json', members: { a: { format: 'hex', members: { b: {} } } } } }, {}],

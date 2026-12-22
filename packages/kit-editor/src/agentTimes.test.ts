@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { TIMED_SHARED_TYPES, diagnosticsOut, holdsTime, paramsInTicks, secondsFromTicks, secondsOut, ticksFromSeconds } from './agentTimes'
+import { MUSIC_SHARED_TYPES, TIMED_SHARED_TYPES, beatsFromQuarters, diagnosticsOut, holdsTime, paramsInTicks, quartersFromBeats, secondsFromTicks, secondsOut, ticksFromSeconds } from './agentTimes'
 
 const SECOND = 254_016_000_000
 
@@ -77,5 +77,43 @@ describe('times at the open editor’s agent boundary (as kition-kits tools::tim
     // Every shared type that holds a time is one this module converts.
     const timed = Object.entries(shared).filter(([, def]) => JSON.stringify(def).includes('"kdm.Tick"') || def.unit === 'tick').map(([name]) => name)
     expect(timed.sort()).toEqual(Object.keys(TIMED_SHARED_TYPES).sort())
+  })
+
+  it('reads and writes positions in music as kition_kdm::beat does (fixtures/beats.json)', () => {
+    const { read, refused } = JSON.parse(readFileSync(join(__dirname, '../../../crates/kition-kdm/tests/fixtures/beats.json'), 'utf8')) as { read: [number, number, number][]; refused: unknown[] }
+    for (const [quarters, units, back] of read) {
+      expect(beatsFromQuarters(quarters, 't'), String(quarters)).toBe(units)
+      expect(quartersFromBeats(units), String(units)).toBe(back)
+    }
+    for (const value of refused) expect(() => beatsFromQuarters(value, 'params.start'), JSON.stringify(value)).toThrow('`params.start` is a position in music')
+    for (let units = -500; units < 21_000; units += 1) expect(beatsFromQuarters(quartersFromBeats(units), 't')).toBe(units)
+  })
+
+  it('converts positions in music beside times, each by its own clock', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        notes: { type: 'array', items: { type: 'object', properties: { start: { type: 'integer', unit: 'beat' }, pitch: { type: 'integer' } } } },
+        length: { 'x-khp-type': 'kdm.Beat' },
+        duration: { type: 'integer', unit: 'tick' },
+        map: { 'x-khp-type': 'kdm.MusicMap' },
+      },
+    }
+    const agent = { notes: [{ start: 0.3333, pitch: 60 }], length: 4, duration: 1.5, map: { tempos: [{ start: 0, bpm: 120 }, { start: 16, bpm: 90 }], sections: [{ name: 'A', start: 0, duration: 16 }] } }
+    const stored = { notes: [{ start: 3360, pitch: 60 }], length: 40_320, duration: 381_024_000_000, map: { tempos: [{ start: 0, bpm: 120 }, { start: 161_280, bpm: 90 }], sections: [{ name: 'A', start: 0, duration: 161_280 }] } }
+    expect(paramsInTicks(schema, agent)).toEqual(stored)
+    expect(secondsOut(schema, stored)).toEqual(agent)
+  })
+
+  it('knows the shared music types as schemas/shared-types.json describes them', () => {
+    const shared = JSON.parse(readFileSync(join(__dirname, '../../../schemas/shared-types.json'), 'utf8')).types as Record<string, unknown>
+    const beats = (value: unknown, at = ''): string[] => {
+      if (value === null || typeof value !== 'object') return []
+      const node = value as Record<string, unknown>
+      return node.type === 'kdm.Beat' || node.unit === 'beat' ? [at] : Object.entries(node).flatMap(([key, inner]) => beats(inner, `${at}/${key}`))
+    }
+    const musical = Object.keys(shared).filter((name) => beats(shared[name]).length > 0)
+    expect(musical.sort()).toEqual(Object.keys(MUSIC_SHARED_TYPES).sort())
+    for (const name of musical) expect(beats(MUSIC_SHARED_TYPES[name]).sort(), name).toEqual(beats(shared[name]).sort())
   })
 })

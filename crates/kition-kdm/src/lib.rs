@@ -11,12 +11,14 @@
 
 pub mod asset;
 pub mod batch;
+pub mod beat;
 mod changes;
 pub mod color;
 pub mod comment;
 pub mod comments_part;
 pub mod conformance;
 mod content;
+mod decimal;
 pub mod diff;
 mod error;
 pub mod file_fork;
@@ -27,6 +29,7 @@ pub mod link;
 pub mod live_port;
 mod marks;
 mod merge;
+pub mod music_map;
 pub mod named;
 mod origin;
 mod overlay;

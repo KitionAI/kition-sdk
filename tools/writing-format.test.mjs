@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agentCatalogue, guideExamples, secondsOfTicks, writingFormat } from './writing-format.mjs'
+import { agentCatalogue, guideExamples, quartersOfBeats, secondsOfTicks, writingFormat } from './writing-format.mjs'
 
 const manifest = { id: 'kit.demo', name: 'Demo', version: '1.2.3', agent: { prefix: 'demo' } }
 const commands = [
@@ -177,5 +177,24 @@ describe('times in the writing format', () => {
     expect(text).toContain('`name` string')
     expect(secondsOfTicks(8_475_667_200)).toBe(0.033366666667)
     expect(secondsOfTicks(-2 * SECOND)).toBe(-2)
+  })
+
+  it('writes positions in music in quarter notes, beside times in seconds', () => {
+    const command = {
+      id: 'note.add',
+      schema: {
+        start: { type: 'integer', unit: 'beat', required: true },
+        length: { type: 'integer', 'x-khp-type': 'kdm.Beat', default: 3360 },
+        map: { type: 'object', 'x-khp-type': 'kdm.MusicMap' },
+      },
+    }
+    const text = writingFormat({ manifest, commands: [command] })
+    expect(text).toContain('`start` number, quarter notes, required')
+    expect(text).toContain('`length` number, quarter notes, default `0.3333`')
+    expect(text).toContain('`map` object, its positions in quarter notes')
+    expect(text).toContain('| `note.add` | `length` | `0.3333` |')
+    expect(text).toContain('For parameters marked quarter notes')
+    expect(text).not.toContain('For parameters marked seconds')
+    expect(quartersOfBeats(15_120)).toBe(1.5)
   })
 })

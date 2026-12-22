@@ -228,13 +228,13 @@ A kit on the KDM ships `model/schema.json`:
   ```
 
   `type` names a shared type: `kdm.AssetRef` (M30), `kdm.Color` and
-  `kdm.Tick` (M29), `kdm.CommentAnchor` and `kdm.CommentMentions` (M23), `kdm.Link`
+  `kdm.Tick` (M29), `kdm.Beat` and `kdm.MusicMap` (M29), `kdm.CommentAnchor` and `kdm.CommentMentions` (M23), `kdm.Link`
   ([`KitLinks`](links.md) LR-S1), or a type of a set the
   kit declares (`office.Fill`, `office.Stroke`, ... from
   [`KitDrawing`](drawing.md)), or a part of one, its name and one or more
   upper camel case segments (`office.Chart.Series`). `members` (since 1.1, for numeric limits)
   lists an object's members; a member also takes `type`, `unit` (`pt`,
-  `deg`, `ratio`, `ms`, `tick`, `px`, `m`, M29, or a unit the schema declares in
+  `deg`, `ratio`, `ms`, `tick`, `beat`, `px`, `m`, M29, or a unit the schema declares in
   `units`, below), `values` (the words of an enumerated member, M28(b); a
   word may be the empty string, a member that is `""` when it is none of the
   others, except a mark's word), `optional`, `default` and `description`. `entries` does
@@ -306,7 +306,7 @@ A kit on the KDM ships `model/schema.json`:
   any `unit` beside M29's:
 
   ```json
-  "units": { "du": { "description": "a drawing unit, the length the file's units name" }, "beat": { "description": "a beat of the music" } }
+  "units": { "du": { "description": "a drawing unit, the length the file's units name" }, "pulse": { "description": "a step of the plotter's motor" } }
   ```
 
   A unit's name is a word of ASCII letters, digits and `_` starting with a
@@ -403,7 +403,21 @@ format page.
   read out as the shortest decimal that reads back as it). A kit marks each
   time member of its commands `"unit": "tick"` (or `"x-khp-type":
   "kdm.Tick"`, `kdm.TimeRange`, `kdm.Keys`) and of its schema `unit: tick`
-  or `type: kdm.Tick`; a diagnostic gives `target.time` in ticks. A date is an ISO
+  or `type: kdm.Tick`; a diagnostic gives `target.time` in ticks. A position
+  or a length in music that follows the tempo is `kdm.Beat`: an integer
+  number of beat units, 10,080 a quarter note (`beat`), within ±65,536
+  quarter notes. An agent writes and reads it as one JSON number of quarter
+  notes, converted at the same boundary in the same way (the nearest unit,
+  a half away from zero; read out with at most five decimals, so a third is
+  `0.3333`); a bar and beat (`"2:1"`) or a fraction as text is refused. A
+  kit marks it `"unit": "beat"` or `kdm.Beat`. `kdm.MusicMap` says how such
+  positions fall in time: `tempos` (each a `start`, a `bpm` of quarter
+  notes a minute, and `ramp` when the tempo moves evenly to the next one),
+  `meters` (each a `start` on a bar line and its `numerator` and
+  `denominator`) and named `sections`. The time of a beat is computed from
+  it in one way for every kit (`kition_kdm::music_map`), so a kit that
+  stores the time of a beat beside the beat stores one fact twice and MUST
+  NOT. A date is an ISO
   8601 UTC string (`2026-12-06`, `2026-12-06T10:00:00Z`; M31's `format`
   `date`). A colour is `kdm.Color` (`{"rgb":"#RRGGBB"}`, a theme slot, a
   process, Lab or spot colour, an index or layer colour, with `alpha` and
@@ -411,7 +425,7 @@ format page.
   domain has another natural unit (a spreadsheet's column width in
   characters) uses it only for the values of that domain and states it in
   the kit's format page, and a unit that is not one of `pt`, `deg`, `ratio`,
-  `ms`, `tick`, `px`, `m` the kit declares in its schema's `units` (M31) so
+  `ms`, `tick`, `beat`, `px`, `m` the kit declares in its schema's `units` (M31) so
   that a `unit` can name it; it MUST NOT use a file format's internal units
   (EMU, twips, half-points, 1/60,000 degree, 1/1,000 percent) in a stored
   value, except where the set that defines a value says so
