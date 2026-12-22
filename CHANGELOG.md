@@ -5,6 +5,15 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `kition-document-store`: a moved older store's data has a generation, so a writer that read
+  nothing no longer replaces it, and headless kits move an older store before they first read it.
+  The drafts folder and its lock refuse a link that leads out of the store.
+- Two sessions that make a document's first draft at the same time no longer replace each other's:
+  the later one is told of the first. A draft whose stored revision does not read is not merged.
+- `kition-media-timeline`: `Track::muted` and `Clip::fixed_enabled` (which fixed effects apply),
+  carried in OpenTimelineIO's shared metadata; a format without the switch leaves a fixed effect
+  that is off out of the file. A keyframe's time is media time, in every format, and in a reversed
+  clip's Final Cut Pro X XML it is mirrored. A document of the older OpenTimelineIO layout is named.
 - `kition-document-store`: commits of one computer's processes exclude each other
   (`.kition/data/commit.lock`), and a writer that was taken over writes nothing. `delete_entry`
   takes the generation the caller read (`None` deletes whatever is stored). A damaged stored state
