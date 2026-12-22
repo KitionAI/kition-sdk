@@ -80,7 +80,6 @@ node tools/check-steps.mjs --repo ../kition-slide
 | KR11 (Doc) | kition-doc `cases/regressions/issue-comment-by-caret/case.yaml` | Names the filter `resolving_a_reply_resolves_its_thread`, which matches no test. |
 | KR11 (Doc) | kition-doc `cases/regressions/issue-smart-graphic-prompt-outline/case.yaml` | Names `graphic_prompts_are_drawn_as_outlines_not_text`; the test is now `graphic_prompts_are_drawn_as_outlines_on_screen_and_left_out_of_print`. |
 | KR11 (Slide) | kition-slide `cases/regressions/issue-comment-ordinal-identity/case.yaml` | Names a filter that matches no test in `independent_comments`. |
-| KR11 (Table) | kition-table `cases/table.editor.display-modes/tables-in-top-bar/case.yaml` | Names the flow scenario "the tables sit in the top bar", which `web/tests/flow.mjs` no longer has (the tables are in the sidebar). |
 | KR11 (Vector) | kition-vector `cases/regressions/issue-changed-kvector-brings-its-comments/case.yaml` | Names a filter ending in `_states`; the test's name ends in `_state`. |
 
 ## Changes
@@ -92,3 +91,4 @@ node tools/check-steps.mjs --repo ../kition-slide
 | 2026-11-30 | No `AGENTS.md` in a repository; its rules are in its docs. |
 | 2026-12-20 | First version of this page. |
 | 2026-12-20 | KR4: `docs/development.md` holds the generated "Platform rules" section. |
+| 2026-12-21 | Departures: Table's display-modes case names a scenario that exists (KR11). |
