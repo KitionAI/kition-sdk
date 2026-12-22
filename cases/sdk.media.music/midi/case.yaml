@@ -1,0 +1,16 @@
+format: 1
+id: sdk.media.music/midi
+feature: sdk.media.music
+intent: >-
+  A Standard MIDI file of format 0 or 1 is read as its notes, tempos, time signatures, key and markers, and one written
+  here comes back the same, triplets included; running status, the sustain pedal, open notes and clocks of frames are
+  read as they are meant; a damaged file is refused, saying where, and never takes the reader down.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music, test: midi }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

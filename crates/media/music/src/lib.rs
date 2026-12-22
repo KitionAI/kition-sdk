@@ -4,11 +4,13 @@
 //!   kit works those out from its document, so a timeline can hand over a score as well as a song.
 //! * [`Renderer`] — the score as sound from any sample on, for playing.
 //! * [`Export`] — the score from its start until it has died away, for a file.
+//! * [`midi`] — the notes, tempos and time signatures of Standard MIDI files.
 //!
 //! The same score gives the same samples however they are asked for, and on every platform as far as
 //! its instruments and effects keep to `kition_media_audio_dsp::math`.
 
 mod export;
+pub mod midi;
 mod part;
 mod renderer;
 mod score;
