@@ -154,6 +154,13 @@ describe('enumVerdicts', () => {
     expect(verdicts(['a11', 'd4'])).toEqual({ d4: [null, 'review'] })
   })
 
+  // The notes of music are named by one letter; a letter among other words is still an abbreviation.
+  it('takes the seven note names as names where all of them are there', () => {
+    expect(verdicts(['c', 'cSharp', 'dFlat', 'd', 'eFlat', 'e', 'f', 'fSharp', 'g', 'aFlat', 'a', 'bFlat', 'b'])).toEqual({})
+    expect(verdicts(['a', 'c', 'major'])).toEqual({ a: [null, 'review'], c: [null, 'review'] })
+    expect(verdicts(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])).toEqual({ h: [null, 'review'] })
+  })
+
   // A proper name registered in vocabulary-concepts.json (exceptions.properNames) is not read for
   // abbreviations; the rest of the value still is.
   it('takes a registered proper name as a name, not as an abbreviation', () => {

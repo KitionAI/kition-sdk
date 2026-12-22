@@ -820,6 +820,7 @@ export function aliasVerdict(e, concepts, context = {}) {
 }
 
 const ISO_PAPER = /^[abc](?:10|\d)$/
+const NOTE_NAMES = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
 
 /** A command id's form (commands.md I1, I2): two or three dot-separated lower camelCase segments. */
 export const OPERATION_NAME = /^[a-z][a-zA-Z0-9]*(?:\.[a-z][a-zA-Z0-9]*){1,2}$/
@@ -842,6 +843,8 @@ export function enumVerdicts(values, concepts, origin) {
   const set = new Set(strings)
   const ab = concepts.enumAbbreviations
   const positional = strings.filter((x) => ['t', 'b', 'l', 'r', 'tl', 'tr', 'bl', 'br', 'ctr'].includes(x)).length >= 2
+  // An enum with all seven letters a to g names the notes of music: they are the notes' names.
+  const notes = NOTE_NAMES.every((name) => set.has(name))
   const vertical = (set.has('top') || set.has('t')) && (set.has('bottom') || set.has('b'))
   const underline = ['single', 'sng', 'dotted', 'wavy', 'double', 'dbl', 'dash'].some((x) => set.has(x))
   const always = { ...ab.dataLabel, ...ab.dash, ...ab.lineEnd, sng: 'single', dbl: 'double' }
@@ -899,6 +902,7 @@ export function enumVerdicts(values, concepts, origin) {
     if (soft) { push(null, 'review', 'abbreviation', `contains ${soft}`); continue }
     // ISO 216 paper sizes (A0-A10, B0-B10, C0-C10) are the sizes' names, written as words.
     if (ISO_PAPER.test(value)) continue
+    if (notes && NOTE_NAMES.includes(value)) continue
     if (value.length <= 2 && !units.has(value) && !positional) push(null, 'review', 'abbreviation', 'a one- or two-letter value')
   }
   return out

@@ -104,6 +104,12 @@ describe('check-kit-deps', () => {
     expect(findings(files, null).map((f) => f.kit)).toEqual(['motion'])
   })
 
+  it('checks a kit that is not published yet, and refuses an id that is no kit\'s', () => {
+    expect(findings({ 'crates/x/Cargo.toml': '[dependencies]\nkition-newkit-model = "1"\n' }, 'newkit')).toEqual([])
+    expect(findings({ 'crates/x/Cargo.toml': '[dependencies]\nkition-film-geom = "1"\n' }, 'newkit').map((f) => f.kit)).toEqual(['film'])
+    expect(() => findings({}, 'New Kit')).toThrow(/no kit's id/)
+  })
+
   it('refuses a folder without a manifest, and a manifest it cannot read, instead of passing them', () => {
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-deps-'))
     made.push(empty)

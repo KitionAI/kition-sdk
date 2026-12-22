@@ -11,8 +11,8 @@
 //   Cargo.lock       every resolved package's name and source, so what comes in transitively too
 //   package.json     the dependency fields and the overrides: names, npm aliases, git and local specs
 //   pnpm-lock.yaml   the packages' keys and the local and git specs
-// The kits are published-kits.json's. The repository's own kit is its kit.json's id; one without a
-// kit.json (kition-sdk) may use no kit at all.
+// The kits are published-kits.json's. The repository's own kit is its kit.json's id, published or not
+// yet; one without a kit.json (kition-sdk) may use no kit at all.
 //
 // Exits 1 naming each file, dependency and kit; 2 when a folder has no Cargo.toml or a manifest
 // cannot be read. Needs Node and git only (no install): Kition's kit CI runs it from a sparse checkout.
@@ -260,7 +260,7 @@ export function checkRepository(dir) {
   const manifest = path.join(dir, 'kit.json')
   const id = fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, 'utf8')).id : null
   const own = id === null ? null : /^kit\.([a-z]+)$/.exec(id)?.[1]
-  if (own !== null && !PUBLISHED_KITS.includes(own)) throw new Error(`${manifest}: ${JSON.stringify(id)} is no kit of published-kits.json`)
+  if (own === undefined) throw new Error(`${manifest}: ${JSON.stringify(id)} is no kit's id`)
   const files = manifests(dir).sort()
   if (!files.includes('Cargo.toml')) throw new Error(`${dir}: no Cargo.toml at its root`)
   const findings = []
