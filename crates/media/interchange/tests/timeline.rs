@@ -6,8 +6,8 @@ use kition_media_interchange::{ExportOptions, Format, Report, export, import};
 use kition_media_source::{AudioStreamInfo, MediaInfo, MediaKind, VideoStreamInfo};
 use kition_media_time::{FrameRate, TICKS_PER_SECOND, Tick};
 use kition_media_timeline::{
-    BlendMode, Catalog, Clip, Effect, EffectKind, Interpolation, ItemKind, Keyframe, Label, Media, MediaSource, Param, Point, Producer, Property,
-    Sequence, StandardTransition, Timeline, Track, TrackKind, Transform, Transition, TransitionAlign, Value, WipeFrom,
+    BlendMode, Catalog, Clip, Effect, EffectKind, FixedEnabled, Interpolation, ItemKind, Keyframe, Label, Media, MediaSource, Param, Point, Producer,
+    Property, Sequence, StandardTransition, Timeline, Track, TrackKind, Transform, Transition, TransitionAlign, Value, WipeFrom,
 };
 use serde_json::json;
 
@@ -476,4 +476,134 @@ fn nested_sequences_of_one_name_stay_apart_for_another_producer() {
         let source = |c: &Clip| read.sequence(c.item).unwrap().video_tracks[0].clips[0].source_in;
         assert_eq!((source(&clips[0]), source(&clips[1])), (Tick(0), RATE.tick_of(40)), "{}", reader.name);
     }
+}
+
+/// A muted track and a fixed effect that is switched off stay so for another kit, with the values
+/// that do not apply for now.
+#[test]
+fn a_muted_track_and_switched_off_fixed_effects_are_typed_in_open_timeline_io() {
+    let mut t = timeline();
+    let seq = t.sequence_mut(100).unwrap();
+    seq.audio_tracks[0].muted = true;
+    let c = &mut seq.video_tracks[0].clips[0];
+    c.opacity = Property::number(0.25);
+    c.fixed_enabled = FixedEnabled { opacity: false, time_remap: false, ..Default::default() };
+    let a = &mut seq.audio_tracks[0].clips[0];
+    a.volume = Property::number(-6.0);
+    a.fixed_enabled = FixedEnabled { volume: false, channel_volume: false, pan: false, ..Default::default() };
+    let (picture, sound) = (seq.video_tracks[0].clips[0].fixed_enabled, seq.audio_tracks[0].clips[0].fixed_enabled);
+
+    let (otio, _) = exported(&t, Format::Otio);
+    let (read, _) = import(&otio, Format::Otio, None, &other_producer(), &TestCatalog).unwrap();
+    let got = read.sequence(read.sequences[0]).unwrap();
+    assert!(got.audio_tracks[0].muted && !got.video_tracks[0].muted);
+    let (c, a) = (&got.video_tracks[0].clips[0], &got.audio_tracks[0].clips[0]);
+    assert_eq!((c.fixed_enabled, &c.opacity), (picture, &Property::number(0.25)));
+    assert_eq!((a.fixed_enabled, &a.volume), (sound, &Property::number(-6.0)));
+    assert_eq!(got.video_tracks[0].clips[1].fixed_enabled, FixedEnabled::default());
+}
+
+/// A format never writes a switched-off fixed effect as one that applies.
+#[test]
+fn a_switched_off_fixed_effect_does_not_apply_in_any_format() {
+    let mut t = timeline();
+    let seq = t.sequence_mut(100).unwrap();
+    let c = &mut seq.video_tracks[0].clips[0];
+    (c.opacity, c.fixed_enabled.opacity) = (Property::number(0.25), false);
+    let a = &mut seq.audio_tracks[0].clips[0];
+    (a.volume, a.fixed_enabled.volume) = (Property::number(-6.0), false);
+    for format in [Format::Fcp7Xml, Format::Fcpxml, Format::Aaf, Format::Omf] {
+        let (bytes, _) = exported(&t, format);
+        let (read, _) = import(&bytes, format, None, &producer(), &TestCatalog).unwrap();
+        for c in read.sequences.iter().filter_map(|s| read.sequence(*s)).flat_map(Sequence::all_tracks).flat_map(|t| &t.clips) {
+            let c = c.applied();
+            assert!((c.opacity.f64_at(Tick::ZERO) - 1.0).abs() < 1e-6, "{format:?}: {:?}", c.opacity);
+            assert!(c.volume.f64_at(Tick::ZERO).abs() < 1e-3, "{format:?}: {:?}", c.volume);
+        }
+    }
+}
+
+/// A document whose typed members are under a product's namespace only (the layout before the
+/// shared one) is read without them, and says so.
+#[test]
+fn a_document_of_the_older_open_timeline_io_layout_is_named() {
+    let (otio, _) = exported(&timeline(), Format::Otio);
+    fn move_back(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::Object(o) => {
+                if let Some(m) = o.get_mut("metadata").and_then(|m| m.as_object_mut())
+                    && let Some(typed) = m.remove("kition-timeline")
+                {
+                    m.insert("kition-other".into(), typed);
+                }
+                o.values_mut().for_each(move_back);
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(move_back),
+            _ => {}
+        }
+    }
+    let (_, report) = import(&otio, Format::Otio, None, &producer(), &TestCatalog).unwrap();
+    assert!(!report.mentions("older version"), "{report}");
+    let mut v: serde_json::Value = serde_json::from_slice(&otio).unwrap();
+    move_back(&mut v);
+    let (_, report) = import(v.to_string().as_bytes(), Format::Otio, None, &producer(), &TestCatalog).unwrap();
+    assert!(report.has_warnings() && report.mentions("older version"), "{report}");
+}
+
+/// A keyframe's time is media time in every format: a clip that starts inside its media, at
+/// another speed or in reverse, gives its keyframes back where they were.
+#[test]
+fn keyframes_are_in_media_time_whatever_the_clips_speed() {
+    let sec = |n: f64| Tick((n * TICKS_PER_SECOND as f64) as i64);
+    for (speed, reverse) in [(1.0, false), (2.0, false), (2.0, true)] {
+        for format in [Format::Otio, Format::Fcp7Xml, Format::Fcpxml] {
+            let mut t = timeline();
+            let c = &mut t.sequence_mut(100).unwrap().video_tracks[0].clips[0];
+            (c.source_in, c.speed, c.reverse) = (sec(1.0), speed, reverse);
+            c.opacity = Property {
+                value: Value::Number(0.0),
+                keyframes: vec![Keyframe::new(sec(1.0), Value::Number(0.0)), Keyframe::new(sec(2.0), Value::Number(1.0))],
+            };
+            let (bytes, _) = exported(&t, format);
+            let (read, _) = import(&bytes, format, None, &producer(), &TestCatalog).unwrap();
+            let c = &read.sequence(read.sequences[0]).unwrap().video_tracks[0].clips[0];
+            let near = |a: Tick, b: Tick| (a - b).abs() < Tick(TICKS_PER_SECOND / 20);
+            let k = &c.opacity.keyframes;
+            assert!(k.len() == 2 && near(k[0].time, sec(1.0)) && near(k[1].time, sec(2.0)), "{format:?} at {speed} reverse {reverse}: {k:?}");
+            assert!((c.opacity.f64_at(sec(1.5)) - 0.5).abs() < 0.06, "{format:?} at {speed} reverse {reverse}");
+        }
+    }
+}
+
+/// In a reversed clip the element's time runs against the media's: the media's later keyframe is
+/// the one that comes first, and a marker is where its media frame plays.
+#[test]
+fn keyframes_of_a_reversed_clip_are_mirrored_in_final_cut_pro_x_xml() {
+    let s = |f: i64| RATE.tick_of(f);
+    let mut t = timeline();
+    let seq = t.sequence_mut(100).unwrap();
+    seq.video_tracks[0].transitions.clear();
+    // Plays media frames 60 down to 10 over 50 frames.
+    let c = &mut seq.video_tracks[0].clips[0];
+    c.reverse = true;
+    c.opacity =
+        Property { value: Value::Number(0.0), keyframes: vec![Keyframe::new(s(20), Value::Number(0.0)), Keyframe::new(s(50), Value::Number(1.0))] };
+    let (bytes, _) = exported(&t, Format::Fcpxml);
+    let xml = String::from_utf8(bytes).unwrap();
+    let keys: Vec<(&str, &str)> = xml
+        .lines()
+        .filter(|l| l.contains("<keyframe "))
+        .map(|l| {
+            let of = |a: &str| l.split(&format!("{a}=\"")).nth(1).unwrap().split('"').next().unwrap();
+            (of("time"), of("value"))
+        })
+        .collect();
+    let start = xml.lines().find(|l| l.contains("<asset-clip")).unwrap().split(" start=\"").nth(1).unwrap().split('"').next().unwrap();
+    let frames = |v: &str| {
+        let v = v.trim_end_matches('s');
+        let (n, d) = v.split_once('/').unwrap_or((v, "1"));
+        n.parse::<f64>().unwrap() / d.parse::<f64>().unwrap() * 25.0
+    };
+    let at: Vec<(i64, &str)> = keys.iter().map(|(t, v)| ((frames(t) - frames(start)).round() as i64, *v)).collect();
+    assert_eq!(at, [(10, "1"), (40, "0")]);
 }

@@ -561,16 +561,19 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
             "opacity" => {
                 if let Some(p) = find("opacity") {
                     ti.opacity = read_param(p, rate, |v| v / 100.0);
+                    ti.fixed_enabled.opacity = enabled;
                 }
             }
             "audiolevels" => {
                 if let Some(p) = find("level") {
                     ti.volume = read_param(p, rate, gain_to_db);
+                    ti.fixed_enabled.volume = enabled;
                 }
             }
             "audiopan" => {
                 if let Some(p) = find("pan") {
                     ti.pan = read_param(p, rate, |v| v);
+                    ti.fixed_enabled.pan = enabled;
                 }
             }
             _ => {
@@ -1141,7 +1144,7 @@ impl Exp<'_, '_> {
                 self.close_effect();
             }
             if c.opacity.differs_from(&Value::Number(1.0)) {
-                self.open_effect("Opacity", "opacity", "motion", "motion", "video", true);
+                self.open_effect("Opacity", "opacity", "motion", "motion", "video", c.fixed_enabled.opacity);
                 self.float_param(&c.opacity, 1.0, "opacity", 0.0, 100.0, rate, percent, "opacity");
                 self.close_effect();
             }
@@ -1161,14 +1164,18 @@ impl Exp<'_, '_> {
             if c.gain != 0.0 {
                 self.report.info("clip gain was folded into Audio Levels");
             }
-            if c.volume.differs_from(&Value::Number(0.0)) || c.gain != 0.0 {
+            // One filter holds the gain and the volume: a volume that is off is left out of it.
+            let on = c.fixed_enabled;
+            let off_volume = Property::number(0.0);
+            let volume = if on.volume || c.gain == 0.0 { &c.volume } else { &off_volume };
+            if volume.differs_from(&Value::Number(0.0)) || c.gain != 0.0 {
                 let g = c.gain;
-                self.open_effect("Audio Levels", "audiolevels", "audiolevels", "audiolevels", "audio", true);
-                self.float_param(&c.volume, 0.0, "Level", 0.0, 3.98109, rate, move |v| db_to_gain(v + g), "level");
+                self.open_effect("Audio Levels", "audiolevels", "audiolevels", "audiolevels", "audio", on.volume || c.gain != 0.0);
+                self.float_param(volume, 0.0, "Level", 0.0, 3.98109, rate, move |v| db_to_gain(v + g), "level");
                 self.close_effect();
             }
             if c.pan.differs_from(&Value::Number(0.0)) {
-                self.open_effect("Audio Pan", "audiopan", "audiopan", "audiopan", "audio", true);
+                self.open_effect("Audio Pan", "audiopan", "audiopan", "audiopan", "audio", on.pan);
                 self.float_param(&c.pan, 0.0, "Pan", -1.0, 1.0, rate, |v| v, "pan");
                 self.close_effect();
             }

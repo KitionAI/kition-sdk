@@ -445,9 +445,10 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
                 if let Some(l) = el.attribute("label").and_then(Label::from_name) {
                     ti.label = l;
                 }
-                self.adjustments(&mut ti, el, local_start, src_in, speed, ctx, kind);
+                self.adjustments(&mut ti, el, local_start, src_in, ctx, kind);
                 if !primary || kind == TrackKind::Audio {
-                    ti.markers = self.markers(el, local_start, src_in, speed);
+                    let kt = media_time(&ti, local_start, src_in);
+                    ti.markers = self.markers(el, &kt);
                 }
                 let pref = match kind {
                     TrackKind::Video => lane.max(0) as usize,
@@ -469,7 +470,7 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
         }
         if primary {
             // Markers on primary storyline elements are timeline markers.
-            for m in self.markers(el, local_start, Tick::ZERO, 1.0) {
+            for m in self.markers(el, &|t| t - local_start) {
                 seq.markers.push(Marker { start: t0 + m.start, ..m });
             }
         }
@@ -491,11 +492,10 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
         (t0 + dur, vclip)
     }
 
-    fn markers(&mut self, el: Node, local_start: Tick, src_in: Tick, speed: f64) -> Vec<Marker> {
+    fn markers(&mut self, el: Node, time: &dyn Fn(Tick) -> Tick) -> Vec<Marker> {
         let mut out = Vec::new();
         for m in elements(el).filter(|m| matches!(m.tag_name().name(), "marker" | "chapter-marker")) {
-            let rel = attr_time(m, "start").unwrap_or(Tick::ZERO) - local_start;
-            let start = if src_in == Tick::ZERO && speed == 1.0 { rel } else { src_in + scaled(rel, speed) };
+            let start = time(attr_time(m, "start").unwrap_or(Tick::ZERO));
             let d = attr_time(m, "duration").unwrap_or(Tick::ZERO);
             out.push(Marker {
                 id: self.b.alloc(),
@@ -511,9 +511,9 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn adjustments(&mut self, ti: &mut Clip, el: Node, local_start: Tick, src_in: Tick, speed: f64, ctx: &Ctx, kind: TrackKind) {
+    fn adjustments(&mut self, ti: &mut Clip, el: Node, local_start: Tick, src_in: Tick, ctx: &Ctx, kind: TrackKind) {
         // keyframe time (element-local) -> media time
-        let kt = |t: Tick| src_in + scaled(t - local_start, speed);
+        let kt = media_time(ti, local_start, src_in);
         let (fw, fh) = (ctx.frame.0 as f64, ctx.frame.1 as f64);
         let _ = ctx.seq_rate;
         for a in elements(el) {
@@ -607,6 +607,23 @@ impl<'a, 'i> Imp<'a, 'i, '_> {
         }
         Some(p)
     }
+}
+
+/// Element time to media time, for an element that plays `ti` from the media time `src_in` (the
+/// clip's own source in point is never before the media's start).
+fn media_time(ti: &Clip, local_start: Tick, src_in: Tick) -> impl Fn(Tick) -> Tick + use<> {
+    let (speed, reverse, src_out) = (ti.speed, ti.reverse, src_in + (ti.source_out() - ti.source_in));
+    move |t| {
+        let into = scaled(t - local_start, speed);
+        if reverse { src_out - into } else { src_in + into }
+    }
+}
+
+/// A parameter's keyframes at their element times, in the order the element plays them.
+fn element_keyframes<'p>(p: &'p Property, to_local: &dyn Fn(Tick) -> Tick) -> Vec<(Tick, &'p Keyframe)> {
+    let mut keys: Vec<_> = p.keyframes.iter().map(|k| (to_local(k.time), k)).collect();
+    keys.sort_by_key(|(t, _)| *t);
+    keys
 }
 
 fn pair(v: &str) -> (f64, f64) {
@@ -969,6 +986,9 @@ impl Exp<'_, '_> {
     /// A clip element at `offset` (in its parent's local time).
     #[allow(clippy::too_many_arguments)]
     fn clip_el(&mut self, it: &Clip, audio: Option<&Clip>, kind: TrackKind, offset: Tick, lane: Option<i32>, seq: &Sequence, primary: bool) -> El {
+        // The switch of a fixed effect has no place here: one that is off is left out.
+        let (it, audio) = (&it.applied(), audio.map(Clip::applied));
+        let audio = audio.as_ref();
         let rate = seq.frame_rate;
         let base = it.item;
         let is_seq = matches!(self.p.item(base).map(|i| &i.kind), Some(ItemKind::Sequence(_)));
@@ -1046,7 +1066,11 @@ impl Exp<'_, '_> {
         }
         // keyframe media time -> element local time
         let to_local = |t: Tick| -> Tick {
-            if it.speed == 0.0 || it.frame_hold.is_some() { local } else { local + Tick(((t - it.source_in).0 as f64 / it.speed).round() as i64) }
+            if it.speed == 0.0 || it.frame_hold.is_some() {
+                return local;
+            }
+            let media = if it.reverse { it.source_out() - t } else { t - it.source_in };
+            local + Tick((media.0 as f64 / it.speed).round() as i64)
         };
         if kind == TrackKind::Video {
             self.transform(it, seq, &to_local, &mut children);
@@ -1160,9 +1184,9 @@ impl Exp<'_, '_> {
                 attrs.push(format!(" {attr}=\"{}\"", f(&p.value)));
                 if p.is_animated() {
                     let mut s = format!("  <param name=\"{attr}\">\n    <keyframeAnimation>\n");
-                    for k in &p.keyframes {
+                    for (at, k) in element_keyframes(p, to_local) {
                         let interp = if k.interpolation == Interpolation::Hold { " interp=\"hold\"" } else { "" };
-                        s.push_str(&format!("      <keyframe time=\"{}\" value=\"{}\"{interp}/>\n", fmt_time(to_local(k.time), rate), f(&k.value)));
+                        s.push_str(&format!("      <keyframe time=\"{}\" value=\"{}\"{interp}/>\n", fmt_time(at, rate), f(&k.value)));
                     }
                     s.push_str("    </keyframeAnimation>\n  </param>");
                     params.push(s);
@@ -1197,9 +1221,9 @@ fn kparam_xml(
     let mut params = Vec::new();
     if p.is_animated() {
         let mut s = format!("  <param name=\"{name}\">\n    <keyframeAnimation>\n");
-        for k in &p.keyframes {
+        for (at, k) in element_keyframes(p, to_local) {
             let interp = if k.interpolation == Interpolation::Hold { " interp=\"hold\"" } else { "" };
-            s.push_str(&format!("      <keyframe time=\"{}\" value=\"{}\"{interp}/>\n", fmt_time(to_local(k.time), rate), f(&k.value)));
+            s.push_str(&format!("      <keyframe time=\"{}\" value=\"{}\"{interp}/>\n", fmt_time(at, rate), f(&k.value)));
         }
         s.push_str("    </keyframeAnimation>\n  </param>");
         params.push(s);

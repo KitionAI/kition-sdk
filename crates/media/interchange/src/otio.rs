@@ -20,9 +20,9 @@ use std::collections::HashMap;
 use kition_media_source::{Generator, MediaInfo};
 use kition_media_time::{FrameRate, TICKS_PER_SECOND, Tick};
 use kition_media_timeline::{
-    AudioChannels, BlendMode, Catalog, Clip, Effect, EffectKind, Interpolation, ItemKind, Keyframe, Label, Marker, MarkerKind, MediaSource, Param,
-    Point, Producer, Property, Sequence, StandardTransition, Timeline, Track, TrackKind, Transform, Transition, TransitionAlign, Value as PValue,
-    WipeFrom,
+    AudioChannels, BlendMode, Catalog, Clip, Effect, EffectKind, FixedEnabled, Interpolation, ItemKind, Keyframe, Label, Marker, MarkerKind,
+    MediaSource, Param, Point, Producer, Property, Sequence, StandardTransition, Timeline, Track, TrackKind, Transform, Transition, TransitionAlign,
+    Value as PValue, WipeFrom,
 };
 use serde_json::{Map, Value, json};
 
@@ -262,6 +262,17 @@ fn read_standard(word: &str, from: Option<&str>) -> Option<StandardTransition> {
     })
 }
 
+/// The switches of a clip's fixed effects, by the name each has under `fixed_enabled`.
+fn fixed_switches(f: &mut FixedEnabled) -> [(&'static str, &mut bool); 5] {
+    [
+        ("opacity", &mut f.opacity),
+        ("time_remap", &mut f.time_remap),
+        ("volume", &mut f.volume),
+        ("channel_volume", &mut f.channel_volume),
+        ("pan", &mut f.pan),
+    ]
+}
+
 /// A clip's fixed properties, each only when it is not at its default (`Clip::new`).
 fn fixed_json(c: &Clip, out: &mut Map<String, Value>) {
     let d = Clip::new(0, 0, "", Label::Iris, Tick::ZERO, Tick::ZERO, Tick::ZERO);
@@ -297,6 +308,11 @@ fn fixed_json(c: &Clip, out: &mut Map<String, Value>) {
         out.insert("channel_volume_db".into(), json!([property_json(&c.channel_volume[0]), property_json(&c.channel_volume[1])]));
     }
     put(out, "pan", &c.pan, &d.pan);
+    let off: Map<String, Value> =
+        fixed_switches(&mut c.fixed_enabled.clone()).into_iter().filter(|(_, on)| !**on).map(|(key, _)| (key.into(), json!(false))).collect();
+    if !off.is_empty() {
+        out.insert("fixed_enabled".into(), Value::Object(off));
+    }
     if !c.source_channels.is_empty() {
         out.insert("source_channels".into(), json!(c.source_channels));
     }
@@ -337,6 +353,11 @@ fn read_fixed(c: &mut Clip, m: &Value) {
     }
     if let Some(p) = prop(m.get("pan")) {
         c.pan = p;
+    }
+    if let Some(e) = m.get("fixed_enabled") {
+        for (key, on) in fixed_switches(&mut c.fixed_enabled) {
+            *on = e.get(key).and_then(Value::as_bool).unwrap_or(true);
+        }
     }
     if let Some(s) = m.get("source_channels").and_then(|s| serde_json::from_value::<Vec<u16>>(s.clone()).ok()) {
         c.source_channels = s;
@@ -493,7 +514,7 @@ impl Exp<'_, '_> {
             "effects": [],
             "markers": [],
             "enabled": t.enabled,
-            "metadata": self.meta(json!({"locked": t.locked, "channels": t.channels, "volume_db": t.volume}), with_ext(json!({}), t.ext.as_ref())),
+            "metadata": self.meta(json!({"locked": t.locked, "muted": t.muted, "channels": t.channels, "volume_db": t.volume}), with_ext(json!({}), t.ext.as_ref())),
         })
     }
 
@@ -661,11 +682,26 @@ pub(crate) fn import(text: &str, opts: &ImportOptions, producer: &Producer, cata
     if imp.b.p.name.is_empty() {
         imp.b.p.name = "Imported OTIO".into();
     }
+    if timelines.iter().any(|t| older_layout(t)) {
+        imp.report.warn(
+            "the document was written by an older version of a Kition kit: sizes, clip properties, labels and links in its metadata were not read; export it again from the kit that wrote it",
+        );
+    }
     for tl in timelines {
         let id = imp.timeline(tl);
         imp.b.top().push(id);
     }
     Ok(imp.b.finish())
+}
+
+/// Whether a timeline (or its stack) has the sequence settings under a namespace of a product's
+/// and none under [`SHARED`]: the layout before the shared one, which is not read.
+fn older_layout(tl: &Value) -> bool {
+    [Some(tl), tl.get("tracks")].into_iter().flatten().filter_map(|v| v.get("metadata")?.as_object()).any(|m| {
+        !m.contains_key(SHARED)
+            && m.iter()
+                .any(|(ns, own)| ns.starts_with("kition-") && ["start_timecode", "frame_rate", "sample_rate"].iter().all(|k| own.get(k).is_some()))
+    })
 }
 
 fn collect_timelines<'v>(v: &'v Value, out: &mut Vec<&'v Value>) {
@@ -787,6 +823,7 @@ impl Imp<'_, '_> {
         track.ext = ext_of(self.own(t));
         if let Some(m) = shared(t) {
             track.locked = m.get("locked").and_then(Value::as_bool).unwrap_or(false);
+            track.muted = m.get("muted").and_then(Value::as_bool).unwrap_or(false);
             track.volume = m.get("volume_db").and_then(Value::as_f64).unwrap_or(0.0);
             if let Some(c) = m.get("channels").and_then(|c| serde_json::from_value::<AudioChannels>(c.clone()).ok()) {
                 track.channels = c;

@@ -539,6 +539,7 @@ impl Exporter<'_> {
         if source.key.starts_with("clip:") {
             return None; // rendered: effects baked in
         }
+        let c = &c.applied();
         let g = c.gain;
         let p = &c.volume;
         if p.is_animated() {

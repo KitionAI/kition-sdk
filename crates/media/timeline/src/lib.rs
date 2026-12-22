@@ -473,6 +473,24 @@ impl Transform {
     }
 }
 
+/// Which of a clip's fixed effects apply (the transform has its own switch). One that is off keeps
+/// its values, which do not show or sound until it is on again ([`Clip::applied`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FixedEnabled {
+    /// The opacity and the blend mode.
+    pub opacity: bool,
+    pub time_remap: bool,
+    pub volume: bool,
+    pub channel_volume: bool,
+    pub pan: bool,
+}
+
+impl Default for FixedEnabled {
+    fn default() -> Self {
+        Self { opacity: true, time_remap: true, volume: true, channel_volume: true, pan: true }
+    }
+}
+
 /// A clip on a track.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clip {
@@ -510,6 +528,8 @@ pub struct Clip {
     pub pan: Property,
     /// Clip gain in dB, before the volume.
     pub gain: f64,
+    /// Which of the fixed effects above apply.
+    pub fixed_enabled: FixedEnabled,
     /// The picture is scaled to fit the sequence frame.
     pub scale_to_frame: bool,
     /// The effects applied, in order (the fixed properties above are not in it).
@@ -546,6 +566,7 @@ impl Clip {
             channel_volume: [Property::number(0.0), Property::number(0.0)],
             pan: Property::number(0.0),
             gain: 0.0,
+            fixed_enabled: FixedEnabled::default(),
             scale_to_frame: false,
             effects: Vec::new(),
             markers: Vec::new(),
@@ -556,6 +577,33 @@ impl Clip {
 
     pub fn end(&self) -> Tick {
         self.start + self.duration
+    }
+
+    /// The clip as it shows and sounds: a fixed effect that is off is at its default. For a reader
+    /// or a format that has no place for the switch.
+    pub fn applied(&self) -> Clip {
+        let mut c = self.clone();
+        let d = Clip::new(0, 0, "", self.label, Tick::ZERO, Tick::ZERO, Tick::ZERO);
+        let on = std::mem::take(&mut c.fixed_enabled);
+        if !c.transform.enabled {
+            c.transform = d.transform;
+        }
+        if !on.opacity {
+            (c.opacity, c.blend) = (d.opacity, d.blend);
+        }
+        if !on.time_remap {
+            c.time_remap = d.time_remap;
+        }
+        if !on.volume {
+            c.volume = d.volume;
+        }
+        if !on.channel_volume {
+            c.channel_volume = d.channel_volume;
+        }
+        if !on.pan {
+            c.pan = d.pan;
+        }
+        c
     }
 
     /// Media time at the clip's end.
@@ -575,6 +623,8 @@ pub struct Track {
     pub transitions: Vec<Transition>,
     pub enabled: bool,
     pub locked: bool,
+    /// The track's sound is silenced; its picture, if it has one, still shows (`enabled` hides it).
+    pub muted: bool,
     pub channels: AudioChannels,
     /// Track volume in dB (0 = unchanged), after the clips' own.
     pub volume: f64,
@@ -592,6 +642,7 @@ impl Track {
             transitions: Vec::new(),
             enabled: true,
             locked: false,
+            muted: false,
             channels: AudioChannels::default(),
             volume: 0.0,
             ext: None,

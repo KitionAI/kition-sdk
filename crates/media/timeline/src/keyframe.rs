@@ -1,6 +1,9 @@
 //! Values, keyframes and their evaluation.
 //!
-//! A [`Property`] is a static [`Value`] or a list of [`Keyframe`]s (clip-relative ticks). The
+//! A [`Property`] is a static [`Value`] or a list of [`Keyframe`]s. A keyframe of a clip's fixed
+//! properties and effects is in media time, as the clip's `source_in` is: the value belongs to a
+//! frame of the media, so trimming, moving, retiming or reversing the clip leaves its keyframes
+//! alone, and a clip is evaluated at the media time it plays. The
 //! interpolation of a keyframe governs the segment leaving it: linear, hold, Bézier (with
 //! influence handles), automatic Bézier, continuous Bézier, ease in and ease out.
 

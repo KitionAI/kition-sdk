@@ -105,8 +105,8 @@ What OpenTimelineIO has no schema for is written in each object's `metadata`, in
 | OTIO object | Typed members, under `kition-timeline` |
 |---|---|
 | `Timeline` (and a nested `Stack`) | `label`, `start_timecode` (frames), `width`, `height`, `frame_rate` (`{numerator, denominator}`), `par` (`[n, d]`), `sample_rate`, `drop_frame`, `extent_ticks` (when the sequence has an extent); a nested `Stack` has the clip that plays it under `clip` |
-| `Track` | `locked`, `channels`, `volume_db` |
-| `Clip` | `label`, `link`, `group`, `gain_db`, `scale_to_frame`, `source_in_ticks`, `duration_ticks`; the fixed properties `transform` (`enabled`, `position`, `scale`, `scale_width`, `uniform_scale`, `rotation`, `origin`, `anti_flicker`), `opacity`, `blend`, `time_remap`, `volume_db`, `channel_volume_db` (`[left, right]`), `pan`, and `source_channels`, each only when it is not at its default |
+| `Track` | `locked`, `muted` (its sound is silenced), `channels`, `volume_db` |
+| `Clip` | `label`, `link`, `group`, `gain_db`, `scale_to_frame`, `source_in_ticks`, `duration_ticks`; the fixed properties `transform` (`enabled`, `position`, `scale`, `scale_width`, `uniform_scale`, `rotation`, `origin`, `anti_flicker`), `opacity`, `blend`, `time_remap`, `volume_db`, `channel_volume_db` (`[left, right]`), `pan`, `fixed_enabled` (`false` under `opacity`, `time_remap`, `volume`, `channel_volume` or `pan` when that one is switched off; `opacity` is the blend mode's switch too), and `source_channels`, each only when it is not at its default |
 | `FreezeFrame` | `hold` (ticks) |
 | `Transition` | `align`, `reverse`, `standard` and, for a wipe, `wipe_from` |
 | media references | `label`, `info`, `offline`; a generator also `generator` |
@@ -119,8 +119,8 @@ What OpenTimelineIO has no schema for is written in each object's `metadata`, in
 | `Transition` | `effect`: the description |
 
 A property is `{"value": V}`, with `"keyframes"` when it is animated: each `{"time": ticks,
-"value": V, "interpolation", "out_influence", "in_influence"}` (times relative to the clip, as the
-timeline holds them). A value `V` is an object with one member naming its kind: `{"number": 0.5}`,
+"value": V, "interpolation", "out_influence", "in_influence"}` (media time, as
+`source_in_ticks` is). A value `V` is an object with one member naming its kind: `{"number": 0.5}`,
 `{"point": [x, y]}` (`null` for an automatic coordinate), `{"color": [r, g, b, a]}`,
 `{"bool": true}`, `{"choice": {"word", "options"}}`, `{"text": "…"}`, `{"curve": [[x, y], …]}`; a
 value no format carries is `null`. An effect description is `{"id", "name", "category", "kind",
@@ -129,6 +129,9 @@ transition the producer described is read back as described; another kit's is th
 its `standard`; any other is what its name stands for in the reader's catalogue. Another kit's
 effect is reported and left out. A nested sequence is one item however often it is played: by its
 producer's `item`, or, for another reader, by its name, settings and content.
+
+A document of the older layout, with the typed members under a product's namespace and none under
+`kition-timeline`, is read without them, and the report says so.
 
 ## Tests
 
