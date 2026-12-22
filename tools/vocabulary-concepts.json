@@ -149,6 +149,17 @@
       "wallClockNote": "a wall-clock time (an auto-save interval, how long work took, a render budget) is integer milliseconds in every kit, film and motion too (vocabulary.md 7.1-80); a film or motion kit declares it unit ms, a time on its timeline unit tick",
       "agentNote": "film and motion: an agent writes and reads a time or a duration as a JSON number of seconds on the composition's or sequence's time, in commands, reads, receipts, diagnostics, queries and previews; storage stays kdm.Tick and the SDK converts at the agent boundary (exact decimal, nearest tick in, shortest decimal that reads back the same tick out); ticks, {seconds}, {frames}, frame, timecode and at.time are not an agent's"
     },
+    "music": {
+      "use": "beat",
+      "type": "kdm.Beat",
+      "beatsPerQuarter": 10080,
+      "agent": "quarter",
+      "banned": [
+        "quarter",
+        "bar"
+      ],
+      "note": "a position or a length in music that follows the tempo (KitModel M29); an agent writes and reads quarter notes and the SDK converts at the agent boundary. A length in seconds or milliseconds that does not follow the tempo (an envelope, an echo) keeps the kit's time unit."
+    },
     "color": {
       "use": "kdm.Color",
       "banned": [
@@ -595,6 +606,62 @@
       "value": "[{name, reason}]",
       "banned": [],
       "context": "A member of the receipt of form.fill: one {name, reason} for each value the field did not take; reason is one of wrongKind, notAnOption, locked, noValue, tooLong, missingAsset. The field keeps its value."
+    },
+    {
+      "concept": "how fast music goes",
+      "name": "bpm",
+      "value": "quarter notes a minute",
+      "banned": [
+        "beatsPerMinute"
+      ],
+      "context": "A member of an entry of tempos (kdm.MusicMap). Owner's delegation, 2026-12-22 (music-kit-1222)."
+    },
+    {
+      "concept": "the time signature of music",
+      "name": "meters",
+      "value": "[{start, numerator, denominator}]",
+      "banned": [
+        "timeSignature",
+        "timeSignatures"
+      ],
+      "context": "kdm.MusicMap. Owner's delegation, 2026-12-22 (music-kit-1222)."
+    },
+    {
+      "concept": "the height of a note",
+      "name": "pitch",
+      "value": "a semitone each, 60 the middle C",
+      "banned": [
+        "midiNote",
+        "noteNumber"
+      ],
+      "context": "key is a member's name or a key of the keyboard, never a pitch. Owner's delegation, 2026-12-22 (music-kit-1222)."
+    },
+    {
+      "concept": "how loud a track or the master is",
+      "name": "volume",
+      "value": "dB",
+      "banned": [
+        "vol"
+      ],
+      "context": "gain is a clip's own level, level a send's; all three in dB, as Film stores them. Owner's delegation, 2026-12-22 (music-kit-1222)."
+    },
+    {
+      "concept": "a track other tracks play into",
+      "name": "submix",
+      "banned": [
+        "bus",
+        "auxTrack"
+      ],
+      "context": "Film and Music. Owner's delegation, 2026-12-22 (music-kit-1222)."
+    },
+    {
+      "concept": "where in its source a clip starts",
+      "name": "sourceIn",
+      "banned": [
+        "clipOffset",
+        "sourceOffset"
+      ],
+      "context": "In the kit's own time: ticks in Film, beats in Music. Owner's delegation, 2026-12-22 (music-kit-1222)."
     }
   ],
   "enumAbbreviations": {

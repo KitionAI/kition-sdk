@@ -94,6 +94,13 @@ describe('units from descriptions', () => {
     expect(unitVerdicts(entry({ kind: 'boolean', hints: ['pt'] }), concepts.kitUnits.vector)).toEqual([])
   })
 
+  it('takes a position in music in beats, in every kit, and reports quarter notes and bars', () => {
+    const start = (unit) => unitVerdicts(entry({ kit: 'film', name: 'start', owner: 'start', kind: 'integer', unit, unitDeclared: true }), concepts.kitUnits.film)
+    expect(concepts.units.music).toMatchObject({ use: 'beat', type: 'kdm.Beat', agent: 'quarter' })
+    expect(start('beat')).toEqual([])
+    for (const unit of ['quarter', 'bar']) expect(start(unit)[0]).toMatchObject({ current: unit, target: 'beat', severity: 'violation', check: 'music' })
+  })
+
   // An agent's time is one JSON number of seconds (2026-12-11): a film or motion command declares
   // ticks, Kition converts at the agent boundary, and a {seconds} form is not an agent's.
   it('takes a film or motion command time in ticks and reports a {seconds} form without offering it', () => {

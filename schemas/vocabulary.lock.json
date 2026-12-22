@@ -48,7 +48,13 @@
     "unmatched": {"concept":"names a fill was given that no field has","value":"[name]","banned":[]},
     "omitted": {"concept":"fields a fill gave no value","value":"[name]","banned":["unfilled"]},
     "requiredEmpty": {"concept":"required fields left without a value","value":"[name]","banned":["requiredMissing"]},
-    "rejected": {"concept":"values a fill refused","value":"[{name, reason}]","banned":[]}
+    "rejected": {"concept":"values a fill refused","value":"[{name, reason}]","banned":[]},
+    "bpm": {"concept":"how fast music goes","value":"quarter notes a minute","banned":["beatsPerMinute"]},
+    "meters": {"concept":"the time signature of music","value":"[{start, numerator, denominator}]","banned":["timeSignature","timeSignatures"]},
+    "pitch": {"concept":"the height of a note","value":"a semitone each, 60 the middle C","banned":["midiNote","noteNumber"]},
+    "volume": {"concept":"how loud a track or the master is","value":"dB","banned":["vol"]},
+    "submix": {"concept":"a track other tracks play into","banned":["bus","auxTrack"]},
+    "sourceIn": {"concept":"where in its source a clip starts","banned":["clipOffset","sourceOffset"]}
   },
   "units": {
     "perKit": {
@@ -90,6 +96,14 @@
         "wallClock": "ms",
         "wallClockNote": "a wall-clock time (an auto-save interval, how long work took, a render budget) is integer milliseconds in every kit, film and motion too (vocabulary.md 7.1-80); a film or motion kit declares it unit ms, a time on its timeline unit tick",
         "agentNote": "film and motion: an agent writes and reads a time or a duration as a JSON number of seconds on the composition's or sequence's time, in commands, reads, receipts, diagnostics, queries and previews; storage stays kdm.Tick and the SDK converts at the agent boundary (exact decimal, nearest tick in, shortest decimal that reads back the same tick out); ticks, {seconds}, {frames}, frame, timecode and at.time are not an agent's"
+      },
+      "music": {
+        "use": "beat",
+        "type": "kdm.Beat",
+        "beatsPerQuarter": 10080,
+        "agent": "quarter",
+        "banned": ["quarter","bar"],
+        "note": "a position or a length in music that follows the tempo (KitModel M29); an agent writes and reads quarter notes and the SDK converts at the agent boundary. A length in seconds or milliseconds that does not follow the tempo (an envelope, an echo) keeps the kit's time unit."
       },
       "color": {"use":"kdm.Color","banned":["\"#RRGGBB\" string","[r, g, b]","0-1 RGB fractions","integer RGB"]},
       "dateTime": {"use":"ISO 8601 string","banned":["Unix seconds","Unix milliseconds"]},
@@ -254,6 +268,7 @@
   },
   "sharedTypes": {
     "kdm.AssetRef": "asset,mime,name,size",
+    "kdm.Beat": "value",
     "kdm.BlendMode": "{normal|dissolve|darken|multiply|colorBurn|linearBurn|darkerColor|lighten|screen|colorDodge|linearDodge|lighterColor|overlay|softLight|hardLight|vividLight|linearLight|pinLight|hardMix|difference|exclusion|subtract|divide|hue|saturation|color|luminosity|passThrough|add|classicColorBurn|classicColorDodge|classicDifference|dancingDissolve|stencilAlpha|stencilLuma|silhouetteAlpha|silhouetteLuma|alphaAdd|luminescentPremultiplied|plusDarker|plusLighter}",
     "kdm.Color": "<auto|byBlock|byLayer|cmyk|gray|index|lab|preset|rgb|rgbFloat|spot|system|theme>",
     "kdm.Color.Mod": "<blue|blueMultiply|blueOffset|complement|gamma|grayscale|green|greenMultiply|greenOffset|hue|hueMultiply|hueOffset|inverse|inverseGamma|luminance|luminanceMultiply|luminanceOffset|opacityMultiply|opacityOffset|red|redMultiply|redOffset|saturation|saturationMultiply|saturationOffset|shade|tint>",
@@ -264,6 +279,7 @@
     "kdm.FrameRate": "denominator,numerator",
     "kdm.Keys": "value",
     "kdm.Link": "kind,target,view",
+    "kdm.MusicMap": "meters,sections,tempos",
     "kdm.Tick": "value",
     "kdm.TimeRange": "duration,start",
     "office.Chart": "axes,blanksAs,bubbleScale,byRows,categories,categoryFormat,chartArea,colorScheme,dataTable,dropLines,firstSliceAngle,gapWidth,grouping,highLowLines,holeSize,kept,kind,labels,legend,legendDeleted,legendFormat,ofPie,overlap,palette,plotArea,radarStyle,roundedCorners,scatterStyle,secondPieSize,series,seriesLines,source,splitPosition,splitType,style,text,threeD,title,titleFormat,upDownBars,varyColors,view3D",
@@ -347,6 +363,7 @@
       "kdm.AssetRef.mime": "string format:nonEmpty",
       "kdm.AssetRef.name": "string",
       "kdm.AssetRef.size": "integer [0, ]",
+      "kdm.Beat": "integer beat [-660602880, 660602880]",
       "kdm.BlendMode": "enum {normal|dissolve|darken|multiply|colorBurn|linearBurn|darkerColor|lighten|screen|colorDodge|linearDodge|lighterColor|overlay|softLight|hardLight|vividLight|linearLight|pinLight|hardMix|difference|exclusion|subtract|divide|hue|saturation|color|luminosity|passThrough|add|classicColorBurn|classicColorDodge|classicDifference|dancingDissolve|stencilAlpha|stencilLuma|silhouetteAlpha|silhouetteLuma|alphaAdd|luminescentPremultiplied|plusDarker|plusLighter}",
       "kdm.Color.Mod<blue>.amount": "number ratio [0, 1]",
       "kdm.Color.Mod<blueMultiply>.amount": "number ratio [0, 10]",
@@ -445,6 +462,18 @@
       "kdm.Link.target.path": "string",
       "kdm.Link.target.url": "string",
       "kdm.Link.view": "object",
+      "kdm.MusicMap.meters": "list",
+      "kdm.MusicMap.meters[].denominator": "integer [1, 32]",
+      "kdm.MusicMap.meters[].numerator": "integer [1, 32]",
+      "kdm.MusicMap.meters[].start": "ref -> kdm.Beat [0, ]",
+      "kdm.MusicMap.sections": "list",
+      "kdm.MusicMap.sections[].duration": "ref -> kdm.Beat [1, ]",
+      "kdm.MusicMap.sections[].name": "string",
+      "kdm.MusicMap.sections[].start": "ref -> kdm.Beat [0, ]",
+      "kdm.MusicMap.tempos": "list",
+      "kdm.MusicMap.tempos[].bpm": "number [20, 400]",
+      "kdm.MusicMap.tempos[].ramp": "boolean",
+      "kdm.MusicMap.tempos[].start": "ref -> kdm.Beat [0, ]",
       "kdm.Tick": "integer tick [-9007199254740992, 9007199254740992]",
       "kdm.TimeRange.duration": "ref -> kdm.Tick [0, ]",
       "kdm.TimeRange.start": "ref -> kdm.Tick",

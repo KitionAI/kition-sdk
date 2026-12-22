@@ -137,10 +137,12 @@ const UNIT_ALIASES = {
   deg: 'deg', degree: 'deg', degrees: 'deg', rad: 'rad', radian: 'rad', radians: 'rad',
   ratio: 'ratio', percent: 'percent', pct: 'percent', '%': 'percent',
   ms: 'ms', millisecond: 'ms', milliseconds: 'ms', s: 's', sec: 's', second: 's', seconds: 's', tick: 'tick', ticks: 'tick',
+  beat: 'beat', beats: 'beat', quarter: 'quarter', quarters: 'quarter', bar: 'bar', bars: 'bar',
 }
 const CATEGORY = {
   pt: 'length', px: 'length', m: 'length', mm: 'length', cm: 'length', in: 'length', emu: 'length', twip: 'length', drawing: 'length',
   deg: 'angle', rad: 'angle', ratio: 'ratio', percent: 'ratio', ms: 'time', s: 'time', tick: 'time',
+  beat: 'music', quarter: 'music', bar: 'music',
 }
 export const unitCategory = (unit) => CATEGORY[unit] ?? null
 export const normalizeUnit = (unit) => (typeof unit === 'string' ? (UNIT_ALIASES[unit.toLowerCase()] ?? unit) : null)
@@ -1094,6 +1096,8 @@ export function unitVerdicts(e, kitUnits, concepts) {
       if (u === 'rad') out.push({ current: 'rad', target: 'deg', severity, check: 'angle', note: from })
     } else if (cat === 'ratio') {
       if (u === 'percent') out.push({ current: 'percent', target: 'ratio (0-1)', severity, check: 'ratio', note: from })
+    } else if (cat === 'music') {
+      if (u !== 'beat') out.push({ current: u, target: 'beat', severity, check: 'music', note: `${from}; a kit declares a position in music in beats (kdm.Beat) and Kition shows it to an agent in quarter notes` })
     } else if (cat === 'time') {
       if (!e.unitDeclared && !(e.kind === 'time' || TIME_NAME.test(e.owner ?? '')) ) continue
       if (RATE_NAME.test(e.owner ?? '')) continue
