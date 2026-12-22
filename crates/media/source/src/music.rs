@@ -63,7 +63,7 @@ impl MusicTag {
     /// file is then a recording like any other.
     pub fn from_chunk(body: &[u8]) -> Option<MusicTag> {
         let value: Value = serde_json::from_slice(body).ok()?;
-        if value.get("format")?.as_u64()? != 1 {
+        if body.len() as u64 > MAX_CHUNK || value.get("format")?.as_u64()? != 1 {
             return None;
         }
         Some(MusicTag { map: MusicMap::from_value(value.get("map")?).ok()?, origin: Tick::from_value(value.get("origin")?).ok()? })
@@ -119,6 +119,35 @@ impl MusicTag {
         }
         out
     }
+
+    /// The tempo at `at`, in the file's time, in beats (quarter notes) a minute.
+    pub fn bpm_at(&self, at: Tick) -> f64 {
+        let at = Tick::new(at.ticks().max(0).saturating_add(self.origin.ticks())).unwrap_or_default();
+        self.map.timing().map_or(120.0, |timing| f64::from(timing.milli_bpm_at(timing.beat_at(at))) / 1_000.0)
+    }
+
+    /// The sections heard from `start` to before `end`, all in the file's time, cut where those cut
+    /// them.
+    pub fn parts(&self, start: Tick, end: Tick) -> Vec<Part> {
+        let Ok(timing) = self.map.timing() else { return Vec::new() };
+        let file = |beat: i64| {
+            let tick = Beat::new(beat).ok().and_then(|beat| timing.tick_at(beat).ok())?.ticks() - self.origin.ticks();
+            Tick::new(tick.clamp(start.ticks(), end.ticks().max(start.ticks()))).ok()
+        };
+        let sections = self.map.sections.iter().filter_map(|section| {
+            let from = section.start.units();
+            Some(Part { name: section.name.clone(), start: file(from)?, end: file(from + section.duration.units())? })
+        });
+        sections.filter(|part| part.start < part.end).collect()
+    }
+}
+
+/// A part of the music, in the file's time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub name: String,
+    pub start: Tick,
+    pub end: Tick,
 }
 
 /// The sample nearest to `tick`, not negative.
@@ -229,6 +258,7 @@ mod tests {
         let open = |bytes: &[u8]| WavSource::parse("a", bytes.into()).unwrap();
         assert_eq!(open(&tagged).info().duration, open(&plain).info().duration);
         assert_eq!(open(&tagged).audio(0, 5, 48_000).unwrap().channels, open(&plain).audio(0, 5, 48_000).unwrap().channels);
+        assert_eq!((open(&tagged).music(), open(&plain).music()), (Some(&tag(0)), None));
         // Two cue points: 0, and eight quarter notes at 120 = 4 s = sample 192,000.
         let cues = &chunks[2].1;
         assert_eq!((cues.len(), cues[0]), (52, 2));
@@ -248,6 +278,20 @@ mod tests {
         // From 4 s on at 110: a quarter note is 138,554,181,818.18 ticks.
         assert_eq!(read(4 * second, 0, 2 * second), [0, 138_554_181_818, 277_108_363_636, 415_662_545_455]);
         assert_eq!(read(second / 4, 0, second), [second / 4, second * 3 / 4], "a part that starts between two beats");
+    }
+
+    #[test]
+    fn tempo_and_sections_are_in_the_files_time() {
+        let second = TICKS_PER_SECOND;
+        let tick = |ticks: i64| Tick::new(ticks).unwrap();
+        // The song: 120 for 4 seconds, then 110; the file starts a second into it.
+        let tag = tag(second);
+        assert_eq!([0, 3 * second - 1, 3 * second].map(|at| tag.bpm_at(tick(at))), [120.0, 120.0, 110.0]);
+        let parts = |from: i64, to: i64| {
+            tag.parts(tick(from), tick(to)).into_iter().map(|part| (part.name, part.start.ticks(), part.end.ticks())).collect::<Vec<_>>()
+        };
+        assert_eq!(parts(0, 5 * second), [("Intro".into(), 0, 3 * second), ("副歌".into(), 3 * second, 5 * second)]);
+        assert_eq!(parts(second, 3 * second), [("Intro".into(), second, 3 * second)], "one that only begins at the end is not heard");
     }
 
     #[test]

@@ -158,6 +158,11 @@ pub trait MediaSource: Send + Sync {
     fn audio_stream(&self, stream: usize, start: i64, frames: usize, sample_rate: u32) -> Result<AudioBuffer> {
         if stream == 0 { self.audio(start, frames, sample_rate) } else { Err(MediaError::NoStream("audio")) }
     }
+    /// The tempos, meters and sections the sound was written with, when the file says them
+    /// ([`music::MusicTag`]).
+    fn music(&self) -> Option<&music::MusicTag> {
+        None
+    }
 }
 
 pub type SharedSource = Arc<dyn MediaSource>;

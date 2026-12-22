@@ -7,6 +7,7 @@ use std::sync::Arc;
 use kition_media_frame::{AudioBuffer, VideoFrame};
 use kition_media_time::Tick;
 
+use crate::music::{CHUNK, MusicTag};
 use crate::{AudioStreamInfo, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, Result};
 
 pub fn sniff(b: &[u8]) -> bool {
@@ -23,6 +24,7 @@ pub struct WavSource {
     float: bool,
     rate: u32,
     time_reference: Option<u64>,
+    music: Option<MusicTag>,
 }
 
 fn le16(b: &[u8], o: usize) -> u16 {
@@ -40,6 +42,7 @@ impl WavSource {
         let mut data = None;
         let mut bext_tr = None;
         let mut ixml_tr = None;
+        let mut music = None;
         while pos + 8 <= b.len() {
             let id = &b[pos..pos + 4];
             let mut len = le32(b, pos + 4) as usize;
@@ -65,6 +68,7 @@ impl WavSource {
                 // bext: Description 256, Originator 32, OriginatorReference 32, OriginationDate 10,
                 // OriginationTime 8, then TimeReference (low u32, high u32)
                 b"bext" if len >= 346 => bext_tr = Some(le32(b, body + 338) as u64 | (le32(b, body + 342) as u64) << 32),
+                id if id == CHUNK => music = MusicTag::from_chunk(&b[body..body + len]),
                 b"iXML" => ixml_tr = ixml_time_reference(&b[body..body + len]),
                 _ => {}
             }
@@ -101,7 +105,7 @@ impl WavSource {
             let d = rate as i128 * r.den as i128;
             info.start_timecode = Some(((n + d / 2) / d) as i64);
         }
-        Ok(Self { info, data_off: off, data_len: frames * frame_bytes, channels: ch as usize, bits, float, rate, bytes, time_reference })
+        Ok(Self { info, data_off: off, data_len: frames * frame_bytes, channels: ch as usize, bits, float, rate, bytes, time_reference, music })
     }
 
     /// Broadcast Wave start time: samples since midnight.
@@ -128,6 +132,9 @@ impl MediaSource for WavSource {
     }
     fn video_frame(&self, _req: FrameRequest) -> Result<Arc<VideoFrame>> {
         Err(MediaError::NoStream("video"))
+    }
+    fn music(&self) -> Option<&MusicTag> {
+        self.music.as_ref()
     }
     fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> Result<AudioBuffer> {
         let total = self.data_len / (self.channels * self.bits as usize / 8);
