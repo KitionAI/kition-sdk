@@ -3152,6 +3152,15 @@ features:
     cases: [sdk.office.stored-chart/format]
     since: "2026-12-05"
 
+  - id: sdk.agent.unknown-arguments
+    title: A kit tool refuses an argument it does not take, naming it and the ones it takes, before anything runs (KitAgent A1a)
+    dimension: [ai, robustness]
+    priority: P1
+    status: has
+    paths: [crates/kition-kits/src/tools.rs, crates/kition-kits/tests/unknown_arguments.rs, packages/embed/src/agent.ts, schemas/mcp-tools.schema.json, docs/platform/sets/agent.md]
+    cases: [sdk.agent.unknown-arguments/refused, sdk.agent.unknown-arguments/embed]
+    since: "2026-12-22"
+
   - id: sdk.agent.closed-reads
     title: The reads the agent tools already do are closed to agents in every kit, each refusal naming the tool
     dimension: [ai]

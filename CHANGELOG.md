@@ -11,6 +11,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   expected. Such a file opened, and still opens and saves the same bytes, but the kit read the value
   as absent or as its default without a word. A kit changes no code: `KdmState::invalid_values` finds
   them, and a violation of the conformance check says its `ViolationKind`.
+- An agent's tool call with an argument the tool does not have is refused (`invalid-params`, naming the
+  argument and the ones the tool takes) before anything runs, as a run step with a member steps do not
+  have already was, and every tool's `inputSchema` says `additionalProperties: false`. It ran without
+  the argument: `drafts: true` edited the file, and `<prefix>_query` with `ids` answered the root
+  object. The same holds for the agent port of an embedded editor, whose `<prefix>_inspect` now lists
+  `part` and `context`.
 - `<prefix>_inspect` of a workbook or document open in an editor answers `content`, the rows or
   paragraphs its target names (`range`, `cell`, `paragraphs`), as it does for a closed file: from the
   document in the editor, unsaved edits included, or from the agent's draft there.

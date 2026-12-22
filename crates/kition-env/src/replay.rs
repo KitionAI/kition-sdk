@@ -56,7 +56,7 @@ impl ReplayIds {
 
     pub fn arguments(&self, arguments: &Value) -> Value {
         let mut arguments = self.json(arguments);
-        for op in arguments["ops"].as_array_mut().into_iter().flatten() {
+        for op in arguments.get_mut("ops").and_then(Value::as_array_mut).into_iter().flatten() {
             for field in ["target", "in"] {
                 if let Some(text) = op[field].as_str() {
                     let replaced = self
@@ -121,7 +121,9 @@ impl ReplayIds {
         let original = arguments;
         let mut arguments = self.arguments(original);
         let mut local = Self(self.0.clone());
-        for (op, original) in arguments["ops"].as_array_mut().into_iter().flatten().zip(original["ops"].as_array().into_iter().flatten()) {
+        for (op, original) in
+            arguments.get_mut("ops").and_then(Value::as_array_mut).into_iter().flatten().zip(original["ops"].as_array().into_iter().flatten())
+        {
             *op = local.arguments(&serde_json::json!({"ops":[original]}))["ops"][0].clone();
             if op["op"] == "create"
                 && let Some(reference) = op["ref"].as_str()

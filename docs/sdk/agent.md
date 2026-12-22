@@ -174,7 +174,8 @@ Each kit whose executable is set adds its tools (prefix = the kit, such as `note
 
 Every tool names its file by `path` (workspace-relative); `<prefix>_query` follows objects with
 `follow` (`slides.0.shapes`), never `path`. `draft` is an argument of `_inspect`, `_query`, `_run`,
-`_batch`, and `_check`. Failed calls answer `isError` with `structuredContent.error.code`
+`_batch`, and `_check`. A tool refuses an argument its `inputSchema` does not list (`invalid-params`,
+naming the ones it takes) before anything runs. Failed calls answer `isError` with `structuredContent.error.code`
 (`not-found`, `read-only`, `unknown-command`, …) and `error.index` for the failing step. Objects are also `kit://`
 resources. Tell the model to call `<prefix>_check` after editing and to fix what it reports.
 

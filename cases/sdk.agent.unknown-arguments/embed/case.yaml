@@ -1,0 +1,16 @@
+format: 1
+id: sdk.agent.unknown-arguments/embed
+feature: sdk.agent.unknown-arguments
+intent: >-
+  The agent port of an embedded editor refuses an argument a tool does not take, as the headless tools do: every tool
+  of the port, with nothing run, the argument and the tool's own named, and `additionalProperties: false` in what
+  `tools/list` answers.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/embed/test/agent.test.ts, -t, "refuses an argument a tool does not take"]
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

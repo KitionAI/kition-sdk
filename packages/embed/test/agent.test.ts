@@ -115,6 +115,31 @@ describe('KitEmbed 1.3', () => {
     expect(run.mock.calls).toEqual([[steps, true]])
   })
 
+  it('refuses an argument a tool does not take, names the ones it takes, and runs nothing (KHP A1a)', async () => {
+    const { editor, kit } = setUp({}, ['ai', 'kdm-state', 'draft', 'check', 'model'])
+    const opened = await editor
+    await opened.ready()
+    const port = opened.agentPort()
+    const run = vi.spyOn(kit.last().connection.ai, 'run')
+    const tools = await port.tools()
+    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(['note_inspect', 'note_commands', 'note_run', 'note_query', 'note_batch', 'note_check', 'note_draft_ready']))
+    for (const tool of tools) {
+      expect(tool.inputSchema.additionalProperties).toBe(false)
+      const refused = await call(port, tool.name, { path: 'Notes.note', bar: 2 })
+      expect(refused.isError).toBe(true)
+      expect(refused.structuredContent.error).toMatchObject({ code: 'invalid-params', message: expect.stringContaining(`\`${tool.name}\` has no parameter \`bar\``) })
+      for (const name of Object.keys(tool.inputSchema.properties as object)) expect(refused.structuredContent.error.message).toContain(`\`${name}\``)
+    }
+    const misspelt = await call(port, 'note_run', { path: 'Notes.note', steps: [{ command: 'note.append', params: { text: '!' } }], drafts: false })
+    expect(misspelt.structuredContent.error).toMatchObject({ code: 'invalid-params', message: expect.stringContaining('Nothing was run') })
+    expect(run).not.toHaveBeenCalled()
+    expect(kit.last().text()).toBe('')
+    // The context and the part a call reads the document in are its own arguments, and listed.
+    const inspect = vi.spyOn(kit.last().connection.ai, 'inspect')
+    expect((await call(port, 'note_inspect', { path: 'Notes.note', preview: false, part: 2, context: { time: 1 } })).isError).toBe(false)
+    expect(inspect).toHaveBeenCalledWith({ part: 2, context: { time: 1 } })
+  })
+
   it('has no tool that merges or discards, and refuses a merge with no draft', async () => {
     const { editor } = setUp()
     const opened = await editor

@@ -95,6 +95,16 @@ const MAX_LIMIT = 200
 const MAX_STEPS = 50
 const OPS = ['create', 'set', 'delete', 'text.insert', 'text.delete', 'text.set', 'text.mark', 'text.unmark', 'list.insert', 'list.move', 'list.remove', 'map.set', 'map.delete', 'tree.insert', 'tree.move', 'command']
 
+/**
+ * Arguments taken beside the ones a tool lists. `draft` and `save` are not listed in a viewer, whose
+ * calls answer `read-only` whatever they say. `origin` and `originLabel` are a host's, never an
+ * agent's: a run passing them is the agent's own, and they change nothing.
+ */
+const UNLISTED: Record<string, string[]> = {
+  run: ['draft', 'save', 'origin', 'originLabel'],
+  batch: ['draft', 'save'],
+}
+
 /** A tool failure: `{ code, message, index? }`, with what was done before it. */
 class ToolError extends Error {
   constructor(
@@ -154,11 +164,16 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       name: name(suffix),
       title,
       description,
-      inputSchema: { type: 'object', properties: { path: pathProperty(), ...properties }, required: ['path', ...required] },
+      inputSchema: { type: 'object', properties: { path: pathProperty(), ...properties }, required: ['path', ...required], additionalProperties: false },
       annotations: { readOnlyHint: !writes, destructiveHint: false, openWorldHint: false },
     })
     const list = [
-      tool('inspect', 'Inspect', `Open the document in the page's ${prefix} editor and report what it holds; attaches a rendered preview. Use it before and after editing.`, { preview: { type: 'boolean', description: 'Attach a rendered preview image. Defaults to true.' }, draft: draftProperty }, [], false),
+      tool('inspect', 'Inspect', `Open the document in the page's ${prefix} editor and report what it holds; attaches a rendered preview. Use it before and after editing.`, {
+        preview: { type: 'boolean', description: 'Attach a rendered preview image. Defaults to true.' },
+        draft: draftProperty,
+        part: { type: 'integer', description: 'Also answer this part (a slide, a page), counted from 1.' },
+        context: { type: 'object', description: 'What to read it in: `{ on?, part?, time? }`, the objects, the part and the time a command would act on.' },
+      }, [], false),
       tool('commands', 'Find commands', `Search the ${prefix} editor's commands by keywords; pass an id to ${name('run')}.`, { query: { type: 'string', description: 'Keywords to match in the command id, title, or description.' } }, ['query'], false),
       tool(
         'run',
@@ -222,6 +237,22 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       list.push(tool('check', 'Check', `List what the kit finds wrong with the document, each with a stable \`code\`, a \`severity\`, its \`target\`, a message, and sometimes a \`fix\` command for ${name('run')}. Changes nothing.`, { draft: draftProperty }, [], false))
     }
     return list
+  }
+
+  /**
+   * Refuses an argument the tool does not take, before anything runs: left out without a word, a
+   * misspelt `draft` edited the document itself. Names it and the ones the tool lists, as
+   * `kition-kits-mcp` does.
+   */
+  function refuseUnknown(tool: AgentTool, suffix: string, args: Args) {
+    const listed = Object.keys(tool.inputSchema.properties as Args)
+    const unknown = Object.keys(args).find((key) => !listed.includes(key) && !UNLISTED[suffix]?.includes(key))
+    if (unknown === undefined) return
+    const required = tool.inputSchema.required as string[]
+    throw new ToolError(
+      'invalid-params',
+      `\`${tool.name}\` has no parameter \`${unknown}\` (it takes ${listed.map((key) => `\`${key}\``).join(', ')}); write it as ${tool.name} {${listed.map((key) => (required.includes(key) ? key : `${key}?`)).join(', ')}}. Nothing was run.`,
+    )
   }
 
   /** The document's path, checked: the port serves only the page's open document. */
@@ -533,9 +564,11 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
         const tool = String(params.name ?? '')
         const suffix = tool.startsWith(`${prefix}_`) ? tool.slice(prefix.length + 1) : ''
         const call = Object.hasOwn(calls, suffix) ? calls[suffix] : undefined
-        if (!call || !(await tools()).some((offered) => offered.name === tool)) return fail(-32602, `unknown tool \`${tool}\``)
+        const offered = call && (await tools()).find((offered) => offered.name === tool)
+        if (!call || !offered) return fail(-32602, `unknown tool \`${tool}\``)
         const args = (params.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Args
         try {
+          refuseUnknown(offered, suffix, args)
           return reply(toolResult({ ok: await call(args) }))
         } catch (error) {
           return reply(toolResult({ error: fromKit(error, '') }))

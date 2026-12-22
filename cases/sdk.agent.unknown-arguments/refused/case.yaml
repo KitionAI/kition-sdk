@@ -1,0 +1,18 @@
+format: 1
+id: sdk.agent.unknown-arguments/refused
+feature: sdk.agent.unknown-arguments
+intent: >-
+  Every kit tool, by the kit's own name and the unified one, refuses an argument it does not take as `invalid-params`
+  before anything runs, naming the argument and the ones it takes, and its published schema says
+  `additionalProperties: false`. A run step with a member steps do not have is refused at its index. `drafts: true`
+  no longer edits the file, `ids` no longer answers the root object, and `objects` naming nothing answers `not-found`.
+  An argument with a refusal of its own (a sizeless kit's `size`) keeps it.
+layer: gate
+source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: unknown_arguments }
+  - cargo-test: { package: kition-kits, filter: every_published_tool_is_closed_to_other_arguments }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

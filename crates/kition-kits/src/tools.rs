@@ -491,7 +491,6 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                     "basis": basis_property(),
                     "draft": draft_property()
                 },
-                "additionalProperties": false,
                 "required": ["path"]
             }),
             writes: false,
@@ -628,6 +627,10 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
     ];
     if kit.takes_no_run_context() {
         without_run_context(kit, &mut specs[2].input_schema);
+    }
+    // An argument a tool does not list is refused (`refuse_unknown_arguments`).
+    for spec in &mut specs {
+        spec.input_schema["additionalProperties"] = Value::Bool(false);
     }
     specs
 }
@@ -1992,6 +1995,9 @@ async fn timed_commands(
 /// become seconds after.
 async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
     let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
+    if let Err(refused) = refuse_unknown_arguments(kit, name, action, input) {
+        return Some(Err(refused));
+    }
     let commands = if matches!(action, Action::Run | Action::Batch | Action::Inspect | Action::Check) {
         timed_commands(kits, kit, input).await
     } else {
@@ -5290,6 +5296,27 @@ fn refuse_editor_only(kit: &KitDefinition, action: Action, input: &Value) -> Res
     Ok(())
 }
 
+/// The arguments a call refuses itself, saying what to give instead, when the kit's tool does not list them:
+/// a run's `target` of a kit that takes no run context, a new file's `size` of a kit whose documents have
+/// none, and its `source` of a kit other than Photo (the unified tool lists it).
+const REFUSED_IN_OWN_WORDS: &[(Action, &str)] = &[(Action::Run, "target"), (Action::Create, "size"), (Action::Create, "source")];
+
+/// Refuses an argument the tool does not take before anything runs (KHP A1a): left out without a
+/// word, a misspelt `objects` read the whole document and a misspelt `draft` wrote the file. The refusal
+/// names the argument and the ones the tool takes, as its published `inputSchema` lists them. A member
+/// a run's step does not have is refused where the steps are read ([`context`]).
+fn refuse_unknown_arguments(kit: &'static KitDefinition, name: &str, action: Action, input: &Value) -> Result<(), KitToolError> {
+    let Some(given) = input.as_object() else { return Ok(()) };
+    let Some(spec) = specs_of(kit).into_iter().find(|spec| spec.name == tool_name(kit, action)) else { return Ok(()) };
+    let Some(taken) = spec.input_schema["properties"].as_object() else { return Ok(()) };
+    let Some(unknown) = given.keys().find(|key| !taken.contains_key(*key) && !REFUSED_IN_OWN_WORDS.contains(&(action, key.as_str()))) else {
+        return Ok(());
+    };
+    let required = |name: &str| spec.input_schema["required"].as_array().is_some_and(|names| names.iter().any(|required| required == name));
+    let taken: Vec<(&str, bool)> = taken.keys().map(|name| (name.as_str(), required(name))).collect();
+    Err(KitToolError::invalid(format!("{}. Nothing was run.", kition_kit::schema::unoffered_member(name, unknown, &taken, None))))
+}
+
 /// The capability of an editor whose `ai/run` honours a step's `as` and a later step's `$name` as
 /// the headless run does (Kit UI protocol, `@kition/sdk/editor`).
 const STEP_NAMES: &str = "step-names";
@@ -6791,6 +6818,29 @@ mod tests {
         let (listed, _) = with_shared_types(vec![json!({ "id": "edit.undo", "params": schema })], plain);
         let shown: Vec<&String> = listed[0]["params"]["properties"].as_object().map(|properties| properties.keys().collect()).unwrap_or_default();
         assert_eq!(shown, ["steps"], "{}", listed[0]);
+    }
+
+    /// Every tool this crate publishes says it takes no other argument, the unified ones and the
+    /// media tool too, and an argument a kit's tool does not list keeps the refusal that says what
+    /// to give instead.
+    #[test]
+    fn every_published_tool_is_closed_to_other_arguments() {
+        let kits: Vec<&'static KitDefinition> = known();
+        let mut specs = specs();
+        specs.extend(unified_specs(&kits));
+        specs.push(media::spec());
+        for spec in &specs {
+            assert_eq!(spec.input_schema["additionalProperties"], false, "{}", spec.name);
+        }
+        let manifest = json!({ "id": "kit.closedargs", "name": "X", "formats": [{ "id": "closedargs", "extensions": ["closedargs"], "role": "edit" }], "creates": [{ "id": "x", "extension": "closedargs", "baseName": "Untitled" }], "agent": { "prefix": "closedargs", "createSize": false, "on": "none" } });
+        let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        for (action, input) in [
+            (Action::Run, json!({ "path": "a.closedargs", "target": { "page": 1 }, "steps": [] })),
+            (Action::Create, json!({ "path": "a.closedargs", "size": { "width": 1 }, "source": "a.png" })),
+        ] {
+            assert!(refuse_unknown_arguments(kit, &tool_name(kit, action), action, &input).is_ok(), "{input}");
+        }
+        assert!(refuse_unknown_arguments(kit, "closedargs_check", Action::Check, &json!({ "path": "a.closedargs", "target": {} })).is_err());
     }
 
     /// `<prefix>_create` takes `size` unless the kit says its new documents have none

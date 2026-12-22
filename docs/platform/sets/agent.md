@@ -81,6 +81,17 @@ An answer of any other tool that worked on the draft carries the draft's state
 under `draft`, `{ state, version }` (A12); an answer about the file has no
 `draft`.
 
+- **A1a** *No other arguments.* A tool takes the arguments its `inputSchema`
+  lists and no others: the schema says `additionalProperties: false`, and a
+  call with another argument is refused as `invalid-params` before anything
+  runs, naming the argument and the ones the tool takes. So is a member a
+  run's step does not have. An argument left out without a word does harm: a
+  misspelt `draft` edits the person's file, and `ids` for `objects` reads the
+  whole document as if that had been asked for. A kit or harness that does
+  not serve an optional argument of the table above (`layout`, `limit`) does
+  not list it. `objects` that names an object the document does not have
+  answers `not-found` with that id, and reads nothing.
+
 Every tool's input and output (its `structuredContent`) is published as JSON
 Schema: `kition-kits-mcp --schemas` prints `{ tools: { "<prefix>_<action>": {
 description, writes, input, output } }, $defs: { error, document, diagnostic }

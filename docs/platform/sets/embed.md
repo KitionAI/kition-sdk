@@ -132,7 +132,8 @@ unchanged with a newer embed.
   errors of [`KitAgent 1.4`](agent.md) section 1 for the open document only:
   `path` is the open file's `name` (the mount option `file.name`, such as
   `Review.pptx`), the one `enum` value of every tool's `path`; another
-  `path` answers `not-open`. Writes go to the agent's draft unless
+  `path` answers `not-open`, and an argument a tool does not list
+  `invalid-params` (A1a). Writes go to the agent's draft unless
   `draft: false` is given to the port or to a call; there is no merge or
   discard tool; writes are refused as `read-only` when the person's mode is
   not `edit`. The agent's transactions carry the principal of the person who
