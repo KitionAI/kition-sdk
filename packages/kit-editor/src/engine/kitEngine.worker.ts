@@ -297,7 +297,7 @@ const diagnosticsOf = (answer: string) => {
 }
 
 /**
- * The stored values the schema does not allow (KHP A21a): none from an engine built before
+ * The stored values the schema does not allow (KitAgent A21a): none from an engine built before
  * `invalidValues`, nor for a document that has made no KDM state yet, which stores none (asking
  * would make it).
  */

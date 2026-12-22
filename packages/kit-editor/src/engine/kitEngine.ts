@@ -50,7 +50,7 @@ export type KitEngineInfo = {
   changes?: boolean
   /** The engine answers kit-defined premise reads for the live editor. */
   premises?: boolean
-  /** The engine tells the stored values the document's schema does not allow (KHP A21a, `invalidValues`). */
+  /** The engine tells the stored values the document's schema does not allow (KitAgent A21a, `invalidValues`). */
   invalidValues?: boolean
   /** The engine hands over the files its commands answer under `outputs` (E16, `takeOutput`). */
   outputs?: boolean
@@ -391,7 +391,7 @@ export class KitEngine {
   }
 
   /**
-   * The stored values the document's schema does not allow (KHP A21a), without the kit's own check:
+   * The stored values the document's schema does not allow (KitAgent A21a), without the kit's own check:
    * what an inspection adds. Only an engine whose `info.invalidValues` says so finds any.
    */
   async invalidValues() {

@@ -161,8 +161,8 @@ export interface KitModuleDocument {
    */
   agentCheck?(): string
   /**
-   * The stored values the document's schema does not allow, as JSON `{ diagnostics: [...] }` (KHP
-   * A21a): `export_kit_document!` answers it for every kit with a KDM state. The editor adds them to
+   * The stored values the document's schema does not allow, as JSON `{ diagnostics: [...] }`
+   * (KitAgent A21a): `export_kit_document!` answers it for every kit with a KDM state. The editor adds them to
    * `check()` and to an agent's inspection.
    */
   invalidValues?(): string

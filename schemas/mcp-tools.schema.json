@@ -1821,7 +1821,7 @@
             "description": "What the kit reports about the document."
           },
           "diagnostics": {
-            "description": "The stored values the document's schema does not allow (`<kit>.invalid-value`, KHP A21a), when there are any: the file keeps each, but the kit may show it as absent or as its default.",
+            "description": "The stored values the document's schema does not allow (`<kit>.invalid-value`, KitAgent A21a), when there are any: the file keeps each, but the kit may show it as absent or as its default.",
             "items": {
               "$ref": "#/$defs/diagnostic"
             },

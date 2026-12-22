@@ -1768,7 +1768,7 @@ impl KitManager {
         self.in_document(key, self.check_inner(caller, kit_id, document_id, false)).await
     }
 
-    /// The stored values of the document its schema does not allow (KHP A21a, `file.check` with
+    /// The stored values of the document its schema does not allow (KitAgent A21a, `file.check` with
     /// `stored: true`), as diagnostics, without the kit's own check; empty for a kit that cannot
     /// say.
     pub(crate) async fn stored_diagnostics(&self, caller: Caller, kit_id: &str, document_id: &str) -> Vec<Value> {

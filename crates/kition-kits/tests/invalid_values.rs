@@ -1,4 +1,4 @@
-//! The stored values a document's schema does not allow (KHP A21a) in the agent's tools:
+//! The stored values a document's schema does not allow (KitAgent A21a) in the agent's tools:
 //! `<prefix>_check` answers them with what the kit finds, and `<prefix>_inspect` beside the
 //! document, for a file the headless kit reads and for one open in its editor. A file without any
 //! answers as before, with no `diagnostics` in its inspection.

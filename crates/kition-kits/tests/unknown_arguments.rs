@@ -1,4 +1,4 @@
-//! An argument a kit tool does not take is refused before anything runs (KHP A1a): the refusal is
+//! An argument a kit tool does not take is refused before anything runs (KitAgent A1a): the refusal is
 //! `invalid-params`, names the argument and lists the ones the tool takes. Left out without a
 //! word, a misspelt `draft` wrote the file the person has, and `ids` for `objects` answered the
 //! whole document as if that had been asked for. An `objects` that names nothing says so.

@@ -1,5 +1,5 @@
 //! The commands a kit's own words show: the `"command": "<id>"` of the fenced examples in its
-//! `README.md` and `agent/guide.md` (KHP K17a). A person and an agent copy those, so each must be a
+//! `README.md` and `agent/guide.md` (platform rule K17a). A person and an agent copy those, so each must be a
 //! command an agent may run in the kit.
 
 use std::path::Path;

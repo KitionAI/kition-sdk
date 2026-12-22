@@ -5301,7 +5301,7 @@ fn refuse_editor_only(kit: &KitDefinition, action: Action, input: &Value) -> Res
 /// none, and its `source` of a kit other than Photo (the unified tool lists it).
 const REFUSED_IN_OWN_WORDS: &[(Action, &str)] = &[(Action::Run, "target"), (Action::Create, "size"), (Action::Create, "source")];
 
-/// Refuses an argument the tool does not take before anything runs (KHP A1a): left out without a
+/// Refuses an argument the tool does not take before anything runs (KitAgent A1a): left out without a
 /// word, a misspelt `objects` read the whole document and a misspelt `draft` wrote the file. The refusal
 /// names the argument and the ones the tool takes, as its published `inputSchema` lists them. A member
 /// a run's step does not have is refused where the steps are read ([`context`]).

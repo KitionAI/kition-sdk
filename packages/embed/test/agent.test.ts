@@ -115,7 +115,7 @@ describe('KitEmbed 1.3', () => {
     expect(run.mock.calls).toEqual([[steps, true]])
   })
 
-  it('refuses an argument a tool does not take, names the ones it takes, and runs nothing (KHP A1a)', async () => {
+  it('refuses an argument a tool does not take, names the ones it takes, and runs nothing (KitAgent A1a)', async () => {
     const { editor, kit } = setUp({}, ['ai', 'kdm-state', 'draft', 'check', 'model'])
     const opened = await editor
     await opened.ready()
