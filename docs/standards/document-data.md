@@ -53,6 +53,8 @@ per person and per device.
 `kition gateway`, `kition mcp`, `kition serve` and Kition Desktop write this layout with the SDK's
 `kition-document-store` crate. Opening a workspace's writer lock moves the data an older Kition kept
 in `.kition/docs/` here first; while it cannot be moved nothing is written, and the host says why.
+One process moves at a time (`.kition/move.lock`). Where both folders had a document, the older copy
+stays in `.kition/docs/` and is not taken again unless an older Kition changes it.
 An embedding page keeps the KDM state and the comments part through `storage.documentData`
 ([embed](../platform/reference/embed.md)); checkpoints and drafts are kept by workspace hosts.
 
@@ -174,3 +176,4 @@ overwritten.
 | 2026-12-21 | D18 says what is answered when a step after the commit fails: the write is done, and the host logs the rest. That was a departure. |
 | 2026-12-22 | D18: a checkpoint that was not recorded loses its name and note, which the page did not say. The layout: an older `.kition/docs/` is also moved before a process without the writer lock first reads it. |
 | 2026-12-22 | D7: a read's content and generation are of one commit while another process commits. |
+| 2026-12-22 | The layout: one process moves an older `.kition/docs/` at a time, and what a move left there is not taken again. D17: a host gives a copy or an instance of a template its id when it makes it. |

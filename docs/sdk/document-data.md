@@ -50,7 +50,9 @@ What you owe the id:
 - **It stays with the file.** When the file is renamed or moved, its id does not change, so its
   comments, history and drafts follow it.
 - **A copy gets a new one.** A copied file is another document: it starts without the original's
-  data.
+  data. A host that makes the copy, or an instance of a template, gives it the id then
+  (`DocumentStore::assign_new_file_id`), so it is not taken for a deleted document with the same
+  content.
 - **It is opaque.** Kits compare it exactly and never parse it.
 
 On a workspace folder `kition` keeps the index for you. `kition` does not rename or move files

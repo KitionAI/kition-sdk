@@ -45,6 +45,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `@kition/sdk/script`: the kits' parameter types keep alternatives (`oneOf`), `null`, files, constants,
   nested required members and open objects, which were typed `Json` or lost. They are generated
   from the published kit packages again, except Scene's and Motion's.
+- `kition-document-store`: an older store is moved by one process at a time, a file renamed or a
+  document deleted since the move no longer gets its old data back, and comments stored without a
+  state are not replaced by an older state. A short lock whose file was removed before its maker
+  locked it is taken again.
+- `DocumentStore::assign_new_file_id`: a host gives a file it just made an id of its own. An instance
+  of a template has one, so it is never taken for a deleted document with the same content.
 - `kition-document-store`: a moved older store's data has a generation, so a writer that read
   nothing no longer replaces it, and headless kits move an older store before they first read it.
   The drafts folder and its lock refuse a link that leads out of the store.
