@@ -185,6 +185,42 @@ fn the_expected_previews_are_read_from_expected() {
     let _ = std::fs::remove_dir_all(repo);
 }
 
+// regressions/issue-agent-ready-edit-as-a-whole: KHP asks that the run of edit.json changes the
+// document (phase 5), not each of its steps. The self-test failed an edit with a step that only reads
+// or writes what is already there.
+#[test]
+fn an_edit_with_a_step_that_changes_nothing_passes() {
+    let _turn = lent_turn();
+    BLANK.set(Severity::Info);
+    let repo = repo("edit-as-a-whole");
+    let set = |grey: u32| json!({ "command": "grid.set", "params": { "x": 0, "y": 0, "grey": grey } });
+    let read = json!({ "command": "probe.exportBytes", "params": { "format": "txt", "ids": [] } });
+    // A read, the grey `basic` already has, the edit, and the edit once more.
+    write_edit(&repo, json!([read, set(0), set(77), set(77)]));
+    assert_eq!(check(&repo), Ok(()));
+    let _ = std::fs::remove_dir_all(repo);
+}
+
+// regressions/issue-agent-ready-edit-as-a-whole: an edit that leaves the document as it was still
+// fails, whether no step changes anything or the last puts back what the first changed.
+#[test]
+fn an_edit_that_changes_nothing_as_a_whole_fails() {
+    let _turn = lent_turn();
+    BLANK.set(Severity::Info);
+    let repo = repo("edit-changes-nothing");
+    let set = |grey: u32| json!({ "command": "grid.set", "params": { "x": 0, "y": 0, "grey": grey } });
+    for steps in [json!([set(0)]), json!([set(77), set(0)])] {
+        write_edit(&repo, steps.clone());
+        let failures = check(&repo).unwrap_err();
+        assert_eq!(failures, ["act: edit.json left view.describe as it was", "act: the edit did not survive a save and a reopen"], "{steps}");
+    }
+    let _ = std::fs::remove_dir_all(repo);
+}
+
+fn write_edit(repo: &Path, steps: Value) {
+    std::fs::write(repo.join("conformance/edit.json"), json!({ "steps": steps }).to_string()).unwrap();
+}
+
 #[test]
 fn a_new_document_with_an_error_diagnostic_fails() {
     let _turn = lent_turn();

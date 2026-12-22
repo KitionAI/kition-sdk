@@ -298,10 +298,9 @@ fn act<B: KitBackend>(package: &Package, kit: &mut B, workspace: &Workspace) -> 
     let id = open(kit, workspace, basic)?;
     let original = state(kit, &id)?;
     for (command, params) in &package.edit {
-        match kit.execute(&id, command, params.clone(), Origin::Agent) {
-            Ok(executed) if !executed.changed => failures.push(format!("edit.json {command}: did not change the document")),
-            Ok(_) => {}
-            Err(e) => failures.push(format!("edit.json {command}: {}", e.message)),
+        // Only the edit as a whole has to change the document: a step may be a read or a selection.
+        if let Err(e) = kit.execute(&id, command, params.clone(), Origin::Agent) {
+            failures.push(format!("edit.json {command}: {}", e.message));
         }
     }
     let edited = state(kit, &id)?;

@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-agent-ready-edit-as-a-whole
+feature: sdk.testing.agent-ready
+intent: >-
+  The in-process Agent-ready check failed a package whose `edit.json` has a step that changes nothing
+  (a read, a selection, a value already there), where KHP phase 5 asks that the run as a whole changes
+  the document and that the change survives a save and a reopen. An edit that changes nothing as a
+  whole still fails, also when its steps undo each other.
+layer: gate
+source:
+  kind: probe
+  from: SDK regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: agent_ready::tests::an_edit_with_a_step_that_changes_nothing_passes }
+  - cargo-test: { package: kition-headless, filter: agent_ready::tests::an_edit_that_changes_nothing_as_a_whole_fails }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-22"
+timeout_s: 60
