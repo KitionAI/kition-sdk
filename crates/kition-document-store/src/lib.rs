@@ -647,6 +647,12 @@ impl DocumentStore {
         self.with_entry(file_id, |dir| entry::read_comments_only(&self.root, dir, file_id))
     }
 
+    /// Whether the store holds comments of `file_id` that do not read ([`Self::read_comments`] answers
+    /// `None` for them too), so a host says so rather than going on as if there were none.
+    pub fn comments_lost(&self, file_id: &str) -> io::Result<bool> {
+        self.with_entry(file_id, |dir| entry::comments_lost(&self.root, dir, file_id))
+    }
+
     /// The generation of what is stored for `file_id` now ([`Generation::NONE`]: nothing, or data of
     /// another format); `STORE_DAMAGED` when it does not read.
     pub fn generation(&self, file_id: &str) -> io::Result<Generation> {

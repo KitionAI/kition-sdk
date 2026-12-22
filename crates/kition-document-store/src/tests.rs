@@ -1017,3 +1017,26 @@ fn the_writer_lock_moves_an_older_store_first() {
     assert!(!old.exists());
     assert_eq!(ok(DocumentStore::new(&root).file_id("a.md")), Some(FILE.to_owned()));
 }
+
+/// Comments that are there and do not read are not "no comments".
+#[test]
+fn says_when_stored_comments_do_not_read() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let meta = meta(FILE, "a.md");
+    let part = br#"{"format":"kition-comments/1","role":"home","file":{"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},"threads":[]}"#;
+    assert!(!ok(store.comments_lost(FILE)), "nothing stored");
+    ok(store.write_entry(W, FILE, save(&meta, b"state", "v", None)));
+    assert!(!ok(store.comments_lost(FILE)), "a document without comments");
+    let write = Write { meta: &meta, snapshot: b"state", version: "v", blobs: None, comments: Some(part) };
+    ok(store.write_entry(W, FILE, Save { write, checkpoint: None, expected: None }));
+    let folder = root.join(DATA_DIR).join(FILE);
+    ok(fs::write(folder.join("state.bin"), b"other"));
+    assert!(!ok(store.comments_lost(FILE)), "they read without the state");
+    ok(fs::write(folder.join("comments.json"), b"{ not json"));
+    assert!(ok(store.comments_lost(FILE)), "not the part the manifest names");
+    ok(fs::write(folder.join("meta.json"), b"garbage"));
+    assert!(ok(store.comments_lost(FILE)), "no manifest, and not a comments part");
+    ok(fs::remove_file(folder.join("comments.json")));
+    assert!(!ok(store.comments_lost(FILE)));
+}

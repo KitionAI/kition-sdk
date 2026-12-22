@@ -383,6 +383,21 @@ pub(crate) fn read_comments_only(root: &Path, dir: &Path, file_id: &str) -> io::
     Ok(None)
 }
 
+/// Whether `dir` holds comments that [`read_comments_only`] cannot answer: the manifest names a part
+/// that is not there as named, or, where no manifest reads, a comments file is not a comments part.
+/// Callers serialise access to the entry.
+pub(crate) fn comments_lost(root: &Path, dir: &Path, file_id: &str) -> io::Result<bool> {
+    let held = match read_manifest(root, dir, file_id) {
+        Ok(Found::Other(_)) => false,
+        Ok(Found::Current(manifest)) => manifest.current.comments.is_some() || manifest.pending.is_some_and(|pending| pending.comments.is_some()),
+        Err(error) if !crate::is_damaged(&error) => return Err(error),
+        Ok(Found::Missing) | Err(_) => {
+            read_confined(root, &dir.join(COMMENTS_FILE))?.is_some() || read_confined(root, &dir.join(COMMENTS_NEXT))?.is_some()
+        }
+    };
+    Ok(held && read_comments_only(root, dir, file_id)?.is_none())
+}
+
 /// The generation of what `dir` holds now: [`Generation::NONE`] when it holds no entry (or one of
 /// another format, which a save sets aside); `STORE_DAMAGED` when it does not read as a written
 /// version. Callers serialise access to the entry.
