@@ -217,16 +217,12 @@ macro_rules! param_plumbing {
 }
 pub(crate) use param_plumbing;
 
-/// Decibels → linear amplitude.
-#[inline]
-pub fn db_to_gain(db: f32) -> f32 {
-    10f32.powf(db / 20.0)
-}
+pub use math::db_to_gain;
 
 /// Linear amplitude → decibels (−inf for 0).
 #[inline]
 pub fn gain_to_db(g: f32) -> f32 {
-    20.0 * g.abs().log10()
+    20.0 * math::log10(g.abs())
 }
 
 /// Flush tiny values to zero (denormal protection for recursive state).

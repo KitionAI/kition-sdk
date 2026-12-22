@@ -1,6 +1,6 @@
 //! Second-order IIR sections: RBJ "Audio EQ Cookbook" designs, transposed direct form II.
 
-use crate::flush;
+use crate::{flush, math::double};
 use std::f64::consts::PI;
 
 /// Filter shape.
@@ -60,9 +60,9 @@ impl Coeffs {
         let f = freq.clamp(1.0, sample_rate * 0.49);
         let q = q.max(1e-3);
         let w0 = 2.0 * PI * f / sample_rate;
-        let (sn, cs) = w0.sin_cos();
+        let (sn, cs) = double::sin_cos(w0);
         let alpha = sn / (2.0 * q);
-        let a = 10f64.powf(gain_db / 40.0);
+        let a = double::pow(10.0, gain_db / 40.0);
         match kind {
             FilterType::LowPass => Self::norm((1.0 - cs) / 2.0, 1.0 - cs, (1.0 - cs) / 2.0, 1.0 + alpha, -2.0 * cs, 1.0 - alpha),
             FilterType::HighPass => Self::norm((1.0 + cs) / 2.0, -(1.0 + cs), (1.0 + cs) / 2.0, 1.0 + alpha, -2.0 * cs, 1.0 - alpha),
@@ -70,7 +70,7 @@ impl Coeffs {
             FilterType::Notch => Self::norm(1.0, -2.0 * cs, 1.0, 1.0 + alpha, -2.0 * cs, 1.0 - alpha),
             FilterType::AllPass => Self::norm(1.0 - alpha, -2.0 * cs, 1.0 + alpha, 1.0 + alpha, -2.0 * cs, 1.0 - alpha),
             FilterType::Cut => {
-                let g = 10f64.powf(gain_db / 20.0);
+                let g = double::pow(10.0, gain_db / 20.0);
                 Self::norm(1.0 + g * alpha, -2.0 * cs, 1.0 - g * alpha, 1.0 + alpha, -2.0 * cs, 1.0 - alpha)
             }
             FilterType::Peaking => Self::norm(1.0 + alpha * a, -2.0 * cs, 1.0 - alpha * a, 1.0 + alpha / a, -2.0 * cs, 1.0 - alpha / a),
@@ -102,8 +102,8 @@ impl Coeffs {
     /// |H(e^{jω})| at `freq` Hz.
     pub fn magnitude(&self, freq: f64, sample_rate: f64) -> f64 {
         let w = 2.0 * PI * freq / sample_rate;
-        let (s1, c1) = w.sin_cos();
-        let (s2, c2) = (2.0 * w).sin_cos();
+        let (s1, c1) = double::sin_cos(w);
+        let (s2, c2) = double::sin_cos(2.0 * w);
         // H = (b0 + b1 z^-1 + b2 z^-2) / (1 + a1 z^-1 + a2 z^-2), z^-1 = e^{-jω}.
         let nr = self.b0 + self.b1 * c1 + self.b2 * c2;
         let ni = -(self.b1 * s1 + self.b2 * s2);
@@ -114,7 +114,7 @@ impl Coeffs {
 
     /// Magnitude in dB.
     pub fn magnitude_db(&self, freq: f64, sample_rate: f64) -> f64 {
-        20.0 * self.magnitude(freq, sample_rate).log10()
+        20.0 * double::log10(self.magnitude(freq, sample_rate))
     }
 }
 

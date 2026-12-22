@@ -4,17 +4,17 @@
 //! not shift. Gain computers work in dB; attack/release are one-pole smoothers on the gain.
 
 use crate::oversample::{Interpolator, PolyphaseBank, true_peak_factor};
-use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, db_to_gain, param_plumbing};
+use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, db_to_gain, math, param_plumbing};
 use std::collections::VecDeque;
 
 /// One-pole coefficient for a time constant in ms.
 fn coef(ms: f32, sr: f32) -> f32 {
-    if ms <= 0.0 { 0.0 } else { (-1.0 / (ms * 0.001 * sr)).exp() }
+    if ms <= 0.0 { 0.0 } else { math::exp(-1.0 / (ms * 0.001 * sr)) }
 }
 
 #[inline]
 fn lin_to_db(x: f32) -> f32 {
-    20.0 * (x.max(1e-10)).log10()
+    20.0 * math::log10(x.max(1e-10))
 }
 
 /// Static compressor curve with a quadratic soft knee (output level in dB for input level `x`).
@@ -136,7 +136,7 @@ impl AudioEffect for Compressor {
                 if self.ms < 1e-30 {
                     self.ms = 0.0;
                 }
-                10.0 * self.ms.max(1e-20).log10()
+                10.0 * math::log10(self.ms.max(1e-20))
             } else {
                 lin_to_db(peak)
             };

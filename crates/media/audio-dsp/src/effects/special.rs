@@ -6,7 +6,7 @@ use super::time::Reverb;
 use super::util::{DcBlock, DelayLine, OnePole, coef, lin_db};
 use crate::biquad::{Biquad, Coeffs, FilterType};
 use crate::loudness::LoudnessMeter;
-use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, db_to_gain, param_plumbing};
+use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, db_to_gain, math, param_plumbing};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 const SM: f32 = 20.0;
@@ -99,16 +99,16 @@ pub const DIST_CURVES: &[&str] = &["Soft Clip", "Hard Clip", "Tube", "Foldback"]
 #[inline]
 pub fn shape(kind: usize, v: f32) -> f32 {
     match kind {
-        0 => v.tanh(),
+        0 => math::tanh(v),
         1 => v.clamp(-1.0, 1.0),
         2 => {
             if v >= 0.0 {
-                v.tanh()
+                math::tanh(v)
             } else {
-                (1.6 * v).tanh() / 1.6
+                math::tanh(1.6 * v) / 1.6
             }
         }
-        _ => v.sin(),
+        _ => math::sin(v),
     }
 }
 

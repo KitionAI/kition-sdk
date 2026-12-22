@@ -46,6 +46,40 @@ pub fn tanh(x: f32) -> f32 {
     libm::tanhf(x)
 }
 
+/// The same in double precision, for coefficients and filters that need it.
+pub mod double {
+    #[inline]
+    pub fn exp(x: f64) -> f64 {
+        libm::exp(x)
+    }
+    /// `x` to the `y`.
+    #[inline]
+    pub fn pow(x: f64, y: f64) -> f64 {
+        libm::pow(x, y)
+    }
+    #[inline]
+    pub fn log10(x: f64) -> f64 {
+        libm::log10(x)
+    }
+    #[inline]
+    pub fn sin(x: f64) -> f64 {
+        libm::sin(x)
+    }
+    #[inline]
+    pub fn cos(x: f64) -> f64 {
+        libm::cos(x)
+    }
+    /// Sine and cosine.
+    #[inline]
+    pub fn sin_cos(x: f64) -> (f64, f64) {
+        libm::sincos(x)
+    }
+    #[inline]
+    pub fn tan(x: f64) -> f64 {
+        libm::tan(x)
+    }
+}
+
 /// Decibels as a gain.
 #[inline]
 pub fn db_to_gain(db: f32) -> f32 {

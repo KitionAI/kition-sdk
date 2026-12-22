@@ -3,7 +3,7 @@
 
 mod common;
 
-use kition_media_audio_dsp::math;
+use kition_media_audio_dsp::{create_effect, effects::effect_info, math};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -42,6 +42,52 @@ fn a_score_through_a_mix() {
     assert_eq!(sound, SCORE, "{sound:#x}");
 }
 
+/// Each effect a song may have, its parameters going through their ranges.
+#[test]
+fn the_effects_of_music() {
+    let digests = EFFECTS.map(|(kind, _)| {
+        let mut effect = create_effect(kind, 48_000.0, 2).unwrap();
+        let params = effect_info(kind).unwrap().params;
+        let mut chance = 1u64;
+        let mut out = Vec::new();
+        for block in 0..1_500usize {
+            for (at, param) in params.iter().enumerate() {
+                let through = (block * (at + 1) * 7 % 1_500) as f32 / 1_500.0;
+                effect.set_param(param.id, param.min + (param.max - param.min) * through);
+            }
+            let mut sound = [[0.0f32; 64]; 2];
+            for i in 0..64 {
+                let n = block * 64 + i;
+                chance = chance.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(0x1405_7B7E_F767_814F);
+                let noise = (chance >> 40) as f32 / (1u32 << 24) as f32 - 0.5;
+                let saw = (n * 110 % 48_000) as f32 / 48_000.0 - 0.5;
+                let swell = (n % 24_000) as f32 / 24_000.0;
+                sound[0][i] = (saw + noise * 0.2) * swell;
+                sound[1][i] = (saw * 0.6 - noise * 0.3) * swell;
+            }
+            let [left, right] = &mut sound;
+            effect.process(&mut [&mut left[..], &mut right[..]]);
+            out.extend(sound.into_iter().flatten());
+        }
+        assert!(out.iter().all(|sample| sample.is_finite()) && out.iter().any(|sample| sample.abs() > 0.01), "{kind}");
+        (kind, digest(out))
+    });
+    assert_eq!(digests, EFFECTS, "{digests:#x?}");
+}
+
+const EFFECTS: [(&str, u64); 11] = [
+    ("simpleEq", 0xfed2_1da6_05b5_97e1),
+    ("parametricEq", 0x1a1e_c6c4_889d_eb6f),
+    ("compressor", 0xe3d2_c7ab_2ddf_40ac),
+    ("gate", 0x336e_1f5f_6e28_0f5f),
+    ("limiter", 0xe340_ed29_0784_0327),
+    ("delay", 0x315e_b6f4_d7dd_e67a),
+    ("reverb", 0xee67_b856_d38b_d5b0),
+    ("chorusFlanger", 0x8293_c1ec_97a5_f647),
+    ("phaser", 0x720e_c0ef_978e_e036),
+    ("distortion", 0xcd55_6f2a_2d5b_69f4),
+    ("stereoWidth", 0xd22c_b2d4_77a8_b549),
+];
 const FUNCTIONS: [(&str, u64); 11] = [
     ("sin", 0xd394_3afe_c524_d30f),
     ("cos", 0xf3b4_427b_3ab9_6bf6),

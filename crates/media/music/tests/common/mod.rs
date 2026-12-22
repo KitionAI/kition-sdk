@@ -97,7 +97,7 @@ pub fn note(key: u64, start: u64, end: u64, pitch: f32) -> PartNote {
 }
 
 pub fn part(strip: usize, instrument: &str, notes: Vec<PartNote>) -> Part {
-    Part { strip, instrument: instrument.into(), params: Vec::new(), notes }
+    Part { strip, instrument: instrument.into(), params: Vec::new(), gain: None, notes }
 }
 
 /// Two parts, a submix, a send, lanes everywhere and an insert that has no transcendental function

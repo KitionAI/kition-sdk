@@ -1,6 +1,7 @@
 //! Parametric (8-band) and simple 3-band equalisers.
 
 use crate::biquad::{Biquad, Coeffs, FilterType};
+use crate::math::{self, double};
 use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, param_plumbing};
 
 /// Names of [`FilterType::ALL`] for the `type` choice parameters.
@@ -40,7 +41,7 @@ impl BandBank {
         assert!(nbands <= MAX_BANDS);
         let band = Band {
             kind: FilterType::Peaking,
-            freq: Smoothed::with_ms(1000f32.log2(), sample_rate, SMOOTH_MS),
+            freq: Smoothed::with_ms(math::log2(1000.0), sample_rate, SMOOTH_MS),
             gain: Smoothed::with_ms(0.0, sample_rate, SMOOTH_MS),
             q: Smoothed::with_ms(1.0, sample_rate, SMOOTH_MS),
             mix: Smoothed::with_ms(0.0, sample_rate, SMOOTH_MS),
@@ -56,7 +57,7 @@ impl BandBank {
             b.kind = kind;
             b.dirty = true;
         }
-        b.freq.set(freq.max(1.0).log2());
+        b.freq.set(math::log2(freq.max(1.0)));
         b.gain.set(gain);
         b.q.set(q);
         b.mix.set(if on { 1.0 } else { 0.0 });
@@ -73,7 +74,7 @@ impl BandBank {
         let sr = self.sample_rate;
         for b in &mut self.bands {
             if b.dirty || force {
-                b.coeffs = Coeffs::design(b.kind, sr, 2f64.powf(b.freq.value() as f64), b.q.value() as f64, b.gain.value() as f64);
+                b.coeffs = Coeffs::design(b.kind, sr, double::pow(2.0, b.freq.value() as f64), b.q.value() as f64, b.gain.value() as f64);
                 b.dirty = b.freq.is_smoothing() || b.gain.is_smoothing() || b.q.is_smoothing();
             }
         }
@@ -99,7 +100,8 @@ impl BandBank {
         let mut db = 0.0;
         for b in &self.bands {
             if b.mix.target() >= 0.5 {
-                let c = Coeffs::design(b.kind, self.sample_rate, 2f64.powf(b.freq.target() as f64), b.q.target() as f64, b.gain.target() as f64);
+                let c =
+                    Coeffs::design(b.kind, self.sample_rate, double::pow(2.0, b.freq.target() as f64), b.q.target() as f64, b.gain.target() as f64);
                 db += c.magnitude_db(freq, self.sample_rate);
             }
         }

@@ -3,7 +3,7 @@
 //! (|g| < 1, or saturating for the Analog Delay).
 
 use super::util::{AllPass1, DelayLine, Envelope, Lfo, OnePole, coef, uni_sine, uni_tri};
-use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, db_to_gain, param_plumbing};
+use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, db_to_gain, math, param_plumbing};
 
 const SM: f32 = 20.0;
 
@@ -314,7 +314,7 @@ impl AudioEffect for Phaser {
                 for ch in 0..nch {
                     let p = self.lfo.phase(if ch == 1 { diff } else { 0.0 });
                     // Sweep down from the upper frequency by up to 6 octaves.
-                    let f = upper * 2f32.powf(-6.0 * depth * uni_sine(p));
+                    let f = upper * math::exp2(-6.0 * depth * uni_sine(p));
                     self.coefs[ch] = AllPass1::coef(f, self.sr);
                 }
             }

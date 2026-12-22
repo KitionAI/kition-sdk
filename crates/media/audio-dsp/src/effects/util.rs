@@ -1,19 +1,20 @@
 //! Small building blocks shared by the effect implementations: delay lines with fractional
 //! reads, LFOs, one-pole filters, envelope followers.
 
+use crate::math::{self, double};
 use crate::{flush, flush32};
 use std::f64::consts::PI;
 
 /// One-pole smoothing coefficient for a time constant in ms (0 → instant).
 #[inline]
 pub(crate) fn coef(ms: f32, sr: f32) -> f32 {
-    if ms <= 0.0 { 0.0 } else { (-1.0 / (ms * 0.001 * sr)).exp() }
+    if ms <= 0.0 { 0.0 } else { math::exp(-1.0 / (ms * 0.001 * sr)) }
 }
 
 /// Linear → dB with a −200 dB floor.
 #[inline]
 pub(crate) fn lin_db(x: f32) -> f32 {
-    20.0 * x.max(1e-10).log10()
+    20.0 * math::log10(x.max(1e-10))
 }
 
 /// Circular delay line with linear-interpolated fractional reads.
@@ -90,7 +91,7 @@ impl Lfo {
 /// Sine of a phase in cycles, mapped to 0..1.
 #[inline]
 pub(crate) fn uni_sine(phase: f64) -> f32 {
-    (0.5 - 0.5 * (2.0 * PI * phase).cos()) as f32
+    (0.5 - 0.5 * double::cos(2.0 * PI * phase)) as f32
 }
 
 /// Triangle of a phase in cycles, 0..1.
@@ -108,7 +109,7 @@ pub(crate) struct OnePole {
 impl OnePole {
     /// Coefficient for a −3 dB cutoff at `hz` (matched-z).
     pub(crate) fn alpha(hz: f32, sr: f32) -> f64 {
-        1.0 - (-2.0 * PI * (hz.clamp(1.0, sr * 0.49) as f64) / sr as f64).exp()
+        1.0 - double::exp(-2.0 * PI * (hz.clamp(1.0, sr * 0.49) as f64) / sr as f64)
     }
     #[inline]
     pub(crate) fn lp(&mut self, a: f64, x: f32) -> f32 {
@@ -158,7 +159,7 @@ pub(crate) struct AllPass1 {
 impl AllPass1 {
     /// Coefficient placing the 90° phase point at `hz`.
     pub(crate) fn coef(hz: f32, sr: f32) -> f64 {
-        let t = (PI * (hz.clamp(1.0, sr * 0.49) as f64) / sr as f64).tan();
+        let t = double::tan(PI * (hz.clamp(1.0, sr * 0.49) as f64) / sr as f64);
         (t - 1.0) / (t + 1.0)
     }
     #[inline]

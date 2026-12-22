@@ -3,6 +3,7 @@
 //! The prototype is a Kaiser-windowed sinc low-pass (cut-off at the original Nyquist) split into
 //! `factor` phases of [`TAPS_PER_PHASE`] taps; each phase is normalised to unity DC gain.
 
+use crate::math::double;
 use std::f64::consts::PI;
 
 /// Taps per polyphase branch.
@@ -52,7 +53,7 @@ impl PolyphaseBank {
         let proto: Vec<f64> = (0..len)
             .map(|m| {
                 let t = (m as f64 - centre) / factor as f64;
-                let sinc = if t.abs() < 1e-12 { 1.0 } else { (PI * t).sin() / (PI * t) };
+                let sinc = if t.abs() < 1e-12 { 1.0 } else { double::sin(PI * t) / (PI * t) };
                 let r = (m as f64 - centre) / (centre + 1.0);
                 let w = bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) / i0b;
                 sinc * w

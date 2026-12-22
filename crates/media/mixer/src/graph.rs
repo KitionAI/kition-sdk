@@ -131,8 +131,9 @@ impl Graph {
         walked
     }
 
-    /// Which strips are heard when some are soloed: those, what feeds them and what they feed.
-    pub(crate) fn heard(&self) -> Vec<bool> {
+    /// Which strips are heard when some are soloed: those, what feeds them and what they feed. Whether
+    /// a strip is muted is not looked at. Every output and send must name a strip there is.
+    pub fn heard(&self) -> Vec<bool> {
         let count = self.strips.len();
         let soloed: Vec<usize> = (0..count).filter(|at| *at != self.master && self.strips[*at].solo).collect();
         if soloed.is_empty() {

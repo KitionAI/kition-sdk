@@ -27,6 +27,9 @@ pub struct Part {
     pub instrument: String,
     /// The parameters that differ from their defaults, by id.
     pub params: Vec<(String, Lane)>,
+    /// How much of its sound plays into the strip: 1 is all of it, and so is `None`. A clip's level and
+    /// fades go here, before the strip's effects.
+    pub gain: Option<Lane>,
     /// In any order.
     pub notes: Vec<PartNote>,
 }

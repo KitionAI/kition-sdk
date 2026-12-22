@@ -21,6 +21,7 @@ struct Event {
 pub(crate) struct Player {
     instrument: Box<dyn Instrument>,
     params: Vec<(String, Lane)>,
+    gain: Option<Lane>,
     notes: Vec<PartNote>,
     /// In the order they happen: at one sample, notes are let go of before others start.
     events: Vec<Event>,
@@ -39,12 +40,26 @@ impl Player {
             .flat_map(|(at, note)| [Event { at: note.start, turn: Turn::On, note: at }, Event { at: note.end, turn: Turn::Off, note: at }])
             .collect();
         events.sort_by_key(|event| (event.at, event.turn as u8, event.note));
-        Player { instrument, params: part.params.clone(), notes, events, next: 0 }
+        Player { instrument, params: part.params.clone(), gain: part.gain.clone(), notes, events, next: 0 }
     }
 
     fn follow(&mut self, sample: u64) {
         for (id, lane) in &self.params {
             self.instrument.set_param(id, lane.at(sample));
+        }
+    }
+
+    /// Adds the instrument's sound from `at` on, at most a step of the grid.
+    fn sound(&mut self, at: u64, left: &mut [f32], right: &mut [f32]) {
+        let Some(gain) = &self.gain else { return self.instrument.render(at, left, right) };
+        let mut own = [[0.0; GRID]; 2];
+        let [own_left, own_right] = &mut own;
+        let count = left.len().min(GRID);
+        self.instrument.render(at, &mut own_left[..count], &mut own_right[..count]);
+        for (i, (left, right)) in left.iter_mut().zip(right).enumerate() {
+            let gain = if gain.is_fixed() { gain.value } else { gain.at(at + i as u64) };
+            *left += own_left[i] * gain;
+            *right += own_right[i] * gain;
         }
     }
 
@@ -80,7 +95,7 @@ impl Source for Player {
             let until = end.min(grid).min(event);
             let piece = (at - start) as usize..(until - start) as usize;
             if let (Some(left), Some(right)) = (left.get_mut(piece.clone()), right.get_mut(piece)) {
-                self.instrument.render(at, left, right);
+                self.sound(at, left, right);
             }
             at = until;
         }

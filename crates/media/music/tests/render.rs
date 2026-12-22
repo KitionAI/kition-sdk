@@ -3,8 +3,8 @@
 mod common;
 
 use common::{RATE, export, make, note, part, play, score};
-use kition_media_music::mixer::{Graph, Insert, Lane, Strip};
-use kition_media_music::{Renderer, Score, ScoreError};
+use kition_media_music::mixer::{Curve, Graph, Insert, Key, Lane, Strip};
+use kition_media_music::{Part, Renderer, Score, ScoreError};
 
 fn one(instrument: &str, notes: Vec<kition_media_music::PartNote>, length: u64) -> Score {
     Score { sample_rate: RATE, length, parts: vec![part(1, instrument, notes)], mix: Graph { strips: vec![Strip::default(); 2], master: 0 } }
@@ -23,9 +23,27 @@ fn a_note_starts_and_ends_at_its_own_sample() {
     }
 }
 
+/// A part's gain is its own: what else plays into its strip is not touched.
+#[test]
+fn a_parts_gain_moves_its_sound_and_nothing_else() {
+    let pulses = |strip: usize| part(strip, "pulse", (0..5).map(|n| note(n, n * 100, 9_000, 60.0)).collect());
+    let key = |at, value| Key { at, value, curve: Curve::Line };
+    let faded = Part { gain: Some(Lane { value: 1.0, keys: vec![key(100, 0.0), key(300, 1.0)] }), ..pulses(1) };
+    let strips = vec![Strip::default(), Strip::default(), Strip { output: Some(1), ..Strip::default() }];
+    let score = |parts| Score { sample_rate: RATE, length: 500, parts, mix: Graph { strips: strips.clone(), master: 0 } };
+    let heard = |score: &Score| {
+        let [left, _] = play(&mut Renderer::new(score, &make).unwrap(), 500, 7);
+        [0, 100, 200, 300, 400].map(|at| (left[at] / 0.8 * 1e4).round() / 1e4)
+    };
+    assert_eq!(heard(&score(vec![faded.clone()])), [0.0, 0.0, 0.5, 1.0, 1.0]);
+    assert_eq!(heard(&score(vec![faded, pulses(2)])), [1.0, 1.0, 1.5, 2.0, 2.0]);
+}
+
 #[test]
 fn a_score_is_the_same_however_it_is_asked_for() {
-    let score = score();
+    let mut score = score();
+    score.parts[0].gain =
+        Some(Lane { value: 1.0, keys: vec![Key { at: 1_000, value: 0.2, curve: Curve::Line }, Key { at: 15_000, value: 1.0, curve: Curve::Line }] });
     let whole = play(&mut Renderer::new(&score, &make).unwrap(), 30_000, 30_000);
     assert!(whole[0].iter().any(|value| value.abs() > 0.05));
     for cut in [1, 7, 63, 64, 65, 128, 1_000, 4_096] {

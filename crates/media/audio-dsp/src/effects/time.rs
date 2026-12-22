@@ -1,6 +1,6 @@
 //! Time-based effects: feedback delay and an algorithmic (FDN) reverb.
 
-use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, flush32, param_plumbing};
+use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, flush32, math, param_plumbing};
 
 /// Fractional read from a circular buffer: `delay` samples behind write position `w`.
 #[inline]
@@ -197,7 +197,7 @@ impl Reverb {
         let rt = self.rt60.value().max(0.01);
         for k in 0..FDN {
             // Attenuation per pass so the loop decays 60 dB in rt seconds.
-            self.gains[k] = 10f32.powf(-3.0 * self.len[k].value() / (rt * self.sr));
+            self.gains[k] = math::pow(10.0, -3.0 * self.len[k].value() / (rt * self.sr));
         }
     }
 }
