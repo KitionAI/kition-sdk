@@ -53,7 +53,8 @@
 //! folder, `HOME`, the temporary folder) and answers its folders and variable names, so a host's
 //! launch environment can be tested. `KITION_KIT_MOCK_THREADS=1` gives documents comment threads kept in
 //! their object model (`comment.add`, `comment.list`, `model.reconcileComments`, `threads.rs`), so a
-//! host that keeps a document's comments part can be tested; `fail-list` makes `comment.list` fail.
+//! host that keeps a document's comments part can be tested; `fail-list` makes `comment.list` fail
+//! (`fail-list:<file>` while that file exists).
 //! `KITION_KIT_MOCK_UNDO` (`leave`, `grouped`), `KITION_KIT_MOCK_CHANGES` (`unavailable`, `malformed`)
 //! and `KITION_KIT_MOCK_DESCRIBE_FAILS` (`after-undo`, `after-save`, `hang-after-save`) make its undo,
 //! its change sets and its reads misbehave, so a host's rollback and save reports can be tested.

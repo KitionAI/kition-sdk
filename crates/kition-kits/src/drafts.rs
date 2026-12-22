@@ -226,6 +226,8 @@ pub(crate) struct HeldDraft {
     incarnation: Option<Incarnation>,
     /// The version of the content it was opened from or last stored ([`content_version`]).
     version: Option<String>,
+    /// The kit holds comments of a copy that are not stored beside it yet ([`persist`]).
+    unkept: bool,
 }
 
 /// The version of the draft's content, as the tools answer it (KHP A12): a hash of what an edit
@@ -315,12 +317,16 @@ async fn is_current(kits: &KitManager, path: &str, folder: &Folder, meta: &Value
 pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, path: &str, create: bool) -> Result<String, KitToolError> {
     let folder = existing(kits, path)?;
     let meta = folder.as_ref().and_then(|folder| read_meta(&folder.dir));
-    let held = kits.inner.draft_documents.lock().await.get(path).map(|held| held.id.clone());
-    if let Some(id) = held {
+    let held = kits.inner.draft_documents.lock().await.get(path).map(|held| (held.id.clone(), held.unkept));
+    if let Some((id, unkept)) = held {
         if let (Some(folder), Some(meta)) = (&folder, &meta)
             && is_current(kits, path, folder, meta, &id).await
             && kits.document(Caller::Agent, kit.id, &id).await.is_ok()
         {
+            if unkept {
+                // Tried again before each call: kept now, a call that fails can be taken back whole.
+                let _ = flush(kits, kit, path, &id).await;
+            }
             return Ok(id);
         }
         // A draft merged or discarded by another process (the person's `drafts` command) leaves
@@ -379,7 +385,7 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
         _ => return Err(draft_required(path)),
     };
     let incarnation = kits.current_incarnation(&id).await;
-    kits.inner.draft_documents.lock().await.insert(path.to_owned(), HeldDraft { id: id.clone(), incarnation, version });
+    kits.inner.draft_documents.lock().await.insert(path.to_owned(), HeldDraft { id: id.clone(), incarnation, version, unkept: false });
     Ok(id)
 }
 
@@ -545,7 +551,11 @@ async fn fork_kdm_state(kits: &KitManager, kit: &'static KitDefinition, path: &s
 
 /// Drops what the headless draft `id` of `path` holds beyond what was last stored (a failed
 /// `<prefix>_run`, KHP A53) and opens it again from its folder; answers the draft document's id.
+/// Refused while the kit holds comments an earlier edit could not store, which only it has.
 pub(crate) async fn reload(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<String, KitToolError> {
+    if kits.inner.draft_documents.lock().await.get(path).is_some_and(|held| held.id == id && held.unkept) {
+        return Err(KitToolError::new(ErrorCode::Failed, "comments of an earlier edit are only held by the open kit, and would be lost"));
+    }
     kits.close(kit.id, id, true).await?;
     kits.inner.draft_documents.lock().await.remove(path);
     document(kits, kit, path, false).await
@@ -628,6 +638,7 @@ async fn store_draft(kits: &KitManager, kit: &'static KitDefinition, path: &str,
     let version = content_version(kits, path, &folder, &meta);
     if let Some(held) = kits.inner.draft_documents.lock().await.get_mut(path).filter(|held| held.id == id) {
         held.version = version;
+        held.unkept = comments.is_err();
     }
     Ok(Stored::Kept(comments))
 }

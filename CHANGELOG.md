@@ -49,6 +49,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   document deleted since the move no longer gets its old data back, and comments stored without a
   state are not replaced by an older state. A short lock whose file was removed before its maker
   locked it is taken again.
+- A draft's comments that could not be stored beside its copy are said in `<prefix>_run`'s
+  `document.warnings`, stored before the next call when they can be, and no longer dropped when a
+  later call fails and is taken back.
 - `DocumentStore::assign_new_file_id`: a host gives a file it just made an id of its own. An instance
   of a template has one, so it is never taken for a deleted document with the same content.
 - `kition-document-store`: a moved older store's data has a generation, so a writer that read

@@ -3308,6 +3308,9 @@ async fn headless_draft_preview(
 fn draft_json(view: &DocumentView, path: &str) -> Value {
     let mut answer = document_json(view);
     answer["path"] = Value::String(path.to_owned());
+    if !view.warnings.is_empty() {
+        answer["warnings"] = json!(view.warnings);
+    }
     answer
 }
 

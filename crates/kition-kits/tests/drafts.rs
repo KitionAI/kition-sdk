@@ -888,6 +888,42 @@ async fn a_copy_drafts_comments_outlive_an_idle_stop_of_their_kit() {
     assert_eq!(copy_bodies(workspace), ["First", "Second"], "kept as the kit stopped");
 }
 
+/// Comments of a copy that could not be stored are said to the agent, are not dropped by a later
+/// call that fails, and are stored once they can be.
+#[tokio::test]
+async fn a_failed_run_does_not_drop_comments_that_were_not_stored() {
+    let (kit, _) = copying_kit();
+    let failing = kit.path().join("failing");
+    let executable = kit.path().join("kition-example");
+    let launcher = std::fs::read_to_string(&executable).unwrap();
+    let mode = format!("KITION_KIT_MOCK_THREADS='fail-list:{}'", failing.display());
+    std::fs::write(&executable, launcher.replace("KITION_KIT_MOCK_THREADS=1", &mode)).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    let (mut server, _child) = start(workspace, &executable).await;
+    let comment = |body: &str| json!({ "command": "comment.add", "params": { "body": body } });
+    let run = |steps: Value| json!({ "path": "Plan.example", "draft": true, "steps": steps });
+
+    std::fs::write(&failing, "").unwrap();
+    let ran = server.tool("example_run", run(json!([comment("First")]))).await;
+    assert_eq!(ran["isError"], false, "{ran}");
+    let warnings = ran["structuredContent"]["document"]["warnings"].to_string();
+    assert!(warnings.contains("not stored yet"), "{ran}");
+
+    let broken = json!({ "command": "no.such.command", "params": {} });
+    let failed = server.tool("example_run", run(json!([comment("Second"), broken]))).await;
+    assert_eq!(failed["isError"], true, "{failed}");
+    assert_eq!(failed["structuredContent"]["completed"].as_array().map(Vec::len), Some(1), "said to stay: {failed}");
+    assert!(failed.to_string().contains("could not be rolled back"), "{failed}");
+
+    // Stored before the next call runs, which is then taken back whole.
+    std::fs::remove_file(&failing).unwrap();
+    let failed = server.tool("example_run", run(json!([comment("Third"), broken]))).await;
+    assert_eq!(failed["structuredContent"]["rolledBack"].as_array().map(Vec::len), Some(1), "{failed}");
+    assert_eq!(copy_bodies(workspace), ["First", "Second"]);
+}
+
 /// Two sessions work on one draft. One that holds an older document of it neither stores it over the
 /// newer draft when its kit stops as idle, nor edits it: its next edit goes on from the newer one.
 #[tokio::test]
