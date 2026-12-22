@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-live-inspect-content
+feature: sdk.agent.live-editor
+intent: >-
+  An agent's inspect of a workbook or document open in an editor answers the rows or paragraphs its
+  target names (`range`, `cell`, `paragraphs`) as it does for a closed file, from the document in
+  the editor with its unsaved edits, or from the agent's draft there. Only the headless path read
+  them, so with the file open the answer had no `content`. The read saves nothing, runs on the part
+  the target names, and is not sent to an editor whose kit has no such reader.
+layer: gate
+source:
+  kind: probe
+  from: an agent inspecting a range of a workbook open in an editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -q, -p, kition-kits, --test, live_editor, inspect_]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-22"
+timeout_s: 600

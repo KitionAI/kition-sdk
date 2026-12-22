@@ -1533,6 +1533,7 @@ features:
       - sdk.gateway.page/unit
       - sdk.gateway.page/e2e
       - regressions/issue-editor-only-kit-tools
+      - regressions/issue-live-inspect-content
     since: "2026-11-16"
   - id: sdk.agent.required-params
     title: A kit that opts in publishes as required the parameters its notation leaves without a default and not optional; the gate refuses a call missing one with invalid-params naming it and where a value comes from; testing proves the opt-in both ways

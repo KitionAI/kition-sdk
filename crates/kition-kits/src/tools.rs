@@ -1569,13 +1569,50 @@ async fn part_content(kits: &KitManager, view: &DocumentView, input: &Value) -> 
     if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, "file.inspect", params).await
         && let Some(blocks) = executed.result.as_ref().and_then(|r| r.get("blocks")).and_then(Value::as_array)
     {
-        let span = target
-            .and_then(|t| t.get("paragraphs"))
-            .and_then(Value::as_array)
-            .map(|a| (a.first().and_then(Value::as_u64).unwrap_or(0) as usize, a.get(1).and_then(Value::as_u64).map(|n| n as usize)));
-        return Some(document_content(blocks, span));
+        return Some(document_content(blocks, paragraph_span(target)));
     }
     None
+}
+
+/// [`part_content`] from the file's open editor (A7), unsaved edits and all, or from the agent's
+/// draft in it: what the editor's `inspect` (`answer`, asked with `inspection`) goes with. The
+/// readers run through its `ai/run` in the part the inspect named and are never saved. They run
+/// only in an editor whose kit has them, so no other kit is sent a command it does not know:
+/// `sheet.read` is in the agent's commands; `file.inspect`, which is not offered to agents, has
+/// text to read where the document's details list `blocks`.
+async fn live_content(kits: &KitManager, document: &LiveDocument, inspection: &Value, answer: &Value, input: &Value) -> Option<Value> {
+    let target = input.get("target");
+    if target.and_then(|t| t.get("slide").or_else(|| t.get("page"))).is_some() {
+        return None;
+    }
+    let read = async |command: &str, params: Map<String, Value>| {
+        let mut step = json!({ "command": command, "params": params });
+        if let Some(context) = inspection.get("context") {
+            step["context"] = context.clone();
+        }
+        let mut run = json!({ "steps": [step], "save": false });
+        if inspection["draft"] == true {
+            run["draft"] = json!(true);
+        }
+        let ran = kits.bridge().call(document, "run", run).await.ok()?;
+        export::first_result(&ran).cloned()
+    };
+    if answer["document"]["details"]["blocks"].is_array() {
+        let result = read("file.inspect", Map::from_iter([("text".to_owned(), json!(true))])).await?;
+        return Some(document_content(result["blocks"].as_array()?, paragraph_span(target)));
+    }
+    let listed = kits.bridge().call(document, "commands", json!({ "query": "sheet.read" })).await.ok()?;
+    if !listed["commands"].as_array()?.iter().any(|command| command["id"] == "sheet.read") {
+        return None;
+    }
+    let (params, asked) = content_params(target);
+    Some(sheet_content(&read("sheet.read", params).await?, asked))
+}
+
+/// The first and last paragraph an inspect's `target.paragraphs` asks for, counted from 0.
+fn paragraph_span(target: Option<&Value>) -> Option<(usize, Option<usize>)> {
+    let asked = target?.get("paragraphs")?.as_array()?;
+    Some((asked.first().and_then(Value::as_u64).unwrap_or(0) as usize, asked.get(1).and_then(Value::as_u64).map(|n| n as usize)))
 }
 
 /// The parameters of the kit's `sheet.read` for an inspect's `target` (`range`, or the `cell` of a
@@ -3728,6 +3765,9 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
             let previews = if wants_preview { draft_preview(kits, kit, &document, &screenshot_request(input, false)?).await? } else { Vec::new() };
             let summary = answer["document"]["summary"].as_str().unwrap_or_default().to_owned();
             answer["live"] = Value::Bool(true);
+            if let Some(content) = live_content(kits, &document, &inspection, &answer, input).await {
+                answer["content"] = content;
+            }
             let state = take_editor_draft(&mut answer);
             say_draft(&mut answer, state);
             return Ok(KitToolOutput { previews, ..KitToolOutput::new(format!("Opened your draft of `{path}`: {summary}"), answer) });
@@ -3739,7 +3779,10 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
     }
     if let Some(document) = open {
         inspection.as_object_mut().unwrap().remove("draft");
-        let mut answer = kits.bridge().call(&document, "inspect", inspection).await?;
+        let mut answer = kits.bridge().call(&document, "inspect", inspection.clone()).await?;
+        if let Some(content) = live_content(kits, &document, &inspection, &answer, input).await {
+            answer["content"] = content;
+        }
         let rendered = if wants_preview { live_rendered_preview(kits, kit, &document, input, target_part(kit, input)).await? } else { None };
         let previews = match rendered {
             Some((previews, shows)) => {

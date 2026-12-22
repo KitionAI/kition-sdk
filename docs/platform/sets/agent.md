@@ -528,6 +528,10 @@ port (section 8.4) instead.
   between the agents' calls, which no call made, is the person's (when the
   editor's `kit.changed` said so) or `other`'s, so `basis`, `others` and the
   premise guard work on it as on a headless file.
+  `<prefix>_inspect` answers `content` (a workbook's rows, a document's
+  paragraphs: those its `target` names, else the first) from the document as
+  it is in the editor, unsaved edits included, as it does from the file: the
+  harness reads it with a `run` of the kit's reader that saves nothing.
   An editor that lists `outputs` answers the `kit/call` tool `take_output`
   (`{ output, draft? }`) with `{ data }`, the next chunk in base64 of a file
   the last `run` answered under a step's `outputs` (E16).

@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `<prefix>_inspect` of a workbook or document open in an editor answers `content`, the rows or
+  paragraphs its target names (`range`, `cell`, `paragraphs`), as it does for a closed file: from the
+  document in the editor, unsaved edits included, or from the agent's draft there.
 - `@kition/kit-editor`: a key held while the engine answers a click is no longer given to a text field
   that took the focus meanwhile: it goes back to where it was pressed. An Escape pressed on the canvas
   cleared the command typed right after it. A Backspace or Delete given back to the text sink reaches
