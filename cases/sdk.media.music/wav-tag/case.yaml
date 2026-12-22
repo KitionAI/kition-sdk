@@ -1,0 +1,16 @@
+format: 1
+id: sdk.media.music/wav-tag
+feature: sdk.media.music
+intent: >-
+  A WAV file can carry the tempos, meters and sections it was written with: it gives them back exactly, without its sound
+  being read, its beats are in the file's own time, other programs see its sections as cue points, the sound is where it
+  was, and a damaged or cut chunk makes it a recording like any other.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-source, filter: "music::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

@@ -20,6 +20,20 @@ and decoding. Editors own their timelines, rendering and export settings.
 | Edit timelines and their interchange formats (EDL, Final Cut Pro 7 XML, FCPXML, OpenTimelineIO, AAF, OMF) | [timeline](timeline), [interchange](interchange), [cfb](cfb) |
 | Test utilities | [testkit](testkit) |
 
+## Music in a WAV file
+
+A WAV file of a piece can say where its beats are (`kition_media_source::music`). After its `data`
+chunk come `cue ` and `LIST`/`adtl` chunks, which mark for any program where the sections start, and
+a `kmus` chunk, which holds the piece's `kdm.MusicMap` exactly:
+
+```json
+{ "format": 1, "origin": 0, "map": { "tempos": [], "meters": [], "sections": [] } }
+```
+
+`origin` is where in the music the file's first sample is, in ticks. A reader finds the chunk
+without reading the sound, and takes a file whose chunk is damaged or of another format as a
+recording without music.
+
 Pin all SDK dependencies to the same commit. Each Rust type then has one definition throughout
 the dependency graph.
 

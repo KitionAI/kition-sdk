@@ -14,6 +14,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   automation and latency compensation, what an instrument is, and a renderer and exporter of a score.
   A score gives the same samples in pieces of any size and on every platform; what that takes is in
   `kition_media_audio_dsp::math`.
+- `kition_media_source::music`: a WAV file can carry the tempos, meters and sections of its music
+  (a `kmus` chunk, with standard cue points beside it), read back without reading the sound.
 - An agent's batch in an open editor holds a lease for the objects its `create`, `set`, `delete` and
   other object operations write, and is refused while another session holds one of them. A kit names
   them with `useKitSession`'s `agentObjectScopes`; otherwise the batch holds the whole document.

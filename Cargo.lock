@@ -1785,6 +1785,7 @@ name = "kition-media-source"
 version = "0.2.11"
 dependencies = [
  "image",
+ "kition-kdm",
  "kition-media-color",
  "kition-media-frame",
  "kition-media-time",
