@@ -598,7 +598,13 @@ impl DocumentStore {
         }
         let bytes = index_bytes(entries)?;
         self.with_index(|index| {
-            let current = read_confined(&self.root, index)?.map(|current| sha256_hex(&current));
+            let current = read_confined(&self.root, index)?;
+            // Never written over: what does not read may be the only record of which file is which
+            // document.
+            if let Some(current) = &current {
+                parse_index(current)?;
+            }
+            let current = current.map(|current| sha256_hex(&current));
             if current.as_deref() != expected_version {
                 return Err(io::Error::other(INDEX_CONFLICT));
             }

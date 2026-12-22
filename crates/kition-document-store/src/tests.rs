@@ -1040,3 +1040,18 @@ fn says_when_stored_comments_do_not_read() {
     ok(fs::remove_file(folder.join("comments.json")));
     assert!(!ok(store.comments_lost(FILE)));
 }
+
+/// Naming its version does not make a damaged index one to write over.
+#[test]
+fn a_damaged_index_is_not_replaced_by_a_guarded_write() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    ok(store.assign_file_id("a.md"));
+    let path = root.join(".kition/data/index.json");
+    for damaged in [&b"garbage"[..], b"{\"format\":2,\"entries\":{}}"] {
+        ok(fs::write(&path, damaged));
+        let refused = store.write_index(&BTreeMap::new(), Some(&sha256_hex(damaged)));
+        assert!(refused.err().is_some_and(|error| is_damaged(&error)));
+        assert_eq!(ok(fs::read(&path)), damaged);
+    }
+}
