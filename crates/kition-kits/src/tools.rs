@@ -6413,6 +6413,8 @@ mod tests {
     /// (KHP A29): out of the workspace, through `..`, through a symbolic link out or with a hidden
     /// segment, and with an extension the parameter does not take, it is `not-allowed` at the step,
     /// whether the file exists or not.
+    /// The symbolic link is made the Unix way, so this test runs on Unix.
+    #[cfg(unix)]
     #[test]
     fn a_file_parameter_outside_the_workspace_is_not_allowed() {
         let root = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
