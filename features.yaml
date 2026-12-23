@@ -997,6 +997,7 @@ features:
       - regressions/issue-replacement-plan-ids
       - regressions/issue-premise-plan-earlier-steps
       - regressions/issue-premise-plan-invalid-step
+      - regressions/issue-open-document-premise-ids
     since: "2026-11-16"
   - id: sdk.agent.editing-guides
     title: Agent plugin editing skills match their kit's current guide
@@ -1173,6 +1174,7 @@ features:
       - regressions/issue-unkept-comments-rollback
       - sdk.agent.headless-runs/atomic-run
       - sdk.agent.headless-runs/changed-outside
+      - regressions/issue-unsaved-run-at-session-end
       - sdk.agent.headless-runs/run-target
       - sdk.agent.headless-runs/photo-create-source
       - sdk.agent.headless-runs/guard-off-outside
