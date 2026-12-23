@@ -113,7 +113,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   at the pitch of its notes (`Instrument::set_sound`, `Part::sound`). `Renderer::with_sounds` and
   `Export::with_sounds` are given the `Sounds` a score names, and `Live::set_sound` takes one, changes it or
   forgets it while the music plays. A `Plan`'s bytes are of format 2. The worklet takes a sound in parts
-  (`music_sound_begin`, `_input`, `_write`, `_end`, `_forget`), at most 90 minutes in all.
+  (`music_sound_begin`, `_input`, `_write`, `_end`, `_forget`), at most 90 minutes in all. `music_is_replacing`
+  tells whether a big plan is still on its way: a live note for a strip only it has waits until it is there.
 - `kition_media_music::Live`: a strip that an edit adds comes in where the music is. Its part was played
   from the start of the piece, also while the music stood.
 - `kition_media_music::Live`: a stop ends the one shots of samplers within 50 milliseconds, those played by

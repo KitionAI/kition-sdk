@@ -22,6 +22,8 @@
 //!   }
 //!   x.music_sound_end()
 //! }
+//! // A big plan takes some blocks to be heard: live notes meant for its strips wait until this is 0.
+//! x.music_is_replacing()
 //! // In process():
 //! const at = x.music_process(left.length)
 //! left.set(new Float32Array(x.memory.buffer, at, left.length))

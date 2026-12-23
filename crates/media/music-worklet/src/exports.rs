@@ -115,6 +115,13 @@ pub extern "C" fn music_position() -> f64 {
     with(|worklet| worklet.live.position() as f64)
 }
 
+/// Whether the newest plan is still on its way to be heard (1) or it is heard already (0). Until then a
+/// live note finds the strips of the plan before.
+#[unsafe(no_mangle)]
+pub extern "C" fn music_is_replacing() -> u32 {
+    with(|worklet| u32::from(worklet.live.is_replacing()))
+}
+
 /// How many strips the newest plan has.
 #[unsafe(no_mangle)]
 pub extern "C" fn music_strips() -> usize {

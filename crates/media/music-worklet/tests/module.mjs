@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 
 const module = new WebAssembly.Module(readFileSync(process.argv[2]))
 assert.deepEqual(WebAssembly.Module.imports(module), [], 'it needs nothing')
-const names = ['input', 'load', 'play', 'seek', 'loop', 'note_on', 'note_off', 'click', 'process', 'position', 'strips', 'peaks',
+const names = ['input', 'load', 'play', 'seek', 'loop', 'note_on', 'note_off', 'click', 'process', 'position', 'is_replacing', 'strips', 'peaks',
   'sound_begin', 'sound_input', 'sound_write', 'sound_end', 'sound_forget']
 const functions = WebAssembly.Module.exports(module).filter(({ kind }) => kind === 'function').map(({ name }) => name)
 assert.deepEqual(functions.filter((name) => name.startsWith('music_')).sort(), names.map((name) => `music_${name}`).sort())
@@ -109,6 +109,24 @@ for (const count of [5_000, 200_000]) {
   const longest = Math.max(...blocks)
   console.log(`${count} notes in no order: load ${taken.toFixed(2)} ms, longest block ${longest.toFixed(2)} ms, blocks over 0.1 ms ${blocks.filter((time) => time > 0.1).length}`)
   assert.ok(longest < 5, `${longest} ms`)
+}
+
+// A key pressed while a big plan is on its way is not heard; one pressed when the module says that it is there is.
+{
+  x.music_play(0)
+  loudest(1_000)
+  assert.equal(load(plan([])), 0)
+  loudest(2)
+  assert.equal(x.music_is_replacing(), 0)
+  assert.equal(load(many(200_000)), 0)
+  assert.equal(x.music_is_replacing(), 1)
+  let blocks = 0
+  for (; x.music_is_replacing() && blocks < 1_000; blocks++) x.music_process(128)
+  assert.ok(blocks > 1 && blocks < 1_000, `${blocks} blocks`)
+  assert.equal(loudest(10), 0)
+  x.music_note_on(1, 60, 60, 1)
+  assert.ok(loudest(20) > 0.02)
+  x.music_note_off(1, 60)
 }
 
 // A recording of five minutes, in parts as the editor sends them. Its key does not fit in 32 bits.
