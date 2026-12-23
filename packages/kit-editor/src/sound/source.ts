@@ -4,11 +4,14 @@ export type SoundSource = {
   rate: number | Promise<number>
   /** 2 when not given. */
   channels?: number
-  /** Where it ends, in seconds: nothing is read from there on. */
+  /** Where it ends, in seconds: nothing is heard from there on. */
   end?: number
+  /** The stretch that repeats, in seconds: a play that is before its end goes round it. Looked at when a play starts, and when it is told of a change. */
+  loop?: { from: number; to: number } | null
   /**
    * `frames` of it from `at` (seconds) on, the channels of each frame side by side; fewer where it ends.
-   * `null`, or a refusal, is a stretch without sound.
+   * `null`, or a refusal, is a stretch without sound. Stretches are read one after another, but of a sound
+   * whose rate is not the output's a little before and after each is read too.
    */
   read: (at: number, frames: number) => Promise<Float32Array | null> | Float32Array | null
 }

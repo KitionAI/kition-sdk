@@ -17,6 +17,7 @@ function fakeContext() {
     destination: {},
     nodes,
     suspended: 0,
+    resumed: 0,
     createGain: () => ({ gain: { value: 1, setTargetAtTime() {} }, connect() {} }),
     createBuffer: (channels: number, frames: number) => {
       const data = Array.from({ length: channels }, () => new Float32Array(frames))
@@ -45,7 +46,9 @@ function fakeContext() {
       return node
     },
     addEventListener: (_: string, listener: () => void) => listeners.push(listener),
-    resume: async () => undefined,
+    resume: async () => {
+      context.resumed += 1
+    },
     suspend: async () => {
       context.suspended += 1
     },
@@ -174,15 +177,11 @@ describe('SoundPlayer', () => {
     expect(asked).toEqual([{ at: 0, frames: RATE / 2 }, { at: 0.5, frames: RATE / 4 }])
     player.stop()
     const samples = Float32Array.from({ length: 9 }, (_, index) => index)
-    player.start(wholeSound(samples, 3, 2), 0)
+    player.start(wholeSound(samples, 3, RATE), 0)
     await settle()
     advance(60)
     player.elapsed()
-    expect(context.nodes.map(({ data }) => data.map((channel) => [...channel]))).toEqual([
-      [[0], [1], [2]],
-      [[3], [4], [5]],
-      [[6], [7], [8]],
-    ])
+    expect(context.nodes.map(({ data }) => data.map((channel) => [...channel]))).toEqual([[[0, 3, 6], [1, 4, 7], [2, 5, 8]]])
     player.stop()
   })
 
@@ -255,6 +254,96 @@ describe('SoundPlayer', () => {
     advance(500)
     expect(player.elapsed()!).toBeGreaterThan(0.4)
     expect(chunks).toHaveLength(0)
+    player.stop()
+  })
+
+  it('goes round a loop without a gap, and says where in it the play is', async () => {
+    const { context, player, advance, settle, chunks } = setup()
+    const { source, asked } = fakeSource({ loop: { from: 1, to: 1.6 }, end: 5 })
+    player.start(source, 1.5)
+    await settle()
+    // To the end of the loop, and then from its start in pieces of half a second at most.
+    expect(asked.slice(0, 4).map(({ at, frames }) => [at, frames / RATE])).toEqual([[1.5, 0.1], [1, 0.5], [1.5, 0.1], [1, 0.5]])
+    advance(100)
+    player.elapsed()
+    expect(player.position()).toBeCloseTo(1.52, 9)
+    for (const [index, chunk] of chunks.slice(1).entries()) {
+      const before = chunks[index]!
+      expect(chunk.when).toBeCloseTo(before.when + before.samples.length / 2 / RATE, 9)
+    }
+    advance(100)
+    expect(player.position()).toBeCloseTo(1.02, 9)
+    expect(player.elapsed()).toBeCloseTo(0.12, 9)
+    expect(player.timeOf(1.1)).toBeCloseTo(context.currentTime + 0.08, 9)
+    advance(600)
+    expect(player.position()).toBeCloseTo(1.02, 9)
+    player.stop()
+    expect(player.position()).toBeNull()
+  })
+
+  it('takes a loop that changes from where the play is, and plays on to the end from behind it', async () => {
+    const { player, advance, settle } = setup()
+    const { source, asked } = fakeSource({ loop: { from: 0, to: 1 }, end: 3 })
+    player.start(source, 0.5)
+    await settle()
+    advance(880)
+    expect(player.position()).toBeCloseTo(0.3, 9)
+    source.loop = { from: 0.2, to: 0.6 }
+    player.changed()
+    await settle()
+    expect(player.position()).toBeCloseTo(0.3, 9)
+    advance(400)
+    expect(player.position()).toBeCloseTo(0.3, 9)
+    source.loop = { from: 0, to: 0.1 }
+    player.changed()
+    await settle()
+    expect(asked.at(-1)!.at).toBeGreaterThan(0.6)
+    advance(400)
+    expect(player.position()).toBeCloseTo(0.7, 9)
+    player.stop()
+  })
+
+  it('starts a play that follows another on the audio clock at once', async () => {
+    const { context, player, advance, settle, chunks } = setup()
+    player.start(fakeSource().source, 0)
+    await settle()
+    advance(500)
+    player.elapsed()
+    const count = chunks.length
+    player.start(fakeSource().source, 2)
+    await settle()
+    expect(chunks[count]!.at).toBe(2)
+    expect(chunks[count]!.when).toBeCloseTo(context.currentTime + 0.08, 9)
+    advance(180)
+    expect(player.position()).toBeCloseTo(2.1, 9)
+    player.stop()
+  })
+
+  it('wakes a context that was just told to suspend and does not say so yet', async () => {
+    const { context, player } = setup()
+    player.start(fakeSource().source, 0)
+    player.stop()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(context).toMatchObject({ state: 'running', suspended: 1, resumed: 0 })
+    player.start(fakeSource().source, 0)
+    expect(context.resumed).toBe(1)
+    player.stop()
+  })
+
+  it('brings a sound of another rate to the rate of the output, as one sound', async () => {
+    const { player, advance, settle, chunks } = setup()
+    const rate = 44_100
+    const wave = (at: number) => Math.sin(2 * Math.PI * 440 * at)
+    player.start(wholeSound(Float32Array.from({ length: 2 * rate }, (_, index) => wave(index / rate)), 1, rate), 0.25)
+    await settle()
+    advance(60)
+    player.elapsed()
+    expect(chunks.length).toBeGreaterThan(1)
+    for (const { at, rate: heard, samples } of chunks) {
+      expect(heard).toBe(RATE)
+      expect(samples.length).toBe(RATE / 2)
+      expect(Math.max(...samples.map((sample, index) => Math.abs(sample - wave(at + index / RATE))))).toBeLessThan(2e-3)
+    }
     player.stop()
   })
 

@@ -1,3 +1,4 @@
+import { Resampler } from './resample.ts'
 import type { SoundSource } from './source.ts'
 
 const CHUNK_SECONDS = 0.5
@@ -21,6 +22,7 @@ export type HeardChunk<Source extends SoundSource = SoundSource> = {
   at: number
   /** The time on the context's clock at which it begins to be heard. */
   when: number
+  /** The rate of the context. */
   rate: number
   /** The channels of each frame side by side. */
   samples: Float32Array
@@ -36,16 +38,19 @@ export type SoundPlayerOptions<Source extends SoundSource = SoundSource> = {
   onFailure?: (why: SoundFailure, source: Source) => void
 }
 
-/** A stretch that was read; `heard` is where in the source it begins. */
-type Chunk = { at: number; channels: number; rate: number; samples: Float32Array }
+/** A stretch that was read, at the rate of the context: `played` into the play, `at` in the source (both in frames). */
+type Chunk = { played: number; at: number; channels: number; samples: Float32Array }
 
-/** One play's sound: chunks scheduled from `from` on the shared context. */
+/** One play's sound: chunks scheduled one after another on the shared context. Places are counted in the frames of its rate. */
 type Stream<Source> = {
   source: Source
-  from: number
-  /** Wall time (ms) at which `from` is heard while the wall clock leads. */
+  /** Where in the source the play was when it was `since` in, and the stretch it goes round from there on. */
+  base: number
+  since: number
+  loop: { from: number; to: number } | null
+  /** Wall time (ms) at which the play begins to be heard while the wall clock leads. */
   wallOrigin: number
-  /** The context time at which `from` is heard; set once the context's clock moves. */
+  /** The context time at which it does; set once the context's clock moves. */
   audioOrigin: number | null
   /** The context's clock when the play started: the audio clock leads only once it has moved from here. */
   startedAt: number
@@ -53,8 +58,10 @@ type Stream<Source> = {
   seen: { at: number; wall: number }
   /** Set when the audio clock failed or stalled: wall time leads from then on, without sound. */
   stalled: boolean
-  /** Where the next stretch is read. */
+  /** How far into the play the next stretch is. */
   next: number
+  /** What brings the source to the rate of the context, when it has another. */
+  resampler: Resampler | null
   /** Counts the times the source changed: what was asked for before is not heard. */
   edition: number
   stopped: boolean
@@ -64,6 +71,12 @@ type Stream<Source> = {
   nodes: Set<AudioBufferSourceNode>
   /** Scheduled before the source changed: heard until the first new stretch is. */
   old: Set<AudioBufferSourceNode>
+}
+
+/** Where in the source a play is when it is `played` in, in frames. */
+function placeOf({ base, since, loop }: Pick<Stream<unknown>, 'base' | 'since' | 'loop'>, played: number) {
+  const at = base + played - since
+  return loop && at >= loop.to ? loop.from + ((at - loop.from) % (loop.to - loop.from)) : at
 }
 
 /**
@@ -78,6 +91,8 @@ type Stream<Source> = {
  * moves, going on from where wall time had got to; chunks read meanwhile wait for it. An audio
  * clock that stops running, or stands still for a second, hands back to wall time from where the
  * sound got to, stops the sound, and says why.
+ *
+ * A source with a `loop` goes round it without a gap; `position` says where in the source the play is.
  */
 export class SoundPlayer<Source extends SoundSource = SoundSource> {
   /** The context it plays on, for what is to share its clock: a `Microphone`. */
@@ -93,6 +108,10 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
   private readonly onFailure: (why: SoundFailure, source: Source) => void
   private stream: Stream<Source> | null = null
   private suspending: ReturnType<typeof setTimeout> | null = null
+  /** Set while the context is known to run and its clock to move: a play that follows another is on it at once. */
+  private leads = false
+  /** Set from when the context is told to suspend, which it says of itself only a moment later. */
+  private asleep = false
 
   constructor(options: SoundPlayerOptions<Source> = {}) {
     this.now = options.now ?? (() => performance.now())
@@ -101,7 +120,10 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
     this.gain = this.context.createGain()
     this.gain.gain.value = options.muted ? 0 : 1
     this.gain.connect(this.context.destination)
-    this.context.addEventListener('statechange', () => this.check())
+    this.context.addEventListener('statechange', () => {
+      if (this.context.state !== 'running') this.leads = false
+      this.check()
+    })
     this.resume()
   }
 
@@ -109,7 +131,22 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
   resume() {
     if (this.suspending != null) clearTimeout(this.suspending)
     this.suspending = null
-    if (this.context.state !== 'running') void this.context.resume().catch(() => undefined)
+    if (this.context.state === 'running' && !this.asleep) return
+    this.asleep = false
+    void this.context.resume().catch(() => undefined)
+  }
+
+  /** Seconds as whole frames of the context. */
+  private frames = (seconds: number) => Math.round(seconds * this.context.sampleRate)
+
+  /** The same time on a frame of the context: chunks that follow one another then join. */
+  private onFrame = (time: number) => this.frames(time) / this.context.sampleRate
+
+  /** The stretch a play that is at `base` goes round; none when it is behind it. */
+  private loopOf({ loop, end = Infinity }: Source, base: number) {
+    if (!loop) return null
+    const [from, to] = [this.frames(loop.from), this.frames(Math.min(loop.to, end))]
+    return to > from && base < to ? { from, to } : null
   }
 
   /** The context's clock, which `when` of a chunk is on. */
@@ -131,15 +168,20 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
     this.stop()
     this.resume()
     const now = this.now()
+    const time = this.context.currentTime
+    const base = this.frames(from)
     this.stream = {
       source,
-      from,
+      base,
+      since: 0,
+      loop: this.loopOf(source, base),
       wallOrigin: now + START_DELAY_SECONDS * 1000,
-      audioOrigin: null,
-      startedAt: this.context.currentTime,
-      seen: { at: -1, wall: now },
+      audioOrigin: this.leads ? this.onFrame(time + START_DELAY_SECONDS) : null,
+      startedAt: time,
+      seen: { at: time, wall: now },
       stalled: false,
-      next: from,
+      next: 0,
+      resampler: null,
       edition: 0,
       stopped: false,
       pumping: false,
@@ -153,14 +195,17 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
   }
 
   /**
-   * The source sounds different from now on (an edit while it plays): it is read again from where the
-   * play is. What was scheduled before is heard until the new sound is there.
+   * The source sounds different from now on (an edit while it plays), or has another end or loop: it is
+   * read again from where the play is. What was scheduled before is heard until the new sound is there.
    */
   changed() {
     const { stream } = this
     if (!stream || stream.stalled) return
     stream.edition += 1
-    stream.next = stream.from + (this.elapsed() ?? 0)
+    stream.next = this.frames(this.elapsed() ?? 0)
+    stream.base = placeOf(stream, stream.next)
+    stream.since = stream.next
+    stream.loop = this.loopOf(stream.source, stream.base)
     stream.waiting = []
     for (const node of stream.nodes) stream.old.add(node)
     stream.nodes.clear()
@@ -169,7 +214,7 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
     void this.pump(stream)
   }
 
-  /** Seconds played on wall time since `from` was due. */
+  /** Seconds played on wall time since the play was due. */
   private wallPlayed(stream: Stream<Source>) {
     return Math.max(0, (this.now() - stream.wallOrigin) / 1000)
   }
@@ -188,8 +233,9 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
     if (stream.audioOrigin == null) {
       if (this.context.state !== 'running' || time - stream.startedAt < MOVING_SECONDS) return
       const played = this.wallPlayed(stream)
-      stream.audioOrigin = time - played + (played > 0 ? 0 : START_DELAY_SECONDS)
+      stream.audioOrigin = this.onFrame(time - played + (played > 0 ? 0 : START_DELAY_SECONDS))
       stream.seen = { at: time, wall: now }
+      this.leads = true
       // What was read while wall time led is heard now, from where the picture is.
       const { waiting } = stream
       stream.waiting = []
@@ -204,6 +250,7 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
 
   /** The sound stops; wall time goes on from `played`, where the sound got to. */
   private giveUp(stream: Stream<Source>, played: number, why: SoundFailure) {
+    this.leads = false
     stream.stalled = true
     stream.wallOrigin = this.now() - played * 1000
     this.silence(stream)
@@ -219,11 +266,19 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
     return this.wallPlayed(stream)
   }
 
-  /** The context time at which `at` (seconds in the source) is due; `null` while the audio clock does not lead. */
+  /** Where in the source the play is, in seconds, inside its loop; `null` when nothing plays. A source that has ended is played on in silence. */
+  position(): number | null {
+    const { stream } = this
+    const played = this.elapsed()
+    return stream && played != null ? placeOf(stream, played * this.context.sampleRate) / this.context.sampleRate : null
+  }
+
+  /** The context time at which `at` (seconds in the source) is due, in this round of a loop; `null` while the audio clock does not lead. */
   timeOf(at: number): number | null {
     const { stream } = this
-    if (!stream || stream.audioOrigin == null || stream.stalled) return null
-    return stream.audioOrigin + (at - stream.from)
+    const position = this.position()
+    if (!stream || position == null || stream.audioOrigin == null || stream.stalled) return null
+    return stream.audioOrigin + (this.elapsed() ?? 0) + (at - position)
   }
 
   setMuted(muted: boolean) {
@@ -231,14 +286,15 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
   }
 
   /** Schedules a chunk on the audio clock; the part already past is dropped, so the sound never drifts. */
-  private schedule(stream: Stream<Source>, { at, channels, rate, samples }: Chunk) {
+  private schedule(stream: Stream<Source>, { played, at, channels, samples }: Chunk) {
     if (stream.audioOrigin == null) return
+    const rate = this.context.sampleRate
     const frames = Math.floor(samples.length / channels)
-    const due = stream.audioOrigin + (at - stream.from)
-    const late = Math.max(0, this.context.currentTime - due)
-    const skip = Math.round(late * rate)
+    const due = stream.audioOrigin + played / rate
+    // Whole frames, so what follows joins; what the clock is off by is no frame.
+    const skip = Math.ceil(Math.max(0, this.context.currentTime - due) * rate - 1e-3)
     if (skip >= frames) return
-    const when = due + late
+    const when = due + skip / rate
     const heard = samples.subarray(skip * channels)
     const buffer = this.context.createBuffer(channels, frames - skip, rate)
     for (let channel = 0; channel < channels; channel += 1) {
@@ -252,7 +308,7 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
     node.start(when)
     stream.nodes.add(node)
     node.onended = () => stream.nodes.delete(node)
-    this.onChunk?.({ source: stream.source, at: at + skip / rate, when, rate, samples: heard })
+    this.onChunk?.({ source: stream.source, at: (at + skip) / rate, when, rate, samples: heard })
   }
 
   /** What was scheduled before the source changed ends here. */
@@ -276,21 +332,21 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
     stream.pumping = true
     const { source } = stream
     const channels = source.channels ?? 2
-    const end = source.end ?? Infinity
     try {
       const rate = await Promise.resolve(source.rate).catch(() => 0)
-      while (rate > 0 && !stream.stopped && !stream.stalled && stream.next < end && stream.next < stream.from + (this.elapsed() ?? 0) + LOOKAHEAD_SECONDS) {
-        const { edition, next: at } = stream
-        const frames = Math.round(Math.min(CHUNK_SECONDS, end - at) * rate)
-        stream.next += CHUNK_SECONDS
+      while (rate > 0 && !stream.stopped && !stream.stalled && stream.next < this.frames((this.elapsed() ?? 0) + LOOKAHEAD_SECONDS)) {
+        const { edition, next: played } = stream
+        const at = placeOf(stream, played)
+        const frames = Math.min(this.frames(CHUNK_SECONDS), (stream.loop?.to ?? this.frames(source.end ?? Infinity)) - at)
         if (frames <= 0) break
-        const samples = await this.read(source, at, frames)
+        stream.next += frames
+        const samples = await this.read(stream, rate, channels, at, frames)
         if (stream.stopped || stream.stalled || edition !== stream.edition) continue
         this.check()
         if (!samples?.length) this.replace(stream, this.context.currentTime)
         // Until the audio clock leads, the chunk waits rather than being lost.
-        else if (stream.audioOrigin == null) stream.waiting.push({ at, channels, rate, samples })
-        else this.schedule(stream, { at, channels, rate, samples })
+        else if (stream.audioOrigin == null) stream.waiting.push({ played, at, channels, samples })
+        else this.schedule(stream, { played, at, channels, samples })
       }
     } finally {
       stream.pumping = false
@@ -298,9 +354,15 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
     if (!stream.stopped && !stream.stalled) stream.timer = setTimeout(() => void this.pump(stream), (CHUNK_SECONDS * 1000) / 2)
   }
 
-  private async read(source: Source, at: number, frames: number) {
+  /** `frames` of the source from `at` on, at the rate of the context. */
+  private async read(stream: Stream<Source>, rate: number, channels: number, at: number, frames: number) {
+    const { source } = stream
     try {
-      return await source.read(at, frames)
+      if (rate === this.context.sampleRate) return await source.read(at / rate, frames)
+      stream.resampler ??= new Resampler(rate, this.context.sampleRate)
+      const needs = stream.resampler.needs(at, frames)
+      const samples = await source.read(needs.first / rate, needs.frames)
+      return samples?.length ? stream.resampler.make(samples, channels, needs.first, at, frames) : null
     } catch {
       return null
     }
@@ -333,7 +395,10 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
     if (this.suspending != null) clearTimeout(this.suspending)
     this.suspending = setTimeout(() => {
       this.suspending = null
-      if (!this.stream && !this.awake && this.context.state === 'running') void this.context.suspend().catch(() => undefined)
+      if (this.stream || this.awake || this.context.state !== 'running') return
+      this.leads = false
+      this.asleep = true
+      void this.context.suspend().catch(() => undefined)
     }, 0)
   }
 

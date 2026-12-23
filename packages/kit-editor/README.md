@@ -355,11 +355,13 @@ Apache-2.0 ([LICENSE](https://github.com/KitionAI/kition-sdk/blob/main/LICENSE))
 neither React nor a document, so a kit's unit tests load it as it is.
 
 `SoundPlayer` plays a `SoundSource`, which is read half a second at a time a little ahead of what is
-heard. The sound's clock is the clock of the play (`elapsed()`), so pictures follow the sound; without
-an output that runs, wall time goes on in its place. `changed()` says that the source sounds different
-now, after an edit: it is read again from where the play is, with no gap. `onChunk` hears every
-stretch with the time it is heard at, for a meter. `wholeSound(samples, channels, rate)` is the source
-of a sound that is all there.
+heard. The sound's clock is the clock of the play (`elapsed()`), and `position()` says where in the
+source it is, so pictures follow the sound; without an output that runs, wall time goes on in its
+place. A source with a `loop` goes round it without a gap. `changed()` says that the source sounds
+different now, after an edit, or has another end or loop: it is read again from where the play is,
+with no gap. `onChunk` hears every stretch with the time it is heard at, for a meter.
+`wholeSound(samples, channels, rate)` is the source of a sound that is all there. A sound of any rate
+plays as one; the engine need not know the output's.
 
 ```ts
 import { SoundPlayer } from '@kition/sdk/editor/sound'
