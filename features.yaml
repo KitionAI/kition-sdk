@@ -3009,7 +3009,7 @@ features:
     priority: P1
     status: has
     paths: [tools/check-common.mjs, tools/check-common.test.mjs, tools/check-manifest.mjs, schemas/kit.schema.json, docs/platform/sets/common.md]
-    cases: [sdk.common.checker/kits-report, regressions/issue-palette-menu-entry, regressions/issue-optional-comment-panel]
+    cases: [sdk.common.checker/kits-report, sdk.common.checker/one-name-per-action, regressions/issue-palette-menu-entry, regressions/issue-optional-comment-panel]
     since: "2026-12-01"
   - id: sdk.editor.export
     title: "One export dialog, export button, File menu and print for every kit editor (KitCommon CM-F, CM-S1)"

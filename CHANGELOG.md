@@ -5,6 +5,13 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- KitCommon has rules for words: titles in menus are in Title Case (CM-T5), an ellipsis is "…" (CM-T6), and
+  undo, delete, select all, arrange and other shared actions have one name (CM-T7) and one Chinese
+  translation (CM-T8). `tools/check-common.mjs` reports them as warnings for now. It also names the context
+  menus of a kit that never uses `clipboardItems()` (CM-S4), and no longer takes a key of a kit's strings
+  (`t('comment.new')`) for a replaced command id.
+- KitCommon CM-S9: a kit whose field keeps its outliner or layer list on the right may keep it there, with an
+  entry in `commonExempt`.
 - A search of `<prefix>_commands` that finds only what a kit keeps for a person (`agent.editorOnly`) says so:
   `editorOnly` lists the commands, each with what an agent uses instead. It answered the closest commands by
   spelling, as if the kit could not do the thing at all. The refusal of a command or parameter that has no such

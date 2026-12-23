@@ -67,7 +67,7 @@ Two principles follow.
 ```
 
   A rule is not skipped silently: a rule that is neither met nor listed fails
-  the check.
+  the check. CM-T5 to CM-T8 are warnings for now (section 7).
 - **CM3** A kit MUST NOT provide an action of this set through another
   command id, another component, or a second entry that behaves differently.
   No aliases of the ids replaced by this set are kept.
@@ -463,7 +463,8 @@ it; `prefix`, `suffix` and `occurrence` are read only to find the place.
   order, before any other row, when the clicked thing can be cut or copied.
   A row runs the common command (`edit.cut`, ...) or the editor's own
   clipboard (a canvas that copies by itself, a page's selected text); either
-  way it is the same row in the same place.
+  way it is the same row in the same place. `clipboardItems()` of
+  `@kition/sdk/editor` draws the rows.
 - **CM-S5** Dialogs are the `Dialog` of `@kition/tessera/ui`. Buttons are
   right-aligned, Cancel before the primary button, which is last. A row that
   opens a dialog ends in "…".
@@ -501,7 +502,10 @@ it; `prefix`, `suffix` and `occurrence` are read only to find the place.
   search field: every word typed is found in a row's name, its group or its
   keys (`cmd+b`), and a search that finds nothing says so.
 - **CM-S9** Panels a person navigates with (pages, outline, layers, project)
-  are on the left; properties and comments are on the right.
+  are on the left; properties and comments are on the right. A kit whose
+  field keeps such a panel on the right (the outliner of a 3D scene, the
+  layer list of a drawing) MAY keep it there, and lists CM-S9 in
+  `commonExempt` with that reason.
 - **CM-S10** "Properties…" opens `PropertiesDialog`: the facts of the file
   and the metadata a person may change, from `file.properties`.
 - **CM-S11** The top bar is one quiet tool surface on the document's own
@@ -556,6 +560,68 @@ it; `prefix`, `suffix` and `occurrence` are read only to find the place.
   use "Download", "Output" or "Save" for an export, in any language.
 - **CM-T3** A thread is a "comment" in every kit. "Note" and "annotation"
   are not used for comment threads.
+- **CM-T5** The title of a command that a menu shows is in Title Case: every
+  word starts with a capital, except an article, a conjunction or a preposition
+  inside the title, which may stay small ("Bring to Front", "Paste without
+  Formatting"), and it does not end in a period. A command that no menu shows is not held to this.
+- **CM-T6** An ellipsis is the one character "…", never three periods. CM-S5
+  says which rows have one.
+- **CM-T7** These actions have one name in every kit, whatever the kit's field
+  calls them (not "Clear" for Delete, nor "Select None" for Deselect All). As
+  CM-T5, it holds for a command that a menu shows; one that no menu shows may
+  say what it acts on ("Duplicate Layers").
+
+| Action | Name |
+| --- | --- |
+| `edit.undo` | Undo |
+| `edit.redo` | Redo |
+| `edit.cut` | Cut |
+| `edit.copy` | Copy |
+| `edit.paste` | Paste |
+| `edit.delete` | Delete |
+| `edit.duplicate` | Duplicate |
+| `edit.selectAll` | Select All |
+| `edit.deselectAll` | Deselect All |
+| `arrange.bringToFront` | Bring to Front |
+| `arrange.bringForward` | Bring Forward |
+| `arrange.sendBackward` | Send Backward |
+| `arrange.sendToBack` | Send to Back |
+| `arrange.group` | Group |
+| `arrange.ungroup` | Ungroup |
+
+- **CM-T8** These terms have one Chinese (`zh-CN`) translation in every kit. A
+  word that means something else in a kit (a cut between two slides, a group in
+  a hierarchy) is not the term.
+
+| Term | `zh-CN` |
+| --- | --- |
+| Undo | 撤销 |
+| Redo | 重做 |
+| Duplicate | 创建副本 |
+| Select All | 全选 |
+| Deselect All | 取消选择 |
+| Bring to Front | 置于顶层 |
+| Bring Forward | 上移一层 |
+| Send Backward | 下移一层 |
+| Send to Back | 置于底层 |
+| Flip Horizontal | 水平翻转 |
+| Flip Vertical | 垂直翻转 |
+| Bold | 加粗 |
+| Italic | 倾斜 |
+| Underline | 下划线 |
+| Strikethrough | 删除线 |
+| Font Size | 字号 |
+| Align Left | 左对齐 |
+| Align Right | 右对齐 |
+| Link | 链接 |
+| Quality | 质量 |
+| Actual Size | 实际大小 |
+| No matches | 没有匹配项 |
+| Horizontal scroll | 横向滚动 |
+| Vertical scroll | 纵向滚动 |
+
+  `tools/check-common.mjs` reports CM-T5 to CM-T8 as warnings while the kits are
+  brought to them; they will fail a kit that declares the set after that.
 
 ## 8. The host
 
@@ -580,7 +646,10 @@ A kit conforms to `KitCommon 1.0` when:
    parameter names of section 3 for the functions the kit has; none of the
    replaced ids; `exports`, the accepted formats and the offered formats
    equal (CM-F4); no export dialog, comments panel, zoom control or find bar
-   of the kit's own in its editor source (CM3).
+   of the kit's own in its editor source (CM3). Its warnings name the titles,
+   names and translations that are not yet those of CM-T5 to CM-T8, and the
+   context menus of a kit that has clipboard commands and draws none with
+   `clipboardItems()` (CM-S4). CM-S9 is not checked.
 3. The shared editor test of `@kition/sdk/editor` passes on the kit's sample
    document: the entries, rows, order, buttons, notices and keys of CM-F,
    CM-C and CM-S. For a kit with exports, it types a file name and checks the host's request.

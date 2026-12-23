@@ -3,8 +3,9 @@
 // the ids and parameter names of the common commands (section 3) for the functions the kit has,
 // none of the ids the set replaced, `exports` equal to the formats `file.export` accepts (CM-F4),
 // and no export dialog, comments panel, zoom control or find bar of the kit's own in `web/src`
-// (CM3), and the frame's status bar left on (CM-S3). A rule the kit lists in `commonExempt` (CM2)
-// is reported as exempt.
+// (CM3), and the frame's status bar left on (CM-S3). The words of CM-T5 to CM-T8 (titles, ellipses,
+// the shared names and their Chinese terms) are warnings while the kits are brought to them. A rule
+// the kit lists in `commonExempt` (CM2) is reported as exempt.
 //
 //   node tools/check-common.mjs --repo <kit repository> [--module <engine dir>] [--commands <file>] [--json]
 //
@@ -164,6 +165,72 @@ export function unreachableActions(commands, ceded, paletteEntry = false) {
   return out
 }
 
+/** Actions with one name in every kit (CM-T7), beside those whose label is a shared string (CM-T1). */
+export const COMMON_NAMES = {
+  'edit.undo': 'Undo',
+  'edit.redo': 'Redo',
+  'edit.cut': 'Cut',
+  'edit.copy': 'Copy',
+  'edit.paste': 'Paste',
+  'edit.delete': 'Delete',
+  'edit.duplicate': 'Duplicate',
+  'edit.selectAll': 'Select All',
+  'edit.deselectAll': 'Deselect All',
+  'arrange.bringToFront': 'Bring to Front',
+  'arrange.bringForward': 'Bring Forward',
+  'arrange.sendBackward': 'Send Backward',
+  'arrange.sendToBack': 'Send to Back',
+  'arrange.group': 'Group',
+  'arrange.ungroup': 'Ungroup',
+}
+
+/** Terms with one Chinese (zh-CN) translation in every kit (CM-T8). */
+export const COMMON_TERMS = {
+  Undo: '撤销',
+  Redo: '重做',
+  Duplicate: '创建副本',
+  'Select All': '全选',
+  'Deselect All': '取消选择',
+  'Bring to Front': '置于顶层',
+  'Bring Forward': '上移一层',
+  'Send Backward': '下移一层',
+  'Send to Back': '置于底层',
+  'Flip Horizontal': '水平翻转',
+  'Flip Vertical': '垂直翻转',
+  Bold: '加粗',
+  Italic: '倾斜',
+  Underline: '下划线',
+  Strikethrough: '删除线',
+  'Font Size': '字号',
+  'Align Left': '左对齐',
+  'Align Right': '右对齐',
+  Link: '链接',
+  Quality: '质量',
+  'Actual Size': '实际大小',
+  'No matches': '没有匹配项',
+  'Horizontal scroll': '横向滚动',
+  'Vertical scroll': '纵向滚动',
+}
+
+/** Articles, conjunctions and prepositions, which stay small inside a title (CM-T5). */
+const SMALL_WORDS = new Set('a above across after against along among an and around as at before behind below between but by during for from in into nor of off on onto or out over per the through to under until up via vs with within without'.split(' '))
+
+/** Whether a title is in Title Case (CM-T5): every word but a small one inside it starts with a capital, and no period ends it. */
+export function isTitleCase(title) {
+  if (/[^.]\.$/.test(title)) return false
+  const words = String(title).replace(/(\.\.\.|…)$/, '').split(/\s+/).filter(Boolean)
+  return words.every((word, index) => {
+    // A number (`32-bit`), a file extension (`(.vpe)`) and a name with its own capitals (`iPad`) are as they are.
+    if (!/^[a-z]/.test(word.replace(/^["'“(]+/, '')) || /[A-Z]/.test(word)) return true
+    return index > 0 && index < words.length - 1 && SMALL_WORDS.has(word)
+  })
+}
+
+const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`
+
+/** The first `limit` of a list, and how many more there are. */
+const some = (list, limit = 8) => `${list.slice(0, limit).join(', ')}${list.length > limit ? ` and ${list.length - limit} more` : ''}`
+
 /** Files and components of a kit's own that stand for a shared one (CM3), with the rule of the action. */
 export const LOCAL_COPIES = [
   { pattern: /^(ExportDialog|ExportGroup|ExportPanel)$/, rule: 'CM-F7', shared: 'ExportDialog (useExport)' },
@@ -233,15 +300,26 @@ export async function engineCommands(dir, manifest) {
 const SOURCE = /\.(rs|ts|tsx|js|mjs)$/
 const TEST_PATH = /(^|\/)(tests?|__tests__|fixtures|e2e|benches|vendor|node_modules|target|dist|public)(\/|$)|\.(test|spec)\.[a-z]+$|_tests?\.rs$/
 
-function walk(dir, visit, base = dir) {
+function walk(dir, visit, base = dir, pattern = SOURCE) {
   if (!fs.existsSync(dir)) return
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name)
     const relative = path.relative(base, full).split(path.sep).join('/')
     if (entry.isDirectory()) {
-      if (!TEST_PATH.test(`${relative}/`)) walk(full, visit, base)
-    } else if (SOURCE.test(entry.name) && !TEST_PATH.test(relative)) visit(full, relative)
+      if (!TEST_PATH.test(`${relative}/`)) walk(full, visit, base, pattern)
+    } else if (pattern.test(entry.name) && !TEST_PATH.test(relative)) visit(full, relative)
   }
+}
+
+/**
+ * Whether the string at `match` is a key of the kit's strings, not a command id: an entry of a
+ * catalog (`'comment.new': 'New Comment'`, `['comment.new', 'New Comment', …]`), or what `t(…)` or a
+ * `label` names.
+ */
+function stringKey(text, match) {
+  const before = text.slice(Math.max(0, match.index - 120), match.index)
+  const after = text.slice(match.index + match[0].length, match.index + match[0].length + 24)
+  return (/(^|[{,\n])\s*$/.test(before) && /^\s*:\s*["'`]/.test(after)) || (/\[\s*$/.test(before) && /^\s*,\s*["'`][^"'`]*[A-Z ]/.test(after)) || /\bt\([^()]*$|\blabel:\s*$/.test(before)
 }
 
 /** Replaced ids written as strings in the kit's Rust and TypeScript sources, tests aside. */
@@ -252,7 +330,7 @@ function replacedInSources(repo) {
     walk(path.join(repo, root), (file, relative) => {
       const text = fs.readFileSync(file, 'utf8')
       for (const match of text.matchAll(ids)) {
-        if (!isReplaced(match[1])) continue
+        if (!isReplaced(match[1]) || (!file.endsWith('.rs') && stringKey(text, match))) continue
         const where = `${root}/${relative}`
         found.set(match[1], [...new Set([...(found.get(match[1]) ?? []), where])])
       }
@@ -272,6 +350,45 @@ function sharedStrings(repo) {
     if (keys.length) found.push(`web/src/${relative} (${[...new Set(keys)].join(', ')})`)
   })
   return found
+}
+
+/** Text in Chinese: Han characters and no Japanese kana. */
+const isChinese = (text) => /[\u4e00-\u9fff]/.test(text) && !/[\u3040-\u30ff]/.test(text)
+const bare = (text) => text.replace(/(\.\.\.|…+)$/, '').trim()
+
+/**
+ * The shared terms the kit's strings translate another way (CM-T8), as `{ term, chinese }`; `null`
+ * when `web/src` has no Chinese for any of them. Read from the catalogs as kits write them: the
+ * English text as the key (`'Select All': '全选'`), the English beside its Chinese (`'Select All',
+ * '全选'`), or one key in both languages. A key of several English texts (`label`) names none of
+ * them, and a single word under a key that says another thing (`cutout`) is not the action's: both
+ * are left alone.
+ */
+function otherTerms(repo) {
+  const english = new Map()
+  const chinese = new Map()
+  const said = []
+  const add = (map, key, value) => map.set(key, [...(map.get(key) ?? []), value])
+  walk(path.join(repo, 'web', 'src'), (file) => {
+    const text = fs.readFileSync(file, 'utf8')
+    for (const match of text.matchAll(/(?:(["'])((?:(?!\1)[^\\\n]|\\.)+)\1|([A-Za-z_]\w*))\s*:\s*(["'])((?:(?!\4)[^\\\n]|\\.)*)\4/g)) add(isChinese(match[5]) ? chinese : english, match[2] ?? match[3], match[5])
+    for (const match of text.matchAll(/(["'])([A-Z](?:(?!\1)[^\\\n])*)\1\s*,\s*(["'])((?:(?!\3)[^\\\n])*)\3/g)) if (isChinese(match[4])) said.push([match[2], match[4]])
+  }, undefined, /\.(tsx?|json)$/)
+  const flat = (text) => text.toLowerCase().replace(/[^a-z]/g, '')
+  let found = false
+  const other = new Map()
+  for (const [term, expected] of Object.entries(COMMON_TERMS)) {
+    const same = (text) => bare(text).toLowerCase() === term.toLowerCase()
+    const values = said.filter(([text]) => same(text)).map(([, value]) => value)
+    for (const [key, list] of chinese) {
+      const own = /\s/.test(term) || flat(key.split('.').pop() ?? '') === flat(term)
+      if (same(key) || (own && english.has(key) && english.get(key).every(same))) values.push(...list)
+    }
+    if (values.length) found = true
+    const wrong = [...new Set(values.map(bare))].filter((value) => value !== expected)
+    if (wrong.length) other.set(term, wrong)
+  }
+  return found ? [...other].sort(([a], [b]) => a.localeCompare(b, 'en')).map(([term, wrong]) => ({ term, chinese: wrong })) : null
 }
 
 /** Default author names in the kit's sources (`author: 'Kition Doc User'`): CM-C5 gives none (a warning). */
@@ -294,6 +411,18 @@ function ownClipboardRows(repo) {
     if (/['"`](edit\.(cut|copy|paste))['"`]|label=\{?['"`](Cut|Copy|Paste)['"`]/.test(text)) found.push(`web/src/${relative}`)
   })
   return found
+}
+
+/** The files under `web/src` that draw a context menu, when none of the kit's uses `clipboardItems` (CM-S4). */
+function menusWithoutClipboard(repo) {
+  const menus = []
+  let shared = false
+  walk(path.join(repo, 'web', 'src'), (file, relative) => {
+    const text = fs.readFileSync(file, 'utf8')
+    if (/\bclipboardItems\(/.test(text)) shared = true
+    if (/<ContextMenu\b/.test(text)) menus.push(`web/src/${relative}`)
+  })
+  return shared ? [] : menus.sort()
 }
 
 /** CM-T4 counts the palette opener the kit wires in editor source, including one forwarded to a menu by ref. */
@@ -515,8 +644,32 @@ export async function checkCommon(repo, options = {}) {
   const shadowing = sharedStrings(repo)
   note('CM-T1', shadowing.length ? 'fail' : 'pass', shadowing.length ? `kit strings define shared ones (createKitStrings leaves them out): ${shadowing.join('; ')}` : undefined)
 
-  // CM-S4: a context menu starts with clipboardItems' rows; one that draws its own is a warning.
+  // CM-T5 to CM-T7: the titles of the commands a menu shows. Warnings until the kits are brought to them.
+  if (!commands) for (const rule of ['CM-T5', 'CM-T6', 'CM-T7']) note(rule, 'unchecked', 'no command list')
+  else {
+    const titled = commands.filter((command) => Array.isArray(command.menu) && command.menu.length > 0 && typeof command.title === 'string')
+    const list = (found) => some(found.map((command) => `${command.id} "${command.title}"`))
+    const cased = titled.filter((command) => !isTitleCase(command.title))
+    note('CM-T5', cased.length ? 'warn' : 'pass', cased.length ? `${plural(cased.length, 'command title is', 'command titles are')} not in Title Case: ${list(cased)}` : undefined)
+    const dotted = titled.filter((command) => command.title.includes('...'))
+    note('CM-T6', dotted.length ? 'warn' : 'pass', dotted.length ? `${plural(dotted.length, 'command title has', 'command titles have')} three periods, not "…": ${list(dotted)}` : undefined)
+    note('CM-T7', 'pass')
+    for (const command of titled) {
+      const name = Object.hasOwn(COMMON_NAMES, command.id) ? COMMON_NAMES[command.id] : null
+      if (name && bare(command.title) !== name) note('CM-T7', 'warn', `${command.id} is "${command.title}": its name in every kit is "${name}"`)
+    }
+  }
+
+  // CM-T8: the shared terms in Chinese. A warning too.
+  const terms = otherTerms(repo)
+  note('CM-T8', terms === null ? 'n/a' : terms.length ? 'warn' : 'pass')
+  for (const { term, chinese } of terms ?? []) note('CM-T8', 'warn', `"${term}" is ${chinese.join(' and ')}: ${COMMON_TERMS[term]} in every kit`)
+
+  // CM-S4: a context menu starts with clipboardItems' rows; one that draws its own is a warning,
+  // and so is a kit with a clipboard whose menus never use them.
   const ownRows = ownClipboardRows(repo)
+  const unshared = !ownRows.length && ['edit.cut', 'edit.copy', 'edit.paste'].some(has) ? menusWithoutClipboard(repo) : []
+  if (unshared.length) note('CM-S4', 'warn', `no context menu starts with clipboardItems() (${some(unshared)})`)
   note('CM-S4', ownRows.length ? 'warn' : 'pass', ownRows.length ? `${ownRows.join(', ')} draw clipboard rows of their own: start the menu with clipboardItems()` : undefined)
 
   // CM-S3: every editor has the frame's status bar (a person may hide it; the kit does not).

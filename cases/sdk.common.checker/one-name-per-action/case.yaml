@@ -1,0 +1,25 @@
+format: 1
+id: sdk.common.checker/one-name-per-action
+feature: sdk.common.checker
+intent: >-
+  tools/check-common.mjs warns about the words of a kit that differ from KitCommon 1.0: a menu
+  command's title that is not in Title Case (CM-T5) or ends in three periods (CM-T6), another name
+  (CM-T7) or Chinese translation (CM-T8) for a shared action, and context menus without the shared
+  clipboard rows (CM-S4). The names and terms it checks are the ones the standard lists, and a key
+  of the kit's strings is no command id.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: SDK tool tests (KitCommon 1.0, task ui-audit-1223)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/check-common.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-23"

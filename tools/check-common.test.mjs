@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { checkCommon, parameterFormats } from './check-common.mjs'
+import { checkCommon, COMMON_NAMES, COMMON_TERMS, isTitleCase, parameterFormats } from './check-common.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const dirs = []
@@ -278,5 +278,71 @@ describe('check-common, round 13', () => {
     const other = kit({ manifest: { common: '1.0' }, commands: [...BASE, EXPORT, find, replace({ keep: { type: 'boolean' } })] })
     const report = await checkCommon(other, { commands: path.join(other, 'commands.json') })
     expect(report.rules.find((rule) => rule.rule === 'CM-S7').messages).toEqual(['edit.replace takes "keep", which is not one of its common parameters (text, replacement, matchCase, wholeWord, all, stay)'])
+  })
+})
+
+describe('check-common, words (ui-audit-1223)', () => {
+  const shown = (id, title) => ({ ...command(id), title, menu: ['Edit'] })
+  const check = async (options) => {
+    const dir = kit(options)
+    return checkCommon(dir, { commands: path.join(dir, 'commands.json') })
+  }
+  const rule = (report, name) => report.rules.find((item) => item.rule === name)
+
+  it('reads Title Case: small words stay small inside a title, and names keep their own capitals', () => {
+    for (const title of ['Bring to Front', 'Paste without Formatting', 'Save As…', 'Spelling & Grammar', 'Sync with iPad Notes', 'Add Anchor (Pen)', '100%', 'Install Plug-in…', '32-bit Preview Options…', 'Vanishing Point (.vpe)', 'Move between Layers']) expect(isTitleCase(title), title).toBe(true)
+    for (const title of ['Bring to front', 'bring to Front', 'Track this Property', 'Smart fill', 'Fit To frame…', 'Turn on', 'New Page.']) expect(isTitleCase(title), title).toBe(false)
+  })
+
+  it('warns about a menu command whose title is not in Title Case, and leaves a command no menu shows alone (CM-T5)', async () => {
+    const report = await check({ commands: [...BASE, EXPORT, shown('art.insert', 'Art text'), shown('page.add', 'New Page'), { ...command('page.read'), title: 'Read the page' }] })
+    expect(rule(report, 'CM-T5')).toMatchObject({ status: 'warn', messages: ['1 command title is not in Title Case: art.insert "Art text"'] })
+    expect(rule(await check(), 'CM-T5').status).toBe('pass')
+  })
+
+  it('warns about three periods in place of an ellipsis (CM-T6)', async () => {
+    const report = await check({ commands: [...BASE, EXPORT, shown('table.add', 'Table... (Old)'), shown('file.place', 'Place…')] })
+    expect(rule(report, 'CM-T6')).toMatchObject({ status: 'warn', messages: ['1 command title has three periods, not "…": table.add "Table... (Old)"'] })
+  })
+
+  it('warns about another name for a shared action (CM-T7)', async () => {
+    const report = await check({ commands: [...BASE, EXPORT, shown('edit.delete', 'Clear'), shown('edit.selectAll', 'Select All'), shown('edit.deselectAll', 'Select None'), { ...command('edit.duplicate'), title: 'Duplicate Layers' }] })
+    expect(rule(report, 'CM-T7')).toMatchObject({ status: 'warn', messages: ['edit.delete is "Clear": its name in every kit is "Delete"', 'edit.deselectAll is "Select None": its name in every kit is "Deselect All"'] })
+  })
+
+  it('warns about another Chinese word for a shared term, by the English text or by the key of both (CM-T8)', async () => {
+    const files = {
+      'web/src/strings.ts': "export const ZH = { 'Select All': '全部选择', 'Send to Back…': '置于底层…', bold: '粗体', group: '组', cutout: '切换' }\nexport const EN = { bold: 'Bold', group: 'Group', cutout: 'Quality' }",
+      'web/src/locales/en-US/menu.json': '{ "cm.forward": "Bring Forward" }',
+      'web/src/locales/zh-CN/menu.json': '{ "cm.forward": "前移一层" }',
+      'web/src/strings.test.ts': "const T = { 'Redo': '再来' }",
+      // Another language in Han characters, and one key of many labels, are no translations of a term.
+      'web/src/ja.ts': "export const JA = { 'Undo': '元に戻す' }",
+      'web/src/rows.ts': "const ROWS = [{ label: 'Bring to Front' }, { label: 'Open' }]\nconst ROWS_ZH = [{ label: '打开' }]",
+    }
+    expect(rule(await check({ files }), 'CM-T8')).toMatchObject({ status: 'warn', messages: ['"Bold" is 粗体: 加粗 in every kit', '"Bring Forward" is 前移一层: 上移一层 in every kit', '"Select All" is 全部选择: 全选 in every kit'] })
+    expect(rule(await check(), 'CM-T8').status).toBe('n/a')
+  })
+
+  it('lists in the standard the names and terms it checks', () => {
+    const page = fs.readFileSync(path.join(root, 'docs/platform/sets/common.md'), 'utf8')
+    for (const [id, name] of Object.entries(COMMON_NAMES)) expect(page, id).toContain(`| \`${id}\` | ${name} |`)
+    for (const [term, chinese] of Object.entries(COMMON_TERMS)) expect(page, term).toContain(`| ${term} | ${chinese} |`)
+  })
+
+  it('warns when a kit with a clipboard draws every context menu without the shared rows (CM-S4)', async () => {
+    const files = { 'web/src/LayerMenu.tsx': '<ContextMenu at={at}>{rows}</ContextMenu>', 'web/src/KeyMenu.tsx': '<ContextMenu at={at}>{keys}</ContextMenu>' }
+    const clipboard = [...BASE, EXPORT, command('edit.copy'), command('edit.paste')]
+    expect(rule(await check({ files, commands: clipboard }), 'CM-S4')).toMatchObject({ status: 'warn', messages: ['no context menu starts with clipboardItems() (web/src/KeyMenu.tsx, web/src/LayerMenu.tsx)'] })
+    expect(rule(await check({ files }), 'CM-S4').status).toBe('pass')
+    expect(rule(await check({ files: { ...files, 'web/src/CanvasMenu.tsx': '<ContextMenu at={at}>{clipboardItems()}</ContextMenu>' }, commands: clipboard }), 'CM-S4').status).toBe('pass')
+  })
+
+  it('does not take a key of the kit strings for a replaced command id (CM-C2)', async () => {
+    const files = { 'web/src/strings.ts': "export const EN = { 'comment.new': 'New Comment' }", 'web/src/Pin.tsx': "<Button label={t('comment.new')} />" }
+    expect(status(await check({ files }), 'CM-C2')).not.toBe('fail')
+    expect(status(await check({ files: { 'web/src/Pin.tsx': "t(existing ? 'comment.edit' : 'comment.new')" } }), 'CM-C2')).not.toBe('fail')
+    expect(status(await check({ files: { 'web/src/Pin.tsx': "run('comment.new')" } }), 'CM-C2')).toBe('fail')
+    expect(status(await check({ files: { 'web/src/Pin.tsx': "run(old ? 'comment.new' : 'comment.add')" } }), 'CM-C2')).toBe('fail')
   })
 })
