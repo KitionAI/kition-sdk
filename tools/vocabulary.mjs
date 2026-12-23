@@ -1067,6 +1067,13 @@ export function sharedForm({ name, path }, concepts, word) {
   return null
 }
 
+/**
+ * The stored length of something that sounds in clock time in a kit whose time follows the tempo
+ * (music, in beats): the types the kit's units name (`clockTypes`: `Recording`). It is declared in
+ * the kit's clock unit (`wallClock`); every other length there, a note's or a clip's, is in beats.
+ */
+const clockLength = (e, kitUnits) => Boolean(kitUnits.clockTypes?.includes(e.typeName)) && e.side === 'storage' && /^duration$|Duration$/.test(e.name ?? '')
+
 /** Unit verdicts for one entry against the kit's units: `[{current, target, severity, check, note}]`. */
 export function unitVerdicts(e, kitUnits, concepts) {
   const out = []
@@ -1101,7 +1108,8 @@ export function unitVerdicts(e, kitUnits, concepts) {
     } else if (cat === 'ratio') {
       if (u === 'percent') out.push({ current: 'percent', target: 'ratio (0-1)', severity, check: 'ratio', note: from })
     } else if (cat === 'music') {
-      if (u !== 'beat') out.push({ current: u, target: 'beat', severity, check: 'music', note: `${from}; a kit declares a position in music in beats (kdm.Beat) and Kition shows it to an agent in quarter notes` })
+      if (clockLength(e, kitUnits)) out.push({ current: u, target: kitUnits.wallClock, severity, check: 'time', note: `${from}; how long a ${e.typeName} sounds does not follow the tempo` })
+      else if (u !== 'beat') out.push({ current: u, target: 'beat', severity, check: 'music', note: `${from}; a kit declares a position in music in beats (kdm.Beat) and Kition shows it to an agent in quarter notes` })
     } else if (cat === 'time') {
       if (!e.unitDeclared && !(e.kind === 'time' || TIME_NAME.test(e.owner ?? '')) ) continue
       if (RATE_NAME.test(e.owner ?? '')) continue
@@ -1110,10 +1118,8 @@ export function unitVerdicts(e, kitUnits, concepts) {
       // (duration, start, end, delay, time) are on the timeline, in ticks; a command's parameter or
       // read declared ms is a wall-clock time.
       if (u === kitUnits.wallClock && e.unitDeclared && e.side !== 'storage' && e.side !== 'shared' && !TIMELINE_NAME.test(e.name ?? e.owner ?? '')) continue
-      // Where the kit's time follows the tempo (music, in beats), how long a sound file is does not: a
-      // stored length is then clock time, declared in the kit's unit for it. A position stays in beats.
-      if (kitUnits.time === 'beat' && u === kitUnits.wallClock && e.unitDeclared && e.side === 'storage' && /^duration$|Duration$/.test(e.name ?? '')) continue
-      if (u !== kitUnits.time) out.push({ current: u, target: kitUnits.time, severity, check: 'time', note: u === 's' && kitUnits.time === 'tick' && e.side !== 'storage' ? `${from}; a film or motion command declares ticks (unit tick) and Kition shows each time to an agent as one JSON number of seconds; a {seconds} form is refused at that boundary` : from })
+      if (u === kitUnits.wallClock && e.unitDeclared && clockLength(e, kitUnits)) continue
+      if (u !== kitUnits.time) out.push({ current: u, target: clockLength(e, kitUnits) ? kitUnits.wallClock : kitUnits.time, severity, check: 'time', note: u === 's' && kitUnits.time === 'tick' && e.side !== 'storage' ? `${from}; a film or motion command declares ticks (unit tick) and Kition shows each time to an agent as one JSON number of seconds; a {seconds} form is refused at that boundary` : from })
     }
   }
   if (e.direction === 'counterClockwise' && !kitUnits.angle3d) {

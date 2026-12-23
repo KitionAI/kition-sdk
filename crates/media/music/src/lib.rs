@@ -29,5 +29,5 @@ pub use kition_media_synth as synth;
 pub use live::Live;
 pub use plan::{Click, Plan, PlanError};
 pub use renderer::{MakeInstrument, Renderer};
-pub use score::{Part, PartNote, Score, ScoreError, Take};
+pub use score::{MAX_HELD, Part, PartNote, Score, ScoreError, Take};
 pub use takes::Sounds;

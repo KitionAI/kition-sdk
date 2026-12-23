@@ -9,7 +9,7 @@ intent: >-
   goes on; live notes are heard through their strip; a metronome clicks on its samples beside the mix.
 layer: gate
 dimension: function
-source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+source: { kind: synthetic, from: scores, notes and sounds the tests make, license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-media-music, test: live }

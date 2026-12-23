@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-music-export-silence
+feature: sdk.media.music
+intent: >-
+  An export goes on while a one shot still plays, also through a silence in the middle of its sound, up to the
+  longest end an export has.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music, test: takes, filter: an_export_waits_for_a_one_shot_that_is_silent_for_a_while }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-music-plan-memory
+feature: sdk.media.music
+intent: >-
+  A plan that would need more memory than a song ever does, for the notes of a chord or for the lines of its
+  effects, is refused where it is loaded and the one before goes on; what the limit counts is what the effects
+  really ask for, and one within it never allocates while it plays.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music-worklet, test: real_time, filter: a_chord_has_its_room_or_is_refused }
+  - cargo-test: { package: kition-media-music-worklet, test: real_time, filter: a_mix }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

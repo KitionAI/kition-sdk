@@ -1,0 +1,13 @@
+format: 1
+id: regressions/issue-opus-surround-order
+feature: sdk.media.pipeline
+intent: >-
+  Surround sound in Opus comes out in the channel order of a WAV file, from Ogg and from WebM alike.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-playback, test: opus, filter: channels_of_surround_sound }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

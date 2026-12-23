@@ -10,8 +10,8 @@ use crate::{MakeInstrument, Renderer, Score, ScoreError, Sounds};
 const SILENCE: f32 = 3.162_277_7e-5;
 
 /// The sound of a score from its start to its end, and then until it has been silent for half a
-/// second or 30 seconds have passed. That silence is not part of it. Where a delay is still to answer,
-/// the half second begins after it.
+/// second or 30 seconds have passed. That silence is not part of it. Where a delay is still to answer, or
+/// an instrument plays a sound to its end that is silent for a while, the half second begins after it.
 ///
 /// It is the same however many samples are asked for at a time, and does not depend on what was
 /// played before.
@@ -22,6 +22,8 @@ pub struct Export {
     window: u64,
     /// The sample it stops at even if something still sounds.
     limit: u64,
+    /// Up to here an instrument has sounded, heard or not.
+    rang: u64,
     /// Sound computed and not yet given.
     ahead: VecDeque<[f32; 2]>,
     /// How much of `ahead` is part of the sound for certain; the rest is silent so far.
@@ -45,6 +47,7 @@ impl Export {
             length: score.length,
             window: rate / 2,
             limit: score.length + rate * 30,
+            rang: 0,
             ahead: VecDeque::new(),
             certain: 0,
             computed: 0,
@@ -77,8 +80,9 @@ impl Export {
         given
     }
 
-    /// Whether something still sounded 30 seconds after the end, where the sound stops. Known once
-    /// [`Export::next`] has given the last sample.
+    /// Whether something still sounded 30 seconds after the end, where the sound stops, or an instrument
+    /// was still playing a sound that is silent there. Known once [`Export::next`] has given the last
+    /// sample.
     pub fn is_cut(&self) -> bool {
         self.cut
     }
@@ -100,7 +104,8 @@ impl Export {
         let last = heard.map_or(0, |at| first + at as u64 + 1).max(self.length.min(self.computed)).min(self.limit);
         let given = self.computed - self.ahead.len() as u64;
         self.certain = self.certain.max(last.saturating_sub(given) as usize);
-        let silent = self.computed.saturating_sub((given + self.certain as u64).max(self.length));
+        self.rang = self.renderer.rings().unwrap_or(self.rang);
+        let silent = self.computed.saturating_sub((given + self.certain as u64).max(self.length).max(self.rang));
         let quiet = self.computed >= self.length && silent >= self.window + self.renderer.echo();
         self.over = self.computed >= self.limit || quiet;
         self.cut = self.over && !quiet;

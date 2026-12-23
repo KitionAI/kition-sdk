@@ -429,7 +429,20 @@ format page.
   `denominator`) and named `sections`. The time of a beat is computed from
   it in one way for every kit (`kition_kdm::music_map`), so a kit that
   stores the time of a beat beside the beat stores one fact twice and MUST
-  NOT. A date is an ISO
+  NOT. That way is whole numbers only, a tempo being its `bpm` in
+  thousandths, and a division gives the nearest whole number, a half the
+  even one. The music is cut into stretches of one tempo. A tempo without
+  `ramp` is one stretch, up to the next tempo. One with `ramp` is cut from
+  its `start` into steps of a 16th note (2,520 units), the last one shorter
+  where the next tempo does not fall on a step, and a step from `a` to `b`
+  has the tempo of its middle: that of the ramp's `start` `s`, plus `change ×
+  (a + b − 2s)` divided by `2 × (e − s)`, where `e` is the next tempo's
+  `start` and `change` that tempo less the ramp's own (a ramp from 120 to
+  120.001 in one step moves by half a thousandth, which goes to 0, and one
+  from 120.001 to 120.002 by the same: the steps have 120 and 120.001). A
+  beat `d` units into a stretch of tempo `t` sounds `d × 1,512,000,000,000`
+  divided by `t` ticks after the stretch starts, and the next stretch starts
+  at the tick so found of its first beat. A date is an ISO
   8601 UTC string (`2026-12-06`, `2026-12-06T10:00:00Z`; M31's `format`
   `date`). A colour is `kdm.Color` (`{"rgb":"#RRGGBB"}`, a theme slot, a
   process, Lab or spot colour, an index or layer colour, with `alpha` and

@@ -14,7 +14,7 @@ use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
-use crate::{Bytes, Container, MediaError, Result};
+use crate::{Bytes, Container, MediaError, Result, claims};
 
 /// Decoded audio: interleaved f32 samples in −1..1.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -45,12 +45,13 @@ impl Pcm {
         (self.samples.iter().map(|s| s * s).sum::<f32>() / self.samples.len() as f32).sqrt()
     }
 
-    fn push_planar(planes: &[Vec<f32>], out: &mut Vec<f32>, limit: Limit) -> Result<()> {
+    /// Takes a decoded Opus packet, its channels in the order of WAV: `order` says where each is.
+    fn push_planar(planes: &[Vec<f32>], order: Option<&[usize]>, out: &mut Vec<f32>, limit: Limit) -> Result<()> {
         let n = planes.iter().map(Vec::len).min().unwrap_or(0);
         limit.make_room(out, n * planes.len(), 48_000, planes.len())?;
         for i in 0..n {
-            for p in planes {
-                out.push(p[i]);
+            for (at, p) in planes.iter().enumerate() {
+                out.push(order.and_then(|order| planes.get(*order.get(at)?)).unwrap_or(p)[i]);
             }
         }
         Ok(())
@@ -92,11 +93,22 @@ pub fn decode(bytes: &Bytes) -> Result<Pcm> {
 
 /// As [`decode`], for a file from anywhere: [`MediaError::TooLong`] when it holds more than `seconds` of
 /// sound. Silence takes hardly any bytes, and a header may say anything, so the sound is counted while it
-/// is decoded, and no more than a second beyond the limit ever is.
+/// is decoded, and no more than a second beyond the limit ever is. A file of numbers with a point may
+/// hold any of them: here each sample is one, 0 in place of what is not a number, and none is beyond
+/// [`LOUDEST`].
 pub fn decode_within(bytes: &Bytes, seconds: f64) -> Result<Pcm> {
-    let pcm = decode_up_to(bytes, Limit(Some(seconds)))?;
-    if pcm.duration() > seconds { Err(MediaError::TooLong) } else { Ok(pcm) }
+    let mut pcm = decode_up_to(bytes, Limit(Some(seconds)))?;
+    if pcm.duration() > seconds {
+        return Err(MediaError::TooLong);
+    }
+    for sample in &mut pcm.samples {
+        *sample = if sample.is_nan() { 0.0 } else { sample.clamp(-LOUDEST, LOUDEST) };
+    }
+    Ok(pcm)
 }
+
+/// The most a sample of [`decode_within`] is, either way: 60 dB above full scale.
+pub const LOUDEST: f32 = 1_000.0;
 
 fn decode_up_to(bytes: &Bytes, limit: Limit) -> Result<Pcm> {
     match Container::sniff(bytes) {
@@ -158,6 +170,7 @@ fn decode_ogg_opus(bytes: &Bytes, limit: Limit) -> Option<Result<Pcm>> {
         let mut dec = kition_media_opus::Decoder::new(head).map_err(|e| MediaError::Corrupt(e.to_string()))?;
         dec.set_trim_pre_skip(true);
         let channels = dec.channels() as u16;
+        let order = dec.head().wav_order();
         let timing = kition_media_ogg::OpusTiming::of(stream, dec.pre_skip() as u32);
         // End trimming (RFC 7845 §4.5): what comes after this many samples is not heard.
         let total = timing.total.max(0) as usize * channels.max(1) as usize;
@@ -168,7 +181,7 @@ fn decode_ogg_opus(bytes: &Bytes, limit: Limit) -> Option<Result<Pcm>> {
             }
             let Ok(p) = file.read_packet(src, s, i) else { continue };
             match dec.decode(Some(&p)) {
-                Ok(planes) => Pcm::push_planar(&planes, &mut out, limit)?,
+                Ok(planes) => Pcm::push_planar(&planes, order, &mut out, limit)?,
                 Err(e) => log::debug!("opus packet {i}: {e}"),
             }
         }
@@ -191,17 +204,39 @@ fn decode_mkv_opus(bytes: &Bytes, limit: Limit) -> Option<Result<Pcm>> {
         let mut dec = kition_media_opus::Decoder::new(&head).map_err(|e| MediaError::Corrupt(e.to_string()))?;
         dec.set_trim_pre_skip(true);
         let channels = dec.channels() as u16;
+        let order = dec.head().wav_order();
         let mut out = Vec::new();
-        let n = file.tracks.get(ti).map(|t| t.samples.len()).unwrap_or(0);
-        for i in 0..n {
-            let Ok(p) = file.read_sample(src, ti, i) else { continue };
-            match dec.decode(Some(&p)) {
-                Ok(planes) => Pcm::push_planar(&planes, &mut out, limit)?,
-                Err(e) => log::debug!("opus packet {i}: {e}"),
+        let samples = file.tracks.get(ti).map(|t| t.samples.as_slice()).unwrap_or_default();
+        // Where the block starts in `out`: what an encoder added at an end of it is not heard.
+        let mut start = 0;
+        for (i, sample) in samples.iter().enumerate() {
+            if sample.lace == 0 {
+                start = out.len();
+            }
+            if let Ok(p) = file.read_sample(src, ti, i) {
+                match dec.decode(Some(&p)) {
+                    Ok(planes) => Pcm::push_planar(&planes, order, &mut out, limit)?,
+                    Err(e) => log::debug!("opus packet {i}: {e}"),
+                }
+            }
+            if samples.get(i + 1).is_none_or(|next| next.lace == 0) {
+                cut_padding(&mut out, start, sample.discard_padding_ns, usize::from(channels));
             }
         }
         Ok(Pcm { rate: 48_000, channels, samples: out })
     })())
+}
+
+/// Takes the silence an encoder added to a block out of what it was decoded to, from `start` on: at its
+/// end, or at its start when `padding` (nanoseconds) is negative.
+fn cut_padding(out: &mut Vec<f32>, start: usize, padding: i64, channels: usize) {
+    let frames = (u128::from(padding.unsigned_abs()) * 48_000 + 500_000_000) / 1_000_000_000;
+    let samples = usize::try_from(frames).unwrap_or(usize::MAX).saturating_mul(channels).min(out.len() - start);
+    if padding < 0 {
+        out.drain(start..start + samples);
+    } else {
+        out.truncate(out.len() - samples);
+    }
 }
 
 fn sym_err(e: SymError) -> MediaError {
@@ -211,7 +246,19 @@ fn sym_err(e: SymError) -> MediaError {
     }
 }
 
+/// Runs a reader that is not ours. It is only given what [`claims`] let through; where it stops at
+/// something else it did not expect, that is an error of the file and not of the program.
+fn guarded<T>(read: impl FnOnce() -> Result<T>) -> Result<T> {
+    let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read));
+    answer.unwrap_or_else(|_| Err(MediaError::Corrupt("the sound is not as its header says".into())))
+}
+
 fn decode_symphonia(bytes: &Bytes, ext: &str, limit: Limit) -> Result<Pcm> {
+    claims::container(bytes)?;
+    guarded(|| read_symphonia(bytes, ext, limit))
+}
+
+fn read_symphonia(bytes: &Bytes, ext: &str, limit: Limit) -> Result<Pcm> {
     let mss = MediaSourceStream::new(Box::new(Cursor::new(Shared(bytes.clone()))), MediaSourceStreamOptions::default());
     let mut hint = Hint::new();
     match ext {
@@ -231,12 +278,15 @@ fn decode_symphonia(bytes: &Bytes, ext: &str, limit: Limit) -> Result<Pcm> {
     let mut format = probed.format;
     let codecs = symphonia::default::get_codecs();
     // The first track we can decode (a video's audio track follows its video track).
-    let (track_id, mut decoder) = format
-        .tracks()
-        .iter()
-        .filter(|t| t.codec_params.codec != CODEC_TYPE_NULL)
-        .find_map(|t| codecs.make(&t.codec_params, &DecoderOptions::default()).ok().map(|d| (t.id, d)))
-        .ok_or(MediaError::Missing("audio track we can decode"))?;
+    let mut found = None;
+    for t in format.tracks().iter().filter(|t| codecs.get_codec(t.codec_params.codec).is_some()) {
+        claims::codec(&t.codec_params)?;
+        if let Ok(decoder) = codecs.make(&t.codec_params, &DecoderOptions::default()) {
+            found = Some((t.id, decoder));
+            break;
+        }
+    }
+    let (track_id, mut decoder) = found.ok_or(MediaError::Missing("audio track we can decode"))?;
     let mut out: Vec<f32> = Vec::new();
     let mut rate = 0;
     let mut channels = 0u16;
@@ -264,6 +314,9 @@ fn decode_symphonia(bytes: &Bytes, ext: &str, limit: Limit) -> Result<Pcm> {
                 let spec = *decoded.spec();
                 let ch = spec.channels.count() as u16;
                 if rate == 0 {
+                    if spec.rate > claims::MOST_RATE {
+                        return Err(MediaError::Corrupt("no sound has so many samples a second".into()));
+                    }
                     rate = spec.rate;
                     channels = ch;
                 }
@@ -298,6 +351,11 @@ fn decode_symphonia(bytes: &Bytes, ext: &str, limit: Limit) -> Result<Pcm> {
 
 /// Sample rate, channels and frame count from symphonia's container probe (no decoding).
 pub(crate) fn probe_symphonia(bytes: &Bytes, ext: &str) -> Option<(String, u32, u16, Option<u64>)> {
+    claims::container(bytes).ok()?;
+    guarded(|| Ok(ask_symphonia(bytes, ext))).ok()?
+}
+
+fn ask_symphonia(bytes: &Bytes, ext: &str) -> Option<(String, u32, u16, Option<u64>)> {
     let mss = MediaSourceStream::new(Box::new(Cursor::new(Shared(bytes.clone()))), MediaSourceStreamOptions::default());
     let mut hint = Hint::new();
     if ext != "unknown" {

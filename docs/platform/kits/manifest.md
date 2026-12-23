@@ -408,7 +408,8 @@ Requirements:
   `state` holds (the inspect tool's `details`): a member it marks
   `"unit": "tick"` (or `"x-khp-type": "kdm.Tick"`, or a shared type holding
   times) reaches the agent in seconds, as every time does; the kit answers
-  ticks.
+  ticks. One marked `"unit": "beat"` (or `kdm.Beat`), a position in music,
+  reaches it in quarter notes; the kit answers beats.
 
   The export command `agent.export.command` runs for every extension in
   `exports`, with `format` set to the extension and the fixed `params`, and

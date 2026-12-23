@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod audio;
+mod claims;
 mod clock;
 pub mod probe;
 pub mod video;

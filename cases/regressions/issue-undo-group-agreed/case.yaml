@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-undo-group-agreed
+feature: sdk.model.live-co-editing
+intent: >-
+  An undo group that began before what the server has agreed to is not taken back: the call is refused, nothing
+  changes and the group stays open, so the document never goes behind the server's.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: live_editing, filter: a_group_the_server_has_agreed_to_is_not_cancelled }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

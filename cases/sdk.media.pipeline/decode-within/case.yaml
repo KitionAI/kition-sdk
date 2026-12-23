@@ -7,7 +7,7 @@ intent: >-
   is decoded as ever.
 layer: gate
 dimension: robustness
-source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+source: { kind: synthetic, from: sounds the test makes, license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-media-playback, test: decode_within }

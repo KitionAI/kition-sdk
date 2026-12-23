@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-music-edit-parameters
+feature: sdk.media.music
+intent: >-
+  An edit sets the parameters of an instrument that goes on before it starts the notes that are held where the music
+  is, so they do not start with the old sound.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music, test: takes, filter: an_edit_sets_an_instrument_before_its_notes_start }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

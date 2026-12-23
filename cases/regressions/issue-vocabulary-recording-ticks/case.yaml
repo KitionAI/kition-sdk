@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-vocabulary-recording-ticks
+feature: sdk.quality.vocabulary-gate
+intent: >-
+  In a kit whose time follows the tempo only the stored length of a recording is in ticks: the length of a note or
+  of a clip in ticks is a violation, and so is a recording's in beats.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/vocabulary.test.mjs, -t, "stored length of a recording"] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-22"
+timeout_s: 60

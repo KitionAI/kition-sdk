@@ -1727,6 +1727,7 @@ dependencies = [
 name = "kition-media-music-worklet"
 version = "0.2.11"
 dependencies = [
+ "kition-media-audio-dsp",
  "kition-media-music",
 ]
 
@@ -1771,6 +1772,7 @@ dependencies = [
  "kition-media-matroska",
  "kition-media-ogg",
  "kition-media-opus",
+ "kition-media-opusenc",
  "kition-media-vp9",
  "log",
  "symphonia",

@@ -458,3 +458,150 @@ fn a_part_with_recordings_that_cannot_be_played_says_why() {
     let set = Part { params: vec![("level".into(), Lane::fixed(1.0))], ..recorded(1, vec![]) };
     assert_eq!(refused(set), Some(ScoreError::UnknownParam { instrument: String::new(), param: "level".into() }));
 }
+
+/// A sound that is 0.5 everywhere is 0.5 across a seam, wherever its takes start and end: neither twice as
+/// loud nor gone for a moment.
+#[test]
+fn a_loop_keeps_the_level_at_its_seam() {
+    let sounds = Sounds::from([(1, Arc::new(Sound { left: vec![0.5; 50_000], right: vec![-0.5; 50_000] }))]);
+    // One whose sound has nothing after the loop's end.
+    let short = Sounds::from([(1, Arc::new(Sound { left: vec![0.5; 5_000], right: vec![-0.5; 5_000] }))]);
+    let whole = |start: u64, end: u64| vec![take(1, 1, start, end, start as i64)];
+    for (name, takes, sounds, around) in [
+        ("in the middle", whole(0, 40_000), &sounds, (1_000, 5_000)),
+        ("it starts there", whole(1_000, 40_000), &sounds, (1_000, 5_000)),
+        ("it ends there", whole(0, 5_000), &sounds, (1_000, 5_000)),
+        ("it ends there, and its sound too", whole(0, 5_000), &short, (1_000, 5_000)),
+        ("it ends right after", whole(0, 5_003), &sounds, (1_000, 5_000)),
+        ("it starts and ends there", whole(1_000, 5_000), &sounds, (1_000, 5_000)),
+        ("one of two starts there", [whole(0, 3_000), whole(3_000, 40_000)].concat(), &sounds, (3_000, 5_000)),
+        ("one of two ends there", [whole(0, 3_000), whole(3_000, 5_000)].concat(), &sounds, (1_000, 5_000)),
+        ("shorter than its fade", whole(0, 40_000), &sounds, (1_000, 1_100)),
+        ("much shorter, and it starts there", whole(1_000, 40_000), &sounds, (1_000, 1_050)),
+        ("much shorter, and it ends there", whole(0, 1_050), &sounds, (1_000, 1_050)),
+    ] {
+        for cut in [1, 64, 1_000] {
+            let mut live = start(&plain(vec![recorded(1, takes.clone())]), sounds);
+            live.seek(around.0);
+            live.set_loop(Some(around));
+            let first = play(&mut live, 20_000, cut);
+            for (side, level) in first.iter().zip([0.5, -0.5]) {
+                let far =
+                    side.iter().enumerate().skip(128).map(|(at, sample)| (at, (sample - level).abs())).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+                assert!(far.1 < 1e-3, "{name}, in pieces of {cut}: {} off at {}", far.1, far.0);
+            }
+        }
+    }
+}
+
+/// What an edit takes from the player is given back without another edit: the plan before it, a strip it took
+/// out, and the instrument another one is in the place of.
+#[test]
+fn a_sound_an_edit_took_out_is_let_go_of() {
+    let sampler = |instrument: &str| Part { sound: Some(1), ..part(2, instrument, vec![note(1, 0, 9_000, 60.0)]) };
+    let before = plain(vec![recorded(1, vec![take(1, 1, 0, 40_000, 0)]), sampler("sampler")]);
+    let without = |parts: Vec<Part>, strips: usize| {
+        let mut score = plain(parts);
+        score.mix.strips.resize(strips, Strip::default());
+        score
+    };
+    for (name, after) in [
+        ("the takes", without(vec![], 3)),
+        ("a strip", without(vec![], 2)),
+        ("both strips", without(vec![], 1)),
+        ("another instrument", without(vec![Part { sound: None, ..sampler("hum") }], 3)),
+    ] {
+        for playing in [true, false] {
+            let sound = noise(1, 9_000);
+            let held = Arc::downgrade(&sound);
+            let mut live = Live::new();
+            live.set_sound(1, Some(sound));
+            live.replace(plan(&before), &with_sampler).unwrap();
+            live.play(true);
+            play(&mut live, 2_000, 128);
+            live.play(playing);
+            live.replace(plan(&after), &with_sampler).unwrap();
+            play(&mut live, 2_000, 128);
+            live.set_sound(1, None);
+            play(&mut live, 2_000, 128);
+            assert_eq!(live.sound_frames(), 0, "{name}");
+            assert!(held.upgrade().is_none(), "{name}");
+            // What was taken out is not missed.
+            play(&mut live, 2_000, 128);
+            live.replace(plan(&before), &with_sampler).unwrap();
+            play(&mut live, 2_000, 128);
+        }
+    }
+}
+
+/// A note that is held where an edit comes in starts with what the edit says of its sampler, as it does in a
+/// renderer that starts there: whether it is a one shot, and where in its sound it begins.
+#[test]
+fn an_edit_sets_an_instrument_before_its_notes_start() {
+    let sounds = Sounds::from([(1, tone(200.0, 200_000))]);
+    let of = |params: &[(&str, f32)], notes: Vec<kition_media_music::PartNote>| {
+        let params = params.iter().map(|(id, value)| ((*id).to_owned(), Lane::fixed(*value))).collect();
+        plain(vec![Part { sound: Some(1), params, ..part(1, "sampler", notes) }])
+    };
+    for at in [4_800u64, 4_837] {
+        for params in [vec![("oneShot", 0.0), ("release", 5.0)], vec![("start", 700.0)], vec![("oneShot", 0.0), ("start", 123.0), ("release", 5.0)]] {
+            let after = of(&params, vec![note(1, 0, 9_600, 60.0)]);
+            let mut live = Live::new();
+            sounds.iter().for_each(|(key, sound)| live.set_sound(*key, Some(sound.clone())));
+            live.replace(plan(&of(&[], vec![])), &with_sampler).unwrap();
+            live.play(true);
+            play(&mut live, at as usize, 128);
+            live.replace(plan(&after), &with_sampler).unwrap();
+            let sound = play(&mut live, 20_000, 128);
+            let mut renderer = Renderer::with_sounds(&after, &with_sampler, &sounds).unwrap();
+            renderer.seek(at);
+            assert!(sound == common::play(&mut renderer, 20_000, 128), "{params:?} at {at}");
+            assert!(sound[0][..4_000].iter().any(|sample| sample.abs() > 0.1));
+        }
+    }
+}
+
+/// A one shot that is silent for a while and sounds again is in an export whole, also when that is heard late
+/// through an echo. One that nobody hears is not waited for.
+#[test]
+fn an_export_waits_for_a_one_shot_that_is_silent_for_a_while() {
+    let second = RATE as usize;
+    // Something at the start, and something else after a silence of two and a half seconds.
+    let mut gap = Sound { left: vec![0.0; 3 * second], right: vec![0.0; 3 * second] };
+    for side in [&mut gap.left, &mut gap.right] {
+        side[..1_000].fill(0.25);
+        side[3 * second - 1_000..].fill(-0.25);
+    }
+    let gap = Arc::new(gap);
+    let sounds = Sounds::from([(1, gap.clone())]);
+    let hit = kition_media_music::PartNote { velocity: 1.0, ..note(1, 0, 500, 60.0) };
+    let score = Score { length: 24_000, ..plain(vec![Part { sound: Some(1), ..part(1, "sampler", vec![hit]) }]) };
+    let whole = |score: &Score, sounds: &Sounds, cut: usize| {
+        let mut export = Export::with_sounds(score, &with_sampler, sounds).unwrap();
+        let (mut left, mut right) = (vec![0.0; cut], vec![0.0; cut]);
+        let mut out = Vec::new();
+        loop {
+            let count = export.next(&mut left, &mut right);
+            out.extend_from_slice(&left[..count]);
+            if count < cut {
+                return (out, export.is_cut());
+            }
+        }
+    };
+    for cut in [64, 977, 100_000] {
+        let (left, over) = whole(&score, &sounds, cut);
+        assert!(left == gap.left && !over, "{} samples in pieces of {cut}", left.len());
+    }
+    let set = |id: &str, value| (id.to_owned(), Lane::fixed(value));
+    let params = vec![set("time", 2_000.0), set("feedback", 0.0), set("mix", 100.0)];
+    let mut late = score.clone();
+    late.mix.strips[1].inserts.push(Insert { effect: "delay".into(), params, enabled: true, mix: Lane::fixed(1.0) });
+    let (left, _) = whole(&late, &sounds, 977);
+    assert!((5 * second - 2..=5 * second + 2).contains(&left.len()), "{}", left.len());
+    // It says so when it ends before the sound does.
+    let long = Sounds::from([(1, Arc::new(Sound { left: vec![0.0; 40 * second], right: vec![0.0; 40 * second] }))]);
+    assert_eq!(whole(&score, &long, 977), (vec![0.0; 24_000], true));
+    let mut muted = score.clone();
+    muted.mix.strips[1].muted = Lane::fixed(1.0);
+    assert_eq!(whole(&muted, &long, 977), (vec![0.0; 24_000], false));
+}

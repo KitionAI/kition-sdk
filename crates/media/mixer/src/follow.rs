@@ -3,7 +3,7 @@
 use crate::channel::{Channel, Fitted, QUIET, Tapped, Way};
 use crate::course::Course;
 use crate::lane::GLIDE;
-use crate::{Graph, GraphError, Insert, Mixer, Source, Strip};
+use crate::{Graph, GraphError, Insert, MAX_MEMORY, Mixer, Source, Strip};
 
 /// Above this many pairs of effects, those of two strips are matched by place alone.
 const PAIRS: usize = 4_096;
@@ -35,6 +35,11 @@ impl<S: Source> Mixer<S> {
         old: Option<(&Mixer<S>, &[Option<usize>])>,
     ) -> Result<Mixer<S>, GraphError> {
         let lasting = graph.order()?;
+        // Before any of it is taken.
+        let memory = graph.memory(sample_rate);
+        if memory > MAX_MEMORY {
+            return Err(GraphError::TooMuchMemory(memory));
+        }
         let count = graph.strips.len();
         let mut mixer = Mixer {
             channels: Vec::with_capacity(count),
@@ -58,7 +63,7 @@ impl<S: Source> Mixer<S> {
             channel.from = was(at).map(|(was, _)| was);
             mixer.channels.push(channel);
         }
-        mixer.connect(graph);
+        mixer.connect(graph, memory)?;
         if let Some((old, _)) = old {
             mixer.let_leave(old, graph);
             let now = |late: u64| old.course.stretch(old.clock, late).sample;
@@ -75,12 +80,13 @@ impl<S: Source> Mixer<S> {
     }
 
     /// How many strips its graph has.
-    fn strips(&self) -> usize {
+    pub(crate) fn strips(&self) -> usize {
         self.lasting.len()
     }
 
-    /// Lines up what arrives at each strip, and makes the ways between them.
-    fn connect(&mut self, graph: &Graph) {
+    /// Lines up what arrives at each strip, and makes the ways between them. The effects take `memory`
+    /// bytes, and with them the lines may not be too much.
+    fn connect(&mut self, graph: &Graph, memory: u64) -> Result<(), GraphError> {
         // How late the sound arrives at each strip: as late as the latest way in.
         let mut arrives = vec![0u64; self.channels.len()];
         for &at in &self.lasting {
@@ -100,6 +106,12 @@ impl<S: Source> Mixer<S> {
         }
         self.lates.sort_unstable();
         self.lates.dedup();
+        let waits =
+            (0..graph.strips.len()).flat_map(|at| graph.feeds(at).map(move |to| (at, to))).map(|(at, to)| arrives[to] - self.channels[at].late);
+        let memory = waits.map(Way::memory).fold(memory, u64::saturating_add);
+        if memory > MAX_MEMORY {
+            return Err(GraphError::TooMuchMemory(memory));
+        }
         for ((at, strip), open) in graph.strips.iter().enumerate().zip(graph.open()) {
             let late = self.channels[at].late;
             for (send, open) in strip.sends.iter().zip(open.sends) {
@@ -111,6 +123,7 @@ impl<S: Source> Mixer<S> {
                 self.channels[at].ways.push(Way::new(to, Tapped::AfterPan, None, open.output, arrives[to] - late));
             }
         }
+        Ok(())
     }
 
     /// Finds each way of `old` here, and makes room for the strips and ways that are no more.

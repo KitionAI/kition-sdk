@@ -552,7 +552,7 @@ body {
   width: 78px;
 }
 
-/* The rail's one or two columns toggle (Photoshop's chevrons at the toolbar's head). */
+/* The toggle between one and two columns, at the rail's head. */
 .kui-tool-rail-columns {
   display: inline-flex;
   align-items: center;
@@ -579,7 +579,7 @@ body {
   margin-left: 9px;
 }
 
-/* A hairline between sections of the rail (Photoshop's tool groups). */
+/* A hairline between sections of the rail. */
 .kui-tool-rail-divider {
   width: 28px;
   height: 1px;

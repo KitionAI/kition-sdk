@@ -266,6 +266,11 @@ impl Way {
         Way { to, tapped, level_db, open, stays: true, glide: Glide::default(), delay: Delay::new(wait), from: None }
     }
 
+    /// The bytes a way takes that holds the sound back for `wait` samples.
+    pub(crate) fn memory(wait: u64) -> u64 {
+        (size_of::<Way>() as u64).saturating_add(wait.saturating_mul(size_of::<[f32; 2]>() as u64))
+    }
+
     /// The way `old` of a strip, on its way out.
     pub(crate) fn leaving(to: usize, from: usize, old: &Way) -> Way {
         Way { stays: false, from: Some(from), ..Way::new(to, old.tapped, None, false, u64::from(old.delay.len())) }
@@ -351,7 +356,7 @@ impl<S> Channel<S> {
         }
     }
 
-    fn gain(&self, sample: u64) -> f32 {
+    pub(crate) fn gain(&self, sample: u64) -> f32 {
         fader(self.volume_db.at(sample), self.muted.at(sample))
     }
 

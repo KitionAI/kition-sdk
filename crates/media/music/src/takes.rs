@@ -62,6 +62,8 @@ struct Heard<'a> {
     sound: &'a Arc<Sound>,
     /// The sample of the sound.
     next: i64,
+    /// How many samples there are until the take's end, that one among them.
+    until: u64,
 }
 
 /// Plays the takes of a part.
@@ -94,9 +96,16 @@ impl Lay {
         let here = sample.into_iter().flat_map(|sample| self.among(sample, sample.saturating_add(1)).map(move |(at, laid)| (at, laid, sample)));
         let heard = here.filter_map(|(at, laid, sample)| {
             let next = laid.take.from.checked_add_unsigned(sample - laid.take.start)?;
-            Some(Heard { at, take: laid.take, sound: self.sound(laid)?, next })
+            Some(Heard { at, take: laid.take, sound: self.sound(laid)?, next, until: laid.take.end - sample })
         });
         heard.take(FADES)
+    }
+
+    /// The takes that sounded just before `sample`, as they would go on there; one that ends there has none
+    /// of its samples left.
+    fn sounded(&self, sample: Option<u64>) -> impl Iterator<Item = Heard<'_>> {
+        let before = self.heard(sample.and_then(|sample| sample.checked_sub(1)));
+        before.map(|heard| Heard { next: heard.next.saturating_add(1), until: heard.until - 1, ..heard })
     }
 }
 
@@ -113,8 +122,12 @@ fn risen(rising: &[Rising], take: usize) -> f32 {
 }
 
 /// What sounded of `old` just before its sample `from` and does not go on in `new` at its sample `to`
-/// falls, and what comes in there in its middle rises, both over `over` samples. `None` is where the
-/// music stands.
+/// falls, and what comes in there rises, both over `over` samples or as long as there are of the one that
+/// falls. `None` is where the music stands.
+///
+/// At an edge the user has set there is no fade: a take that ends at `from` has nothing left to fall, and
+/// one that starts at `to` begins as it is. Each of what comes is paired with one of what goes, the takes at
+/// their edges first, so that one rises just as the other falls and the level stays.
 fn cross(
     (old, had, from): (&Lay, &[Rising], Option<u64>),
     (new, to): (&Lay, Option<u64>),
@@ -122,23 +135,36 @@ fn cross(
     rising: &mut Vec<Rising>,
     falling: &mut Vec<Falling>,
 ) {
-    let sounded = || old.heard(from).filter(|heard| Some(heard.take.start) < from);
     // Of takes that are all alike, as many go on as there are on both sides.
-    for (nth, was) in sounded().enumerate() {
-        let alike = sounded().take(nth).filter(|other| other.is_as(&was)).count();
-        let Some(goes_on) = new.heard(to).filter(|now| now.is_as(&was)).nth(alike) else {
-            fall(falling, &was, risen(had, was.at), over);
-            continue;
-        };
-        if let Some(rise) = had.iter().find(|rising| rising.take == was.at) {
-            push(rising, Rising { take: goes_on.at, ..*rise });
+    let goes_on = |nth: usize, was: &Heard| {
+        let alike = old.sounded(from).take(nth).filter(|other| other.is_as(was)).count();
+        new.heard(to).filter(|now| now.is_as(was)).nth(alike)
+    };
+    let goes =
+        |ends: bool| old.sounded(from).enumerate().filter(move |(_, was)| (was.until == 0) == ends).filter(|(nth, was)| goes_on(*nth, was).is_none());
+    let comes = |starts: bool| {
+        let now = new.heard(to).enumerate().filter(move |(_, now)| (Some(now.take.start) == to) == starts);
+        now.filter(|(nth, now)| {
+            let alike = new.heard(to).take(*nth).filter(|other| other.is_as(now)).count();
+            old.sounded(from).filter(|was| was.is_as(now)).nth(alike).is_none()
+        })
+    };
+    let fades = |was: &Heard| u32::try_from(was.until).unwrap_or(over).min(over);
+    for (nth, was) in old.sounded(from).enumerate() {
+        if let Some((now, rise)) = goes_on(nth, &was).zip(had.iter().find(|rising| rising.take == was.at)) {
+            push(rising, Rising { take: now.at, ..*rise });
         }
     }
-    for (nth, now) in new.heard(to).enumerate().filter(|(_, now)| Some(now.take.start) < to) {
-        let alike = new.heard(to).take(nth).filter(|other| other.is_as(&now)).count();
-        if sounded().filter(|was| was.is_as(&now)).nth(alike).is_none() {
+    let mut partners = goes(true).chain(goes(false));
+    let (starting, sounding) = (comes(true).map(|now| (now, 0)), comes(false).map(|now| (now, over)));
+    for ((_, now), alone) in starting.chain(sounding) {
+        let over = partners.next().map_or(alone, |(_, was)| fades(&was));
+        if over > 0 {
             push(rising, Rising { take: now.at, left: over, of: over });
         }
+    }
+    for (_, was) in goes(false) {
+        fall(falling, &was, risen(had, was.at), fades(&was));
     }
 }
 
@@ -158,8 +184,7 @@ fn fall(falling: &mut Vec<Falling>, was: &Heard, gain: f32, over: u32) {
         let Some(softest) = (0..falling.len()).min_by(|a, b| level(falling.get(*a)).total_cmp(&level(falling.get(*b)))) else { return };
         falling.remove(softest);
     }
-    let until = was.take.end.saturating_sub(was.take.start).saturating_sub(was.next.wrapping_sub(was.take.from) as u64);
-    push(falling, Falling { sound: was.sound.clone(), next: was.next, until, gain, left: over, of: over });
+    push(falling, Falling { sound: was.sound.clone(), next: was.next, until: was.until, gain, left: over, of: over });
 }
 
 fn level(falling: Option<&Falling>) -> f32 {
@@ -261,6 +286,12 @@ impl Takes {
     pub(crate) fn turn(&mut self, from: Option<u64>, to: Option<u64>) {
         std::mem::swap(&mut self.rising, &mut self.before);
         self.rising.clear();
+        // In a loop shorter than a fade, what still falls falls from where it is as the next one rises.
+        for falling in &mut self.falling {
+            falling.gain = level(Some(falling));
+            falling.of = u32::try_from(falling.until).unwrap_or(TURN).min(TURN);
+            falling.left = falling.of;
+        }
         let from = from.filter(|_| self.given);
         cross((&self.lay, &self.before, from), (&self.lay, to), TURN, &mut self.rising, &mut self.falling);
     }

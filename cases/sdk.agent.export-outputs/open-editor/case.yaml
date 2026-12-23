@@ -9,7 +9,7 @@ intent: >-
   nothing, and an editor without the capability is never asked.
 layer: gate
 dimension: ai
-source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+source: { kind: synthetic, from: files the test kit makes, license: owned }
 input: []
 steps:
   - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, export_outputs, open_editor_] }

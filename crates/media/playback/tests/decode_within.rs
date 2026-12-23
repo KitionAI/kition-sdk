@@ -117,3 +117,17 @@ fn a_file_that_says_nothing_or_a_lie_about_its_length_is_stopped() {
     let short = decode_within(&opus(3_000_000, i64::from(RATE)), 10.0).unwrap();
     assert_eq!(short.frames(), RATE as usize);
 }
+
+/// A file of numbers with a point may hold any: what comes out can be mixed and filtered.
+#[test]
+fn every_sample_is_a_number_of_a_sane_size() {
+    let samples = [0.5f32, f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX, -2_000.0, -3.0, f32::MIN_POSITIVE];
+    let content: Vec<u8> = samples.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+    let format =
+        [&3u16.to_le_bytes()[..], &1u16.to_le_bytes(), &RATE.to_le_bytes(), &(4 * RATE).to_le_bytes(), &4u16.to_le_bytes(), &32u16.to_le_bytes()];
+    let chunk = |id: &[u8], content: &[u8]| [id, &(content.len() as u32).to_le_bytes(), content].concat();
+    let chunks = [&b"WAVE"[..], &chunk(b"fmt ", &format.concat()), &chunk(b"data", &content)].concat();
+    let bytes = Arc::new(chunk(b"RIFF", &chunks));
+    let pcm = decode_within(&bytes, 1.0).unwrap();
+    assert_eq!(pcm.samples, [0.5, 0.0, 1_000.0, -1_000.0, 1_000.0, -1_000.0, -3.0, f32::MIN_POSITIVE]);
+}

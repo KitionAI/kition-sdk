@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-sound-sane-samples
+feature: sdk.media.pipeline
+intent: >-
+  Every sample that is decoded within a length, or comes in through the worklet, is a number and at most 60 dB above
+  full scale, whatever a damaged file holds.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-playback, test: decode_within, filter: every_sample_is_a_number }
+  - cargo-test: { package: kition-media-music-worklet, filter: no_sound_is_too_loud }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

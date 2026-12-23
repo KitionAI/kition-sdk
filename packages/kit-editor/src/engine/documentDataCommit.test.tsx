@@ -11,7 +11,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { KitHost, KitWrittenKdmState } from './kitHost'
 import type { KitModuleManifest } from './kitModule'
-import { useKitDocument } from './useKitDocument'
+import { isFileChangedError, useKitDocument } from './useKitDocument'
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -614,5 +614,117 @@ describe('one permission to commit document data: given only by a completed read
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe('work done while a changed file opens by itself (checkFile) keeps the document and its permission', () => {
+  const other = { id: 'thread:t2', anchor: { page: 'p2' }, resolved: false, comments: [{ id: 'comment:c2', author: 'u2', body: 'Elsewhere' }] }
+
+  /** Opens the document, then its file changes elsewhere and a new engine starts to open, until `finish`. */
+  async function follow(options: { readOnly?: boolean; canComment?: boolean } = {}, took: Parameters<typeof engine>[1] = {}) {
+    engine(null)
+    const store = storeHost()
+    const current = await openDocument(store.host, options)
+    const doc = current.session.doc
+    const next = engine(null, took)
+    let opened!: (engine: unknown) => void
+    fake.engines[0] = new Promise((resolve) => (opened = resolve))
+    store.file.stamp = 'elsewhere'
+    store.data.version += 1
+    store.data.stored = { comments: part([other]) }
+    let checking!: Promise<void>
+    const finish = async () => {
+      opened(next)
+      await act(async () => void (await checking))
+      await act(async () => undefined)
+    }
+    const check = async (wanted?: () => boolean) => {
+      await act(async () => void (checking = current.session.checkFile(wanted)))
+      // The stored data was read by the opening under way.
+      expect(store.data.read).toBe(store.data.version)
+    }
+    return { ...store, current, doc, next, check, finish }
+  }
+
+  it("an editor's edit raises the conflict, and is saved and committed once the person keeps it", async () => {
+    const { current, doc, next, check, finish, writes } = await follow()
+    await check()
+    await act(async () => void (await current.session.run('text.insert', {})))
+    await finish()
+    expect(current.session.doc).toBe(doc)
+    expect(next.dispose).toHaveBeenCalledTimes(1)
+    expect(current.session.conflict).toBe(true)
+    expect(current.session.dataProblem).toBeNull()
+    let refused: unknown
+    await act(async () => void (refused = await current.session.save().catch((error: unknown) => error)))
+    expect(isFileChangedError(refused)).toBe(true)
+    expect(writes).toEqual([])
+    await act(async () => void (await current.session.keepMine()))
+    await act(async () => void (await current.session.save()))
+    expect(writes).toHaveLength(1)
+    expect(current.session.conflict).toBe(false)
+    expect(current.session.dirty).toBe(false)
+  })
+
+  it("stored data that did not read is held: the edit is saved in the file, nothing is committed over the data", async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const { current, doc, check, finish, writes, file, data } = await follow({}, { storedUnread: 'a newer kit wrote it' })
+      await check()
+      await act(async () => void (await current.session.run('text.insert', {})))
+      await finish()
+      expect(current.session.doc).toBe(doc)
+      expect(current.session.dataProblem).toBe('unreadable')
+      await act(async () => void (await current.session.keepMine()))
+      await act(async () => void (await current.session.save()))
+      expect(file.writes).toBe(1)
+      expect(writes).toEqual([])
+      expect((data.stored as { comments: unknown }).comments).toEqual(part([other]))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("a commenter's comment is not lost, and not written over data the document never saw before the person chooses", async () => {
+    const { current, doc, check, finish, writes } = await follow({ readOnly: true, canComment: true })
+    // A read-only document is never dirty, whatever its comments.
+    const plain = (doc as unknown as { execute: ReturnType<typeof vi.fn>; info: { dirty: boolean } })
+    const execute = plain.execute.getMockImplementation()!
+    plain.execute.mockImplementation(async (command: string) => {
+      const result = await execute(command)
+      plain.info = { ...plain.info, dirty: false }
+      return result
+    })
+    await check()
+    await act(async () => void (await current.session.run('comment.add', {})))
+    await finish()
+    expect(current.session.doc).toBe(doc)
+    expect(current.session.conflict).toBe(true)
+    await act(async () => void (await current.session.run('comment.add', {})))
+    await act(async () => undefined)
+    expect(writes).toEqual([])
+    // The data is read again for the first choice, on an engine of its own; the changed file stays a
+    // choice of its own.
+    engine(null)
+    await act(async () => void (await current.session.keepMine()))
+    await act(async () => void (await current.session.keepMine()))
+    await act(async () => undefined)
+    expect(writes).toHaveLength(1)
+    expect(current.session.conflict).toBe(false)
+  })
+
+  it('a check nobody waits for any more leaves the document and its permission as they were', async () => {
+    const { current, doc, next, check, finish, writes } = await follow()
+    let wanted = true
+    await check(() => wanted)
+    // The tab goes to the back before the new engine is open.
+    wanted = false
+    await finish()
+    expect(current.session.doc).toBe(doc)
+    expect(next.dispose).toHaveBeenCalledTimes(1)
+    await act(async () => void (await current.session.run('text.insert', {})))
+    await act(async () => void (await current.session.keepMine()))
+    await act(async () => void (await current.session.save()))
+    expect(writes).toHaveLength(1)
   })
 })

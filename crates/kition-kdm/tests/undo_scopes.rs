@@ -294,3 +294,36 @@ fn a_group_with_changes_from_elsewhere_is_not_cancelled() {
     assert_eq!(label(&kdm_state, &shape), "theirs");
     assert!(kdm_state.cancel_undo_group().is_err());
 }
+
+/// While a group is open the log drops nothing, so one that writes more than the log keeps is taken
+/// back whole, and what could be undone and redone before it still can: by the number of changes and
+/// by their size, in both scopes.
+#[test]
+fn a_group_larger_than_the_log_is_cancelled_whole() {
+    let long = "x".repeat(8 << 20);
+    for (changes, title) in [(10_050, "Half"), (12, long.as_str())] {
+        let (mut kdm_state, page, shape) = kdm_state();
+        set_title(&mut kdm_state, &person(), &page, "One");
+        set_title(&mut kdm_state, &person(), &page, "Two");
+        append(&mut kdm_state, &agent(), &shape, "a");
+        append(&mut kdm_state, &agent(), &shape, "b");
+        assert!(kdm_state.undo().unwrap().is_done());
+        assert!(kdm_state.undo_in(UndoScope::Agent).unwrap().is_done());
+        let depths =
+            |kdm_state: &KdmState| [UndoScope::Person, UndoScope::Agent].map(|scope| (kdm_state.undo_depth(scope), kdm_state.redo_depth(scope)));
+        let (version, state, before) = (kdm_state.version(), kdm_state.state_json().unwrap(), depths(&kdm_state));
+
+        kdm_state.begin_undo_group().unwrap();
+        append(&mut kdm_state, &agent(), &shape, "half");
+        for at in 0..changes {
+            set_title(&mut kdm_state, &person(), &page, &format!("{title}{at}"));
+        }
+        kdm_state.cancel_undo_group().unwrap();
+        assert!(kdm_state.version() == version && kdm_state.state_json().unwrap() == state, "{changes} changes");
+        assert_eq!(depths(&kdm_state), before, "{changes} changes");
+        assert!(kdm_state.redo().unwrap().is_done());
+        assert!(kdm_state.redo_in(UndoScope::Agent).unwrap().is_done());
+        assert_eq!(kdm_state.state_json().unwrap()["objects"][page.as_str()]["title"], json!("Two"));
+        assert_eq!(label(&kdm_state, &shape), "ab");
+    }
+}

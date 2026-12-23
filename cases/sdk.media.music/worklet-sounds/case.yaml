@@ -7,7 +7,7 @@ intent: >-
   tests/module.mjs) takes one of five minutes and plays it sample for sample.
 layer: gate
 dimension: performance
-source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+source: { kind: synthetic, from: scores, notes and sounds the tests make, license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-media-music-worklet, test: real_time, filter: a_block_takes_no_memory_when_sounds_come_and_go }

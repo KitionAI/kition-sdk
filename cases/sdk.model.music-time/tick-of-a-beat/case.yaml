@@ -6,7 +6,7 @@ intent: >-
   as exact fractions give, never earlier for a later beat, and found again from its tick, through tempo ramps too.
 layer: gate
 dimension: conversion
-source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+source: { kind: synthetic, from: tempos and beats written for the test, license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-kdm, filter: "music_map::" }

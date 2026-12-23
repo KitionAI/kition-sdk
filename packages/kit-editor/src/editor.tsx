@@ -2435,8 +2435,8 @@ function chunk<T>(items: readonly T[], size: number): T[][] {
 }
 
 /**
- * A vertical rail of tools (a drawing app's toolbox). Tools that share a `group` share one slot,
- * as in Illustrator and Photoshop: it shows the active one, else the one last active there, else
+ * A vertical rail of tools (a drawing app's toolbox). Tools that share a `group` share one slot:
+ * it shows the active one, else the one last active there, else
  * its first tool the host allows (upstream's `slot_tool`), and its flyout of the others opens on a
  * right-click or a long press. A slot whose tools' `section` differs from the slot before it gets a
  * hairline divider ahead of it (today's behavior when no tool sets `section`: one section, no
@@ -2445,7 +2445,7 @@ function chunk<T>(items: readonly T[], size: number): T[][] {
  * doubles only once one column's slots no longer fit the height its container gives it (the rail's
  * own height would change with its content, so a kit using `'auto'` must put the rail in a row that
  * itself has a settled height, as the app shell's body row does). With `onColumns` (and `columns`
- * 1 or 2), a toggle heads the rail, as Photoshop's chevrons do: it asks for the other count, which
+ * 1 or 2), a toggle heads the rail: it asks for the other count, which
  * the kit keeps (in its kit store, say) and passes back as `columns`; the toggle is the Kit UI
  * element `columnsUiId` (which the kit declares), so a host hides or disables it. With
  * `slotMemory={false}` a slot shows its active tool, else its first allowed one, never the one

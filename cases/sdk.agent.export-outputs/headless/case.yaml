@@ -10,7 +10,7 @@ intent: >-
   document's next command runs.
 layer: gate
 dimension: ai
-source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+source: { kind: synthetic, from: files the test kit makes, license: owned }
 input: []
 steps:
   - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }

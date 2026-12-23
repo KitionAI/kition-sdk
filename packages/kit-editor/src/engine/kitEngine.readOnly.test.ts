@@ -169,9 +169,8 @@ async function refusal(promise: Promise<unknown>) {
 const execute = (command: string) => handle({ method: 'execute', command, params: {} })
 
 /**
- * The commands that only read and that the command naming standard (2026-11-25) moved into `file`
- * (kition-plan tools/command-renames/maps/<kit>.json): each ran for a viewer under its old id, and
- * runs under its new one. Old id, new id, kit.
+ * The commands that only read and that the command naming standard (2026-11-25) moved into `file`:
+ * each ran for a viewer under its old id, and runs under its new one. Old id, new id, kit.
  */
 const RENAMED_READS: Array<[string, string, string]> = [
   ['document.bytes', 'file.bytes', 'cad'],

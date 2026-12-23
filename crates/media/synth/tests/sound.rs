@@ -99,6 +99,30 @@ fn channels_become_two() {
     assert_eq!(sound.right, Sound::of(&tone(5_000.0, 44_100, 9_000), 1, 44_100, 48_000).unwrap().left);
 }
 
+/// Files have their channels in the order of WAV: left, right, centre, low, behind, at the sides. Every one of
+/// them but the low one is heard, those beside the front ones 3 dB down.
+#[test]
+fn no_channel_is_lost() {
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let (left, right, both, none) = ([half, 0.0], [0.0, half], [half, half], [0.0, 0.0]);
+    let front = [[1.0, 0.0], [0.0, 1.0]];
+    for more in [
+        vec![both],
+        vec![both, left, right],
+        vec![both, none, left, right],
+        vec![both, none, both, left, right],
+        vec![both, none, left, right, left, right],
+    ] {
+        let heard = [&front[..], &more].concat();
+        for (channel, sides) in heard.iter().enumerate() {
+            let mut frames = vec![0.0; 3 * heard.len()];
+            frames[heard.len() + channel] = 1.0;
+            let sound = Sound::of(&frames, heard.len(), 48_000, 48_000).unwrap();
+            assert_eq!([sound.left, sound.right], sides.map(|side| vec![0.0, side, 0.0]), "channel {channel} of {}", heard.len());
+        }
+    }
+}
+
 #[test]
 fn whatever_a_file_holds_a_sound_has_numbers() {
     let strange = [f32::NAN, 0.5, f32::INFINITY, f32::MIN, 1e-45, -0.0];

@@ -10,10 +10,7 @@ use kition_media_synth::{GRID, Instrument, Note, Sound};
 
 use crate::notes::Notes;
 use crate::takes::Takes;
-use crate::{MakeInstrument, Part, PartNote, Score, ScoreError, Sounds};
-
-/// Room for this many notes held at once; an instrument has fewer voices.
-const HELD: usize = 4_096;
+use crate::{MAX_HELD, MakeInstrument, Part, PartNote, Score, ScoreError, Sounds};
 
 /// How many keys a person can hold at once.
 const KEYS: usize = 128;
@@ -56,6 +53,8 @@ pub(crate) struct Player {
     held: BinaryHeap<Reverse<(u64, usize)>>,
     /// The sample of the music played next.
     sample: u64,
+    /// The sample its parameters were last set for, until the step of the grid that began there is over.
+    set_for: Option<u64>,
     /// Whether the music goes on, or stands at that sample.
     pub(crate) moving: bool,
     keys: Vec<Key>,
@@ -109,20 +108,34 @@ fn instrument(at: usize, part: &Part, rate: f32, make: MakeInstrument) -> Result
     let good = |velocity: f32| velocity > 0.0 && velocity <= 1.0;
     match part.notes.iter().find(|note| note.end <= note.start || !(0.0..=127.0).contains(&note.pitch) || !good(note.velocity)) {
         Some(note) => Err(ScoreError::BadNote { part: at, key: note.key }),
+        None if holds_too_many(&part.notes) => Err(ScoreError::TooManyNotes { part: at }),
         None => Ok(instrument),
     }
+}
+
+/// Whether more than [`MAX_HELD`] notes are held at one sample: there would be no room for them.
+fn holds_too_many(notes: &[PartNote]) -> bool {
+    if notes.len() <= MAX_HELD {
+        return false;
+    }
+    let mut starts: Vec<u64> = notes.iter().map(|note| note.start).collect();
+    let mut ends: Vec<u64> = notes.iter().map(|note| note.end).collect();
+    starts.sort_unstable();
+    ends.sort_unstable();
+    // With the note that starts as number `n + MAX_HELD`, one is too many unless `n` have ended by then.
+    starts.iter().skip(MAX_HELD).zip(&ends).any(|(start, end)| end > start)
 }
 
 impl Player {
     /// Gives it its notes.
     pub(crate) fn set_notes(&mut self, notes: Notes) {
-        self.held.reserve(notes.len().min(HELD));
+        self.held.reserve(notes.len().min(MAX_HELD));
         self.notes = notes;
     }
 
     /// Makes room for `count` notes to come, for keys, and for going on from `old`.
     pub(crate) fn make_room(&mut self, count: usize, old: Option<&Player>) {
-        self.held.reserve(count.min(HELD));
+        self.held.reserve(count.min(MAX_HELD));
         self.keys.reserve(KEYS);
         self.takes.make_room();
         let Some(old) = old else { return };
@@ -273,6 +286,13 @@ impl Player {
         }
     }
 
+    /// Gives back the instrument an edit took out, once it is silent; not where sound is computed.
+    pub(crate) fn forget_silent(&mut self) {
+        if self.going.is_over() {
+            self.gone = None;
+        }
+    }
+
     /// Plays a live note, until its key is let go of.
     pub(crate) fn key_down(&mut self, key: u32, pitch: f32, velocity: f32) {
         self.key_up(key);
@@ -318,6 +338,9 @@ impl Player {
         if let Some(instrument) = &mut self.instrument {
             instrument.set_sound(self.sound.as_ref().and_then(|(_, sound)| sound.clone()));
         }
+        // Before a note starts here, which may keep what it starts with.
+        self.set_for = old.set_for;
+        self.follow(self.set_for.unwrap_or(self.sample));
         std::mem::swap(&mut self.keys, &mut old.keys);
         self.was.clear();
         let notes = old.held.iter().filter_map(|Reverse((_, at))| old.notes.get(*at));
@@ -359,6 +382,7 @@ impl Source for Player {
         while at < end {
             if at.is_multiple_of(GRID as u64) {
                 self.follow(self.sample);
+                self.set_for = Some(self.sample);
             }
             let mut until = end.min((at / GRID as u64 + 1) * GRID as u64);
             if self.moving {
@@ -386,14 +410,17 @@ impl Source for Player {
             }
             at = until;
         }
+        if end.is_multiple_of(GRID as u64) {
+            self.set_for = None;
+        }
     }
 
     fn seek(&mut self, sample: u64) {
         if let Some(instrument) = &mut self.instrument {
             instrument.reset();
         }
-        self.sample = sample - sample % GRID as u64;
-        self.follow(self.sample);
+        self.set_for = Some(sample - sample % GRID as u64);
+        self.follow(sample - sample % GRID as u64);
         self.sample = sample;
         self.held.clear();
         self.keys.clear();
@@ -402,5 +429,11 @@ impl Source for Player {
         if self.moving {
             self.begin();
         }
+    }
+
+    /// Whether a note sounds on that was let go of, as one that plays to the end of its sound does. One
+    /// that is held is waited for no longer than it is heard.
+    fn rings(&self) -> bool {
+        self.instrument.as_ref().is_some_and(|instrument| instrument.active_voices() > self.held.len() + self.keys.len())
     }
 }

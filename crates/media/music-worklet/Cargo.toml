@@ -18,6 +18,9 @@ todo = "warn"
 [dependencies]
 kition-media-music = { path = "../music" }
 
+[dev-dependencies]
+kition-media-audio-dsp = { path = "../audio-dsp" }
+
 # The module a kit builds, as small as it gets: CI looks at what it exports and plays it.
 [[example]]
 name = "music_worklet"

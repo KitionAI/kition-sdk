@@ -64,8 +64,8 @@ export type KitTool = {
   hover?: (pointer: KitPointer, context: KitToolContext) => unknown
   /**
    * The pointer moved over the canvas, whatever it is doing: hovering, in a gesture of this tool,
-   * or panning the view (Space or the middle button). For readouts of the pointer's place
-   * (Photoshop's Info panel); `hover` is the tool's own feedback.
+   * or panning the view (Space or the middle button). For readouts of the pointer's place; `hover`
+   * is the tool's own feedback.
    */
   track?: (pointer: KitPointer, context: KitToolContext) => void
   /** The pointer left the canvas with no gesture held. */

@@ -19,7 +19,8 @@ pub extern "C" fn music_input(bytes: usize) -> *mut u8 {
 
 /// Takes the plan of so many bytes written to [`music_input`]. 0: accepted, and heard at once or, with
 /// very many notes, some blocks later. Below 0: refused, and the one before plays on; −1 when the bytes
-/// are no plan, −2 when it cannot be played.
+/// are no plan, −2 when it cannot be played (an instrument there is not, more notes at once or more
+/// memory for effects than a plan may take).
 #[unsafe(no_mangle)]
 pub extern "C" fn music_load(bytes: usize) -> i32 {
     with(|worklet| worklet.load(bytes))

@@ -809,8 +809,8 @@ The default is no settling; existing implementations compile unchanged.
 
 An agent's `<prefix>_run` step says what it acts on (`on`, ids as the kit's
 inspect lists them) and where (`at.part`, the run's `target`). A time is never the step's: a
-command that acts at a time takes it in its own parameter, in seconds (a place parameter), and a
-step's `at.time` is `invalid-params`, naming the command's place parameters. The
+command that acts at a time takes it in its own parameter, in seconds, or in quarter notes for a
+position in music (a place parameter), and a step's `at.time` is `invalid-params`, naming the command's place parameters. The
 host saves the kit's editor state before the call, sets it for each step, and
 puts it back after the call, before it saves, so no call depends on or leaves
 behind the editor's current part, time or selection

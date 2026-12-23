@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-sound-header-claims
+feature: sdk.media.pipeline
+intent: >-
+  A small sound file whose header says something no file has (a frame of 4 thousand million samples, a table longer
+  than the file, a rate or a clock of 0) is an error of the file: no panic, and no memory asked for by what the
+  header says.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-playback, test: claims, filter: a_header }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

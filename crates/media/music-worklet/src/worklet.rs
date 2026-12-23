@@ -14,6 +14,9 @@ const PART: usize = 65_536;
 /// The most samples of sound it keeps: 90 minutes at 48,000 a second, two gigabytes.
 const SOUND: u64 = 90 * 60 * 48_000;
 
+/// No sample is louder than this, 60 dB above full scale: a damaged file may hold any number.
+const LOUDEST: f32 = 1_000.0;
+
 /// A sound that is being brought part by part.
 struct Coming {
     key: u64,
@@ -87,8 +90,8 @@ impl Worklet {
             return false;
         }
         let Some((left, right)) = self.part.get(..2 * frames).map(|part| part.split_at(frames)) else { return false };
-        // What is no number would never leave a filter again.
-        let good = |sample: &f32| if sample.is_finite() { *sample } else { 0.0 };
+        // What is no number would never leave a filter again, and two of the largest ones make one.
+        let good = |sample: &f32| if sample.is_nan() { 0.0 } else { sample.clamp(-LOUDEST, LOUDEST) };
         coming.sound.left.extend(left.iter().map(good));
         coming.sound.right.extend(right.iter().map(good));
         true
@@ -205,6 +208,23 @@ mod tests {
         worklet.forget((5 << 32) | 9);
         worklet.process(1_024);
         assert_eq!(worklet.live.sound_frames(), 0);
+    }
+
+    /// Two takes of a sound of the largest numbers at once, and what is played still has numbers.
+    #[test]
+    fn no_sound_is_too_loud_to_be_a_number() {
+        let mut worklet = Worklet::new();
+        let takes = [1, 2].map(|key| Take { key, sound: 1, start: 0, end: 128, from: 0 });
+        let mut plan = plan();
+        plan.score.parts = vec![Part { strip: 1, takes: takes.to_vec(), ..Part::default() }];
+        assert_eq!(load(&mut worklet, &plan.to_bytes()), 0);
+        let mut left = [f32::MAX; 128];
+        (left[1], left[2], left[3]) = (f32::NAN, f32::INFINITY, 0.5);
+        assert!(worklet.begin(1, 128) && write(&mut worklet, 0, &left, &[f32::MIN; 128]) && worklet.end());
+        worklet.live.play(true);
+        let sound = worklet.process(128);
+        assert_eq!(sound[..4], [2_000.0, 0.0, 2_000.0, 1.0]);
+        assert_eq!(sound[128..256], [-2_000.0; 128]);
     }
 
     #[test]

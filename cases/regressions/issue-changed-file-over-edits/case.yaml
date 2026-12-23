@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-changed-file-over-edits
+feature: sdk.editor.file-follow
+intent: >-
+  An edit made, a comment written or a command still being answered while a changed file is read and opened by
+  itself is not lost: the document stays, the new one is let go of and the conflict is raised; nothing is committed
+  over stored data the document never took in. The person's own reload still replaces the document.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/useKitDocument.test.tsx, packages/kit-editor/src/engine/documentDataCommit.test.tsx] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-22"
+timeout_s: 60

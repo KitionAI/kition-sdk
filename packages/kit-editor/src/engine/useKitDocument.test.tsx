@@ -12,12 +12,14 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 /** The fake engine `KitEngine.open` answers: `execute` records, and moves the revision unless told it is a view-only command. */
-const fake = vi.hoisted(() => ({ engine: null as unknown, opens: 0 }))
+const fake = vi.hoisted(() => ({ engine: null as unknown, opens: 0, opening: null as null | (() => Promise<void>) }))
 vi.mock('./kitEngine', () => ({
   KitEngine: {
     open: async () => {
       fake.opens += 1
-      return fake.engine
+      const engine = fake.engine
+      await fake.opening?.()
+      return engine
     },
   },
 }))
@@ -180,7 +182,7 @@ describe('useKitDocument following its file (checkFile, followFile)', () => {
     await act(async () => root.render(<Probe />))
     await act(async () => undefined)
     cleanups.push(() => act(() => root.unmount()))
-    return { engine, file, session: () => current.session! }
+    return { engine, file, fileHost, session: () => current.session! }
   }
 
   it('reopens a document without unsaved edits when its file changed, and leaves an unchanged one', async () => {
@@ -253,6 +255,93 @@ describe('useKitDocument following its file (checkFile, followFile)', () => {
     expect(engine.executed).toContain('edit.thing')
     expect(session().conflict).toBe(true)
     expect(fake.opens).toBe(1)
+  })
+
+  /** A step of an opening that waits until the test lets it go on. */
+  function gate() {
+    let open!: () => void
+    const passed = new Promise<void>((resolve) => (open = resolve))
+    return { open, passed }
+  }
+
+  it('an edit made while the changed file is read keeps the document, and raises conflict', async () => {
+    const { engine, file, fileHost, session } = await mountFile()
+    const reading = gate()
+    const read = fileHost.read
+    fileHost.read = async (path) => {
+      await reading.passed
+      return read(path)
+    }
+    fakeEngine()
+    file.stamp = 'v2'
+    let checking!: Promise<void>
+    await act(async () => void (checking = session().checkFile()))
+    await act(async () => void (await session().run('edit.thing', {})))
+    reading.open()
+    await act(() => checking)
+    expect(session().doc).toBe(engine)
+    expect(engine.dispose).not.toHaveBeenCalled()
+    expect(session().dirty).toBe(true)
+    expect(session().conflict).toBe(true)
+    // The file is still the changed one: a save does not replace it before the person chose.
+    let refused: unknown
+    await act(async () => void (refused = await session().save().catch((error: unknown) => error)))
+    expect(isFileChangedError(refused)).toBe(true)
+  })
+
+  it('an edit made, or only sent, while the changed file opens keeps the document, and lets the new one go', async () => {
+    for (const sent of [false, true]) {
+      const { engine, file, session } = await mountFile()
+      const opening = gate()
+      const finishing = gate()
+      const next = fakeEngine()
+      fake.opening = () => opening.passed
+      try {
+        file.stamp = 'v2'
+        let checking!: Promise<void>
+        await act(async () => void (checking = session().checkFile()))
+        expect(fake.opens).toBe(2)
+        if (sent) {
+          const execute = engine.execute.getMockImplementation()!
+          engine.execute.mockImplementationOnce(async (command: string) => {
+            await finishing.passed
+            return execute(command)
+          })
+        }
+        let running!: Promise<unknown>
+        await act(async () => void (running = session().run('edit.thing', {})))
+        opening.open()
+        await act(async () => undefined)
+        finishing.open()
+        await act(async () => void (await Promise.all([running, checking])))
+        expect(session().doc).toBe(engine)
+        expect(engine.dispose).not.toHaveBeenCalled()
+        expect(next.dispose).toHaveBeenCalledTimes(1)
+        expect(session().dirty).toBe(true)
+        expect(session().conflict).toBe(true)
+      } finally {
+        fake.opening = null
+      }
+    }
+  })
+
+  it("the person's own reload replaces the document, whatever was edited meanwhile", async () => {
+    const { engine, file, session } = await mountFile()
+    const opening = gate()
+    const next = fakeEngine()
+    fake.opening = () => opening.passed
+    try {
+      file.stamp = 'v2'
+      await act(async () => session().reopen())
+      await act(async () => void (await session().run('edit.thing', {})))
+      opening.open()
+      await act(async () => undefined)
+      expect(session().doc).toBe(next)
+      expect(engine.dispose).toHaveBeenCalledTimes(1)
+      expect(session().conflict).toBe(false)
+    } finally {
+      fake.opening = null
+    }
   })
 })
 

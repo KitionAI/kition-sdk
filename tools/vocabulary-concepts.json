@@ -83,7 +83,8 @@
       "length": "px",
       "fontSize": "px",
       "time": "beat",
-      "wallClock": "tick"
+      "wallClock": "tick",
+      "clockTypes": ["Recording"]
     },
     "scene": {
       "format": "glTF",

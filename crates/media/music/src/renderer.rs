@@ -76,6 +76,12 @@ impl Renderer {
         self.mixer.echo()
     }
 
+    /// The sample its parts are at, ahead of the one given next where the mix comes out late, while a note
+    /// sounds on there that was let go of.
+    pub(crate) fn rings(&self) -> Option<u64> {
+        self.mixer.rings().then(|| self.mixer.position())
+    }
+
     /// The highest level of a strip after its volume since the last call, left and right.
     pub fn take_peak(&mut self, strip: usize) -> [f32; 2] {
         self.mixer.take_peak(strip)

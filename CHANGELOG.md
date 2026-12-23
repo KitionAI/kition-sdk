@@ -8,6 +8,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `KdmState::cancel_undo_group` and `KitSession::cancel_undo_group` take the open undo group back as
   if it had never been opened, for an edit of several transactions one of which was refused: an undo
   of the ended group left the half edit on the redo stack, in place of what could be redone before.
+  While a group is open the log keeps everything from its start on, so a group of any size is taken back
+  whole. A group that began before what the server has agreed to is not taken back: that is an error.
 - The steps a failed `<prefix>_run` took back (`rolledBack`) tell their times in seconds, as the
   steps of a run that finished do, also at the agent port of an embedded editor
   (`@kition/kit-editor`), where the steps that stay (`completed`) of a failed run were in ticks too.
@@ -41,6 +43,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `<prefix>_inspect` of a workbook or document open in an editor answers `content`, the rows or
   paragraphs its target names (`range`, `cell`, `paragraphs`), as it does for a closed file: from the
   document in the editor, unsaved edits included, or from the agent's draft there.
+- `@kition/kit-editor`: an edit made while the document's changed file is read and opened by itself is no longer
+  lost. The document stays, and the person is asked, as for an edit made before. An agent's batch or an
+  accepted draft still on its way counts too, and so does a commenter's comment.
 - `@kition/kit-editor`: a key held while the engine answers a click is no longer given to a text field
   that took the focus meanwhile: it goes back to where it was pressed. An Escape pressed on the canvas
   cleared the command typed right after it. A Backspace or Delete given back to the text sink reaches
@@ -83,7 +88,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   A score gives the same samples in pieces of any size and on every platform; what that takes is in
   `kition_media_audio_dsp::math`.
   `process_tapped` and `next_tapped` also tell the sound of each strip, so one rendering measures them all.
-  An export ends after half a second of silence, and waits for the echo of a delay longer than that.
+  An export ends after half a second of silence, and waits for the echo of a delay longer than that and
+  for the end of a one shot (`Source::rings`), through a silence in the middle of it too.
 - `kition_media_music::Live` plays a score while it is edited: a new `Plan` takes over with no gap and no
   click, notes, voices and effects that are still there go on, and a loop, live keys, the peak of each strip
   and a metronome are part of it. Until something is done to it, it is `Renderer` to the bit. `Plan` is also
@@ -108,6 +114,19 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `kition_media_playback::audio::decode_within` decodes a sound up to a length and answers
   `MediaError::TooLong` beyond it: hours of silence fit in a file of some kilobytes. `decode` answers it
   too where there is no memory for the sound, in place of ending the program.
+- Playing music takes only as much memory as a song needs. A part holds at most 4,096 notes at once
+  (`MAX_HELD`, `ScoreError::TooManyNotes`) and the lines of a mix take at most 512 MiB (`MAX_MEMORY`,
+  `GraphError::TooMuchMemory`, `Graph::memory` says how much): a plan beyond that is refused where it is
+  loaded, and the one before goes on. The sound an edit took out is let go of without another edit.
+- `kition_media_music::Live`: a loop keeps its level where a take starts or ends at its edge, and an edit
+  sets the parameters of an instrument before it starts the notes that are held there.
+- `kition_media_synth::Sound::of` mixes all channels of a sound of 3, 5, 7 and 8 to stereo, as it did those
+  of 6. It took the first two.
+- `kition_media_playback::audio` refuses a file whose header says what no file has, where the decoder would
+  have asked for gigabytes or ended the program. Opus of more than two channels comes out in the order of a WAV
+  file, and what an encoder added at the end of Opus in WebM is cut off (`Sample::discard_padding_ns` of
+  `kition-media-matroska`). `decode_within` gives numbers of at most 1,000 (`LOUDEST`), as the worklet
+  takes them.
 - `kition_media_music::midi`: reads and writes Standard MIDI files (notes, tempos, time signatures, key
   and markers), with times in the units of `kdm.Beat`.
 - `kition_media_source::music`: a WAV file can carry the tempos, meters and sections of its music

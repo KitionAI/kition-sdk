@@ -6,38 +6,46 @@ use std::cell::Cell;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kition_media_music::mixer::{Graph, Insert, Lane, Send, Strip};
-use kition_media_music::{Click, Live, Part, PartNote, Plan, Score, Take, synth::Sound, synth::create_instrument};
+use kition_media_audio_dsp::effects;
+use kition_media_music::mixer::{Graph, GraphError, Insert, Lane, MAX_MEMORY, MAX_STRIPS, Mixer, Send, Source, Strip};
+use kition_media_music::{Click, Live, MAX_HELD, Part, PartNote, Plan, PlanError, Score, ScoreError, Take, synth::Sound, synth::create_instrument};
 use kition_media_music_worklet::{music_sound_begin, music_sound_end, music_sound_input, music_sound_write, music_strips};
 
 thread_local!(static TAKEN: Cell<u64> = const { Cell::new(0) });
 // The bytes that were cleared or copied for it.
 thread_local!(static TOUCHED: Cell<usize> = const { Cell::new(0) });
 
+// The bytes this thread has now, and the most it has had.
+thread_local!(static HELD: Cell<[i64; 2]> = const { Cell::new([0; 2]) });
+
 /// The system's allocator, counting what this thread asks of it.
 struct Counting;
 
-fn count() {
+fn count(more: usize, less: usize) {
     let _ = TAKEN.try_with(|taken| taken.set(taken.get() + 1));
+    let _ = HELD.try_with(|held| {
+        let now = held.get()[0] + more as i64 - less as i64;
+        held.set([now, held.get()[1].max(now)]);
+    });
 }
 
 // SAFETY: every call goes to the system's allocator as it came.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count();
+        count(layout.size(), 0);
         unsafe { System.alloc(layout) }
     }
     unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
-        count();
+        count(0, layout.size());
         unsafe { System.dealloc(at, layout) }
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        count();
+        count(layout.size(), 0);
         let _ = TOUCHED.try_with(|touched| touched.set(touched.get() + layout.size()));
         unsafe { System.alloc_zeroed(layout) }
     }
     unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        count();
+        count(size, layout.size());
         let _ = TOUCHED.try_with(|touched| touched.set(touched.get() + layout.size()));
         unsafe { System.realloc(at, layout, size) }
     }
@@ -153,6 +161,106 @@ fn a_block_takes_no_memory_when_sounds_come_and_go() {
         }
         assert!(live.sound_frames() <= 5 * 40_000);
     }
+}
+
+/// Many notes at once have their room before they start, and more than there is room for are refused; the
+/// plan before plays on.
+#[test]
+fn a_chord_has_its_room_or_is_refused() {
+    let of = |count: usize, start: fn(u64) -> u64| {
+        let notes = (0..count as u64).map(|key| PartNote { key, start: start(key), end: 1_000 + key, pitch: 60.0, velocity: 0.5 });
+        let part = Part { strip: 1, instrument: "subtractive".into(), notes: notes.collect(), ..Part::default() };
+        let score = Score { sample_rate: 48_000, length: 9_000, parts: vec![part], mix: Graph { strips: vec![Strip::default(); 2], master: 0 } };
+        Plan { score, keys: vec![1, 2], clicks: Vec::new() }
+    };
+    let too_many = Err(PlanError::Score(ScoreError::TooManyNotes { part: 0 }));
+    for start in [|_| 0, |key| key / 8] {
+        let mut live = Live::new();
+        live.replace(of(3, start), &create_instrument).unwrap();
+        assert_eq!(live.replace(of(MAX_HELD + 1, start), &create_instrument), too_many);
+        live.replace(of(MAX_HELD, start), &create_instrument).unwrap();
+        live.set_loop(Some((0, 700)));
+        live.play(true);
+        (0..100).for_each(|_| _ = block(&mut live));
+        // The same chord again, going on, and another one.
+        for count in [MAX_HELD, MAX_HELD / 2, MAX_HELD] {
+            live.replace(of(count, start), &create_instrument).unwrap();
+            (0..100).for_each(|_| _ = block(&mut live));
+        }
+    }
+    // Any number of them may follow one another: one that starts where another ends is not held with it.
+    let mut rows = of(5 * MAX_HELD, |_| 0);
+    rows.score.parts[0].notes.iter_mut().for_each(|note| {
+        let row = note.key / MAX_HELD as u64;
+        (note.start, note.end) = (row * 100, row * 100 + 100);
+    });
+    assert_eq!(Live::new().replace(rows.clone(), &create_instrument), Ok(()));
+    rows.score.parts[0].notes[0].end += 1;
+    assert_eq!(Live::new().replace(rows, &create_instrument), too_many);
+}
+
+/// What `run` takes beside what it had, at most.
+fn needed<T>(run: impl FnOnce() -> T) -> (T, u64) {
+    let had = HELD.get()[0];
+    HELD.set([had; 2]);
+    let answer = run();
+    (answer, (HELD.get()[1] - had).max(0) as u64)
+}
+
+/// The mixer knows about how much memory each effect there is takes, at any sample rate.
+#[test]
+fn a_mix_says_what_its_effects_take() {
+    let of = |effect: Option<&str>| {
+        let insert = |id: &str| Insert { effect: id.into(), params: Vec::new(), enabled: true, mix: Lane::fixed(1.0) };
+        Graph { strips: vec![Strip { inserts: effect.map(insert).into_iter().collect(), ..Strip::default() }], master: 0 }
+    };
+    let taken = |graph: &Graph, rate: f32| needed(|| Mixer::<Box<dyn Source>>::following(None, graph, vec![None], rate).map(drop)).1;
+    for rate in [8_000.0, 44_100.0, 48_000.0, 96_000.0, 192_000.0, 384_000.0] {
+        let plain = taken(&of(None), rate);
+        for effect in effects() {
+            let graph = of(Some(effect.id));
+            // The first of its kind makes tables that stay.
+            taken(&graph, rate);
+            let (said, is) = (graph.memory(rate), taken(&graph, rate).saturating_sub(plain));
+            assert!(is <= said, "{} at {rate}: {is} bytes, and {said} said", effect.id);
+            assert!(said <= 6 * is.max(3_000), "{} at {rate}: only {is} bytes, and {said} said", effect.id);
+        }
+    }
+}
+
+/// A plan of a few kilobytes that would take gigabytes is refused before it takes them, and the one before
+/// plays on. A big song is far from that.
+#[test]
+fn a_mix_that_would_take_too_much_is_refused() {
+    let insert = |id: &str| Insert { effect: id.into(), params: Vec::new(), enabled: true, mix: Lane::fixed(1.0) };
+    let of = |rate: u32, strips: Vec<Strip>| {
+        let keys = (0..strips.len() as u64).collect();
+        Plan { score: Score { sample_rate: rate, length: 9_000, parts: Vec::new(), mix: Graph { strips, master: 0 } }, keys, clicks: Vec::new() }
+    };
+    let delays = of(384_000, vec![Strip { inserts: vec![insert("delay"); 400], ..Strip::default() }]);
+    // Effects that answer late, one after the other, and very many ways that wait for them.
+    let send = Send { to: 1, level_db: Lane::fixed(0.0), pre_fader: false };
+    let mut waiting = vec![Strip { sends: vec![send; 40], ..Strip::default() }; MAX_STRIPS];
+    waiting[0] = Strip::default();
+    waiting[1] = Strip::default();
+    waiting[2] = Strip { inserts: vec![insert("clickRemover"); 300], sends: vec![], output: Some(1), ..Strip::default() };
+    let mut live = Live::new();
+    live.play(true);
+    live.replace(plan(100), &create_instrument).unwrap();
+    block(&mut live);
+    for (plan, most) in [(delays, 4 << 20), (of(48_000, waiting), 64 << 20)] {
+        let (answer, taken) = needed(|| live.replace(plan, &create_instrument));
+        let Err(PlanError::Score(ScoreError::Mix(GraphError::TooMuchMemory(bytes)))) = answer else { panic!("{answer:?}") };
+        assert!(bytes > MAX_MEMORY && taken < most, "{taken} taken, and {bytes} said");
+        assert!(!live.is_replacing() && live.strips() == 10);
+        block(&mut live);
+    }
+    let strip = |effects: &[&str]| Strip { inserts: effects.iter().map(|id| insert(id)).collect(), ..Strip::default() };
+    let mut song = vec![strip(&["parametricEq", "compressor", "chorusFlanger", "limiter"]); 200];
+    song.extend(vec![strip(&["convolutionReverb", "parametricEq"]); 20]);
+    song.extend(vec![strip(&["delay", "simpleEq"]); 40]);
+    let song = Graph { strips: song, master: 0 };
+    assert!(song.memory(48_000.0) < MAX_MEMORY / 2, "{}", song.memory(48_000.0));
 }
 
 /// What `run` asks of the allocator: how often, and how many bytes it clears or copies.

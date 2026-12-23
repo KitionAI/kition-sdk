@@ -73,6 +73,20 @@ impl OpusHead {
         Self::build(channels, pre_skip, input_sample_rate, output_gain, data[10], &data[11..])
     }
 
+    /// Where each channel of a sound in the order of WAV (front left, front right, centre, low
+    /// effects, back, side) is among the decoded ones, for the surround sound that comes in another
+    /// order (mapping family 1, RFC 7845 §5.1.1.2); `None` when the order is the same or not known.
+    pub fn wav_order(&self) -> Option<&'static [usize]> {
+        match (self.mapping_family, self.channels) {
+            (1, 3) => Some(&[0, 2, 1]),
+            (1, 5) => Some(&[0, 2, 1, 3, 4]),
+            (1, 6) => Some(&[0, 2, 1, 5, 3, 4]),
+            (1, 7) => Some(&[0, 2, 1, 6, 5, 3, 4]),
+            (1, 8) => Some(&[0, 2, 1, 7, 5, 6, 3, 4]),
+            _ => None,
+        }
+    }
+
     /// Serialises as an `OpusHead` packet.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut v = b"OpusHead".to_vec();

@@ -41,19 +41,6 @@ pub const OPUS_RATE: u32 = 48_000;
 /// same samples as playback (render caches, scrubbing), so we pay the extra few packets.
 pub const OPUS_PRE_ROLL: u32 = 4 * 3840;
 
-/// Channel order for Vorbis-ordered surround (Opus mapping family 1, RFC 7845 §5.1.1.2): output
-/// channel → decoded channel, giving the WAV/SMPTE order (L R C LFE back… side…) used elsewhere.
-fn vorbis_to_wav_order(channels: usize) -> Option<&'static [usize]> {
-    Some(match channels {
-        3 => &[0, 2, 1],
-        5 => &[0, 2, 1, 3, 4],
-        6 => &[0, 2, 1, 5, 3, 4],
-        7 => &[0, 2, 1, 6, 5, 3, 4],
-        8 => &[0, 2, 1, 7, 5, 6, 3, 4],
-        _ => return None,
-    })
-}
-
 /// Duration of an Opus packet in 48 kHz samples from its TOC and frame count (RFC 6716 §3.1),
 /// without parsing frame lengths. For a multistream packet this is the first stream's TOC, which
 /// every stream shares. `None` for an empty or invalid (> 120 ms) packet.
@@ -99,7 +86,7 @@ impl PacketDecoder {
     pub fn opus(head: kition_media_opus::OpusHead) -> Result<Self> {
         let dec = kition_media_opus::Decoder::from_head(head, OPUS_RATE).map_err(|e| CodecError::Unsupported(format!("Opus: {e}")))?;
         let channels = dec.channels();
-        let order = if dec.head().mapping_family == 1 { vorbis_to_wav_order(channels) } else { None };
+        let order = dec.head().wav_order();
         Ok(Self { inner: Inner::Opus { dec: Box::new(dec), order }, channels })
     }
     /// MPEG-1/2 audio layer I, II or III (symphonia).

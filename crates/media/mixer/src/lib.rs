@@ -20,7 +20,7 @@ mod graph;
 mod lane;
 
 pub use course::Stretch;
-pub use graph::{Graph, GraphError, Insert, MAX_STRIPS, Send, Strip};
+pub use graph::{Graph, GraphError, Insert, MAX_MEMORY, MAX_STRIPS, Send, Strip};
 pub use lane::{Curve, GLIDE, Glide, Key, Lane};
 
 use channel::{Channel, Fitted, QUIET, Tapped};
@@ -52,6 +52,10 @@ pub trait Source: std::marker::Send {
     fn render(&mut self, start: u64, left: &mut [f32], right: &mut [f32]);
     /// Starts again at `sample`.
     fn seek(&mut self, sample: u64);
+    /// Whether it plays something to its end that may be silent now and heard again.
+    fn rings(&self) -> bool {
+        false
+    }
 }
 
 impl<S: Source + ?Sized> Source for Box<S> {
@@ -60,6 +64,9 @@ impl<S: Source + ?Sized> Source for Box<S> {
     }
     fn seek(&mut self, sample: u64) {
         (**self).seek(sample);
+    }
+    fn rings(&self) -> bool {
+        (**self).rings()
     }
 }
 
@@ -114,6 +121,16 @@ impl<S: Source> Mixer<S> {
             }
         }
         held[self.master]
+    }
+
+    /// Whether a source still plays ([`Source::rings`]) on a strip that is heard where the music is.
+    pub fn rings(&self) -> bool {
+        let sample = self.position();
+        self.channels.iter().enumerate().any(|(at, channel)| {
+            let before = || channel.ways.iter().any(|way| way.open && way.tapped == Tapped::BeforeFader);
+            let heard = at == self.master || channel.ways.iter().any(|way| way.open);
+            heard && channel.source.as_ref().is_some_and(S::rings) && (channel.gain(sample) > 0.0 || before())
+        })
     }
 
     /// The next sample the sources play.
@@ -175,6 +192,16 @@ impl<S: Source> Mixer<S> {
     /// The sources of all strips, those among them that an edit took out and that still sound.
     pub fn sources_mut(&mut self) -> impl Iterator<Item = &mut S> {
         self.channels.iter_mut().filter_map(|channel| channel.source.as_mut())
+    }
+
+    /// Lets go of the strips an edit took out, once they are silent: until the next edit they would keep
+    /// what plays into them. It gives memory back, so it is not for where sound is computed.
+    pub fn forget_silent(&mut self) {
+        let (clock, strips) = (self.clock, self.strips());
+        for channel in self.channels.iter_mut().skip(strips).filter(|channel| channel.until.is_some_and(|until| until <= clock)) {
+            channel.source = None;
+            channel.inserts = Vec::new();
+        }
     }
 
     /// The highest level of strip `at` after its volume since the last call, left and right.

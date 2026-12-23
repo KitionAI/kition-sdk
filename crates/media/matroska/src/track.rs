@@ -192,6 +192,9 @@ pub struct Sample {
     pub block_offset: u64,
     /// Index of this frame within a laced block.
     pub lace: u16,
+    /// `DiscardPadding` of the whole block in nanoseconds, 0 for none: so much of what the block
+    /// holds is not heard, at its end, or at its start when it is negative.
+    pub discard_padding_ns: i64,
 }
 
 /// A Matroska track (`TrackEntry`) plus, once indexed, its sample table.

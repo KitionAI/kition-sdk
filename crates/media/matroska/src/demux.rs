@@ -780,6 +780,7 @@ fn add_blocks(file: &mut MkvFile, cluster: u32, blocks: &[BlockRef]) {
                 cluster,
                 block_offset: f.block_offset,
                 lace: f.lace,
+                discard_padding_ns: f.discard_padding.unwrap_or(0),
             });
         }
     }

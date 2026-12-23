@@ -9,7 +9,7 @@ features:
     priority: P1
     status: has
     paths: [crates/media/frame/**, crates/media/source/**, crates/media/playback/**, crates/media/videotoolbox/**, crates/media/assembly/**, crates/kition-cli/src/commands/media_native.rs, crates/media/codecs/**, crates/media/time/**, crates/media/audio-dsp/**, crates/media/dnx/**, crates/media/av1enc/**]
-    cases: [sdk.media.pipeline/offline-audio, sdk.media.pipeline/frame-conversion, sdk.media.pipeline/mix, sdk.media.pipeline/embedded, sdk.media.pipeline/finishing, sdk.media.pipeline/assembly, sdk.media.pipeline/movie-writer, sdk.media.pipeline/playback-clock, sdk.media.pipeline/presentation-clock, sdk.media.pipeline/soundtrack, sdk.media.pipeline/frame-cues, sdk.media.pipeline/roundtrip, sdk.media.pipeline/seek, sdk.media.pipeline/audio-time, sdk.media.pipeline/decode-within]
+    cases: [sdk.media.pipeline/offline-audio, sdk.media.pipeline/frame-conversion, sdk.media.pipeline/mix, sdk.media.pipeline/embedded, sdk.media.pipeline/finishing, sdk.media.pipeline/assembly, sdk.media.pipeline/movie-writer, sdk.media.pipeline/playback-clock, sdk.media.pipeline/presentation-clock, sdk.media.pipeline/soundtrack, sdk.media.pipeline/frame-cues, sdk.media.pipeline/roundtrip, sdk.media.pipeline/seek, sdk.media.pipeline/audio-time, sdk.media.pipeline/decode-within, regressions/issue-sound-header-claims, regressions/issue-opus-surround-order, regressions/issue-opus-webm-padding, regressions/issue-sound-sane-samples]
     since: "2026-12-13"
   - id: sdk.media.codecs
     title: Shared bitstream readers, codecs and media containers
@@ -25,7 +25,7 @@ features:
     priority: P1
     status: partial
     paths: [crates/media/music/**, crates/media/music-worklet/**, crates/media/mixer/**, crates/media/synth/**, crates/media/audio-dsp/src/math.rs, crates/media/source/src/music.rs]
-    cases: [sdk.media.music/instruments, sdk.media.music/live, sdk.media.music/midi, sdk.media.music/mix, sdk.media.music/plan, sdk.media.music/render, sdk.media.music/same-everywhere, sdk.media.music/sampler, sdk.media.music/sound, sdk.media.music/takes, sdk.media.music/wav-tag, sdk.media.music/worklet, sdk.media.music/worklet-sounds, regressions/issue-live-new-strip, regressions/issue-live-stop-one-shot]
+    cases: [sdk.media.music/instruments, sdk.media.music/live, sdk.media.music/midi, sdk.media.music/mix, sdk.media.music/plan, sdk.media.music/render, sdk.media.music/same-everywhere, sdk.media.music/sampler, sdk.media.music/sound, sdk.media.music/takes, sdk.media.music/wav-tag, sdk.media.music/worklet, sdk.media.music/worklet-sounds, regressions/issue-live-new-strip, regressions/issue-live-stop-one-shot, regressions/issue-music-plan-memory, regressions/issue-music-forgotten-sound, regressions/issue-music-loop-seam, regressions/issue-music-edit-parameters, regressions/issue-music-export-silence, regressions/issue-sound-channels-lost]
     since: "2026-12-22"
   - id: sdk.agent.close-completion
     title: Closing commands complete without querying the closed document
@@ -193,7 +193,7 @@ features:
     priority: P0
     status: has
     paths: [crates/kition-kdm/src/store/**, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/read.rs, crates/kition-kdm/src/content.rs, crates/kition-kdm/src/ids.rs, crates/kition-kdm/tests/versions.rs, crates/kition-kdm/tests/large/**, crates/kition-kdm/tests/large_map_memory.rs, crates/kition-kdm/tests/large_objects_memory.rs, crates/kition-kdm/tests/large_documents.rs, crates/kition-kdm/src/tool_ids.rs, crates/kition-kdm/tests/reply_costs.rs, crates/kition-kdm/tests/write_costs.rs, crates/kition-kdm/examples/write_path.rs, crates/kition-kit/src/session/web.rs]
-    cases: [sdk.model.plain-store/ordered-changes, regressions/issue-kdm-undo-trimmed-log, regressions/issue-kdm-undo-tree-places, regressions/issue-kdm-import-schema-checks, regressions/issue-kdm-linear-costs, regressions/issue-kdm-undo-after-undo, regressions/issue-kdm-redo-order, regressions/issue-kdm-large-documents, regressions/issue-kdm-reply-costs, regressions/issue-kdm-write-path]
+    cases: [sdk.model.plain-store/ordered-changes, regressions/issue-kdm-undo-trimmed-log, regressions/issue-kdm-undo-tree-places, regressions/issue-kdm-import-schema-checks, regressions/issue-kdm-linear-costs, regressions/issue-kdm-undo-after-undo, regressions/issue-kdm-redo-order, regressions/issue-kdm-large-documents, regressions/issue-kdm-reply-costs, regressions/issue-kdm-write-path, regressions/issue-undo-group-over-log]
     since: "2026-11-24"
   - id: sdk.model.undo-outcome
     title: An undo or a redo answers which steps it took off its stack, the steps passed over and the one taken back, each by its footprint
@@ -978,6 +978,7 @@ features:
       - packages/kit-editor/src/engine/useKitDocument.test.tsx
     cases:
       - regressions/issue-checkfile-inflight
+      - regressions/issue-changed-file-over-edits
     since: "2026-11-16"
   - id: sdk.agent.step-premises
     title: Run premises use the isolated state produced by preceding steps
@@ -2414,6 +2415,7 @@ features:
       - .github/workflows/vocabulary.yml
     cases:
       - sdk.quality.vocabulary-gate/known-findings
+      - regressions/issue-vocabulary-recording-ticks
     since: "2026-12-15"
   - id: sdk.kpp.time-seconds
     title: "A connection to a kit process that asks for time.seconds at kit.initialize reads and writes every film or motion time as a number of seconds (command list, command parameters before the kit's gate, results, object model reads and batches, diagnostics); a connection that does not ask, Kition's own among them, is answered as before"
@@ -3039,7 +3041,7 @@ features:
     priority: P0
     status: has
     paths: [crates/kition-kdm/src/kdm_state/live.rs, crates/kition-kdm/src/live_port.rs, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/store/transform.rs, crates/kition-kit/src/axis.rs, crates/kition-kit-mock/src/grid_moves.rs, crates/kition-kit-mock/src/kit.rs, crates/kition-kit/src/lib.rs, crates/kition-kit/src/session/*.rs, crates/kition-headless/src/lib.rs, packages/kit-editor/src/engine/*.ts, packages/kit-editor/src/useKitSession.ts, packages/kit-editor/src/lease.ts, packages/kit-ui-protocol/src/axisMoves.ts, packages/kit-ui-protocol/src/index.ts, packages/kit-host/src/index.ts, packages/kit-dev-host/src/devCollaboration.ts, packages/kit-dev-host/src/index.ts]
-    cases: [sdk.model.live-co-editing/axis-moves, sdk.model.live-co-editing/ordered-log, sdk.model.live-co-editing/kit-session, sdk.model.live-co-editing/editor, regressions/issue-live-wasm-export, regressions/issue-comment-thread-lease]
+    cases: [sdk.model.live-co-editing/axis-moves, sdk.model.live-co-editing/ordered-log, sdk.model.live-co-editing/kit-session, sdk.model.live-co-editing/editor, regressions/issue-live-wasm-export, regressions/issue-comment-thread-lease, regressions/issue-undo-group-agreed]
     since: "2026-12-01"
   - id: sdk.editor.co-editing-colours
     title: Consistent collaborator colors for remote carets, selections and leases

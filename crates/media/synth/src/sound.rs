@@ -1,6 +1,6 @@
 //! Decoded sound: recordings, and what a sampler plays.
 
-use kition_media_audio_dsp::channels::{Layout, Mixdown, convert_owned};
+use kition_media_audio_dsp::channels::{K, Layout, Mixdown, convert_owned};
 use kition_media_audio_dsp::math::double;
 
 /// The sample rates a sound may come in and be wanted at.
@@ -38,10 +38,18 @@ pub struct Sound {
 
 impl Sound {
     /// Sound of any number of channels, sample by sample and channel by channel, at `from` samples a
-    /// second, as it is at `to`. One channel is on both sides, and more than two are folded down as
-    /// [`convert_owned`] does it. The first sample stays the first one. At the same rate every sample is
-    /// what it was; at another one, all up to nine tenths of what the lower rate can hold is within
-    /// 100 dB of what it was, and nothing above it is folded back into it.
+    /// second, as it is at `to`. The first sample stays the first one.
+    ///
+    /// * **Channels.** They are in the order a WAV file has them. One is on both sides. Of 3, 5, 6, 7 and 8
+    ///   the front ones are on their sides, and the centre and those behind and at the sides are added 3 dB
+    ///   down; the low one is left out. Of 4, and of more than 8, only the first two are heard.
+    /// * **Rate.** At the same rate every sample is what it was. At another one, all up to nine tenths of
+    ///   what the lower rate can hold (half of it: 19,845 Hz between 44,100 and 48,000) is within 100 dB of
+    ///   what it was. Above that a tone is softer the nearer it is to that half, and one a little over it is
+    ///   not gone but folded back to as much below it: from 48,000 to 8,000 a tone of 4,050 Hz comes out at
+    ///   3,950 Hz and 9.5 dB down, one of 4,100 Hz at 3,900 Hz and 14 dB down. From 1.1 times that half on
+    ///   nothing is left of a tone, 100 dB down. A song is at 44,100 or 48,000: from 48,000 to 44,100 what is
+    ///   folded back comes out above 20,000 Hz.
     ///
     /// What is no number becomes silence. `None` when there are no channels, a rate is not between 1,000
     /// and 768,000, or there is not so much memory.
@@ -78,6 +86,30 @@ impl Sound {
     }
 }
 
+/// Where a channel beside the front ones goes, 3 dB down.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Left,
+    Right,
+    Both,
+    /// The two in front, which go to their sides as they are, and the low one.
+    None,
+}
+
+/// The places of the channels in the order a WAV file has them: left, right, centre, low, then those
+/// behind and at the sides. `None` where [`convert_owned`] knows what to do, or nobody does.
+fn places(channels: usize) -> Option<&'static [Place]> {
+    use Place::{Both, Left, None as No, Right};
+    match channels {
+        3 => Some(&[No, No, Both]),
+        5 => Some(&[No, No, Both, Left, Right]),
+        // One behind, and two at the sides.
+        7 => Some(&[No, No, Both, No, Both, Left, Right]),
+        8 => Some(&[No, No, Both, No, Left, Right, Left, Right]),
+        _ => None,
+    }
+}
+
 /// Adds a block of interleaved samples to the end of `to`, in stereo.
 fn fold(block: &[f32], channels: usize, to: &mut Sound) {
     let good = |sample: f32| if sample.is_nan() { 0.0 } else { sample.clamp(-LOUDEST, LOUDEST) };
@@ -85,6 +117,18 @@ fn fold(block: &[f32], channels: usize, to: &mut Sound) {
     if channels <= 2 {
         to.left.extend(side(0));
         to.right.extend(side(channels - 1));
+        return;
+    }
+    if let Some(places) = places(channels) {
+        for (sound, own) in [(&mut to.left, 0), (&mut to.right, 1)] {
+            let from = sound.len();
+            sound.extend(side(own));
+            for (channel, place) in places.iter().enumerate() {
+                if *place == Place::Both || *place == [Place::Left, Place::Right][own] {
+                    sound.iter_mut().skip(from).zip(side(channel)).for_each(|(sum, sample)| *sum += K * sample);
+                }
+            }
+        }
         return;
     }
     let planar = (0..channels).map(|channel| side(channel).collect()).collect();

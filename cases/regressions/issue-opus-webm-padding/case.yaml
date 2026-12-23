@@ -1,0 +1,13 @@
+format: 1
+id: regressions/issue-opus-webm-padding
+feature: sdk.media.pipeline
+intent: >-
+  What an encoder added to a block of Opus in WebM is not heard: the sound is as long as the same sound in Ogg.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-playback, test: opus, filter: what_an_encoder_added }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

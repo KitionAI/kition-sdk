@@ -8,7 +8,7 @@ intent: >-
   silence.
 layer: gate
 dimension: conversion
-source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+source: { kind: synthetic, from: scores, notes and sounds the tests make, license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-media-synth, test: sound }

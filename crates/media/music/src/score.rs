@@ -2,6 +2,10 @@
 
 use kition_media_mixer::{Graph, GraphError, Lane};
 
+/// The most notes of a part that are held at one sample. An instrument has far fewer voices, and room for
+/// them is made before the music plays.
+pub const MAX_HELD: usize = 4_096;
+
 /// A note of a part.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PartNote {
@@ -47,7 +51,7 @@ pub struct Part {
     /// How much of its sound, the notes' and the takes', plays into the strip: 1 is all of it, and so is `None`. A clip's level and
     /// fades go here, before the strip's effects.
     pub gain: Option<Lane>,
-    /// In any order.
+    /// In any order, at most [`MAX_HELD`] of them held at once.
     pub notes: Vec<PartNote>,
     /// In any order. Where two are at the same time both are heard.
     pub takes: Vec<Take>,
@@ -82,6 +86,8 @@ pub enum ScoreError {
     BadNote { part: usize, key: u64 },
     /// A take ends where it starts or before.
     BadTake { part: usize, key: u64 },
+    /// More than [`MAX_HELD`] notes of this part are held at once.
+    TooManyNotes { part: usize },
 }
 
 impl std::fmt::Display for ScoreError {
@@ -96,6 +102,7 @@ impl std::fmt::Display for ScoreError {
                 write!(f, "note {key} of part {part} ends before it sounds, or its pitch or velocity is out of range")
             }
             ScoreError::BadTake { part, key } => write!(f, "take {key} of part {part} ends before it sounds"),
+            ScoreError::TooManyNotes { part } => write!(f, "part {part} holds more than {MAX_HELD} notes at once"),
         }
     }
 }

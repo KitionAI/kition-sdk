@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-music-forgotten-sound
+feature: sdk.media.music
+intent: >-
+  The memory of a sound that an edit took out of the music is given back by the clean-up that runs outside the audio
+  thread, without waiting for another edit.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music, test: takes, filter: a_sound_an_edit_took_out_is_let_go_of }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

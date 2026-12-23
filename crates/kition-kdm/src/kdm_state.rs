@@ -256,11 +256,15 @@ struct Log {
     bytes: usize,
     /// Earliest record needed by a live export or a rebase in progress.
     retain_from: Option<u64>,
+    /// Whether nothing is dropped, for the open undo group: the group may be taken back whole, and
+    /// with it come the steps its first transactions took off the histories
+    /// ([`KdmState::cancel_undo_group`]), which need the changes before it.
+    held: bool,
 }
 
 impl Log {
     fn starting_at(base: u64) -> Self {
-        Self { base, entries: VecDeque::new(), bytes: 0, retain_from: None }
+        Self { base, entries: VecDeque::new(), bytes: 0, retain_from: None, held: false }
     }
 
     fn push(&mut self, entry: Entry) {
@@ -270,6 +274,9 @@ impl Log {
     }
 
     fn trim(&mut self) {
+        if self.held {
+            return;
+        }
         while self.entries.len() > LOG_CHANGES || (self.bytes > LOG_BYTES && self.entries.len() > 1) {
             if self.retain_from.is_some_and(|seq| self.entries.front().is_some_and(|entry| entry.seq >= seq)) {
                 break;
@@ -856,7 +863,11 @@ impl KdmState {
             return Err(error);
         }
         if self.seq != start {
+            // The open group can no longer be taken back whole, so nothing is kept for that.
             self.group_start = None;
+            self.log.held = false;
+            self.log.trim();
+            self.undo.drop_before(self.log.base);
         }
         let objects = changed.objects().clone();
         self.changed.extend(changed);
@@ -1271,12 +1282,20 @@ impl KdmState {
     /// when imported changes arrive while it is open, also when they touch what the group changed
     /// (rule M12b). A group spans both undo scopes (M12a): the person's transactions in it are one
     /// person step, and an agent's are one agent step.
+    ///
+    /// While the group is open the change log drops nothing, so that
+    /// [`KdmState::cancel_undo_group`] can always take the group back and give back what could be
+    /// undone and redone before it. The log holds at most 10,000 changes or 64 MiB otherwise: an
+    /// open group can take that much and everything it writes on top of it, until the first change
+    /// after it ends. Nothing here limits how long a group stays open or what it writes; whoever
+    /// opens one for a gesture does.
     pub fn begin_undo_group(&mut self) -> Result<()> {
         if self.grouping {
             return Err(KdmError::InvalidValue { ty: "$undo".into(), field: "group".into(), reason: "is already open".into() });
         }
         self.grouping = true;
         self.group_start = Some(self.seq);
+        self.log.held = true;
         Ok(())
     }
 
@@ -1284,6 +1303,9 @@ impl KdmState {
     pub fn end_undo_group(&mut self) {
         self.grouping = false;
         self.group_start = None;
+        // What the log holds beyond its limit goes with the next change, not here: an undo of the
+        // group that has just ended still finds all of it.
+        self.log.held = false;
         for history in [&mut self.undo.person, &mut self.undo.agent] {
             history.grouped = false;
             history.before = None;
@@ -1299,14 +1321,18 @@ impl KdmState {
     ///
     /// Refused, with nothing changed and the group still open, when no group is open
     /// ([`KdmError::InvalidValue`]), and when changes came in from elsewhere since it was opened or
-    /// the log no longer reaches back to its start ([`KdmError::HistoryMissing`]): end the group and
-    /// undo it then, which keeps the others' changes.
+    /// the server has agreed to a part of it since ([`KdmState::accept_live`]), which the others
+    /// have by then ([`KdmError::HistoryMissing`]): end the group and undo it then, which keeps the
+    /// others' changes and tells them.
     pub fn cancel_undo_group(&mut self) -> Result<BTreeSet<ObjectId>> {
         if !self.grouping {
             return Err(KdmError::InvalidValue { ty: "$undo".into(), field: "group".into(), reason: "is not open".into() });
         }
         let start =
             self.group_start.ok_or_else(|| KdmError::HistoryMissing("changes from elsewhere came in while the undo group was open".into()))?;
+        if self.live.is_some_and(|live| start < live.agreed) {
+            return Err(KdmError::HistoryMissing("the server has agreed to changes of the undo group".into()));
+        }
         if !self.log.covers(start) {
             return Err(KdmError::HistoryMissing(BEFORE_LOG.into()));
         }

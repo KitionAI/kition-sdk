@@ -64,10 +64,16 @@ struct Coming {
 /// assert_eq!(live.position(), 128);
 /// // An edit, while it plays: strip 7 goes on.
 /// live.replace(plan, &synth::create_instrument).unwrap();
+/// // One that cannot be played is refused, and the one before plays on.
+/// assert!(live.replace(Plan::default(), &synth::create_instrument).is_err());
 /// ```
 ///
 /// * [`Live::process`] does not allocate, lock or wait. Everything else may allocate.
 /// * A plan played from its start sounds as [`Renderer`](crate::Renderer) gives it, to the bit.
+/// * What a plan may take is limited, so that a damaged or malicious one is refused: at most
+///   [`MAX_HELD`](crate::MAX_HELD) notes of a part held at once, and
+///   [`mixer::MAX_MEMORY`](kition_media_mixer::MAX_MEMORY) for the effects of its mix. While an edit is on
+///   its way there are up to three plans, each with its own.
 /// * It stands at the start, stopped, until it is told otherwise. It does not stop at the end of the score.
 pub struct Live {
     now: Option<Stage>,
@@ -127,7 +133,6 @@ impl Live {
     /// What an edit makes louder, softer, new or gone glides there.
     pub fn replace(&mut self, mut plan: Plan, make: MakeInstrument) -> Result<(), PlanError> {
         plan.check()?;
-        self.spent.clear();
         self.tidy();
         let before = self.coming.as_ref().map(|coming| &coming.stage).or(self.now.as_ref());
         let before = before.filter(|before| before.sample_rate == plan.score.sample_rate);
@@ -185,8 +190,14 @@ impl Live {
         self.sounds.values().chain(&self.unheard).map(|sound| sound.frames()).sum()
     }
 
-    /// Gives back the sounds that nothing plays any more.
+    /// Gives back the plans that are over, what an edit took out and is silent by now, and the sounds that
+    /// nothing plays any more.
     fn tidy(&mut self) {
+        self.spent.clear();
+        if let Some(stage) = &mut self.now {
+            stage.mixer.forget_silent();
+            stage.mixer.sources_mut().for_each(Player::forget_silent);
+        }
         self.unheard.retain(|sound| Arc::strong_count(sound) > 1);
     }
 

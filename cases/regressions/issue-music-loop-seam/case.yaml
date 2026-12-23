@@ -1,0 +1,13 @@
+format: 1
+id: regressions/issue-music-loop-seam
+feature: sdk.media.music
+intent: >-
+  A loop keeps its level at the seam when a recording starts or ends exactly where the loop does.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music, test: takes, filter: a_loop_keeps_the_level_at_its_seam }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

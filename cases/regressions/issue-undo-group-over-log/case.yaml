@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-undo-group-over-log
+feature: sdk.model.plain-store
+intent: >-
+  An undo group that writes more than the log of changes keeps is taken back whole, and gives the redo steps back:
+  the log lets nothing of an open group go.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: undo_scopes, filter: a_group_larger_than_the_log_is_cancelled_whole }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

@@ -7,7 +7,7 @@ intent: >-
   is refused.
 layer: gate
 dimension: ai
-source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+source: { kind: synthetic, from: tempos and beats written for the test, license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-kdm, filter: "beat::" }

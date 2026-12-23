@@ -101,14 +101,22 @@ describe('units from descriptions', () => {
     for (const unit of ['quarter', 'bar']) expect(start(unit)[0]).toMatchObject({ current: unit, target: 'beat', severity: 'violation', check: 'music' })
   })
 
-  // How long a sound file is does not follow the tempo: Music stores it as clock time, in ticks.
-  it('takes the stored length of a recording in music in ticks, and a position in beats only', () => {
-    const stored = (name, unit, kit = 'music') => unitVerdicts(entry({ kit, side: 'storage', name, owner: name, kind: 'integer', unit, unitDeclared: true }), concepts.kitUnits[kit])
-    expect(stored('duration', 'beat')).toEqual([])
-    expect(stored('duration', 'tick')).toEqual([])
-    expect(stored('duration', 'ms')[0]).toMatchObject({ current: 'ms', target: 'beat', severity: 'violation', check: 'time' })
-    expect(stored('start', 'tick')[0]).toMatchObject({ current: 'tick', target: 'beat', severity: 'violation', check: 'time' })
-    expect(stored('duration', 'ms', 'film')[0]).toMatchObject({ current: 'ms', target: 'tick', severity: 'violation' })
+  // How long a recording sounds does not follow the tempo: Music stores it as clock time, in ticks.
+  it('takes the stored length of a recording in music in ticks, and every other length and position in beats', () => {
+    const stored = (typeName, name, unit, kit = 'music') => unitVerdicts(entry({ kit, side: 'storage', typeName, path: `${typeName}.${name}`, name, owner: name, kind: 'integer', unit, unitDeclared: true }), concepts.kitUnits[kit])
+    expect(stored('Recording', 'duration', 'tick')).toEqual([])
+    expect(stored('Recording', 'duration', 'beat')[0]).toMatchObject({ current: 'beat', target: 'tick', severity: 'violation', check: 'time' })
+    expect(stored('Recording', 'duration', 'ms')[0]).toMatchObject({ current: 'ms', target: 'tick', severity: 'violation', check: 'time' })
+    expect(stored('Recording', 'start', 'tick')[0]).toMatchObject({ current: 'tick', target: 'beat', severity: 'violation', check: 'time' })
+    for (const type of ['Note', 'Clip']) {
+      expect(stored(type, 'duration', 'beat')).toEqual([])
+      expect(stored(type, 'duration', 'tick')[0]).toMatchObject({ current: 'tick', target: 'beat', severity: 'violation', check: 'time' })
+      expect(stored(type, 'duration', 'ms')[0]).toMatchObject({ current: 'ms', target: 'beat', severity: 'violation', check: 'time' })
+      expect(stored(type, 'start', 'tick')[0]).toMatchObject({ current: 'tick', target: 'beat', severity: 'violation', check: 'time' })
+    }
+    // Only in a kit whose time follows the tempo.
+    expect(stored('Recording', 'duration', 'ms', 'film')[0]).toMatchObject({ current: 'ms', target: 'tick', severity: 'violation' })
+    expect(stored('Recording', 'duration', 'beat', 'film')).toEqual([])
   })
 
   // An agent's time is one JSON number of seconds (2026-12-11): a film or motion command declares

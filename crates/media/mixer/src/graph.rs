@@ -5,6 +5,11 @@ use crate::Lane;
 /// The most strips a graph has.
 pub const MAX_STRIPS: usize = 1024;
 
+/// The most memory the effects of a mix take, with the lines that hold sound back for a late one, in
+/// bytes: 512 MiB, at 48,000 samples a second more than 80 of the effect that takes most and more than 300
+/// delays.
+pub const MAX_MEMORY: u64 = 512 << 20;
+
 /// An effect on a strip.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Insert {
@@ -61,6 +66,8 @@ pub enum GraphError {
     Loop(Vec<usize>),
     /// There is no effect with this id.
     UnknownEffect(String),
+    /// The effects would take so many bytes, more than [`MAX_MEMORY`].
+    TooMuchMemory(u64),
 }
 
 impl std::fmt::Display for GraphError {
@@ -71,13 +78,38 @@ impl std::fmt::Display for GraphError {
             GraphError::MasterFeeds => write!(f, "the master plays into no other strip"),
             GraphError::Loop(ring) => write!(f, "strips {ring:?} feed one another in a ring"),
             GraphError::UnknownEffect(id) => write!(f, "there is no effect `{id}`"),
+            GraphError::TooMuchMemory(bytes) => write!(f, "the effects of a mix take at most {} MiB, not {}", MAX_MEMORY >> 20, bytes >> 20),
         }
     }
 }
 
 impl std::error::Error for GraphError {}
 
+/// At least the bytes an effect takes for two channels at a sample rate.
+fn memory(effect: &str, sample_rate: f32) -> u64 {
+    // For each sample a second, and beside that.
+    let (each, more) = match effect {
+        "multitapDelay" => (129, 0),
+        "convolutionReverb" => (122, 0),
+        "analogDelay" => (97, 0),
+        "delay" => (33, 0),
+        "reverb" | "surroundReverb" | "mastering" => (6, 10_000),
+        "denoise" | "dereverb" | "pitchShifter" | "fftFilter" => (4, 190_000),
+        "loudnessMeter" => (0, 300_000),
+        "clickRemover" => (0, 50_000),
+        "chorusFlanger" | "flanger" | "limiter" => (1, 8_000),
+        _ => (0, 8_000),
+    };
+    (sample_rate.max(0.0) as u64).saturating_mul(each).saturating_add(more)
+}
+
 impl Graph {
+    /// At least the bytes its effects take, those that are off left out.
+    pub fn memory(&self, sample_rate: f32) -> u64 {
+        let inserts = self.strips.iter().flat_map(|strip| &strip.inserts).filter(|insert| insert.enabled);
+        inserts.map(|insert| memory(&insert.effect, sample_rate)).fold(0, u64::saturating_add)
+    }
+
     /// Where strip `at` plays to: its output, then its sends.
     pub(crate) fn feeds(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
         let strip = &self.strips[at];
