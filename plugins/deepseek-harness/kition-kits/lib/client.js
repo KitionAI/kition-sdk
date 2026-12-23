@@ -97,7 +97,7 @@ function makeFrame(tabId, src, title) {
 	frame.setAttribute("data-html-preview", "");
 	frame.setAttribute("data-kition-page", "");
 	frame.title = title;
-	frame.allow = "clipboard-read; clipboard-write; fullscreen";
+	frame.allow = "clipboard-read; clipboard-write; fullscreen; microphone";
 	frame.style.cssText = "flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; display: block; -webkit-app-region: no-drag";
 	frame.src = src;
 	return frame;

@@ -97,8 +97,6 @@ function placeOf({ base, since, loop }: Pick<Stream<unknown>, 'base' | 'since' |
 export class SoundPlayer<Source extends SoundSource = SoundSource> {
   /** The context it plays on, for what is to share its clock: a `Microphone`. */
   readonly context: AudioContext
-  /** Set while something else needs the context, as a microphone does: it is not suspended between two plays then. */
-  awake = false
   /** Hears each chunk as it is scheduled. */
   onChunk: ((chunk: HeardChunk<Source>) => void) | null = null
   /** Hears that nothing scheduled so far is heard from this context time on: a stop, a new play, or a source that changed. */
@@ -108,6 +106,7 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
   private readonly onFailure: (why: SoundFailure, source: Source) => void
   private stream: Stream<Source> | null = null
   private suspending: ReturnType<typeof setTimeout> | null = null
+  private needed = false
   /** Set while the context is known to run and its clock to move: a play that follows another is on it at once. */
   private leads = false
   /** Set from when the context is told to suspend, which it says of itself only a moment later. */
@@ -134,6 +133,28 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
     if (this.context.state === 'running' && !this.asleep) return
     this.asleep = false
     void this.context.resume().catch(() => undefined)
+  }
+
+  /** Set while something else needs the context, as a microphone does: it is not suspended between two plays then. */
+  get awake() {
+    return this.needed
+  }
+
+  set awake(needed: boolean) {
+    this.needed = needed
+    if (!needed && !this.stream) this.rest()
+  }
+
+  /** The context is suspended, unless a play starts at once. */
+  private rest() {
+    if (this.suspending != null) clearTimeout(this.suspending)
+    this.suspending = setTimeout(() => {
+      this.suspending = null
+      if (this.stream || this.needed || this.context.state !== 'running') return
+      this.leads = false
+      this.asleep = true
+      void this.context.suspend().catch(() => undefined)
+    }, 0)
   }
 
   /** Seconds as whole frames of the context. */
@@ -392,14 +413,7 @@ export class SoundPlayer<Source extends SoundSource = SoundSource> {
     this.stream = null
     stream.stopped = true
     this.silence(stream)
-    if (this.suspending != null) clearTimeout(this.suspending)
-    this.suspending = setTimeout(() => {
-      this.suspending = null
-      if (this.stream || this.awake || this.context.state !== 'running') return
-      this.leads = false
-      this.asleep = true
-      void this.context.suspend().catch(() => undefined)
-    }, 0)
+    this.rest()
   }
 
   close() {

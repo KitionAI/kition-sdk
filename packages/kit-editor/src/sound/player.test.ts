@@ -376,4 +376,22 @@ describe('SoundPlayer', () => {
     await wait()
     expect(context.suspended).toBe(1)
   })
+
+  it('suspends the context when nothing else needs it any more and nothing plays', async () => {
+    const { context, player } = setup()
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 5))
+    const { source } = fakeSource()
+    player.awake = true
+    player.start(source, 0)
+    player.awake = false
+    await wait()
+    expect(context.suspended).toBe(0)
+    player.awake = true
+    player.stop()
+    await wait()
+    expect(context.suspended).toBe(0)
+    player.awake = false
+    await wait()
+    expect(context.suspended).toBe(1)
+  })
 })
