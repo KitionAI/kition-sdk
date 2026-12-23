@@ -2510,7 +2510,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                     inputs::observe(kits, key, &view).await;
                 }
                 let revision = if writes {
-                    journal_write(kits, key, action, &out.output, recorded, agent, options.system.is_none())
+                    journal_write(kits, key, action, input, &out.output, recorded, agent, options.system.is_none())
                 } else {
                     Some(kits.inner.journals.revision(key))
                 };
@@ -2594,7 +2594,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 && let Some(output) = &failure.output
                 && (output["completed"].as_array().is_some_and(|completed| !completed.is_empty()) || output["saved"] == true)
             {
-                journal_write(kits, key, action, output, Some(receipts::Recorded::Unknown), agent, options.system.is_none());
+                journal_write(kits, key, action, input, output, Some(receipts::Recorded::Unknown), agent, options.system.is_none());
             }
             if let Some(told) = told {
                 let mut output = match failure.output.take() {
@@ -2994,35 +2994,41 @@ fn others_summary(told: &Value) -> String {
 
 /// Adds a successful write to the document's journal by `agent`, with the agents' undo
 /// history; answers the revision the result carries (none for a kit without an object model).
-/// `steps`: whether the write is a step in the agents' undo history (a host's system write is not).
+/// `steps_undo`: whether the write is a step in the agents' undo history (a host's system write is not).
+#[allow(clippy::too_many_arguments)]
 fn journal_write(
     kits: &KitManager,
     key: &str,
     action: Action,
+    input: &Value,
     output: &Value,
     recorded: Option<receipts::Recorded>,
     agent: &str,
     steps_undo: bool,
 ) -> Option<String> {
     let journals = &kits.inner.journals;
-    let steps: Vec<(Option<bool>, bool)> = if action == Action::Run {
+    // Of each completed step: whether it is an undo (`true`) or a redo, whether it changed anything,
+    // and how many steps of the history it took.
+    let steps: Vec<(Option<bool>, bool, usize)> = if action == Action::Run {
         output["completed"]
             .as_array()
             .into_iter()
             .flatten()
-            .map(|step| {
+            .enumerate()
+            .map(|(index, step)| {
                 let undo = match step["command"].as_str() {
                     Some("edit.undo") => Some(true),
                     Some("edit.redo") => Some(false),
                     _ => None,
                 };
-                (undo, step["changed"] != false)
+                let taken = if undo.is_some() { history_steps(&input["steps"][index]) } else { 1 };
+                (undo, step["changed"] != false, taken)
             })
             .collect()
     } else {
-        vec![(None, true)]
+        vec![(None, true, 1)]
     };
-    let changed_any = steps.iter().any(|(_, changed)| *changed);
+    let changed_any = steps.iter().any(|(_, changed, _)| *changed);
     let (changes, revision) = match recorded {
         Some(receipts::Recorded::Changes(changes)) => {
             let empty = ["created", "changed", "moved", "deleted"].iter().all(|list| changes[*list].as_array().is_none_or(Vec::is_empty));
@@ -3034,9 +3040,9 @@ fn journal_write(
     };
     if let Some(changes) = changes {
         journals.append(key, agent, changes);
-        for (undo, changed) in steps {
+        for (undo, changed, taken) in steps {
             if steps_undo && (undo.is_some() || changed) {
-                journals.note_step(key, agent, undo);
+                journals.note_step(key, agent, undo, taken);
             }
         }
     }
@@ -3300,6 +3306,12 @@ async fn guarded(
     Ok(Some((message, conflicts)))
 }
 
+/// How many steps of the history a step `edit.undo` or `edit.redo` takes: its parameter `steps`, for
+/// a kit that has one, else one.
+fn history_steps(step: &Value) -> usize {
+    step["params"]["steps"].as_u64().map_or(1, |steps| usize::try_from(steps).unwrap_or(usize::MAX)).max(1)
+}
+
 /// An agent's undo or redo in the agents' undo scope takes back the agents' last step whoever
 /// made it (the scope is the agents', not one agent's): refused when that step is another
 /// agent's, so an agent never takes back another's edit.
@@ -3322,18 +3334,25 @@ fn undo_refusal(kits: &KitManager, key: &str, input: &Value, agent: &str) -> Opt
                 continue;
             }
         };
-        match from.pop() {
-            Some(author) if author != agent => {
-                let what = if step["command"] == "edit.undo" { "undo" } else { "redo" };
-                return Some((
-                    format!(
-                        "The agents' last step is `{author}`'s, not yours: an {what} now would take back another agent's edit. Nothing was run; undo your own edit with a command that changes it back."
-                    ),
-                    vec![guard::Conflict::of(None, "changed", None)],
-                ));
+        for number in 0..history_steps(step) {
+            match from.pop() {
+                Some(author) if author != agent => {
+                    let what = if step["command"] == "edit.undo" { "undo" } else { "redo" };
+                    let whose = if number == 0 {
+                        format!("The agents' last step is `{author}`'s, not yours: an {what} now")
+                    } else {
+                        format!("The step {number} before the agents' last is `{author}`'s, not yours: an {what} of so many `steps`")
+                    };
+                    return Some((
+                        format!(
+                            "{whose} would take back another agent's edit. Nothing was run; undo your own edit with a command that changes it back."
+                        ),
+                        vec![guard::Conflict::of(None, "changed", None)],
+                    ));
+                }
+                Some(author) => to.push(author),
+                None => break,
             }
-            Some(author) => to.push(author),
-            None => {}
         }
     }
     None

@@ -1474,6 +1474,7 @@ features:
       - regressions/issue-reread-ids-in-json
       - regressions/issue-receipt-usable-ids
       - regressions/issue-reread-renumbered
+      - regressions/issue-undo-of-several-steps
       - regressions/issue-editor-basis-unchecked
       - sdk.agent.premise-guard/call-premises
       - regressions/issue-declared-hold-scope

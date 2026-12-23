@@ -12,6 +12,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   kit's agent face. A kit whose tool ids have a prefix answered in its editor's bare ids, so a run with
   `basis` on a document open in an editor was refused as an internal error. A kit with an agent face of
   its own implements it. The refusal of a kit's bare id names every tool id it could be.
+- An agent's `edit.undo` or `edit.redo` with `steps` is refused when one of the steps is another
+  agent's. Only the last step was looked at, so the ones before it were taken back whoever made them.
 - A document an agent creates without a size has its kit's own (`kit.json` `creates[].size`), as one a
   person makes has. Every kit gave 1920 x 1080: a new layout or PDF was a page of 27 x 15 inches.
 - What a kit says about a file it exported (the answer's `note`, for example that the one sheet a CSV
