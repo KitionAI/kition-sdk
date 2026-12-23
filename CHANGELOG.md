@@ -5,8 +5,6 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
-- `kition_kit::locked`: the words a kit refuses with when a command would change a locked object, or when
-  an agent would unlock one. A person unlocks an object; an agent may only lock one.
 - A mix renders faster with effects of many parameters: `set_param` with the value a parameter has does no
   work, and `kition-media-mixer` sets a parameter that does not move once. A parametric equalizer worked
   out all its bands again 41 times for every 64 samples. The sound is the same to the bit.
