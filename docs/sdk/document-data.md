@@ -117,7 +117,7 @@ file again.
 | `role` | For which files | Which copy wins |
 | --- | --- | --- |
 | `home` | a format with no place for comments, which the kit names in its manifest (`collaboration.comments.home`): Note's `.md` and `.markdown`, HTML's `.html` and `.htm`, CAD's `.dxf`, Vector's `.svg` | the part: when the document opens, its threads replace the document's. The KDM state holds the same threads, and a kit that opens a KDM state with threads and no part writes the part with its next commit |
-| `mirror` | every other file: the threads are in the file | the file. The part gives back only what the file cannot hold, on the comments the file has: the user ids of authors and of mentioned people. It makes no thread |
+| `mirror` | every other file: the threads are in the file | the file. The part gives back only what the file cannot hold, on the comments the file has: the user ids of authors and of mentioned people, and for a `.psd`, whose note holds one text at a point, also the thread's layers, resolved state and separate replies while the note says what the part says. It makes no thread |
 
 `file.sha256` is the hash of the file's content when the part was written, so you can tell that
 the file changed since: 64 lowercase hexadecimal digits. Limits: 8 MiB of JSON (UTF-8), 10,000

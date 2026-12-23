@@ -463,7 +463,7 @@ A thread is part of the document, not of your page. Where it is stored depends o
 
 | The file | Where the threads are | What you keep |
 | --- | --- | --- |
-| a format with comments: `.docx`, `.xlsx`, `.pptx`, `.pdf`, `.psd` | in the file, as the format's own comments (a PSD's notes); written when the document is saved | the file. The comments part mirrors the threads (`role: 'mirror'`), with your user ids |
+| a format with comments: `.docx`, `.xlsx`, `.pptx`, `.pdf`, `.psd` | in the file, as the format's own comments (a PSD's notes); written when the document is saved | the file, and `storage.documentData`: the comments part mirrors the threads (`role: 'mirror'`), with your user ids and what the format has no place for (a PSD's note holds one text at a point: the thread's layers, resolved state and separate replies are in the part) |
 | Kition's own formats (`.kboard`, `.ktable`, ...) | in the file | the file |
 | a format without comments, as the kit's manifest names it (`collaboration.comments.home`): Note's `.md` and `.markdown`, HTML's `.html` and `.htm`, CAD's `.dxf`, Vector's `.svg` | in the document's data only: the comments part is their home (`role: 'home'`), and the KDM state holds them too. Kition writes no comment, id or hidden block into these files | the file and `storage.documentData`; without it, the threads last only while the editor is open |
 
