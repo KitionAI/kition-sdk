@@ -2144,10 +2144,13 @@ fn timed_output(
 ) {
     if action == Action::Run {
         let steps: Vec<Option<&str>> = input["steps"].as_array().into_iter().flatten().map(|step| step["command"].as_str()).collect();
-        for (index, done) in output.get_mut("completed").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
-            let command = done["command"].as_str().map(str::to_owned).or_else(|| steps.get(index).copied().flatten().map(str::to_owned));
-            if let (Some((_, Some(schema))), Some(result)) = (command.and_then(|command| commands.get(&command)), done.get_mut("result")) {
-                time::seconds_out(schema, result);
+        // The steps that stay, and those a failed run took back: either starts at the first step.
+        for list in ["completed", "rolledBack"] {
+            for (index, done) in output.get_mut(list).and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+                let command = done["command"].as_str().map(str::to_owned).or_else(|| steps.get(index).copied().flatten().map(str::to_owned));
+                if let (Some((_, Some(schema))), Some(result)) = (command.and_then(|command| commands.get(&command)), done.get_mut("result")) {
+                    time::seconds_out(schema, result);
+                }
             }
         }
     }

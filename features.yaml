@@ -3182,7 +3182,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kition-kits/src/tools/media.rs, crates/kition-kits/tests/media_tool.rs, crates/kition-kit-mock/src/media.rs]
-    cases: [sdk.agent.media-tool/source, sdk.agent.media-tool/seconds]
+    cases: [sdk.agent.media-tool/source, sdk.agent.media-tool/seconds, regressions/issue-rolled-back-seconds]
     since: "2026-12-22"
 
   - id: sdk.agent.closed-reads

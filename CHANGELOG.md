@@ -5,6 +5,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- The steps a failed `<prefix>_run` took back (`rolledBack`) tell their times in seconds, as the
+  steps of a run that finished do. They were in ticks.
 - An agent's write on an object that holds many others is no longer let through because the guard
   stopped reading: it read 200 objects for a whole write, to learn whether what others changed is
   inside what the write acts on, and took the rest as untouched, so a colleague's change could be
