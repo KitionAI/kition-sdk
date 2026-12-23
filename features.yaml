@@ -1620,6 +1620,7 @@ features:
       - docs/platform/kits/engine.md
     cases:
       - regressions/issue-export-answer-says-more
+      - regressions/issue-export-times-in-seconds
       - sdk.agent.export-outputs/headless
       - sdk.agent.export-outputs/open-editor
     since: "2026-12-22"

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-export-times-in-seconds
+feature: sdk.agent.export-outputs
+intent: >-
+  An agent writes the times in `<prefix>_export`'s `options` in seconds, as every other time and as a search of `<prefix>_commands` for exporting lists them, and the kit's export command gets the ticks it declares. The seconds went to the kit unconverted: the picture at 1 second was the one at tick 1, the first frame, and 1.5 was refused. A time in another form is refused naming the member, and nothing is exported.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "a review of the time units of the commands before a release: motion_export with a time of 1 second", license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, export_outputs, an_exports_times_are_seconds] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 900

@@ -7,6 +7,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## 0.2.12
 
+- `<prefix>_export` takes the times in `options` in seconds, as every other time an agent writes and as
+  `<prefix>_commands` lists them. They went to the kit unconverted: `{"time": 1}` exported a motion
+  project's first frame, and `1.5` was refused.
 - A mix renders faster with effects of many parameters: `set_param` with the value a parameter has does no
   work, and `kition-media-mixer` sets a parameter that does not move once. A parametric equalizer worked
   out all its bands again 41 times for every 64 samples. The sound is the same to the bit.
