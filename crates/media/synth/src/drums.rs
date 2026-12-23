@@ -36,6 +36,7 @@ pub(crate) static INFO: InstrumentInfo = InstrumentInfo {
     presets: PRESETS,
     pitches: Pitches::Drums(&NAMES),
     voices: 32,
+    recorded: false,
     create: Poly::<Drums>::boxed,
 };
 

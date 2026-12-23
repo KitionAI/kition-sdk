@@ -125,7 +125,7 @@ fn a_block_takes_no_memory() {
 /// Sounds come, change and go under a sampler and takes, with loops, stops and edits between them.
 #[test]
 fn a_block_takes_no_memory_when_sounds_come_and_go() {
-    let sound = |level: f32| Some(Arc::new(Sound { left: vec![level; 40_000], right: vec![-level; 40_000] }));
+    let sound = |level: f32| Some(Arc::new(Sound { left: vec![level; 40_000], right: vec![-level; 40_000], ..Sound::default() }));
     let mut whole = plan(4_000);
     let takes =
         |sound: u64| (0..200).map(move |n| Take { key: n, sound, start: n * 300, end: n * 300 + 1_000, from: 7 * n as i64 - 90 }).collect::<Vec<_>>();

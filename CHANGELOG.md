@@ -115,6 +115,13 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   percussion map), a bass, a subtractive synthesizer and an electric piano. `instruments()` lists them
   with their parameters, five or six presets each, the pitches they are made for and how many notes sound at
   once; `create_instrument` makes one. Each is a Cargo feature of the crate.
+- `kition-media-synth` has seven instruments that play recordings of their own (`InstrumentInfo::recorded`,
+  Cargo feature `recorded`): a piano, an electric bass, acoustic drums, a string section, a flute, a
+  two-string fiddle and a zither. Their recordings are one `Sound` with `zones`, one for every few pitches and
+  for soft and hard notes (`Sound::with_zones`), which the kit that uses them has and gives them as a sampler is
+  given its sound; without it they are silent. The flute and the fiddle play one note at a time: one that
+  follows within 45 milliseconds goes on in the same breath or bow and sometimes slides there; held notes have a
+  vibrato that comes late, and open and close. The worklet takes the zones with `music_sound_zones`.
 - Music plays recordings. `kition_media_synth::Sound` is a decoded sound in stereo, and `Sound::of` brings one
   of any channels and sample rate to the rate it is played at. A `Take` in a `Part` is a stretch of one,
   sample for sample; a part without an instrument has only takes. The new instrument `sampler` plays a sound

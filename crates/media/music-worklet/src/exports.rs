@@ -35,6 +35,16 @@ pub extern "C" fn music_sound_begin(key_low: u32, key_high: u32, frames: usize) 
     with(|worklet| if worklet.begin(key(key_low, key_high), frames) { 0 } else { -1 })
 }
 
+/// For a sound that is made of many recordings, as those of a piano are: room to say what they are, eight
+/// numbers each, between [`music_sound_begin`] and [`music_sound_end`]. Its pitch in semitones; the highest
+/// velocity it is for; its first sample and the one after its last; the two samples between which a held
+/// note goes round, or 0 and 0; its gain; and the pitch of the drum it is, or −1. Null when no sound is
+/// coming, or for more than 4,096.
+#[unsafe(no_mangle)]
+pub extern "C" fn music_sound_zones(count: usize) -> *mut f64 {
+    with(|worklet| worklet.zones(count).map_or(std::ptr::null_mut(), |room| room.as_mut_ptr()))
+}
+
 /// Room for so many samples of a sound, all of the left and then all of the right, until the next call;
 /// null for more than 65,536.
 #[unsafe(no_mangle)]
@@ -49,7 +59,8 @@ pub extern "C" fn music_sound_write(at: usize, frames: usize) -> i32 {
     with(|worklet| if worklet.write(at, frames) { 0 } else { -1 })
 }
 
-/// From now on the sound is heard. 0, or −1 when parts of it are missing: it is dropped then.
+/// From now on the sound is heard. 0, or −1 when parts of it are missing or one of its recordings does not
+/// lie in it: it is dropped then.
 #[unsafe(no_mangle)]
 pub extern "C" fn music_sound_end() -> i32 {
     with(|worklet| if worklet.end() { 0 } else { -1 })

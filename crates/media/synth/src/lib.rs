@@ -10,7 +10,9 @@
 //!   [`kition_media_audio_dsp::math`], not from the platform.
 //! * **The same every time.** Anything random in a note is drawn from its [`Note::key`].
 //!
-//! A sampler plays a [`Sound`], which [`Instrument::set_sound`] gives it.
+//! A sampler plays a [`Sound`], which [`Instrument::set_sound`] gives it. The instruments that are
+//! [`recorded`](InstrumentInfo::recorded) (a piano, an electric bass, drums, strings, a flute, a fiddle and a zither)
+//! play theirs, a recording for every few pitches and for soft and hard notes.
 //!
 //! `render`, `note_on`, `note_off`, `set_sound` and `set_param` run on the audio thread: they do not allocate,
 //! lock or wait.
@@ -24,6 +26,10 @@ mod electric_piano;
 mod envelope;
 mod filter;
 mod poly;
+#[cfg(any(feature = "recorded", feature = "sampler"))]
+mod reader;
+#[cfg(feature = "recorded")]
+mod recorded;
 #[cfg(feature = "sampler")]
 mod sampler;
 mod sound;
@@ -34,7 +40,7 @@ mod wave;
 use std::sync::Arc;
 
 pub use kition_media_audio_dsp::{ParamSpec, Unit};
-pub use sound::Sound;
+pub use sound::{Sound, Zone};
 
 /// Values that move more slowly than the sound are computed on this grid of samples, counted from 0.
 pub const GRID: usize = 64;
@@ -58,8 +64,8 @@ pub trait Instrument: Send {
     fn params(&self) -> &'static [ParamSpec];
     /// Sets a parameter, limited to its range. False when it has none of this name.
     fn set_param(&mut self, id: &str, value: f32) -> bool;
-    /// Gives it the sound it plays, at its own sample rate, or takes it away; only a sampler has a use for
-    /// one. Notes on the one before fade within ten milliseconds, and the next note is on this one. A sound
+    /// Gives it the sound it plays, at its own sample rate, or takes it away; only a sampler and the
+    /// instruments that are [`recorded`](InstrumentInfo::recorded) have a use for one. Notes on the one before fade within ten milliseconds, and the next note is on this one. A sound
     /// is let go of when no note is on it any more, on the audio thread: to have its memory given back
     /// elsewhere, keep an `Arc` of it until then.
     fn set_sound(&mut self, _sound: Option<Arc<Sound>>) {}
@@ -129,6 +135,9 @@ pub struct InstrumentInfo {
     pub pitches: Pitches,
     /// The most notes that sound at once. One more ends the one let go of first, or else the softest.
     pub voices: usize,
+    /// Whether it plays recordings of its own. They are a [`Sound`] with [`zones`](Sound::zones) that whoever
+    /// uses the instrument has and gives to [`Instrument::set_sound`]; it is silent until then.
+    pub recorded: bool,
     /// Makes one for a sample rate.
     pub create: fn(f32) -> Box<dyn Instrument>,
 }
@@ -142,6 +151,20 @@ static INSTRUMENTS: &[&InstrumentInfo] = &[
     &subtractive::INFO,
     #[cfg(feature = "electric-piano")]
     &electric_piano::INFO,
+    #[cfg(feature = "recorded")]
+    &recorded::PIANO,
+    #[cfg(feature = "recorded")]
+    &recorded::BASS,
+    #[cfg(feature = "recorded")]
+    &recorded::DRUMS,
+    #[cfg(feature = "recorded")]
+    &recorded::STRINGS,
+    #[cfg(feature = "recorded")]
+    &recorded::FLUTE,
+    #[cfg(feature = "recorded")]
+    &recorded::FIDDLE,
+    #[cfg(feature = "recorded")]
+    &recorded::ZITHER,
     #[cfg(feature = "sampler")]
     &sampler::INFO,
 ];

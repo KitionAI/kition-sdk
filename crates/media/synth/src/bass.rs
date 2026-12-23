@@ -96,6 +96,7 @@ pub(crate) static INFO: InstrumentInfo = InstrumentInfo {
     presets: PRESETS,
     pitches: Pitches::Range(24, 67),
     voices: 16,
+    recorded: false,
     create: Poly::<Bass>::boxed,
 };
 

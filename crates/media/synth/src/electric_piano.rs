@@ -40,6 +40,7 @@ pub(crate) static INFO: InstrumentInfo = InstrumentInfo {
     presets: PRESETS,
     pitches: Pitches::Range(28, 100),
     voices: 48,
+    recorded: false,
     create: Poly::<ElectricPiano>::boxed,
 };
 

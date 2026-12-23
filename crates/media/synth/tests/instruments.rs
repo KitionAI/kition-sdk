@@ -40,7 +40,7 @@ fn recording() -> Arc<Sound> {
         let tone = move |n: usize, over: f64| (std::f64::consts::TAU * (261.625_565 * over * n as f64 / f64::from(RATE) + seed * over)).sin() / over;
         (0..RATE as usize).map(|n| ((1..12).map(|over| tone(n, f64::from(over))).sum::<f64>() * 0.3) as f32).collect()
     };
-    RECORDING.get_or_init(|| Arc::new(Sound { left: tones(0.0), right: tones(0.13) })).clone()
+    RECORDING.get_or_init(|| Arc::new(Sound { left: tones(0.0), right: tones(0.13), ..Sound::default() })).clone()
 }
 
 fn made(id: &str, params: &[(&str, f32)]) -> Box<dyn Instrument> {
@@ -355,14 +355,14 @@ fn sampler(sound: &Arc<Sound>, params: &[(&str, f32)]) -> Box<dyn Instrument> {
 /// A tone at half level on both sides.
 fn sine(hertz: f64, frames: usize) -> Arc<Sound> {
     let left: Vec<f32> = (0..frames).map(|n| (0.5 * (std::f64::consts::TAU * hertz * n as f64 / f64::from(RATE)).sin()) as f32).collect();
-    Arc::new(Sound { right: left.clone(), left })
+    Arc::new(Sound { right: left.clone(), left, ..Sound::default() })
 }
 
 #[test]
 fn a_sampler_plays_its_sound_as_it_is_at_its_own_pitch() {
     let mut dice = Dice(3);
     let mut noise = || (0..5_000).map(|_| dice.roll() - 0.5).collect::<Vec<f32>>();
-    let sound = Arc::new(Sound { left: noise(), right: noise() });
+    let sound = Arc::new(Sound { left: noise(), right: noise(), ..Sound::default() });
     // Where the note is let go of does not matter to one that plays to its end.
     for (params, pitch, first) in
         [(vec![], 60.0, 0usize), (vec![("root", 72.0)], 72.0, 0), (vec![("root", 61.5), ("tune", 0.5)], 61.0, 0), (vec![("start", 20.0)], 60.0, 960)]

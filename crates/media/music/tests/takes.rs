@@ -19,14 +19,14 @@ fn noise(seed: u64, frames: usize) -> Arc<Sound> {
         };
         (0..frames).map(next).collect()
     };
-    Arc::new(Sound { left: side(), right: side() })
+    Arc::new(Sound { left: side(), right: side(), ..Sound::default() })
 }
 
 /// A tone at half level, another one on each side.
 fn tone(hertz: f32, frames: usize) -> Arc<Sound> {
     let side =
         |hertz: f32| (0..frames).map(|n| (0.5 * (std::f64::consts::TAU * f64::from(hertz) * n as f64 / f64::from(RATE)).sin()) as f32).collect();
-    Arc::new(Sound { left: side(hertz), right: side(hertz * 1.5) })
+    Arc::new(Sound { left: side(hertz), right: side(hertz * 1.5), ..Sound::default() })
 }
 
 fn take(key: u64, sound: u64, start: u64, end: u64, from: i64) -> Take {
@@ -463,9 +463,9 @@ fn a_part_with_recordings_that_cannot_be_played_says_why() {
 /// loud nor gone for a moment.
 #[test]
 fn a_loop_keeps_the_level_at_its_seam() {
-    let sounds = Sounds::from([(1, Arc::new(Sound { left: vec![0.5; 50_000], right: vec![-0.5; 50_000] }))]);
+    let sounds = Sounds::from([(1, Arc::new(Sound { left: vec![0.5; 50_000], right: vec![-0.5; 50_000], ..Sound::default() }))]);
     // One whose sound has nothing after the loop's end.
-    let short = Sounds::from([(1, Arc::new(Sound { left: vec![0.5; 5_000], right: vec![-0.5; 5_000] }))]);
+    let short = Sounds::from([(1, Arc::new(Sound { left: vec![0.5; 5_000], right: vec![-0.5; 5_000], ..Sound::default() }))]);
     let whole = |start: u64, end: u64| vec![take(1, 1, start, end, start as i64)];
     for (name, takes, sounds, around) in [
         ("in the middle", whole(0, 40_000), &sounds, (1_000, 5_000)),
@@ -567,7 +567,7 @@ fn an_edit_sets_an_instrument_before_its_notes_start() {
 fn an_export_waits_for_a_one_shot_that_is_silent_for_a_while() {
     let second = RATE as usize;
     // Something at the start, and something else after a silence of two and a half seconds.
-    let mut gap = Sound { left: vec![0.0; 3 * second], right: vec![0.0; 3 * second] };
+    let mut gap = Sound { left: vec![0.0; 3 * second], right: vec![0.0; 3 * second], ..Sound::default() };
     for side in [&mut gap.left, &mut gap.right] {
         side[..1_000].fill(0.25);
         side[3 * second - 1_000..].fill(-0.25);
@@ -599,7 +599,7 @@ fn an_export_waits_for_a_one_shot_that_is_silent_for_a_while() {
     let (left, _) = whole(&late, &sounds, 977);
     assert!((5 * second - 2..=5 * second + 2).contains(&left.len()), "{}", left.len());
     // It says so when it ends before the sound does.
-    let long = Sounds::from([(1, Arc::new(Sound { left: vec![0.0; 40 * second], right: vec![0.0; 40 * second] }))]);
+    let long = Sounds::from([(1, Arc::new(Sound { left: vec![0.0; 40 * second], right: vec![0.0; 40 * second], ..Sound::default() }))]);
     assert_eq!(whole(&score, &long, 977), (vec![0.0; 24_000], true));
     let mut muted = score.clone();
     muted.mix.strips[1].muted = Lane::fixed(1.0);

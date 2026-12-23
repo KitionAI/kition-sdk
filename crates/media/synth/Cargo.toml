@@ -19,12 +19,14 @@ type_complexity = "allow"
 
 # An instrument each, so that a kit links only what it plays.
 [features]
-default = ["drums", "bass", "subtractive", "electric-piano", "sampler"]
+default = ["drums", "bass", "subtractive", "electric-piano", "sampler", "recorded"]
 drums = []
 bass = []
 subtractive = []
 electric-piano = []
 sampler = []
+# The ones that play recordings of their own.
+recorded = []
 
 [dependencies]
 kition-media-audio-dsp = { path = "../audio-dsp" }

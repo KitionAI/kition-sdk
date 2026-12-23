@@ -31,6 +31,11 @@ impl Values {
         debug_assert!(at.is_some(), "no parameter {id}");
         at.map_or(0.0, |at| self.values[at])
     }
+
+    /// The value of a parameter that not every instrument of a family has.
+    pub(crate) fn find(&self, id: &str) -> Option<f32> {
+        self.specs.iter().position(|spec| spec.id == id).map(|at| self.values[at])
+    }
 }
 
 /// What one kind of instrument sounds like; [`Poly`] makes an instrument of it.
@@ -38,6 +43,8 @@ pub(crate) trait Sound: 'static {
     const INFO: &'static InstrumentInfo;
     /// Whether it plays the sound it is given.
     const PLAYS_SOUND: bool = false;
+    /// Whether it plays one note at a time, as a breath or a bow does: a new one ends the one before.
+    const SOLO: bool = false;
     /// The parameters as the voices use them.
     type Settings: Copy + Send;
     /// One sounding note.
@@ -66,6 +73,11 @@ pub(crate) trait Sound: 'static {
     fn damps(_new: &Note, _sounding: &Note) -> bool {
         false
     }
+    /// A new voice of a solo instrument, not heard yet, and the one before it, which was let go of so many samples
+    /// ago or is held still. Answers how many samples the one before takes to fall silent.
+    fn follow(_new: &mut Self::Voice, _before: &Self::Voice, _since: Option<u32>, _settings: &Self::Settings, _rate: f32) -> u32 {
+        CUT
+    }
     /// Works on the sum of the voices, sample for sample as `render`.
     fn mix(_bus: &mut Self::Bus, _settings: &Self::Settings, _offset: usize, _count: usize, _sum: &mut Step) {}
 }
@@ -74,6 +86,8 @@ struct Slot<V> {
     note: Note,
     /// When it was let go of, counted in notes.
     released: Option<u64>,
+    /// How many samples ago that was.
+    since: u32,
     /// Once it falls silent for another: how many samples of how many are left.
     ending: Option<(u32, u32)>,
     voice: V,
@@ -171,9 +185,13 @@ where
     fn note_on(&mut self, note: Note) {
         self.settle();
         let note = Note { pitch: note.pitch.clamp(0.0, 127.0), velocity: note.velocity.clamp(0.0, 1.0), ..note };
-        let Some(voice) = S::start(&note, &self.settings, self.rate, self.sound.as_ref()) else { return };
-        for slot in self.slots.iter_mut().flatten() {
-            if slot.ending.is_none() && S::damps(&note, &slot.note) {
+        let Some(mut voice) = S::start(&note, &self.settings, self.rate, self.sound.as_ref()) else { return };
+        for slot in self.slots.iter_mut().flatten().filter(|slot| slot.ending.is_none()) {
+            if S::SOLO {
+                let since = slot.released.map(|_| slot.since);
+                let fades = S::follow(&mut voice, &slot.voice, since, &self.settings, self.rate).max(1);
+                slot.ending = Some((fades, fades));
+            } else if S::damps(&note, &slot.note) {
                 slot.ending = Some((DAMPED, DAMPED));
             }
         }
@@ -184,7 +202,7 @@ where
         let nearest_end =
             || (0..self.slots.len()).min_by_key(|at| self.slots[*at].as_ref().and_then(|slot| slot.ending).map_or(u32::MAX, |(left, _)| left));
         if let Some(at) = free.or_else(nearest_end) {
-            self.slots[at] = Some(Slot { note, released: None, ending: None, voice });
+            self.slots[at] = Some(Slot { note, released: None, since: 0, ending: None, voice });
         }
     }
 
@@ -223,6 +241,9 @@ where
             for slot in self.slots.iter_mut().flatten() {
                 let mut own = [[0.0; GRID]; 2];
                 S::render(&mut slot.voice, &self.settings, self.rate, offset, count, &mut own);
+                if slot.released.is_some() {
+                    slot.since = slot.since.saturating_add(count as u32);
+                }
                 if let Some((samples, of)) = &mut slot.ending {
                     for i in 0..count {
                         let gain = *samples as f32 / *of as f32;

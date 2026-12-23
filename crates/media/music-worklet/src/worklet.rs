@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use kition_media_music::synth::{Sound, create_instrument};
+use kition_media_music::synth::{Sound, Zone, create_instrument};
 use kition_media_music::{Live, Plan};
 
 /// The most samples in one call.
@@ -10,6 +10,10 @@ const FRAMES: usize = 8_192;
 
 /// The most samples a side in one part of a sound.
 const PART: usize = 65_536;
+
+/// The most recordings a sound is made of, and how many numbers say what one is.
+const ZONES: usize = 4_096;
+const NUMBERS: usize = 8;
 
 /// The most samples of sound it keeps: 90 minutes at 48,000 a second, two gigabytes.
 const SOUND: u64 = 90 * 60 * 48_000;
@@ -23,6 +27,8 @@ struct Coming {
     frames: usize,
     /// It has room for all of them and holds as many as have come: memory is not touched before.
     sound: Sound,
+    /// The recordings it is made of, eight numbers each.
+    zones: Vec<f64>,
 }
 
 pub(crate) struct Worklet {
@@ -66,8 +72,17 @@ impl Worklet {
         if sound.left.try_reserve_exact(frames).is_err() || sound.right.try_reserve_exact(frames).is_err() {
             return false;
         }
-        self.coming = Some(Coming { key, frames, sound });
+        self.coming = Some(Coming { key, frames, sound, zones: Vec::new() });
         true
+    }
+
+    /// Room for what the recordings are that the coming sound is made of; `None` when none is coming, or they
+    /// are too many.
+    pub(crate) fn zones(&mut self, count: usize) -> Option<&mut [f64]> {
+        let coming = self.coming.as_mut().filter(|_| count <= ZONES)?;
+        coming.zones.clear();
+        coming.zones.resize(NUMBERS * count, 0.0);
+        Some(&mut coming.zones)
     }
 
     /// Room for a part of a sound, all of the left and then all of the right; `None` when it is too long.
@@ -97,9 +112,14 @@ impl Worklet {
         true
     }
 
-    /// Gives the player the sound that was brought. False when it is not all there; it is dropped then.
+    /// Gives the player the sound that was brought. False when it is not all there, or one of its recordings
+    /// does not lie in it; it is dropped then.
     pub(crate) fn end(&mut self) -> bool {
-        let Some(Coming { key, sound, .. }) = self.coming.take().filter(|coming| coming.sound.left.len() == coming.frames) else { return false };
+        let Some(Coming { key, sound, zones, .. }) = self.coming.take().filter(|coming| coming.sound.left.len() == coming.frames) else {
+            return false;
+        };
+        let zones = zones.as_chunks::<NUMBERS>().0.iter().map(zone).collect();
+        let Some(sound) = sound.with_zones(zones, 1, 1) else { return false };
         self.live.set_sound(key, Some(Arc::new(sound)));
         true
     }
@@ -115,6 +135,19 @@ impl Worklet {
         let (left, right) = self.sound.split_at_mut(frames);
         self.live.process(left, &mut right[..frames]);
         &self.sound
+    }
+}
+
+/// A recording as the numbers that [`Worklet::zones`] has room for.
+fn zone([root, velocity, start, end, from, to, gain, pitch]: &[f64; NUMBERS]) -> Zone {
+    Zone {
+        root: *root as f32,
+        velocity: *velocity as f32,
+        start: *start as u32,
+        end: *end as u32,
+        again: (*to > 0.0).then_some((*from as u32, *to as u32)),
+        gain: *gain as f32,
+        pitch: (*pitch >= 0.0).then_some(*pitch as u8),
     }
 }
 
@@ -208,6 +241,35 @@ mod tests {
         worklet.forget((5 << 32) | 9);
         worklet.process(1_024);
         assert_eq!(worklet.live.sound_frames(), 0);
+    }
+
+    #[test]
+    fn a_sound_made_of_recordings_plays_the_one_for_a_note() {
+        let mut plan = plan();
+        let notes = [(1, 60.0, 0), (2, 72.0, 2_000)].map(|(key, pitch, start)| PartNote { key, start, end: start + 2_000, pitch, velocity: 1.0 });
+        plan.score.parts = vec![Part { strip: 1, instrument: "piano".into(), sound: Some(3), notes: notes.to_vec(), ..Part::default() }];
+        let mut worklet = Worklet::new();
+        assert_eq!(load(&mut worklet, &plan.to_bytes()), 0);
+        assert!(worklet.zones(1).is_none(), "of no sound");
+        let bring = |worklet: &mut Worklet, zones: &[[f64; NUMBERS]]| {
+            let left: Vec<f32> = (0..4_000).map(|n| if n < 2_000 { 0.1 } else { 0.4 }).collect();
+            assert!(worklet.begin(3, 4_000));
+            worklet.zones(zones.len()).unwrap().copy_from_slice(zones.as_flattened());
+            write(worklet, 0, &left, &left) && worklet.end()
+        };
+        let zones = [[60.0, 1.0, 0.0, 1_900.0, 0.0, 0.0, 1.0, -1.0], [72.0, 1.0, 2_000.0, 4_000.0, 2_500.0, 3_500.0, 1.0, -1.0]];
+        let mut outside = zones;
+        outside[1][3] = 4_001.0;
+        assert!(!bring(&mut worklet, &outside), "it goes beyond the sound");
+        assert!(bring(&mut worklet, &zones));
+        worklet.live.play(true);
+        let mut level = |frames: usize| worklet.process(frames)[frames / 2];
+        let (first, second) = (level(1_800), {
+            level(1_000);
+            level(1_000)
+        });
+        assert!(first > 0.05 && second > 3.0 * first, "{first} {second}");
+        assert!(worklet.begin(4, 1) && worklet.zones(ZONES + 1).is_none());
     }
 
     /// Two takes of a sound of the largest numbers at once, and what is played still has numbers.

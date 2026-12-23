@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 const module = new WebAssembly.Module(readFileSync(process.argv[2]))
 assert.deepEqual(WebAssembly.Module.imports(module), [], 'it needs nothing')
 const names = ['input', 'load', 'play', 'seek', 'loop', 'note_on', 'note_off', 'click', 'process', 'position', 'is_replacing', 'strips', 'peaks',
-  'sound_begin', 'sound_input', 'sound_write', 'sound_end', 'sound_forget']
+  'sound_begin', 'sound_zones', 'sound_input', 'sound_write', 'sound_end', 'sound_forget']
 const functions = WebAssembly.Module.exports(module).filter(({ kind }) => kind === 'function').map(({ name }) => name)
 assert.deepEqual(functions.filter((name) => name.startsWith('music_')).sort(), names.map((name) => `music_${name}`).sort())
 

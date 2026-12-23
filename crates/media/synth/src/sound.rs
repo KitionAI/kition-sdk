@@ -34,6 +34,45 @@ pub struct Sound {
     pub left: Vec<f32>,
     /// As long as `left`.
     pub right: Vec<f32>,
+    /// The recordings it is made of, for an instrument that plays recordings of its own
+    /// ([`InstrumentInfo::recorded`](crate::InstrumentInfo::recorded)). None: it is a single one.
+    pub zones: Vec<Zone>,
+}
+
+/// One recording among those of an instrument, one after another in a [`Sound`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Zone {
+    /// The pitch it was recorded at, in semitones; 60.02 is 2 cents above the middle C.
+    pub root: f32,
+    /// It is for notes up to this velocity: of those with one root the lowest that is not below the note's.
+    /// Several with one root and one velocity are takes of the same note, and chance picks one.
+    pub velocity: f32,
+    /// Its first sample, and the one after its last.
+    pub start: u32,
+    pub end: u32,
+    /// The sample that is followed by an earlier one again and again while a note is held: the earlier one
+    /// first. The sound goes on alike after both.
+    pub again: Option<(u32, u32)>,
+    /// What makes it as loud as its neighbours.
+    pub gain: f32,
+    /// The pitch that plays it, and no other, on a drum kit.
+    pub pitch: Option<u8>,
+}
+
+impl Zone {
+    /// Whether it lies in a sound of so many samples, and its numbers are some.
+    fn fits(&self, frames: u64) -> bool {
+        let numbers = [self.root, self.velocity, self.gain].iter().all(|value| value.is_finite());
+        let again = self.again.is_none_or(|(from, to)| self.start <= from && from < to && to <= self.end);
+        numbers && self.start < self.end && u64::from(self.end) <= frames && again
+    }
+
+    /// At another sample rate.
+    fn at(self, from: u32, to: u32) -> Zone {
+        let place =
+            |sample: u32| u32::try_from((u64::from(sample) * u64::from(to) + u64::from(from) / 2) / u64::from(from.max(1))).unwrap_or(u32::MAX);
+        Zone { start: place(self.start), end: place(self.end), again: self.again.map(|(from, to)| (place(from), place(to))), ..self }
+    }
 }
 
 impl Sound {
@@ -71,6 +110,17 @@ impl Sound {
             conversion.go_on();
         }
         Some(conversion.finish())
+    }
+
+    /// With the recordings it is made of, whose places are samples at the rate `from`; the sound is at `to`.
+    /// `None` when one of them does not lie in it.
+    pub fn with_zones(mut self, zones: Vec<Zone>, from: u32, to: u32) -> Option<Sound> {
+        self.zones = zones;
+        if from != to {
+            self.zones.iter_mut().for_each(|zone| *zone = zone.at(from, to));
+        }
+        let frames = self.frames();
+        self.zones.iter().all(|zone| zone.fits(frames)).then_some(self)
     }
 
     /// How many samples it has a side.

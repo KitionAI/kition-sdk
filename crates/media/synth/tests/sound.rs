@@ -85,14 +85,18 @@ fn a_sample_stays_in_its_place() {
 #[test]
 fn channels_become_two() {
     let same = |samples: &[f32], channels: usize| Sound::of(samples, channels, 48_000, 48_000).unwrap();
-    assert_eq!(same(&[0.1, -0.2, 0.3], 1), Sound { left: vec![0.1, -0.2, 0.3], right: vec![0.1, -0.2, 0.3] });
-    assert_eq!(same(&[0.1, -0.2, 0.3, 0.4, 0.9], 2), Sound { left: vec![0.1, 0.3], right: vec![-0.2, 0.4] }, "half a frame is none");
+    assert_eq!(same(&[0.1, -0.2, 0.3], 1), Sound { left: vec![0.1, -0.2, 0.3], right: vec![0.1, -0.2, 0.3], ..Sound::default() });
+    assert_eq!(
+        same(&[0.1, -0.2, 0.3, 0.4, 0.9], 2),
+        Sound { left: vec![0.1, 0.3], right: vec![-0.2, 0.4], ..Sound::default() },
+        "half a frame is none"
+    );
     // Left, right, centre, low, the two behind: the centre and the ones behind 3 dB down.
     let half = std::f32::consts::FRAC_1_SQRT_2;
     let six = same(&[0.1, 0.2, 0.3, 0.9, 0.4, 0.5], 6);
     assert!((six.left[0] - (0.1 + half * 0.3 + half * 0.4)).abs() < 1e-6 && (six.right[0] - (0.2 + half * 0.3 + half * 0.5)).abs() < 1e-6);
     // Left, right, the two behind.
-    let four = Sound { left: vec![0.1 + half * 0.3, 0.5 + half * 0.7], right: vec![0.2 + half * 0.4, 0.6 + half * 0.8] };
+    let four = Sound { left: vec![0.1 + half * 0.3, 0.5 + half * 0.7], right: vec![0.2 + half * 0.4, 0.6 + half * 0.8], ..Sound::default() };
     assert_eq!(same(&[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8], 4), four);
     // The sides are converted each for itself.
     let both: Vec<f32> = tone(300.0, 44_100, 9_000).into_iter().zip(tone(5_000.0, 44_100, 9_000)).flat_map(|(left, right)| [left, right]).collect();
