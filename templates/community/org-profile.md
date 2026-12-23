@@ -176,14 +176,14 @@ Open the file you already have, edit it by hand or with an agent, and save it ba
     </td>
     <td width="50%" valign="top">
       <a href="https://github.com/KitionAI/kition-sheet"><kbd><img src="https://raw.githubusercontent.com/KitionAI/kition-sheet/main/assets/readme/hero.png" alt="A café chain workbook in Kition Sheet, with two tables, a stacked column chart and four sheet tabs." width="100%" /></kbd></a>
-      <p><strong>Sheet</strong>: calculate across sheets, filter rows and draw charts in an <code>.xlsx</code> workbook.</p>
+      <p><strong>Sheet</strong>: change a number in your <code>.xlsx</code> and the formulas and charts that use it follow, on every sheet.</p>
       <a href="https://github.com/KitionAI/kition-sheet">Repository</a> · <a href="https://kition.ai/showcase/sheet">Samples</a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <a href="https://github.com/KitionAI/kition-doc"><kbd><img src="https://raw.githubusercontent.com/KitionAI/kition-doc/main/assets/readme/hero.png" alt="A magazine feature in Kition Doc, with a drop cap, two columns and a pull quote." width="100%" /></kbd></a>
-      <p><strong>Doc</strong>: lay out pages with styles, tables, columns, headers and footers, and save a <code>.docx</code>.</p>
+      <p><strong>Doc</strong>: write a report or a magazine page with columns, drop caps and footnotes, and keep it a <code>.docx</code>.</p>
       <a href="https://github.com/KitionAI/kition-doc">Repository</a> · <a href="https://kition.ai/showcase/doc">Samples</a>
     </td>
     <td width="50%" valign="top">
@@ -280,4 +280,4 @@ Kition has three layers, like a car: the rules of the road, the cockpit and the 
 
 ## Community
 
-Ask a question in [Discussions](https://github.com/KitionAI/kition/discussions), on [Discord](https://discord.gg/xKu4UZp3q8) or on [Reddit](https://www.reddit.com/r/Kition); news is on [X](https://x.com/KitionAI). Report a bug in the repository it belongs to, and read [CONTRIBUTING.md](https://github.com/KitionAI/kition/blob/main/.github/CONTRIBUTING.md) before you open a pull request. Report security issues through [SECURITY.md](https://github.com/KitionAI/kition/blob/main/.github/SECURITY.md), not a public issue.
+Questions and ideas are welcome on [Discord](https://discord.gg/xKu4UZp3q8), [Reddit](https://www.reddit.com/r/Kition) and [GitHub Discussions](https://github.com/KitionAI/kition/discussions); news is on [X](https://x.com/KitionAI). Report a bug in the repository it belongs to, and read [CONTRIBUTING.md](https://github.com/KitionAI/kition/blob/main/.github/CONTRIBUTING.md) before you open a pull request. Report security issues through [SECURITY.md](https://github.com/KitionAI/kition/blob/main/.github/SECURITY.md), not a public issue.
