@@ -3032,7 +3032,7 @@ features:
     priority: P1
     status: has
     paths: [packages/kit-editor/src/shellHabits.tsx, packages/kit-editor/src/sharedKeys.ts, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-dev-host/src/commonSmoke.mjs, tools/check-common.mjs]
-    cases: [sdk.editor.shell-habits/frame-habits, regressions/issue-find-clear-highlight, sdk.editor.shell-habits/find-names-and-stay, sdk.editor.shell-habits/shortcut-search]
+    cases: [sdk.editor.shell-habits/frame-habits, regressions/issue-find-clear-highlight, regressions/issue-replace-takes-focus, sdk.editor.shell-habits/find-names-and-stay, sdk.editor.shell-habits/shortcut-search]
     since: "2026-12-01"
   - id: sdk.model.axis-moves
     title: Hosts and kits move held grid rectangles by the same endpoint rule

@@ -11,6 +11,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `@kition/kit-editor`: Undo and Redo in the menus, and their shortcuts, follow the person's own steps
   (`inspect()`'s `canUndo` and `canRedo`), as the top bar does. After an agent's edit alone the menu
   offered an Undo that did nothing.
+- `@kition/kit-editor`: Replace opens with the keyboard in its field at once. The move was put off, so
+  on a busy machine it could take the keyboard from the find field while a person typed there.
 - `KitDocument::as_agent`: the page answers what an agent's step depends on (`premiseRead`) in the
   kit's agent face. A kit whose tool ids have a prefix answered in its editor's bare ids, so a run with
   `basis` on a document open in an editor was refused as an internal error. A kit with an agent face of

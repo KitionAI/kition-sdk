@@ -1,0 +1,13 @@
+format: 1
+id: regressions/issue-replace-takes-focus
+feature: sdk.editor.shell-habits
+intent: >-
+  Replace opens with the keyboard in its field at once, and never takes it from the find field afterwards. Before, the move was put off, so on a busy machine a person who went to the find field and typed lost the rest of the word to Replace, and the bar searched for its first letter.
+layer: gate
+source: { kind: issue, from: "Doc's flow test found 20 matches of one letter where it typed a word (2026-12-23)", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/shellHabits.test.tsx, -t, opens in the Replace field at once] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-23"

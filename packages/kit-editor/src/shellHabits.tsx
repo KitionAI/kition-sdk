@@ -413,6 +413,13 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
     [clearMatch, findSoon],
   )
 
+  // Opened with Replace: the keyboard goes to its field with the bar itself, not a moment later, when
+  // the person may be typing in the find field already (the rest of the word went to Replace).
+  const [replaceAsked, setReplaceAsked] = useState(0)
+  useEffect(() => {
+    if (replaceAsked) handle.current?.focusReplace()
+  }, [replaceAsked])
+
   const show = useCallback(
     (replace = false, seed?: string) => {
       if (!available) return
@@ -430,7 +437,7 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
       setOpen(true)
       // Open already: the keyboard goes back to the field, its text selected.
       handle.current?.focus(true)
-      if (replace && replaces) setTimeout(() => handle.current?.focusReplace(), 0)
+      if (replace && replaces) setReplaceAsked((asked) => asked + 1)
     },
     [available, editor.host.permissions, search, remember, replaces, setOpen, setQuery],
   )

@@ -171,6 +171,19 @@ describe('find and replace (CM-S7)', () => {
     await flush()
     expect(fake.run).toHaveBeenLastCalledWith('edit.replace', { text: 'old', matchCase: false, wholeWord: false, replacement: 'new', all: true })
   })
+
+  it('opens in the Replace field at once, and takes the keyboard from the find field no more', async () => {
+    const fake = fakeEditor(FIND, () => ({ count: 0 }))
+    render(frame(fake.editor))
+    key({ key: 'h', code: 'KeyH', ctrlKey: true })
+    expect(document.activeElement).toBe(byTestId('k-find-bar-replace-input'))
+    // The person goes to the find field and types before anything the opening put off could run.
+    const field = byTestId('k-find-bar-input') as HTMLInputElement
+    act(() => field.focus())
+    type(field, 'o')
+    await act(() => new Promise((done) => setTimeout(done, 20)))
+    expect(document.activeElement).toBe(field)
+  })
 })
 
 describe('properties (CM-S10)', () => {
