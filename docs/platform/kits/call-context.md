@@ -1122,7 +1122,9 @@ The capability is `premises`. Hosts must forward this request in addition to
 `version`, `changes` and `batch`.
 
 The Rust export dispatches `under`, `covered`, `content`, `identity`, `inputs`
-and `derived` to the existing `KitDocument` hooks. The guard asks the live kit
+and `derived` to the existing `KitDocument` hooks, inside `KitDocument::as_agent`:
+a kit whose agents read other ids than its editor turns its agent face on there
+for the one call, so the page answers by the ids the headless kit answers. The guard asks the live kit
 for `under` (objects, windows, field/position, coverage, relative-order,
 content and external-input holds), `covered`, direct `content` comparisons and
 identity confidence after outside rereads.

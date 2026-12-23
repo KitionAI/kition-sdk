@@ -6,6 +6,11 @@
 use kition_kit::{__editor_state, __restore_editor_state, __set_context, CallContext, KitCommand, KitDocument};
 use serde_json::{Value, json};
 
+std::thread_local! {
+    /// The deck's agent face, on for one call at a time (`KitDocument::as_agent`).
+    static AGENT_FACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// A deck with a current slide and a selection, its editor state.
 #[derive(Default)]
 struct Deck {
@@ -70,9 +75,19 @@ impl KitDocument for Deck {
         self.time = context.time;
         Ok(())
     }
+    fn as_agent<T>(&self, read: impl FnOnce(&Self) -> T) -> T {
+        let before = AGENT_FACE.replace(true);
+        let answer = read(self);
+        AGENT_FACE.set(before);
+        answer
+    }
     fn under(&self, command: &str, _: &Value) -> Result<Option<kition_kit::Under>, String> {
         if command == "none" {
             return Ok(None);
+        }
+        if command == "typed" {
+            let id = if AGENT_FACE.get() { json!("slide:2") } else { json!(2) };
+            return Ok(Some(kition_kit::Under { objects: vec![id], ..Default::default() }));
         }
         Ok(Some(kition_kit::Under { objects: self.selection.clone(), ..Default::default() }))
     }
@@ -129,4 +144,16 @@ fn editor_content_reads_only_the_supplied_basis_blob_bytes() {
     assert_eq!(kition_kit::premise::read(&deck, "content", &changed).unwrap(), json!({"changed":true}));
     changed["history"] = json!({"other":[1]});
     assert_eq!(kition_kit::premise::read(&deck, "content", &changed).unwrap(), json!({"changed":null}));
+}
+
+/// The page serves the person, and its engine answers what an agent's step depends on: in the kit's
+/// agent face, by the ids the guard reads in others' changes. In the editor's bare ids every write
+/// with `basis` in an open document was refused as a fault of the kit.
+#[test]
+fn the_page_answers_an_agents_premises_in_the_agent_face() {
+    let deck = Deck::default();
+    let typed = json!({"command":"typed","params":{}});
+    assert_eq!(kition_kit::premise::read(&deck, "under", &typed).unwrap()["objects"], json!(["slide:2"]));
+    let editors = kition_kit::premise::under(&deck, "typed", &json!({}), &kition_kit::PremiseStep::default()).unwrap().unwrap();
+    assert_eq!(editors.objects, [json!(2)], "the person's own face is as it was");
 }

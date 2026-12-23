@@ -8,6 +8,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `@kition/kit-editor`: Undo and Redo in the menus, and their shortcuts, follow the person's own steps
   (`inspect()`'s `canUndo` and `canRedo`), as the top bar does. After an agent's edit alone the menu
   offered an Undo that did nothing.
+- `KitDocument::as_agent`: the page answers what an agent's step depends on (`premiseRead`) in the
+  kit's agent face. A kit whose tool ids have a prefix answered in its editor's bare ids, so a run with
+  `basis` on a document open in an editor was refused as an internal error. A kit with an agent face of
+  its own implements it. The refusal of a kit's bare id names every tool id it could be.
+- The answer of a run with `save: false` says that its changes are also written when the session ends
+  or an unused kit closes, not only by the next call that saves, and that `edit.undo` drops them.
 - A kit's generated `docs/writing-format.md` says that each step of a run is one undoable command. It
   said that a run was one step in the history, so an agent took one undo for the whole run.
 - `KdmState::cancel_undo_group` and `KitSession::cancel_undo_group` take the open undo group back as

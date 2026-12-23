@@ -1,0 +1,13 @@
+format: 1
+id: regressions/issue-unsaved-run-at-session-end
+feature: sdk.agent.headless-runs
+intent: >-
+  A run with save false is no trial that goes away with the session. Its answer says that the changes are written by the next call that saves, or when the session ends or an unused kit closes, and that edit.undo drops them; closing the session writes the changes that were not undone.
+layer: gate
+source: { kind: probe, from: A setting tried with save false was in the file after the session, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: headless_runs, filter: an_unsaved_run_is_written_when_the_session_ends_unless_it_was_undone }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-23"

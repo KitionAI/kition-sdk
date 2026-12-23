@@ -272,8 +272,8 @@ store's writer lock, over the generation the document read, with the kit's own K
 (`model.state`) when none is stored. A part not kept (another writer committed since, another
 application holds the lock) comes back as `document.warnings`; a kit without `comment.list` keeps
 none ([document data](../sdk/document-data.md#on-a-workspace-folder)). `save: false` leaves the
-edits unsaved and the answer says the next saving call writes them
-([a document from open to save](document-lifecycle.md)).
+edits unsaved until the next saving call, the end of the session or idle reclaim writes them, as
+the answer says ([a document from open to save](document-lifecycle.md)).
 
 ## Why it is built this way
 

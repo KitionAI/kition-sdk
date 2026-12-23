@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-open-document-premise-ids
+feature: sdk.agent.step-premises
+intent: >-
+  The page answers what an agent's step depends on in the kit's agent face (KitDocument::as_agent), so a kit names objects there by the tool ids the guard reads in others' changes, as its headless executable does; the person's own face is as it was. Before, a run with basis on a document open in an editor was refused as an internal error of the kit. When a kit's bare id could be that of several objects, the refusal names each tool id it could be and picks none.
+layer: gate
+source: { kind: probe, from: A run with basis on an open Motion, CAD or Film document, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, test: editor_state_web, filter: the_page_answers_an_agents_premises_in_the_agent_face }
+  - cargo-test: { package: kition-kits, test: premise_guard, filter: a_premise_by_a_bare_id_of_a_prefixed_type_is_the_kits_fault_and_a_typed_one_holds }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-23"
