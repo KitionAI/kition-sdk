@@ -238,6 +238,29 @@ fn a_drum_plays_on_its_pitch_to_its_end() {
     );
 }
 
+/// Also on a note too short for vibrato, and with no other to slide from.
+#[test]
+fn each_preset_is_heard_on_one_short_note() {
+    for info in recorded() {
+        let pitch = match info.pitches {
+            Pitches::Range(lowest, _) => lowest,
+            Pitches::Drums(drums) => drums[0].pitch,
+        };
+        let there = sound(&[(Zone { root: f32::from(pitch), ..ZONE }, tone(f32::from(pitch), 0.3, 0.8, 0.5))]);
+        let heard: Vec<Vec<f32>> = info
+            .presets
+            .iter()
+            .map(|preset| play(made(info.id, &there, preset.params).as_mut(), &[(0, 9_600, f32::from(pitch), 0.7)], 24_000))
+            .collect();
+        for (at, one) in heard.iter().enumerate() {
+            for (other, also) in heard.iter().enumerate().skip(at + 1) {
+                let differs = one.iter().zip(also).map(|(one, also)| (one - also).abs()).fold(0.0, f32::max);
+                assert!(differs > 0.002, "{}: {} and {} differ by {differs}", info.id, info.presets[at].id, info.presets[other].id);
+            }
+        }
+    }
+}
+
 #[test]
 fn an_instrument_without_its_recordings_is_silent() {
     for info in recorded() {

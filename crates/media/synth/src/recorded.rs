@@ -192,9 +192,9 @@ kind!(
     singing!(4.9, 0.08, 420.0, 40.0),
     [
         preset("soloFlute", "Solo Flute", &[]),
-        preset("plainFlute", "Plain Flute", &[("vibratoDepth", 0.0), ("slide", 15.0)]),
+        preset("plainFlute", "Plain Flute", &[("brightness", 0.4), ("vibratoDepth", 0.0), ("slide", 15.0)]),
         preset("softFlute", "Soft Flute", &[("brightness", 0.2), ("attack", 45.0), ("release", 260.0)]),
-        preset("singingFlute", "Singing Flute", &[("vibratoDepth", 0.22), ("vibratoDelay", 260.0), ("slide", 90.0)]),
+        preset("singingFlute", "Singing Flute", &[("brightness", 0.6), ("vibratoDepth", 0.22), ("vibratoDelay", 260.0), ("slide", 90.0)]),
     ]
 );
 kind!(
@@ -208,9 +208,13 @@ kind!(
     singing!(5.5, 0.13, 360.0, 60.0),
     [
         preset("soloFiddle", "Solo Fiddle", &[]),
-        preset("plainFiddle", "Plain Fiddle", &[("vibratoDepth", 0.0), ("slide", 20.0)]),
+        preset("plainFiddle", "Plain Fiddle", &[("brightness", 0.4), ("vibratoDepth", 0.0), ("slide", 20.0)]),
         preset("softFiddle", "Soft Fiddle", &[("brightness", 0.15), ("attack", 60.0), ("release", 280.0)]),
-        preset("cryingFiddle", "Crying Fiddle", &[("vibratoRate", 6.1), ("vibratoDepth", 0.42), ("vibratoDelay", 200.0), ("slide", 150.0)]),
+        preset(
+            "cryingFiddle",
+            "Crying Fiddle",
+            &[("brightness", 0.6), ("vibratoRate", 6.1), ("vibratoDepth", 0.42), ("vibratoDelay", 200.0), ("slide", 150.0)]
+        ),
     ]
 );
 kind!(
