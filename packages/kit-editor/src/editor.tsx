@@ -389,6 +389,12 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     factSheets: 'Sheets',
     factAuthor: 'Author',
     factUnits: 'Units',
+    microphoneRefused: 'The microphone may not be used here. Allow it in the settings of the browser or the system, then try again.',
+    microphoneMissing: 'No microphone was found. Connect one, then try again.',
+    microphoneBusy: 'The microphone cannot be used now. Close other programs that use it, then try again.',
+    microphoneUnsupported: 'Nothing can be recorded on this page.',
+    microphoneLost: 'The microphone is gone. What was recorded until then is kept.',
+    microphoneHeadphones: 'Wear headphones: the microphone also hears the loudspeakers.',
   },
   'zh-CN': {
     ...HOST_WRITE_CATALOGS['zh-CN'],
@@ -735,6 +741,12 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     factSheets: '工作表数',
     factAuthor: '作者',
     factUnits: '单位',
+    microphoneRefused: '这里不能使用麦克风。请在浏览器或系统设置中允许，然后重试。',
+    microphoneMissing: '没有找到麦克风。请连接一个，然后重试。',
+    microphoneBusy: '现在不能使用麦克风。请关闭正在使用它的其他程序，然后重试。',
+    microphoneUnsupported: '这个页面不能录音。',
+    microphoneLost: '麦克风断开了。在此之前录下的声音已保留。',
+    microphoneHeadphones: '请戴耳机：麦克风也会录到音箱的声音。',
   },
 }
 
@@ -744,7 +756,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
  * fails the kit).
  */
 export const SHARED_STRING_KEYS: readonly string[] = Object.keys(KIT_UI_CATALOGS['en-US']).filter(
-  (key) => key.startsWith('common') || key.startsWith('fact') || ['exported', 'exportedMany', 'exportShow', 'exportDocumentFolder', 'commandPalette', 'commandPaletteHint', 'commandPaletteNone', 'commandUnavailable', 'keyboardShortcuts', 'keyboardShortcutsTitle', 'keyboardShortcutsFrame', 'keyCeded', 'findNext', 'findPrevious', 'printRun', 'printFailed', 'propertiesFailed', 'commentNeedsPlace', 'commentsNotKept', 'documentDataUnreadable', 'documentDataNotKept', 'commentPlaceHint'].includes(key),
+  (key) => key.startsWith('common') || key.startsWith('fact') || key.startsWith('microphone') || ['exported', 'exportedMany', 'exportShow', 'exportDocumentFolder', 'commandPalette', 'commandPaletteHint', 'commandPaletteNone', 'commandUnavailable', 'keyboardShortcuts', 'keyboardShortcutsTitle', 'keyboardShortcutsFrame', 'keyCeded', 'findNext', 'findPrevious', 'printRun', 'printFailed', 'propertiesFailed', 'commentNeedsPlace', 'commentsNotKept', 'documentDataUnreadable', 'documentDataNotKept', 'commentPlaceHint'].includes(key),
 )
 
 /** A kit's strings over the shell's, for `locale` (fallbacks as in `createStrings`); a kit key that would shadow a shared one is left out. */

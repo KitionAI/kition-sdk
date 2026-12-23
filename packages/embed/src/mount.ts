@@ -26,7 +26,8 @@ export const EMBED_CAPABILITY_SETS = ['KitModel 1.1', 'KitObjectModel 1.0', 'Kit
 
 /** The kit frame's sandbox: its own origin (workers, storage), its forms (a comment composer), downloads, and popups, nothing more. */
 export const FRAME_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-downloads allow-popups'
-export const FRAME_ALLOW = 'clipboard-read; clipboard-write; fullscreen'
+/** What the kit frame may ask the person for. The browser asks before a kit records from the microphone. */
+export const FRAME_ALLOW = 'clipboard-read; clipboard-write; fullscreen; microphone'
 
 /** What `mount` uses, replaceable in tests. */
 export type EmbedDependencies = {

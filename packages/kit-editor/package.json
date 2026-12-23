@@ -8,7 +8,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./styles.css": "./src/styles.css",
-    "./workspaceTree": "./src/workspaceTree.ts"
+    "./workspaceTree": "./src/workspaceTree.ts",
+    "./sound": "./src/sound/index.ts",
+    "./sound/microphone.js": "./src/sound/microphone.worklet.js"
   },
   "files": [
     "dist"
@@ -50,7 +52,12 @@
       "./workspaceTree": {
         "types": "./dist/types/src/workspaceTree.d.ts",
         "import": "./dist/workspaceTree.js"
-      }
+      },
+      "./sound": {
+        "types": "./dist/types/src/sound/index.d.ts",
+        "import": "./dist/sound/index.js"
+      },
+      "./sound/microphone.js": "./dist/sound/microphone.js"
     }
   },
   "main": "./dist/index.js",

@@ -392,7 +392,7 @@ as `error` events after.
 | Name | Value |
 | --- | --- |
 | `FRAME_SANDBOX` | `allow-scripts allow-same-origin allow-forms allow-downloads allow-popups` |
-| `FRAME_ALLOW` | `clipboard-read; clipboard-write; fullscreen` |
+| `FRAME_ALLOW` | `clipboard-read; clipboard-write; fullscreen; microphone` |
 | `EMBED_VERSION` | `0.2.12`, as hosts are told it |
 | `EMBED_CAPABILITY_SETS` | `['KitModel 1.0', 'KitObjectModel 1.0', 'KitEmbed 1.3']`, sent to the kit as `capabilitySets` (what the kit relies on from its host) |
 
@@ -508,7 +508,12 @@ Content-Security-Policy: default-src 'self'; script-src 'self';
 
 - **The frame.** The kit runs in an `<iframe>` from the kit package's origin
   with `sandbox="allow-scripts allow-same-origin allow-forms allow-downloads
-  allow-popups"` and `allow="clipboard-read; clipboard-write; fullscreen"`.
+  allow-popups"` and `allow="clipboard-read; clipboard-write; fullscreen;
+  microphone"`. `microphone` lets a kit that records ask for it: the browser
+  asks the person before the first recording, naming the page, and shows that
+  the microphone is on. A page that is itself in a frame needs it in that
+  frame's `allow` too, and a page that sends `Permissions-Policy` has to
+  leave it to the kit origin there.
   `allow-same-origin` gives the kit its own origin (its worker, its storage);
   that is safe only because that origin is not the page's. Never serve kit
   packages from the page's origin. `allow-forms` (1.1) lets the kit's forms

@@ -14,7 +14,7 @@ HTTP callbacks to your server. Single-user. Design: [url-embedding.md](../platfo
 A runnable example is `examples/url-embed` (`node examples/url-embed/serve.mjs`).
 
 ```html
-<iframe src="https://docs.example.com/v1/open?token=ko1.…" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
+<iframe src="https://docs.example.com/v1/open?token=ko1.…" allow="clipboard-read; clipboard-write; fullscreen; microphone"></iframe>
 ```
 
 ## 1. Run the embed server

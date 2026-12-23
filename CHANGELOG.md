@@ -28,6 +28,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - The recorded instruments of `kition-media-synth` play less evenly, as a person does. No two strikes or plucks
   are quite alike, and soft ones are darker and slower to rise. The fiddle and the flute carry the noise of the
   bow or the breath (the new parameter `noise`), and no shake of their vibrato is quite like the next.
+- `@kition/sdk/editor/sound` is new. `SoundPlayer` plays what an engine renders piece by piece, with the
+  sound's clock leading the picture, and `Microphone` records a take that says when it was sung to what
+  was heard. The shell has the words for a microphone that cannot be used.
+- `FRAME_ALLOW` of `@kition/sdk/embed` has `microphone`, for a kit that records. The browser asks the
+  person first. A page that frames kits itself adds it to the frame's `allow`.
 
 ## 0.2.12
 

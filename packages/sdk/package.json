@@ -182,6 +182,14 @@
       "types": "./dist/types/kit-editor/src/workspaceTree.d.ts",
       "import": "./dist/lib/kit-editor/workspaceTree.js"
     },
+    "./editor/sound": {
+      "types": "./dist/types/kit-editor/src/sound/index.d.ts",
+      "import": "./dist/lib/kit-editor/sound/index.js"
+    },
+    "./editor/sound/microphone.js": {
+      "types": "./dist/types/kit-editor/src/sound/microphone.worklet.d.ts",
+      "import": "./dist/lib/kit-editor/sound/microphone.js"
+    },
     "./host": {
       "types": "./dist/types/kit-host/src/index.d.ts",
       "import": "./dist/lib/kit-host/index.js"

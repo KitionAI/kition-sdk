@@ -1,0 +1,290 @@
+import { describe, expect, it } from 'vitest'
+import { SoundPlayer, wholeSound, type HeardChunk, type SoundContext, type SoundSource } from './index'
+
+const RATE = 48_000
+
+type Node = { when: number; frames: number; stops: (number | undefined)[]; data: Float32Array[]; onended: (() => void) | null }
+
+/** A fake AudioContext: its state and clock are set by the test; scheduled sources are recorded. */
+function fakeContext() {
+  const listeners: (() => void)[] = []
+  const nodes: Node[] = []
+  const context = {
+    state: 'running',
+    currentTime: 0,
+    outputLatency: undefined as number | undefined,
+    sampleRate: RATE,
+    destination: {},
+    nodes,
+    suspended: 0,
+    createGain: () => ({ gain: { value: 1, setTargetAtTime() {} }, connect() {} }),
+    createBuffer: (channels: number, frames: number) => {
+      const data = Array.from({ length: channels }, () => new Float32Array(frames))
+      return { length: frames, data, getChannelData: (index: number) => data[index] }
+    },
+    createBufferSource: () => {
+      const node = {
+        buffer: null as unknown as { length: number; data: Float32Array[] },
+        when: Number.NaN,
+        frames: 0,
+        stops: [] as (number | undefined)[],
+        data: [] as Float32Array[],
+        connect() {},
+        disconnect() {},
+        start(when: number) {
+          node.when = when
+          node.frames = node.buffer.length
+          node.data = node.buffer.data
+          nodes.push(node)
+        },
+        stop(when?: number) {
+          node.stops.push(when)
+        },
+        onended: null,
+      }
+      return node
+    },
+    addEventListener: (_: string, listener: () => void) => listeners.push(listener),
+    resume: async () => undefined,
+    suspend: async () => {
+      context.suspended += 1
+    },
+    close: async () => undefined,
+    /** Changes the state and tells the player, as a real context's `statechange` does. */
+    setState(state: string) {
+      context.state = state
+      for (const listener of listeners) listener()
+    },
+  }
+  return context
+}
+
+/** A sound whose chunk at `at` holds `at + 1`, and that records what was asked. */
+function fakeSource(more: Partial<SoundSource> = {}) {
+  const asked: { at: number; frames: number }[] = []
+  const source: SoundSource & { name: string } = {
+    name: 'mix',
+    rate: RATE,
+    read: async (at, frames) => {
+      asked.push({ at, frames })
+      return new Float32Array(frames * 2).fill(at + 1)
+    },
+    ...more,
+  }
+  return { source, asked }
+}
+
+function setup() {
+  let wall = 1000
+  const context = fakeContext()
+  const failures: string[] = []
+  const player = new SoundPlayer({ context: () => context as unknown as SoundContext, now: () => wall, onFailure: (why) => failures.push(why) })
+  const chunks: HeardChunk[] = []
+  const silences: number[] = []
+  player.onChunk = (chunk) => chunks.push(chunk)
+  player.onSilence = (when) => silences.push(when)
+  const settle = async () => {
+    for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setImmediate(resolve))
+  }
+  /** Moves wall time, and the audio clock with it unless it is held. */
+  const advance = (ms: number, { audio = true } = {}) => {
+    wall += ms
+    if (audio && context.state === 'running') context.currentTime += ms / 1000
+  }
+  return { context, player, failures, chunks, silences, settle, advance }
+}
+
+describe('SoundPlayer', () => {
+  it('lets wall time lead while the clock of the context stands still from the start', async () => {
+    const { context, player, advance, settle, chunks } = setup()
+    context.currentTime = 0.0053
+    player.start(fakeSource().source, 0)
+    await settle()
+    advance(580, { audio: false })
+    expect(player.elapsed()).toBeCloseTo(0.5, 9)
+    advance(1000, { audio: false })
+    expect(player.elapsed()).toBeCloseTo(1.5, 9)
+    expect(chunks).toHaveLength(0)
+    expect(player.timeOf(0)).toBeNull()
+    player.stop()
+    expect(player.elapsed()).toBeNull()
+  })
+
+  it('hands a clock that stalls over to wall time without a jump, stops the sound and says why', async () => {
+    const { context, player, advance, settle, failures } = setup()
+    player.start(fakeSource().source, 0)
+    await settle()
+    advance(500)
+    const leading = player.elapsed()!
+    expect(leading).toBeGreaterThan(0.4)
+    advance(600, { audio: false })
+    expect(player.elapsed()).toBe(leading)
+    advance(500, { audio: false })
+    expect(player.elapsed()).toBeCloseTo(leading, 9)
+    expect(failures).toEqual(['stalled'])
+    expect(context.nodes.some(({ stops }) => stops.length > 0)).toBe(true)
+    advance(250, { audio: false })
+    expect(player.elapsed()).toBeCloseTo(leading + 0.25, 9)
+    player.stop()
+  })
+
+  it('goes on from where the sound got to when the context is suspended, and does not jump back when it resumes', async () => {
+    const { context, player, advance, settle, failures } = setup()
+    player.start(fakeSource().source, 0)
+    await settle()
+    advance(1000)
+    const before = player.elapsed()!
+    context.setState('suspended')
+    expect(failures).toEqual(['failed'])
+    advance(400)
+    const during = player.elapsed()!
+    expect(during).toBeCloseTo(before + 0.4, 9)
+    context.setState('running')
+    advance(100)
+    expect(player.elapsed()!).toBeGreaterThanOrEqual(during + 0.1 - 1e-9)
+    player.stop()
+  })
+
+  it('schedules what was read before the audio clock led, from where the play is', async () => {
+    const { context, player, advance, settle, chunks } = setup()
+    const { source, asked } = fakeSource()
+    context.currentTime = 2
+    player.start(source, 0)
+    await settle()
+    expect(asked[0]).toEqual({ at: 0, frames: RATE / 2 })
+    expect(chunks).toHaveLength(0)
+    advance(180)
+    player.elapsed()
+    // The first chunk is heard from 0.1 s in (the start delay is 0.08 s), its late part dropped.
+    expect(chunks[0]!.samples[0]).toBe(1)
+    expect(chunks[0]!.samples.length / 2).toBe(RATE / 2 - Math.round(0.1 * RATE))
+    expect(chunks[0]!.when).toBeCloseTo(context.currentTime, 9)
+    expect(chunks[0]!.at).toBeCloseTo(0.1, 9)
+    expect(chunks[0]).toMatchObject({ rate: RATE, source })
+    expect(context.nodes[0]!.when).toBeCloseTo(context.currentTime, 9)
+    expect(player.timeOf(0.1)).toBeCloseTo(context.currentTime, 9)
+    player.stop()
+  })
+
+  it('reads no further than the end, and takes less than it asked for', async () => {
+    const { player, advance, settle, context } = setup()
+    const { source, asked } = fakeSource({ end: 0.75 })
+    player.start(source, 0)
+    await settle()
+    expect(asked).toEqual([{ at: 0, frames: RATE / 2 }, { at: 0.5, frames: RATE / 4 }])
+    player.stop()
+    const samples = Float32Array.from({ length: 9 }, (_, index) => index)
+    player.start(wholeSound(samples, 3, 2), 0)
+    await settle()
+    advance(60)
+    player.elapsed()
+    expect(context.nodes.map(({ data }) => data.map((channel) => [...channel]))).toEqual([
+      [[0], [1], [2]],
+      [[3], [4], [5]],
+      [[6], [7], [8]],
+    ])
+    player.stop()
+  })
+
+  it('reads a source that changed again from where the play is, and is not silent in between', async () => {
+    const { context, player, advance, settle, chunks, silences } = setup()
+    let level = 1
+    let hold: Promise<void> | null = null
+    const { source, asked } = fakeSource({
+      read: async (at, frames) => {
+        const now = level
+        asked.push({ at, frames })
+        if (hold) await hold
+        return new Float32Array(frames * 2).fill(now)
+      },
+    })
+    player.start(source, 0)
+    await settle()
+    advance(580)
+    player.elapsed()
+    await settle()
+    const before = [...context.nodes]
+    expect(before.length).toBeGreaterThan(0)
+    expect(chunks.every(({ samples }) => samples[0] === 1)).toBe(true)
+    let go!: () => void
+    hold = new Promise((resolve) => (go = resolve))
+    level = 2
+    const count = silences.length
+    player.changed()
+    await settle()
+    expect(asked.at(-1)!.at).toBeCloseTo(player.elapsed()!, 9)
+    // The old sound goes on until the new one is there.
+    expect(before.every(({ stops }) => stops.length === 0)).toBe(true)
+    advance(30)
+    hold = null
+    go()
+    await settle()
+    const next = chunks.find(({ samples }) => samples[0] === 2)!
+    expect(next.when).toBeCloseTo(context.currentTime, 9)
+    expect(next.at).toBeCloseTo(player.elapsed()!, 3)
+    expect(before.every(({ stops }) => stops.length === 1 && stops[0] === next.when)).toBe(true)
+    expect(silences.slice(count)).toEqual([next.when])
+    player.stop()
+  })
+
+  it('ends the old sound at once when the source has none any more', async () => {
+    const { context, player, advance, settle, silences } = setup()
+    let sounds = true
+    player.start(fakeSource({ read: (_, frames) => (sounds ? new Float32Array(frames * 2) : null) }).source, 0)
+    await settle()
+    advance(200)
+    player.elapsed()
+    const before = [...context.nodes]
+    expect(before.length).toBeGreaterThan(0)
+    sounds = false
+    player.changed()
+    await settle()
+    expect(before.every(({ stops }) => stops.length === 1)).toBe(true)
+    expect(silences.at(-1)).toBe(context.currentTime)
+    player.stop()
+  })
+
+  it('plays on in silence when a stretch, or the rate, cannot be had', async () => {
+    const { player, advance, settle, chunks } = setup()
+    player.start(fakeSource({ read: () => Promise.reject(new Error('no document')) }).source, 0)
+    await settle()
+    advance(500)
+    expect(player.elapsed()!).toBeGreaterThan(0.4)
+    player.start(fakeSource({ rate: Promise.reject(new Error('no document')) }).source, 0)
+    await settle()
+    advance(500)
+    expect(player.elapsed()!).toBeGreaterThan(0.4)
+    expect(chunks).toHaveLength(0)
+    player.stop()
+  })
+
+  it("tells the time that is heard: the context's clock less its output latency, where it has one", () => {
+    const { context, player } = setup()
+    context.currentTime = 3
+    expect(player.heardTime).toBe(3)
+    context.outputLatency = 0.25
+    expect(player.heardTime).toBe(2.75)
+    context.outputLatency = Number.NaN
+    expect(player.heardTime).toBe(3)
+  })
+
+  it('suspends the context after a stop, unless a play starts at once or something else needs it', async () => {
+    const { context, player } = setup()
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 5))
+    const { source } = fakeSource()
+    player.start(source, 0)
+    player.stop()
+    player.start(source, 1)
+    await wait()
+    expect(context.suspended).toBe(0)
+    player.awake = true
+    player.stop()
+    await wait()
+    expect(context.suspended).toBe(0)
+    player.awake = false
+    player.start(source, 1)
+    player.stop()
+    await wait()
+    expect(context.suspended).toBe(1)
+  })
+})

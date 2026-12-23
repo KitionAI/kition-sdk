@@ -348,3 +348,44 @@ Kition is the open pro suite for AI: 16 kits, editors that people and AI agents 
 
 Apache-2.0 ([LICENSE](https://github.com/KitionAI/kition-sdk/blob/main/LICENSE)).
 <!-- kition-family:end -->
+
+## Sound
+
+`@kition/sdk/editor/sound` plays what an engine renders and records from the microphone. It needs
+neither React nor a document, so a kit's unit tests load it as it is.
+
+`SoundPlayer` plays a `SoundSource`, which is read half a second at a time a little ahead of what is
+heard. The sound's clock is the clock of the play (`elapsed()`), so pictures follow the sound; without
+an output that runs, wall time goes on in its place. `changed()` says that the source sounds different
+now, after an edit: it is read again from where the play is, with no gap. `onChunk` hears every
+stretch with the time it is heard at, for a meter. `wholeSound(samples, channels, rate)` is the source
+of a sound that is all there.
+
+```ts
+import { SoundPlayer } from '@kition/sdk/editor/sound'
+
+// In the press that starts it: a browser lets a page be heard only then.
+const player = new SoundPlayer({ onFailure: (why) => report(why) })
+player.start({ rate: 48_000, end: duration, read: (at, frames) => doc.invoke('mixAudio', at, frames) }, from)
+```
+
+`Microphone` records on the context that something plays on, so that a take says when it was sung:
+its `at` is on that context's clock, with the way out to the loudspeaker and in from the microphone
+taken off. `take.wav(from, to)` is the recording as a WAV file of 24 bits, cut where the kit needs it.
+The microphone is on from `open` to `close`, and the browser shows that it is.
+
+```ts
+import { Microphone, microphoneFailure } from '@kition/sdk/editor/sound'
+import worklet from '@kition/sdk/editor/sound/microphone.js?url&no-inline'
+
+const microphone = await Microphone.open(player.context, { worklet, onLost: finish })
+microphone.record()
+const take = await microphone.stop()
+microphone.close()
+```
+
+The worklet is a file of the kit's package (`no-inline`), as the Content-Security-Policy of the pages
+kits run in allows no other script. A `SoundPlayer` whose context a microphone uses is kept `awake`.
+`microphoneFailure(error, t)` says in the person's language why there is no microphone; the words, and
+`microphoneLost` and `microphoneHeadphones`, are the shell's. A host lets a kit record with
+`microphone` in the frame's `allow` (`FRAME_ALLOW` has it), on a page that is secure.

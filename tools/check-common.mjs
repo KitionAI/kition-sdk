@@ -340,7 +340,7 @@ function replacedInSources(repo) {
 }
 
 /** The shared strings of KitCommon (CM-T1), as kit-editor's SHARED_STRING_KEYS: a kit's catalog never defines them. */
-const SHARED_STRING = /^(common[A-Z]\w*|fact[A-Z]\w*|exported|exportedMany|exportShow|exportDocumentFolder|commandPalette|commandPaletteHint|commandPaletteNone|commandUnavailable|keyboardShortcuts|keyboardShortcutsTitle|keyboardShortcutsFrame|keyCeded|findNext|findPrevious|printRun|printFailed|propertiesFailed|commentNeedsPlace|commentsNotKept|commentPlaceHint)$/
+const SHARED_STRING = /^(common[A-Z]\w*|fact[A-Z]\w*|microphone[A-Z]\w*|exported|exportedMany|exportShow|exportDocumentFolder|commandPalette|commandPaletteHint|commandPaletteNone|commandUnavailable|keyboardShortcuts|keyboardShortcutsTitle|keyboardShortcutsFrame|keyCeded|findNext|findPrevious|printRun|printFailed|propertiesFailed|commentNeedsPlace|commentsNotKept|commentPlaceHint)$/
 
 /** Kit catalog entries under `web/src` that would shadow a shared string (CM-T1). */
 function sharedStrings(repo) {

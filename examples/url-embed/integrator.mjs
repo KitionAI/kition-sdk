@@ -83,7 +83,7 @@ export function createIntegrator({ signOpenToken, verifyCallback, privateKey, ki
     response.end(`<!doctype html><meta charset="utf-8"><title>URL embedding example</title>
 <style>body{margin:0;font:14px system-ui}header{padding:8px 12px}iframe{border:0;width:100%;height:calc(100vh - 40px)}</style>
 <header>An integrator's page. <a href="/">Edit</a> · <a href="/?view=1">View only</a></header>
-<iframe src="${src.replace(/"/g, '&quot;')}" allow="clipboard-read; clipboard-write; fullscreen"></iframe>`)
+<iframe src="${src.replace(/"/g, '&quot;')}" allow="clipboard-read; clipboard-write; fullscreen; microphone"></iframe>`)
   }
 
   async function handle(request, response) {
