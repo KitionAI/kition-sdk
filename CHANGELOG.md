@@ -5,6 +5,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A kit's generated `docs/writing-format.md` says that each step of a run is one undoable command. It
+  said that a run was one step in the history, so an agent took one undo for the whole run.
 - `KdmState::cancel_undo_group` and `KitSession::cancel_undo_group` take the open undo group back as
   if it had never been opened, for an edit of several transactions one of which was refused: an undo
   of the ended group left the half edit on the redo stack, in place of what could be redone before.

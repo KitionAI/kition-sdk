@@ -8,7 +8,7 @@ intent: >-
 layer: gate
 source:
   kind: issue
-  from: "kition-plan plans/2026-12-16-comments-by-hand.md (comments-by-hand-1216 shared-2, item 12)"
+  from: "a review of commenting by hand: every refusal gave the same reason"
   license: owned
 input: []
 steps:

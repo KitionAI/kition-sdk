@@ -10,7 +10,7 @@ intent: >-
   do not follow its version or went another way from it, changing nothing; the change log keeps
   its newest changes and answers older versions with a snapshot or history-missing.
 layer: gate
-source: { kind: synthetic, from: kition-plan plans/2026-11-24-plain-model-design.md sections 1 and 9, license: owned }
+source: { kind: synthetic, from: "the design of the plain document model: an ordered log of changes", license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-kdm, filter: "store::" }

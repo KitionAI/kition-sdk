@@ -11,7 +11,7 @@ intent: >-
   and each fixture decodes to its state and encodes back to the same bytes; a snapshot is the same
   encoding with its version after the docId.
 layer: gate
-source: { kind: synthetic, from: kition-plan plans/2026-11-24-plain-model-design.md section 2, license: owned }
+source: { kind: synthetic, from: "the design of the plain document model: one encoding of a content", license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-kdm, test: content }

@@ -8,7 +8,7 @@ intent: >-
 layer: gate
 source:
   kind: issue
-  from: "kition-plan plans/2026-12-16-comments-by-hand.md section 5.1, 12 (startNew before selectionAnchor)"
+  from: "a review of commenting by hand: startNew before selectionAnchor"
   license: owned
 input: []
 steps:

@@ -11,7 +11,7 @@ intent: >-
 layer: gate
 source:
   kind: issue
-  from: "kition-plan plans/2026-12-18-document-data/01 S1 (comments silently lost), fixed in kition-sdk 4a45ac78 (phase 0)"
+  from: "a review of document data: comments silently lost, fixed in 4a45ac78"
   license: owned
 input: []
 steps:

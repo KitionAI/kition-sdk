@@ -14,7 +14,7 @@ intent: >-
 layer: gate
 source:
   kind: issue
-  from: "kition-plan plans/2026-12-16-comments-by-hand.md section 5.1, 28 and 5.2 D8"
+  from: "a review of commenting by hand: a commenter's comments lost when the document is opened again"
   license: owned
 input: []
 steps:

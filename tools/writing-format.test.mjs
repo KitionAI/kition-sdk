@@ -53,6 +53,11 @@ describe('writingFormat', () => {
     expect(text).toContain('"steps": [{ "command": "<command id>", "params": { … } }]')
   })
 
+  it('says that an undo takes back one command, not a run (crates/kition-kits/tests/headless_runs.rs)', () => {
+    expect(text).toContain('Each step is one undoable command: an undo takes back the last command, not the whole run.')
+    expect(text).not.toContain('A run is one step')
+  })
+
   it('lists every command under its menu, with required parameters, defaults and value lists', () => {
     expect(text).toContain('### Pages')
     expect(text).toContain('- `page.rotate` (writes): Rotates pages by a multiple of 90 degrees.')

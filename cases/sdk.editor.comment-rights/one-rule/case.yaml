@@ -10,7 +10,7 @@ intent: >-
   take, check and keep the people a comment mentions.
 layer: gate
 dimension: collab
-source: { kind: synthetic, from: "kition-plan plans/2026-12-18-document-data/04 sections 4 and 5 (document-data-1218 phase 7)", license: owned }
+source: { kind: synthetic, from: "docs/platform/sets/common.md, CM-C12", license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-kit, filter: "comments::tests::one_permission_rule_by_role" }

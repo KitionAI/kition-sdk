@@ -10,7 +10,7 @@ intent: >-
   selected waits for a press in the document.
 layer: gate
 dimension: function
-source: { kind: issue, from: "kition-plan plans/2026-12-16-comments-by-hand.md H2, H4, H6, H7, H9, H10; section 5.1", license: owned }
+source: { kind: issue, from: "a review of commenting by hand, second part", license: owned }
 input: []
 steps:
   - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useComments.test.tsx, -t, the second batch] }
