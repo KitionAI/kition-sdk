@@ -402,6 +402,17 @@ describe('useKitSession', () => {
     const raw = await hostPeer.request('ai/run', { steps: [{ command: 'marker.add', params: { start: 2 * SECOND } }], save: false })
     expect(session.run).toHaveBeenLastCalledWith('marker.add', { start: 2 * SECOND }, null, expect.anything())
     expect(raw.completed[0].result).toEqual({ start: 2 * SECOND })
+    // A run that fails tells the step it took back in seconds too (it was in ticks).
+    const failing = (times?: 'seconds') => hostPeer.request('ai/run', { steps: [{ command: 'marker.add', params: { start: times ? 2 : 2 * SECOND } }, { command: 'layer.none' }], save: false, times }).catch((error: unknown) => error)
+    const answers = session.run.getMockImplementation()!
+    session.run.mockImplementation(async (id: string, ...rest: unknown[]) => {
+      if (id === 'layer.none') throw new Error('no such layer')
+      return answers(id, ...rest)
+    })
+    const told = (await failing('seconds')) as KitRpcError
+    expect(told.data).toMatchObject({ completed: [], rolledBack: [{ command: 'marker.add', result: { start: 2 } }] })
+    expect(((await failing()) as KitRpcError).data).toMatchObject({ rolledBack: [{ command: 'marker.add', result: { start: 2 * SECOND } }] })
+    session.run.mockImplementation(answers)
     // A time in another form is refused before anything runs.
     const runs = session.run.mock.calls.length
     await expect(hostPeer.request('ai/run', { steps: [{ command: 'marker.add', params: { start: '2' } }], save: false, times: 'seconds' })).rejects.toMatchObject({ code: -32000, data: { reason: 'invalid-params', step: 0 } })

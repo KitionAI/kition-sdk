@@ -4,13 +4,15 @@ feature: sdk.agent.media-tool
 intent: >-
   A run that fails tells the times in the answers of the steps it took back (`rolledBack`) in seconds,
   as a run that finished tells them in `completed`. Only `completed` was converted, so an agent read
-  a clip's start as 796712716800.
+  a clip's start as 796712716800. The agent port of an embedded editor (`times: "seconds"`) converted
+  neither list of a failed run.
 layer: gate
 source: { kind: issue, from: SDK regression suite, license: owned }
 input: []
 steps:
   - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
   - cargo-test: { package: kition-kits, test: media_tool, filter: a_failed_runs_steps_answer_in_seconds_as_a_finished_ones }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, "converts an agent's seconds"] }
 expected:
   - { actual: exit, compare: exit, value: 0 }
 since: "2026-12-22"

@@ -88,17 +88,19 @@ function timedCommands(open: KitEngine, catalogue: () => Promise<KitCommand[]>):
   return known
 }
 
-/** A run's answer with each step's result in seconds, by its command's output schema. */
+/**
+ * A run's answer, or a failed run's `data`, with each step's result in seconds, by its command's
+ * output schema: the steps that ran or stay (`completed`) and those taken back (`rolledBack`).
+ */
 function resultsInSeconds<T>(answer: T, timed: Map<string, KitCommand>): T {
-  const completed = (answer as { completed?: unknown }).completed
-  if (!Array.isArray(completed)) return answer
-  return {
-    ...answer,
-    completed: completed.map((step: { command?: string; result?: unknown }) => {
-      const schema = step?.command ? timed.get(step.command)?.outputSchema : null
-      return schema && step.result !== undefined ? { ...step, result: secondsOut(schema, step.result) } : step
-    }),
+  const told = answer as Record<string, unknown>
+  const lists = ['completed', 'rolledBack'].filter((list) => Array.isArray(told[list]))
+  if (!lists.length) return answer
+  const inSeconds = (step: { command?: string; result?: unknown }) => {
+    const schema = step?.command ? timed.get(step.command)?.outputSchema : null
+    return schema && step.result !== undefined ? { ...step, result: secondsOut(schema, step.result) } : step
   }
+  return { ...answer, ...Object.fromEntries(lists.map((list) => [list, (told[list] as Array<{ command?: string }>).map(inSeconds)])) }
 }
 
 function runAs(params: Pick<AiRunParams, 'origin' | 'originLabel' | 'draft'>): KitEditedBy {
@@ -642,13 +644,21 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           }
         })
       }
-      const inSeconds = <T,>(answer: T) => (timed?.size ? resultsInSeconds(answer, timed) : answer)
+      const inSeconds = async <T,>(answer: Promise<T>): Promise<T> => {
+        if (!timed?.size) return answer
+        try {
+          return resultsInSeconds(await answer, timed)
+        } catch (error) {
+          if (!(error instanceof KitRpcError) || !error.data || typeof error.data !== 'object') throw error
+          throw new KitRpcError(error.code, error.message, resultsInSeconds(error.data, timed))
+        }
+      }
       // On the draft: the live document, its undo history, and its file are left alone.
-      if (onDraft === true) return inSeconds(await runOnDraft(await draftEngine(true), given, agentOrigin(), names))
+      if (onDraft === true) return inSeconds(runOnDraft(await draftEngine(true), given, agentOrigin(), names))
       // A context the engine cannot set apart from the person's state is refused, never ignored.
       const contextless = open.info.context === true ? -1 : given.findIndex((step) => step.context != null)
       if (contextless >= 0) throw noAgentState(given[contextless].command, contextless)
-      return inSeconds(await oneAgentRun(() => runLive(open, given, save, by, names)))
+      return inSeconds(oneAgentRun(() => runLive(open, given, save, by, names)))
     })
     /**
      * Runs `steps` on the live document as `by`. A failed run is atomic (KHP A53): the steps before
