@@ -1,6 +1,8 @@
 // The Kition family (tools/kition-family.mjs): one source, the family of
 // templates/community/repositories.json, rendered for READMEs, npm and the organization profile.
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -95,11 +97,53 @@ describe('the family section', () => {
 describe('the generated files', () => {
   it('writes the org profile: the tagline, where to start, the products and the kits with their short lines', () => {
     const text = renderOrgProfile(family)
-    expect(text.split('\n')[1]).toBe('# Kition: the open pro suite for AI.')
+    expect(text.split('\n').filter((line) => line.startsWith('# '))).toEqual(['# Kition: the open pro suite for AI.'])
     expect(text).toContain('- **Use it:** [kition.ai](https://kition.ai)\n- **Build with it:** [developer.kition.ai](https://developer.kition.ai)\n- **Give it to your agent:** `npx @kition/cli`')
     expect(text).toContain('| Office | [Note](https://github.com/KitionAI/kition-note) | A Markdown editor that never rewrites your file |\n|  | [Table](https://github.com/KitionAI/kition-table) | Tables, views and dashboards in one file |')
     expect(text).toContain('| Engineering | [CAD](https://github.com/KitionAI/kition-cad) | A 2D CAD editor for .dxf drawings |\n|  | [Scene](https://github.com/KitionAI/kition-scene) | A 3D scene editor |')
     expect(fs.readFileSync(path.join(root, ORG_PROFILE), 'utf8')).toBe(text)
+  })
+
+  it('shows every kit in the org profile: a card each, in the family\'s order, and the number of kits from the data', () => {
+    const text = renderOrgProfile(family)
+    const cards = [...text.matchAll(/<a href="https:\/\/github\.com\/KitionAI\/kition-([a-z]+)"><img src="[^"]*\/docs\/readme\/kits\/([a-z]+)\.webp"/g)]
+    expect(cards.map((card) => card[1])).toEqual(ORDER)
+    expect(cards.map((card) => card[2])).toEqual(ORDER)
+    for (const [, kit] of text.matchAll(/\/kition-([a-z]+)\/main\/assets\/readme\/hero\.png/g)) expect(ORDER).toContain(kit)
+    // A number of kits, editors or professional editors in the text is the family's.
+    const counts = [...text.matchAll(/\b(\d+) (?:same )?(?:professional )?(?:kits|editors)\b/g)].map((match) => Number(match[1]))
+    expect(counts.length).toBeGreaterThan(4)
+    expect(new Set(counts.filter((count) => count !== 16))).toEqual(new Set())
+    const seventeen = renderOrgProfile({ ...family, kits: [...family.kits, family.kits[0]] })
+    expect(seventeen).toContain('is an open-source suite of 17 professional editors')
+  })
+
+  it('writes the org profile\'s pictures and HTML links with absolute addresses, each picture with an alt', () => {
+    const text = renderOrgProfile(family)
+    const targets = [...text.matchAll(/(?:href|src)="([^"]*)"/g)].map((match) => match[1])
+    expect(targets.length).toBeGreaterThan(40)
+    for (const target of targets) expect(target).toMatch(/^https:\/\/[^\s]+$/)
+    for (const [tag] of text.matchAll(/<img [^>]*>/g)) expect(tag).toMatch(/ alt="[^"]{10,}"/)
+    expect(() => renderOrgProfile(family, 'A {{typo}}.\n')).toThrow(/unknown placeholder typo/)
+  })
+
+  it('writes and checks the profile of a KitionAI/.github checkout', () => {
+    const checkout = fs.mkdtempSync(path.join(os.tmpdir(), 'org-profile-'))
+    const run = (...args) => spawnSync(process.execPath, [path.join(root, 'tools', 'kition-family.mjs'), ...args], { encoding: 'utf8' })
+    try {
+      expect(run('--check', '--org-profile', checkout).status).toBe(2) // not a git checkout
+      fs.mkdirSync(path.join(checkout, '.git'))
+      const file = path.join(checkout, 'profile', 'README.md')
+      expect(run('--check', '--org-profile', checkout)).toMatchObject({ status: 1, stdout: `missing: ${file}\n` })
+      expect(fs.existsSync(path.dirname(file))).toBe(false)
+      expect(run('--org-profile', checkout)).toMatchObject({ status: 0, stdout: `create: ${file}\n` })
+      expect(fs.readFileSync(file, 'utf8')).toBe(renderOrgProfile(family))
+      expect(run('--check', '--org-profile', checkout).status).toBe(0)
+      fs.appendFileSync(file, 'edited\n')
+      expect(run('--check', '--org-profile', checkout)).toMatchObject({ status: 1, stdout: `differs: ${file}\n` })
+    } finally {
+      fs.rmSync(checkout, { recursive: true, force: true })
+    }
   })
 
   it('keeps a package README\'s own text and replaces or appends its tail', () => {
