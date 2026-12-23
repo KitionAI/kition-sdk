@@ -10,7 +10,7 @@ use kition_media_audio_dsp::math;
 
 use crate::envelope::{OVER, fall};
 use crate::filter::{Coeffs, Filter, warp};
-use crate::poly::{Poly, Sound, Step, Values};
+use crate::poly::{Given, Poly, Sound, Step, Values};
 use crate::wave::{Chance, Glide, Phase, Shape, driven, push, sine};
 use crate::{Drum, GRID, InstrumentInfo, Note, ParamSpec, Pitches, Preset, Unit};
 
@@ -300,7 +300,7 @@ impl Sound for Drums {
         }
     }
 
-    fn start(note: &Note, settings: &Settings, rate: f32) -> Option<Voice> {
+    fn start(note: &Note, settings: &Settings, rate: f32, _sound: Given) -> Option<Voice> {
         let pitch = note.pitch.round();
         let recipe = RECIPES.iter().find(|recipe| f32::from(recipe.name.pitch) == pitch)?;
         // No two strokes are quite alike.

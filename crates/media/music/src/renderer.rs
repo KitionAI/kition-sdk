@@ -5,7 +5,7 @@ use kition_media_synth::Instrument;
 
 use crate::notes::Notes;
 use crate::part::players;
-use crate::{Score, ScoreError};
+use crate::{Score, ScoreError, Sounds};
 
 /// Makes the instrument with an id for a sample rate; `None` when there is none.
 pub type MakeInstrument<'a> = &'a dyn Fn(&str, f32) -> Option<Box<dyn Instrument>>;
@@ -16,9 +16,15 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// A renderer at the start of `score`.
+    /// A renderer at the start of `score`, which has no recordings.
     pub fn new(score: &Score, make: MakeInstrument) -> Result<Renderer, ScoreError> {
-        let mut players = players(score, make)?;
+        Renderer::with_sounds(score, make, &Sounds::new())
+    }
+
+    /// A renderer at the start of `score`, its recordings out of `sounds`. One that is not among them is
+    /// silent.
+    pub fn with_sounds(score: &Score, make: MakeInstrument, sounds: &Sounds) -> Result<Renderer, ScoreError> {
+        let mut players = players(score, make, sounds)?;
         for part in &score.parts {
             if let Some(Some(player)) = players.get_mut(part.strip) {
                 player.set_notes(Notes::of(part.notes.clone()));

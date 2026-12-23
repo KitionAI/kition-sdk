@@ -1,0 +1,17 @@
+format: 1
+id: sdk.media.music/takes
+feature: sdk.media.music
+intent: >-
+  A take of a recording is its sound sample for sample at its place, follows its part's gain, and is the same to the
+  bit in pieces of any size, played or rendered, also from its middle on. While it plays, one that is cut in two or
+  put in place of itself changes nothing, and any other edit, a loop, a stop, and a sound that comes or goes make no
+  click. A sound that is forgotten is let go of outside of the call that computes sound.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music, test: takes }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

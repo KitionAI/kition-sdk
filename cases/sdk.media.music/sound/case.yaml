@@ -1,0 +1,17 @@
+format: 1
+id: sdk.media.music/sound
+feature: sdk.media.music
+intent: >-
+  A decoded sound at another sample rate is the sound: tones up to nine tenths of what the lower rate holds are within
+  100 dB of the same tones sampled at that rate, and what it cannot hold is gone and not folded back. At the same rate
+  every sample is what it was. One channel is on both sides and more than two are folded down; what is no number is
+  silence.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-synth, test: sound }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

@@ -9,7 +9,7 @@ features:
     priority: P1
     status: has
     paths: [crates/media/frame/**, crates/media/source/**, crates/media/playback/**, crates/media/videotoolbox/**, crates/media/assembly/**, crates/kition-cli/src/commands/media_native.rs, crates/media/codecs/**, crates/media/time/**, crates/media/audio-dsp/**, crates/media/dnx/**, crates/media/av1enc/**]
-    cases: [sdk.media.pipeline/offline-audio, sdk.media.pipeline/frame-conversion, sdk.media.pipeline/mix, sdk.media.pipeline/embedded, sdk.media.pipeline/finishing, sdk.media.pipeline/assembly, sdk.media.pipeline/movie-writer, sdk.media.pipeline/playback-clock, sdk.media.pipeline/presentation-clock, sdk.media.pipeline/soundtrack, sdk.media.pipeline/frame-cues, sdk.media.pipeline/roundtrip, sdk.media.pipeline/seek, sdk.media.pipeline/audio-time]
+    cases: [sdk.media.pipeline/offline-audio, sdk.media.pipeline/frame-conversion, sdk.media.pipeline/mix, sdk.media.pipeline/embedded, sdk.media.pipeline/finishing, sdk.media.pipeline/assembly, sdk.media.pipeline/movie-writer, sdk.media.pipeline/playback-clock, sdk.media.pipeline/presentation-clock, sdk.media.pipeline/soundtrack, sdk.media.pipeline/frame-cues, sdk.media.pipeline/roundtrip, sdk.media.pipeline/seek, sdk.media.pipeline/audio-time, sdk.media.pipeline/decode-within]
     since: "2026-12-13"
   - id: sdk.media.codecs
     title: Shared bitstream readers, codecs and media containers
@@ -20,12 +20,12 @@ features:
     cases: [sdk.media.codecs/roundtrip, sdk.media.codecs/overflow, sdk.media.codecs/header]
     since: "2026-12-13"
   - id: sdk.media.music
-    title: Rendering music, notes played by instruments through a stereo mix, the same however it is asked for and on every platform
+    title: Rendering music, notes played by instruments and recordings through a stereo mix, the same however it is asked for and on every platform
     dimension: [function, robustness]
     priority: P1
     status: partial
     paths: [crates/media/music/**, crates/media/music-worklet/**, crates/media/mixer/**, crates/media/synth/**, crates/media/audio-dsp/src/math.rs, crates/media/source/src/music.rs]
-    cases: [sdk.media.music/instruments, sdk.media.music/live, sdk.media.music/midi, sdk.media.music/mix, sdk.media.music/plan, sdk.media.music/render, sdk.media.music/same-everywhere, sdk.media.music/wav-tag, sdk.media.music/worklet]
+    cases: [sdk.media.music/instruments, sdk.media.music/live, sdk.media.music/midi, sdk.media.music/mix, sdk.media.music/plan, sdk.media.music/render, sdk.media.music/same-everywhere, sdk.media.music/sampler, sdk.media.music/sound, sdk.media.music/takes, sdk.media.music/wav-tag, sdk.media.music/worklet, sdk.media.music/worklet-sounds, regressions/issue-live-new-strip]
     since: "2026-12-22"
   - id: sdk.agent.close-completion
     title: Closing commands complete without querying the closed document

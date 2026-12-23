@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use kition_media_mixer::{GRID, Tap};
 
-use crate::{MakeInstrument, Renderer, Score, ScoreError};
+use crate::{MakeInstrument, Renderer, Score, ScoreError, Sounds};
 
 /// Below this the end of a piece is silence: −90 dB, less than a 16-bit sample tells.
 const SILENCE: f32 = 3.162_277_7e-5;
@@ -32,10 +32,16 @@ pub struct Export {
 }
 
 impl Export {
+    /// The sound of a score without recordings.
     pub fn new(score: &Score, make: MakeInstrument) -> Result<Export, ScoreError> {
+        Export::with_sounds(score, make, &Sounds::new())
+    }
+
+    /// The sound of a score, its recordings out of `sounds`. One that is not among them is silent.
+    pub fn with_sounds(score: &Score, make: MakeInstrument, sounds: &Sounds) -> Result<Export, ScoreError> {
         let rate = u64::from(score.sample_rate);
         Ok(Export {
-            renderer: Renderer::new(score, make)?,
+            renderer: Renderer::with_sounds(score, make, sounds)?,
             length: score.length,
             window: rate / 2,
             limit: score.length + rate * 30,

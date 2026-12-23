@@ -1,6 +1,8 @@
 //! What every instrument keeps to, measured on its sound.
 
-use kition_media_synth::{GRID, Instrument, Note, Pitches, create_instrument, instrument_info, instruments};
+use std::sync::{Arc, OnceLock};
+
+use kition_media_synth::{GRID, Instrument, Note, Pitches, Sound, create_instrument, instrument_info, instruments};
 
 const RATE: f32 = 48_000.0;
 
@@ -31,8 +33,19 @@ fn perform(instrument: &mut dyn Instrument, notes: &[Played], frames: usize, cut
     out
 }
 
+/// What a sampler is given: a second of the middle C with overtones, another one on each side.
+fn recording() -> Arc<Sound> {
+    static RECORDING: OnceLock<Arc<Sound>> = OnceLock::new();
+    let tones = |seed: f64| {
+        let tone = move |n: usize, over: f64| (std::f64::consts::TAU * (261.625_565 * over * n as f64 / f64::from(RATE) + seed * over)).sin() / over;
+        (0..RATE as usize).map(|n| ((1..12).map(|over| tone(n, f64::from(over))).sum::<f64>() * 0.3) as f32).collect()
+    };
+    RECORDING.get_or_init(|| Arc::new(Sound { left: tones(0.0), right: tones(0.13) })).clone()
+}
+
 fn made(id: &str, params: &[(&str, f32)]) -> Box<dyn Instrument> {
     let mut instrument = create_instrument(id, RATE).unwrap();
+    instrument.set_sound(Some(recording()));
     for (param, value) in params {
         assert!(instrument.set_param(param, *value), "{id} has no {param}");
     }
@@ -330,4 +343,161 @@ fn presets_are_ones_the_instrument_can_take() {
     ids.sort_unstable();
     ids.dedup();
     assert_eq!(ids.len(), count, "a preset's name is its own");
+}
+
+/// A sampler with a sound of its own.
+fn sampler(sound: &Arc<Sound>, params: &[(&str, f32)]) -> Box<dyn Instrument> {
+    let mut instrument = made("sampler", params);
+    instrument.set_sound(Some(sound.clone()));
+    instrument
+}
+
+/// A tone at half level on both sides.
+fn sine(hertz: f64, frames: usize) -> Arc<Sound> {
+    let left: Vec<f32> = (0..frames).map(|n| (0.5 * (std::f64::consts::TAU * hertz * n as f64 / f64::from(RATE)).sin()) as f32).collect();
+    Arc::new(Sound { right: left.clone(), left })
+}
+
+#[test]
+fn a_sampler_plays_its_sound_as_it_is_at_its_own_pitch() {
+    let mut dice = Dice(3);
+    let mut noise = || (0..5_000).map(|_| dice.roll() - 0.5).collect::<Vec<f32>>();
+    let sound = Arc::new(Sound { left: noise(), right: noise() });
+    // Where the note is let go of does not matter to one that plays to its end.
+    for (params, pitch, first) in
+        [(vec![], 60.0, 0usize), (vec![("root", 72.0)], 72.0, 0), (vec![("root", 61.5), ("tune", 0.5)], 61.0, 0), (vec![("start", 20.0)], 60.0, 960)]
+    {
+        let mut instrument = sampler(&sound, &params);
+        let [left, right] = perform(&mut *instrument, &[played(1, pitch, 1.0, 77, 200)], 6_000, 97);
+        assert!(left[..77].iter().all(|sample| *sample == 0.0));
+        let length = 5_000 - first;
+        assert!(left[77..77 + length] == sound.left[first..] && right[77..77 + length] == sound.right[first..], "{params:?}");
+        assert!(left[77 + length..].iter().chain(&right[77 + length..]).all(|sample| *sample == 0.0));
+        assert_eq!(instrument.active_voices(), 0);
+    }
+    let level = |params: &[(&str, f32)], velocity: f32| {
+        perform(&mut *sampler(&sound, params), &[played(1, 60.0, velocity, 0, 9_000)], 640, 640)[0][100] / sound.left[100]
+    };
+    assert!((level(&[("level", 0.5)], 1.0) - 0.5).abs() < 1e-6 && (level(&[], 0.25) - 0.125).abs() < 1e-6);
+    // What starts after the sound's end, or has none, is no note.
+    let mut instrument = sampler(&sound, &[("start", 105.0)]);
+    instrument.note_on(Note { key: 1, pitch: 60.0, velocity: 1.0 });
+    assert_eq!(instrument.active_voices(), 0);
+}
+
+/// How many periods a second there are, counted from the first rise through 0 to the last one.
+fn periods(sound: &[f32]) -> f64 {
+    let rises: Vec<f64> = sound
+        .windows(2)
+        .enumerate()
+        .filter(|(_, pair)| pair[0] < 0.0 && pair[1] >= 0.0)
+        .map(|(at, pair)| at as f64 + f64::from(pair[0] / (pair[0] - pair[1])))
+        .collect();
+    (rises.len() - 1) as f64 * f64::from(RATE) / (rises[rises.len() - 1] - rises[0])
+}
+
+#[test]
+fn a_sampler_is_at_the_pitch_of_its_notes() {
+    let sound = sine(480.0, 100_000);
+    for (pitch, tune, root) in [(60.0, 0.0, 60.0), (72.0, 0.0, 60.0), (48.0, 0.0, 60.0), (67.0, 0.0, 60.0), (55.0, -0.25, 48.0), (61.0, 12.0, 61.0)] {
+        let [left, _] = perform(&mut *sampler(&sound, &[("tune", tune), ("root", root)]), &[played(1, pitch, 1.0, 0, 90_000)], 40_000, 1_024);
+        let expected = 480.0 * (f64::from(pitch + tune - root) / 12.0).exp2();
+        let cents = 1_200.0 * (periods(&left[100..]) / expected).log2();
+        assert!(cents.abs() < 0.05, "{pitch} {tune} {root}: {cents} cents off");
+    }
+}
+
+/// How strong a tone is in a sound, and all that is beside it, both in decibels next to a level of a half.
+fn beside(sound: &[f32], hertz: f64) -> (f64, f64) {
+    let turn = std::f64::consts::TAU * hertz / f64::from(RATE);
+    let (mut ss, mut sc, mut cc, mut xs, mut xc) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for (n, sample) in sound.iter().enumerate() {
+        let (sin, cos) = (turn * n as f64).sin_cos();
+        (ss, sc, cc) = (ss + sin * sin, sc + sin * cos, cc + cos * cos);
+        (xs, xc) = (xs + f64::from(*sample) * sin, xc + f64::from(*sample) * cos);
+    }
+    let det = ss * cc - sc * sc;
+    let (a, b) = ((xs * cc - xc * sc) / det, (xc * ss - xs * sc) / det);
+    let rest = sound.iter().enumerate().map(|(n, sample)| {
+        let (sin, cos) = (turn * n as f64).sin_cos();
+        (f64::from(*sample) - a * sin - b * cos).powi(2)
+    });
+    let rest = (2.0 * rest.sum::<f64>() / sound.len() as f64).sqrt();
+    (decibels(a.hypot(b) / 0.5), decibels(rest.max(1e-12) / 0.5))
+}
+
+/// Tones up to 18,000 Hz have nothing beside them, and those that would come back from above half the
+/// sample rate to below that are gone.
+#[test]
+fn a_sampler_adds_no_false_tones() {
+    for (up, name) in [(12.0, "an octave up"), (7.0, "a fifth up"), (1.0, "a semitone up"), (-12.0, "an octave down"), (24.0, "two octaves up")] {
+        let faster = (f64::from(up) / 12.0).exp2();
+        let (mut most, mut dull, mut folded) = (-200.0f64, 0.0f64, -200.0f64);
+        for hertz in (1..=23).map(|n| f64::from(n) * 1_000.0 + 137.0) {
+            let sound = sine(hertz, 100_000);
+            let [left, _] = perform(&mut *sampler(&sound, &[]), &[played(1, 60.0 + up, 1.0, 0, 90_000)], 12_000, 4_096);
+            let (heard, half) = (hertz * faster, f64::from(RATE) / 2.0);
+            let back = (heard - (heard / f64::from(RATE)).round() * f64::from(RATE)).abs();
+            if heard < half {
+                // Short: a pitch off by the last bit of its number would be something beside a longer one.
+                let (own, rest) = beside(&left[1_000..3_000], heard);
+                if hertz.max(heard) < 18_000.0 {
+                    (most, dull) = (most.max(rest), dull.min(own));
+                }
+            } else if back < 18_000.0 {
+                folded = folded.max(decibels((2.0 * energy(&left[1_000..11_000])).sqrt() / 0.5));
+            }
+        }
+        println!("{name}: beside a tone {most:.1} dB, folded back below 18 kHz {folded:.1} dB, softer by {dull:.2} dB");
+        assert!(most < -75.0 && folded < -75.0 && dull > -0.1, "{name}: {most} {folded} {dull}");
+    }
+}
+
+#[test]
+fn a_sampler_that_is_no_one_shot_is_let_go_of() {
+    let sound = sine(1_000.0, 100_000);
+    let params = [("oneShot", 0.0), ("attack", 100.0), ("decay", 400.0), ("sustain", 1.0), ("release", 300.0)];
+    let level = outline(&perform(&mut *sampler(&sound, &params), &[played(1, 60.0, 1.0, 0, 24_000)], 48_000, 4_096)[0]);
+    let half = 10f64.powf(-30.0 / 20.0);
+    assert!(
+        (level[50] - 0.5).abs() < 0.02 && (level[400] - 1.0).abs() < 0.01 && (level[650] - half).abs() < 0.003,
+        "{} {} {}",
+        level[50],
+        level[400],
+        level[650]
+    );
+    // A low pass takes a tone two octaves above it down by 48 dB, and leaves one far below it.
+    let through = |hertz: f64| {
+        let played = [played(1, 60.0, 1.0, 0, 90_000)];
+        beside(&perform(&mut *sampler(&sine(hertz, 100_000), &[("cutoff", 1_000.0)]), &played, 12_000, 512)[0][2_000..], hertz).0
+    };
+    assert!((through(4_000.0) + 48.0).abs() < 1.5 && through(100.0).abs() < 0.1, "{} {}", through(4_000.0), through(100.0));
+}
+
+#[test]
+fn a_sampler_changes_its_sound_without_a_click() {
+    let steepest = |sound: &[f32]| sound.windows(2).fold(0.0f32, |most, pair| most.max((pair[1] - pair[0]).abs()));
+    let first = sine(110.0, 100_000);
+    for after in [Some(sine(220.0, 100_000)), None] {
+        let mut instrument = sampler(&first, &[]);
+        let mut sound = [vec![0.0; 20_000], vec![0.0; 20_000]];
+        let [left, right] = &mut sound;
+        instrument.note_on(Note { key: 1, pitch: 60.0, velocity: 1.0 });
+        instrument.render(0, &mut left[..5_120], &mut right[..5_120]);
+        // The same one again is no change.
+        instrument.set_sound(Some(first.clone()));
+        instrument.render(5_120, &mut left[5_120..8_000], &mut right[5_120..8_000]);
+        assert!(left[..8_000] == first.left[..8_000]);
+        instrument.set_sound(after.clone());
+        instrument.render(8_000, &mut left[8_000..10_000], &mut right[8_000..10_000]);
+        assert!(steepest(&left[4_000..10_000]) < 1.5 * steepest(&left[..8_000]), "{}", steepest(&left[4_000..10_000]));
+        assert!(left[8_480..10_000].iter().all(|sample| *sample == 0.0));
+        instrument.note_on(Note { key: 2, pitch: 60.0, velocity: 1.0 });
+        instrument.render(10_000, &mut left[10_000..], &mut right[10_000..]);
+        match after {
+            Some(after) => assert!(left[10_000..] == after.left[..10_000]),
+            None => assert!(left[10_000..].iter().all(|sample| *sample == 0.0)),
+        }
+        assert_eq!(Arc::strong_count(&first), 1, "nothing keeps the one before");
+    }
 }

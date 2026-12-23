@@ -6,10 +6,23 @@
 //!
 //! ```js
 //! const x = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports
+//! // A call may make the memory grow, and then its old buffer is of no more use: call first, and look at
+//! // the memory after it.
+//! const room = x.music_input(plan.length)
 //! // A plan, as `Plan::to_bytes` gives it. 0: it is played; below 0: it is refused, the old one goes on.
-//! new Uint8Array(x.memory.buffer, x.music_input(plan.length), plan.length).set(plan)
+//! new Uint8Array(x.memory.buffer, room, plan.length).set(plan)
 //! if (x.music_load(plan.length) === 0) x.music_play(1)
-//! // In process(): look at the memory anew each time, as it moves when it grows.
+//! // A recording that plans name by its key, in parts of at most 65,536 samples, one a message.
+//! if (x.music_sound_begin(keyLow, keyHigh, frames) === 0) {
+//!   for (const { at, left, right } of parts) {
+//!     const part = x.music_sound_input(left.length)
+//!     new Float32Array(x.memory.buffer, part, left.length).set(left)
+//!     new Float32Array(x.memory.buffer, part + 4 * left.length, right.length).set(right)
+//!     x.music_sound_write(at, left.length)
+//!   }
+//!   x.music_sound_end()
+//! }
+//! // In process():
 //! const at = x.music_process(left.length)
 //! left.set(new Float32Array(x.memory.buffer, at, left.length))
 //! right.set(new Float32Array(x.memory.buffer, at + 4 * left.length, right.length))

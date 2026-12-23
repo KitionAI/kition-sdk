@@ -1,6 +1,7 @@
 //! Inspect and play embedded media from shared, in-memory files.
 //!
-//! Use [`probe`] for metadata, [`audio::decode`] for gapless interleaved samples,
+//! Use [`probe`] for metadata, [`audio::decode`] for gapless interleaved samples
+//! ([`audio::decode_within`] for a file from anywhere, with the longest sound it may hold),
 //! and [`VideoDecoder`] for sequential frames or timestamp seeks. A host supplies
 //! the playback clock and schedules work. This crate works on WebAssembly too.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -30,6 +31,9 @@ pub enum MediaError {
     Corrupt(String),
     #[error("the file has no {0}")]
     Missing(&'static str),
+    /// Longer than was asked for, or than there is memory for.
+    #[error("the sound is too long")]
+    TooLong,
 }
 
 pub type Result<T> = std::result::Result<T, MediaError>;

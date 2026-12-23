@@ -1,18 +1,23 @@
 //! Many notes at once: which voice plays which note, and which one makes room for another.
 
+use std::sync::Arc;
+
 use crate::{GRID, Instrument, InstrumentInfo, Note, ParamSpec};
 
 /// Room beside an instrument's voices for the ones that fall silent quickly to make place.
 const ENDING: usize = 8;
 /// How many samples a voice takes to fall silent for another.
 const CUT: u32 = 128;
-/// How many it takes when another note damps it, as a closed hat does an open one.
+/// How many it takes when another note damps it, as a closed hat does an open one, or its sound is no more.
 const DAMPED: u32 = 480;
 /// The most parameters an instrument has.
 const PARAMS: usize = 16;
 
 /// Stereo sound of one step of the grid.
 pub(crate) type Step = [[f32; GRID]; 2];
+
+/// The sound an instrument was given to play.
+pub(crate) type Given<'a> = Option<&'a Arc<crate::Sound>>;
 
 /// The values of an instrument's parameters.
 pub(crate) struct Values {
@@ -31,16 +36,18 @@ impl Values {
 /// What one kind of instrument sounds like; [`Poly`] makes an instrument of it.
 pub(crate) trait Sound: 'static {
     const INFO: &'static InstrumentInfo;
+    /// Whether it plays the sound it is given.
+    const PLAYS_SOUND: bool = false;
     /// The parameters as the voices use them.
     type Settings: Copy + Send;
     /// One sounding note.
-    type Voice: Copy + Send;
+    type Voice: Send;
     /// What works on all voices together.
     type Bus: Copy + Default + Send;
 
     fn settings(values: &Values, rate: f32) -> Self::Settings;
-    /// A note at its first sample; `None` when it has no sound.
-    fn start(note: &Note, settings: &Self::Settings, rate: f32) -> Option<Self::Voice>;
+    /// A note at its first sample; `None` when it has no sound. `sound` is the one the instrument was given.
+    fn start(note: &Note, settings: &Self::Settings, rate: f32, sound: Given) -> Option<Self::Voice>;
     fn release(voice: &mut Self::Voice);
     /// On the grid, before the samples from there on.
     fn step(voice: &mut Self::Voice, settings: &Self::Settings, rate: f32);
@@ -76,6 +83,7 @@ pub(crate) struct Poly<S: Sound> {
     slots: Vec<Option<Slot<S::Voice>>>,
     releases: u64,
     bus: S::Bus,
+    sound: Option<Arc<crate::Sound>>,
 }
 
 impl<S: Sound> Poly<S> {
@@ -88,7 +96,7 @@ impl<S: Sound> Poly<S> {
         values.values.iter_mut().zip(specs).for_each(|(value, spec)| *value = spec.default);
         let settings = S::settings(&values, rate);
         let slots = (0..S::INFO.voices + ENDING).map(|_| None).collect();
-        Box::new(Poly::<S> { rate, values, settings, changed: false, slots, releases: 0, bus: S::Bus::default() })
+        Box::new(Poly::<S> { rate, values, settings, changed: false, slots, releases: 0, bus: S::Bus::default(), sound: None })
     }
 
     fn settle(&mut self) {
@@ -141,10 +149,24 @@ where
         true
     }
 
+    fn set_sound(&mut self, sound: Option<Arc<crate::Sound>>) {
+        let same = match (&self.sound, &sound) {
+            (Some(now), Some(new)) => Arc::ptr_eq(now, new),
+            (now, new) => now.is_none() && new.is_none(),
+        };
+        if same || !S::PLAYS_SOUND {
+            return;
+        }
+        for slot in self.slots.iter_mut().flatten().filter(|slot| slot.ending.is_none()) {
+            slot.ending = Some((DAMPED, DAMPED));
+        }
+        self.sound = sound;
+    }
+
     fn note_on(&mut self, note: Note) {
         self.settle();
         let note = Note { pitch: note.pitch.clamp(0.0, 127.0), velocity: note.velocity.clamp(0.0, 1.0), ..note };
-        let Some(voice) = S::start(&note, &self.settings, self.rate) else { return };
+        let Some(voice) = S::start(&note, &self.settings, self.rate, self.sound.as_ref()) else { return };
         for slot in self.slots.iter_mut().flatten() {
             if slot.ending.is_none() && S::damps(&note, &slot.note) {
                 slot.ending = Some((DAMPED, DAMPED));

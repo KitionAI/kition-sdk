@@ -1,0 +1,16 @@
+format: 1
+id: sdk.media.pipeline/decode-within
+feature: sdk.media.pipeline
+intent: >-
+  A sound file from anywhere is decoded up to a length and no further: days of silence in a small FLAC or Opus file
+  are refused as too long while they are decoded, whatever the header says or leaves out, and a sound within the limit
+  is decoded as ever.
+layer: gate
+dimension: robustness
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-playback, test: decode_within }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

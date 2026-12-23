@@ -89,10 +89,22 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   and a metronome are part of it. Until something is done to it, it is `Renderer` to the bit. `Plan` is also
   bytes. `kition-media-music-worklet` is the same behind the functions an `AudioWorkletProcessor` calls: a kit
   builds a WebAssembly module of it that imports nothing.
-- `kition-media-synth` has four instruments: drums (36 sounds on the pitches of the General MIDI
+- `kition-media-synth` has these instruments beside the sampler: drums (36 sounds on the pitches of the General MIDI
   percussion map), a bass, a subtractive synthesizer and an electric piano. `instruments()` lists them
   with their parameters, five or six presets each, the pitches they are made for and how many notes sound at
   once; `create_instrument` makes one. Each is a Cargo feature of the crate.
+- Music plays recordings. `kition_media_synth::Sound` is a decoded sound in stereo, and `Sound::of` brings one
+  of any channels and sample rate to the rate it is played at. A `Take` in a `Part` is a stretch of one,
+  sample for sample; a part without an instrument has only takes. The new instrument `sampler` plays a sound
+  at the pitch of its notes (`Instrument::set_sound`, `Part::sound`). `Renderer::with_sounds` and
+  `Export::with_sounds` are given the `Sounds` a score names, and `Live::set_sound` takes one, changes it or
+  forgets it while the music plays. A `Plan`'s bytes are of format 2. The worklet takes a sound in parts
+  (`music_sound_begin`, `_input`, `_write`, `_end`, `_forget`), at most 90 minutes in all.
+- `kition_media_music::Live`: a strip that an edit adds comes in where the music is. Its part was played
+  from the start of the piece, also while the music stood.
+- `kition_media_playback::audio::decode_within` decodes a sound up to a length and answers
+  `MediaError::TooLong` beyond it: hours of silence fit in a file of some kilobytes. `decode` answers it
+  too where there is no memory for the sound, in place of ending the program.
 - `kition_media_music::midi`: reads and writes Standard MIDI files (notes, tempos, time signatures, key
   and markers), with times in the units of `kdm.Beat`.
 - `kition_media_source::music`: a WAV file can carry the tempos, meters and sections of its music

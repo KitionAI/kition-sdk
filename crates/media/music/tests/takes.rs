@@ -1,0 +1,384 @@
+//! Recordings in a score: each sample of a take is one of its sound, at its place, also while it is edited.
+
+mod common;
+
+use std::sync::Arc;
+
+use common::{RATE, make, note, part, score};
+use kition_media_music::mixer::{Curve, Graph, Insert, Key, Lane, Strip};
+use kition_media_music::synth::{Sound, create_instrument};
+use kition_media_music::{Export, Live, Part, Plan, Renderer, Score, ScoreError, Sounds, Take};
+
+/// Numbers that look random, below a half and never 0.
+fn noise(seed: u64, frames: usize) -> Arc<Sound> {
+    let mut chance = seed;
+    let mut side = || {
+        let next = |_| {
+            chance = chance.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(0x1405_7B7E_F767_814F);
+            ((chance >> 40) as f32 + 1.0) / (1u32 << 25) as f32
+        };
+        (0..frames).map(next).collect()
+    };
+    Arc::new(Sound { left: side(), right: side() })
+}
+
+/// A tone at half level, another one on each side.
+fn tone(hertz: f32, frames: usize) -> Arc<Sound> {
+    let side =
+        |hertz: f32| (0..frames).map(|n| (0.5 * (std::f64::consts::TAU * f64::from(hertz) * n as f64 / f64::from(RATE)).sin()) as f32).collect();
+    Arc::new(Sound { left: side(hertz), right: side(hertz * 1.5) })
+}
+
+fn take(key: u64, sound: u64, start: u64, end: u64, from: i64) -> Take {
+    Take { key, sound, start, end, from }
+}
+
+/// A part with recordings only.
+fn recorded(strip: usize, takes: Vec<Take>) -> Part {
+    Part { strip, takes, ..Part::default() }
+}
+
+/// Parts on strips that change nothing.
+fn plain(parts: Vec<Part>) -> Score {
+    let strips = vec![Strip::default(); parts.iter().map(|part| part.strip).max().unwrap_or(0) + 1];
+    Score { sample_rate: RATE, length: 20_000, parts, mix: Graph { strips, master: 0 } }
+}
+
+fn plan(score: &Score) -> Plan {
+    Plan { score: score.clone(), keys: (0..score.mix.strips.len() as u64).map(|at| 100 + at).collect(), clicks: Vec::new() }
+}
+
+fn start(score: &Score, sounds: &Sounds) -> Live {
+    let mut live = Live::new();
+    sounds.iter().for_each(|(key, sound)| live.set_sound(*key, Some(sound.clone())));
+    live.replace(plan(score), &make).unwrap();
+    live.play(true);
+    live
+}
+
+fn play(live: &mut Live, frames: usize, cut: usize) -> [Vec<f32>; 2] {
+    let (mut left, mut right) = (vec![9.0; frames], vec![9.0; frames]);
+    for (left, right) in left.chunks_mut(cut).zip(right.chunks_mut(cut)) {
+        live.process(left, right);
+    }
+    [left, right]
+}
+
+fn render(score: &Score, sounds: &Sounds, from: u64, frames: usize, cut: usize) -> [Vec<f32>; 2] {
+    let mut renderer = Renderer::with_sounds(score, &make, sounds).unwrap();
+    if from > 0 {
+        renderer.seek(from);
+    }
+    common::play(&mut renderer, frames, cut)
+}
+
+/// The largest step from one sample to the next.
+fn step(sound: &[f32]) -> f32 {
+    sound.windows(2).fold(0.0, |most, pair| most.max((pair[1] - pair[0]).abs()))
+}
+
+#[test]
+fn a_take_is_its_sound_sample_for_sample() {
+    let sound = noise(1, 3_000);
+    let sounds = Sounds::from([(7, sound.clone())]);
+    // What each sample of the music is by hand: from the sound's 30th on; from before its start to after its end.
+    let takes = vec![take(1, 7, 100, 1_100, 30), take(2, 7, 2_000, 6_000, -50), take(3, 8, 6_500, 7_000, 0)];
+    let expected = |at: usize, side: &[f32]| match at {
+        100..1_100 => side[at - 100 + 30],
+        2_050..5_050 => side[at - 2_050],
+        _ => 0.0,
+    };
+    let score = plain(vec![recorded(1, takes)]);
+    let [left, right] = render(&score, &sounds, 0, 8_000, 300);
+    for at in 0..8_000 {
+        assert_eq!([left[at], right[at]], [expected(at, &sound.left), expected(at, &sound.right)], "{at}");
+    }
+    // An export of the whole of a sound is the sound.
+    let whole = Score { length: 0, ..plain(vec![recorded(1, vec![take(1, 7, 0, 3_000, 0)])]) };
+    let mut export = Export::with_sounds(&whole, &make, &sounds).unwrap();
+    let (mut left, mut right) = (vec![0.0; 9_000], vec![0.0; 9_000]);
+    assert_eq!(export.next(&mut left, &mut right), 3_000);
+    assert!(left[..3_000] == sound.left && right[..3_000] == sound.right);
+    assert_eq!(Export::new(&whole, &make).unwrap().next(&mut left, &mut right), 0, "without its sound it is silent");
+}
+
+#[test]
+fn takes_add_up_beside_notes_and_follow_the_parts_gain() {
+    let sounds = Sounds::from([(1, noise(1, 9_000)), (2, noise(2, 9_000))]);
+    let key = |at, value| Key { at, value, curve: Curve::Line };
+    let both = Part {
+        takes: vec![take(2, 2, 1_000, 5_000, 0), take(1, 1, 0, 4_000, 100)],
+        gain: Some(Lane { value: 1.0, keys: vec![key(2_000, 1.0), key(4_000, 0.0)] }),
+        ..part(1, "pulse", vec![note(1, 500, 3_000, 60.0)])
+    };
+    let [left, _] = render(&plain(vec![both.clone()]), &sounds, 0, 6_000, 128);
+    for (at, sample) in left.iter().enumerate() {
+        let first = if at < 4_000 { sounds[&1].left[at + 100] } else { 0.0 };
+        let second = if (1_000..5_000).contains(&at) { sounds[&2].left[at - 1_000] } else { 0.0 };
+        let pulse = [(500, 0.8), (3_000, -1.0)].iter().find(|(pulse, _)| *pulse == at).map_or(0.0, |(_, level)| *level);
+        let gain = 1.0 - (at.clamp(2_000, 4_000) - 2_000) as f32 / 2_000.0;
+        assert!((sample - (first + second + pulse) * gain).abs() < 1e-5, "{at}: {sample}");
+    }
+    let mut turned = both.clone();
+    turned.takes.reverse();
+    assert!(render(&plain(vec![turned]), &sounds, 0, 6_000, 128)[0] == left, "in another order");
+}
+
+/// The score that uses every part of the mix, with recordings under its notes, one part of takes only and a
+/// sampler.
+fn full() -> (Score, Sounds) {
+    let mut score = score();
+    score.parts[0].takes = vec![take(1, 1, 3, 9_000, 77), take(2, 1, 9_000, 22_222, 5), take(3, 2, 4_001, 12_345, -99)];
+    score.parts[0].gain =
+        Some(Lane { value: 1.0, keys: vec![Key { at: 500, value: 0.2, curve: Curve::Line }, Key { at: 15_000, value: 1.0, curve: Curve::Line }] });
+    score.mix.strips.extend(vec![
+        Strip { inserts: vec![Insert { effect: "limiter".into(), enabled: true, mix: Lane::fixed(1.0), ..Insert::default() }], ..Strip::default() },
+        Strip::default(),
+    ]);
+    score.parts.push(recorded(4, vec![take(1, 2, 0, 30_000, 0)]));
+    let notes = (0..9).map(|n| note(n, n * 2_500 + 11, n * 2_500 + 3_000, 55.0 + n as f32 * 2.0)).collect();
+    score.parts.push(Part { sound: Some(3), ..part(5, "sampler", notes) });
+    (score, Sounds::from([(1, noise(1, 20_000)), (2, noise(2, 11_000)), (3, tone(261.6, 9_000))]))
+}
+
+fn with_sampler(id: &str, rate: f32) -> Option<Box<dyn kition_media_music::synth::Instrument>> {
+    make(id, rate).or_else(|| create_instrument(id, rate))
+}
+
+#[test]
+fn recordings_are_the_same_however_they_are_asked_for() {
+    let (score, sounds) = full();
+    let rendered = |from: u64, cut: usize| {
+        let mut renderer = Renderer::with_sounds(&score, &with_sampler, &sounds).unwrap();
+        renderer.seek(from);
+        common::play(&mut renderer, 25_000, cut)
+    };
+    let lived = |from: u64, cut: usize| {
+        let mut live = Live::new();
+        live.replace(plan(&score), &with_sampler).unwrap();
+        // Before anything is heard it does not matter when a sound comes.
+        sounds.iter().for_each(|(key, sound)| live.set_sound(*key, Some(sound.clone())));
+        live.seek(from);
+        live.play(true);
+        play(&mut live, 25_000, cut)
+    };
+    for from in [0, 5_000, 9_001, 12_321] {
+        let whole = rendered(from, 25_000);
+        assert!(whole[0].iter().any(|sample| sample.abs() > 0.1));
+        for cut in [1, 63, 64, 65, 128, 1_000] {
+            assert!(rendered(from, cut) == whole, "from {from} in pieces of {cut}");
+            assert!(lived(from, cut) == whole, "played from {from} in pieces of {cut}");
+        }
+    }
+    // Recordings have no memory: from the middle they are what they are from the start.
+    let only = plain(vec![recorded(1, score.parts[0].takes.clone())]);
+    let whole = render(&only, &sounds, 0, 25_000, 128);
+    for from in [1usize, 4_000, 4_001, 8_999, 9_000, 20_000] {
+        let [left, right] = render(&only, &sounds, from as u64, 25_000 - from, 128);
+        assert!(left == whole[0][from..] && right == whole[1][from..], "from {from}");
+    }
+}
+
+/// While it plays: a take cut in two, moved with its sound or put in place of itself is the take it was.
+#[test]
+fn an_edit_that_changes_no_sample_changes_nothing() {
+    let sounds = Sounds::from([(1, noise(1, 20_000))]);
+    let of = |takes: Vec<Take>| plain(vec![recorded(1, takes)]);
+    let whole = render(&of(vec![take(1, 1, 100, 15_000, 10)]), &sounds, 0, 20_000, 128);
+    for at in [6_000, 6_016, 6_100] {
+        let edits = [
+            ("itself", vec![take(1, 1, 100, 15_000, 10)]),
+            ("cut in two before", vec![take(1, 1, 100, 5_000, 10), take(2, 1, 5_000, 15_000, 4_910)]),
+            ("cut in two here", vec![take(1, 1, 100, 6_016, 10), take(2, 1, 6_016, 15_000, 5_926)]),
+            ("cut in two after", vec![take(1, 1, 100, 9_000, 10), take(2, 1, 9_000, 15_000, 8_910)]),
+            ("cut off on the left", vec![take(1, 1, 3_000, 15_000, 2_910)]),
+        ];
+        for (name, takes) in edits {
+            let mut live = start(&of(vec![take(1, 1, 100, 15_000, 10)]), &sounds);
+            let mut sound = play(&mut live, at, 128);
+            live.replace(plan(&of(takes)), &make).unwrap();
+            for (side, after) in sound.iter_mut().zip(play(&mut live, 20_000 - at, 128)) {
+                side.extend(after);
+            }
+            assert!(sound == whole, "{name} at {at}");
+        }
+    }
+}
+
+/// Every edit in the middle of a tone: no step is larger than the tone's own, and half a thousand samples on
+/// it is what a renderer of the edited score gives.
+#[test]
+fn an_edit_of_a_take_makes_no_click() {
+    let sounds = Sounds::from([(1, tone(150.0, 48_000)), (2, tone(100.0, 48_000))]);
+    let of = |takes: Vec<Take>| plain(vec![recorded(1, takes)]);
+    let before = of(vec![take(1, 1, 0, 40_000, 0)]);
+    let own = step(&sounds[&1].right);
+    for (name, takes) in [
+        ("none", vec![]),
+        ("moved", vec![take(1, 1, 777, 40_000, 0)]),
+        ("another sound", vec![take(1, 2, 0, 40_000, 0)]),
+        ("one more", vec![take(1, 1, 0, 40_000, 0), take(2, 2, 0, 40_000, 5_000)]),
+        ("over already", vec![take(1, 1, 0, 9_000, 0)]),
+    ] {
+        let after = of(takes);
+        let mut live = start(&before, &sounds);
+        let mut sound = play(&mut live, 10_000, 128);
+        live.replace(plan(&after), &make).unwrap();
+        for (side, after) in sound.iter_mut().zip(play(&mut live, 10_000, 128)) {
+            side.extend(after);
+        }
+        let expected = render(&after, &sounds, 0, 20_000, 128);
+        for (side, expected) in sound.iter().zip(&expected) {
+            let (most, theirs) = (step(side), step(expected).max(own));
+            assert!(most < 1.2 * theirs, "{name}: a step of {most}, and its own are {theirs}");
+            assert!(side[..10_000] != expected[..10_000] || name == "one more" || name == "over already");
+            assert!(side[10_512..] == expected[10_512..], "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_sound_that_comes_or_goes_while_it_plays_makes_no_click() {
+    let (first, second) = (tone(150.0, 48_000), tone(100.0, 48_000));
+    let score = plain(vec![recorded(1, vec![take(1, 5, 0, 40_000, 0)])]);
+    let own = step(&first.right);
+    let mut live = start(&score, &Sounds::new());
+    let mut sound = play(&mut live, 5_000, 128);
+    assert!(sound[0].iter().all(|sample| *sample == 0.0), "a sound that is not there is silence");
+    let mut changes = |to: Option<Arc<Sound>>, frames: usize| {
+        live.set_sound(5, to);
+        for (side, after) in sound.iter_mut().zip(play(&mut live, frames, 100)) {
+            side.extend(after);
+        }
+    };
+    changes(Some(first.clone()), 5_000);
+    changes(Some(second.clone()), 5_000);
+    // Again before the change is over.
+    changes(Some(first.clone()), 200);
+    changes(None, 100);
+    changes(Some(second.clone()), 4_700);
+    changes(None, 5_000);
+    for (side, [first, second]) in sound.iter().zip([[&first.left, &second.left], [&first.right, &second.right]]) {
+        assert!(side[5_512..10_000] == first[5_512..10_000] && side[10_512..15_000] == second[10_512..15_000]);
+        assert!(side[15_812..20_000] == second[15_812..20_000] && side[20_512..].iter().all(|sample| *sample == 0.0));
+        assert!(step(side) < 1.2 * own, "a step of {}, and its own are {own}", step(side));
+    }
+}
+
+/// A sampler's sound comes for its next note, and a plan may give it another one.
+#[test]
+fn a_sampler_plays_the_sound_of_its_part() {
+    let sounds = Sounds::from([(1, noise(1, 900)), (2, noise(2, 900))]);
+    let of = |sound: Option<u64>| {
+        let notes =
+            (0..4).map(|n| note(n, n * 1_000, n * 1_000 + 500, 60.0)).map(|note| kition_media_music::PartNote { velocity: 1.0, ..note }).collect();
+        plain(vec![Part { sound, ..part(1, "sampler", notes) }])
+    };
+    let mut live = Live::new();
+    live.set_sound(1, Some(sounds[&1].clone()));
+    live.replace(plan(&of(Some(1))), &with_sampler).unwrap();
+    live.play(true);
+    assert!(play(&mut live, 1_000, 128)[0][..900] == sounds[&1].left);
+    live.replace(plan(&of(Some(2))), &with_sampler).unwrap();
+    assert!(play(&mut live, 1_000, 128)[0].iter().all(|sample| *sample == 0.0), "it is not there yet");
+    live.set_sound(2, Some(sounds[&2].clone()));
+    assert!(play(&mut live, 1_000, 128)[0][..900] == sounds[&2].left);
+    live.replace(plan(&of(None)), &with_sampler).unwrap();
+    assert!(play(&mut live, 1_000, 128)[0].iter().all(|sample| *sample == 0.0));
+}
+
+/// A strip that an edit brings while the music plays is where the music is, its notes and its takes; one
+/// that comes while the music stands is silent.
+#[test]
+fn a_new_strip_comes_in_where_the_music_is() {
+    let sounds = Sounds::from([(1, noise(1, 20_000))]);
+    let before = plain(vec![recorded(1, vec![])]);
+    let after = plain(vec![
+        recorded(1, vec![]),
+        recorded(2, vec![take(1, 1, 0, 9_000, 0)]),
+        part(3, "pulse", vec![note(1, 10, 500, 60.0), note(2, 9_500, 9_600, 60.0)]),
+    ]);
+    let mut live = start(&before, &sounds);
+    play(&mut live, 5_000, 128);
+    live.replace(plan(&after), &make).unwrap();
+    let [left, _] = play(&mut live, 5_000, 128);
+    assert!(left[512..4_000] == sounds[&1].left[5_512..9_000], "the take from where the music is");
+    let pulses: Vec<usize> = (4_000..5_000).filter(|at| left[*at] != 0.0).collect();
+    assert_eq!(pulses, [4_500, 4_600], "the notes at their samples");
+    let mut live = start(&before, &sounds);
+    play(&mut live, 5_000, 128);
+    live.play(false);
+    play(&mut live, 1_000, 128);
+    live.replace(plan(&after), &make).unwrap();
+    assert!(play(&mut live, 20_000, 128)[0].iter().all(|sample| *sample == 0.0), "nothing sounds while the music stands");
+}
+
+#[test]
+fn a_loop_and_a_stop_make_no_click_in_a_take() {
+    let sounds = Sounds::from([(1, tone(150.0, 48_000)), (2, noise(2, 3_000))]);
+    let score = plain(vec![recorded(1, vec![take(1, 1, 0, 40_000, 0)])]);
+    let own = step(&sounds[&1].right);
+    let whole = |cut: usize| {
+        let mut live = start(&score, &sounds);
+        live.set_loop(Some((3_333, 7_001)));
+        let mut sound = play(&mut live, 20_000, cut);
+        live.play(false);
+        let ended = play(&mut live, 2_000, cut);
+        live.play(true);
+        for (side, more) in sound.iter_mut().zip(ended) {
+            assert!(more[200..].iter().all(|sample| *sample == 0.0), "it stops");
+            side.extend(more);
+        }
+        sound
+    };
+    let sound = whole(20_000);
+    for side in &sound {
+        assert!(step(side) < 1.5 * own, "a step of {}, and its own are {own}", step(side));
+    }
+    assert!(sound[0][..7_001] == sounds[&1].left[..7_001] && sound[0][7_001 + 128..10_669] == sounds[&1].left[3_333 + 128..7_001]);
+    for cut in [1, 64, 127, 1_000] {
+        assert!(whole(cut) == sound, "in pieces of {cut}");
+    }
+    // One that starts and ends with the loop is whole each time round, to the sample.
+    let score = plain(vec![recorded(1, vec![take(1, 2, 1_000, 4_000, 0)])]);
+    let mut live = start(&score, &sounds);
+    live.set_loop(Some((1_000, 4_000)));
+    let [left, _] = play(&mut live, 10_000, 128);
+    for round in 0..3 {
+        assert!(left[1_000 + round * 3_000..4_000 + round * 3_000] == sounds[&2].left, "round {round}");
+    }
+}
+
+/// Nothing plays it any more, and the next call gives its memory back.
+#[test]
+fn a_sound_that_is_forgotten_is_let_go_of() {
+    let sound = noise(1, 9_000);
+    let (first, second) = (Arc::downgrade(&sound), noise(2, 5_000));
+    let score = plain(vec![recorded(1, vec![take(1, 1, 0, 40_000, 0)]), Part { sound: Some(1), ..part(2, "sampler", vec![note(1, 0, 90, 60.0)]) }]);
+    let mut live = Live::new();
+    live.set_sound(1, Some(sound));
+    live.replace(plan(&score), &with_sampler).unwrap();
+    live.play(true);
+    play(&mut live, 2_000, 128);
+    assert_eq!(live.sound_frames(), 9_000);
+    live.set_sound(1, Some(second));
+    assert_eq!(live.sound_frames(), 14_000, "it still fades");
+    play(&mut live, 2_000, 128);
+    assert!(first.upgrade().is_some(), "not where sound is computed");
+    assert_eq!(live.sound_frames(), 5_000);
+    assert!(first.upgrade().is_none());
+    live.set_sound(1, None);
+    play(&mut live, 2_000, 128);
+    assert_eq!(live.sound_frames(), 0);
+}
+
+#[test]
+fn a_part_with_recordings_that_cannot_be_played_says_why() {
+    let refused = |part: Part| Renderer::new(&plain(vec![part]), &make).err();
+    assert_eq!(refused(recorded(1, vec![take(1, 9, 5, 6, i64::MIN), take(2, 9, 0, u64::MAX, i64::MAX)])), None);
+    for end in [0, 5] {
+        assert_eq!(refused(recorded(1, vec![take(1, 9, 0, 1, 0), take(77, 9, 5, end, 0)])), Some(ScoreError::BadTake { part: 0, key: 77 }));
+    }
+    let set = Part { params: vec![("level".into(), Lane::fixed(1.0))], ..recorded(1, vec![]) };
+    assert_eq!(refused(set), Some(ScoreError::UnknownParam { instrument: String::new(), param: "level".into() }));
+}

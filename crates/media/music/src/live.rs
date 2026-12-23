@@ -1,13 +1,15 @@
 //! A score that is played while it is edited.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use kition_media_mixer::{GRID, Mixer};
+use kition_media_synth::Sound;
 
 use crate::click::Metronome;
 use crate::notes::Sorting;
 use crate::part::{Player, players};
-use crate::{Click, MakeInstrument, Plan, PlanError, ScoreError};
+use crate::{Click, MakeInstrument, Plan, PlanError, ScoreError, Sounds};
 
 /// How much of getting a plan ready is done in one call of [`Live::process`]: about this many notes are
 /// touched, in under half a millisecond.
@@ -74,6 +76,9 @@ pub struct Live {
     next: Option<Coming>,
     /// What is no more needed, until it can be given back outside of [`Live::process`].
     spent: Vec<(Option<Stage>, Vec<(usize, Sorting)>, Vec<Option<usize>>)>,
+    sounds: Sounds,
+    /// Sounds that were taken away and may still be fading.
+    unheard: Vec<Arc<Sound>>,
     playing: bool,
     /// Where the music stands while it does not play.
     stand: u64,
@@ -97,6 +102,8 @@ impl Live {
             coming: None,
             next: None,
             spent: Vec::with_capacity(4),
+            sounds: Sounds::new(),
+            unheard: Vec::new(),
             playing: false,
             stand: 0,
             around: None,
@@ -116,14 +123,16 @@ impl Live {
     /// A strip is the one with the same key before, and the master is always the master. Its instrument
     /// goes on if it is of the same kind, and so does each effect that is of the same kind in the same
     /// order. A note goes on if its key and pitch are the same and it is still held; others are let go
-    /// of, and notes that are held now start. What an edit makes louder, softer, new or gone glides there.
+    /// of, and notes that are held now start. A take goes on if it is at the same sample of the same sound.
+    /// What an edit makes louder, softer, new or gone glides there.
     pub fn replace(&mut self, mut plan: Plan, make: MakeInstrument) -> Result<(), PlanError> {
         plan.check()?;
         self.spent.clear();
+        self.tidy();
         let before = self.coming.as_ref().map(|coming| &coming.stage).or(self.now.as_ref());
         let before = before.filter(|before| before.sample_rate == plan.score.sample_rate);
         let rate = plan.score.sample_rate as f32;
-        let mut players = players(&plan.score, make)?;
+        let mut players = players(&plan.score, make, &self.sounds)?;
         let from = before.map_or_else(|| vec![None; plan.keys.len()], |before| matched(&plan, before));
         let mut sorting = Vec::with_capacity(plan.score.parts.len());
         for part in &mut plan.score.parts {
@@ -146,6 +155,39 @@ impl Live {
             self.next = Some(coming);
         }
         Ok(())
+    }
+
+    /// The sound with this key, for this plan and all to come, at the sample rate of the plan; `None`
+    /// forgets it. The takes that play it change to it where they are, without a click, and what a sampler
+    /// plays is on it from the next note on. It is not copied, and its memory is given back in a later call
+    /// of this, [`Live::replace`] or [`Live::sound_frames`], never in [`Live::process`].
+    pub fn set_sound(&mut self, key: u64, sound: Option<Arc<Sound>>) {
+        let before = match &sound {
+            Some(sound) => self.sounds.insert(key, sound.clone()),
+            None => self.sounds.remove(&key),
+        };
+        if before.as_ref().zip(sound.as_ref()).is_some_and(|(before, sound)| Arc::ptr_eq(before, sound)) {
+            return;
+        }
+        let coming = [&mut self.coming, &mut self.next].into_iter().flatten().map(|coming| &mut coming.stage);
+        for stage in self.now.iter_mut().chain(coming) {
+            stage.mixer.sources_mut().for_each(|player| player.set_sound(key, sound.as_ref()));
+        }
+        if let Some(before) = before.filter(|before| !self.unheard.iter().any(|unheard| Arc::ptr_eq(unheard, before))) {
+            self.unheard.push(before);
+        }
+        self.tidy();
+    }
+
+    /// How many samples of sound it keeps, those that were taken away and are still fading among them.
+    pub fn sound_frames(&mut self) -> u64 {
+        self.tidy();
+        self.sounds.values().chain(&self.unheard).map(|sound| sound.frames()).sum()
+    }
+
+    /// Gives back the sounds that nothing plays any more.
+    fn tidy(&mut self) {
+        self.unheard.retain(|sound| Arc::strong_count(sound) > 1);
     }
 
     /// Whether a plan is still on its way to be heard.
@@ -298,6 +340,12 @@ impl Live {
             self.go(self.stand);
         } else if let Some(mut old) = self.now.take() {
             stage.mixer.take_over(&mut old.mixer, Player::take_over);
+            let sample = stage.mixer.position();
+            for (strip, _) in from.iter().enumerate().filter(|(_, from)| from.is_none()) {
+                if let Some(player) = stage.mixer.source_mut(strip) {
+                    player.come_in(sample, self.playing);
+                }
+            }
             self.now = Some(stage);
             self.spent.push((Some(old), sorting, from));
         }

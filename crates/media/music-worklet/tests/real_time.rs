@@ -3,12 +3,16 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kition_media_music::mixer::{Graph, Insert, Lane, Send, Strip};
-use kition_media_music::{Click, Live, Part, PartNote, Plan, Score, synth::create_instrument};
+use kition_media_music::{Click, Live, Part, PartNote, Plan, Score, Take, synth::Sound, synth::create_instrument};
+use kition_media_music_worklet::{music_sound_begin, music_sound_end, music_sound_input, music_sound_write, music_strips};
 
 thread_local!(static TAKEN: Cell<u64> = const { Cell::new(0) });
+// The bytes that were cleared or copied for it.
+thread_local!(static TOUCHED: Cell<usize> = const { Cell::new(0) });
 
 /// The system's allocator, counting what this thread asks of it.
 struct Counting;
@@ -26,6 +30,16 @@ unsafe impl GlobalAlloc for Counting {
     unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
         count();
         unsafe { System.dealloc(at, layout) }
+    }
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        count();
+        let _ = TOUCHED.try_with(|touched| touched.set(touched.get() + layout.size()));
+        unsafe { System.alloc_zeroed(layout) }
+    }
+    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        count();
+        let _ = TOUCHED.try_with(|touched| touched.set(touched.get() + layout.size()));
+        unsafe { System.realloc(at, layout, size) }
     }
 }
 
@@ -98,6 +112,72 @@ fn a_block_takes_no_memory() {
         assert!(!live.is_replacing());
         live.seek(turn as u64 * 1_000);
     }
+}
+
+/// Sounds come, change and go under a sampler and takes, with loops, stops and edits between them.
+#[test]
+fn a_block_takes_no_memory_when_sounds_come_and_go() {
+    let sound = |level: f32| Some(Arc::new(Sound { left: vec![level; 40_000], right: vec![-level; 40_000] }));
+    let mut whole = plan(4_000);
+    let takes =
+        |sound: u64| (0..200).map(move |n| Take { key: n, sound, start: n * 300, end: n * 300 + 1_000, from: 7 * n as i64 - 90 }).collect::<Vec<_>>();
+    let notes = (0..400).map(|n| PartNote { key: n, start: n * 100, end: n * 100 + 5_000, pitch: 40.0 + (n % 40) as f32, velocity: 0.7 });
+    whole.score.parts[0] =
+        Part { strip: 2, instrument: "sampler".into(), notes: notes.collect(), sound: Some(1), takes: takes(2), ..Part::default() };
+    whole.score.parts[1] = Part { strip: 3, takes: takes(1), ..Part::default() };
+    let mut edited = whole.clone();
+    edited.score.parts[0].sound = Some(2);
+    edited.score.parts[1].takes.iter_mut().for_each(|take| (take.sound, take.from) = (2, take.from + 5));
+    edited.score.parts[2].takes = takes(1);
+    let mut fewer = edited.clone();
+    fewer.score.parts[1].takes.clear();
+    fewer.score.parts[0].instrument.clear();
+    let mut live = Live::new();
+    live.play(true);
+    for turn in 0..12u64 {
+        live.replace([&whole, &edited, &fewer][turn as usize % 3].clone(), &create_instrument).unwrap();
+        for at in 0..200u64 {
+            block(&mut live);
+            match at % 40 {
+                3 => live.set_sound(1 + at / 40 % 2, sound(0.1 + at as f32 / 1_000.0)),
+                9 => live.set_sound(1 + at / 40 % 2, None),
+                // Again before the one before has faded.
+                10 => live.set_sound(1, sound(0.3)),
+                21 => live.note_on(2, at as u32, 60.0, 0.7),
+                25 => live.set_loop((at % 80 < 40).then_some((20_000, 20_000 + [1, 130, 7_000][turn as usize % 3]))),
+                33 => live.play(false),
+                35 => live.play(true),
+                39 => live.seek(turn * 1_000 + at * 50),
+                _ => {}
+            }
+        }
+        assert!(live.sound_frames() <= 5 * 40_000);
+    }
+}
+
+/// What `run` asks of the allocator: how often, and how many bytes it clears or copies.
+fn asked(run: impl FnOnce() -> i32) -> (i32, u64, usize) {
+    let (taken, touched) = (TAKEN.get(), TOUCHED.get());
+    let answer = run();
+    (answer, TAKEN.get() - taken, TOUCHED.get() - touched)
+}
+
+/// However long a sound is, its room is not touched before its parts come, and none of them is copied twice.
+#[test]
+fn a_long_sound_costs_a_call_no_more_than_its_part() {
+    let (frames, part) = (1_000_000, 65_536);
+    // The first call makes the player.
+    assert_eq!(music_strips(), 0);
+    assert_eq!(asked(|| music_sound_begin(1, 0, frames)), (0, 2, 0), "room for each side, not cleared");
+    for at in (0..frames).step_by(part) {
+        let count = part.min(frames - at);
+        let room = music_sound_input(count);
+        // SAFETY: it is room for that many samples of both sides until the next call.
+        unsafe { std::slice::from_raw_parts_mut(room, 2 * count) }.fill(0.25);
+        assert_eq!(asked(|| music_sound_write(at, count)), (0, 0, 0), "a part goes where it stays");
+    }
+    let (answer, taken, touched) = asked(|| music_sound_end());
+    assert!(answer == 0 && taken < 10 && touched == 0, "{taken} {touched}");
 }
 
 /// The shortest of some times a thing took: a busy machine makes some of them longer.

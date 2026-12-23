@@ -1,0 +1,18 @@
+format: 1
+id: sdk.media.music/worklet-sounds
+feature: sdk.media.music
+intent: >-
+  A long recording is brought to an AudioWorklet in parts: no call clears or copies more than its part, and a block of
+  sound takes no memory and gives none back while sounds come, change and go. The WebAssembly module (CI runs
+  tests/module.mjs) takes one of five minutes and plays it sample for sample.
+layer: gate
+dimension: performance
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music-worklet, test: real_time, filter: a_block_takes_no_memory_when_sounds_come_and_go }
+  - cargo-test: { package: kition-media-music-worklet, test: real_time, filter: a_long_sound_costs_a_call_no_more_than_its_part }
+  - cargo-test: { package: kition-media-music-worklet, filter: "worklet::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

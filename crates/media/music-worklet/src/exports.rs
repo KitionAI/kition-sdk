@@ -25,6 +25,45 @@ pub extern "C" fn music_load(bytes: usize) -> i32 {
     with(|worklet| worklet.load(bytes))
 }
 
+/// Gets ready for a sound of so many samples a side, at the sample rate of the plans that play it. Its key
+/// is given in two halves. The one with the same key before is heard until [`music_sound_end`]; it takes
+/// room until it is forgotten or replaced. 0, or −1 when there is no room: 90 minutes at 48,000 samples a
+/// second are the most in all. Nothing is copied or cleared here, however long it is.
+#[unsafe(no_mangle)]
+pub extern "C" fn music_sound_begin(key_low: u32, key_high: u32, frames: usize) -> i32 {
+    with(|worklet| if worklet.begin(key(key_low, key_high), frames) { 0 } else { -1 })
+}
+
+/// Room for so many samples of a sound, all of the left and then all of the right, until the next call;
+/// null for more than 65,536.
+#[unsafe(no_mangle)]
+pub extern "C" fn music_sound_input(frames: usize) -> *mut f32 {
+    with(|worklet| worklet.part(frames).map_or(std::ptr::null_mut(), |room| room.as_mut_ptr()))
+}
+
+/// Takes the samples written to [`music_sound_input`] as those of the sound from `at` on. The parts come in
+/// order. 0, or −1 when this one is not the next, or goes beyond the end; nothing is taken then.
+#[unsafe(no_mangle)]
+pub extern "C" fn music_sound_write(at: usize, frames: usize) -> i32 {
+    with(|worklet| if worklet.write(at, frames) { 0 } else { -1 })
+}
+
+/// From now on the sound is heard. 0, or −1 when parts of it are missing: it is dropped then.
+#[unsafe(no_mangle)]
+pub extern "C" fn music_sound_end() -> i32 {
+    with(|worklet| if worklet.end() { 0 } else { -1 })
+}
+
+/// Forgets a sound: what plays it falls silent. Its memory is given back when the next one begins or ends.
+#[unsafe(no_mangle)]
+pub extern "C" fn music_sound_forget(key_low: u32, key_high: u32) {
+    with(|worklet| worklet.forget(key(key_low, key_high)));
+}
+
+fn key(low: u32, high: u32) -> u64 {
+    (u64::from(high) << 32) | u64::from(low)
+}
+
 /// Starts the music where it stands, or stops it there with 0.
 #[unsafe(no_mangle)]
 pub extern "C" fn music_play(on: u32) {

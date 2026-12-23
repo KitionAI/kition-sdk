@@ -10,7 +10,9 @@
 //!   [`kition_media_audio_dsp::math`], not from the platform.
 //! * **The same every time.** Anything random in a note is drawn from its [`Note::key`].
 //!
-//! `render`, `note_on`, `note_off` and `set_param` run on the audio thread: they do not allocate,
+//! A sampler plays a [`Sound`], which [`Instrument::set_sound`] gives it.
+//!
+//! `render`, `note_on`, `note_off`, `set_sound` and `set_param` run on the audio thread: they do not allocate,
 //! lock or wait.
 
 #[cfg(feature = "bass")]
@@ -22,11 +24,17 @@ mod electric_piano;
 mod envelope;
 mod filter;
 mod poly;
+#[cfg(feature = "sampler")]
+mod sampler;
+mod sound;
 #[cfg(feature = "subtractive")]
 mod subtractive;
 mod wave;
 
+use std::sync::Arc;
+
 pub use kition_media_audio_dsp::{ParamSpec, Unit};
+pub use sound::Sound;
 
 /// Values that move more slowly than the sound are computed on this grid of samples, counted from 0.
 pub const GRID: usize = 64;
@@ -50,12 +58,17 @@ pub trait Instrument: Send {
     fn params(&self) -> &'static [ParamSpec];
     /// Sets a parameter, limited to its range. False when it has none of this name.
     fn set_param(&mut self, id: &str, value: f32) -> bool;
+    /// Gives it the sound it plays, at its own sample rate, or takes it away; only a sampler has a use for
+    /// one. Notes on the one before fade within ten milliseconds, and the next note is on this one. A sound
+    /// is let go of when no note is on it any more, on the audio thread: to have its memory given back
+    /// elsewhere, keep an `Arc` of it until then.
+    fn set_sound(&mut self, _sound: Option<Arc<Sound>>) {}
     /// Starts a note at the next sample rendered.
     fn note_on(&mut self, note: Note);
     /// Lets go of a note at the next sample rendered; it may sound on. A note that is not sounding is
     /// left alone.
     fn note_off(&mut self, key: u64);
-    /// Silence, at once. Parameters keep their values.
+    /// Silence, at once. Parameters keep their values, and a sampler its sound.
     fn reset(&mut self);
     /// Adds the sound of the samples from `start` on to `left` and `right`, which are as long as one
     /// another. Calls follow one another without a gap until [`Instrument::reset`].
@@ -124,6 +137,8 @@ static INSTRUMENTS: &[&InstrumentInfo] = &[
     &subtractive::INFO,
     #[cfg(feature = "electric-piano")]
     &electric_piano::INFO,
+    #[cfg(feature = "sampler")]
+    &sampler::INFO,
 ];
 
 /// Every instrument.

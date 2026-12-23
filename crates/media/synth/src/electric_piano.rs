@@ -8,7 +8,7 @@
 use kition_media_audio_dsp::math;
 
 use crate::envelope::{OVER, fall};
-use crate::poly::{Poly, Sound, Step, Values};
+use crate::poly::{Given, Poly, Sound, Step, Values};
 use crate::wave::{Glide, Phase, sine};
 use crate::{GRID, InstrumentInfo, Note, ParamSpec, Pitches, Preset, Unit};
 
@@ -128,7 +128,7 @@ impl Sound for ElectricPiano {
         }
     }
 
-    fn start(note: &Note, settings: &Settings, rate: f32) -> Option<Voice> {
+    fn start(note: &Note, settings: &Settings, rate: f32, _sound: Given) -> Option<Voice> {
         let hertz = math::pitch_to_hertz(note.pitch);
         // High tines are shorter and stop sooner.
         let shorter = math::exp2((60.0 - note.pitch) / 24.0).clamp(0.2, 2.0);

@@ -5,7 +5,7 @@ use kition_media_audio_dsp::math;
 
 use crate::envelope::{Envelope, Stages};
 use crate::filter::{Filter, damping, room, steep, steep_low, warp};
-use crate::poly::{Poly, Sound, Step, Values};
+use crate::poly::{Given, Poly, Sound, Step, Values};
 use crate::wave::{Chance, Glide, Phase, Shape, sine};
 use crate::{GRID, InstrumentInfo, Note, ParamSpec, Pitches, Preset, Unit};
 
@@ -193,7 +193,7 @@ impl Sound for Subtractive {
         }
     }
 
-    fn start(note: &Note, settings: &Settings, rate: f32) -> Option<Voice> {
+    fn start(note: &Note, settings: &Settings, rate: f32, _sound: Given) -> Option<Voice> {
         let mut chance = Chance::new(note.key);
         let mut voice = Voice {
             hertz: math::pitch_to_hertz(note.pitch),

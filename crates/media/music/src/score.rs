@@ -18,20 +18,41 @@ pub struct PartNote {
     pub velocity: f32,
 }
 
-/// An instrument, its notes, and the strip it plays into.
+/// A stretch of a recording in a part: from `start` up to `end` the music has a sample of the sound for
+/// each of its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Take {
+    /// Tells the take from the others of its part.
+    pub key: u64,
+    /// The key of its sound among [`Sounds`](crate::Sounds). One that is not there is silence.
+    pub sound: u64,
+    /// The sample it starts at.
+    pub start: u64,
+    /// The sample it is over at, after `start`.
+    pub end: u64,
+    /// The sample of the sound at `start`. Before the sound's first sample and after its last one there is
+    /// silence.
+    pub from: i64,
+}
+
+/// An instrument with its notes, the stretches of recordings beside it, and the strip they play into.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Part {
     /// The place of its strip in [`Score::mix`]. A strip has at most one part.
     pub strip: usize,
-    /// The id of its instrument.
+    /// The id of its instrument; empty for a part that has none and plays its takes only.
     pub instrument: String,
     /// The parameters that differ from their defaults, by id.
     pub params: Vec<(String, Lane)>,
-    /// How much of its sound plays into the strip: 1 is all of it, and so is `None`. A clip's level and
+    /// How much of its sound, the notes' and the takes', plays into the strip: 1 is all of it, and so is `None`. A clip's level and
     /// fades go here, before the strip's effects.
     pub gain: Option<Lane>,
     /// In any order.
     pub notes: Vec<PartNote>,
+    /// In any order. Where two are at the same time both are heard.
+    pub takes: Vec<Take>,
+    /// The key of the sound its instrument plays, for a sampler.
+    pub sound: Option<u64>,
 }
 
 /// A piece of music, ready to be played.
@@ -59,6 +80,8 @@ pub enum ScoreError {
     UnknownParam { instrument: String, param: String },
     /// A note ends where it starts or before, or its pitch or velocity is no number in range.
     BadNote { part: usize, key: u64 },
+    /// A take ends where it starts or before.
+    BadTake { part: usize, key: u64 },
 }
 
 impl std::fmt::Display for ScoreError {
@@ -72,6 +95,7 @@ impl std::fmt::Display for ScoreError {
             ScoreError::BadNote { part, key } => {
                 write!(f, "note {key} of part {part} ends before it sounds, or its pitch or velocity is out of range")
             }
+            ScoreError::BadTake { part, key } => write!(f, "take {key} of part {part} ends before it sounds"),
         }
     }
 }

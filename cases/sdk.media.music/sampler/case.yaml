@@ -1,0 +1,16 @@
+format: 1
+id: sdk.media.music/sampler
+feature: sdk.media.music
+intent: >-
+  A sampler plays its sound sample for sample at the sound's own pitch, and at the pitch of any other note, measured
+  by counting periods; up to two octaves up it adds nothing a person hears. A one shot plays to its end and any other
+  note is let go of; its sound may be changed or taken away while notes sound, without a click.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-synth, test: instruments, filter: a_sampler }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

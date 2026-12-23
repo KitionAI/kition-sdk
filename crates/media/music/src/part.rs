@@ -1,13 +1,16 @@
-//! A part as what plays into a strip: its instrument, told of each note at that note's own sample.
+//! A part as what plays into a strip: its instrument, told of each note at that note's own sample, and
+//! its takes.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::sync::Arc;
 
 use kition_media_mixer::{Glide, Lane, Source};
-use kition_media_synth::{GRID, Instrument, Note};
+use kition_media_synth::{GRID, Instrument, Note, Sound};
 
 use crate::notes::Notes;
-use crate::{MakeInstrument, Part, PartNote, Score, ScoreError};
+use crate::takes::Takes;
+use crate::{MakeInstrument, Part, PartNote, Score, ScoreError, Sounds};
 
 /// Room for this many notes held at once; an instrument has fewer voices.
 const HELD: usize = 4_096;
@@ -36,11 +39,14 @@ struct Was {
 
 #[derive(Default)]
 pub(crate) struct Player {
-    /// `None` for a strip without a part.
+    /// `None` for a strip without a part, or whose part has none.
     instrument: Option<Box<dyn Instrument>>,
     /// The id the instrument was asked for by.
     kind: String,
     params: Vec<(String, Lane)>,
+    /// The key of the sound the instrument plays, and the sound if it is there.
+    sound: Option<(u64, Option<Arc<Sound>>)>,
+    takes: Takes,
     gain: Option<Lane>,
     level: Glide,
     notes: Notes,
@@ -60,12 +66,22 @@ pub(crate) struct Player {
 }
 
 /// A player for each strip a part plays into, still without its notes.
-pub(crate) fn players(score: &Score, make: MakeInstrument) -> Result<Vec<Option<Player>>, ScoreError> {
+pub(crate) fn players(score: &Score, make: MakeInstrument, sounds: &Sounds) -> Result<Vec<Option<Player>>, ScoreError> {
     let mut players: Vec<Option<Player>> = score.mix.strips.iter().map(|_| None).collect();
     for (at, part) in score.parts.iter().enumerate() {
         let slot = players.get_mut(part.strip).ok_or(ScoreError::NoStrip { part: at, strip: part.strip })?;
+        let sound = part.sound.map(|key| (key, sounds.get(&key).cloned()));
+        let mut instrument = instrument(at, part, score.sample_rate as f32, make)?;
+        if let (Some(instrument), Some((_, Some(sound)))) = (&mut instrument, &sound) {
+            instrument.set_sound(Some(sound.clone()));
+        }
+        if let Some(take) = part.takes.iter().find(|take| take.end <= take.start) {
+            return Err(ScoreError::BadTake { part: at, key: take.key });
+        }
         let player = Player {
-            instrument: Some(instrument(at, part, score.sample_rate as f32, make)?),
+            instrument,
+            sound,
+            takes: Takes::of(part.takes.clone(), sounds),
             kind: part.instrument.clone(),
             params: part.params.clone(),
             gain: part.gain.clone(),
@@ -79,11 +95,14 @@ pub(crate) fn players(score: &Score, make: MakeInstrument) -> Result<Vec<Option<
     Ok(players)
 }
 
-/// The part's instrument with its parameters at their first values, its notes checked.
-fn instrument(at: usize, part: &Part, rate: f32, make: MakeInstrument) -> Result<Box<dyn Instrument>, ScoreError> {
-    let mut instrument = make(&part.instrument, rate).ok_or_else(|| ScoreError::UnknownInstrument(part.instrument.clone()))?;
+/// The part's instrument, if it has one, with its parameters at their first values, its notes checked.
+fn instrument(at: usize, part: &Part, rate: f32, make: MakeInstrument) -> Result<Option<Box<dyn Instrument>>, ScoreError> {
+    let mut instrument = None;
+    if !part.instrument.is_empty() {
+        instrument = Some(make(&part.instrument, rate).ok_or_else(|| ScoreError::UnknownInstrument(part.instrument.clone()))?);
+    }
     for (param, lane) in &part.params {
-        if !instrument.set_param(param, lane.at(0)) {
+        if !instrument.as_mut().is_some_and(|instrument| instrument.set_param(param, lane.at(0))) {
             return Err(ScoreError::UnknownParam { instrument: part.instrument.clone(), param: param.clone() });
         }
     }
@@ -105,6 +124,7 @@ impl Player {
     pub(crate) fn make_room(&mut self, count: usize, old: Option<&Player>) {
         self.held.reserve(count.min(HELD));
         self.keys.reserve(KEYS);
+        self.takes.make_room();
         let Some(old) = old else { return };
         // Its notes may not be there yet, but the room for those it can hold is.
         self.was.reserve(old.held.capacity());
@@ -131,7 +151,7 @@ impl Player {
     /// Adds the sound from `at` on, at most a step of the grid.
     fn sound(&mut self, at: u64, left: &mut [f32], right: &mut [f32]) {
         let going = !self.going.is_over();
-        if self.gain.is_none() && self.level.is_over() && !going {
+        if self.gain.is_none() && self.level.is_over() && !going && self.takes.is_empty() {
             if let Some(instrument) = &mut self.instrument {
                 instrument.render(at, left, right);
             }
@@ -148,6 +168,7 @@ impl Player {
                 *right *= gain;
             }
         }
+        self.takes.sound(self.sample, self.moving, &mut own_left[..count], &mut own_right[..count]);
         if let Some(instrument) = &mut self.instrument {
             instrument.render(at, &mut own_left[..count], &mut own_right[..count]);
         }
@@ -207,10 +228,37 @@ impl Player {
         }
     }
 
+    /// The sample of the music that is next; `None` while it stands.
+    fn music(&self) -> Option<u64> {
+        self.moving.then_some(self.sample)
+    }
+
+    /// Comes in with the music at `sample`, going on or standing there, on a strip that was not there before.
+    pub(crate) fn come_in(&mut self, sample: u64, moving: bool) {
+        (self.sample, self.moving) = (sample, moving);
+        self.follow(sample);
+        self.takes.turn(None, self.music());
+        if moving {
+            self.begin();
+        }
+    }
+
+    /// The sound with this key is another one now, or none.
+    pub(crate) fn set_sound(&mut self, key: u64, sound: Option<&Arc<Sound>>) {
+        self.takes.set_sound(key, sound, self.music());
+        if let Some((_, own)) = self.sound.as_mut().filter(|(own, _)| *own == key) {
+            *own = sound.cloned();
+            if let Some(instrument) = &mut self.instrument {
+                instrument.set_sound(sound.cloned());
+            }
+        }
+    }
+
     /// From the next sample on the music goes on from `sample`, or stands there. Its notes are let go of
     /// and live ones are not; where it goes on, the notes held there start.
     pub(crate) fn turn(&mut self, sample: u64, moving: bool) {
         self.let_go();
+        self.takes.turn(self.music(), moving.then_some(sample));
         self.level.jump(self.gain(self.sample), self.gain(sample));
         (self.sample, self.moving) = (sample, moving);
         if moving {
@@ -248,6 +296,7 @@ impl Player {
         self.next = self.notes.from(self.sample);
         self.level = old.level;
         self.level.jump(old.gain(self.sample), self.gain(self.sample));
+        let fading = self.takes.take_over(&mut old.takes, self.music());
         if self.kind != old.kind || self.instrument.is_none() {
             self.follow(self.sample);
             if self.moving {
@@ -256,9 +305,12 @@ impl Player {
             self.gone = old.instrument.take();
             self.going = Glide::default();
             self.going.jump(1.0, 0.0);
-            return self.gone.is_some();
+            return fading || self.gone.is_some();
         }
         std::mem::swap(&mut self.instrument, &mut old.instrument);
+        if let Some(instrument) = &mut self.instrument {
+            instrument.set_sound(self.sound.as_ref().and_then(|(_, sound)| sound.clone()));
+        }
         std::mem::swap(&mut self.keys, &mut old.keys);
         self.was.clear();
         let notes = old.held.iter().filter_map(|Reverse((_, at))| old.notes.get(*at));
@@ -288,7 +340,7 @@ impl Player {
                 self.start(place);
             }
         }
-        false
+        fading
     }
 }
 
@@ -339,6 +391,7 @@ impl Source for Player {
         self.held.clear();
         self.keys.clear();
         (self.level, self.going) = Default::default();
+        self.takes.seek();
         if self.moving {
             self.begin();
         }

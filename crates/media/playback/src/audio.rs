@@ -45,15 +45,35 @@ impl Pcm {
         (self.samples.iter().map(|s| s * s).sum::<f32>() / self.samples.len() as f32).sqrt()
     }
 
-    fn push_planar(planes: &[Vec<f32>], out: &mut Vec<f32>) {
+    fn push_planar(planes: &[Vec<f32>], out: &mut Vec<f32>, limit: Limit) -> Result<()> {
         let n = planes.iter().map(Vec::len).min().unwrap_or(0);
-        out.reserve(n * planes.len());
+        limit.make_room(out, n * planes.len(), 48_000, planes.len())?;
         for i in 0..n {
             for p in planes {
                 out.push(p[i]);
             }
         }
+        Ok(())
     }
+}
+
+/// The longest sound to decode, in seconds; `None` is as long as it is.
+#[derive(Clone, Copy)]
+struct Limit(Option<f64>);
+
+impl Limit {
+    /// Makes room for `more` samples, unless there are too many then. A second over the limit is decoded
+    /// yet, because what an encoder added at the ends is cut off afterwards.
+    fn make_room(self, out: &mut Vec<f32>, more: usize, rate: u32, channels: usize) -> Result<()> {
+        if self.0.is_some_and(|seconds| seconds_of(out.len() + more, rate, channels) > seconds.max(0.0) + 1.0) {
+            return Err(MediaError::TooLong);
+        }
+        out.try_reserve(more).map_err(|_| MediaError::TooLong)
+    }
+}
+
+fn seconds_of(samples: usize, rate: u32, channels: usize) -> f64 {
+    (samples / channels.max(1)) as f64 / f64::from(rate.max(1))
 }
 
 /// Bytes as a symphonia source without copying them.
@@ -65,27 +85,39 @@ impl AsRef<[u8]> for Shared {
     }
 }
 
-/// Decode the audio of `bytes` (an audio file, or the audio track of a video) to PCM.
+/// Decode the audio of `bytes` (an audio file, or the audio track of a video) to PCM, however long it is.
 pub fn decode(bytes: &Bytes) -> Result<Pcm> {
+    decode_up_to(bytes, Limit(None))
+}
+
+/// As [`decode`], for a file from anywhere: [`MediaError::TooLong`] when it holds more than `seconds` of
+/// sound. Silence takes hardly any bytes, and a header may say anything, so the sound is counted while it
+/// is decoded, and no more than a second beyond the limit ever is.
+pub fn decode_within(bytes: &Bytes, seconds: f64) -> Result<Pcm> {
+    let pcm = decode_up_to(bytes, Limit(Some(seconds)))?;
+    if pcm.duration() > seconds { Err(MediaError::TooLong) } else { Ok(pcm) }
+}
+
+fn decode_up_to(bytes: &Bytes, limit: Limit) -> Result<Pcm> {
     match Container::sniff(bytes) {
         Container::Asf => Err(MediaError::Unsupported("Windows Media Audio (WMA)".into())),
-        Container::Ogg => match decode_ogg_opus(bytes) {
+        Container::Ogg => match decode_ogg_opus(bytes, limit) {
             Some(r) => r,
-            None => decode_symphonia(bytes, "ogg"),
+            None => decode_symphonia(bytes, "ogg", limit),
         },
-        Container::Matroska => match decode_mkv_opus(bytes) {
+        Container::Matroska => match decode_mkv_opus(bytes, limit) {
             Some(r) => r,
-            None => decode_symphonia(bytes, "mkv"),
+            None => decode_symphonia(bytes, "mkv", limit),
         },
         Container::Mp4 => {
-            let mut pcm = decode_symphonia(bytes, "mp4")?;
+            let mut pcm = decode_symphonia(bytes, "mp4", limit)?;
             if let Some(range) = aac_presentation(bytes, &pcm) {
                 pcm.samples.copy_within(range.clone(), 0);
                 pcm.samples.truncate(range.len());
             }
             Ok(pcm)
         }
-        c => decode_symphonia(bytes, c.name()),
+        c => decode_symphonia(bytes, c.name(), limit),
     }
 }
 
@@ -116,7 +148,7 @@ fn aac_presentation(bytes: &Bytes, pcm: &Pcm) -> Option<std::ops::Range<usize>> 
 }
 
 /// Ogg Opus with our decoder; `None` when the file holds no Opus stream.
-fn decode_ogg_opus(bytes: &Bytes) -> Option<Result<Pcm>> {
+fn decode_ogg_opus(bytes: &Bytes, limit: Limit) -> Option<Result<Pcm>> {
     let src: &[u8] = bytes;
     let file = kition_media_ogg::open(src).ok()?;
     let s = file.stream_of(kition_media_ogg::Codec::Opus)?;
@@ -127,16 +159,19 @@ fn decode_ogg_opus(bytes: &Bytes) -> Option<Result<Pcm>> {
         dec.set_trim_pre_skip(true);
         let channels = dec.channels() as u16;
         let timing = kition_media_ogg::OpusTiming::of(stream, dec.pre_skip() as u32);
+        // End trimming (RFC 7845 §4.5): what comes after this many samples is not heard.
+        let total = timing.total.max(0) as usize * channels.max(1) as usize;
         let mut out = Vec::new();
         for i in 0..stream.packets.len() {
+            if total > 0 && out.len() >= total {
+                break;
+            }
             let Ok(p) = file.read_packet(src, s, i) else { continue };
             match dec.decode(Some(&p)) {
-                Ok(planes) => Pcm::push_planar(&planes, &mut out),
+                Ok(planes) => Pcm::push_planar(&planes, &mut out, limit)?,
                 Err(e) => log::debug!("opus packet {i}: {e}"),
             }
         }
-        // End trimming (RFC 7845 §4.5).
-        let total = timing.total.max(0) as usize * channels.max(1) as usize;
         if total > 0 && total < out.len() {
             out.truncate(total);
         }
@@ -145,7 +180,7 @@ fn decode_ogg_opus(bytes: &Bytes) -> Option<Result<Pcm>> {
 }
 
 /// WebM / Matroska Opus with our decoder; `None` when there is no Opus track.
-fn decode_mkv_opus(bytes: &Bytes) -> Option<Result<Pcm>> {
+fn decode_mkv_opus(bytes: &Bytes, limit: Limit) -> Option<Result<Pcm>> {
     let src: &[u8] = bytes;
     let file = kition_media_matroska::open(src).ok()?;
     let (ti, head) = file.tracks.iter().enumerate().find_map(|(i, t)| match &t.codec {
@@ -161,7 +196,7 @@ fn decode_mkv_opus(bytes: &Bytes) -> Option<Result<Pcm>> {
         for i in 0..n {
             let Ok(p) = file.read_sample(src, ti, i) else { continue };
             match dec.decode(Some(&p)) {
-                Ok(planes) => Pcm::push_planar(&planes, &mut out),
+                Ok(planes) => Pcm::push_planar(&planes, &mut out, limit)?,
                 Err(e) => log::debug!("opus packet {i}: {e}"),
             }
         }
@@ -176,7 +211,7 @@ fn sym_err(e: SymError) -> MediaError {
     }
 }
 
-fn decode_symphonia(bytes: &Bytes, ext: &str) -> Result<Pcm> {
+fn decode_symphonia(bytes: &Bytes, ext: &str, limit: Limit) -> Result<Pcm> {
     let mss = MediaSourceStream::new(Box::new(Cursor::new(Shared(bytes.clone()))), MediaSourceStreamOptions::default());
     let mut hint = Hint::new();
     match ext {
@@ -241,6 +276,7 @@ fn decode_symphonia(bytes: &Bytes, ext: &str) -> Result<Pcm> {
                 }
                 if let Some(b) = buf.as_mut() {
                     b.copy_interleaved_ref(decoded);
+                    limit.make_room(&mut out, b.samples().len(), rate, usize::from(channels))?;
                     out.extend_from_slice(b.samples());
                 }
             }

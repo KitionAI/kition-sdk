@@ -110,6 +110,52 @@ fn the_instruments_of_music() {
     assert_eq!(digests, INSTRUMENTS, "{digests:#x?}");
 }
 
+/// A recording at another sample rate, and played by a sampler over its pitches, up to three octaves away.
+#[test]
+fn recordings_and_the_sampler() {
+    use kition_media_music::synth::{GRID, Note, Sound, create_instrument, instrument_info};
+    let mut chance = 1u64;
+    let mut saw = |n: usize| {
+        chance = chance.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(0x1405_7B7E_F767_814F);
+        ((n * 131 % 44_100) as f32 / 44_100.0 - 0.5) + ((chance >> 40) as f32 / (1u32 << 24) as f32 - 0.5) * 0.2
+    };
+    let recorded: Vec<f32> = (0..40_000).map(&mut saw).collect();
+    let converted = [48_000, 22_050, 47_999].map(|to| {
+        let sound = Sound::of(&recorded, 2, 44_100, to).unwrap();
+        (sound.left.iter().chain(&sound.right).copied().collect::<Vec<f32>>(), sound)
+    });
+    let conversions = converted.each_ref().map(|(samples, _)| digest(samples.iter().copied()));
+    let sound = std::sync::Arc::new(converted[0].1.clone());
+    let info = instrument_info("sampler").unwrap();
+    let mut out = Vec::new();
+    for preset in info.presets {
+        let mut instrument = create_instrument("sampler", 48_000.0).unwrap();
+        instrument.set_sound(Some(sound.clone()));
+        for (param, value) in preset.params {
+            assert!(instrument.set_param(param, *value));
+        }
+        for step in 0..300usize {
+            if step % 12 == 0 {
+                let key = (step / 12) as u64;
+                instrument.note_off(key.wrapping_sub(3));
+                instrument.note_on(Note { key, pitch: 24.0 + (step * 7 % 73) as f32, velocity: 0.3 + 0.1 * (step % 7) as f32 });
+            }
+            if step > 200 {
+                let param = &info.params[step % info.params.len()];
+                instrument.set_param(param.id, param.min + (param.max - param.min) * (step - 200) as f32 / 100.0);
+            }
+            let mut sound = [[0.0f32; GRID]; 2];
+            let [left, right] = &mut sound;
+            instrument.render((step * GRID) as u64, left, right);
+            out.extend(sound.into_iter().flatten());
+        }
+    }
+    assert!(out.iter().all(|sample| sample.is_finite()) && out.iter().any(|sample| sample.abs() > 0.01));
+    let sampler = digest(out);
+    assert_eq!((conversions, sampler), RECORDINGS, "{conversions:#x?} {sampler:#x}");
+}
+
+const RECORDINGS: ([u64; 3], u64) = ([0xf166_4263_fa0e_4a9e, 0xf598_2aeb_f909_7865, 0xfb93_c13e_7e08_9fcc], 0xb816_9e40_3f1c_13c3);
 const INSTRUMENTS: [(&str, u64); 4] = [
     ("drums", 0x73e2_4fdd_fb9f_f584),
     ("bass", 0xc4c6_6e30_389b_551d),

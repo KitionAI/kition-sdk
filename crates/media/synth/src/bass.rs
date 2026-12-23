@@ -5,7 +5,7 @@ use kition_media_audio_dsp::math;
 
 use crate::envelope::{Envelope, Stages};
 use crate::filter::{Filter, damping, room, steep, steep_low, warp};
-use crate::poly::{Poly, Sound, Step, Values};
+use crate::poly::{Given, Poly, Sound, Step, Values};
 use crate::wave::{Glide, Phase, Shape, driven, push, sine};
 use crate::{GRID, InstrumentInfo, Note, ParamSpec, Pitches, Preset, Unit};
 
@@ -156,7 +156,7 @@ impl Sound for Bass {
         }
     }
 
-    fn start(note: &Note, settings: &Settings, rate: f32) -> Option<Voice> {
+    fn start(note: &Note, settings: &Settings, rate: f32, _sound: Given) -> Option<Voice> {
         let mut voice = Voice {
             step: math::pitch_to_hertz(note.pitch) / rate,
             // A quarter period on, a saw and a triangle start at or near 0, and the sine with them.

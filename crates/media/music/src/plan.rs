@@ -3,12 +3,13 @@
 //! As bytes, for a player that runs elsewhere, all numbers are little-endian:
 //!
 //! ```text
-//! plan   "KMPL", format u32 = 1, sample rate u32, length u64, master u32,
+//! plan   "KMPL", format u32 = 2, sample rate u32, length u64, master u32,
 //!        strips [strip], parts [part], keys [u64], clicks [at u64, strong u8]
 //! strip  volume lane, pan lane, muted lane, solo u8, output u8 (0 the master) then u32 if 1,
 //!        inserts [effect text, params, enabled u8, mix lane], sends [to u32, level lane, pre-fader u8]
 //! part   strip u32, instrument text, params, gain u8 then lane if 1,
-//!        notes [key u64, start u64, end u64, pitch f32, velocity f32]
+//!        notes [key u64, start u64, end u64, pitch f32, velocity f32],
+//!        takes [key u64, sound u64, start u64, end u64, from i64], sound u8 then u64 if 1
 //! params [id text, lane]
 //! lane   value f32, keys [at u64, value f32, curve u8: 0 line, 1 hold, 2 bezier then f32 × 4]
 //! ```
@@ -17,10 +18,10 @@
 
 use kition_media_mixer::{Curve, Graph, Insert, Key, Lane, Send, Strip};
 
-use crate::{Part, PartNote, Score, ScoreError};
+use crate::{Part, PartNote, Score, ScoreError, Take};
 
 const MAGIC: [u8; 4] = *b"KMPL";
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 /// The sample rates a plan may have.
 const RATES: std::ops::RangeInclusive<u32> = 8_000..=384_000;
@@ -196,7 +197,7 @@ macro_rules! numbers {
         }
     )*};
 }
-numbers!(u8, u32, u64, f32);
+numbers!(u8, u32, u64, i64, f32);
 
 /// A place or a count, in four bytes: there are never more.
 impl Wire for usize {
@@ -297,7 +298,8 @@ fields! {
     Insert { effect: String, params: Vec<(String, Lane)>, enabled: bool, mix: Lane }
     Send { to: usize, level_db: Lane, pre_fader: bool }
     Strip { volume_db: Lane, pan: Lane, muted: Lane, solo: bool, output: Option<usize>, inserts: Vec<Insert>, sends: Vec<Send> }
-    Part { strip: usize, instrument: String, params: Vec<(String, Lane)>, gain: Option<Lane>, notes: Vec<PartNote> }
+    Part { strip: usize, instrument: String, params: Vec<(String, Lane)>, gain: Option<Lane>, notes: Vec<PartNote>, takes: Vec<Take>, sound: Option<u64> }
+    Take { key: u64, sound: u64, start: u64, end: u64, from: i64 }
     Click { at: u64, strong: bool }
 }
 

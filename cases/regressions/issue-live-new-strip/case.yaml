@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-live-new-strip
+feature: sdk.media.music
+intent: >-
+  A strip that an edit adds while the music plays comes in where the music is: its notes and recordings are not played
+  from the start of the piece, and it is silent while the music stands.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music, test: takes, filter: a_new_strip_comes_in_where_the_music_is }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

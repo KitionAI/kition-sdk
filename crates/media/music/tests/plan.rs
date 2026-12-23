@@ -4,7 +4,7 @@ mod common;
 
 use common::{make, score};
 use kition_media_music::mixer::{Curve, Insert, Key, Lane};
-use kition_media_music::{Click, Live, Plan, PlanError, Renderer, ScoreError};
+use kition_media_music::{Click, Live, Plan, PlanError, Renderer, ScoreError, Take};
 
 /// A plan with something in every field.
 fn plan() -> Plan {
@@ -12,6 +12,9 @@ fn plan() -> Plan {
     score.parts[1].gain =
         Some(Lane { value: 0.5, keys: vec![Key { at: u64::MAX, value: -0.0, curve: Curve::Bezier([0.1, f32::MIN_POSITIVE, 1e-45, 1.0]) }] });
     score.parts[0].notes[3].key = u64::MAX;
+    score.parts[0].takes =
+        vec![Take { key: u64::MAX, sound: 1 << 63, start: 5, end: u64::MAX, from: i64::MIN }, Take { key: 1, sound: 2, start: 0, end: 90, from: -7 }];
+    score.parts[1].sound = Some(u64::MAX);
     score.mix.strips[2].solo = true;
     score.mix.strips[3].inserts.push(Insert {
         effect: "reverb".into(),
@@ -94,7 +97,9 @@ fn a_plan_that_cannot_be_played_says_why() {
     let none = ScoreError::UnknownInstrument("organ".into());
     assert_eq!(refused(&|plan| plan.score.parts[0].instrument = "organ".into()), Some(PlanError::Score(none)));
     let mut later = plan().to_bytes();
-    later[4] = 2;
-    assert_eq!(Plan::from_bytes(&later), Err(PlanError::Format(2)));
+    later[4] = 3;
+    assert_eq!(Plan::from_bytes(&later), Err(PlanError::Format(3)));
+    later[4] = 1;
+    assert_eq!(Plan::from_bytes(&later), Err(PlanError::Format(1)));
     assert_eq!(Plan::from_bytes(b"RIFF"), Err(PlanError::Damaged));
 }
