@@ -60,7 +60,8 @@ export type KitCanvasView = RasterView & { width: number; height: number }
 export type KitCanvasHandle = {
   /**
    * The current view as it is drawn (on a whole device pixel, as `onView` reports it) and the
-   * canvas's size, or null before the canvas is laid out.
+   * canvas's size, or null before the canvas is laid out and placed: a view put back earlier would
+   * be fitted over.
    */
   view: () => KitCanvasView | null
   fit: () => void
@@ -118,7 +119,8 @@ type KitCanvasProps = {
   repaint?: KitRepaint
   tool: KitTool
   /**
-   * Every change of the view (a scroll, a zoom, the canvas resized), with the canvas's size: the
+   * Every change of the view (a scroll, a zoom, the canvas resized) from the first one the canvas
+   * is placed with on (`KitCanvasHandle.view` is null before), with the canvas's size: the
    * view the document is drawn at and pointers are read with, its top-left on a whole device pixel.
    */
   onView: (view: KitCanvasView, stats: RasterViewportStats | null) => void
@@ -296,6 +298,8 @@ export function KitCanvas({ doc, change, repaint, tool, onView, onRender, viewMe
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
   const viewportRef = useRef<RasterViewport | null>(null)
+  // Whether the canvas has a view a person sees: fitted once it knows its size, or carried over.
+  const placedRef = useRef(false)
   const gesture = useRef<KitGesture | null>(null)
   const [spaceHeld, setSpaceHeld] = useState(false)
   /** The cursor the tool's `hover` last answered, for that tool only. */
@@ -342,10 +346,12 @@ export function KitCanvas({ doc, change, repaint, tool, onView, onRender, viewMe
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return undefined
-    // Remember the view only once it is placed (fitted, or carried over), never the default.
-    let placed = viewMemory.current != null
+    // Remember and report the view only once it is placed (fitted, or carried over), never the
+    // default: a kit that put a kept view back before that would see it fitted over.
+    placedRef.current = viewMemory.current != null
     const viewport = new RasterViewport(canvas, doc, backdrop(), (view, stats) => {
-      if (placed) viewMemory.current = view
+      if (!placedRef.current) return
+      viewMemory.current = view
       latest.current.onView({ ...view, width: canvas.clientWidth, height: canvas.clientHeight }, stats)
       placeSink.current()
     }, framed, (error) => { if (latest.current.doc === doc) latest.current.onRender?.(error) })
@@ -354,13 +360,13 @@ export function KitCanvas({ doc, change, repaint, tool, onView, onRender, viewMe
     viewport.setPanBounds(latest.current.panBounds)
     const observer = new ResizeObserver(() => {
       // Placed once the canvas has both sides: a flex layout can give it a width before a height.
-      if (!placed && canvas.clientWidth > 0 && canvas.clientHeight > 0) {
-        placed = true
+      if (!placedRef.current && canvas.clientWidth > 0 && canvas.clientHeight > 0) {
+        placedRef.current = true
         const area = latest.current.initialArea
         if (area) viewport.fitArea(area)
         else viewport.fit()
       }
-      if (placed) viewport.resized()
+      if (placedRef.current) viewport.resized()
       void viewport.render()
       placeSink.current()
     })
@@ -471,7 +477,7 @@ export function KitCanvas({ doc, change, repaint, tool, onView, onRender, viewMe
     view: () => {
       const viewport = viewportRef.current
       const canvas = canvasRef.current
-      return viewport && canvas ? { ...viewport.place(viewport.view), width: canvas.clientWidth, height: canvas.clientHeight } : null
+      return viewport && canvas && placedRef.current ? { ...viewport.place(viewport.view), width: canvas.clientWidth, height: canvas.clientHeight } : null
     },
     fit: () => viewportRef.current?.fit(),
     show: (area) => viewportRef.current?.fitArea(area),

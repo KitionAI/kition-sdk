@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-view-reported-before-placed
+feature: sdk.editor.canvas-by-hand
+intent: >-
+  A canvas has no view (KitCanvasHandle.view() is null) and reports none (onView) before it is
+  placed: fitted once it knows its size, or carried over. On a busy machine something draws or
+  scrolls the canvas before its first layout is told; it then reported a view that placing it
+  overwrote, so a kit that put back the view the person left at that report (Kition CAD, Layout and
+  Slide) opened fitted to the window, and kept the fitted view as the person's.
+layer: gate
+source: { kind: issue, from: Kition CAD's test:view-state in kit CI, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/KitCanvas.view.test.tsx] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

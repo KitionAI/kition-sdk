@@ -139,7 +139,12 @@ writes only values that actually changed; rewriting unchanged values would
 make them outside writes and prevent undo from restoring them. An unsupported
 hook returns `false` without mutation; a failed hook must also leave the live
 session intact. A clean session with retained history then refuses reread
-instead of dropping it. The host marks a successful reconciliation saved.
+instead of dropping it. A kit may end the histories itself when they cannot be
+stepped against the new content, because another program wrote the file anew:
+the session becomes the fresh document with nothing to undo, the hook returns
+`true`, and the next read tells the agent that the file changed
+(`changedOutside`). It never does so over unsaved edits.
+The host marks a successful reconciliation saved.
 An explicit reload that discards unsaved edits retains its discard semantics.
 
 ## Conditional Recipients

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { KitCanvas, type KitCanvasHandle } from './KitCanvas'
 import type { KitEngine } from './kitEngine'
 import type { KitTool } from './kitTools'
-import { RasterViewport } from './rasterViewport'
+import { RasterViewport, type RasterRect } from './rasterViewport'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -89,6 +89,31 @@ describe('KitCanvas view and pointer reports', () => {
     const placed = (value: number) => Math.round(value * reported.zoom) / reported.zoom
     expect(onView.mock.calls.at(-1)![0]).toMatchObject({ x: placed(10), y: placed(20), width: 800, height: 400 })
     expect(ref.current!.view()).toMatchObject({ x: placed(10), y: placed(20) })
+  })
+
+  it('has no view and reports none before it is placed, so a view a kit puts back is not fitted over', async () => {
+    const ref = createRef<KitCanvasHandle>()
+    const viewMemory = { current: null }
+    const onView = vi.fn()
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    const canvas = (panBounds: RasterRect | null) => <KitCanvas ref={ref} doc={doc} change={{ revision: 0, damage: null }} tool={{ id: 't', cursor: 'default', begin: () => undefined }} onView={onView} viewMemory={viewMemory} panBounds={panBounds} />
+    act(() => root!.render(canvas(null)))
+    // A busy machine: the page changes the canvas's bounds and scrolls it before the observer tells its size.
+    act(() => root!.render(canvas({ x0: 0, y0: 0, x1: 400, y1: 200 })))
+    act(() => ref.current!.zoomTo(3))
+    expect(ref.current!.view()).toBeNull()
+    expect(onView).not.toHaveBeenCalled()
+    expect(viewMemory.current).toBeNull()
+
+    act(() => FakeResizeObserver.instances.at(-1)!.callback())
+    expect(onView).toHaveBeenCalled()
+    expect(ref.current!.view()).toMatchObject({ width: 800, height: 400 })
+    // What a kit does at the first report: the kept view back, and a later layout leaves it.
+    act(() => ref.current!.zoomTo(3))
+    act(() => FakeResizeObserver.instances.at(-1)!.callback())
+    expect(ref.current!.view()!.zoom).toBe(3)
   })
 
   it('tracks the pointer while it hovers, in a gesture, and while Space pans; hover only while it hovers', () => {

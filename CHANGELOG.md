@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `@kition/kit-editor`: a canvas reports its first view (`onView`, `KitCanvasHandle.view()`) once it
+  is placed, as `view()` always said. On a busy machine it could report one before it knew its size:
+  a kit that then put back the view the person left had it fitted over, and kept the fitted one.
 - A stored value the kit's schema does not allow (a clip whose `speed` is `"fast"`, a comment whose
   `mentions` is no list) is told: `<prefix>_check`, `<prefix>_inspect` and an open editor's check
   list it as the warning `<kit>.invalid-value`, with its object, its path, what is stored and what is
