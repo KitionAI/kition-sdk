@@ -56,6 +56,7 @@ pub mod failure;
 pub mod files;
 pub mod fonts;
 pub mod host;
+pub mod locked;
 pub mod outputs;
 pub mod premise;
 pub mod raster;
