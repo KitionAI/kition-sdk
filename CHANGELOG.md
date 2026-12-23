@@ -46,6 +46,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `@kition/kit-editor`: an edit made while the document's changed file is read and opened by itself is no longer
   lost. The document stays, and the person is asked, as for an edit made before. An agent's batch or an
   accepted draft still on its way counts too, and so does a commenter's comment.
+- `@kition/kit-editor`: `getAsset` no longer keeps every file it has read for as long as the page is open: six
+  recordings of 400 MB took 2.3 GB. It keeps those read last, 32 MiB in all, and calls for one file at
+  once still make one request. A kit that needs a large file twice holds on to it itself.
 - `@kition/kit-editor`: a key held while the engine answers a click is no longer given to a text field
   that took the focus meanwhile: it goes back to where it was pressed. An Escape pressed on the canvas
   cleared the command typed right after it. A Backspace or Delete given back to the text sink reaches

@@ -923,8 +923,9 @@ features:
       - packages/kit-editor/src/host.ts
       - packages/kit-editor/src/host.test.ts
       - packages/kit-host/src/index.ts
+      - packages/kit-editor/src/assets.ts
     gap: "That the host lets go of a file's bytes once the kit has opened them has no test: a unit test cannot see released memory."
-    cases: [regressions/issue-large-file-copies]
+    cases: [regressions/issue-large-file-copies, regressions/issue-asset-bytes-kept]
     since: "2026-12-22"
   - id: sdk.editor.merged-repaints
     title: The canvas repaints what every refresh and every repaint tick React takes in one render owe together, never only the last one's area

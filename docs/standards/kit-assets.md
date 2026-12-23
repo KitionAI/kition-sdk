@@ -36,7 +36,7 @@ not a Kition reference.
 | --- | --- | --- |
 | H1 | **The host keeps the bytes; a kit never touches where.** A workspace host keeps them in `.kition/objects/sha256/<first two hex>/<hash>`, with `<hash>.json` holding `{ "mime", "size" }`, shared by the workspace. The host computes the hash itself, writes atomically, never writes an object it holds again, and counts an object as held only while its bytes hash to its name. The development host keeps them in the page's memory. | `crates/kition-document-store/src/objects.rs`; review of `packages/kit-dev-host/src/index.ts` for the development host |
 | H2 | **The services are `asset.put`, `asset.get` and `file.sendCopy`** (Kit UI protocol section 7k), each offered as the capability `service:<id>`. `asset.put` needs edit rights; `asset.get` and `file.sendCopy` need none, since a reader must see the pictures; `asset.get`'s hash is exactly 64 lower-case hexadecimal characters (UI-V1, UI-V4). | `packages/kit-editor/src/assets.test.ts` (rights and the hash, through `serviceAllowed` and `parseServiceParams` of `packages/kit-ui-protocol/src/index.ts`) |
-| H3 | **A kit calls `putAsset` (or `putAssetRef`), `getAsset` and `assetUrl` of `@kition/sdk/editor`**, never `host/service` for these directly. The SDK shares a pending or found read per host and hash, keeps one object URL per hash for the page, and asks again for a hash it did not find. | `packages/kit-editor/src/assets.test.ts` |
+| H3 | **A kit calls `putAsset` (or `putAssetRef`), `getAsset` and `assetUrl` of `@kition/sdk/editor`**, never `host/service` for these directly. The SDK shares a read under way per host and hash, answers the files read last from memory (32 MiB a host, so a large file is read again and belongs to its caller alone), keeps one object URL per hash for the page, and asks again for a hash it did not find. | `packages/kit-editor/src/assets.test.ts` |
 
 An embedding page offers the two asset services through `KitionEmbed.mount`'s `services`; its
 `storage.blob` keeps the KDM state's blobs ([embed](../platform/reference/embed.md)).
@@ -171,3 +171,4 @@ asked about: the kit's own interface calls `putAssetRef`.
 | 2026-12-21 | Departures: Table builds and parses `kition-asset:` references with the SDK's helpers (R5). |
 | 2026-12-21 | K4 says what K3 lets a headless run do; the Table departure is gone. |
 | 2026-12-22 | K1, K4: an agent's command in an open editor keeps its attachments through the session's `agentAttachments`. |
+| 2026-12-22 | H3: `getAsset` keeps the files read last up to 32 MiB a host, no longer every file. |

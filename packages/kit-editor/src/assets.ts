@@ -43,24 +43,59 @@ export async function putAssetRef(host: Assets, bytes: ArrayBuffer | Uint8Array,
   return hash === null ? null : assetRefOf(hash, mime, name, bytes.byteLength)
 }
 
-const loaded = new WeakMap<object, Map<string, Promise<{ bytes: ArrayBuffer; mime: string } | null>>>()
+type Asset = { bytes: ArrayBuffer; mime: string }
 
-/** The bytes of the asset `ref` names (`kition-asset:<hash>`), once per page; `null` when unknown or the host offers no `asset.get`. */
-export function getAsset(host: Assets, ref: string): Promise<{ bytes: ArrayBuffer; mime: string } | null> {
+/** The bytes of the files read last that a page keeps for one host, all together. */
+const KEPT_BYTES = 32 * 1024 * 1024
+
+/** A host's reads under way, and the files read last, the oldest first. */
+type Reads = { running: Map<string, Promise<Asset | null>>; kept: Map<string, { asset: Asset; size: number }> }
+const reads = new WeakMap<object, Reads>()
+
+/** Keeps `asset` as the last one read, and lets go of the oldest beyond `KEPT_BYTES`; one larger than that is not kept. */
+function keepRead(kept: Reads['kept'], hash: string, asset: Asset) {
+  const size = asset.bytes.byteLength
+  kept.delete(hash)
+  if (size > KEPT_BYTES) return
+  kept.set(hash, { asset, size })
+  let total = 0
+  for (const one of kept.values()) total += one.size
+  for (const [oldest, one] of kept) {
+    if (total <= KEPT_BYTES) break
+    kept.delete(oldest)
+    total -= one.size
+  }
+}
+
+/**
+ * The bytes of the asset `ref` names (`kition-asset:<hash>`); `null` when unknown or the host
+ * offers no `asset.get`. Calls for one asset share the read that is under way. A small file (a
+ * picture the canvas and the engine both ask for) is answered from memory while it is among those
+ * read last, 32 MiB in all; a large one is the caller's alone and read again when asked for again.
+ */
+export function getAsset(host: Assets, ref: string): Promise<Asset | null> {
   const hash = assetHashOf(ref)
   if (!hash || !host.hasService?.('asset.get')) return Promise.resolve(null)
-  let cache = loaded.get(host)
-  if (!cache) loaded.set(host, (cache = new Map()))
-  let pending = cache.get(hash)
-  if (!pending) {
-    pending = host.service('asset.get', { hash }).then(({ asset }) => asset, () => null)
-    cache.set(hash, pending)
-    // A miss may be found later (a copy unpacked meanwhile): it is asked again next time.
-    void pending.then((asset) => {
-      if (!asset) cache.delete(hash)
-    })
+  let of = reads.get(host)
+  if (!of) reads.set(host, (of = { running: new Map(), kept: new Map() }))
+  const { running, kept } = of
+  const found = kept.get(hash)
+  // One whose bytes a caller has given away since (transferred to a worker) is read again.
+  if (found && found.asset.bytes.byteLength === found.size) {
+    keepRead(kept, hash, found.asset)
+    return Promise.resolve(found.asset)
   }
-  return pending
+  let read = running.get(hash)
+  if (!read) {
+    // A miss is not kept: it may be found later (a copy unpacked meanwhile).
+    read = host.service('asset.get', { hash }).then(({ asset }) => asset, () => null).then((asset) => {
+      running.delete(hash)
+      if (asset) keepRead(kept, hash, asset)
+      return asset
+    })
+    running.set(hash, read)
+  }
+  return read
 }
 
 const urls = new Map<string, Promise<string | null>>()

@@ -33,6 +33,56 @@ describe('assets (kition-asset references)', () => {
     expect(served.service.mock.calls.filter(([name]) => name === 'asset.get')).toHaveLength(1)
   })
 
+  /** A host whose files are as large as `sizes` says, by the digit their hash is made of. */
+  function sized(sizes: Record<string, number>) {
+    const asked: string[] = []
+    const service = async (_name: string, { hash }: { hash: string }) => {
+      asked.push(hash[0]!)
+      const size = sizes[hash[0]!]
+      return { asset: size === undefined ? null : { bytes: new ArrayBuffer(size), mime: 'audio/wav' } }
+    }
+    const from = { hasService: () => true, service } as never as Parameters<typeof getAsset>[0]
+    return { asked, get: (digit: string) => getAsset(from, `kition-asset:${digit.repeat(64)}`) }
+  }
+  const MIB = 1024 * 1024
+
+  it('does not keep a large file it has read: it is read again, and calls at once share one read', async () => {
+    const { asked, get } = sized({ 1: 33 * MIB, 2: 2 })
+    const [one, other] = await Promise.all([get('1'), get('1')])
+    expect(one!.bytes.byteLength).toBe(33 * MIB)
+    // Compared here: a failure would print all the bytes.
+    expect(other!.bytes === one!.bytes).toBe(true)
+    expect(asked).toEqual(['1'])
+    await get('2')
+    const again = await get('1')
+    expect(again!.bytes === one!.bytes).toBe(false)
+    expect(asked).toEqual(['1', '2', '1'])
+    // It pushed no small one out.
+    await get('2')
+    expect(asked).toEqual(['1', '2', '1'])
+  })
+
+  it('keeps the small files read last, 32 MiB in all, and asks again for one it did not find', async () => {
+    const { asked, get } = sized({ 1: 12 * MIB, 2: 12 * MIB, 3: 12 * MIB })
+    for (const digit of ['1', '2', '1']) await get(digit)
+    expect(asked).toEqual(['1', '2'])
+    // The third is one too many: the one that was not asked for longest goes.
+    for (const digit of ['3', '1', '3']) await get(digit)
+    expect(asked).toEqual(['1', '2', '3'])
+    await get('2')
+    expect(asked).toEqual(['1', '2', '3', '2'])
+    expect([await get('4'), await get('4')]).toEqual([null, null])
+    expect(asked.slice(4)).toEqual(['4', '4'])
+  })
+
+  it('reads a file again whose bytes a caller gave away', async () => {
+    const { asked, get } = sized({ 1: 8 })
+    const first = await get('1')
+    structuredClone(first!.bytes, { transfer: [first!.bytes] })
+    expect((await get('1'))!.bytes.byteLength).toBe(8)
+    expect(asked).toEqual(['1', '1'])
+  })
+
   it('answers null when the host keeps no assets', async () => {
     const plain = host(false)
     expect(await putAsset(plain, new Uint8Array([1]), 'image/png')).toBeNull()

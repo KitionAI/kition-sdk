@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-asset-bytes-kept
+feature: sdk.editor.large-files
+intent: >-
+  A large attachment that a kit has read from the host is not kept by the page: getAsset reads it again when it is
+  asked for again, and calls for one file at once share one request. Small files are kept up to 32 MiB in all, those
+  asked for last; a file that was not found, or whose bytes a caller has given away, is asked for again.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/assets.test.ts] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-22"
+timeout_s: 60
