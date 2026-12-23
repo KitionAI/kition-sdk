@@ -5,14 +5,13 @@ use std::sync::Arc;
 use kition_media_frame::{AudioBuffer, VideoFrame};
 use kition_media_source::{AudioStreamInfo, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, SharedSource};
 use kition_media_time::Tick;
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{
-    CODEC_TYPE_AAC, CODEC_TYPE_ALAC, CODEC_TYPE_FLAC, CODEC_TYPE_MP3, CodecParameters, CodecType, Decoder, DecoderOptions,
-};
-use symphonia::core::formats::{FormatOptions, Packet};
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_ALAC, CODEC_ID_FLAC, CODEC_ID_MP1, CODEC_ID_MP2, CODEC_ID_MP3};
+use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
+use symphonia::core::formats::{FormatOptions, TrackType, probe::Hint};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
+use symphonia::core::packet::PacketRef;
+use symphonia::core::units::{Duration, Timestamp};
 
 use crate::{CodecError, Result};
 
@@ -25,7 +24,7 @@ enum Inner {
     /// `order` maps output channel → decoded channel (Vorbis → WAV/SMPTE order for surround).
     Opus { dec: Box<kition_media_opus::Decoder>, order: Option<&'static [usize]> },
     /// Bootstrap decoders (MP3, ALAC, FLAC, HE-AAC…) via symphonia.
-    Symphonia(Box<dyn Decoder>),
+    Symphonia(Box<dyn AudioDecoder>),
     /// Our AC-3 decoder (ATSC A/52).
     Ac3(Box<kition_media_ac3::Decoder>),
 }
@@ -62,13 +61,15 @@ pub struct PacketDecoder {
 }
 
 impl PacketDecoder {
-    pub fn new(codec: CodecType, sample_rate: u32, extra: Option<Vec<u8>>) -> Result<Self> {
-        let mut p = CodecParameters::new();
+    pub fn new(codec: AudioCodecId, sample_rate: u32, extra: Option<Vec<u8>>) -> Result<Self> {
+        let mut p = AudioCodecParameters::new();
         p.for_codec(codec).with_sample_rate(sample_rate);
         if let Some(x) = extra {
             p.with_extra_data(x.into_boxed_slice());
         }
-        let dec = symphonia::default::get_codecs().make(&p, &DecoderOptions::default()).map_err(|e| CodecError::Unsupported(e.to_string()))?;
+        let dec = symphonia::default::get_codecs()
+            .make_audio_decoder(&p, &AudioDecoderOptions::default())
+            .map_err(|e| CodecError::Unsupported(e.to_string()))?;
         Ok(Self { inner: Inner::Symphonia(dec), channels: 0 })
     }
     /// AAC: our decoder for AAC-LC and the AAC-LC core of HE-AAC (v1/v2); symphonia for other
@@ -79,7 +80,7 @@ impl PacketDecoder {
             let up = upsamples_core(dec.sample_rate(), sample_rate).then(|| Box::new(Upsample2x::new(dec.channels())));
             return Ok(Self { inner: Inner::Aac { dec: Box::new(dec), asc: asc.to_vec(), up }, channels: 0 });
         }
-        Self::new(CODEC_TYPE_AAC, sample_rate, Some(asc.to_vec()))
+        Self::new(CODEC_ID_AAC, sample_rate, Some(asc.to_vec()))
     }
     /// Opus from an `OpusHead` (Matroska `CodecPrivate`, Ogg) or a `dOps` box payload. Output is
     /// 48 kHz; pre-skip is *not* trimmed here (Matroska `CodecDelay` / MP4 edit lists do that).
@@ -92,9 +93,9 @@ impl PacketDecoder {
     /// MPEG-1/2 audio layer I, II or III (symphonia).
     pub fn mpeg_audio(layer: u8, sample_rate: u32) -> Result<Self> {
         let codec = match layer {
-            1 => symphonia::core::codecs::CODEC_TYPE_MP1,
-            2 => symphonia::core::codecs::CODEC_TYPE_MP2,
-            _ => CODEC_TYPE_MP3,
+            1 => CODEC_ID_MP1,
+            2 => CODEC_ID_MP2,
+            _ => CODEC_ID_MP3,
         };
         Self::new(codec, sample_rate, None)
     }
@@ -125,10 +126,10 @@ impl PacketDecoder {
         use kition_media_isobmff::CodecConfig as C;
         match c {
             C::Aac(a) => Self::aac(&a.asc, if rate > 0 { rate } else { a.sample_rate }),
-            C::Mp3 => Self::new(CODEC_TYPE_MP3, rate, None),
+            C::Mp3 => Self::new(CODEC_ID_MP3, rate, None),
             C::Ac3 { .. } => Self::ac3(),
-            C::Alac { cookie } => Self::new(CODEC_TYPE_ALAC, rate, Some(cookie.clone())),
-            C::Flac(_) => Self::new(CODEC_TYPE_FLAC, rate, None),
+            C::Alac { cookie } => Self::new(CODEC_ID_ALAC, rate, Some(cookie.clone())),
+            C::Flac(_) => Self::new(CODEC_ID_FLAC, rate, None),
             C::Opus(o) => {
                 Self::opus(kition_media_opus::OpusHead::from_dops(&o.to_bytes()).map_err(|e| CodecError::Unsupported(format!("Opus: {e}")))?)
             }
@@ -179,21 +180,11 @@ impl PacketDecoder {
                 return Ok(out);
             }
         };
-        let pkt = Packet::new_from_slice(0, ts, 0, data);
-        let buf = dec.decode(&pkt).map_err(|e| CodecError::Decode(e.to_string()))?;
-        let spec = *buf.spec();
-        let ch = spec.channels.count().max(1);
-        self.channels = ch;
-        let mut sb = SampleBuffer::<f32>::new(buf.capacity() as u64, spec);
-        sb.copy_interleaved_ref(buf);
-        let s = sb.samples();
-        let n = s.len() / ch;
-        let mut out = vec![Vec::with_capacity(n); ch];
-        for i in 0..n {
-            for (c, o) in out.iter_mut().enumerate() {
-                o.push(s[i * ch + c]);
-            }
-        }
+        let pkt = PacketRef::new(0, Timestamp::new(ts.try_into().unwrap_or(i64::MAX)), Duration::ZERO, data);
+        let buf = dec.decode_ref(&pkt).map_err(|e| CodecError::Decode(e.to_string()))?;
+        let mut out = Vec::new();
+        buf.copy_to_vecs_planar(&mut out);
+        self.channels = out.len();
         Ok(out)
     }
     pub fn reset(&mut self) {
@@ -690,32 +681,30 @@ impl AudioFileSource {
         let mss = MediaSourceStream::new(Box::new(std::io::Cursor::new(bytes.clone())), Default::default());
         let mut hint = Hint::new();
         hint.with_extension(&ext);
-        let probed = symphonia::default::get_probe()
-            .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        let mut format = symphonia::default::get_probe()
+            .probe(&hint, mss, FormatOptions::default(), MetadataOptions::default())
             .map_err(|e| CodecError::Unsupported(e.to_string()))?;
-        let mut format = probed.format;
-        let track = format.default_track().ok_or_else(|| CodecError::Unsupported("no audio track".into()))?.clone();
-        let rate = track.codec_params.sample_rate.unwrap_or(48_000);
+        let track = format.default_track(TrackType::Audio).ok_or_else(|| CodecError::Unsupported("no audio track".into()))?;
+        let track_id = track.id;
+        let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or_else(|| CodecError::Unsupported("no audio track".into()))?.clone();
+        let rate = params.sample_rate.unwrap_or(48_000);
+        // What an encoder added at the ends stays in, as the times of a film's clips are counted.
         let mut dec = symphonia::default::get_codecs()
-            .make(&track.codec_params, &DecoderOptions::default())
+            .make_audio_decoder(&params, &AudioDecoderOptions::default().gapless(false))
             .map_err(|e| CodecError::Unsupported(e.to_string()))?;
         let mut samples: Vec<Vec<f32>> = Vec::new();
-        while let Ok(pkt) = format.next_packet() {
-            if pkt.track_id() != track.id {
+        let mut block: Vec<Vec<f32>> = Vec::new();
+        while let Ok(Some(pkt)) = format.next_packet() {
+            if pkt.track_id != track_id {
                 continue;
             }
             let Ok(buf) = dec.decode(&pkt) else { continue };
-            let spec = *buf.spec();
-            let ch = spec.channels.count().max(1);
+            buf.copy_to_vecs_planar(&mut block);
             if samples.is_empty() {
-                samples = vec![Vec::new(); ch];
+                samples = vec![Vec::new(); block.len()];
             }
-            let mut sb = SampleBuffer::<f32>::new(buf.capacity() as u64, spec);
-            sb.copy_interleaved_ref(buf);
-            for (i, v) in sb.samples().iter().enumerate() {
-                if let Some(c) = samples.get_mut(i % ch) {
-                    c.push(*v);
-                }
+            for (all, one) in samples.iter_mut().zip(&block) {
+                all.extend_from_slice(one);
             }
         }
         if samples.is_empty() {
@@ -723,8 +712,8 @@ impl AudioFileSource {
         }
         let frames = samples[0].len();
         let codec_name = symphonia::default::get_codecs()
-            .get_codec(track.codec_params.codec)
-            .map(|d| d.short_name.to_uppercase())
+            .get_audio_decoder(params.codec)
+            .map(|d| d.codec.info.short_name.to_uppercase())
             .unwrap_or_else(|| ext.to_uppercase());
         let info = MediaInfo {
             name: name.to_string(),
@@ -735,7 +724,7 @@ impl AudioFileSource {
                 sample_rate: rate,
                 channels: samples.len() as u32,
                 codec: codec_name,
-                bits_per_sample: track.codec_params.bits_per_sample,
+                bits_per_sample: params.bits_per_sample,
             }],
             container: ext.to_uppercase(),
             start_timecode: None,

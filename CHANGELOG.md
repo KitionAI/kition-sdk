@@ -16,6 +16,13 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `editorOnly` lists the commands, each with what an agent uses instead. It answered the closest commands by
   spelling, as if the kit could not do the thing at all. The refusal of a command or parameter that has no such
   call says there is nothing; it read "use nothing yet: ...".
+- A damaged sound file is an error of the file and no longer stops the engine. `kition-media-playback` and
+  `kition-media-codecs` decode with symphonia 0.6.1, and `kition-media-playback` reads MP4, QuickTime and
+  Matroska with the SDK's own readers. Some damaged WAV and M4A files were read for ever, and in a page,
+  where nothing catches a panic, others ended the engine with what was not saved.
+- `kition-media-playback` also reads ALAC in CAF, samples that are not compressed in Matroska, A-law and
+  mu-law in QuickTime, and as much as there is of an MP4 or Matroska file that was cut off.
+- `kition-media-isobmff` reads `raw ` in a sound track as samples of eight bits. It took them for a picture.
 
 ## 0.2.12
 

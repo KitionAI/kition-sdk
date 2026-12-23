@@ -1,7 +1,7 @@
 //! Demuxer: parses box structure lazily (headers + `moov`/`moof` only) and builds per-track sample tables.
 
 use crate::bytes::{Cur, FourCc, boxes, find, parse_box_header};
-use crate::codec::{CodecConfig, SampleEntry, parse_sample_entry};
+use crate::codec::{CodecConfig, SampleEntry, parse_sample_entry, unread_sample_entry};
 use crate::error::{Error, Result, invalid};
 use crate::source::ByteSource;
 use std::collections::HashMap;
@@ -587,7 +587,8 @@ fn sample_descriptions(data: &[u8], t: &mut Track, is_qt: bool, limit: usize) ->
     }
     for e in boxes(c.rest()).take(n) {
         let e = e?;
-        t.entries.push(parse_sample_entry(e.kind, e.payload, t.handler, is_qt)?);
+        // One that cannot be read is no reason to refuse the other tracks of the file.
+        t.entries.push(parse_sample_entry(e.kind, e.payload, t.handler, is_qt).or_else(|_| unread_sample_entry(e.kind, e.payload))?);
     }
     Ok(())
 }

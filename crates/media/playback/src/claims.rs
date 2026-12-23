@@ -11,7 +11,8 @@
 use std::cell::{Cell, OnceCell};
 use std::collections::HashSet;
 
-use symphonia::core::codecs::{CODEC_TYPE_ALAC, CODEC_TYPE_VORBIS, CodecParameters};
+use symphonia::core::codecs::audio::AudioCodecParameters;
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_ALAC, CODEC_ID_VORBIS};
 
 use crate::{MediaError, Result};
 
@@ -830,13 +831,13 @@ fn bytewise(mut content: Rest<'_>) -> Look {
 }
 
 /// Checks what a decoder is to be made with against what its codec allows.
-pub(crate) fn codec(params: &CodecParameters) -> Result<()> {
+pub(crate) fn codec(params: &AudioCodecParameters) -> Result<()> {
     let setup = params.extra_data.as_deref().unwrap_or_default();
     answer(match params.codec {
-        CODEC_TYPE_ALAC => alac(Rest { bytes: setup, most: LEAST, steps: &Cell::new(STEPS.1), depth: 0 }),
-        CODEC_TYPE_VORBIS => vorbis(setup),
+        CODEC_ID_ALAC => alac(Rest { bytes: setup, most: LEAST, steps: &Cell::new(STEPS.1), depth: 0 }),
+        CODEC_ID_VORBIS => vorbis(setup),
         _ => {
-            let channels = params.channels.map_or(1, |channels| channels.count() as u64);
+            let channels = params.channels.as_ref().map_or(1, |channels| channels.count() as u64);
             if params.max_frames_per_packet.unwrap_or(0).saturating_mul(channels) > MOST_PLAIN {
                 Err(Stop::Refused("a packet holds more than any does"))
             } else {
@@ -939,6 +940,40 @@ fn vorbis(setup: &[u8]) -> Look {
             // One for each number, or as many as give the entries when each stands with each other.
             let numbers = if kind == 2 { entries * dimensions } else { root(entries, dimensions) };
             bits.skip(numbers * each)?;
+        }
+    }
+    // What it says of times is not used.
+    let times = bits.take(6)? + 1;
+    bits.skip(16 * times)?;
+    for _ in 0..=bits.take(6)? {
+        if bits.take(16)? == 0 {
+            bits.skip(8 + 16 + 16 + 6 + 8)?;
+            let books = bits.take(4)? + 1;
+            bits.skip(8 * books)?;
+        } else {
+            floor(&mut bits)?;
+        }
+    }
+    Ok(())
+}
+
+/// The places a line goes through (specification, 7.2.2). It starts at 0, and there is no line between two
+/// that are the same; a decoder divides by how far they are apart.
+fn floor(bits: &mut Bits<'_>) -> Look {
+    let parts = (0..bits.take(5)?).map(|_| bits.take(4)).collect::<Look<Vec<_>>>()?;
+    let mut sizes = Vec::new();
+    for _ in 0..parts.iter().max().map_or(0, |last| last + 1) {
+        sizes.push(bits.take(3)? + 1);
+        let more = bits.take(2)?;
+        bits.skip(8 * (u64::from(more > 0) + (1 << more)))?;
+    }
+    bits.skip(2)?;
+    let wide = bits.take(4)? as u32;
+    for size in parts.iter().filter_map(|part| sizes.get(*part as usize)) {
+        for _ in 0..*size {
+            if bits.take(wide)? == 0 {
+                return Err(Stop::Refused("a line in it goes nowhere"));
+            }
         }
     }
     Ok(())

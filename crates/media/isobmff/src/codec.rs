@@ -199,7 +199,8 @@ pub enum CodecConfig {
         dec3: Vec<u8>,
     },
     Timecode(TimecodeConfig),
-    /// Anything else; `raw` is the full sample entry payload (after the 8-byte box header).
+    /// Anything else, also a description that cannot be read; `raw` is the full sample entry payload (after the
+    /// 8-byte box header).
     Unknown {
         fourcc: FourCc,
         raw: Vec<u8>,
@@ -890,6 +891,15 @@ fn is_audio_fourcc(f: &[u8; 4]) -> bool {
     )
 }
 
+/// A description of which no more is read than what every one starts with.
+pub(crate) fn unread_sample_entry(format: FourCc, payload: &[u8]) -> Result<SampleEntry> {
+    let mut c = Cur::new(payload, "sample entry");
+    c.skip(6)?;
+    let data_reference_index = c.u16()?;
+    let codec = CodecConfig::Unknown { fourcc: format, raw: payload.to_vec() };
+    Ok(SampleEntry { format, data_reference_index, codec, video: None, audio: None, bitrate: None })
+}
+
 /// Parse one `stsd` entry. `handler` is the track handler type; `is_qt` selects QuickTime
 /// interpretation of the sound description version field.
 pub(crate) fn parse_sample_entry(format: FourCc, payload: &[u8], handler: FourCc, is_qt: bool) -> Result<SampleEntry> {
@@ -915,7 +925,8 @@ pub(crate) fn parse_sample_entry(format: FourCc, payload: &[u8], handler: FourCc
         }
         return Ok(SampleEntry { format, data_reference_index, codec: CodecConfig::Timecode(tc), video: None, audio: None, bitrate: None });
     }
-    let video_like = is_video_fourcc(f) || (handler == b"vide" && !is_audio_fourcc(f));
+    // `raw ` is a picture that is not compressed, and in a sound track samples of eight bits.
+    let video_like = (is_video_fourcc(f) && !(f == b"raw " && handler == b"soun")) || (handler == b"vide" && !is_audio_fourcc(f));
     let audio_like = is_audio_fourcc(f) || (handler == b"soun" && !video_like);
     if video_like {
         let mut v = VideoParams::default();
@@ -1670,6 +1681,18 @@ mod tests {
             let back = roundtrip(&e, qt, b"soun");
             assert_eq!(back.codec, CodecConfig::Pcm(p), "{bits} {float} {be} {qt}");
         }
+    }
+
+    /// `raw ` names both: which one it is, is said by the track it is in.
+    #[test]
+    fn eight_bits_are_a_sound_in_a_sound_track() {
+        let p = PcmConfig { bits: 8, float: false, big_endian: true, signed: false, channels: 2, sample_rate: 48000.0 };
+        let back = roundtrip(&SampleEntry::pcm(p), true, b"soun");
+        assert_eq!(back.format, FourCc(*b"raw "));
+        assert_eq!(back.codec, CodecConfig::Pcm(p));
+        let picture = [&[0; 7][..], &[1], &[0; 16], &[0, 32, 0, 24], &[0; 50]].concat();
+        let picture = parse_sample_entry(FourCc(*b"raw "), &picture, FourCc(*b"vide"), true).unwrap();
+        assert_eq!(picture.video.map(|v| (v.width, v.height)), Some((32, 24)));
     }
 
     #[test]

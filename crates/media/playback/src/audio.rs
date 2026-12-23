@@ -2,17 +2,24 @@
 //!
 //! Opus (Ogg, WebM / Matroska) uses our own decoder; everything else — MP3, AAC (M4A / MP4 / MOV /
 //! ADTS), ALAC, FLAC, WAV, AIFF, CAF, Vorbis, PCM in MP4 / Matroska — goes through symphonia
-//! (MPL-2.0, used unmodified), with gapless trimming on.
+//! (MPL-2.0, used unmodified), with gapless trimming on. MP4, QuickTime and Matroska files are read by
+//! our own readers.
 
 use std::io::Cursor;
 
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{CODEC_TYPE_NULL, DecoderOptions};
+use symphonia::core::audio::Channels;
+use symphonia::core::codecs::audio::well_known::{
+    CODEC_ID_AAC, CODEC_ID_ALAC, CODEC_ID_FLAC, CODEC_ID_MP1, CODEC_ID_MP2, CODEC_ID_MP3, CODEC_ID_PCM_ALAW, CODEC_ID_PCM_F32BE, CODEC_ID_PCM_F32LE,
+    CODEC_ID_PCM_F64BE, CODEC_ID_PCM_F64LE, CODEC_ID_PCM_MULAW, CODEC_ID_PCM_S8, CODEC_ID_PCM_S16BE, CODEC_ID_PCM_S16LE, CODEC_ID_PCM_S24BE,
+    CODEC_ID_PCM_S24LE, CODEC_ID_PCM_S32BE, CODEC_ID_PCM_S32LE, CODEC_ID_PCM_U8, CODEC_ID_VORBIS,
+};
+use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoder, AudioDecoderOptions, CODEC_ID_NULL_AUDIO};
 use symphonia::core::errors::Error as SymError;
-use symphonia::core::formats::FormatOptions;
+use symphonia::core::formats::{FormatOptions, FormatReader, probe::Hint};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
+use symphonia::core::packet::PacketRef;
+use symphonia::core::units::{Duration, Timestamp};
 
 use crate::{Bytes, Container, MediaError, Result, claims};
 
@@ -119,15 +126,14 @@ fn decode_up_to(bytes: &Bytes, limit: Limit) -> Result<Pcm> {
         },
         Container::Matroska => match decode_mkv_opus(bytes, limit) {
             Some(r) => r,
-            None => decode_symphonia(bytes, "mkv", limit),
+            None => {
+                claims::container(bytes)?;
+                guarded(|| read_matroska(bytes, limit))
+            }
         },
         Container::Mp4 => {
-            let mut pcm = decode_symphonia(bytes, "mp4", limit)?;
-            if let Some(range) = aac_presentation(bytes, &pcm) {
-                pcm.samples.copy_within(range.clone(), 0);
-                pcm.samples.truncate(range.len());
-            }
-            Ok(pcm)
+            claims::container(bytes)?;
+            guarded(|| read_mp4(bytes, limit))
         }
         c => decode_symphonia(bytes, c.name(), limit),
     }
@@ -136,9 +142,8 @@ fn decode_up_to(bytes: &Bytes, limit: Limit) -> Result<Pcm> {
 /// A single normal-speed edit selects the audible part of an AAC track.
 /// Apply it only to complete, untrimmed AAC-LC output, never twice if a
 /// decoder has already removed delay or dropped a packet.
-fn aac_presentation(bytes: &Bytes, pcm: &Pcm) -> Option<std::ops::Range<usize>> {
+fn aac_presentation(movie: &kition_media_isobmff::Mp4File, pcm: &Pcm) -> Option<std::ops::Range<usize>> {
     use kition_media_isobmff::{CodecConfig, TrackKind};
-    let movie = kition_media_isobmff::open(bytes.as_slice()).ok()?;
     let mut tracks = movie.tracks.iter().filter(|t| t.kind == TrackKind::Audio);
     let t = tracks.next()?;
     let [edit] = t.edits.as_slice() else { return None };
@@ -258,95 +263,217 @@ fn decode_symphonia(bytes: &Bytes, ext: &str, limit: Limit) -> Result<Pcm> {
     guarded(|| read_symphonia(bytes, ext, limit))
 }
 
-fn read_symphonia(bytes: &Bytes, ext: &str, limit: Limit) -> Result<Pcm> {
+/// The reader of a file's container.
+fn opened(bytes: &Bytes, ext: &str) -> std::result::Result<Box<dyn FormatReader>, SymError> {
     let mss = MediaSourceStream::new(Box::new(Cursor::new(Shared(bytes.clone()))), MediaSourceStreamOptions::default());
     let mut hint = Hint::new();
-    match ext {
-        "unknown" => {}
-        "mp4" => {
-            hint.with_extension("mp4");
-        }
-        e => {
-            hint.with_extension(e);
-        }
+    if ext != "unknown" {
+        hint.with_extension(ext);
     }
-    let opts = FormatOptions { enable_gapless: true, ..Default::default() };
-    let probed = symphonia::default::get_probe().format(&hint, mss, &opts, &MetadataOptions::default()).map_err(|e| match e {
+    symphonia::default::get_probe().probe(&hint, mss, FormatOptions::default(), MetadataOptions::default())
+}
+
+/// How often in a row a reader may answer that something is no packet. One that goes on after a damaged
+/// place finds the next packet soon; one that stays where it is would answer the same for ever.
+const FAILURES: usize = 1_000;
+
+fn read_symphonia(bytes: &Bytes, ext: &str, limit: Limit) -> Result<Pcm> {
+    let mut format = opened(bytes, ext).map_err(|e| match e {
         SymError::Unsupported(_) => MediaError::Unsupported("this audio format".into()),
         other => sym_err(other),
     })?;
-    let mut format = probed.format;
-    let codecs = symphonia::default::get_codecs();
-    // The first track we can decode (a video's audio track follows its video track).
-    let mut found = None;
-    for t in format.tracks().iter().filter(|t| codecs.get_codec(t.codec_params.codec).is_some()) {
-        claims::codec(&t.codec_params)?;
-        if let Ok(decoder) = codecs.make(&t.codec_params, &DecoderOptions::default()) {
-            found = Some((t.id, decoder));
+    let (track, decoder) = decoder_of(format.tracks().iter().filter_map(|t| Some((t.id, t.codec_params.as_ref()?.audio()?.clone()))))?;
+    let mut sound = Decoded::new(decoder, limit);
+    let mut failures = 0;
+    loop {
+        match format.next_packet() {
+            Ok(Some(packet)) => {
+                failures = 0;
+                if packet.track_id == track && !sound.add(&packet.as_packet_ref())? {
+                    break;
+                }
+            }
+            Ok(None) | Err(SymError::IoError(_)) | Err(SymError::ResetRequired) => break,
+            Err(SymError::DecodeError(e)) if failures < FAILURES => {
+                log::debug!("audio demux: {e}");
+                failures += 1;
+            }
+            Err(e) if sound.pcm.samples.is_empty() => return Err(sym_err(e)),
+            Err(_) => break,
+        }
+    }
+    sound.done()
+}
+
+/// WebM / Matroska with a sound that is not Opus: our reader, and a decoder of symphonia.
+fn read_matroska(bytes: &Bytes, limit: Limit) -> Result<Pcm> {
+    let src: &[u8] = bytes;
+    let file = kition_media_matroska::open(src).map_err(|e| MediaError::Corrupt(e.to_string()))?;
+    let (track, decoder) = decoder_of(file.tracks.iter().enumerate().filter_map(|(at, t)| Some((at, coded(t)?))))?;
+    let mut sound = Decoded::new(decoder, limit);
+    for at in 0..file.tracks.get(track).map_or(0, |t| t.samples.len()) {
+        let Ok(data) = file.read_sample(src, track, at) else { continue };
+        if !sound.add(&PacketRef::new(0, Timestamp::ZERO, Duration::ZERO, &data))? {
             break;
         }
     }
-    let (track_id, mut decoder) = found.ok_or(MediaError::Missing("audio track we can decode"))?;
-    let mut out: Vec<f32> = Vec::new();
-    let mut rate = 0;
-    let mut channels = 0u16;
-    let mut buf: Option<SampleBuffer<f32>> = None;
-    loop {
-        let packet = match format.next_packet() {
-            Ok(p) => p,
-            Err(SymError::IoError(_)) | Err(SymError::ResetRequired) => break,
-            Err(SymError::DecodeError(e)) => {
-                log::debug!("audio demux: {e}");
-                continue;
-            }
-            Err(e) => {
-                if out.is_empty() {
-                    return Err(sym_err(e));
-                }
-                break;
-            }
-        };
-        if packet.track_id() != track_id {
-            continue;
+    sound.done()
+}
+
+/// How the sound of a Matroska track is coded, for a decoder.
+fn coded(track: &kition_media_matroska::Track) -> Option<AudioCodecParameters> {
+    use kition_media_matroska::Codec;
+    let audio = track.audio.as_ref()?;
+    let (codec, setup) = match &track.codec {
+        Codec::Vorbis { headers } => (CODEC_ID_VORBIS, [headers.first()?.as_slice(), headers.get(2)?].concat()),
+        // The first block without what says that it is one.
+        Codec::Flac { private } => (CODEC_ID_FLAC, private.get(8..42)?.to_vec()),
+        Codec::Aac { asc } => (CODEC_ID_AAC, asc.clone()),
+        Codec::Mp3 => (CODEC_ID_MP3, Vec::new()),
+        Codec::Mp2 => (CODEC_ID_MP2, Vec::new()),
+        Codec::Pcm { float, big_endian, bits } => (plain(*bits, *float, *big_endian, *bits > 8)?, Vec::new()),
+        _ if track.codec_id == "A_MPEG/L1" => (CODEC_ID_MP1, Vec::new()),
+        _ => return None,
+    };
+    params(codec, setup, audio.sampling_frequency, audio.channels)
+}
+
+/// MP4 and QuickTime: our reader, and a decoder of symphonia.
+fn read_mp4(bytes: &Bytes, limit: Limit) -> Result<Pcm> {
+    let file: &[u8] = bytes;
+    let movie = kition_media_isobmff::open(file).map_err(|e| MediaError::Corrupt(e.to_string()))?;
+    let (track, decoder) = decoder_of(movie.tracks.iter().filter_map(|t| Some((t, described(t)?))))?;
+    // One sample for each channel is a sample of the file when it is not compressed; those that follow one
+    // another are decoded together.
+    let together = if matches!(track.codec(), Some(kition_media_isobmff::CodecConfig::Pcm(_))) { 1 << 14 } else { 0 };
+    let mut sound = Decoded::new(decoder, limit);
+    let mut samples = track.samples.iter().peekable();
+    while let Some(first) = samples.next() {
+        let mut end = first.offset.saturating_add(u64::from(first.size));
+        while let Some(next) = samples.next_if(|next| next.offset == end && end - first.offset < together) {
+            end = end.saturating_add(u64::from(next.size));
         }
-        match decoder.decode(&packet) {
+        let place = usize::try_from(first.offset).ok().zip(usize::try_from(end).ok());
+        let Some(data) = place.and_then(|(start, end)| file.get(start..end)) else { continue };
+        if !sound.add(&PacketRef::new(0, Timestamp::ZERO, Duration::ZERO, data))? {
+            break;
+        }
+    }
+    let mut pcm = sound.done()?;
+    if let Some(range) = aac_presentation(&movie, &pcm) {
+        pcm.samples.copy_within(range.clone(), 0);
+        pcm.samples.truncate(range.len());
+    }
+    Ok(pcm)
+}
+
+/// How the sound of an MP4 track is coded, for a decoder.
+fn described(track: &kition_media_isobmff::Track) -> Option<AudioCodecParameters> {
+    use kition_media_isobmff::CodecConfig;
+    let audio = track.audio()?;
+    let (codec, setup) = match track.codec()? {
+        CodecConfig::Aac(aac) => (CODEC_ID_AAC, aac.asc.clone()),
+        CodecConfig::Alac { cookie } => (CODEC_ID_ALAC, cookie.clone()),
+        // The first block without what says that it is one.
+        CodecConfig::Flac(flac) => (CODEC_ID_FLAC, flac.metadata_blocks.get(4..38)?.to_vec()),
+        CodecConfig::Mp3 => (CODEC_ID_MP3, Vec::new()),
+        CodecConfig::Pcm(pcm) => (plain(pcm.bits, pcm.float, pcm.big_endian, pcm.signed)?, Vec::new()),
+        CodecConfig::Unknown { fourcc, .. } if fourcc.0 == *b"alaw" => (CODEC_ID_PCM_ALAW, Vec::new()),
+        CodecConfig::Unknown { fourcc, .. } if fourcc.0 == *b"ulaw" => (CODEC_ID_PCM_MULAW, Vec::new()),
+        _ => return None,
+    };
+    params(codec, setup, audio.sample_rate, u64::from(audio.channels))
+}
+
+/// Samples that are not compressed.
+fn plain(bits: u16, float: bool, big_endian: bool, signed: bool) -> Option<AudioCodecId> {
+    Some(match (float, bits, big_endian) {
+        (true, 32, false) => CODEC_ID_PCM_F32LE,
+        (true, 32, true) => CODEC_ID_PCM_F32BE,
+        (true, 64, false) => CODEC_ID_PCM_F64LE,
+        (true, 64, true) => CODEC_ID_PCM_F64BE,
+        (false, 8, _) if signed => CODEC_ID_PCM_S8,
+        (false, 8, _) => CODEC_ID_PCM_U8,
+        (false, 16, false) => CODEC_ID_PCM_S16LE,
+        (false, 16, true) => CODEC_ID_PCM_S16BE,
+        (false, 24, false) => CODEC_ID_PCM_S24LE,
+        (false, 24, true) => CODEC_ID_PCM_S24BE,
+        (false, 32, false) => CODEC_ID_PCM_S32LE,
+        (false, 32, true) => CODEC_ID_PCM_S32BE,
+        _ => return None,
+    })
+}
+
+fn params(codec: AudioCodecId, setup: Vec<u8>, rate: f64, channels: u64) -> Option<AudioCodecParameters> {
+    let mut params = AudioCodecParameters::new();
+    params.for_codec(codec).with_sample_rate(rate.round() as u32);
+    // None is what a file says that does not know; a decoder that needs to know refuses it then, and one
+    // that is told there are none divides by it.
+    let channels = u16::try_from(channels).ok()?;
+    if channels > 0 {
+        params.with_channels(Channels::Discrete(channels));
+    }
+    if !setup.is_empty() {
+        params.with_extra_data(setup.into_boxed_slice());
+    }
+    Some(params)
+}
+
+/// A decoder for the first track there is one for (a video's audio track follows its video track).
+fn decoder_of<T>(tracks: impl Iterator<Item = (T, AudioCodecParameters)>) -> Result<(T, Box<dyn AudioDecoder>)> {
+    let codecs = symphonia::default::get_codecs();
+    for (track, params) in tracks.filter(|(_, params)| codecs.get_audio_decoder(params.codec).is_some()) {
+        claims::codec(&params)?;
+        if let Ok(decoder) = codecs.make_audio_decoder(&params, &AudioDecoderOptions::default()) {
+            return Ok((track, decoder));
+        }
+    }
+    Err(MediaError::Missing("audio track we can decode"))
+}
+
+/// What a decoder makes of its packets, one after another.
+struct Decoded {
+    decoder: Box<dyn AudioDecoder>,
+    limit: Limit,
+    pcm: Pcm,
+    block: Vec<f32>,
+}
+
+impl Decoded {
+    fn new(decoder: Box<dyn AudioDecoder>, limit: Limit) -> Self {
+        Self { decoder, limit, pcm: Pcm::default(), block: Vec::new() }
+    }
+
+    /// Decodes a packet. Answers whether those after it can be decoded.
+    fn add(&mut self, packet: &PacketRef<'_>) -> Result<bool> {
+        match self.decoder.decode_ref(packet) {
             Ok(decoded) => {
-                let spec = *decoded.spec();
-                let ch = spec.channels.count() as u16;
-                if rate == 0 {
-                    if spec.rate > claims::MOST_RATE {
+                let (rate, channels) = (decoded.spec().rate(), decoded.spec().channels().count() as u16);
+                if self.pcm.rate == 0 {
+                    if rate > claims::MOST_RATE {
                         return Err(MediaError::Corrupt("no sound has so many samples a second".into()));
                     }
-                    rate = spec.rate;
-                    channels = ch;
+                    (self.pcm.rate, self.pcm.channels) = (rate, channels);
                 }
-                if ch != channels || decoded.frames() == 0 {
-                    continue;
+                if channels == self.pcm.channels && decoded.frames() > 0 {
+                    decoded.copy_to_vec_interleaved(&mut self.block);
+                    self.limit.make_room(&mut self.pcm.samples, self.block.len(), self.pcm.rate, usize::from(channels))?;
+                    self.pcm.samples.extend_from_slice(&self.block);
                 }
-                let need = decoded.capacity() as u64;
-                if buf.as_ref().is_none_or(|b| (b.capacity() as u64) < need * ch as u64) {
-                    buf = Some(SampleBuffer::<f32>::new(need, spec));
-                }
-                if let Some(b) = buf.as_mut() {
-                    b.copy_interleaved_ref(decoded);
-                    limit.make_room(&mut out, b.samples().len(), rate, usize::from(channels))?;
-                    out.extend_from_slice(b.samples());
-                }
+                Ok(true)
             }
-            Err(SymError::DecodeError(e)) => log::debug!("audio decode: {e}"),
-            Err(SymError::IoError(_)) => continue,
-            Err(e) => {
-                if out.is_empty() {
-                    return Err(sym_err(e));
-                }
-                break;
-            }
+            Err(SymError::DecodeError(_) | SymError::IoError(_)) => Ok(true),
+            Err(e) if self.pcm.samples.is_empty() => Err(sym_err(e)),
+            Err(_) => Ok(false),
         }
     }
-    if rate == 0 {
-        return Err(MediaError::Corrupt("no audio could be decoded".into()));
+
+    fn done(self) -> Result<Pcm> {
+        if self.pcm.rate == 0 {
+            return Err(MediaError::Corrupt("no audio could be decoded".into()));
+        }
+        Ok(Pcm { channels: self.pcm.channels.max(1), ..self.pcm })
     }
-    Ok(Pcm { rate, channels: channels.max(1), samples: out })
 }
 
 /// Sample rate, channels and frame count from symphonia's container probe (no decoding).
@@ -356,18 +483,12 @@ pub(crate) fn probe_symphonia(bytes: &Bytes, ext: &str) -> Option<(String, u32, 
 }
 
 fn ask_symphonia(bytes: &Bytes, ext: &str) -> Option<(String, u32, u16, Option<u64>)> {
-    let mss = MediaSourceStream::new(Box::new(Cursor::new(Shared(bytes.clone()))), MediaSourceStreamOptions::default());
-    let mut hint = Hint::new();
-    if ext != "unknown" {
-        hint.with_extension(ext);
-    }
-    let opts = FormatOptions { enable_gapless: true, ..Default::default() };
-    let probed = symphonia::default::get_probe().format(&hint, mss, &opts, &MetadataOptions::default()).ok()?;
+    let format = opened(bytes, ext).ok()?;
     let codecs = symphonia::default::get_codecs();
-    let t = probed.format.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL)?;
-    let p = &t.codec_params;
-    let name = codecs.get_codec(p.codec).map(|d| d.short_name.to_string()).unwrap_or_else(|| "unknown".into());
-    Some((name, p.sample_rate.unwrap_or(0), p.channels.map(|c| c.count() as u16).unwrap_or(0), p.n_frames))
+    let of = |t: &symphonia::core::formats::Track| t.codec_params.as_ref()?.audio().filter(|p| p.codec != CODEC_ID_NULL_AUDIO).cloned();
+    let (p, frames) = format.tracks().iter().find_map(|t| Some((of(t)?, t.num_frames)))?;
+    let name = codecs.get_audio_decoder(p.codec).map(|d| d.codec.info.short_name.to_string()).unwrap_or_else(|| "unknown".into());
+    Some((name, p.sample_rate.unwrap_or(0), p.channels.map(|c| c.count() as u16).unwrap_or(0), frames))
 }
 
 /// Interleaved PCM resampled (linear) to `rate`.

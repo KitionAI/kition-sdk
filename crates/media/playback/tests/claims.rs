@@ -181,7 +181,12 @@ fn longer(id: u32, content: &[u8], length: u64) -> Vec<u8> {
 
 /// A Matroska file: how fast its clock is, how its sound is coded, and what is in its cluster.
 fn matroska(clock: u64, codec: &[u8], setup: &[u8], cluster: &[u8]) -> Bytes {
-    let sound = [element(0xB5, &f64::from(RATE).to_be_bytes()), element(0x9F, &[1])].concat();
+    matroska_of(1, clock, codec, setup, cluster)
+}
+
+/// The same with so many channels.
+fn matroska_of(channels: u8, clock: u64, codec: &[u8], setup: &[u8], cluster: &[u8]) -> Bytes {
+    let sound = [element(0xB5, &f64::from(RATE).to_be_bytes()), element(0x9F, &[channels])].concat();
     let track =
         [element(0xD7, &[1]), element(0x73C5, &[1]), element(0x83, &[2]), element(0x86, codec), element(0x63A2, setup), element(0xE1, &sound)];
     let parts = [
@@ -350,4 +355,130 @@ fn a_file_is_gone_through_once() {
         assert!(decode_within(&bytes, 1.0).is_err(), "{name}");
         assert!(started.elapsed().as_secs() < 30, "{name}: {:?}", started.elapsed());
     }
+}
+
+/// AAC in frames that say how many bands of frequencies they have.
+fn aac(bands: u64) -> Bytes {
+    // One channel, a long window, nothing in any band.
+    let sections = [(0, 4), (31, 5), (31, 5), (1, 5)];
+    let sections = if bands == 63 { &sections[..] } else { &[(0, 4), (bands, 5)] };
+    let sound = [&[(0, 7), (100, 8), (0, 4), (bands, 6), (0, 1)], sections, &[(0, 3), (7, 3)]].concat();
+    let sound = packed(&sound, false);
+    let length = sound.len() as u64 + 7;
+    let start = packed(&[(0xFFF1, 16), (1, 2), (3, 4), (0, 1), (1, 3), (0, 4), (length, 13), (0x7FF, 11), (0, 2)], false);
+    Arc::new([start, sound].concat().repeat(4))
+}
+
+/// One code book, and a floor whose line goes from 0 to `place` first.
+fn floor(place: u64) -> Bytes {
+    let book = [(1, 16), (1, 24), (0, 2), (0, 5), (0, 4)];
+    let floor = [(0, 6), (0, 16), (0, 6), (1, 16), (1, 5), (0, 4), (0, 3), (0, 2), (0, 8), (0, 2), (4, 4), (place, 4)];
+    vorbis(&[&book[..], &floor].concat())
+}
+
+/// What the program itself stopped at, caught: in a page nothing catches it.
+fn is_caught(answer: &Result<kition_media_playback::audio::Pcm, MediaError>) -> bool {
+    matches!(answer, Err(MediaError::Corrupt(why)) if why == "the sound is not as its header says")
+}
+
+/// Each of these once stopped the program, or had it read the same place for ever.
+#[test]
+fn what_a_decoder_would_stop_at_is_refused() {
+    let line = |place| decode(&floor(place)).unwrap_err().to_string();
+    assert!(line(0).contains("a line in it goes nowhere"), "{}", line(0));
+    assert!(!line(5).contains("the header says"), "{}", line(5));
+    assert_eq!(decode(&aac(20)).unwrap().frames(), 4 * 1_024);
+    // One that says its samples have no size, and holds a hundred.
+    assert_eq!(decode(&riff(&[format(1, 1, RATE, 0, 16, &[]), chunk(b"data", &[0; 200])])).unwrap().frames(), 100);
+    let far = |kind: &[u8], from| changed(kind, from, &0xFFFF_FFF0u32.to_be_bytes());
+    for (name, frames, bytes) in [
+        ("more bands than there are", None, aac(63)),
+        ("two channels in a block for one", None, riff(&[format(0x11, 2, RATE, 75, 4, &[2, 0, 68, 0]), chunk(b"data", &[0; 750])])),
+        ("a place far away in MP4", None, far(b"stco", 12)),
+        ("less than a sample", Some(0), matroska(1_000_000, b"A_PCM/INT/LIT", &[], &element(0xA3, &[0x81, 0, 0, 0, 1]))),
+        ("no channels, and nothing else that says how many", None, matroska_of(0, 1_000_000, b"A_AAC", &[], &element(0xA3, &[0x81, 0, 0, 0, 1]))),
+    ] {
+        let started = std::time::Instant::now();
+        let answer = decode_within(&bytes, 1.0);
+        assert!(!is_caught(&answer), "{name}");
+        assert_eq!(answer.ok().map(|pcm| pcm.frames()), frames, "{name}");
+        assert!(started.elapsed().as_secs() < 10, "{name}: {:?}", started.elapsed());
+    }
+}
+
+/// How the picture of a film is coded is nothing to its sound.
+#[test]
+fn a_film_is_heard_whatever_its_picture_is() {
+    let sound = decode(&Arc::new(film())).unwrap();
+    for bytes in [&[0xFF; 8][..], &[0; 8]] {
+        assert_eq!(decode(&changed(b"avcC", 4, bytes)).unwrap(), sound);
+    }
+}
+
+/// Matroska that was cut off is heard as far as it goes, and samples that are not compressed are heard.
+#[test]
+fn matroska_is_heard_as_far_as_it_goes() {
+    let whole = flac_in_matroska(1_000_000, &[]);
+    let cut = Arc::new(whole[..whole.len() - 10].to_vec());
+    assert_eq!(decode(&cut).unwrap().frames(), 9_600);
+    let track = [element(0xD7, &[1]), element(0x83, &[2]), element(0x86, b"A_PCM/INT/LIT")].concat();
+    let sound = element(0xE1, &[element(0xB5, &f64::from(RATE).to_be_bytes()), element(0x9F, &[2]), element(0x6264, &[16])].concat());
+    let parts = [
+        element(0x1549_A966, &element(0x2A_D7B1, &1_000_000u64.to_be_bytes())),
+        element(0x1654_AE6B, &element(0xAE, &[track, sound].concat())),
+        element(0x1F43_B675, &[element(0xE7, &[0]), element(0xA3, &[0x81, 0, 0, 0, 0, 0x40, 0, 0xC0, 0, 0x20, 0, 0])].concat()),
+    ];
+    let file = [element(0x1A45_DFA3, &element(0x4282, b"matroska")), element(0x1853_8067, &parts.concat())].concat();
+    let pcm = decode(&Arc::new(file)).unwrap();
+    assert_eq!((pcm.rate, pcm.channels, &pcm.samples[..]), (RATE, 2, &[0.5, -0.5, 0.25, 0.0][..]));
+}
+
+/// Good files with some bytes changed at random, the same ones each time: an error of the file or a sound,
+/// and never a stop of the program.
+#[test]
+fn a_damaged_file_stops_nothing() {
+    let notes = [comments(5, b"A=one"), b"more".to_vec()].concat();
+    let plain = described(b"lpcm", 48_000.0, 2, 1, 1, 16);
+    let files = [
+        riff(&[format(1, 2, RATE, 4, 16, &[]), chunk(b"data", &[7; 400])]),
+        riff(&[format(0x11, 2, RATE, 72, 4, &[2, 0, 65, 0]), chunk(b"data", &[7; 720])]),
+        riff(&[format(2, 1, RATE, 71, 4, &[2, 0, 130, 0]), chunk(b"data", &[1; 710])]),
+        aiff([0x40, 0x0E, 0xBB, 0x80, 0, 0, 0, 0, 0, 0]),
+        caf(&plain, &[caf_chunk(b"data", &[0; 204])]),
+        alac(64, 16, 2, RATE),
+        flac(&[], 4, &notes),
+        ogg(&notes),
+        flac_in_matroska(1_000_000, &[]),
+        floor(5),
+        aac(20),
+        Arc::new(film()),
+    ];
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = |below: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as usize % below
+    };
+    let started = std::time::Instant::now();
+    for round in 0..1_800 {
+        let mut bytes = files[round % files.len()].to_vec();
+        for _ in 0..=next(5) {
+            // Half of them near the start, where a file says what it is.
+            let reach = if next(2) == 0 { bytes.len().min(200) } else { bytes.len() };
+            let at = next(reach);
+            match next(5) {
+                0 => bytes[at] = 0xFF,
+                1 => bytes[at] = 0,
+                2 => bytes[at] ^= 1 << next(8),
+                3 => bytes[at] = next(256) as u8,
+                _ => drop(bytes.drain(at..(at + 1 + next(20)).min(reach))),
+            }
+            bytes.push(0);
+        }
+        let bytes = Arc::new(bytes);
+        assert!(!is_caught(&decode_within(&bytes, 1.0)), "round {round}");
+        let _ = kition_media_playback::probe(&bytes);
+    }
+    assert!(started.elapsed().as_secs() < 120, "{:?}", started.elapsed());
 }
