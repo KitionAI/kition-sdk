@@ -15,8 +15,12 @@ import { KitEngineRefusal, UNSUPPORTED_REASON } from './engine/refusal'
 /** What an agent's command brings: its attachments, and the params the engine runs once they are kept. */
 export type AgentAttachments = {
   files: ReadonlyArray<{ bytes: ArrayBuffer | Uint8Array; mime: string; name?: string }>
-  /** The command's params with each file's reference in place of its bytes, in the order of `files`. */
-  params: (assets: AssetRef[]) => Record<string, unknown>
+  /**
+   * The command's params with each file's reference in place of its bytes, in the order of `files`. A
+   * kit whose engine reads the file itself (one that decodes sound) hands it over here: the command
+   * runs once this is settled, and not at all when it fails.
+   */
+  params: (assets: AssetRef[]) => Record<string, unknown> | Promise<Record<string, unknown>>
 }
 
 /**

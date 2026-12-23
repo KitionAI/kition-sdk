@@ -114,7 +114,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   them with `useKitSession`'s `agentObjectScopes`; otherwise the batch holds the whole document.
 - `useKitSession`'s `agentAttachments`: an agent's command that brings an attachment has the host keep
   its bytes and runs with the `kition-asset:` reference, in a run, a batch and a draft. A host
-  without `asset.put` and `asset.get` refuses it and says why.
+  without `asset.put` and `asset.get` refuses it and says why. Its `params` may answer a promise, for a
+  kit that hands the file to its engine first (sound that is decoded there).
 - `<prefix>_export` writes a file of any size and several files of one export (a song's stems), headless
   and from an open editor: a command answers its files as `outputs`, and Kition takes their bytes in
   chunks of at most 8 MiB (Kit Process Protocol `file.takeOutput`, a feature a kit lists in

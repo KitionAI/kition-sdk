@@ -142,6 +142,10 @@ const SESSION: KitSessionOptions = {
 }
 ```
 
+`params` may answer a promise: a kit whose engine reads the file itself, as one that decodes sound,
+hands the bytes to the `engine` it is given (the document's, or the draft's) before the command runs,
+and a file the engine refuses fails the step with the engine's reason.
+
 It runs so in an `ai/run`, a `model/batch` and a premise plan, on the document and on the agent's
 draft. Without both services the step fails with the reason `unsupported` and says that the host
 keeps no attachments (K4); nothing of it ran. A person's command and the host's own change are never

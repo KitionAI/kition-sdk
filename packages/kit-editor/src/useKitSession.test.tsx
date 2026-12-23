@@ -1028,6 +1028,34 @@ describe('useKitSession', () => {
       expect(draftEngine.execute).toHaveBeenCalledWith('layer.new', engineParams, expect.objectContaining({ kind: 'agent' }))
     })
 
+    it('waits for a kit that hands the file to its engine, and runs nothing when the engine refuses it', async () => {
+      const order: string[] = []
+      const handing = (refused: boolean): KitSessionOptions['agentAttachments'] => (_id, params, engine) => ({
+        files: [{ bytes: new TextEncoder().encode(String(params.data)), mime: 'text/plain' }],
+        params: async ([kept]) => {
+          await Promise.resolve()
+          order.push(`given to ${engine === undefined ? 'none' : 'the engine'}`)
+          if (refused) throw new Error('unsupported-format: this is no sound')
+          return { asset: kept }
+        },
+      })
+      const good = await keeping(both, { agentAttachments: handing(false) })
+      good.session.run.mockImplementation(async () => {
+        order.push('run')
+        return null
+      })
+      await act(async () => {
+        await good.hostPeer.request('ai/run', { steps: [given], save: false })
+      })
+      expect(order).toEqual(['given to the engine', 'run'])
+      expect(good.session.run.mock.calls[0]?.[1]).toEqual({ asset: { asset: `kition-asset:${HASH}`, mime: 'text/plain', size: 2 } })
+
+      const bad = await keeping(both, { agentAttachments: handing(true) })
+      const failure = (await act(async () => bad.hostPeer.request('ai/run', { steps: [given], save: false }).catch((error: unknown) => error))) as KitRpcError
+      expect(failure.message).toContain('this is no sound')
+      expect(bad.session.run).not.toHaveBeenCalled()
+    })
+
     it('refuses the command and says why where the host keeps no attachments, or cannot give them back', async () => {
       for (const services of [[], ['service:asset.put'], ['service:asset.get']]) {
         const { hostPeer, session, put, batch } = await keeping(services)
