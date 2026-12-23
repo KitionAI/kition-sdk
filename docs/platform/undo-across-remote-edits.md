@@ -26,6 +26,13 @@ of the scope, so a group stays one step when they arrive while it is open,
 also when they touch what the group changed (M12b). A scope keeps its last
 100 steps; a new step clears the scope's redo stack.
 
+An edit made of several transactions, one of which is refused, takes the open
+group back with `cancel_undo_group` instead of ending it and undoing it: the
+state, the version, the log and both scopes' stacks are what they were before
+the group, so nothing of it can be redone and what could be redone still can.
+It is refused when changes came in from elsewhere while the group was open;
+the group is then ended and undone, which keeps them.
+
 ## Taking a step back
 
 Undo pops the scope's top step and applies, as one new change of the scope's

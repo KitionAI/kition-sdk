@@ -274,6 +274,25 @@ fn the_persons_undo_and_the_agents_undo_take_back_only_their_own_steps() {
 /// A kit that keeps its own undo labels beside the KDM state's history (kition-scene) reads which
 /// steps an undo took: one whose shape another session deleted is passed over, and the one below
 /// it taken back, two steps off the stack (case sdk.model.undo-outcome/session-steps).
+/// Several transactions that are one edit, one of which was refused: the view goes back with the
+/// KDM state, nothing of it can be redone, and what was undone before still can be.
+#[test]
+fn a_cancelled_undo_group_takes_the_view_back() {
+    let mut a = first();
+    let shape = ids(&a)[0].clone();
+    a.execute(&person("a"), |_, tx| Ok(tx.set(&shape, "color", json!("black"))?)).unwrap();
+    assert!(a.undo().unwrap().0);
+    let (version, view) = (a.version(), Toy::load(a.kdm_state(), a.blobs()).unwrap());
+    a.begin_undo_group().unwrap();
+    a.execute(&person("a"), |_, tx| add_shape(tx, 5.0, "green")).unwrap();
+    a.execute(&person("a"), |_, tx| Ok(tx.set(&shape, "color", json!("white"))?)).unwrap();
+    assert_eq!(a.cancel_undo_group().unwrap(), Damage::Full);
+    assert_eq!((a.version(), a.model()), (version, &view));
+    assert_view_follows_kdm_state(&a);
+    assert!(a.redo().unwrap().0);
+    assert_eq!(a.model().shapes[0].color, "black");
+}
+
 #[test]
 fn an_undo_through_the_session_answers_the_steps_it_passed_over_and_took_back() {
     let mut a = first();

@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `KdmState::cancel_undo_group` and `KitSession::cancel_undo_group` take the open undo group back as
+  if it had never been opened, for an edit of several transactions one of which was refused: an undo
+  of the ended group left the half edit on the redo stack, in place of what could be redone before.
 - The steps a failed `<prefix>_run` took back (`rolledBack`) tell their times in seconds, as the
   steps of a run that finished do, also at the agent port of an embedded editor
   (`@kition/kit-editor`), where the steps that stay (`completed`) of a failed run were in ticks too.
