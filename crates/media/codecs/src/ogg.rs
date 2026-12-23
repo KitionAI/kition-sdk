@@ -1,9 +1,8 @@
-//! Ogg audio source (`kition-media-ogg` demux): Ogg Opus with our Opus decoder and Ogg Vorbis with the
-//! bootstrap Vorbis decoder.
+//! Ogg audio source (`kition-media-ogg` demux): Ogg Opus and Ogg Vorbis.
 //!
 //! Opus (RFC 7845): packet positions come from granule positions and TOC durations
 //! ([`kition_media_ogg::OpusTiming`]); the pre-skip samples land before 0 and are never returned, the
-//! final page's end trimming is applied, and random access decodes [`crate::audio::OPUS_PRE_ROLL`]
+//! final page's end trimming is applied, and random access decodes [`OPUS_PRE_ROLL`]
 //! of preceding packets first (so a seek gives the same samples as continuous playback).
 //!
 //! Vorbis: decoded once when opened (audio files are small next to video), aligned to the granule
@@ -15,11 +14,12 @@ use std::sync::{Arc, Mutex};
 
 use kition_media_frame::{AudioBuffer, VideoFrame};
 use kition_media_ogg::{Codec, OggFile, OpusTiming};
+use kition_media_sound::{Aac, Coded, OPUS_PRE_ROLL, OPUS_RATE, PacketDecoder};
 use kition_media_source::{AudioStreamInfo, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, SharedSource};
 use kition_media_time::Tick;
 
 use crate::CodecError;
-use crate::audio::{OPUS_PRE_ROLL, OPUS_RATE, PacketDecoder, read_resampled};
+use crate::audio::read_resampled;
 
 impl kition_media_ogg::ByteSource for crate::Src {
     fn len(&self) -> u64 {
@@ -144,12 +144,12 @@ impl OggSource {
             let from = timing.starts.partition_point(|&x| x <= timing.starts[i] - OPUS_PRE_ROLL as i64).saturating_sub(1);
             for j in from..i {
                 if let Ok(prev) = read(j) {
-                    let _ = d.decode(&prev, 0);
+                    let _ = d.decode(&prev);
                 }
             }
         }
         let data = read(i)?;
-        let r = st.decoder.as_mut().ok_or_else(|| CodecError::Decode("no audio decoder".into()))?.decode(&data, 0);
+        let r = st.decoder.as_mut().ok_or_else(|| CodecError::Decode("no audio decoder".into()))?.decode(&data);
         st.last_decoded = Some(i);
         let p = Arc::new(r.unwrap_or_default());
         st.packets.insert(i, p.clone());
@@ -164,21 +164,18 @@ impl OggSource {
 
 /// Decode a Vorbis stream fully, aligned to its granule positions.
 fn decode_vorbis(file: &OggFile, bytes: &crate::Src, s: usize) -> crate::Result<(u32, Vec<Vec<f32>>)> {
-    use symphonia::core::codecs::audio::well_known::CODEC_ID_VORBIS;
     let st = &file.streams[s];
-    if st.headers.len() < 3 {
-        return Err(CodecError::Decode("Vorbis: missing header packets".into()));
-    }
-    let vi = kition_media_ogg::VorbisInfo::parse(&st.headers[0]).ok_or_else(|| CodecError::Decode("Vorbis: bad identification header".into()))?;
-    let mut extra = st.headers[0].clone();
-    extra.extend_from_slice(&st.headers[2]);
-    let mut dec = PacketDecoder::new(CODEC_ID_VORBIS, vi.sample_rate, Some(extra))?;
+    let vi = st.headers.first().and_then(|header| kition_media_ogg::VorbisInfo::parse(header));
+    let vi = vi.ok_or_else(|| CodecError::Decode("Vorbis: bad identification header".into()))?;
+    let coded = Coded::vorbis(&st.headers, vi.sample_rate, vi.channels.into());
+    let coded = coded.ok_or_else(|| CodecError::Decode("Vorbis: missing header packets".into()))?;
+    let mut dec = coded.decoder(Aac::Ours)?;
     let ch = vi.channels.max(1) as usize;
     let mut out: Vec<Vec<f32>> = vec![Vec::new(); ch];
     let mut lead: Option<i64> = None;
     for (i, p) in st.packets.iter().enumerate() {
         let data = file.read_packet(bytes, s, i).map_err(|e| CodecError::Container(e.to_string()))?;
-        if let Ok(pcm) = dec.decode(&data, 0) {
+        if let Ok(pcm) = dec.decode(&data) {
             for (c, o) in out.iter_mut().enumerate() {
                 if let Some(src) = pcm.get(c) {
                     o.extend_from_slice(src);
@@ -272,7 +269,7 @@ impl MediaSource for OggSource {
     }
 }
 
-/// Ogg Opus / Vorbis; other Ogg codecs (FLAC) fall through to the bootstrap audio opener.
+/// Ogg Opus / Vorbis; other Ogg codecs (FLAC) fall through to the opener of sound files.
 fn handles(head: &[u8]) -> bool {
     sniff(head) && (head.windows(8).any(|w| w == b"OpusHead") || head.windows(7).any(|w| w == b"\x01vorbis"))
 }

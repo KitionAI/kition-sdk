@@ -1,0 +1,332 @@
+//! A decoder for each kind of sound: what is in a packet, channel by channel.
+
+use kition_media_isobmff::PcmConfig;
+use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
+use symphonia::core::errors::Error as SymError;
+use symphonia::core::packet::PacketRef;
+use symphonia::core::units::{Duration, Timestamp};
+
+use crate::{Error, Result, claims, guarded, pcm};
+
+/// Opus always decodes at 48 kHz (RFC 7845 §5.1: the input rate in the header is informational).
+pub const OPUS_RATE: u32 = 48_000;
+
+/// Opus pre-roll decoded before a random-access target, in 48 kHz frames: 320 ms.
+///
+/// The containers' 80 ms (RFC 7845 §4.6, Matroska `SeekPreRoll`) is enough to sound right, but the
+/// CELT energy predictor converges only ~24 dB per 80 ms: measured against a continuous decode, a
+/// cold start 80 ms early is ~26 dB off, 320 ms early ~89 dB (float-exact). Seeking must give the
+/// same samples as playback (render caches, scrubbing), so we pay the extra few packets.
+pub const OPUS_PRE_ROLL: u32 = 4 * 3840;
+
+/// Which AAC decoder is asked first; the other one gets what the first does not know. Their samples need
+/// not be the same to the bit, so a program that saved or exported a sound with one stays with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aac {
+    /// Our own: AAC-LC with any channels, and the AAC-LC core of HE-AAC.
+    Ours,
+    /// That of symphonia: AAC-LC with one or two channels.
+    Theirs,
+}
+
+enum Inner {
+    /// Our own AAC-LC decoder. `up` interpolates HE-AAC's core to the output rate (see [`Upsample2x`]).
+    Aac { dec: Box<kition_media_aac::Decoder>, asc: Vec<u8>, up: Option<Box<Upsample2x>> },
+    /// AAC whose configuration arrives with the first frame (ADTS / LATM).
+    AacPending,
+    /// Our own Opus decoder (always 48 kHz output; pre-skip is left to container timestamps).
+    /// `order` maps output channel → decoded channel (Vorbis → WAV/SMPTE order for surround).
+    Opus { dec: Box<kition_media_opus::Decoder>, order: Option<&'static [usize]> },
+    /// Our AC-3 decoder (ATSC A/52).
+    Ac3(Box<kition_media_ac3::Decoder>),
+    /// Samples that are not compressed.
+    Pcm(PcmConfig),
+    /// MPEG audio, ALAC, FLAC, Vorbis and the rest.
+    Symphonia(Box<dyn AudioDecoder>),
+}
+
+/// A packet decoder producing planar f32. [`crate::Coded::decoder`] makes the one for a track.
+pub struct PacketDecoder {
+    inner: Inner,
+    rate: u32,
+}
+
+impl PacketDecoder {
+    fn of(inner: Inner) -> Self {
+        Self { inner, rate: 0 }
+    }
+
+    /// A decoder of symphonia, once what it is set up with was looked at. `gapless`: a packet says how much
+    /// of it an encoder added, and that is left out.
+    pub(crate) fn theirs(params: &AudioCodecParameters, gapless: bool) -> Result<Self> {
+        let codecs = symphonia::default::get_codecs();
+        if codecs.get_audio_decoder(params.codec).is_none() {
+            return Err(Error::Unsupported("no decoder for this kind of sound".into()));
+        }
+        claims::codec(params)?;
+        let options = AudioDecoderOptions::default().gapless(gapless);
+        let decoder = guarded(|| codecs.make_audio_decoder(params, &options).map_err(|e| Error::Unsupported(e.to_string())))?;
+        Ok(Self::of(Inner::Symphonia(decoder)))
+    }
+
+    /// AAC-LC and the AAC-LC core of HE-AAC (v1/v2), by our decoder. `sample_rate` is the stream's output
+    /// rate: when it is twice the core rate (HE-AAC, see [`aac_output_rate`]) the decoded core is
+    /// upsampled to it.
+    pub fn aac(asc: &[u8], sample_rate: u32) -> Result<Self> {
+        let dec = kition_media_aac::Decoder::new(asc).map_err(|e| Error::Unsupported(format!("AAC: {e}")))?;
+        let up = upsamples_core(dec.sample_rate(), sample_rate).then(|| Box::new(Upsample2x::new(dec.channels())));
+        Ok(Self::of(Inner::Aac { dec: Box::new(dec), asc: asc.to_vec(), up }))
+    }
+
+    /// Opus from an `OpusHead` (Matroska `CodecPrivate`, Ogg) or a `dOps` box payload. Output is
+    /// 48 kHz; pre-skip is *not* trimmed here (Matroska `CodecDelay` / MP4 edit lists do that).
+    pub fn opus(head: kition_media_opus::OpusHead) -> Result<Self> {
+        let dec = kition_media_opus::Decoder::from_head(head, OPUS_RATE).map_err(|e| Error::Unsupported(format!("Opus: {e}")))?;
+        let order = dec.head().wav_order();
+        Ok(Self::of(Inner::Opus { dec: Box::new(dec), order }))
+    }
+
+    /// AC-3 (ATSC A/52).
+    pub(crate) fn ac3() -> Self {
+        Self::of(Inner::Ac3(Box::new(kition_media_ac3::Decoder::new())))
+    }
+
+    pub(crate) fn pcm(config: PcmConfig) -> Self {
+        Self::of(Inner::Pcm(config))
+    }
+
+    /// AAC configured by [`Self::ensure_aac`] from in-band headers (ADTS, LATM).
+    pub fn lazy_aac() -> Self {
+        Self::of(Inner::AacPending)
+    }
+
+    /// (Re)configure for the AudioSpecificConfig `asc` unless it is the current one.
+    pub fn ensure_aac(&mut self, asc: &[u8]) -> Result<()> {
+        if let Inner::Aac { asc: cur, .. } = &self.inner
+            && cur == asc
+        {
+            return Ok(());
+        }
+        let dec = kition_media_aac::Decoder::new(asc).map_err(|e| Error::Unsupported(format!("AAC: {e}")))?;
+        self.inner = Inner::Aac { dec: Box::new(dec), asc: asc.to_vec(), up: None };
+        Ok(())
+    }
+
+    /// The samples a second of the packet decoded last; 0 before the first.
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    /// Decode one packet into planar channels.
+    pub fn decode(&mut self, data: &[u8]) -> Result<Vec<Vec<f32>>> {
+        self.packet(&PacketRef::new(0, Timestamp::ZERO, Duration::ZERO, data))
+    }
+
+    /// The same for a packet that says what an encoder added to it.
+    pub(crate) fn packet(&mut self, packet: &PacketRef<'_>) -> Result<Vec<Vec<f32>>> {
+        let bad = Error::Packet;
+        let (rate, out) = match &mut self.inner {
+            Inner::Aac { dec, up, .. } => {
+                let out = dec.decode(packet.data).map_err(|e| bad(e.to_string()))?;
+                match up {
+                    Some(up) => (dec.sample_rate() * 2, up.process(out)),
+                    None => (dec.sample_rate(), out),
+                }
+            }
+            Inner::AacPending => return Err(bad("AAC: no configuration yet".into())),
+            Inner::Opus { dec, order } => {
+                // A corrupt packet is concealed like a lost one (keeps timing and decoder state).
+                let mut out = match dec.decode(Some(packet.data)) {
+                    Ok(o) => o,
+                    Err(_) => dec.decode(None).map_err(|e| bad(e.to_string()))?,
+                };
+                if let Some(order) = order {
+                    out = order.iter().map(|&c| std::mem::take(&mut out[c])).collect();
+                }
+                (OPUS_RATE, out)
+            }
+            Inner::Ac3(d) => {
+                // a packet may hold several syncframes (MP4 / Matroska)
+                let mut out: Vec<Vec<f32>> = Vec::new();
+                let mut rate = 0;
+                let mut p = 0;
+                while p < packet.data.len() {
+                    let f = d.decode(&packet.data[p..]).map_err(|e| bad(e.to_string()))?;
+                    p += f.header.frame_bytes;
+                    if out.is_empty() {
+                        rate = f.header.sample_rate;
+                        out = f.channels;
+                    } else {
+                        for (o, c) in out.iter_mut().zip(f.channels) {
+                            o.extend(c);
+                        }
+                    }
+                }
+                (rate, out)
+            }
+            Inner::Pcm(config) => (config.sample_rate.round() as u32, pcm::decode_pcm(packet.data, config)),
+            Inner::Symphonia(decoder) => guarded(|| {
+                let decoded = decoder.decode_ref(packet).map_err(|e| match e {
+                    SymError::DecodeError(_) | SymError::IoError(_) => Error::Packet(e.to_string()),
+                    SymError::Unsupported(what) => Error::Unsupported(what.to_string()),
+                    other => Error::Corrupt(other.to_string()),
+                })?;
+                let mut out: Vec<Vec<f32>> = Vec::new();
+                decoded.copy_to_vecs_planar(&mut out);
+                Ok::<_, Error>((decoded.spec().rate(), out))
+            })?,
+        };
+        self.rate = rate;
+        Ok(out)
+    }
+
+    pub fn reset(&mut self) {
+        match &mut self.inner {
+            Inner::Aac { dec, asc, up } => {
+                if let Ok(d) = kition_media_aac::Decoder::new(asc) {
+                    **dec = d;
+                }
+                if let Some(up) = up {
+                    up.reset();
+                }
+            }
+            Inner::Opus { dec, .. } => dec.reset(),
+            Inner::Symphonia(d) => d.reset(),
+            Inner::Ac3(d) => d.reset(),
+            Inner::AacPending | Inner::Pcm(_) => {}
+        }
+    }
+}
+
+/// The output rate of an AAC stream: twice the core rate for HE-AAC (ISO/IEC 14496-3 §1.6.5).
+/// Explicit signalling names the rate in the `AudioSpecificConfig`; with implicit signalling (an
+/// AAC-LC config at 24 kHz or less) SBR is only visible as fill-element data in the access units,
+/// so the first ones are decoded to look for it. `None` if `asc` is not one our decoder reads.
+pub fn aac_output_rate<'a>(asc: &[u8], first_units: impl IntoIterator<Item = &'a [u8]>) -> Option<u32> {
+    let mut dec = kition_media_aac::Decoder::new(asc).ok()?;
+    let core = dec.sample_rate();
+    if let Some(ext) = dec.config().extension_sample_rate {
+        return Some(ext);
+    }
+    if core <= 24_000 {
+        for au in first_units {
+            let _ = dec.decode(au);
+            if dec.sbr() {
+                return Some(core * 2);
+            }
+        }
+    }
+    Some(core)
+}
+
+/// Whether [`PacketDecoder::aac`] upsamples a decoded AAC core at `core` Hz to `rate` (HE-AAC).
+pub(crate) fn upsamples_core(core: u32, rate: u32) -> bool {
+    core.checked_mul(2) == Some(rate)
+}
+
+/// Taps on each side of the interpolation point in [`Upsample2x`].
+const UPSAMPLE_HALF: usize = 12;
+
+/// 2× upsampler for HE-AAC. Our decoder reconstructs the AAC-LC core at half the output rate and
+/// not yet the SBR high band, so the core is interpolated to the output rate: timing and pitch are
+/// right and the band above the core's Nyquist stays empty. Even outputs are the input samples,
+/// odd ones a Blackman-windowed sinc half-band interpolation over 2 × [`UPSAMPLE_HALF`] inputs.
+/// The look-ahead delays the output by `UPSAMPLE_HALF` input samples (0.5 ms at 24 kHz); the
+/// state carries across packets, so a seek primed with the preceding packet gives the same
+/// samples as continuous decoding.
+#[derive(Clone)]
+struct Upsample2x {
+    taps: [f32; 2 * UPSAMPLE_HALF],
+    /// The last `2 × UPSAMPLE_HALF` input samples per channel.
+    hist: Vec<Vec<f32>>,
+}
+
+impl Upsample2x {
+    fn new(channels: usize) -> Self {
+        let m = UPSAMPLE_HALF as f64;
+        let mut taps = [0f32; 2 * UPSAMPLE_HALF];
+        let mut sum = 0.0;
+        for (k, t) in taps.iter_mut().enumerate() {
+            // distance from the interpolation point (halfway between two inputs)
+            let x = k as f64 - m + 0.5;
+            let sinc = (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x);
+            let w = 0.42 + 0.5 * (std::f64::consts::PI * x / m).cos() + 0.08 * (2.0 * std::f64::consts::PI * x / m).cos();
+            *t = (sinc * w) as f32;
+            sum += sinc * w;
+        }
+        for t in &mut taps {
+            *t = (*t as f64 / sum) as f32;
+        }
+        Self { taps, hist: vec![vec![0.0; 2 * UPSAMPLE_HALF]; channels] }
+    }
+
+    fn reset(&mut self) {
+        for h in &mut self.hist {
+            h.fill(0.0);
+        }
+    }
+
+    fn process(&mut self, input: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
+        if self.hist.len() < input.len() {
+            self.hist.resize(input.len(), vec![0.0; 2 * UPSAMPLE_HALF]);
+        }
+        let m = UPSAMPLE_HALF;
+        input
+            .into_iter()
+            .zip(&mut self.hist)
+            .map(|(x, hist)| {
+                let mut buf = std::mem::take(hist);
+                buf.extend_from_slice(&x);
+                let mut out = Vec::with_capacity(x.len() * 2);
+                // output pair i is centred on buf[i + m]: the sample itself, then the point halfway
+                // to the next one from buf[i + 1 ..= i + 2m]
+                for w in buf.windows(2 * m + 1).take(x.len()) {
+                    out.push(w[m]);
+                    out.push(w[1..].iter().zip(&self.taps).map(|(a, b)| a * b).sum());
+                }
+                *hist = buf.split_off(buf.len() - 2 * m);
+                out
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// AAC-LC config, 22.05 kHz stereo.
+    const LC_22K: [u8; 2] = [0x13, 0x90];
+    /// An access unit holding only a fill element with SBR data (ID_FIL, EXT_SBR_DATA, ID_END).
+    const SBR_FILL: [u8; 3] = [0b1100_0011, 0b1010_0001, 0b1100_0000];
+
+    #[test]
+    fn output_rate_doubles_for_he_aac() {
+        // explicit: the extension rate from the config
+        assert_eq!(aac_output_rate(&[0x2B, 0x92, 0x08, 0x00], []), Some(44_100));
+        // implicit: SBR data in the first access units of a ≤ 24 kHz AAC-LC stream
+        assert_eq!(aac_output_rate(&LC_22K, [&SBR_FILL[..]]), Some(44_100));
+        assert_eq!(aac_output_rate(&LC_22K, []), Some(22_050));
+        // AAC-LC at 44.1 kHz stays as it is, even with SBR-looking fill data
+        assert_eq!(aac_output_rate(&[0x12, 0x10], [&SBR_FILL[..]]), Some(44_100));
+    }
+
+    #[test]
+    fn upsampler_interpolates_continuously_across_packets() {
+        let f = 1000.0 / 22_050.0;
+        let x: Vec<f32> = (0..4096).map(|i| (2.0 * std::f32::consts::PI * f * i as f32).sin()).collect();
+        let mut up = Upsample2x::new(1);
+        let mut y = Vec::new();
+        for chunk in x.chunks(1024) {
+            y.extend(up.process(vec![chunk.to_vec()]).remove(0));
+        }
+        assert_eq!(y.len(), 8192);
+        // output 2k + 1 is input k − UPSAMPLE_HALF + ½ (the look-ahead delay), within 0.1 %
+        let d = UPSAMPLE_HALF as f32;
+        for k in 100..4000 {
+            let want = (2.0 * std::f32::consts::PI * f * (k as f32 - d + 0.5)).sin();
+            assert!((y[2 * k + 1] - want).abs() < 1e-3, "{k}: {} vs {want}", y[2 * k + 1]);
+            assert_eq!(y[2 * k], x[k - UPSAMPLE_HALF]);
+        }
+    }
+}

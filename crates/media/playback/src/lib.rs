@@ -8,7 +8,6 @@
 #![forbid(unsafe_code)]
 
 pub mod audio;
-mod claims;
 mod clock;
 pub mod probe;
 pub mod video;
@@ -35,6 +34,18 @@ pub enum MediaError {
     /// Longer than was asked for, or than there is memory for.
     #[error("the sound is too long")]
     TooLong,
+}
+
+impl From<kition_media_sound::Error> for MediaError {
+    fn from(e: kition_media_sound::Error) -> Self {
+        use kition_media_sound::Error;
+        match e {
+            Error::Unsupported(what) => MediaError::Unsupported(what),
+            Error::NoTrack => MediaError::Missing("audio track we can decode"),
+            Error::Corrupt(why) | Error::Packet(why) => MediaError::Corrupt(why),
+            Error::Stopped => MediaError::Corrupt(e.to_string()),
+        }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, MediaError>;

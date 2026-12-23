@@ -15,6 +15,9 @@ use std::sync::{Arc, Mutex};
 
 use kition_media_frame::{AudioBuffer, VideoFrame};
 use kition_media_mpegts::{Codec, File, Kind, Unit};
+use kition_media_sound::pcm::{bluray_lpcm_header, decode_bluray_lpcm, decode_dvd_lpcm, dvd_lpcm_group_bytes};
+use kition_media_sound::streams::{LatmConfig, adts_split, latm_config, latm_split};
+use kition_media_sound::{Aac, Codec as SoundCodec, Coded, PacketDecoder};
 use kition_media_source::{AudioStreamInfo, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, SharedSource, VideoStreamInfo};
 use kition_media_time::{FrameRate, Tick};
 
@@ -90,7 +93,7 @@ struct AudioTrack {
     /// Samples in each unit.
     lens: Vec<u32>,
     /// LATM: the stream's configuration (frames may only reference it).
-    latm: Option<crate::audio::LatmConfig>,
+    latm: Option<LatmConfig>,
     /// DVD LPCM: byte offset of each unit in the elementary stream (and the end).
     byte_starts: Vec<u64>,
     state: Mutex<AudioState>,
@@ -523,7 +526,7 @@ impl MpegSource {
                 };
                 (c, fi.sample_rate, fi.channels as usize, Some(fi.samples), None)
             }
-            Codec::AacLatm => match crate::audio::latm_config(&first) {
+            Codec::AacLatm => match latm_config(&first) {
                 Some(cfg) => {
                     latm = Some(cfg.clone());
                     (ACodec::Latm, cfg.sample_rate, cfg.channels as usize, Some(1024), None)
@@ -532,7 +535,7 @@ impl MpegSource {
                     return self.audio_unsupported(&codec_name, "AAC (LATM): unsupported StreamMuxConfig (only AAC-LC is decoded)".into());
                 }
             },
-            Codec::LpcmBluray => match crate::audio::bluray_lpcm_header(&first) {
+            Codec::LpcmBluray => match bluray_lpcm_header(&first) {
                 Some(h) => (ACodec::LpcmBluray, h.sample_rate, h.channels, None, Some(h.bits)),
                 None => {
                     return self.audio_unsupported(&codec_name, "LPCM: bad header".into());
@@ -559,7 +562,7 @@ impl MpegSource {
             }
             byte_starts.push(acc);
         }
-        let group = |f: kition_media_mpegts::LpcmFormat| crate::audio::dvd_lpcm_group_bytes(f.channels as usize, f.bits) as u64;
+        let group = |f: kition_media_mpegts::LpcmFormat| dvd_lpcm_group_bytes(f.channels as usize, f.bits) as u64;
         // samples per unit
         let lens: Vec<u32> = st
             .units
@@ -645,7 +648,7 @@ impl MpegSource {
         let data = match a.codec {
             ACodec::LpcmDvd(f) if i + 1 < a.byte_starts.len() => {
                 // the sample groups starting in this unit (the last may continue in the next)
-                let g = crate::audio::dvd_lpcm_group_bytes(f.channels as usize, f.bits) as u64;
+                let g = dvd_lpcm_group_bytes(f.channels as usize, f.bits) as u64;
                 let (b0, b1) = (a.byte_starts[i], a.byte_starts[i + 1]);
                 let lo = b0.div_ceil(g) * g;
                 let hi = b1.div_ceil(g) * g;
@@ -691,17 +694,17 @@ fn codec_is_ac3_unsupported(c: ACodec) -> bool {
 
 /// The audio decoders behind the TS/PS audio codecs.
 enum AudioDecoder {
-    Packet { dec: crate::audio::PacketDecoder, codec: ACodec, latm: Option<crate::audio::LatmConfig> },
+    Packet { dec: PacketDecoder, codec: ACodec, latm: Option<LatmConfig> },
     Pcm { codec: ACodec, channels: usize },
 }
 
 impl AudioDecoder {
-    fn new(codec: ACodec, rate: u32, channels: usize, latm: Option<crate::audio::LatmConfig>) -> crate::Result<Self> {
-        use crate::audio::PacketDecoder;
+    fn new(codec: ACodec, rate: u32, channels: usize, latm: Option<LatmConfig>) -> crate::Result<Self> {
+        let decoder = |codec| Coded { codec, rate, channels: 0 }.decoder(Aac::Ours);
         Ok(match codec {
-            ACodec::Mpa(layer) => AudioDecoder::Packet { dec: PacketDecoder::mpeg_audio(layer, rate)?, codec, latm: None },
+            ACodec::Mpa(layer) => AudioDecoder::Packet { dec: decoder(SoundCodec::Mpeg(layer))?, codec, latm: None },
             ACodec::Adts | ACodec::Latm => AudioDecoder::Packet { dec: PacketDecoder::lazy_aac(), codec, latm },
-            ACodec::Ac3 => AudioDecoder::Packet { dec: PacketDecoder::ac3()?, codec, latm: None },
+            ACodec::Ac3 => AudioDecoder::Packet { dec: decoder(SoundCodec::Ac3)?, codec, latm: None },
             ACodec::LpcmBluray | ACodec::LpcmDvd(_) => AudioDecoder::Pcm { codec, channels },
         })
     }
@@ -713,20 +716,20 @@ impl AudioDecoder {
     fn decode(&mut self, data: &[u8]) -> crate::Result<Vec<Vec<f32>>> {
         match self {
             AudioDecoder::Packet { dec, codec: ACodec::Adts, .. } => {
-                let (asc, payload) = crate::audio::adts_split(data).ok_or_else(|| CodecError::Decode("bad ADTS frame".into()))?;
+                let (asc, payload) = adts_split(data).ok_or_else(|| CodecError::Decode("bad ADTS frame".into()))?;
                 dec.ensure_aac(&asc)?;
-                dec.decode(payload, 0)
+                Ok(dec.decode(payload)?)
             }
             AudioDecoder::Packet { dec, codec: ACodec::Latm, latm } => {
-                let (asc, payload) = crate::audio::latm_split(data, latm).ok_or_else(|| CodecError::Decode("bad LATM frame".into()))?;
+                let (asc, payload) = latm_split(data, latm).ok_or_else(|| CodecError::Decode("bad LATM frame".into()))?;
                 dec.ensure_aac(&asc)?;
-                dec.decode(&payload, 0)
+                Ok(dec.decode(&payload)?)
             }
-            AudioDecoder::Packet { dec, .. } => dec.decode(data, 0),
+            AudioDecoder::Packet { dec, .. } => Ok(dec.decode(data)?),
             AudioDecoder::Pcm { codec: ACodec::LpcmBluray, .. } => {
-                crate::audio::decode_bluray_lpcm(data).ok_or_else(|| CodecError::Decode("bad LPCM packet".into()))
+                decode_bluray_lpcm(data).ok_or_else(|| CodecError::Decode("bad LPCM packet".into()))
             }
-            AudioDecoder::Pcm { codec: ACodec::LpcmDvd(f), channels } => Ok(crate::audio::decode_dvd_lpcm(data, *channels, f.bits)),
+            AudioDecoder::Pcm { codec: ACodec::LpcmDvd(f), channels } => Ok(decode_dvd_lpcm(data, *channels, f.bits)),
             AudioDecoder::Pcm { .. } => Err(CodecError::Unsupported("PCM format".into())),
         }
     }

@@ -2,7 +2,7 @@
 //!
 //! Opus (`Opus` sample entry + `dOps`): always 48 kHz output. Pre-skip is removed by the edit list
 //! (`media_time` = pre-skip), or applied from `dOps` when a file has no edit list; random access
-//! decodes [`crate::audio::OPUS_PRE_ROLL`] of preceding packets first (≥ the 80 ms `roll` distance).
+//! decodes [`OPUS_PRE_ROLL`] of preceding packets first (≥ the 80 ms `roll` distance).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -10,10 +10,12 @@ use std::sync::{Arc, Mutex};
 use kition_media_color::{ColorInfo, Matrix, Primaries, Range, Transfer};
 use kition_media_frame::{AudioBuffer, VideoFrame};
 use kition_media_isobmff::{CodecConfig, Mp4File, TrackKind};
+use kition_media_sound::pcm::decode_pcm;
+use kition_media_sound::times::{FixedFrames, PacketTime, contiguous_starts, fixed_packet_samples};
+use kition_media_sound::{Aac, Coded, OPUS_PRE_ROLL, OPUS_RATE, PacketDecoder, aac_output_rate};
 use kition_media_source::{AudioStreamInfo, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, SharedSource, VideoStreamInfo};
 use kition_media_time::{FrameRate, Tick};
 
-use crate::audio::{PacketDecoder, decode_pcm};
 use crate::gop::{GopCache, VideoSamples};
 use crate::video::VideoDecoder;
 use crate::{CodecError, make_video_decoder};
@@ -61,9 +63,8 @@ pub fn sniff(b: &[u8]) -> bool {
 /// on from one another, resynchronising to the total only across gaps of more than half a packet.
 /// A remux from Matroska (OBS's) carries the millisecond rounding of its timestamps into the
 /// durations: 1008, 1008, 1056… for 1024-sample AAC frames at 48 kHz (see
-/// [`crate::audio::contiguous_starts`]).
+/// [`contiguous_starts`]).
 fn audio_starts(file: &Mp4File, bytes: &crate::Src, ti: usize, rate: u32) -> Vec<i64> {
-    use crate::audio::{FixedFrames, PacketTime, contiguous_starts, fixed_packet_samples};
     let Some(t) = file.tracks.get(ti) else { return Vec::new() };
     let ts = i128::from(t.timescale.max(1));
     let mut total = 0i128;
@@ -277,7 +278,7 @@ impl Mp4Source {
                     Some(CodecConfig::Opus(o)) => {
                         let off = if t.edit_offset != 0 { t.edit_offset } else { -(o.pre_skip as i64) * ts / 48_000 };
                         // (Opus plays at 48 kHz: the pre-roll is in its sample frames)
-                        (off, crate::audio::OPUS_PRE_ROLL as i64)
+                        (off, OPUS_PRE_ROLL as i64)
                     }
                     _ => (t.edit_offset, 0),
                 };
@@ -316,7 +317,8 @@ impl Mp4Source {
             CodecConfig::Pcm(p) => decode_pcm(&data, p),
             c => {
                 if st.decoder.is_none() {
-                    st.decoder = Some(PacketDecoder::for_isobmff(c, ainfo.sample_rate)?);
+                    let coded = Coded::mp4(c, ainfo.sample_rate.into(), ainfo.channels);
+                    st.decoder = Some(coded.ok_or_else(|| CodecError::Unsupported(format!("{} audio", c.name())))?.decoder(Aac::Ours)?);
                 }
                 // Non-sequential access: reset and prime with the preceding packets (codec pre-roll:
                 // one packet, or `OPUS_PRE_ROLL` worth for Opus).
@@ -330,11 +332,11 @@ impl Mp4Source {
                     };
                     for j in from..i {
                         if let Ok(prev) = self.read(ti, j) {
-                            let _ = d.decode(&prev, 0);
+                            let _ = d.decode(&prev);
                         }
                     }
                 }
-                let r = st.decoder.as_mut().ok_or_else(|| CodecError::Decode("no audio decoder".into()))?.decode(&data, pk_start.max(0) as u64);
+                let r = st.decoder.as_mut().ok_or_else(|| CodecError::Decode("no audio decoder".into()))?.decode(&data);
                 st.last_decoded = Some(i);
                 match r {
                     Ok(v) => v,
@@ -472,7 +474,7 @@ fn audio_stream_info(t: &kition_media_isobmff::Track, bytes: &crate::Src) -> Opt
                     .take(8)
                     .filter_map(|x| kition_media_source::reader::read_range(&*bytes.0, x.offset, (x.size as usize).min(MAX_AAC_PROBE_UNIT)).ok());
                 let units: Vec<Vec<u8>> = units.collect();
-                match crate::audio::aac_output_rate(&a.asc, units.iter().map(Vec::as_slice)) {
+                match aac_output_rate(&a.asc, units.iter().map(Vec::as_slice)) {
                     Some(r) => r,
                     None if a.sample_rate > 0 => a.sample_rate,
                     None => ap.sample_rate as u32,
@@ -482,7 +484,7 @@ fn audio_stream_info(t: &kition_media_isobmff::Track, bytes: &crate::Src) -> Opt
             None,
         ),
         CodecConfig::Pcm(p) => (p.sample_rate as u32, p.channels, Some(p.bits as u32)),
-        CodecConfig::Opus(o) => (crate::audio::OPUS_RATE, (o.output_channels as u32).max(1), None),
+        CodecConfig::Opus(o) => (OPUS_RATE, (o.output_channels as u32).max(1), None),
         _ => (if ap.sample_rate > 0.0 { ap.sample_rate as u32 } else { t.timescale }, ap.channels.max(1), None),
     };
     Some(AudioStreamInfo { sample_rate: rate.max(1), channels: ch.max(1), codec: codec_label(&entry.codec), bits_per_sample: bits })

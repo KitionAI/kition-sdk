@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-flac-in-a-film
+feature: sdk.media.pipeline
+intent: >-
+  FLAC in an MP4 file is heard in an export, sample for sample. It was refused, because its decoder was given
+  nothing to set it up with.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-playback, test: same_sound, filter: flac_in_a_film }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-23"

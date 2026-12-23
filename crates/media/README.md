@@ -15,6 +15,7 @@ and decoding. Editors own their timelines, rendering and export settings.
 | Containers | [isobmff](isobmff), [matroska](matroska), [mpegts](mpegts), [mxf](mxf), [ogg](ogg) |
 | Video codecs | [h264](h264), [hevc](hevc), [av1](av1), [vp9](vp9), [mpeg2v](mpeg2v), [apv](apv), [dnx](dnx), [prores](prores) |
 | Additional video encoders | [h264enc](h264enc), [hevcenc](hevcenc), [av1enc](av1enc), [vp9enc](vp9enc) |
+| Decoding the sound of any of them, for playback and export alike | [sound](sound) |
 | Audio codecs and effects | [aac](aac), [ac3](ac3), [opus](opus), [opusenc](opusenc), [audio-dsp](audio-dsp) |
 | Music: mixing, instruments, recordings, rendering a score, playing one while it is edited, in the browser too | [mixer](mixer), [synth](synth), [music](music), [music-worklet](music-worklet) |
 | Edit timelines and their interchange formats (EDL, Final Cut Pro 7 XML, FCPXML, OpenTimelineIO, AAF, OMF) | [timeline](timeline), [interchange](interchange), [cfb](cfb) |

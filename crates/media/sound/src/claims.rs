@@ -1,6 +1,6 @@
 //! What a file says of itself, looked at before a reader believes it.
 //!
-//! The readers and decoders [`crate::audio`] uses beside our own make room for what a header says there is
+//! The readers and decoders [`crate`] uses beside our own make room for what a header says there is
 //! before they look whether it is there, and stop the program at a number that cannot be one. So a file of
 //! a hundred bytes could ask for gigabytes. Here the lengths and tables of a file are gone through in the
 //! order such a reader goes through them ([`container`]), and what a codec is to be set up with is held
@@ -14,14 +14,14 @@ use std::collections::HashSet;
 use symphonia::core::codecs::audio::AudioCodecParameters;
 use symphonia::core::codecs::audio::well_known::{CODEC_ID_ALAC, CODEC_ID_VORBIS};
 
-use crate::{MediaError, Result};
+use crate::{Error, Result};
 
 /// So many bytes may always be asked for, also by a file that has not so many: one that was cut off is
 /// decoded as far as it goes. A larger file may ask for as many as it has.
 const LEAST: u64 = 16 << 20;
 
 /// The most samples a second, twice what the fastest recorders make.
-pub(crate) const MOST_RATE: u32 = 768_000;
+pub const MOST_RATE: u32 = 768_000;
 
 /// The most samples of a channel in an ALAC packet. Encoders make 4,096.
 const MOST_IN_PACKET: u32 = 65_536;
@@ -116,8 +116,8 @@ impl<'a> Rest<'a> {
     }
 }
 
-/// Checks the lengths and tables of a file as the readers of [`crate::audio`] go through them.
-pub(crate) fn container(file: &[u8]) -> Result<()> {
+/// Checks the lengths and tables of a file as the readers go through them.
+pub fn container(file: &[u8]) -> Result<()> {
     let steps = Cell::new((file.len() as u64).saturating_mul(STEPS.0).saturating_add(STEPS.1));
     answer(look(Rest { bytes: file, most: LEAST.max(file.len() as u64), steps: &steps, depth: 0 }))
 }
@@ -125,7 +125,7 @@ pub(crate) fn container(file: &[u8]) -> Result<()> {
 fn answer(look: Look) -> Result<()> {
     match look {
         Ok(()) | Err(Stop::End) => Ok(()),
-        Err(Stop::Refused(what)) => Err(MediaError::Corrupt(format!("the header says that {what}"))),
+        Err(Stop::Refused(what)) => Err(Error::Corrupt(format!("the header says that {what}"))),
     }
 }
 

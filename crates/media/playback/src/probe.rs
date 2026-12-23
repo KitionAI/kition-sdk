@@ -1,6 +1,8 @@
 //! Media probing: container, duration, audio and video stream parameters — without decoding
 //! (except for audio files whose container doesn't state a length).
 
+use kition_media_sound::Coded;
+
 use crate::video::{codec_name, mkv_codec_name};
 use crate::{ASF_HEADER, Bytes, Container, MediaError, Result};
 
@@ -57,15 +59,14 @@ pub fn probe(bytes: &Bytes) -> Result<MediaInfo> {
         _ => MediaInfo { container: c.name(), ..Default::default() },
     };
     if info.audio.is_none() && info.video.is_none() || info.audio.as_ref().is_some_and(|a| a.sample_rate == 0) {
-        // Plain audio files (and anything our demuxers didn't describe): symphonia's probe.
-        let (codec, rate, channels, frames) =
-            crate::audio::probe_symphonia(bytes, c.name()).ok_or_else(|| MediaError::Unsupported("this kind of media file".into()))?;
-        info.audio = Some(AudioInfo { codec: codec_label(&codec), sample_rate: rate, channels, decodable: true });
+        // Plain audio files (and anything our demuxers didn't describe).
+        let file = crate::audio::inspect(bytes, c.name()).ok_or_else(|| MediaError::Unsupported("this kind of media file".into()))?;
+        info.audio = Some(AudioInfo { codec: codec_label(file.codec), sample_rate: file.rate, channels: file.channels, decodable: true });
         if info.duration_ms == 0
-            && let Some(n) = frames
-            && rate > 0
+            && let Some(n) = file.frames
+            && file.rate > 0
         {
-            info.duration_ms = ms(n as f64 / rate as f64);
+            info.duration_ms = ms(n as f64 / file.rate as f64);
         }
     }
     if info.duration_ms == 0 && info.audio.as_ref().is_some_and(|a| a.decodable) && info.video.is_none() {
@@ -129,8 +130,7 @@ fn probe_mp4(bytes: &Bytes) -> Result<MediaInfo> {
         let t = &f.tracks[ti];
         if let Some(e) = t.entries.first() {
             let (rate, channels) = e.audio.as_ref().map(|a| (a.sample_rate.round() as u32, a.channels as u16)).unwrap_or((0, 0));
-            let decodable =
-                matches!(e.codec, CodecConfig::Aac(_) | CodecConfig::Mp3 | CodecConfig::Pcm(_) | CodecConfig::Alac { .. } | CodecConfig::Flac(_));
+            let decodable = Coded::mp4(&e.codec, f64::from(rate), channels.into()).is_some();
             info.audio = Some(AudioInfo { codec: codec_name(&e.codec), sample_rate: rate, channels, decodable });
         }
         if t.timescale > 0 {
@@ -166,8 +166,7 @@ fn probe_mkv(bytes: &Bytes) -> Result<MediaInfo> {
             .map(|a| (a.output_sampling_frequency.unwrap_or(a.sampling_frequency).round() as u32, a.channels as u16))
             .unwrap_or((0, 0));
         let rate = if matches!(t.codec, Codec::Opus { .. }) { 48_000 } else { rate };
-        let decodable =
-            matches!(t.codec, Codec::Opus { .. } | Codec::Vorbis { .. } | Codec::Aac { .. } | Codec::Flac { .. } | Codec::Mp3 | Codec::Pcm { .. });
+        let decodable = Coded::matroska(t).is_some();
         info.audio = Some(AudioInfo { codec: mkv_codec_name(&t.codec), sample_rate: rate, channels, decodable });
     }
     Ok(info)

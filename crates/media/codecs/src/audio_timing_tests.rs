@@ -12,9 +12,9 @@ use std::sync::Arc;
 
 use kition_media_isobmff::{Brand, Mp4Writer, SampleEntry, TrackConfig, WriteSample, WriterOptions};
 use kition_media_matroska::{LacingMode, MkvWriter, MuxOptions, TrackKind, TrackSpec};
+use kition_media_sound::PacketDecoder;
 use kition_media_source::MediaSource;
 
-use crate::audio::PacketDecoder;
 use crate::{MkvSource, Mp4Source};
 
 /// A second of a stereo tone (440 Hz left, 660 Hz right) encoded with our AAC encoder: the
@@ -33,7 +33,7 @@ fn continuous(asc: &[u8], rate: u32, units: &[Vec<u8>]) -> Vec<Vec<f32>> {
     let mut dec = PacketDecoder::aac(asc, rate).unwrap();
     let mut out = vec![Vec::new(), Vec::new()];
     for u in units {
-        for (o, c) in out.iter_mut().zip(dec.decode(u, 0).unwrap()) {
+        for (o, c) in out.iter_mut().zip(dec.decode(u).unwrap()) {
             o.extend(c);
         }
     }

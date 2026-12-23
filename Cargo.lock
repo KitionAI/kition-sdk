@@ -1546,7 +1546,6 @@ version = "0.2.12"
 dependencies = [
  "image",
  "kition-media-aac",
- "kition-media-ac3",
  "kition-media-apv",
  "kition-media-av1",
  "kition-media-bitstream",
@@ -1563,6 +1562,7 @@ dependencies = [
  "kition-media-ogg",
  "kition-media-opus",
  "kition-media-prores",
+ "kition-media-sound",
  "kition-media-source",
  "kition-media-testkit",
  "kition-media-time",
@@ -1570,7 +1570,6 @@ dependencies = [
  "log",
  "rayon",
  "serde_json",
- "symphonia",
  "thiserror",
  "web-time",
 ]
@@ -1750,8 +1749,10 @@ name = "kition-media-playback"
 version = "0.2.12"
 dependencies = [
  "image",
+ "kition-media-aac",
  "kition-media-assembly",
  "kition-media-av1",
+ "kition-media-codecs",
  "kition-media-h264",
  "kition-media-hevc",
  "kition-media-isobmff",
@@ -1759,9 +1760,9 @@ dependencies = [
  "kition-media-ogg",
  "kition-media-opus",
  "kition-media-opusenc",
+ "kition-media-sound",
  "kition-media-vp9",
  "log",
- "symphonia",
  "thiserror",
 ]
 
@@ -1772,6 +1773,23 @@ dependencies = [
  "kition-media-bitstream",
  "kition-media-testkit",
  "rayon",
+ "thiserror",
+]
+
+[[package]]
+name = "kition-media-sound"
+version = "0.2.12"
+dependencies = [
+ "kition-media-aac",
+ "kition-media-ac3",
+ "kition-media-bitstream",
+ "kition-media-isobmff",
+ "kition-media-matroska",
+ "kition-media-mpegts",
+ "kition-media-ogg",
+ "kition-media-opus",
+ "log",
+ "symphonia",
  "thiserror",
 ]
 
@@ -2834,7 +2852,6 @@ dependencies = [
  "symphonia-codec-vorbis",
  "symphonia-core",
  "symphonia-format-caf",
- "symphonia-format-isomp4",
  "symphonia-format-ogg",
  "symphonia-format-riff",
  "symphonia-metadata",
@@ -2951,18 +2968,6 @@ dependencies = [
  "log",
  "symphonia-common",
  "symphonia-core",
-]
-
-[[package]]
-name = "symphonia-format-isomp4"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e681a70e1870d34e02abf1dbc51e4267c3f1827801474e8870be8c689fc4dc3"
-dependencies = [
- "log",
- "symphonia-common",
- "symphonia-core",
- "symphonia-metadata",
 ]
 
 [[package]]

@@ -57,6 +57,15 @@ pub enum CodecError {
 
 pub type Result<T> = std::result::Result<T, CodecError>;
 
+impl From<kition_media_sound::Error> for CodecError {
+    fn from(e: kition_media_sound::Error) -> Self {
+        match e {
+            kition_media_sound::Error::Unsupported(_) | kition_media_sound::Error::NoTrack => CodecError::Unsupported(e.to_string()),
+            _ => CodecError::Decode(e.to_string()),
+        }
+    }
+}
+
 impl From<CodecError> for kition_media_source::MediaError {
     fn from(e: CodecError) -> Self {
         match e {

@@ -1,12 +1,12 @@
 //! Matroska/WebM media source (`kition-media-matroska` demux, GOP-aware video via [`crate::gop`]).
 //!
 //! Video codecs are mapped onto ISO-BMFF sample entries so the same decoder factories serve both
-//! containers (H.264, HEVC, VP9, AV1, ProRes, MJPEG). Audio: AAC and Opus
-//! via our decoders, PCM directly, MP3/FLAC/Vorbis via the bootstrap decoders.
+//! containers (H.264, HEVC, VP9, AV1, ProRes, MJPEG). Audio: PCM directly, all
+//! else by the decoder [`Coded`] names for the track.
 //!
 //! Opus (`A_OPUS`): `CodecPrivate` is the `OpusHead`; output is always 48 kHz. The demuxer
 //! subtracts `CodecDelay` from timestamps, so the pre-skip samples land before zero and are never
-//! read; random access decodes `SeekPreRoll` (at least [`crate::audio::OPUS_PRE_ROLL`]) of preceding
+//! read; random access decodes `SeekPreRoll` (at least [`OPUS_PRE_ROLL`]) of preceding
 //! packets before the target. Packet starts are accumulated from TOC durations (see [`opus_starts`]).
 //!
 //! AAC, MPEG audio and AC-3 packets each decode to a fixed number of samples, which millisecond
@@ -19,10 +19,12 @@ use kition_media_color::{ColorInfo, Matrix, Primaries, Range, Transfer};
 use kition_media_frame::{AudioBuffer, VideoFrame};
 use kition_media_isobmff::{AvcConfig, CodecConfig, FourCc, HevcConfig, PcmConfig, SampleEntry, VpcConfig};
 use kition_media_matroska::{Codec, MkvFile, TrackKind};
+use kition_media_sound::pcm::decode_pcm;
+use kition_media_sound::times::{FixedFrames, PacketTime, contiguous_starts, fixed_packet_samples, opus_packet_samples};
+use kition_media_sound::{Aac, Coded, OPUS_PRE_ROLL, OPUS_RATE, PacketDecoder};
 use kition_media_source::{AudioStreamInfo, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, SharedSource, VideoStreamInfo};
 use kition_media_time::{FrameRate, Tick};
 
-use crate::audio::{PacketDecoder, decode_pcm};
 use crate::gop::{GopCache, VideoSamples};
 use crate::video::VideoDecoder;
 use crate::{CodecError, make_video_decoder};
@@ -67,10 +69,9 @@ pub struct MkvSource {
 /// tick: a 1024-sample AAC frame at 48 kHz lasts 21.33 ms. Packets that all decode to the same
 /// length (AAC, MPEG audio, AC-3) therefore run on from one another, resynchronising to the
 /// timestamp only across gaps of more than half a packet (and more than two ticks); see
-/// [`crate::audio::contiguous_starts`]. Opus packets: [`opus_starts`]. Other codecs start at their
+/// [`contiguous_starts`]. Opus packets: [`opus_starts`]. Other codecs start at their
 /// timestamps.
 fn audio_starts(file: &MkvFile, bytes: &crate::Src, ti: usize, rate: i64) -> Vec<i64> {
-    use crate::audio::{FixedFrames, PacketTime, contiguous_starts, fixed_packet_samples};
     let Some(t) = file.tracks.get(ti) else { return Vec::new() };
     if let Some(h) = opus_head(&t.codec) {
         return opus_starts(file, bytes, ti, &h, rate);
@@ -107,12 +108,12 @@ fn opus_starts(file: &MkvFile, bytes: &crate::Src, ti: usize, head: &kition_medi
     let delay_ticks = ((delay_ns + scale_ns / 2) / scale_ns) as i64;
     let skip = if t.codec_delay_ns > 0 { (delay_ns * rate as i128 / 1_000_000_000) as i64 } else { head.pre_skip as i64 };
     let at = |pts: i64| ((pts.saturating_add(delay_ticks) as i128 * n as i128 * rate as i128 / d as i128) as i64).saturating_sub(skip);
-    let packets = t.samples.iter().enumerate().map(|(i, s)| crate::audio::PacketTime {
+    let packets = t.samples.iter().enumerate().map(|(i, s)| PacketTime {
         stamp: at(s.pts),
         stamped: own_stamp(s),
-        samples: file.read_sample(bytes, ti, i).ok().and_then(|p| crate::audio::opus_packet_samples(&p)).map(|k| k as i64),
+        samples: file.read_sample(bytes, ti, i).ok().and_then(|p| opus_packet_samples(&p)).map(|k| k as i64),
     });
-    crate::audio::contiguous_starts(packets, stamp_tolerance(t, rate))
+    contiguous_starts(packets, stamp_tolerance(t, rate))
 }
 
 /// Two timestamp ticks in sample frames at `rate`, plus one: how far a packet's Matroska timestamp
@@ -346,7 +347,7 @@ impl MkvSource {
                 let mut rate = a.output_sampling_frequency.unwrap_or(a.sampling_frequency).round().max(1.0) as u32;
                 let mut channels = (a.channels as u32).max(1);
                 if let Some(h) = opus_head(&t.codec) {
-                    rate = crate::audio::OPUS_RATE;
+                    rate = OPUS_RATE;
                     channels = h.channels as u32;
                 }
                 AudioStreamInfo { sample_rate: rate, channels, codec: codec_label(&t.codec), bits_per_sample: a.bit_depth.map(|b| b as u32) }
@@ -384,7 +385,7 @@ impl MkvSource {
                 let preroll = match t.codec {
                     Codec::Opus { .. } => {
                         let container = (t.seek_pre_roll_ns as u128 * rate as u128).div_ceil(1_000_000_000) as i64;
-                        container.max(crate::audio::OPUS_PRE_ROLL as i64 * rate / 48_000)
+                        container.max(OPUS_PRE_ROLL as i64 * rate / 48_000)
                     }
                     _ => 0,
                 };
@@ -397,27 +398,6 @@ impl MkvSource {
 
     fn read(&self, track: usize, i: usize) -> crate::Result<Vec<u8>> {
         self.file.read_sample(&self.bytes, track, i).map_err(|e| CodecError::Container(e.to_string()))
-    }
-
-    fn audio_decoder(&self, c: &Codec, rate: u32) -> crate::Result<PacketDecoder> {
-        use symphonia::core::codecs::audio::well_known::{CODEC_ID_FLAC, CODEC_ID_MP3, CODEC_ID_VORBIS};
-        match c {
-            Codec::Aac { asc } => PacketDecoder::aac(asc, rate),
-            Codec::Opus { head } => {
-                PacketDecoder::opus(kition_media_opus::OpusHead::parse(head).map_err(|e| CodecError::Unsupported(format!("Opus: {e}")))?)
-            }
-            Codec::Mp3 => PacketDecoder::new(CODEC_ID_MP3, rate, None),
-            Codec::Mp2 => PacketDecoder::mpeg_audio(2, rate),
-            Codec::Ac3 => PacketDecoder::ac3(),
-            // symphonia wants the STREAMINFO block body: skip `fLaC` + the 4-byte block header.
-            Codec::Flac { private } => PacketDecoder::new(CODEC_ID_FLAC, rate, private.get(8..42).map(<[u8]>::to_vec)),
-            Codec::Vorbis { headers } if headers.len() == 3 => {
-                let mut extra = headers[0].clone();
-                extra.extend_from_slice(&headers[2]);
-                PacketDecoder::new(CODEC_ID_VORBIS, rate, Some(extra))
-            }
-            other => Err(CodecError::Unsupported(format!("{} audio", codec_label(other)))),
-        }
     }
 
     /// Decoded packet `i` of audio stream `a` (`ainfo` is its `AudioStreamInfo`; `st` its decoder state).
@@ -443,7 +423,9 @@ impl MkvSource {
             }
             c => {
                 if st.decoder.is_none() {
-                    st.decoder = Some(self.audio_decoder(c, ainfo.sample_rate)?);
+                    let coded = Coded::matroska(track).ok_or_else(|| CodecError::Unsupported(format!("{} audio", codec_label(c))))?;
+                    // The rate it plays at, which is that of the core of HE-AAC twice.
+                    st.decoder = Some(Coded { rate: ainfo.sample_rate, ..coded }.decoder(Aac::Ours)?);
                 }
                 // Non-sequential access: reset and prime with the preceding packets (codec pre-roll:
                 // one packet, or `SeekPreRoll` worth for Opus).
@@ -457,11 +439,11 @@ impl MkvSource {
                     };
                     for j in from..i {
                         if let Ok(prev) = self.read(ti, j) {
-                            let _ = d.decode(&prev, 0);
+                            let _ = d.decode(&prev);
                         }
                     }
                 }
-                let r = st.decoder.as_mut().ok_or_else(|| CodecError::Decode("no audio decoder".into()))?.decode(&data, pk_start.max(0) as u64);
+                let r = st.decoder.as_mut().ok_or_else(|| CodecError::Decode("no audio decoder".into()))?.decode(&data);
                 st.last_decoded = Some(i);
                 r.unwrap_or_default()
             }

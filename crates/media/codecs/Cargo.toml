@@ -22,12 +22,12 @@ kition-media-time = { path = "../time" }
 kition-media-color = { path = "../color" }
 kition-media-frame = { path = "../frame" }
 kition-media-source = { path = "../source" }
+kition-media-sound = { path = "../sound" }
 kition-media-isobmff = { path = "../isobmff" }
 kition-media-matroska = { path = "../matroska" }
 kition-media-mxf = { path = "../mxf" }
 kition-media-mpegts = { path = "../mpegts" }
 kition-media-mpeg2v = { path = "../mpeg2v" }
-kition-media-ac3 = { path = "../ac3" }
 kition-media-ogg = { path = "../ogg" }
 kition-media-bitstream = { path = "../bitstream" }
 kition-media-h264 = { path = "../h264" }
@@ -37,7 +37,6 @@ kition-media-prores = { path = "../prores" }
 kition-media-dnx = { path = "../dnx" }
 kition-media-av1 = { path = "../av1" }
 kition-media-apv = { path = "../apv" }
-kition-media-aac = { path = "../aac" }
 kition-media-opus = { path = "../opus" }
 thiserror = { workspace = true }
 log = "0.4"
@@ -46,9 +45,8 @@ rayon = "1"
 # Decode timing counters (`gop_stats`); std's Instant panics on wasm32.
 web-time = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
-# Bootstrap audio decoding (MPL-2.0, used unmodified); replaced by own decoders over time.
-symphonia = { version = "0.6.1", default-features = false, features = ["aac", "mp1", "mp2", "mp3", "flac", "alac", "pcm", "wav", "aiff", "ogg", "vorbis", "isomp4"] }
 
 [dev-dependencies]
+kition-media-aac = { path = "../aac" }
 kition-media-testkit = { path = "../testkit" }
 serde_json = { workspace = true }

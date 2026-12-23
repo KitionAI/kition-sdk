@@ -1,0 +1,30 @@
+[package]
+name = "kition-media-sound"
+description = "Decoding the sound of media files, packet by packet or a whole file: AAC, Opus, AC-3, MPEG audio, ALAC, FLAC, Vorbis and PCM"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+needless_range_loop = "allow"
+
+[dependencies]
+kition-media-isobmff = { path = "../isobmff" }
+kition-media-matroska = { path = "../matroska" }
+kition-media-mpegts = { path = "../mpegts" }
+kition-media-ogg = { path = "../ogg" }
+kition-media-bitstream = { path = "../bitstream" }
+kition-media-aac = { path = "../aac" }
+kition-media-ac3 = { path = "../ac3" }
+kition-media-opus = { path = "../opus" }
+thiserror.workspace = true
+log = "0.4"
+# The decoders we have none of our own for, and the readers of sound files (MPL-2.0, used unmodified).
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "adpcm", "alac", "flac", "mp1", "mp2", "mp3", "pcm", "vorbis", "wav", "aiff", "caf", "ogg"] }

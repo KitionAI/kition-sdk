@@ -22,6 +22,14 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   where nothing catches a panic, others ended the engine with what was not saved.
 - `kition-media-playback` also reads ALAC in CAF, samples that are not compressed in Matroska, A-law and
   mu-law in QuickTime, and as much as there is of an MP4 or Matroska file that was cut off.
+- `kition-media-sound` is new: the one place that decodes the sound of media files. `kition-media-codecs` and
+  `kition-media-playback` had their own, and each refused what the other could do. Both now decode FLAC in MP4,
+  surround sound and HE-AAC in AAC, AC-3, Opus in MP4, A-law and mu-law, and MPEG audio of layer I and II in
+  Matroska. What both could decode sounds as it did.
+- `kition-media-codecs` looks at what a sound file says of itself before it decodes it, as
+  `kition-media-playback` does: a file that cannot be is an error. It decodes a damaged file on after the
+  damaged place. `PacketDecoder`, and what reads ADTS, LATM and samples that are not compressed, moved from
+  its `audio` to `kition-media-sound`.
 - `kition-media-isobmff` reads `raw ` in a sound track as samples of eight bits. It took them for a picture.
 - `kition-media-synth` has a classical guitar that plays recordings of its own (`guitar`), the eighth such
   instrument.
