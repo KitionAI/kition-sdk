@@ -6,6 +6,7 @@
   "C1|scene|param|render.set width|length|px",
   "C2|design|param|arrange.reorder target|alias|target",
   "C2|design|param|widget.click target|alias|target",
+  "C2|scene|param|animation.insertKey target|alias|target",
   "C2|scene|param|object.order object|alias|object",
   "C2|scene|param|object.rename object|alias|object",
   "C3|doc|param|paragraph.align alignLast = justify (a justified paragraph's last line)|literal|justify (a justified paragraph's last line)",
