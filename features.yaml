@@ -24,8 +24,8 @@ features:
     dimension: [function, robustness]
     priority: P1
     status: partial
-    paths: [crates/media/music/**, crates/media/mixer/**, crates/media/synth/**, crates/media/audio-dsp/src/math.rs, crates/media/source/src/music.rs]
-    cases: [sdk.media.music/instruments, sdk.media.music/midi, sdk.media.music/mix, sdk.media.music/render, sdk.media.music/same-everywhere, sdk.media.music/wav-tag]
+    paths: [crates/media/music/**, crates/media/music-worklet/**, crates/media/mixer/**, crates/media/synth/**, crates/media/audio-dsp/src/math.rs, crates/media/source/src/music.rs]
+    cases: [sdk.media.music/instruments, sdk.media.music/live, sdk.media.music/midi, sdk.media.music/mix, sdk.media.music/plan, sdk.media.music/render, sdk.media.music/same-everywhere, sdk.media.music/wav-tag, sdk.media.music/worklet]
     since: "2026-12-22"
   - id: sdk.agent.close-completion
     title: Closing commands complete without querying the closed document

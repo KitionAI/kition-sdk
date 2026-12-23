@@ -61,6 +61,9 @@ jobs:
       - run: wasm-pack test --node crates/kition-kit --test model
       # Rendered music is the same to the bit in the browser as natively.
       - run: wasm-pack test --node crates/media/music --test same_everywhere
+      # What an AudioWorklet plays music with: its functions, no imports, and that it plays.
+      - run: cargo build --release --target wasm32-unknown-unknown -p kition-media-music-worklet --example music_worklet
+      - run: node crates/media/music-worklet/tests/module.mjs target/wasm32-unknown-unknown/release/examples/music_worklet.wasm
       - run: wasm-pack build examples/grid-kit --target web --release --no-typescript --out-dir ../../target/grid-kit-pkg
       - run: >-
           node tools/check-sdk.mjs --dir target/grid-kit-pkg --module grid_kit --class GridDocument

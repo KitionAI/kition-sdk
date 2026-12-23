@@ -19,7 +19,7 @@ pub struct PartNote {
 }
 
 /// An instrument, its notes, and the strip it plays into.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Part {
     /// The place of its strip in [`Score::mix`]. A strip has at most one part.
     pub strip: usize,
@@ -35,7 +35,7 @@ pub struct Part {
 }
 
 /// A piece of music, ready to be played.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Score {
     /// Samples a second.
     pub sample_rate: u32,

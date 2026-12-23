@@ -1,0 +1,145 @@
+//! What a block of sound may cost where it is played: no memory, and little time.
+#![allow(unsafe_code)] // An allocator that counts is an unsafe trait's.
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
+use kition_media_music::mixer::{Graph, Insert, Lane, Send, Strip};
+use kition_media_music::{Click, Live, Part, PartNote, Plan, Score, synth::create_instrument};
+
+thread_local!(static TAKEN: Cell<u64> = const { Cell::new(0) });
+
+/// The system's allocator, counting what this thread asks of it.
+struct Counting;
+
+fn count() {
+    let _ = TAKEN.try_with(|taken| taken.set(taken.get() + 1));
+}
+
+// SAFETY: every call goes to the system's allocator as it came.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        count();
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        count();
+        unsafe { System.dealloc(at, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+/// A song of `count` notes on eight strips, in no order, with a room, echoes and a limiter.
+fn plan(count: u64) -> Plan {
+    let insert = |id: &str| Insert { effect: id.into(), params: Vec::new(), enabled: true, mix: Lane::fixed(1.0) };
+    let mut strips =
+        vec![Strip { inserts: vec![insert("limiter")], ..Strip::default() }, Strip { inserts: vec![insert("reverb")], ..Strip::default() }];
+    let mut parts = Vec::new();
+    for at in 0..8u64 {
+        let send = Send { to: 1, level_db: Lane::fixed(-12.0), pre_fader: false };
+        let inserts = if at % 3 == 0 { vec![insert("delay")] } else { Vec::new() };
+        strips.push(Strip { inserts, sends: vec![send], volume_db: Lane::fixed(-9.0), ..Strip::default() });
+        let notes = (at..count).step_by(8).map(|n| {
+            let start = n.wrapping_mul(0x9E37_79B9_7F4A_7C15) % 60_000_000;
+            PartNote { key: n, start, end: start + 6_000, pitch: 36.0 + (n % 48) as f32, velocity: 0.7 }
+        });
+        let instrument = ["drums", "bass", "subtractive", "electricPiano"][at as usize % 4];
+        parts.push(Part { strip: at as usize + 2, instrument: instrument.into(), notes: notes.collect(), ..Part::default() });
+    }
+    let score = Score { sample_rate: 48_000, length: 60_000_000, parts, mix: Graph { strips, master: 0 } };
+    let clicks = (0..2_500).map(|n| Click { at: n * 24_000, strong: n % 4 == 0 }).collect();
+    Plan { score, keys: (0..10).collect(), clicks }
+}
+
+/// One block, and whether it took or gave back memory.
+fn block(live: &mut Live) -> Duration {
+    let (mut left, mut right) = ([0.0; 128], [0.0; 128]);
+    let (taken, from) = (TAKEN.get(), Instant::now());
+    live.process(&mut left, &mut right);
+    let took = from.elapsed();
+    assert_eq!(TAKEN.get(), taken, "a block takes no memory and gives none back");
+    took
+}
+
+#[test]
+fn a_block_takes_no_memory() {
+    let mut live = Live::new();
+    block(&mut live);
+    live.play(true);
+    live.set_metronome(0.5);
+    let whole = plan(40_000);
+    let mut edited = whole.clone();
+    // One strip less, an effect less, one more, another instrument, other notes.
+    edited.keys.remove(4);
+    edited.score.mix.strips.remove(4);
+    edited.score.parts.remove(2);
+    edited.score.parts.iter_mut().filter(|part| part.strip > 4).for_each(|part| part.strip -= 1);
+    edited.score.mix.strips[2].inserts.clear();
+    edited.score.mix.strips[3].inserts.push(Insert { effect: "limiter".into(), enabled: true, ..Insert::default() });
+    edited.score.parts[1].instrument = "electricPiano".into();
+    edited.score.parts[0].notes.truncate(20);
+    let mut other = edited.clone();
+    other.score.sample_rate = 44_100;
+    for (turn, plan) in [&whole, &edited, &whole, &whole, &edited, &other, &whole].into_iter().enumerate() {
+        live.replace(plan.clone(), &create_instrument).unwrap();
+        block(&mut live);
+        live.replace(plan.clone(), &create_instrument).unwrap();
+        for at in 0..300 {
+            block(&mut live);
+            if at % 50 == 0 {
+                live.note_on(3, at, 60.0, 0.7);
+                live.play(at % 100 == 0);
+                live.set_loop((at % 150 == 0).then_some((10_000, 12_345)));
+            }
+        }
+        assert!(!live.is_replacing());
+        live.seek(turn as u64 * 1_000);
+    }
+}
+
+/// A block of 128 samples is heard for 2.67 milliseconds.
+#[test]
+fn a_plan_of_very_many_notes_costs_no_block_too_much() {
+    let whole = plan(200_000);
+    let bytes = whole.to_bytes();
+    let blocks = 400;
+    let mut best = vec![Duration::MAX; blocks + 2];
+    let mut plain = Duration::MAX;
+    let mut until = 0;
+    for _ in 0..5 {
+        let mut live = Live::new();
+        live.replace(whole.clone(), &create_instrument).unwrap();
+        live.play(true);
+        while live.is_replacing() {
+            block(&mut live);
+        }
+        (0..200).for_each(|_| _ = block(&mut live));
+        // Each block's shortest time of all turns: a busy machine makes some of them longer.
+        plain = plain.min((0..200).map(|_| block(&mut live)).max().unwrap_or_default());
+        let from = Instant::now();
+        let read = Plan::from_bytes(&bytes).unwrap();
+        best[0] = best[0].min(from.elapsed());
+        let from = Instant::now();
+        live.replace(read, &create_instrument).unwrap();
+        best[1] = best[1].min(from.elapsed());
+        until = 0;
+        for time in &mut best[2..] {
+            until += usize::from(live.is_replacing());
+            *time = (*time).min(block(&mut live));
+        }
+        assert!(!live.is_replacing(), "it is there after {blocks} blocks");
+    }
+    let longest = best[2..].iter().max().copied().unwrap_or_default();
+    println!(
+        "200,000 notes in no order: read {:?}, taken {:?}, then {until} blocks, the longest {longest:?}; without a new plan {plain:?}",
+        best[0], best[1]
+    );
+    // An unoptimized build says nothing about time.
+    if !cfg!(debug_assertions) {
+        assert!(longest < plain + Duration::from_millis(2), "{longest:?}, and {plain:?} without a new plan");
+        assert!(best[0] + best[1] < Duration::from_millis(20), "{:?} {:?}", best[0], best[1]);
+    }
+}

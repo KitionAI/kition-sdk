@@ -72,6 +72,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `kition_media_audio_dsp::math`.
   `process_tapped` and `next_tapped` also tell the sound of each strip, so one rendering measures them all.
   An export ends after half a second of silence, and waits for the echo of a delay longer than that.
+- `kition_media_music::Live` plays a score while it is edited: a new `Plan` takes over with no gap and no
+  click, notes, voices and effects that are still there go on, and a loop, live keys, the peak of each strip
+  and a metronome are part of it. Until something is done to it, it is `Renderer` to the bit. `Plan` is also
+  bytes. `kition-media-music-worklet` is the same behind the functions an `AudioWorkletProcessor` calls: a kit
+  builds a WebAssembly module of it that imports nothing.
 - `kition-media-synth` has four instruments: drums (36 sounds on the pitches of the General MIDI
   percussion map), a bass, a subtractive synthesizer and an electric piano. `instruments()` lists them
   with their parameters, five or six presets each, the pitches they are made for and how many notes sound at

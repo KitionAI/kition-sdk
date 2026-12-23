@@ -18,11 +18,9 @@ needless_range_loop = "allow"
 type_complexity = "allow"
 
 [dependencies]
+kition-media-audio-dsp = { path = "../audio-dsp" }
 kition-media-mixer = { path = "../mixer" }
 kition-media-synth = { path = "../synth" }
-
-[dev-dependencies]
-kition-media-audio-dsp = { path = "../audio-dsp" }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"

@@ -1,0 +1,16 @@
+format: 1
+id: sdk.media.music/plan
+feature: sdk.media.music
+intent: >-
+  What a music editor plays comes back from its bytes exactly, −0 and the smallest numbers too. Bytes that are cut short
+  or longer, or have one byte changed, are refused or read as another plan, never a panic, and a count there are no
+  bytes for takes no memory. A plan that cannot be played says why.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music, test: plan }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

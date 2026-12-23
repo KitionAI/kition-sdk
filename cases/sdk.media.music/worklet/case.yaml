@@ -1,0 +1,16 @@
+format: 1
+id: sdk.media.music/worklet
+feature: sdk.media.music
+intent: >-
+  A block of sound takes no memory and gives none back while plans are replaced, loops turn and notes are played, and a
+  plan of 200,000 notes costs no block more than a small part of its time. The WebAssembly module an AudioWorklet runs
+  (CI builds it and runs tests/module.mjs) has every function, needs nothing, and plays.
+layer: gate
+dimension: performance
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music-worklet, test: real_time }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

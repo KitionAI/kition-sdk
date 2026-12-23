@@ -55,6 +55,43 @@ impl Lane {
     }
 }
 
+/// How many samples a gain takes from where it was to where an edit or a jump in the music puts it.
+pub const GLIDE: u32 = 512;
+
+/// What is left of a jump in a gain, so that it is not heard as a click.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Glide {
+    offset: f32,
+    left: u32,
+}
+
+impl Glide {
+    /// The gain would have been `from`, and is `to`. Nothing when they are the same.
+    pub fn jump(&mut self, from: f32, to: f32) {
+        if from != to {
+            *self = Glide { offset: from + self.rest() - to, left: GLIDE };
+        }
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.left == 0
+    }
+
+    fn rest(&self) -> f32 {
+        self.offset * (self.left as f32 / GLIDE as f32)
+    }
+
+    /// The gain at the next sample, on its way to `to`.
+    #[inline]
+    pub fn next(&mut self, to: f32) -> f32 {
+        if self.left == 0 {
+            return to;
+        }
+        self.left -= 1;
+        to + self.rest()
+    }
+}
+
 /// The bezier's y where its x is `x`: x grows along the curve, so halving finds it.
 fn ease([x1, y1, x2, y2]: [f32; 4], x: f64) -> f64 {
     let along = |a: f32, b: f32, t: f64| {
@@ -72,6 +109,25 @@ fn ease([x1, y1, x2, y2]: [f32; 4], x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_jump_becomes_a_glide() {
+        let mut glide = Glide::default();
+        glide.jump(0.5, 0.5);
+        assert!(glide.is_over() && glide.next(0.5) == 0.5);
+        glide.jump(1.0, 0.0);
+        let first: Vec<f32> = (0..GLIDE / 2).map(|_| glide.next(0.0)).collect();
+        assert_eq!((first[0], first[255]), (511.0 / 512.0, 0.5));
+        // Another jump on the way goes on from where it is.
+        glide.jump(0.0, 1.0);
+        let mut last = 0.5;
+        for _ in 0..GLIDE {
+            let next = glide.next(1.0);
+            assert!(next >= last && next - last < 0.002, "{last} {next}");
+            last = next;
+        }
+        assert!(last == 1.0 && glide.is_over());
+    }
 
     #[test]
     fn a_lane_moves_between_its_keys() {

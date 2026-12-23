@@ -1,0 +1,18 @@
+format: 1
+id: sdk.media.music/live
+feature: sdk.media.music
+intent: >-
+  A score that is played while it is edited is the renderer's to the bit until something is done to it. An edit in the
+  middle of a held chord, of notes, volumes, effects, sends, strips or instruments, makes no click and no gap; notes and
+  effects that are still there go on, and a plan put in place of itself changes nothing. A loop is exact in pieces of
+  any size and effects ring across it; going elsewhere leaves nothing behind; stopping lets go of notes and starting
+  goes on; live notes are heard through their strip; a metronome clicks on its samples beside the mix.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: plan music-kit-1222, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music, test: live }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

@@ -3,8 +3,9 @@
 use kition_media_mixer::{GRID, Mixer, Source, Tap};
 use kition_media_synth::Instrument;
 
-use crate::part::Player;
-use crate::{Part, Score, ScoreError};
+use crate::notes::Notes;
+use crate::part::players;
+use crate::{Score, ScoreError};
 
 /// Makes the instrument with an id for a sample rate; `None` when there is none.
 pub type MakeInstrument<'a> = &'a dyn Fn(&str, f32) -> Option<Box<dyn Instrument>>;
@@ -17,16 +18,14 @@ pub struct Renderer {
 impl Renderer {
     /// A renderer at the start of `score`.
     pub fn new(score: &Score, make: MakeInstrument) -> Result<Renderer, ScoreError> {
-        let rate = score.sample_rate as f32;
-        let mut sources: Vec<Option<Box<dyn Source>>> = score.mix.strips.iter().map(|_| None).collect();
-        for (at, part) in score.parts.iter().enumerate() {
-            let slot = sources.get_mut(part.strip).ok_or(ScoreError::NoStrip { part: at, strip: part.strip })?;
-            let player = Box::new(Player::new(part, instrument(at, part, rate, make)?));
-            if slot.replace(player).is_some() {
-                return Err(ScoreError::SharedStrip(part.strip));
+        let mut players = players(score, make)?;
+        for part in &score.parts {
+            if let Some(Some(player)) = players.get_mut(part.strip) {
+                player.set_notes(Notes::of(part.notes.clone()));
             }
         }
-        let mut renderer = Renderer { mixer: Mixer::new(&score.mix, sources, rate)? };
+        let sources = players.into_iter().map(|player| player.map(|player| Box::new(player) as Box<dyn Source>)).collect();
+        let mut renderer = Renderer { mixer: Mixer::new(&score.mix, sources, score.sample_rate as f32)? };
         renderer.seek(0);
         Ok(renderer)
     }
@@ -74,20 +73,5 @@ impl Renderer {
     /// The highest level of a strip after its volume since the last call, left and right.
     pub fn take_peak(&mut self, strip: usize) -> [f32; 2] {
         self.mixer.take_peak(strip)
-    }
-}
-
-/// The part's instrument with its parameters at their first values, its notes checked.
-fn instrument(at: usize, part: &Part, rate: f32, make: MakeInstrument) -> Result<Box<dyn Instrument>, ScoreError> {
-    let mut instrument = make(&part.instrument, rate).ok_or_else(|| ScoreError::UnknownInstrument(part.instrument.clone()))?;
-    for (param, lane) in &part.params {
-        if !instrument.set_param(param, lane.at(0)) {
-            return Err(ScoreError::UnknownParam { instrument: part.instrument.clone(), param: param.clone() });
-        }
-    }
-    let good = |velocity: f32| velocity > 0.0 && velocity <= 1.0;
-    match part.notes.iter().find(|note| note.end <= note.start || !(0.0..=127.0).contains(&note.pitch) || !good(note.velocity)) {
-        Some(note) => Err(ScoreError::BadNote { part: at, key: note.key }),
-        None => Ok(instrument),
     }
 }

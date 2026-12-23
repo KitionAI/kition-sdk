@@ -6,7 +6,7 @@ use crate::Lane;
 pub const MAX_STRIPS: usize = 1024;
 
 /// An effect on a strip.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Insert {
     /// An id of [`kition_media_audio_dsp::effects()`].
     pub effect: String,
@@ -18,7 +18,7 @@ pub struct Insert {
 }
 
 /// A copy of a strip's sound to another strip.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Send {
     /// The strip it goes to, by place.
     pub to: usize,
@@ -28,7 +28,7 @@ pub struct Send {
 }
 
 /// One channel of the mixer. The sound passes its inserts, then mute and volume, then pan.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Strip {
     pub inserts: Vec<Insert>,
     pub volume_db: Lane,
@@ -43,7 +43,7 @@ pub struct Strip {
 }
 
 /// The strips and which of them is the master, the one that is heard.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Graph {
     pub strips: Vec<Strip>,
     pub master: usize,

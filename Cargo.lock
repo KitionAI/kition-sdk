@@ -1724,6 +1724,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kition-media-music-worklet"
+version = "0.2.11"
+dependencies = [
+ "kition-media-music",
+]
+
+[[package]]
 name = "kition-media-mxf"
 version = "0.2.11"
 dependencies = [
