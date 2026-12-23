@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-sound-channels-lost
 feature: sdk.media.music
 intent: >-
-  A sound of 3, 5, 6, 7 or 8 channels is mixed to stereo whole, in the order of a WAV file: the centre and those
+  A sound of 3 to 8 channels is mixed to stereo whole, in the order of a WAV file: the centre and those
   behind and at the sides 3 dB down, the low one left out.
 layer: gate
 source: { kind: issue, from: SDK regression suite, license: owned }

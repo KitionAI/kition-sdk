@@ -40,9 +40,9 @@ impl Sound {
     /// Sound of any number of channels, sample by sample and channel by channel, at `from` samples a
     /// second, as it is at `to`. The first sample stays the first one.
     ///
-    /// * **Channels.** They are in the order a WAV file has them. One is on both sides. Of 3, 5, 6, 7 and 8
+    /// * **Channels.** They are in the order a WAV file has them. One is on both sides. Of 3 to 8
     ///   the front ones are on their sides, and the centre and those behind and at the sides are added 3 dB
-    ///   down; the low one is left out. Of 4, and of more than 8, only the first two are heard.
+    ///   down; the low one is left out. Of more than 8 only the first two are heard.
     /// * **Rate.** At the same rate every sample is what it was. At another one, all up to nine tenths of
     ///   what the lower rate can hold (half of it: 19,845 Hz between 44,100 and 48,000) is within 100 dB of
     ///   what it was. Above that a tone is softer the nearer it is to that half, and one a little over it is
@@ -102,6 +102,7 @@ fn places(channels: usize) -> Option<&'static [Place]> {
     use Place::{Both, Left, None as No, Right};
     match channels {
         3 => Some(&[No, No, Both]),
+        4 => Some(&[No, No, Left, Right]),
         5 => Some(&[No, No, Both, Left, Right]),
         // One behind, and two at the sides.
         7 => Some(&[No, No, Both, No, Both, Left, Right]),

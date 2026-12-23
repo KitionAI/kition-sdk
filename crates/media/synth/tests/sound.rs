@@ -91,7 +91,9 @@ fn channels_become_two() {
     let half = std::f32::consts::FRAC_1_SQRT_2;
     let six = same(&[0.1, 0.2, 0.3, 0.9, 0.4, 0.5], 6);
     assert!((six.left[0] - (0.1 + half * 0.3 + half * 0.4)).abs() < 1e-6 && (six.right[0] - (0.2 + half * 0.3 + half * 0.5)).abs() < 1e-6);
-    assert_eq!(same(&[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8], 4), Sound { left: vec![0.1, 0.5], right: vec![0.2, 0.6] });
+    // Left, right, the two behind.
+    let four = Sound { left: vec![0.1 + half * 0.3, 0.5 + half * 0.7], right: vec![0.2 + half * 0.4, 0.6 + half * 0.8] };
+    assert_eq!(same(&[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8], 4), four);
     // The sides are converted each for itself.
     let both: Vec<f32> = tone(300.0, 44_100, 9_000).into_iter().zip(tone(5_000.0, 44_100, 9_000)).flat_map(|(left, right)| [left, right]).collect();
     let sound = Sound::of(&both, 2, 44_100, 48_000).unwrap();
@@ -108,6 +110,7 @@ fn no_channel_is_lost() {
     let front = [[1.0, 0.0], [0.0, 1.0]];
     for more in [
         vec![both],
+        vec![left, right],
         vec![both, left, right],
         vec![both, none, left, right],
         vec![both, none, both, left, right],

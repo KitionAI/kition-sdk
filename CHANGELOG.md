@@ -120,8 +120,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   loaded, and the one before goes on. The sound an edit took out is let go of without another edit.
 - `kition_media_music::Live`: a loop keeps its level where a take starts or ends at its edge, and an edit
   sets the parameters of an instrument before it starts the notes that are held there.
-- `kition_media_synth::Sound::of` mixes all channels of a sound of 3, 5, 7 and 8 to stereo, as it did those
-  of 6. It took the first two.
+- `kition_media_synth::Sound::of` mixes all channels of a sound of 3, 4, 5, 7 and 8 to stereo, as it did
+  those of 6. It took the first two.
 - `kition_media_playback::audio` refuses a file whose header says what no file has, where the decoder would
   have asked for gigabytes or ended the program. Opus of more than two channels comes out in the order of a WAV
   file, and what an encoder added at the end of Opus in WebM is cut off (`Sample::discard_padding_ns` of
