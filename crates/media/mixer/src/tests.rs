@@ -208,6 +208,22 @@ fn a_soloed_submix_has_all_that_is_sent_to_it() {
     assert!(close(level(&strips), 1.1), "one that sends, with what it sends");
 }
 
+/// A meter shows what is heard: a strip that solo leaves out has no level, though what it sends to the
+/// soloed one is computed.
+#[test]
+fn a_strip_that_solo_leaves_out_has_no_level() {
+    let sends = Strip { sends: vec![Send { to: 2, ..Send::default() }], ..Strip::default() };
+    let mut graph = Graph { strips: vec![Strip::default(), sends, Strip::default(), Strip::default()], master: 0 };
+    let peaks = |graph: &Graph| {
+        let mut mixer = Mixer::new(graph, vec![None, click(10), None, click(10)], 48_000.0).unwrap();
+        render(&mut mixer, 64, 64);
+        [0, 1, 2, 3].map(|at| mixer.take_peak(at)[0])
+    };
+    assert_eq!(peaks(&graph), [3.0, 1.0, 1.0, 1.0]);
+    graph.strips[2].solo = true;
+    assert_eq!(peaks(&graph), [1.0, 0.0, 1.0, 0.0]);
+}
+
 /// The sound of each strip as it is told, by the numbers of its samples.
 fn tapped(mixer: &mut Mixer, frames: usize, cut: usize) -> (Vec<[Vec<f32>; 2]>, [Vec<f32>; 2]) {
     let mut strips = vec![[Vec::new(), Vec::new()]; mixer.channels.len()];

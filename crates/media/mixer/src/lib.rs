@@ -178,6 +178,7 @@ impl<S: Source> Mixer<S> {
     }
 
     /// The highest level of strip `at` after its volume since the last call, left and right.
+    /// A strip that does not play into its output, because others are soloed, has none.
     pub fn take_peak(&mut self, at: usize) -> [f32; 2] {
         self.channels.get_mut(at).map_or([0.0; 2], |channel| std::mem::take(&mut channel.peak))
     }
@@ -249,7 +250,11 @@ impl<S: Source> Mixer<S> {
                 }
             };
             send(channel, &sound, Tapped::BeforeFader);
+            let peak = channel.peak;
             channel.fade(&mut sound, count, |i| music.at(i));
+            if !heard {
+                channel.peak = peak;
+            }
             send(channel, &sound, Tapped::AfterFader);
             channel.turn_aside(&mut sound, count, |i| music.at(i));
             // The first `late` samples after a start hold nothing yet.
