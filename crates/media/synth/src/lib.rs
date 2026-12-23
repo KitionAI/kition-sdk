@@ -11,7 +11,7 @@
 //! * **The same every time.** Anything random in a note is drawn from its [`Note::key`].
 //!
 //! A sampler plays a [`Sound`], which [`Instrument::set_sound`] gives it. The instruments that are
-//! [`recorded`](InstrumentInfo::recorded) (a piano, an electric bass, drums, strings, a flute, a fiddle and a zither)
+//! [`recorded`](InstrumentInfo::recorded) (a piano, an electric bass, drums, strings, a flute, a fiddle, a zither and a guitar)
 //! play theirs, a recording for every few pitches and for soft and hard notes.
 //!
 //! `render`, `note_on`, `note_off`, `set_sound` and `set_param` run on the audio thread: they do not allocate,
@@ -165,6 +165,8 @@ static INSTRUMENTS: &[&InstrumentInfo] = &[
     &recorded::FIDDLE,
     #[cfg(feature = "recorded")]
     &recorded::ZITHER,
+    #[cfg(feature = "recorded")]
+    &recorded::GUITAR,
     #[cfg(feature = "sampler")]
     &sampler::INFO,
 ];

@@ -23,6 +23,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `kition-media-playback` also reads ALAC in CAF, samples that are not compressed in Matroska, A-law and
   mu-law in QuickTime, and as much as there is of an MP4 or Matroska file that was cut off.
 - `kition-media-isobmff` reads `raw ` in a sound track as samples of eight bits. It took them for a picture.
+- `kition-media-synth` has a classical guitar that plays recordings of its own (`guitar`), the eighth such
+  instrument.
+- The recorded instruments of `kition-media-synth` play less evenly, as a person does. No two strikes or plucks
+  are quite alike, and soft ones are darker and slower to rise. The fiddle and the flute carry the noise of the
+  bow or the breath (the new parameter `noise`), and no shake of their vibrato is quite like the next.
 
 ## 0.2.12
 
