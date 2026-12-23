@@ -45,14 +45,23 @@ struct Coming {
 /// Plays a [`Plan`] while it is edited: what is in it before an edit and after it keeps sounding.
 ///
 /// ```
-/// use kition_media_music::{Live, Plan, synth};
+/// use kition_media_music::mixer::{Graph, Strip};
+/// use kition_media_music::{Live, Part, PartNote, Plan, Score, synth};
+///
+/// let note = PartNote { key: 1, start: 0, end: 24_000, pitch: 60.0, velocity: 0.8 };
+/// let part = Part { strip: 1, instrument: "bass".into(), notes: vec![note], ..Part::default() };
+/// let mix = Graph { strips: vec![Strip::default(); 2], master: 0 };
+/// let score = Score { sample_rate: 48_000, length: 48_000, parts: vec![part], mix };
+/// let plan = Plan { score, keys: vec![0, 7], clicks: Vec::new() };
 ///
 /// let mut live = Live::new();
-/// let make = |id: &str, rate: f32| synth::create_instrument(id, rate);
-/// assert!(live.replace(Plan::default(), &make).is_err(), "a plan without a strip cannot be played");
+/// live.replace(plan.clone(), &synth::create_instrument).unwrap();
 /// live.play(true);
 /// let (mut left, mut right) = ([0.0; 128], [0.0; 128]);
 /// live.process(&mut left, &mut right);
+/// assert_eq!(live.position(), 128);
+/// // An edit, while it plays: strip 7 goes on.
+/// live.replace(plan, &synth::create_instrument).unwrap();
 /// ```
 ///
 /// * [`Live::process`] does not allocate, lock or wait. Everything else may allocate.

@@ -170,6 +170,14 @@ trait Wire: Sized {
     fn write(&self, out: &mut Vec<u8>);
     /// Takes one off the front of `from`; `None` when it is not there.
     fn read(from: &mut &[u8]) -> Option<Self>;
+    /// Takes `count` of them, for which there may be bytes.
+    fn read_many(from: &mut &[u8], count: usize) -> Option<Vec<Self>> {
+        let mut all = Vec::with_capacity(count);
+        for _ in 0..count {
+            all.push(Self::read(from)?);
+        }
+        Some(all)
+    }
 }
 
 macro_rules! numbers {
@@ -240,11 +248,7 @@ impl<T: Wire> Wire for Vec<T> {
         if count > from.len() / T::LEAST {
             return None;
         }
-        let mut all = Vec::with_capacity(count);
-        for _ in 0..count {
-            all.push(T::read(from)?);
-        }
-        Some(all)
+        T::read_many(from, count)
     }
 }
 
@@ -294,8 +298,29 @@ fields! {
     Send { to: usize, level_db: Lane, pre_fader: bool }
     Strip { volume_db: Lane, pan: Lane, muted: Lane, solo: bool, output: Option<usize>, inserts: Vec<Insert>, sends: Vec<Send> }
     Part { strip: usize, instrument: String, params: Vec<(String, Lane)>, gain: Option<Lane>, notes: Vec<PartNote> }
-    PartNote { key: u64, start: u64, end: u64, pitch: f32, velocity: f32 }
     Click { at: u64, strong: bool }
+}
+
+impl Wire for PartNote {
+    const LEAST: usize = 32;
+    fn write(&self, out: &mut Vec<u8>) {
+        (self.key, (self.start, self.end)).write(out);
+        (self.pitch, self.velocity).write(out);
+    }
+    #[inline]
+    fn read(from: &mut &[u8]) -> Option<Self> {
+        let (key, (start, end)) = Wire::read(from)?;
+        let (pitch, velocity) = Wire::read(from)?;
+        Some(PartNote { key, start, end, pitch, velocity })
+    }
+    /// There may be very many, and each is 32 bytes that mean something whatever they are.
+    fn read_many(from: &mut &[u8], count: usize) -> Option<Vec<Self>> {
+        let (notes, rest) = from.split_at_checked(count.checked_mul(Self::LEAST)?)?;
+        *from = rest;
+        let none = PartNote { key: 0, start: 0, end: 0, pitch: 0.0, velocity: 0.0 };
+        let (notes, _) = notes.as_chunks::<{ Self::LEAST }>();
+        Some(notes.iter().map(|note| PartNote::read(&mut &note[..]).unwrap_or(none)).collect())
+    }
 }
 
 impl Wire for Key {

@@ -100,6 +100,31 @@ fn a_block_takes_no_memory() {
     }
 }
 
+/// The shortest of some times a thing took: a busy machine makes some of them longer.
+fn quickest(mut run: impl FnMut() -> Duration) -> Duration {
+    (0..20).map(|_| run()).min().unwrap_or_default()
+}
+
+/// Going somewhere computes the end of what sounded and what the mix answers late.
+#[test]
+fn going_somewhere_costs_a_few_blocks() {
+    let mut live = Live::new();
+    live.replace(plan(5_000), &create_instrument).unwrap();
+    live.play(true);
+    (0..2_000).for_each(|_| _ = block(&mut live));
+    let plain = quickest(|| block(&mut live));
+    let seek = quickest(|| {
+        (0..20).for_each(|_| _ = block(&mut live));
+        let from = Instant::now();
+        live.seek(100_000);
+        from.elapsed()
+    });
+    println!("a block {plain:?}, going somewhere {seek:?}");
+    if !cfg!(debug_assertions) {
+        assert!(seek < 20 * plain + Duration::from_millis(1), "{seek:?}, and a block is {plain:?}");
+    }
+}
+
 /// A block of 128 samples is heard for 2.67 milliseconds.
 #[test]
 fn a_plan_of_very_many_notes_costs_no_block_too_much() {
