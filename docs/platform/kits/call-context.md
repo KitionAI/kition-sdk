@@ -425,6 +425,7 @@ kit/place detail. Preserve the specific explanation in client diagnostics.
 | --- | --- |
 | Missing changes, model unavailable, or a change the adapter cannot describe | Change history unavailable |
 | Invalid/unreadable order, batch container/window, insertion gap, index/time window, missing covered callback or unprovable coverage/content | Place basis unavailable (with the specific place detail) |
+| What a target or a moved object holds not read to its end: over 100,000 objects that may hold what others changed, or no answer from the kit | Place basis unavailable (saying which) |
 | Implicit editor state unsupported, missing state history, or opaque state transition | Editor state unavailable |
 | Invalid consumed input, missing basis observation, or unavailable fingerprint | External input basis unavailable |
 | Invalid content premise, missing field/read/history, excerpt without full text, or retention limit | Content basis unavailable |
@@ -918,9 +919,9 @@ presentation, video and 3D kits followed, with what the SDK added after them.
     after a change above it or in another group. Name the group the index counts
     in as a premise of existence alone (`Premise::on(group).fields([]).positions([])`),
     or a move of the group itself refuses the write. A list or tree the guard
-    cannot read when others changed it refuses the write (`unknown`). A tree another object than the root holds is not read for a
-    nested place yet: such a write is refused (`unknown`) after any change of
-    that place. A command whose index counts from the other end of the list (a
+    cannot read when others changed it refuses the write (`unknown`). The tree that
+    holds the node is looked for from the root through every object whose type may
+    hold one. A command whose index counts from the other end of the list (a
     stack shown top-first: `"#1"` is the last layer stored) declares
     `KitCommand::index_reversed` (`"x-khp-index-order": "reversed"`); its
     `under` still answers windows in stored order. The guard then follows the

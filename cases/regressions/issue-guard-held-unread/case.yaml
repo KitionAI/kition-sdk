@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-guard-held-unread
+feature: sdk.agent.premise-guard
+intent: >-
+  A guarded write is never let through because the guard stopped reading. To learn whether what
+  others changed is inside an object a write acts on, the guard read 200 objects for the whole write
+  and took every object it had not read as untouched: a command on 150 reels was written over a
+  colleague's change in the last one, and a paragraph of a slide's 400th shape was deleted though its
+  slide had moved. Of the objects a command refers to it read the first 64 and looked at no other. Now
+  every reference is held, and the walk reads every object whose type may hold what was changed (up to
+  100,000), the search for the tree a place names a node of too, and one that ends before that, by
+  its bound or because the kit did not answer, refuses the write as `unknown`. A change elsewhere
+  still refuses nothing.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - cargo-test: { package: kition-kits, test: place_guard, filter: held_a_change_inside_the_last_of_many_targets_is_found }
+  - cargo-test: { package: kition-kits, test: premise_guard, filter: a_raw_object_is_guarded_behind_any_number_of_objects }
+  - cargo-test: { package: kition-kits, test: premise_guard, filter: a_reference_is_held_behind_any_number_of_others }
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --lib, --, a_walk_cut_short, what_an_object_holds, a_tree_is_found] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"
+timeout_s: 900

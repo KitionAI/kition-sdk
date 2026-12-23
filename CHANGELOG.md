@@ -5,6 +5,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- An agent's write on an object that holds many others is no longer let through because the guard
+  stopped reading: it read 200 objects for a whole write, to learn whether what others changed is
+  inside what the write acts on, and took the rest as untouched, so a colleague's change could be
+  written over without a word. It reads every object that may hold the change by the kit's schema
+  (up to 100,000 a write), and refuses the write as `unknown` when it could not read them all. A
+  command that refers to more than 64 objects holds all of them, no longer the first 64.
 - `@kition/kit-editor`: a canvas reports its first view (`onView`, `KitCanvasHandle.view()`) once it
   is placed, as `view()` always said. On a busy machine it could report one before it knew its size:
   a kit that then put back the view the person left had it fitted over, and kept the fitted one.
