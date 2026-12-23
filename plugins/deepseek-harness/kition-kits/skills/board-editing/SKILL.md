@@ -218,3 +218,5 @@ the target as it is draws that element on its page.
 - `board.dangling-binding`: a connector end names an element that is gone. `connector.bind`.
 - `board.missing-label`, `board.empty-frame`, `board.card-target-missing`,
   `board.image-no-asset`: the diagnostic's `fix` names the command.
+- `board.invalid-value`: a stored value the schema does not allow; `target.path` names the field. Set
+  the field to a value its command takes.

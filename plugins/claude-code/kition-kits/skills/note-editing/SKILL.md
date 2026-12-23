@@ -73,7 +73,7 @@ The kit's prefix is `note`. Its tools are:
 
 | Tool | Does |
 |---|---|
-| `note_inspect` | The note as JSON: its sections, tasks, tables, properties and links with their ids, counts of words, links and comment threads, and its line endings; with a preview on request |
+| `note_inspect` | The note as JSON: its sections, tasks, tables, properties and links with their ids, counts of words, links and comment threads, and its line endings; with a preview on request, of the note or of one part (`target`: an object's `id`, or a diagnostic's `target` as it is) |
 | `note_query` | Reads objects of the object model by id, or by following fields from the root: sections (with their subsections, tasks, tables and links), tasks, tables, links, properties and comment threads |
 | `note_commands` | Finds commands by keywords (`task`, `table cell`, `section`, `property`, `text`), each with its parameter schema |
 | `note_run` | Runs 1 to 50 command steps `{command, params}` in order; it stops at the first failure, rolls the run back, and saves after the last step |

@@ -75,9 +75,7 @@ node tools/check-steps.mjs --repo ../kition-slide
 
 ## Departures today
 
-| Rule | Where | What it does instead |
-| --- | --- | --- |
-| KR11 (Slide) | kition-slide `cases/regressions/issue-comment-ordinal-identity/case.yaml` | Names a filter that matches no test in `independent_comments`. |
+None.
 
 ## Changes
 
@@ -89,4 +87,4 @@ node tools/check-steps.mjs --repo ../kition-slide
 | 2026-12-20 | First version of this page. |
 | 2026-12-20 | KR4: `docs/development.md` holds the generated "Platform rules" section. |
 | 2026-12-21 | Departures: Table's display-modes case names a scenario that exists (KR11). |
-| 2026-12-22 | Departures: the cases of Doc and Vector name tests that exist (KR11). |
+| 2026-12-22 | Departures: the cases of Doc, Vector and Slide name tests that exist (KR11). |
