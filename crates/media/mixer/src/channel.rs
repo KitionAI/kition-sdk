@@ -77,6 +77,8 @@ pub(crate) struct Fitted {
     /// The id it was asked for by.
     pub(crate) kind: String,
     params: Vec<(String, Lane)>,
+    /// Whether the effect has the values of the parameters that do not move.
+    settled: bool,
     mix: Lane,
     mix_glide: Glide,
     /// How late the sound is before this effect.
@@ -105,6 +107,7 @@ impl Fitted {
             effect: Some(effect),
             kind: insert.effect.clone(),
             params: insert.params.clone(),
+            settled: false,
             mix: insert.mix.clone(),
             mix_glide: Glide::default(),
             late: 0,
@@ -132,6 +135,7 @@ impl Fitted {
             effect: None,
             kind: old.kind.clone(),
             params,
+            settled: false,
             mix: insert.map_or_else(Lane::default, |insert| insert.mix.clone()),
             mix_glide: Glide::default(),
             late: 0,
@@ -148,9 +152,10 @@ impl Fitted {
     /// Sets the parameters to their lanes' values at `sample`.
     pub(crate) fn follow(&mut self, sample: u64) {
         let Some(effect) = &mut self.effect else { return };
-        for (id, lane) in &self.params {
+        for (id, lane) in self.params.iter().filter(|(_, lane)| !self.settled || !lane.is_fixed()) {
             effect.set_param(id, lane.at(sample));
         }
+        self.settled = true;
     }
 
     /// Forgets what it has heard; its parameters are at once what they are at `sample`.

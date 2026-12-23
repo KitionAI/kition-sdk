@@ -233,7 +233,6 @@ impl Route {
     pub fn new(kind: Routing) -> Self {
         Route { pv: ParamValues::new(Self::PARAMS), kind }
     }
-    fn apply_params(&mut self, _snap: bool) {}
 }
 
 impl AudioEffect for Route {
@@ -248,9 +247,7 @@ impl AudioEffect for Route {
         Self::PARAMS
     }
     fn set_param(&mut self, id: &str, value: f32) -> bool {
-        let ok = self.pv.set(id, value);
-        self.apply_params(false);
-        ok
+        self.pv.set(id, value).is_some()
     }
     fn param(&self, id: &str) -> Option<f32> {
         self.pv.get(id)

@@ -170,15 +170,13 @@ impl ParamValues {
     pub(crate) fn index_of(&self, id: &str) -> Option<usize> {
         self.specs.iter().position(|s| s.id == id)
     }
-    /// Returns `true` if the id exists.
-    pub(crate) fn set(&mut self, id: &str, v: f32) -> bool {
-        match self.index_of(id) {
-            Some(i) => {
-                self.values[i] = self.specs[i].sanitize(v);
-                true
-            }
-            None => false,
-        }
+    /// Whether that changed the value; `None` if there is no such id.
+    pub(crate) fn set(&mut self, id: &str, v: f32) -> Option<bool> {
+        let i = self.index_of(id)?;
+        let v = self.specs[i].sanitize(v);
+        let changed = self.values[i].to_bits() != v.to_bits();
+        self.values[i] = v;
+        Some(changed)
     }
     pub(crate) fn get(&self, id: &str) -> Option<f32> {
         self.index_of(id).map(|i| self.values[i])
@@ -208,12 +206,12 @@ macro_rules! param_plumbing {
             Self::PARAMS
         }
         fn set_param(&mut self, id: &str, value: f32) -> bool {
-            if self.pv.set(id, value) {
+            // A mix sets every parameter again and again, most of them to what they are.
+            let changed = self.pv.set(id, value);
+            if changed == Some(true) {
                 self.apply_params(false);
-                true
-            } else {
-                false
             }
+            changed.is_some()
         }
         fn param(&self, id: &str) -> Option<f32> {
             self.pv.get(id)
