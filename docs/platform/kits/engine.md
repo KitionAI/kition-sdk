@@ -53,6 +53,10 @@ The engine contract is specified member by member in
   `edit.undo` and `edit.redo`. An engine SHOULD answer `disabledCommands()`
   (the ids that cannot run now) without building the full command list,
   because hosts ask after every change.
+  `edit.undo` and `edit.redo` are enabled while either undo scope has a step
+  (E14a); an editor offers them to the person by `canUndo` and `canRedo`, so
+  those are true whenever Undo takes back something of the person's: a pen's
+  last anchor, too, while its path is being drawn.
 - **E7** Every command that is agent-facing ([`KitAgent 1.4`](../sets/agent.md)) MUST carry a
   machine-readable parameter schema in the DeepSeek Harness
   `ParameterSchemaSpec` form ([`KitAgent 1.4`](../sets/agent.md) A5). Free-text parameter descriptions

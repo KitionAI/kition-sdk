@@ -387,3 +387,31 @@ describe('what a read-only document offers in the shell (sdk-v3)', () => {
     expect(rightClick(byTestId('k-top-bar'))).toBe(true)
   })
 })
+
+// The engine's list calls `edit.undo` enabled while either scope has a step (E14a): after an agent's
+// edit alone, the menus offered an Undo that did nothing, beside a top bar that offered none.
+describe('Undo and Redo in the menus', () => {
+  it('follow the person’s own steps, as the top bar does, not the engine’s list', async () => {
+    const { editor } = await editorFor(false, undefined, null, undefined, { canUndo: false, canRedo: false }, EDIT_TABS)
+    expect(['edit.undo', 'edit.redo', 'slide.go'].map((id) => editor().enabled(id))).toEqual([false, false, true])
+    act(() => byTestId('k-menu-Edit')?.click())
+    const row = (id: string) => document.querySelector(`[data-kit-ui-id="command:${id}"]`)
+    expect(['edit.undo', 'edit.redo', 'slide.go'].map((id) => row(id)?.hasAttribute('data-disabled') || row(id)?.hasAttribute('disabled'))).toEqual([true, true, false])
+  })
+
+  it('and the top bar agree', async () => {
+    chooseClassic()
+    await editorFor(false, undefined, null, undefined, { canUndo: false, canRedo: false }, CLASSIC_TABS)
+    expect((byTestId('k-undo') as HTMLButtonElement | null)?.disabled).toBe(true)
+  })
+
+  it('leave a key pressed right after an edit to the engine, which knows the edit before the menus do', async () => {
+    const { editor } = await editorFor(false, undefined, null, undefined, { canUndo: false, canRedo: false }, EDIT_TABS)
+    expect(editor().enabledByEngine('edit.undo')).toBe(true)
+  })
+
+  it('are offered once the person has a step', async () => {
+    const { editor } = await editorFor(false, undefined, null, undefined, { canUndo: true, canRedo: false }, EDIT_TABS)
+    expect(['edit.undo', 'edit.redo'].map((id) => editor().enabled(id))).toEqual([true, false])
+  })
+})

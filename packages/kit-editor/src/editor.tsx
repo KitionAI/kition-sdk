@@ -812,7 +812,7 @@ export type KitHistory = {
   subscribe(listener: () => void): () => void
 }
 
-/** The engine commands a kit's own history (`KitHistory`) stands in for. */
+/** The engine's commands for a person's history, which a kit's own (`KitHistory`) stands in for. */
 const HISTORY_COMMANDS: Readonly<Record<string, 'undo' | 'redo'>> = { 'edit.undo': 'undo', 'edit.redo': 'redo' }
 
 /**
@@ -1067,7 +1067,16 @@ export function useKitEditorState<T>(
     },
     [byId, canRedo, canUndo, comments, history, host, readOnly, refused, ui],
   )
-  const enabled = useCallback((id: string) => enabledWith(id, disabled), [disabled, enabledWith])
+  // The engine's list calls Undo and Redo enabled while either scope has a step (`edit.undo` runs in
+  // the person's or the agent's, E14a); what the person is offered is their own (`info`), in the
+  // menus as in the top bar.
+  const enabled = useCallback(
+    (id: string) => {
+      const step = HISTORY_COMMANDS[id]
+      return enabledWith(id, disabled) && (step === undefined || (step === 'undo' ? canUndo : canRedo))
+    },
+    [canRedo, canUndo, disabled, enabledWith],
+  )
   /**
    * Whether `id` could run if the engine's list of what it refuses allowed it: false when the
    * host's configuration, the read-only rules or the kit's own history refuse it, which no engine

@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `@kition/kit-editor`: Undo and Redo in the menus, and their shortcuts, follow the person's own steps
+  (`inspect()`'s `canUndo` and `canRedo`), as the top bar does. After an agent's edit alone the menu
+  offered an Undo that did nothing.
 - A kit's generated `docs/writing-format.md` says that each step of a run is one undoable command. It
   said that a run was one step in the history, so an agent took one undo for the whole run.
 - `KdmState::cancel_undo_group` and `KitSession::cancel_undo_group` take the open undo group back as
