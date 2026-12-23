@@ -178,7 +178,7 @@ export function renderOrgProfile(family, template = fs.readFileSync(path.join(ro
     products: [
       '| Product | What it is | Links |',
       '| --- | --- | --- |',
-      ...family.products.map((product) => `| ${product.name} | ${product.line} | ${product.links.map(([label, url]) => `[${label}](${url})`).join(' · ')} |`),
+      ...family.products.map((product) => `| ${product.name}${product.soon ? ' (coming soon)' : ''} | ${product.line} | ${product.links.map(([label, url]) => `[${label}](${url})`).join(' · ')} |`),
     ].join('\n'),
     kits: [
       '| Product line | Kit | What it is |',

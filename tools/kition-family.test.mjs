@@ -118,6 +118,15 @@ describe('the generated files', () => {
     expect(seventeen).toContain('is an open-source suite of 17 professional editors')
   })
 
+  it('says coming soon in the org profile of the products the data marks so, in the table and in the text', () => {
+    const text = renderOrgProfile(family)
+    expect(family.products.filter((product) => product.soon).map((product) => product.name)).toEqual(['Kition One'])
+    expect(text).toContain('\n## Kition One: coming soon\n')
+    expect(text).toContain('\n| Kition One (coming soon) | ')
+    expect(text.match(/coming soon/gi)).toHaveLength(3) // where to start, the section's title and the table
+    expect(renderFamily(family)).not.toMatch(/coming soon/i)
+  })
+
   it('writes the org profile\'s pictures and HTML links with absolute addresses, each picture with an alt', () => {
     const text = renderOrgProfile(family)
     const targets = [...text.matchAll(/(?:href|src)="([^"]*)"/g)].map((match) => match[1])

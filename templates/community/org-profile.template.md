@@ -4,7 +4,7 @@
 
 # {{tagline}}
 
-[**Download**](https://kition.ai/download) · [Website](https://kition.ai) · [Showcase](https://kition.ai/showcase) · [Developers](https://developer.kition.ai) · [Universe](https://universe.kition.ai) · [Paper](https://kitharness.org/paper) · [Discord](https://discord.gg/xKu4UZp3q8) · [Reddit](https://www.reddit.com/r/Kition) · [X](https://x.com/KitionAI)
+[**Download**](https://kition.ai/download) · [Website](https://kition.ai) · [Showcase](https://kition.ai/showcase) · [Developers](https://developer.kition.ai) · [Kition One](https://one.kition.ai) · [Universe](https://universe.kition.ai) · [Paper](https://kitharness.org/paper) · [Discord](https://discord.gg/xKu4UZp3q8) · [Reddit](https://www.reddit.com/r/Kition) · [X](https://x.com/KitionAI)
 
 </div>
 
@@ -15,6 +15,7 @@ Kition is an open-source suite of {{count}} professional editors (documents, spr
 - **Use it:** [kition.ai](https://kition.ai)
 - **Build with it:** [developer.kition.ai](https://developer.kition.ai)
 - **Give it to your agent:** `npx @kition/cli` ([the `kition` command line](https://github.com/KitionAI/kition-sdk/blob/main/docs/sdk/cli.md))
+- **Run it for your team:** [one.kition.ai](https://one.kition.ai), coming soon
 
 ## Kition Desktop
 
@@ -221,6 +222,14 @@ The [Kition SDK](https://github.com/KitionAI/kition-sdk) puts the same kits in y
 
 Start from the [examples](https://github.com/KitionAI/kition-sdk/tree/main/examples) or the [SDK guide](https://github.com/KitionAI/kition-sdk/blob/main/docs/sdk/README.md).
 
+## Kition One: coming soon
+
+Kition One is a workspace for teams, on your own servers: docs, wiki, inbox and AI in one place, where every file opens in the same {{count}} editors. It will be free for up to 10 concurrent connections.
+
+<a href="https://one.kition.ai"><kbd><img src="https://raw.githubusercontent.com/KitionAI/kition-sdk/main/assets/readme/kition-one.webp" alt="The home page of Kition One: a button for each kind of new file, the files opened last, and the mentions waiting for you." width="100%" /></kbd></a>
+
+[one.kition.ai](https://one.kition.ai) · [Request early access](https://one.kition.ai/demo?kind=early-access)
+
 ## How Kition is built
 
 Kition has three layers, like a car: the rules of the road, the cockpit and the engine bay. The agent drives; a person rides along and can take over.
@@ -233,7 +242,7 @@ Kition has three layers, like a car: the rules of the road, the cockpit and the 
 
 ## Open source, and your files stay yours
 
-- **Open source.** Kition Desktop, the {{count}} kits and the Kition SDK are Apache-2.0.
+- **Open source.** Kition Desktop, the {{count}} kits and the Kition SDK are Apache-2.0. Kition One is licensed separately.
 - **Your files.** You can edit locally without an account. If you use a remote AI model, its provider receives your prompts and may receive document content and attachments.
 - **No activity tracking, no ads.** Kition Desktop does not record what you do in it. Update checks and sign-in carry an anonymous install ID, which you can turn off in Settings › Privacy.
 
