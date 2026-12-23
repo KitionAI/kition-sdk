@@ -5,6 +5,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.12
+
 - A mix renders faster with effects of many parameters: `set_param` with the value a parameter has does no
   work, and `kition-media-mixer` sets a parameter that does not move once. A parametric equalizer worked
   out all its bands again 41 times for every 64 samples. The sound is the same to the bit.

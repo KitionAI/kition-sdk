@@ -253,7 +253,7 @@ beside it; kit packages are refused too.
 ## Getting one
 
 ```sh
-v=0.2.11 p=darwin-arm64
+v=0.2.12 p=darwin-arm64
 base=https://github.com/KitionAI/kition-sdk/releases/download/sdk-v$v
 curl -fsSLO "$base/SHA256SUMS"
 curl -fsSLO "$base/kition-sdk-$v.json"
@@ -321,7 +321,7 @@ npm scope, so what is rehearsed is what ships. It is started by hand. Its inputs
 # A rehearsal
 gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kitionstage -f tessera=@kitionstage/tessera@0.2.0-stage.2
 # The real release
-gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kition -f version=0.2.11 \
+gh workflow run release.yml -R KitionAI/kition-sdk -f scope=@kition -f version=0.2.12 \
   -f tessera=@kition/tessera@0.2.0 -f kition_commit=<KitionAI/kition commit>
 ```
 
@@ -413,7 +413,7 @@ archives from a folder of `bin-<platform>/` folders, each holding `kition`; `--v
 rehearsal's own version:
 
 ```sh
-node tools/release-archives.mjs --bin <folder> --out <release folder> --version 0.2.11
+node tools/release-archives.mjs --bin <folder> --out <release folder> --version 0.2.12
 ```
 
 `install.sh` installs from any registry named with `KITION_NPM_REGISTRY` (a local one such as
