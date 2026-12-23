@@ -69,12 +69,12 @@ run's mode.
 | `<prefix>_inspect` | `path`, `preview?` (default `true`), `target?` (A24, A39), `scale?` and `maxSize?` (A39), `layout?` (A40), `limit?` and `cursor?` (A25), `draft?` | The document as JSON; a rendered preview attached to the next turn; with `layout: true`, the layout (A40); when the document is open in an editor, the person's `selection` (A33) |
 | `<prefix>_hit` | `path`, `x`, `y`, `space?` (`preview`, the default, or `document`), `page?`, `target?`, `scale?`, `maxSize?`, `draft?` | `{ hits: [{ id, type?, bounds, page? }] }`, topmost first (A31) |
 | `<prefix>_query` | `path`, `objects?` (ids; `root` is the root, the default), `follow?` (a field path from the first object: field names and list or tree positions joined with dots, `slides.0.shapes`), `fields?`, `limit?`, `describe?` (also answer the object types and their JSON Schema), `draft?` | The objects read |
-| `<prefix>_commands` | `path`, `query` (keywords to match in a command's id, title, or description) | Matching command ids with their parameters |
+| `<prefix>_commands` | `path`, `query` (keywords to match in a command's id, title, or description) | Matching command ids with their parameters; for a search about exporting also `export`: what `<prefix>_export` takes in `options` |
 | `<prefix>_run` | `path`, `steps` (1 to 50 of `{ command, params?, on?, at?, as? }`: `on` the ids of the objects the step acts on, as `<prefix>_inspect` lists them; `at` `{ part? }`, the part it acts in (a time is the command's own parameter, in seconds, and a position in music in quarter notes; `at.time` is refused); `as` a name for the object the step creates, which a later step of the run gives as `"$name"` where it takes an id), `target?` (the part every step acts on unless its `at.part` says another), `save?` (default `true`; a draft is never saved), `draft?` | The steps' results (a named step's entry also gives its `as` and the `id` that name stands for); the kit's selection and current part are as they were before the call (Kit Process Protocol section 7a) |
 | `<prefix>_batch` | `path`, `ops` (object-model operations, [`KitObjectModel 1.0`](object-model.md)), `load?` (objects to read back after the batch: `{ target, fields? }`), `save?`, `draft?` | The batch's result |
 | `<prefix>_check` | `path`, `draft?` | `{ diagnostics }` and a summary (A22) |
 | `<prefix>_create` | `path` (the new file), `kind?` (the `id` of a `creates` entry), `from?` (a template file to start from), `size?` | `files` (A30) |
-| `<prefix>_export` | `path` (the document), `to` (the new file), `format?` (an `exports` extension; default the extension of `to`), `options?`, `draft?` | `files` (A30) |
+| `<prefix>_export` | `path` (the document), `to` (the new file), `format?` (an `exports` extension; default the extension of `to`), `options?`, `draft?` | `files` (A30), `note?` (what to know about the file) |
 | `<prefix>_draft_ready`, `<prefix>_draft_reopen` | `path` | `{ path, state, version }`, the draft's state (A12) |
 
 An answer of any other tool that worked on the draft carries the draft's state
@@ -813,7 +813,9 @@ them yet.
   `to`'s stem with the page (`Deck-2.png`); any other set of files is `to`'s
   stem with what tells the outputs apart in their `suggestedName`s and their
   own extensions (`mix - Drums.wav`), as CM-F11 names them. The host writes
-  nothing when an output is not whole. The Kition SDK's `kition-headless` implements both from
+  nothing when an output is not whole. A `note` in the command's answer (for
+  example that the one sheet a CSV holds is empty) goes into the tool's answer.
+  The Kition SDK's `kition-headless` implements both from
   `KitDocument::create` and `KitDocument::save`, so a kit declares its
   formats and, for multi-file or long exports, an E16 output command.
 

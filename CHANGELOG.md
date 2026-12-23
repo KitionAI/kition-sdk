@@ -14,6 +14,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   its own implements it. The refusal of a kit's bare id names every tool id it could be.
 - A document an agent creates without a size has its kit's own (`kit.json` `creates[].size`), as one a
   person makes has. Every kit gave 1920 x 1080: a new layout or PDF was a page of 27 x 15 inches.
+- What a kit says about a file it exported (the answer's `note`, for example that the one sheet a CSV
+  holds is empty) reaches the agent in `<prefix>_export`'s answer. A search of `<prefix>_commands` for
+  exporting lists what the tool takes in `options`, which no answer said.
 - The answer of a run with `save: false` says that its changes are also written when the session ends
   or an unused kit closes, not only by the next call that saves, and that `edit.undo` drops them.
 - A kit's generated `docs/writing-format.md` says that each step of a run is one undoable command. It

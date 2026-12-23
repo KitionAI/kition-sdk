@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-export-answer-says-more
+feature: sdk.agent.export-outputs
+intent: >-
+  What a kit says about the file it exported (the answer's `note`, for example that the one sheet a CSV holds is empty while another holds data) reaches the agent, in the answer and its text, headless and from an open editor. A search of `<prefix>_commands` that asks for exporting lists what `<prefix>_export` takes in `options`, which no answer said: the export command is never listed itself.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "a workbook with its data on the second sheet exported as an empty CSV without a word, and an agent could not find how to choose the sheet", license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, export_outputs, what_the_kit_says_about_the_file_reaches_the_agent] }
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --lib, a_search_for_exporting_lists_the_options_of_the_export_tool] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 900

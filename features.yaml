@@ -1600,6 +1600,7 @@ features:
     priority: P1
     status: has
     paths:
+      - crates/kition-kits/src/tools.rs
       - crates/kition-kits/src/tools/export.rs
       - crates/kition-kits/src/manager.rs
       - crates/kition-kits/tests/export_outputs.rs
@@ -1617,6 +1618,7 @@ features:
       - docs/platform/reference/ui-protocol.md
       - docs/platform/kits/engine.md
     cases:
+      - regressions/issue-export-answer-says-more
       - sdk.agent.export-outputs/headless
       - sdk.agent.export-outputs/open-editor
     since: "2026-12-22"
