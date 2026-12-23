@@ -1110,6 +1110,9 @@ export function unitVerdicts(e, kitUnits, concepts) {
       // (duration, start, end, delay, time) are on the timeline, in ticks; a command's parameter or
       // read declared ms is a wall-clock time.
       if (u === kitUnits.wallClock && e.unitDeclared && e.side !== 'storage' && e.side !== 'shared' && !TIMELINE_NAME.test(e.name ?? e.owner ?? '')) continue
+      // Where the kit's time follows the tempo (music, in beats), how long a sound file is does not: a
+      // stored length is then clock time, declared in the kit's unit for it. A position stays in beats.
+      if (kitUnits.time === 'beat' && u === kitUnits.wallClock && e.unitDeclared && e.side === 'storage' && /^duration$|Duration$/.test(e.name ?? '')) continue
       if (u !== kitUnits.time) out.push({ current: u, target: kitUnits.time, severity, check: 'time', note: u === 's' && kitUnits.time === 'tick' && e.side !== 'storage' ? `${from}; a film or motion command declares ticks (unit tick) and Kition shows each time to an agent as one JSON number of seconds; a {seconds} form is refused at that boundary` : from })
     }
   }

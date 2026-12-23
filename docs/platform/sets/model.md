@@ -421,7 +421,8 @@ format page.
   notes, converted at the same boundary in the same way (the nearest unit,
   a half away from zero; read out with at most five decimals, so a third is
   `0.3333`); a bar and beat (`"2:1"`) or a fraction as text is refused. A
-  kit marks it `"unit": "beat"` or `kdm.Beat`. `kdm.MusicMap` says how such
+  kit marks it `"unit": "beat"` or `kdm.Beat`; clock time in such a kit, as
+  how long a recording sounds, is `kdm.Tick`. `kdm.MusicMap` says how such
   positions fall in time: `tempos` (each a `start`, a `bpm` of quarter
   notes a minute, and `ramp` when the tempo moves evenly to the next one),
   `meters` (each a `start` on a bar line and its `numerator` and
