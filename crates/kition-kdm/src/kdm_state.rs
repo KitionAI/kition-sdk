@@ -1277,9 +1277,6 @@ impl KdmState {
         }
         self.grouping = true;
         self.group_start = Some(self.seq);
-        for history in [&mut self.undo.person, &mut self.undo.agent] {
-            history.before = Some(Before::default());
-        }
         Ok(())
     }
 
@@ -2000,13 +1997,13 @@ struct History {
     /// Whether the top undo step is the open undo group's (M12b): the group's next transaction of
     /// this scope joins it.
     grouped: bool,
-    /// What the open undo group took off the stacks (none open: `None`).
+    /// What the open undo group's step took off the stacks; `None` while it has no step here.
     before: Option<Before>,
 }
 
 /// What an open undo group's step took off its scope's stacks, for
 /// [`KdmState::cancel_undo_group`].
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Before {
     /// The redo steps the group's step cleared.
     redo: Vec<Step>,
@@ -2077,11 +2074,9 @@ impl Histories {
     /// step of the scope when `grouping`. Clears the scope's redo steps.
     fn record(&mut self, scope: UndoScope, part: Part, touches: Vec<UndoTouch>, grouping: bool) {
         let history = self.of(scope);
-        let cleared = mem::take(&mut history.redo);
-        if let Some(before) = &mut history.before
-            && before.redo.is_empty()
-        {
-            before.redo = cleared;
+        let redo = mem::take(&mut history.redo);
+        if grouping && history.before.is_none() {
+            history.before = Some(Before { redo, oldest: None });
         }
         if grouping
             && history.grouped
@@ -2108,7 +2103,7 @@ impl History {
         }
     }
 
-    /// Puts back what the open undo group took off the stacks, its own step being gone.
+    /// Puts back what the open undo group's step took off the stacks, the step itself being gone.
     fn restore(&mut self) {
         let Some(before) = self.before.take() else { return };
         self.redo = before.redo;

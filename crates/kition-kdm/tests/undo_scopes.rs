@@ -232,6 +232,13 @@ fn a_cancelled_undo_group_leaves_no_trace() {
     assert_eq!((kdm_state.version(), kdm_state.state_json().unwrap(), depths(&kdm_state)), (version, state, before));
     assert!(!kdm_state.in_undo_group());
 
+    // Also when a scope wrote nothing in the group, or nobody did.
+    kdm_state.begin_undo_group().unwrap();
+    append(&mut kdm_state, &agent(), &shape, "half");
+    kdm_state.cancel_undo_group().unwrap();
+    kdm_state.begin_undo_group().unwrap();
+    assert!(kdm_state.cancel_undo_group().unwrap().is_empty());
+
     // What was undone before it is still there to redo, in each scope.
     assert!(kdm_state.redo().unwrap().is_done());
     assert_eq!(kdm_state.state_json().unwrap()["objects"][page.as_str()]["title"], json!("Two"));
