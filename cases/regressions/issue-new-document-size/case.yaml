@@ -1,0 +1,13 @@
+format: 1
+id: regressions/issue-new-document-size
+feature: sdk.agent.headless-runs
+intent: >-
+  A document an agent creates without a size has the size the kit's manifest gives a new document (creates[].size), as one a person makes in the host has. Every kit gave 1920 x 1080, so a new layout or PDF was a page of 27 x 15 inches. A size the agent names wins.
+layer: gate
+source: { kind: probe, from: "layout_create without a size made pages of 1920 x 1080 points, the sidebar's New a Letter page", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: a_new_document_has_the_size_the_manifest_gives_it }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-23"

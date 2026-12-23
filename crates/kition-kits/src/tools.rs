@@ -417,7 +417,7 @@ fn create_schema(kit: &KitDefinition) -> Value {
             "path": { "type": "string", "description": format!("Workspace-relative path of the new file, for example `{}`.", kit.creates.first().map_or_else(|| "name.<extension>".to_owned(), |(extension, _)| format!("{}.{extension}", kit.base_name))) },
             "kind": kind_property(&[kit]),
             "from": from_property(),
-            "size": { "type": "object", "description": "The document size in pixels, for example {\"width\": 1920, \"height\": 1080}.", "properties": { "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 } } }
+            "size": { "type": "object", "description": "The document size, in the kit's own unit (pixels; points where a document has pages), for example {\"width\": 1920, \"height\": 1080}. Left out: the size a new document of the kit has.", "properties": { "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 } } }
         },
         "required": ["path"]
     });

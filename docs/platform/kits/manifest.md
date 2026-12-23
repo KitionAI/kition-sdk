@@ -352,7 +352,8 @@ Requirements:
 
   `agent.createSize: false` says the kit's new documents have no size of their
   own (a web page): `<prefix>_create` lists no `size` and refuses one. Default
-  true: the tool takes `size`, the new document's size in pixels.
+  true: the tool takes `size`, the new document's size in the kit's own unit;
+  without it a new document has its `creates[].size`.
 
   The render command's contract, for `<prefix>_inspect` with `preview: true`
   and `<prefix>_run` with `preview: true` (after the steps). A preview is a

@@ -1168,6 +1168,7 @@ features:
       - crates/kition-kit-mock/src/kit.rs
     cases:
       - regressions/issue-create-kind-from
+      - regressions/issue-new-document-size
       - regressions/issue-outside-change-stale-document
       - regressions/issue-photo-source-placement
       - regressions/issue-rollback-uncertain

@@ -12,6 +12,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   kit's agent face. A kit whose tool ids have a prefix answered in its editor's bare ids, so a run with
   `basis` on a document open in an editor was refused as an internal error. A kit with an agent face of
   its own implements it. The refusal of a kit's bare id names every tool id it could be.
+- A document an agent creates without a size has its kit's own (`kit.json` `creates[].size`), as one a
+  person makes has. Every kit gave 1920 x 1080: a new layout or PDF was a page of 27 x 15 inches.
 - The answer of a run with `save: false` says that its changes are also written when the session ends
   or an unused kit closes, not only by the next call that saves, and that `edit.undo` drops them.
 - A kit's generated `docs/writing-format.md` says that each step of a run is one undoable command. It

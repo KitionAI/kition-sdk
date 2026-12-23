@@ -498,6 +498,30 @@ fn creates_new_documents_and_opens_only_handles_the_host_granted() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// A new document has the size its manifest gives new ones (`creates[].size`), as one made from the
+/// host's New has; a size the host names wins, each side for itself.
+#[test]
+fn a_new_document_has_the_size_the_manifest_gives_it() {
+    let _turn = lent_turn();
+    let root = workspace("create-size");
+    let mut manifest: Value = serde_json::from_str(include_str!("../../../examples/grid-kit/kit.json")).unwrap();
+    manifest["creates"] = json!([{ "id": "grid", "extension": "grid", "baseName": "Untitled grid", "size": { "width": 6, "height": 4 } }]);
+    let mut kit = Headless::<Grid>::new(KitInfo::from_manifest(&manifest.to_string(), &[], &[]).unwrap());
+    let folder = serve(&mut kit, &root);
+    let mut size = |name: &str, options: Option<Value>| {
+        let options = options.map(|options| options.as_object().cloned().unwrap());
+        let create = Some(("grid", options.as_ref()));
+        kit.open(OpenRequest { file: &folder.file(name).unwrap(), read_only: false, create }).unwrap();
+        let made = &kit.docs.last().unwrap().doc;
+        (made.width(), made.height())
+    };
+    assert_eq!(size("plain.grid", None), (6, 4));
+    assert_eq!(size("UPPER.GRID", Some(json!({}))), (6, 4));
+    assert_eq!(size("named.grid", Some(json!({ "width": 3, "height": 5 }))), (3, 5));
+    assert_eq!(size("wide.grid", Some(json!({ "width": 9 }))), (9, 4));
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// Kit Process Protocol 5, `KitFiles 1.1` FA9, H4: a save commits with the version the kit read, so a
 /// file someone changed meanwhile is a `file_conflict` and stays theirs; a read-only document's
 /// handle cannot write at all.
@@ -705,6 +729,7 @@ fn notes_kit() -> KitInfo {
         instantiates: Vec::new(),
         templates: false,
         outputs: false,
+        sizes: Vec::new(),
     }
 }
 

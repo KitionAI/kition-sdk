@@ -1363,7 +1363,7 @@
             "type": "string"
           },
           "size": {
-            "description": "The document size in pixels, for example {\"width\": 1920, \"height\": 1080}.",
+            "description": "The document size, in the kit's own unit (pixels; points where a document has pages), for example {\"width\": 1920, \"height\": 1080}. Left out: the size a new document of the kit has.",
             "properties": {
               "height": {
                 "minimum": 1,

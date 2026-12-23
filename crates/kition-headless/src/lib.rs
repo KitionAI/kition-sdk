@@ -131,6 +131,9 @@ pub struct KitInfo {
     /// the files its commands answer under `outputs` through [`KitDocument::take_output`]. Opt-in,
     /// as `agent_label` is.
     pub outputs: bool,
+    /// The size of a new document per extension (`creates[].size`), for a `file.open` with `create`
+    /// whose host names none: what the host's own New gives.
+    pub sizes: Vec<(String, (u32, u32))>,
 }
 
 impl KitInfo {
@@ -215,7 +218,25 @@ impl KitInfo {
                 .as_object()
                 .map(|commands| commands.iter().filter(|(_, instead)| **instead == Value::Bool(false)).map(|(id, _)| id.clone()).collect())
                 .unwrap_or_default(),
+            sizes: manifest["creates"]
+                .as_array()
+                .map(|creates| {
+                    creates
+                        .iter()
+                        .filter_map(|made| {
+                            let side = |key: &str| made["size"][key].as_u64().and_then(|side| u32::try_from(side).ok());
+                            Some((made["extension"].as_str()?.to_ascii_lowercase(), (side("width")?, side("height")?)))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         })
+    }
+
+    /// The size of a new document named `name`, when its host names none.
+    fn new_size(&self, name: &str) -> (u32, u32) {
+        let extension = name.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase());
+        self.sizes.iter().find(|(made, _)| Some(made) == extension.as_ref()).map_or(DEFAULT_SIZE, |(_, size)| *size)
     }
 
     fn native(&self) -> Option<&str> {
@@ -264,7 +285,8 @@ const FILE_PARAMS: &[&str] = &["path", "paths", "folder", "dir", "directory", "o
 
 /// The largest screenshot side.
 const MAX_SCREENSHOT: u32 = 4096;
-/// New documents' size when `file.open` with `create` gives none.
+/// New documents' size when `file.open` with `create` gives none and the manifest's `creates` has
+/// none for the extension.
 const DEFAULT_SIZE: (u32, u32) = (1920, 1080);
 
 struct Open<D> {
@@ -1646,8 +1668,8 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     options.and_then(|o| o.get(key)).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()).unwrap_or(default)
                 };
                 self.lend_for(Some(request.file));
-                let doc =
-                    D::create(&stat.name, size("width", DEFAULT_SIZE.0), size("height", DEFAULT_SIZE.1)).map(hosted).map_err(RpcError::internal)?;
+                let (width, height) = self.kit.new_size(&stat.name);
+                let doc = D::create(&stat.name, size("width", width), size("height", height)).map(hosted).map_err(RpcError::internal)?;
                 (doc, true, None)
             }
             _ => {
