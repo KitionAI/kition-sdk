@@ -11,6 +11,11 @@ use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, db_t
 const GATE_RANGE: f32 = 80.0;
 /// Most expander attenuation (dB).
 const EXP_RANGE: f32 = 60.0;
+/// The compressor's own release (ms): a short one that follows transients, and a slow envelope that
+/// only builds up under lasting compression. The deeper of the two applies.
+const AUTO_RELEASE: f32 = 60.0;
+const AUTO_SLOW_ATTACK: f32 = 150.0;
+const AUTO_SLOW_RELEASE: f32 = 900.0;
 
 #[inline]
 fn smooth(env: &mut f32, target: f32, att: f32, rel: f32) {
@@ -48,10 +53,12 @@ pub struct DynamicsRack {
     gate_hold: u32,
     exp_env: f32,
     comp_env: f32,
+    /// The compressor's slow envelope, for its own release.
+    comp_slow: f32,
     lim_env: f32,
     out: Smoothed,
     /// Cached coefficients.
-    c: [f32; 8],
+    c: [f32; 10],
     hold: u32,
 }
 
@@ -59,16 +66,19 @@ impl DynamicsRack {
     pub const PARAMS: &'static [ParamSpec] = &[
         ParamSpec::toggle("gateOn", "Auto Gate", false),
         ParamSpec::new("gateThreshold", "Gate Threshold", -80.0, 0.0, -50.0, Unit::Decibels),
-        ParamSpec::log("gateAttack", "Gate Attack", 0.1, 100.0, 2.0, Unit::Milliseconds),
-        ParamSpec::log("gateRelease", "Gate Release", 1.0, 3000.0, 100.0, Unit::Milliseconds),
-        ParamSpec::new("gateHold", "Gate Hold", 0.0, 1000.0, 50.0, Unit::Milliseconds),
+        ParamSpec::log("gateAttack", "Gate Attack", 0.1, 1000.0, 2.0, Unit::Milliseconds),
+        ParamSpec::log("gateRelease", "Gate Release", 1.0, 4000.0, 100.0, Unit::Milliseconds),
+        ParamSpec::new("gateHold", "Gate Hold", 0.0, 2500.0, 50.0, Unit::Milliseconds),
         ParamSpec::toggle("compOn", "Compressor", true),
         ParamSpec::new("compThreshold", "Compressor Threshold", -60.0, 0.0, -20.0, Unit::Decibels),
-        ParamSpec::new("compRatio", "Compressor Ratio", 1.0, 30.0, 2.0, Unit::Ratio),
-        ParamSpec::log("compAttack", "Compressor Attack", 0.1, 300.0, 10.0, Unit::Milliseconds),
-        ParamSpec::log("compRelease", "Compressor Release", 1.0, 3000.0, 100.0, Unit::Milliseconds),
+        // Below 1 what is over the threshold gets louder.
+        ParamSpec::new("compRatio", "Compressor Ratio", 0.4, 30.0, 2.0, Unit::Ratio),
+        ParamSpec::new("compKnee", "Compressor Knee", 0.0, 30.0, 0.0, Unit::Decibels),
+        ParamSpec::log("compAttack", "Compressor Attack", 0.01, 400.0, 10.0, Unit::Milliseconds),
+        ParamSpec::log("compRelease", "Compressor Release", 1.0, 4000.0, 100.0, Unit::Milliseconds),
+        ParamSpec::toggle("compAutoRelease", "Auto Release", false),
         ParamSpec::toggle("compAuto", "Auto Makeup", false),
-        ParamSpec::new("compMakeup", "Compressor Makeup", 0.0, 30.0, 0.0, Unit::Decibels),
+        ParamSpec::new("compMakeup", "Compressor Makeup", -30.0, 30.0, 0.0, Unit::Decibels),
         ParamSpec::toggle("expOn", "Expander", false),
         ParamSpec::new("expThreshold", "Expander Threshold", -80.0, 0.0, -60.0, Unit::Decibels),
         ParamSpec::new("expRatio", "Expander Ratio", 1.0, 30.0, 2.0, Unit::Ratio),
@@ -87,13 +97,21 @@ impl DynamicsRack {
             gate_hold: 0,
             exp_env: 0.0,
             comp_env: 0.0,
+            comp_slow: 0.0,
             lim_env: 0.0,
             out: Smoothed::with_ms(1.0, sample_rate, 20.0),
-            c: [0.0; 8],
+            c: [0.0; 10],
             hold: 0,
         };
         s.apply_params(true);
         s
+    }
+
+    /// Closes the gate at once. One starts open, so a sound that is quiet from its start is heard
+    /// until the gate has closed.
+    pub fn close_gate(&mut self) {
+        self.gate_env = -GATE_RANGE;
+        self.gate_hold = 0;
     }
 
     fn apply_params(&mut self, snap: bool) {
@@ -105,9 +123,11 @@ impl DynamicsRack {
             coef(1.0, sr),
             coef(80.0, sr),
             coef(p.v("compAttack"), sr),
-            coef(p.v("compRelease"), sr),
+            coef(if p.on("compAutoRelease") { AUTO_RELEASE } else { p.v("compRelease") }, sr),
             0.0,
             coef(p.v("limRelease"), sr),
+            coef(AUTO_SLOW_ATTACK, sr),
+            coef(AUTO_SLOW_RELEASE, sr),
         ];
         self.hold = (p.v("gateHold") * 0.001 * sr) as u32;
         self.out.set(db_to_gain(p.v("output") + self.makeup_db()));
@@ -141,7 +161,7 @@ impl DynamicsRack {
             l = expander_curve(l, p.v("expThreshold"), p.v("expRatio"), EXP_RANGE);
         }
         if p.on("compOn") {
-            l = compressor_curve(l, p.v("compThreshold"), p.v("compRatio"), 0.0);
+            l = compressor_curve(l, p.v("compThreshold"), p.v("compRatio"), p.v("compKnee"));
         }
         if p.on("limOn") {
             l = l.min(p.v("limThreshold"));
@@ -160,6 +180,7 @@ impl AudioEffect for DynamicsRack {
         self.gate_hold = 0;
         self.exp_env = 0.0;
         self.comp_env = 0.0;
+        self.comp_slow = 0.0;
         self.lim_env = 0.0;
         self.out.snap();
     }
@@ -168,7 +189,8 @@ impl AudioEffect for DynamicsRack {
         let p = &self.pv;
         let (gate_on, gt) = (p.on("gateOn"), p.v("gateThreshold"));
         let (exp_on, et, er) = (p.on("expOn"), p.v("expThreshold"), p.v("expRatio"));
-        let (comp_on, ct, cr) = (p.on("compOn"), p.v("compThreshold"), p.v("compRatio"));
+        let (comp_on, ct, cr, ck) = (p.on("compOn"), p.v("compThreshold"), p.v("compRatio"), p.v("compKnee"));
+        let auto_release = p.on("compAutoRelease");
         let (lim_on, lt) = (p.on("limOn"), p.v("limThreshold"));
         let clip = p.on("softClip");
         let ceiling = db_to_gain(lt);
@@ -197,10 +219,15 @@ impl AudioEffect for DynamicsRack {
                 l += self.exp_env;
             }
             if comp_on {
-                let target = compressor_curve(l, ct, cr, 0.0) - l;
+                let target = compressor_curve(l, ct, cr, ck) - l;
                 smooth(&mut self.comp_env, target, c[4], c[5]);
-                g += self.comp_env;
-                l += self.comp_env;
+                let mut change = self.comp_env;
+                if auto_release {
+                    smooth(&mut self.comp_slow, target, c[8], c[9]);
+                    change = change.min(self.comp_slow);
+                }
+                g += change;
+                l += change;
             }
             if lim_on {
                 let target = (lt - l).min(0.0);

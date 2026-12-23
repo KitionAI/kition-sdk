@@ -22,15 +22,16 @@ pub use declick::ClickRemover;
 pub use dynamics::{Compressor, Gate, Limiter};
 pub use eq::{ParametricEq, SimpleEq};
 pub use filters::{FftFilter, FullParametricEq, GraphicEq, NotchFilter, ScientificFilter};
-pub use modulation::{AnalogDelay, ChorusFlanger, Flanger, MultitapDelay, Phaser};
+pub use modulation::{AnalogDelay, ChorusFlanger, Flanger, MultitapDelay, Phaser, Tremolo, VoiceChorus};
 pub use multiband::{DynamicsRack, MultibandCompressor, TubeCompressor};
 pub use pitch::PitchShifter;
 pub use restoration::{DeHum, DeNoise};
 pub use reverbs::{ConvolutionReverb, SurroundReverb};
 pub use special::{
-    AmbisonicsPanner, Binauralizer, ChannelMixer, Distortion, GuitarSuite, LoudnessMeterFx, Mastering, Mute, StereoExpander, VocalEnhancer,
+    AmbisonicsPanner, Binauralizer, BitCrusher, ChannelMixer, Distortion, GuitarSuite, LoudnessMeterFx, Mastering, Mute, StereoExpander,
+    VocalEnhancer,
 };
-pub use time::{Delay, Reverb};
+pub use time::{Delay, LongDelay, Reverb};
 
 use crate::{AudioEffect, ParamSpec};
 
@@ -130,6 +131,7 @@ static REGISTRY: &[EffectInfo] = &[
     entry!("chorusFlanger", "Chorus/Flanger", Modulation, ChorusFlanger),
     entry!("flanger", "Flanger", Modulation, Flanger),
     entry!("phaser", "Phaser", Modulation, Phaser),
+    entry!("tremolo", "Tremolo", Modulation, Tremolo),
     entry!("analogDelay", "Analog Delay", Time, AnalogDelay),
     entry!("multitapDelay", "Multitap Delay", Time, MultitapDelay),
     entry!("convolutionReverb", "Convolution Reverb", Reverb, ConvolutionReverb),
@@ -137,6 +139,7 @@ static REGISTRY: &[EffectInfo] = &[
     entry!("clickRemover", "Automatic Click Remover", Restoration, ClickRemover),
     entry!("channelMixer", "Channel Mixer", Channel, ChannelMixer),
     entry!("distortion", "Distortion", Special, Distortion),
+    entry!("bitCrusher", "Bit Crusher", Special, BitCrusher),
     entry!("guitarSuite", "GuitarSuite", Special, GuitarSuite),
     entry!("mastering", "Mastering", Special, Mastering),
     entry!("vocalEnhancer", "Vocal Enhancer", Special, VocalEnhancer),
@@ -321,3 +324,5 @@ mod tests {
 
 #[cfg(test)]
 mod extended_set_tests;
+#[cfg(test)]
+mod placed_tests;

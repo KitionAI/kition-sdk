@@ -132,6 +132,11 @@ pub trait AudioEffect: Send {
     /// Clear all internal state (delay lines, envelopes, filter memories); smoothed parameters
     /// jump to their targets.
     fn reset(&mut self);
+    /// The next sample is `seconds` into the sound. What moves with the clock (an LFO, a sample that
+    /// is held) is then where it would be had the sound played from its start, so a part rendered
+    /// by itself fits the whole. Filters, echoes and envelopes know the sound only by what they
+    /// are fed. [`reset`](Self::reset) goes back to the start.
+    fn seek(&mut self, _seconds: f64) {}
     /// Process one block in place. All channel slices must have the same length (the shortest
     /// length is used otherwise). Zero-length blocks are allowed.
     fn process(&mut self, channels: &mut [&mut [f32]]);

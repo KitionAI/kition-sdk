@@ -1,9 +1,10 @@
-//! Modulation and echo effects: Chorus/Flanger, Flanger, Phaser, Analog Delay and Multitap
-//! Delay. All modulated delays read with linear interpolation; feedback loops are bounded
-//! (|g| < 1, or saturating for the Analog Delay).
+//! Modulation and echo effects: Chorus/Flanger, Voice Chorus, Flanger, Phaser, Tremolo, Analog
+//! Delay and Multitap Delay. All modulated delays read with linear interpolation; feedback loops
+//! are bounded (|g| < 1, or saturating for the Analog Delay).
 
 use super::util::{AllPass1, DelayLine, Envelope, Lfo, OnePole, coef, uni_sine, uni_tri};
-use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, db_to_gain, math, param_plumbing};
+use crate::math::{self, double};
+use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, db_to_gain, param_plumbing};
 
 const SM: f32 = 20.0;
 
@@ -79,6 +80,9 @@ impl AudioEffect for ChorusFlanger {
         self.width.snap();
         self.intensity.snap();
     }
+    fn seek(&mut self, seconds: f64) {
+        self.lfo.seek(self.speed, seconds);
+    }
     fn process(&mut self, channels: &mut [&mut [f32]]) {
         let n = block_len(channels);
         let nch = channels.len().min(self.lines.len());
@@ -126,6 +130,115 @@ impl AudioEffect for ChorusFlanger {
     }
 }
 
+// ------------------------------------------------------------------------------- voice chorus
+
+/// Up to eight copies of the sound at even distances behind it, each drifting on a sine of its own
+/// phase: from one voice that flanges to a crowd. Voice `k` is `k` times the separation late, up to
+/// `depth` of that sooner or later. With `stereo` the voices take turns, left and right.
+///
+/// It holds 1.6 s of every channel, more than whoever makes the effects of
+/// [`effects()`](super::effects) by id expects of one, so it is not listed there.
+pub struct VoiceChorus {
+    pv: ParamValues,
+    sr: f32,
+    lines: Vec<DelayLine>,
+    lfo: Lfo,
+    /// Samples.
+    separation: Smoothed,
+    depth: Smoothed,
+    mix: Smoothed,
+}
+
+impl VoiceChorus {
+    pub const MAX_VOICES: usize = 8;
+    /// The widest separation (ms).
+    pub const MAX_MS: f32 = 100.0;
+    pub const PARAMS: &'static [ParamSpec] = &[
+        ParamSpec::new("voices", "Voices", 1.0, Self::MAX_VOICES as f32, 3.0, Unit::None),
+        ParamSpec::new("separation", "Voice Separation", 0.0, Self::MAX_MS, 12.0, Unit::Milliseconds),
+        ParamSpec::new("rate", "Modulation Rate", 0.0, 10.0, 0.5, Unit::Hertz),
+        ParamSpec::new("depth", "Depth", 0.0, 100.0, 20.0, Unit::Percent),
+        ParamSpec::new("phase", "Voice Phase", 0.0, 360.0, 90.0, Unit::None),
+        ParamSpec::toggle("stereo", "Stereo Voices", false),
+        ParamSpec::toggle("inverted", "Inverted", false),
+        ParamSpec::new("mix", "Mix", 0.0, 100.0, 50.0, Unit::Percent),
+    ];
+
+    pub fn new(sample_rate: f32, channels: usize) -> Self {
+        // The last voice at the widest separation, and as much again where its sine takes it.
+        let longest = (2.0 * Self::MAX_VOICES as f32 * Self::MAX_MS * 0.001 * sample_rate) as usize + 1;
+        let sm = |v| Smoothed::with_ms(v, sample_rate, SM);
+        let mut s = VoiceChorus {
+            pv: ParamValues::new(Self::PARAMS),
+            sr: sample_rate,
+            lines: vec![DelayLine::new(longest); channels.max(1)],
+            lfo: Lfo::default(),
+            separation: Smoothed::with_ms(0.0, sample_rate, 100.0),
+            depth: sm(0.0),
+            mix: sm(0.0),
+        };
+        s.apply_params(true);
+        s
+    }
+
+    fn apply_params(&mut self, snap: bool) {
+        self.separation.set((self.pv.v("separation") as f64 * 0.001 * self.sr as f64) as f32);
+        self.depth.set(self.pv.v("depth") / 100.0);
+        self.mix.set(self.pv.v("mix") / 100.0);
+        if snap {
+            self.snap();
+        }
+    }
+
+    fn snap(&mut self) {
+        self.separation.snap();
+        self.depth.snap();
+        self.mix.snap();
+    }
+}
+
+impl AudioEffect for VoiceChorus {
+    param_plumbing!("voiceChorus");
+    fn reset(&mut self) {
+        self.lines.iter_mut().for_each(DelayLine::reset);
+        self.lfo.reset();
+        self.snap();
+    }
+    fn seek(&mut self, seconds: f64) {
+        self.lfo.seek(self.pv.v("rate"), seconds);
+    }
+    fn process(&mut self, channels: &mut [&mut [f32]]) {
+        let n = block_len(channels);
+        let nch = channels.len().min(self.lines.len());
+        let voices = (self.pv.v("voices").round() as usize).clamp(1, Self::MAX_VOICES);
+        let turns = self.pv.on("stereo") && voices > 1 && nch > 1;
+        let sign = if self.pv.on("inverted") { -1.0f32 } else { 1.0 };
+        let phase = self.pv.v("phase") as f64 / 360.0;
+        let rate = self.pv.v("rate");
+        let mut late = [0.0f64; Self::MAX_VOICES];
+        for i in 0..n {
+            let (separation, depth, mix) = (self.separation.tick() as f64, self.depth.tick() as f64, self.mix.tick());
+            for (v, late) in late[..voices].iter_mut().enumerate() {
+                let swing = double::sin(std::f64::consts::TAU * self.lfo.phase(v as f64 * phase));
+                *late = separation * (v + 1) as f64 * (1.0 + depth * swing);
+            }
+            for ch in 0..nch {
+                let x = channels[ch][i];
+                self.lines[ch].push(x);
+                let (mut sum, mut heard) = (0.0f32, 0.0f32);
+                for (v, late) in late[..voices].iter().enumerate() {
+                    if !turns || v % 2 == ch % 2 {
+                        sum += self.lines[ch].read_long(*late);
+                        heard += 1.0;
+                    }
+                }
+                channels[ch][i] = x + mix * (sign * sum / heard - x);
+            }
+            self.lfo.advance(rate, self.sr);
+        }
+    }
+}
+
 // ------------------------------------------------------------------------------------ flanger
 
 /// Classic flanger: the delay sweeps between the initial and final delay; stereo phasing
@@ -148,7 +261,7 @@ impl Flanger {
         ParamSpec::log("finalDelay", "Final Delay", 0.1, 20.0, 5.0, Unit::Milliseconds),
         ParamSpec::new("stereoPhasing", "Stereo Phasing", 0.0, 180.0, 90.0, Unit::None),
         ParamSpec::new("feedback", "Feedback", -100.0, 100.0, 50.0, Unit::Percent),
-        ParamSpec::log("rate", "Modulation Rate", 0.01, 10.0, 0.5, Unit::Hertz),
+        ParamSpec::log("rate", "Modulation Rate", 0.01, 100.0, 0.5, Unit::Hertz),
         ParamSpec::toggle("inverted", "Inverted", false),
         ParamSpec::toggle("special", "Special Effects", false),
         ParamSpec::toggle("sinusoidal", "Sinusoidal", true),
@@ -194,6 +307,9 @@ impl AudioEffect for Flanger {
         for s in [&mut self.d0, &mut self.d1, &mut self.fb, &mut self.mix] {
             s.snap();
         }
+    }
+    fn seek(&mut self, seconds: f64) {
+        self.lfo.seek(self.pv.v("rate"), seconds);
     }
     fn process(&mut self, channels: &mut [&mut [f32]]) {
         let n = block_len(channels);
@@ -301,6 +417,9 @@ impl AudioEffect for Phaser {
             s.snap();
         }
     }
+    fn seek(&mut self, seconds: f64) {
+        self.lfo.seek(self.pv.v("rate"), seconds);
+    }
     fn process(&mut self, channels: &mut [&mut [f32]]) {
         let n = block_len(channels);
         let nch = channels.len().min(self.ap.len());
@@ -330,6 +449,63 @@ impl AudioEffect for Phaser {
                 self.fbs[ch] = y;
                 let wet = x + inten * (y as f32 - x);
                 channels[ch][i] = (x + mix * (wet - x)) * out;
+            }
+            self.lfo.advance(rate, self.sr);
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------- tremolo
+
+/// The level swings between full and `depth` below it. A sine starts halfway down and rises, a
+/// triangle at its lowest.
+pub struct Tremolo {
+    pv: ParamValues,
+    sr: f32,
+    lfo: Lfo,
+    depth: Smoothed,
+}
+
+impl Tremolo {
+    pub const PARAMS: &'static [ParamSpec] = &[
+        ParamSpec::choice("shape", "Shape", &["Sine", "Triangle"], 0),
+        ParamSpec::new("rate", "Rate", 0.0, 100.0, 5.0, Unit::Hertz),
+        ParamSpec::new("depth", "Depth", 0.0, 100.0, 50.0, Unit::Percent),
+    ];
+
+    pub fn new(sample_rate: f32, _channels: usize) -> Self {
+        let mut s =
+            Tremolo { pv: ParamValues::new(Self::PARAMS), sr: sample_rate, lfo: Lfo::default(), depth: Smoothed::with_ms(0.0, sample_rate, SM) };
+        s.apply_params(true);
+        s
+    }
+
+    fn apply_params(&mut self, snap: bool) {
+        self.depth.set(self.pv.v("depth") / 100.0);
+        if snap {
+            self.depth.snap();
+        }
+    }
+}
+
+impl AudioEffect for Tremolo {
+    param_plumbing!("tremolo");
+    fn reset(&mut self) {
+        self.lfo.reset();
+        self.depth.snap();
+    }
+    fn seek(&mut self, seconds: f64) {
+        self.lfo.seek(self.pv.v("rate"), seconds);
+    }
+    fn process(&mut self, channels: &mut [&mut [f32]]) {
+        let n = block_len(channels);
+        let triangle = self.pv.idx("shape") == 1;
+        let rate = self.pv.v("rate");
+        for i in 0..n {
+            let level = if triangle { uni_tri(self.lfo.phase(0.0)) } else { uni_sine(self.lfo.phase(0.25)) };
+            let g = 1.0 - self.depth.tick() * (1.0 - level);
+            for ch in channels.iter_mut() {
+                ch[i] *= g;
             }
             self.lfo.advance(rate, self.sr);
         }

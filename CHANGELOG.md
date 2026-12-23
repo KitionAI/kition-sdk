@@ -36,6 +36,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - The recorded instruments of `kition-media-synth` play less evenly, as a person does. No two strikes or plucks
   are quite alike, and soft ones are darker and slower to rise. The fiddle and the flute carry the noise of the
   bow or the breath (the new parameter `noise`), and no shake of their vibrato is quite like the next.
+- `kition-media-audio-dsp` has the effects Tremolo and Bit Crusher, and by type `LongDelay` (up to ten seconds)
+  and `VoiceChorus` (one to eight voices). The Dynamics Rack's compressor has a knee and a release of its own,
+  Surround Reverb has Diffusion, Channel Mixer goes to 400 % and Flanger to 100 Hz. `AudioEffect::seek` places
+  what moves with the clock, so a part rendered by itself fits the whole.
+- `kition_media_audio_dsp::remix` takes far less memory to find the beat of a long sound.
 - `@kition/sdk/editor/sound` is new. `SoundPlayer` plays what an engine renders piece by piece, with the
   sound's clock leading the picture, and `Microphone` records a take that says when it was sung to what
   was heard. The shell has the words for a microphone that cannot be used.

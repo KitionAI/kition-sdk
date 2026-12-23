@@ -33,7 +33,7 @@ model).
 
 ## Effects (`effects`)
 
-All implement `AudioEffect` (`id`, `params`, `set_param`, `param`, `reset`, `process`, `latency`).
+All implement `AudioEffect` (`id`, `params`, `set_param`, `param`, `reset`, `seek`, `process`, `latency`).
 `effects()` lists `EffectInfo { id, name, category, params, create }`; each `ParamSpec` has
 id, name, range, default, `Unit`, log-scale hint and choice labels so UIs can be generated.
 
@@ -60,30 +60,42 @@ id, name, range, default, `Unit`, log-scale hint and choice labels so UIs can be
 | `notchFilter` | 6 constant-bandwidth cuts (`FilterType::Cut` = 1 + (g − 1)·BP: the width stays f/Q however deep), Narrow / Very Narrow / Super Narrow |
 | `scientificFilter` | Bessel / Butterworth / Chebyshev I / elliptic, LP / HP / BP / BS, order 1–12 (`design`: analog prototype → frequency transform at pre-warped edges → bilinear → biquads; elliptic via Landen-transformation Jacobi functions after Orfanidis) |
 | `fftFilter` | 8-point gain curve (log-frequency, linear or smoothstep), applied zero-phase by √Hann STFT at 75 % overlap (latency = FFT size) |
-| `dynamicsRack` | Dynamics: auto gate (hold) → expander → compressor (auto make-up) → limiter (soft clip), stereo-linked; `transfer_db` gives the static curve |
+| `dynamicsRack` | Dynamics: auto gate (hold) → expander → compressor (soft knee, a release of its own that follows the music, auto make-up) → limiter (soft clip), stereo-linked; `transfer_db` gives the static curve; `DynamicsRack::close_gate` starts with the gate closed |
 | `multibandCompressor` | 4 bands with LR4 crossovers and all-pass phase compensation (bands sum to an all-pass: flat magnitude), per-band threshold/ratio/attack/release/gain/solo/bypass, output limiter, channel link |
 | `tubeCompressor` | RMS detector, 10 dB soft knee, program-dependent release, gentle `tanh(x/2)·2` saturation |
 | `chorusFlanger` | chorus (3 voices, 15–35 ms) or flanger (0.3–5 ms, feedback), transience emphasis, mix |
-| `flanger` | initial/final delay sweep, stereo phasing, ±feedback, inverted / special / sinusoidal modes |
+| `flanger` | initial/final delay sweep, stereo phasing, ±feedback, inverted / special / sinusoidal modes; without feedback and all wet a vibrato |
+| `tremolo` | the level swings on a sine or a triangle, 0–100 Hz |
 | `phaser` | 2–12 swept first-order all-passes, depth (octaves below the upper frequency), feedback, stereo phase difference |
 | `analogDelay` | Tape / Tape+Tube / Analog: low-passed, saturating feedback (bounded up to 200 %), trash, stereo spread |
 | `multitapDelay` | 4 independent feedback taps, levels, mix |
 | `convolutionReverb` | uniformly partitioned overlap-save convolution (256-sample partitions, latency 256) with 7 impulses generated here (noise with frequency-dependent exponential decay + early reflections, unit energy); room size (resampling), LF/HF damping, pre-delay, width |
-| `surroundReverb` | early reflections + FDN late field, centre input, low/high cut, width, dry/wet (stereo rendering) |
+| `surroundReverb` | early reflections + FDN late field, centre input, diffusion (four all-pass delays in front of the late field), low/high cut, width, dry/wet (stereo rendering) |
 | `clickRemover` | LPC residual outlier detection (k·σ, σ from the median), AR forward/backward interpolation of ≤ 64-sample regions (latency 640) |
 | `channelMixer`, `stereoExpander`, `mute` | 2×2 matrix with inversion; mid/side expand + centre pan; ramped mute |
 | `distortion`, `guitarSuite` | waveshaper (soft/hard/tube/foldback, asymmetry, tone); compressor → distortion → amp/cabinet voicing → filter |
+| `bitCrusher` | 1–24 bits, and 1–64 samples held as one |
 | `mastering`, `vocalEnhancer` | EQ → reverb → exciter → widener → loudness maximiser (transparent at defaults); fixed Male/Female/Music voicings |
 | `binauralizer` | ±angle virtual speakers through a spherical-head model (Woodworth ITD + Brown–Duda head shadow) |
 | `ambisonicsPanner` | rotates a ±30° source pair (pan/tilt/roll) and re-pans to stereo; identity at 0/0/0 |
 | `loudnessMeter` | pass-through BS.1770 meter (`LoudnessMeterFx::meter`) |
 
 `AudioEffect::response_db(freq)` (EQs and filters) and `transfer_db(band, input_db)` (dynamics)
-expose the analytic curves for the graphical effect editors. Modulation effects start their LFO
-at the beginning of a chain, so a random-access render may differ in LFO phase from continuous
-playback.
+expose the analytic curves for the graphical effect editors. An LFO starts at the beginning of a
+chain; `AudioEffect::seek(seconds)` puts it, and the samples the bit crusher holds, where they are at
+any other place in the sound, so that a part rendered by itself is what it is in the whole.
 
-`effects::extended_set_tests` checks every effect: neutral settings are (delayed) identity, output is
+Two more are made by their type and not listed by `effects()`, because they hold more sound than those:
+
+| type | effect |
+|---|---|
+| `LongDelay` | feedback delay of up to 10 s, whole samples |
+| `VoiceChorus` | 1–8 voices at even distances of up to 100 ms, each drifting on a sine of its own phase, in turns left and right if asked |
+
+`effects::special::shape` is the curve of `distortion` by itself, with three curves more (a rational one, a
+cubic, a fuzz).
+
+`effects::extended_set_tests` checks every listed effect: neutral settings are (delayed) identity, output is
 deterministic and latency constant (impulse lands at `latency()`), plus a level / frequency-response
 test on generated tones, noise or impulses and a realtime-factor floor.
 
@@ -119,6 +131,11 @@ Pure functions for audio mixing auto-ducking:
   keyframes — ramp down over `fade_s` before each region, hold, ramp up after; overlapping ramps
   merge; clamped to the clip (a ramp cut by an edge gets the ramp's value at the edge); strictly
   increasing times.
+
+## Beats (`remix`)
+
+`detect(channels, sample_rate)` gives the beats, the tempo and how clear they are, or an error where nothing
+repeats, as in speech.
 
 ## Audio synchronisation (`sync`)
 

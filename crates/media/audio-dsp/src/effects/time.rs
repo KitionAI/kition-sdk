@@ -1,5 +1,6 @@
-//! Time-based effects: feedback delay and an algorithmic (FDN) reverb.
+//! Time-based effects: feedback delays and an algorithmic (FDN) reverb.
 
+use super::util::DelayLine;
 use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, flush32, math, param_plumbing};
 
 /// Fractional read from a circular buffer: `delay` samples behind write position `w`.
@@ -107,6 +108,88 @@ impl AudioEffect for Delay {
                 channels[ch][i] = x + mix * (yd - x);
             }
             self.w = (self.w + 1) % len;
+        }
+    }
+}
+
+/// Feedback delay of up to ten seconds, always a whole number of samples: an echo is the sound
+/// itself, not filtered between two samples.
+///
+/// It holds ten seconds of every channel, more than whoever makes the effects of
+/// [`effects()`](super::effects) by id expects of one, so it is not listed there.
+pub struct LongDelay {
+    pv: ParamValues,
+    sr: f32,
+    lines: Vec<DelayLine>,
+    /// Samples; between two times it glides, as [`Delay`] does.
+    time: Smoothed,
+    feedback: Smoothed,
+    mix: Smoothed,
+}
+
+impl LongDelay {
+    pub const MAX_MS: f32 = 10_000.0;
+    pub const PARAMS: &'static [ParamSpec] = &[
+        ParamSpec::log("time", "Delay Time", 1.0, Self::MAX_MS, 500.0, Unit::Milliseconds),
+        ParamSpec::new("feedback", "Feedback", 0.0, 99.0, 30.0, Unit::Percent),
+        ParamSpec::new("mix", "Mix", 0.0, 100.0, 30.0, Unit::Percent),
+    ];
+
+    pub fn new(sample_rate: f32, channels: usize) -> Self {
+        let mut s = LongDelay {
+            pv: ParamValues::new(Self::PARAMS),
+            sr: sample_rate,
+            lines: vec![DelayLine::new((Self::MAX_MS * 0.001 * sample_rate) as usize + 1); channels.max(1)],
+            time: Smoothed::with_ms(1.0, sample_rate, 100.0),
+            feedback: Smoothed::with_ms(0.0, sample_rate, 20.0),
+            mix: Smoothed::with_ms(0.0, sample_rate, 20.0),
+        };
+        s.apply_params(true);
+        s
+    }
+
+    /// The delay at the current settings, in samples.
+    pub fn delay_samples(&self) -> usize {
+        ((self.pv.v("time") as f64 * 0.001 * self.sr as f64).round() as usize).max(1)
+    }
+
+    fn apply_params(&mut self, snap: bool) {
+        self.time.set(self.delay_samples() as f32);
+        self.feedback.set(self.pv.v("feedback") / 100.0);
+        self.mix.set(self.pv.v("mix") / 100.0);
+        if snap {
+            self.snap();
+        }
+    }
+
+    fn snap(&mut self) {
+        self.time.snap();
+        self.feedback.snap();
+        self.mix.snap();
+    }
+}
+
+impl AudioEffect for LongDelay {
+    param_plumbing!("longDelay");
+    fn echo(&self) -> usize {
+        self.delay_samples()
+    }
+    fn reset(&mut self) {
+        self.lines.iter_mut().for_each(DelayLine::reset);
+        self.snap();
+    }
+    fn process(&mut self, channels: &mut [&mut [f32]]) {
+        let n = block_len(channels);
+        let nch = channels.len().min(self.lines.len());
+        for i in 0..n {
+            // The line's newest sample is already one behind.
+            let (behind, feedback, mix) = (self.time.tick() - 1.0, self.feedback.tick(), self.mix.tick());
+            for ch in 0..nch {
+                let x = channels[ch][i];
+                let y = self.lines[ch].read(behind);
+                self.lines[ch].push(x + feedback * y);
+                channels[ch][i] = x * (1.0 - mix) + y * mix;
+            }
         }
     }
 }

@@ -167,12 +167,19 @@ fn hann(n: usize) -> Vec<f32> {
 
 /// Magnitude spectra of `x` with frame `n` and `hop` (frames start at `t·hop`).
 fn stft_mag(x: &[f32], n: usize, hop: usize) -> Vec<Vec<f32>> {
+    let mut out = Vec::new();
+    each_spectrum(x, n, hop, |mag| out.push(mag.to_vec()));
+    out
+}
+
+/// The spectra of [`stft_mag`] one after the other: all of a long recording's do not fit in memory.
+fn each_spectrum(x: &[f32], n: usize, hop: usize, mut take: impl FnMut(&[f32])) {
     let fft = Fft::new(n);
     let w = hann(n);
     let frames = if x.len() >= n { (x.len() - n) / hop + 1 } else { 1 };
     let mut re = vec![0f32; n];
     let mut im = vec![0f32; n];
-    let mut out = Vec::with_capacity(frames);
+    let mut mag = vec![0f32; n / 2 + 1];
     for t in 0..frames {
         let s = t * hop;
         for i in 0..n {
@@ -180,9 +187,11 @@ fn stft_mag(x: &[f32], n: usize, hop: usize) -> Vec<Vec<f32>> {
             im[i] = 0.0;
         }
         fft.forward(&mut re, &mut im);
-        out.push((0..n / 2 + 1).map(|k| (re[k] * re[k] + im[k] * im[k]).sqrt()).collect());
+        for (k, m) in mag.iter_mut().enumerate() {
+            *m = (re[k] * re[k] + im[k] * im[k]).sqrt();
+        }
+        take(&mag);
     }
-    out
 }
 
 /// STFT frame for the onset envelope: the power of two nearest to 46 ms (1024 at 22.05 kHz, 2048
@@ -205,12 +214,14 @@ const MIN_REPEAT: f64 = 0.15;
 pub fn onset_envelope(x: &[f32], sr: u32) -> (Vec<f32>, usize, usize) {
     let n = onset_frame(sr);
     let hop = n / 4;
-    let mags = stft_mag(x, n, hop);
-    let mut env = vec![0f32; mags.len()];
-    let lg: Vec<Vec<f32>> = mags.iter().map(|m| m.iter().map(|v| (1.0 + 1000.0 * v).ln()).collect()).collect();
-    for t in 1..lg.len() {
-        env[t] = lg[t].iter().zip(&lg[t - 1]).map(|(a, b)| (a - b).max(0.0)).sum();
-    }
+    let mut env: Vec<f32> = Vec::new();
+    // the log magnitudes of the frame before
+    let mut last: Vec<f32> = Vec::new();
+    each_spectrum(x, n, hop, |mag| {
+        let log: Vec<f32> = mag.iter().map(|v| (1.0 + 1000.0 * v).ln()).collect();
+        env.push(if last.is_empty() { 0.0 } else { log.iter().zip(&last).map(|(a, b)| (a - b).max(0.0)).sum() });
+        last = log;
+    });
     let mean = env.iter().sum::<f32>() / env.len().max(1) as f32;
     let sd = (env.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / env.len().max(1) as f32).sqrt();
     if sd > 0.0 {

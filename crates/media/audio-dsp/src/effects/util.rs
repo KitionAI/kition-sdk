@@ -48,6 +48,14 @@ impl DelayLine {
         let i1 = (i0 + len - 1) % len;
         self.buf[i0] + (self.buf[i1] - self.buf[i0]) * frac
     }
+    /// [`read`](Self::read) for long delays, whose fraction an `f32` rounds.
+    #[inline]
+    pub(crate) fn read_long(&self, d: f64) -> f32 {
+        let d = d.clamp(0.0, self.max_delay() as f64);
+        let whole = d as usize;
+        let (a, b) = (self.tap(whole), self.tap(whole + 1));
+        a + (b - a) * (d - whole as f64) as f32
+    }
     /// Integer read (`d` samples ago, 0 = newest).
     #[inline]
     pub(crate) fn tap(&self, d: usize) -> f32 {
@@ -73,6 +81,10 @@ pub(crate) struct Lfo {
 impl Lfo {
     pub(crate) fn reset(&mut self) {
         self.phase = 0.0;
+    }
+    /// The phase it has after `seconds` at `hz`.
+    pub(crate) fn seek(&mut self, hz: f32, seconds: f64) {
+        self.phase = (hz as f64 * seconds).rem_euclid(1.0);
     }
     /// Current phase plus `offset` (cycles), wrapped to 0..1.
     #[inline]
@@ -227,6 +239,7 @@ mod tests {
         assert_eq!(d.read(0.0), 4.0);
         assert_eq!(d.tap(2), 2.0);
         assert!((d.read(1.5) - 2.5).abs() < 1e-6);
+        assert_eq!((d.read_long(0.0), d.read_long(1.5)), (4.0, 2.5));
     }
 
     #[test]

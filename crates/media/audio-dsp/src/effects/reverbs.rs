@@ -333,13 +333,45 @@ const ER_MS: [f32; ER_TAPS] = [7.1, 11.3, 15.7, 19.9, 24.2, 31.7, 38.3, 47.9];
 const ER_GAIN: [f32; ER_TAPS] = [0.8, -0.7, 0.62, -0.55, 0.47, -0.4, 0.33, -0.27];
 const CHUNK: usize = 256;
 
+/// Lengths (ms) of the all-pass delays in front of the late field.
+const DIFFUSE_MS: [f32; 4] = [8.9, 6.1, 3.7, 2.3];
+
+/// Four all-pass delays in a row: one click comes out as many, and no frequency louder than another.
+struct Diffuser {
+    lines: [DelayLine; 4],
+    late: [usize; 4],
+}
+
+impl Diffuser {
+    fn new(sr: f32) -> Self {
+        let late = DIFFUSE_MS.map(|ms| ((ms * 0.001 * sr) as usize).max(1));
+        Diffuser { lines: late.map(DelayLine::new), late }
+    }
+    fn reset(&mut self) {
+        self.lines.iter_mut().for_each(DelayLine::reset);
+    }
+    /// `gain` (0 … 1) is how much of itself each delay is fed; with none it only delays.
+    #[inline]
+    fn tick(&mut self, mut x: f32, gain: f32) -> f32 {
+        for (line, late) in self.lines.iter_mut().zip(self.late) {
+            let held = line.tap(late - 1);
+            let fed = x + gain * held;
+            line.push(fed);
+            x = held - gain * fed;
+        }
+        x
+    }
+}
+
 /// Early reflections (8 taps, alternating sides) plus the 8-line FDN late field, with
 /// low/high cut on the wet signal, wet width, and separate dry/wet levels. The centre input
-/// level controls how much of the mid (L+R) signal feeds the reverb.
+/// level controls how much of the mid (L+R) signal feeds the reverb. Diffusion scatters what the
+/// late field is fed, so that its echoes are not heard one by one.
 pub struct SurroundReverb {
     pv: ParamValues,
     sr: f32,
     late: Reverb,
+    diffuser: Diffuser,
     er: DelayLine,
     lc: [OnePole; 2],
     hc: [OnePole; 2],
@@ -350,6 +382,9 @@ pub struct SurroundReverb {
     width: Smoothed,
     centre: Smoothed,
     size: Smoothed,
+    diffusion: Smoothed,
+    /// Whether the sound goes through the diffuser at all, 0 or 1.
+    diffused: Smoothed,
 }
 
 impl SurroundReverb {
@@ -359,6 +394,7 @@ impl SurroundReverb {
         ParamSpec::log("decay", "Decay", 0.1, 20.0, 1.5, Unit::Seconds),
         ParamSpec::new("predelay", "Pre-Delay", 0.0, 200.0, 20.0, Unit::Milliseconds),
         ParamSpec::new("damping", "Damping", 0.0, 100.0, 40.0, Unit::Percent),
+        ParamSpec::new("diffusion", "Diffusion", 0.0, 100.0, 0.0, Unit::Percent),
         ParamSpec::new("early", "Early Reflections", 0.0, 100.0, 40.0, Unit::Percent),
         ParamSpec::log("lowCut", "Low Frequency Cut", 20.0, 1000.0, 20.0, Unit::Hertz),
         ParamSpec::log("highCut", "High Frequency Cut", 1000.0, 20000.0, 12000.0, Unit::Hertz),
@@ -375,6 +411,7 @@ impl SurroundReverb {
             pv: ParamValues::new(Self::PARAMS),
             sr: sample_rate,
             late,
+            diffuser: Diffuser::new(sample_rate),
             er: DelayLine::new((0.1 * sample_rate) as usize),
             lc: [OnePole::default(); 2],
             hc: [OnePole::default(); 2],
@@ -385,6 +422,8 @@ impl SurroundReverb {
             width: sm(1.0),
             centre: sm(1.0),
             size: sm(1.0),
+            diffusion: sm(0.0),
+            diffused: sm(0.0),
         };
         s.apply_params(true);
         s
@@ -401,12 +440,21 @@ impl SurroundReverb {
         self.width.set(self.pv.v("width") / 100.0);
         self.centre.set(self.pv.v("centerInput") / 100.0);
         self.size.set(0.5 + self.pv.v("roomSize") / 100.0);
+        let diffusion = self.pv.v("diffusion") / 100.0;
+        self.diffusion.set(0.7 * diffusion);
+        self.diffused.set(if diffusion > 0.0 { 1.0 } else { 0.0 });
         if snap {
             self.late.reset();
-            for s in [&mut self.dry, &mut self.wet, &mut self.early, &mut self.width, &mut self.centre, &mut self.size] {
-                s.snap();
-            }
+            self.snap();
         }
+    }
+
+    fn snap(&mut self) {
+        for s in [&mut self.dry, &mut self.wet, &mut self.early, &mut self.width, &mut self.centre, &mut self.size] {
+            s.snap();
+        }
+        self.diffusion.snap();
+        self.diffused.snap();
     }
 }
 
@@ -414,12 +462,11 @@ impl AudioEffect for SurroundReverb {
     param_plumbing!("surroundReverb");
     fn reset(&mut self) {
         self.late.reset();
+        self.diffuser.reset();
         self.er.reset();
         self.lc = [OnePole::default(); 2];
         self.hc = [OnePole::default(); 2];
-        for s in [&mut self.dry, &mut self.wet, &mut self.early, &mut self.width, &mut self.centre, &mut self.size] {
-            s.snap();
-        }
+        self.snap();
     }
     fn process(&mut self, channels: &mut [&mut [f32]]) {
         let n = block_len(channels);
@@ -440,6 +487,14 @@ impl AudioEffect for SurroundReverb {
                 let (mid, side) = (0.5 * (l + r), 0.5 * (l - r));
                 self.scratch[0][i] = c * mid + side;
                 self.scratch[1][i] = c * mid - side;
+                let (gain, diffused) = (self.diffusion.tick(), self.diffused.tick());
+                if diffused > 0.0 {
+                    // The late field takes the mean of the two, so that is what is scattered.
+                    let mean = 0.5 * (self.scratch[0][i] + self.scratch[1][i]);
+                    let scattered = diffused * (self.diffuser.tick(mean, gain) - mean);
+                    self.scratch[0][i] += scattered;
+                    self.scratch[1][i] += scattered;
+                }
             }
             {
                 let [a, b] = &mut self.scratch;

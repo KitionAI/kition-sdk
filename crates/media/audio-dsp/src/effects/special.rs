@@ -1,4 +1,4 @@
-//! Special and stereo effects: Channel Mixer, Distortion, GuitarSuite, Mastering, Vocal
+//! Special and stereo effects: Channel Mixer, Distortion, Bit Crusher, GuitarSuite, Mastering, Vocal
 //! Enhancer, Stereo Expander, Binauralizer, Ambisonics Panner, Loudness Meter and Mute.
 
 use super::multiband::soft_clip;
@@ -26,10 +26,10 @@ pub struct ChannelMixer {
 
 impl ChannelMixer {
     pub const PARAMS: &'static [ParamSpec] = &[
-        ParamSpec::new("lFromL", "Left - Left", -100.0, 100.0, 100.0, Unit::Percent),
-        ParamSpec::new("lFromR", "Left - Right", -100.0, 100.0, 0.0, Unit::Percent),
-        ParamSpec::new("rFromL", "Right - Left", -100.0, 100.0, 0.0, Unit::Percent),
-        ParamSpec::new("rFromR", "Right - Right", -100.0, 100.0, 100.0, Unit::Percent),
+        ParamSpec::new("lFromL", "Left - Left", -400.0, 400.0, 100.0, Unit::Percent),
+        ParamSpec::new("lFromR", "Left - Right", -400.0, 400.0, 0.0, Unit::Percent),
+        ParamSpec::new("rFromL", "Right - Left", -400.0, 400.0, 0.0, Unit::Percent),
+        ParamSpec::new("rFromR", "Right - Right", -400.0, 400.0, 100.0, Unit::Percent),
         ParamSpec::toggle("invertL", "Invert Left", false),
         ParamSpec::toggle("invertR", "Invert Right", false),
     ];
@@ -95,7 +95,9 @@ impl ChannelMixer {
 
 pub const DIST_CURVES: &[&str] = &["Soft Clip", "Hard Clip", "Tube", "Foldback"];
 
-/// Memoryless transfer curves (unity small-signal slope).
+/// Memoryless transfer curves: those of [`DIST_CURVES`], then three more, a rational one with a
+/// gentler knee than the soft clip's, a cubic that is flat from ±1.5, and a fuzz near to a square.
+/// The slope at 0 is 1, the fuzz's 3. None leaves ±1.
 #[inline]
 pub fn shape(kind: usize, v: f32) -> f32 {
     match kind {
@@ -108,7 +110,13 @@ pub fn shape(kind: usize, v: f32) -> f32 {
                 math::tanh(1.6 * v) / 1.6
             }
         }
-        _ => math::sin(v),
+        3 => math::sin(v),
+        4 => v / (1.0 + v.abs()),
+        5 => {
+            let v = v.clamp(-1.5, 1.5);
+            v - v * v * v * (4.0 / 27.0)
+        }
+        _ => v.signum() * (1.0 - math::exp(-3.0 * v.abs())),
     }
 }
 
@@ -191,6 +199,83 @@ impl AudioEffect for Distortion {
                 }
                 channels[ch][i] = x + m * (y * o - x);
             }
+        }
+    }
+}
+
+// -------------------------------------------------------------------------------- bit crusher
+
+/// Fewer bits a sample, and fewer samples: each kept one is held until the next.
+pub struct BitCrusher {
+    pv: ParamValues,
+    sr: f32,
+    held: Vec<f32>,
+    /// Which sample of the sound comes next; samples are taken at multiples of `downsample`.
+    at: i64,
+    /// The first sample after a start is taken wherever it is.
+    started: bool,
+    mix: Smoothed,
+}
+
+impl BitCrusher {
+    pub const PARAMS: &'static [ParamSpec] = &[
+        ParamSpec::new("bits", "Bits", 1.0, 24.0, 8.0, Unit::None),
+        ParamSpec::new("downsample", "Downsample", 1.0, 64.0, 4.0, Unit::None),
+        ParamSpec::new("mix", "Mix", 0.0, 100.0, 100.0, Unit::Percent),
+    ];
+
+    pub fn new(sample_rate: f32, channels: usize) -> Self {
+        let mut s = BitCrusher {
+            pv: ParamValues::new(Self::PARAMS),
+            sr: sample_rate,
+            held: vec![0.0; channels.max(1)],
+            at: 0,
+            started: false,
+            mix: sm(1.0, sample_rate),
+        };
+        s.apply_params(true);
+        s
+    }
+
+    fn apply_params(&mut self, snap: bool) {
+        self.mix.set(self.pv.v("mix") / 100.0);
+        if snap {
+            self.mix.snap();
+        }
+    }
+}
+
+impl AudioEffect for BitCrusher {
+    param_plumbing!("bitCrusher");
+    fn reset(&mut self) {
+        self.held.iter_mut().for_each(|v| *v = 0.0);
+        self.at = 0;
+        self.started = false;
+        self.mix.snap();
+    }
+    fn seek(&mut self, seconds: f64) {
+        self.at = (seconds * self.sr as f64).round() as i64;
+        self.started = false;
+    }
+    fn process(&mut self, channels: &mut [&mut [f32]]) {
+        let n = block_len(channels);
+        let nch = channels.len().min(self.held.len());
+        let bits = self.pv.v("bits").round() as i32;
+        // 24 bits are all an `f32` has.
+        let steps = (bits < 24).then(|| 2f32.powi(bits - 1));
+        let every = self.pv.v("downsample").round() as i64;
+        for i in 0..n {
+            let mix = self.mix.tick();
+            let take = !self.started || self.at.rem_euclid(every) == 0;
+            for ch in 0..nch {
+                let x = channels[ch][i];
+                if take {
+                    self.held[ch] = steps.map_or(x, |steps| (x * steps).round() / steps);
+                }
+                channels[ch][i] = x * (1.0 - mix) + self.held[ch] * mix;
+            }
+            self.started = true;
+            self.at += 1;
         }
     }
 }
