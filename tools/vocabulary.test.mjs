@@ -886,6 +886,35 @@ describe('analyze: what the vocabulary allows across kits', () => {
 // The vocabulary triage of 2026-12-17 (19 rules the check learns, T1-T19, and the exceptions of
 // vocabulary.md 7.1-93 to 7.1-98): each rule reads what a declaration says, and still reports the
 // same name or unit where the declaration says something else.
+// Seven findings on Scene and Motion that were the check's misreading (vocabulary-units-1223).
+describe('units a description does not give its value', () => {
+  const hints = (fields) => {
+    const e = entry({ side: 'param', where: 'param', kind: 'number', ...fields })
+    return effectiveHints({ ...e, hints: unitHints(e.description) }, concepts)
+  }
+
+  it('reads how many ticks a second holds as no seconds', () => {
+    expect(hints({ name: 'time', description: 'Comp time (kdm.Tick: ticks from the start of the comp, 254016000000 a second)' })).toEqual(['tick'])
+    expect(hints({ name: 'time', description: 'Ticks, 254,016,000,000 a second' })).toEqual(['tick'])
+    expect(hints({ name: 'time', description: 'How long it shows, in seconds' })).toEqual(['s'])
+  })
+
+  it('takes the times of a preview in seconds, as the inspect tools do, and no other command\'s', () => {
+    const time = (path, command = 'file.render') => hints({ command, path, name: path.split('.').at(-1), description: 'Seconds from the first frame.' })
+    expect(time('file.render target.time')).toEqual([])
+    expect(time('file.render target.range.start')).toEqual([])
+    expect(time('file.render target.range.duration')).toEqual([])
+    expect(time('file.render delay')).toEqual(['s'])
+    expect(time('camera.handheld target.time', 'camera.handheld')).toEqual(['s'])
+  })
+
+  it('takes a unit from the description of numbers, not of a list of objects', () => {
+    const verdicts = (itemKind) => unitVerdicts(entry({ side: 'param', kind: 'list', itemKind, name: 'variables', description: 'One reads an angle in radians', hints: ['rad'] }), concepts.kitUnits.scene, concepts)
+    expect(verdicts('object')).toEqual([])
+    expect(verdicts('number').map((v) => v.target)).toEqual(['deg'])
+  })
+})
+
 describe('the triage of 2026-12-17: what the check learns', () => {
   const param = (fields) => entry({ side: 'param', where: 'param', ...fields })
   const alias = (fields, context) => aliasVerdict(entry({ owner: fields.name, ...fields }), concepts, context)

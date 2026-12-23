@@ -912,7 +912,8 @@ const TIME_NAME = /dur|time|delay|start|end|fade|interval|period|timeout|hold|wa
 const TIMELINE_NAME = /^(?:duration|start|end|delay|time|at)$/
 const RATE_NAME = /rate|fps|speed|perSecond|frequency|hz/i
 const RASTER = /pixel|raster|bitmap|render|resolution|thumbnail|preview|export|image|dpi|ppi|canvas|viewport|screen/i
-const quantityKind = (e) => numeric(e) || ['list', 'tuple', 'time', null, 'json', 'union'].includes(e.kind)
+// A list of objects holds none: its members have their own units (a driver's variables).
+const quantityKind = (e) => numeric(e) || (['list', 'tuple', 'time', null, 'json', 'union'].includes(e.kind) && !(e.kind === 'list' && e.itemKind === 'object'))
 
 /**
  * The registered exception (`exceptions.units` of the concepts file) that lets one kit's value have
@@ -1010,6 +1011,8 @@ const NOT_THE_VALUES_UNIT = [
   /\b(?:transparent|opaque) pixels\b/gi,
   /\bpicture's pixels'?/gi,
   /\b(?:polygon|lasso|outline|path) in points\b/gi,
+  // How many of the value's unit a second holds ("ticks, 254016000000 a second"): a rate, no seconds.
+  /\b\d[\d,_ ]*\s+an?\s+second\b/gi,
 ]
 // T4, T7: a rate or a density ("pixels per point", "samples per pixel", "points per curved
 // segment", "72 gives one point per pixel") is no length.
@@ -1036,6 +1039,7 @@ export function effectiveHints(e, concepts) {
   if (RATE.test(text)) hints = hints.filter((h) => unitCategory(h) !== 'length')
   if (COMPOUND.test(text)) hints = hints.filter((h) => !['time', 'angle'].includes(unitCategory(h)))
   if (pictureSize(e) || screenPixel(e, concepts)) hints = hints.filter((h) => h !== 'px')
+  if (previewTime(e)) hints = hints.filter((h) => h !== 's')
   return hints
 }
 
@@ -1043,6 +1047,8 @@ export function effectiveHints(e, concepts) {
 const pictureSize = (e) => /^pixels?(?:[A-Z]|$)/.test(e.name ?? '') || /(?:^|\.)pixels\.\w+$/.test(e.path ?? '') || PICTURE_PIXELS.test(e.description ?? '') ||
   (e.command === 'file.render' && (['scale', 'maxSize'].includes(e.name) || (e.side === 'output' && ['width', 'height'].includes(e.name)))) ||
   (/^file\.(?:export|render)/.test(e.command ?? '') && e.name === 'scale' && /\braster\b|\bpng\b/i.test(e.description ?? ''))
+/** The time a preview shows (file.render's `target.time` and `target.range`): seconds in every kit, as Kition's inspect tools take it (commands.md S5). */
+const previewTime = (e) => e.side === 'param' && e.command === 'file.render' && /(?:^|[ .])target\.(?:time|range(?:\.(?:start|duration))?)$/.test(e.path ?? '')
 /** T6: a pixel of the viewport or the screen: a parameter of a command that works on the screen, or one described so. */
 const screenPixel = (e, concepts) => (e.side === 'param' || e.side === 'output') &&
   ((concepts?.units?.screen?.namespaces ?? []).includes(namespaceOf(e.command)) || SCREEN_PIXELS.test(e.description ?? ''))
