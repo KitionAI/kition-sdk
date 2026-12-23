@@ -49,6 +49,11 @@ pub(crate) trait Sound: 'static {
     /// A note at its first sample; `None` when it has no sound. `sound` is the one the instrument was given.
     fn start(note: &Note, settings: &Self::Settings, rate: f32, sound: Given) -> Option<Self::Voice>;
     fn release(voice: &mut Self::Voice);
+    /// For a voice that plays to its end however it is let go of: how many samples it takes to fall silent
+    /// when the music is stopped.
+    fn one_shot(_voice: &Self::Voice, _settings: &Self::Settings) -> Option<u32> {
+        None
+    }
     /// On the grid, before the samples from there on.
     fn step(voice: &mut Self::Voice, settings: &Self::Settings, rate: f32);
     /// The next `count` samples of silence made sound, the first one `offset` after a point of the grid.
@@ -188,6 +193,13 @@ where
             self.releases += 1;
             slot.released = Some(self.releases);
             S::release(&mut slot.voice);
+        }
+    }
+
+    fn end_one_shots(&mut self) {
+        self.settle();
+        for slot in self.slots.iter_mut().flatten().filter(|slot| slot.ending.is_none()) {
+            slot.ending = S::one_shot(&slot.voice, &self.settings).map(|samples| (samples, samples));
         }
     }
 

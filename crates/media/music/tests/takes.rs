@@ -287,6 +287,82 @@ fn a_sampler_plays_the_sound_of_its_part() {
     assert!(play(&mut live, 1_000, 128)[0].iter().all(|sample| *sample == 0.0));
 }
 
+/// A sound that plays to its end can be minutes long: a stop silences it, however it was started and also
+/// when the music stands already, and so does going elsewhere. A loop does not.
+#[test]
+fn a_stop_ends_one_shots() {
+    let sound = tone(200.0, 200_000);
+    let (own, soon) = (step(&sound.right), RATE as usize / 20);
+    let ready = |params: &[(&str, f32)]| {
+        let hit = kition_media_music::PartNote { velocity: 1.0, ..note(1, 0, 500, 60.0) };
+        let params = params.iter().map(|(id, value)| ((*id).to_owned(), Lane::fixed(*value))).collect();
+        let mut live = Live::new();
+        live.set_sound(1, Some(sound.clone()));
+        live.replace(plan(&plain(vec![Part { sound: Some(1), params, ..part(1, "sampler", vec![hit]) }])), &with_sampler).unwrap();
+        play(&mut live, 64, 64);
+        live
+    };
+    let silent = |sound: &[Vec<f32>; 2]| sound.iter().flatten().all(|sample| *sample == 0.0);
+    let loud = |sound: &[f32]| sound.iter().any(|sample| sample.abs() > 0.25);
+    // What comes after `before` fades, not longer than `within`, and does not break off.
+    let ends = |live: &mut Live, before: [Vec<f32>; 2], within: usize, cut: usize| {
+        let after = play(live, within, cut);
+        assert!(loud(&after[0][..within / 3]), "it does not break off");
+        assert!(silent(&play(live, 20_000, cut)), "nothing is left of it");
+        for (mut side, after) in before.into_iter().zip(after) {
+            side.extend(after);
+            side.push(0.0);
+            assert!(step(&side) < 1.2 * own, "a step of {}, and its own are {own}", step(&side));
+        }
+    };
+    for (release, within) in [(200.0, soon), (8_000.0, soon), (20.0, 960)] {
+        for cut in [64, 128, 1_000] {
+            let mut live = ready(&[("release", release)]);
+            live.play(true);
+            let before = play(&mut live, 10_000, cut);
+            assert!(before[0] == sound.left[..10_000], "long after its note has ended");
+            live.play(false);
+            ends(&mut live, before, within, cut);
+        }
+    }
+    // By hand while the music stands, the key let go of or still down.
+    for held in [false, true] {
+        let mut live = ready(&[]);
+        for _ in 0..2 {
+            live.note_on(1, 5, 60.0, 1.0);
+            let mut before = play(&mut live, 1_000, 128);
+            if !held {
+                live.note_off(1, 5);
+            }
+            let more = play(&mut live, 60_000, 128);
+            before.iter_mut().zip(more).for_each(|(before, more)| before.extend(more));
+            assert!(before[0] == sound.left[..61_000]);
+            live.play(false);
+            ends(&mut live, before, soon, 128);
+        }
+    }
+    for playing in [false, true] {
+        let mut live = ready(&[]);
+        live.play(playing);
+        live.note_on(1, 5, 60.0, 0.5);
+        play(&mut live, 5_000, 128);
+        live.seek(9_000);
+        play(&mut live, soon, 128);
+        assert!(silent(&play(&mut live, 20_000, 128)), "elsewhere there is nothing of it");
+    }
+    let mut live = ready(&[]);
+    live.set_loop(Some((2_000, 8_000)));
+    live.play(true);
+    assert!(play(&mut live, 60_000, 128)[0] == sound.left[..60_000], "a loop leaves it alone");
+    // A key that is held down on any other note goes on, as it does on every instrument.
+    let mut live = ready(&[("oneShot", 0.0)]);
+    live.note_on(1, 5, 60.0, 1.0);
+    let before = play(&mut live, 1_000, 128);
+    live.play(false);
+    let after = play(&mut live, 9_000, 128);
+    assert!([&before[0][..], &after[0]].concat() == sound.left[..10_000]);
+}
+
 /// A strip that an edit brings while the music plays is where the music is, its notes and its takes; one
 /// that comes while the music stands is silent.
 #[test]

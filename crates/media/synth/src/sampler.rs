@@ -85,6 +85,9 @@ const SHAPE: f64 = 7.857;
 /// How many times faster than recorded a sound is read without anything folded back.
 const FASTEST: f32 = 8.0;
 
+/// A one shot takes at most this long to fall silent when the music is stopped, in milliseconds.
+const STOPS: f32 = 50.0;
+
 /// The table is read at places with this many bits after the point.
 const BITS: u32 = 16;
 
@@ -105,6 +108,8 @@ struct Settings {
     /// The sample a note starts with.
     start: f32,
     one_shot: bool,
+    /// How many samples a one shot takes to fall silent when the music is stopped.
+    stops: u32,
     cutoff: f32,
     /// 1 when the filter is out of the way.
     open: f32,
@@ -116,7 +121,7 @@ struct Settings {
 struct Voice {
     sound: Arc<Sound>,
     pitch: f32,
-    /// Plays to the end of its sound, whenever it is let go of.
+    /// Plays to the end of its sound, whenever it is let go of, unless the music is stopped.
     one_shot: bool,
     /// The place in the sound read next, with 32 bits after the point, and the way to the one after it.
     place: u64,
@@ -188,6 +193,7 @@ impl crate::poly::Sound for Sampler {
             tune: values.get("tune"),
             start: values.get("start") * 0.001 * rate,
             one_shot: values.get("oneShot") >= 0.5,
+            stops: (values.get("release").min(STOPS) * 0.001 * rate).max(1.0) as u32,
             cutoff: warp(cutoff, rate),
             open: if cutoff >= OPEN { 1.0 } else { 0.0 },
             damping: damping(0.0),
@@ -222,6 +228,10 @@ impl crate::poly::Sound for Sampler {
         if !voice.one_shot {
             voice.envelope.release();
         }
+    }
+
+    fn one_shot(voice: &Voice, settings: &Settings) -> Option<u32> {
+        voice.one_shot.then_some(settings.stops)
     }
 
     fn step(voice: &mut Voice, settings: &Settings, _rate: f32) {

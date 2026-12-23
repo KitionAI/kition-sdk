@@ -197,8 +197,16 @@ impl Live {
 
     /// Starts the music where it stands, the notes held there from their middle; or stops it there. While
     /// it stands its notes are let go of, instruments and effects ring on, and live notes are heard
-    /// through the mix as it is at that sample.
+    /// through the mix as it is at that sample. A stop, also when the music stands already, ends the one
+    /// shots of samplers within 50 milliseconds, live ones too: they could be minutes long.
     pub fn play(&mut self, on: bool) {
+        self.turn(on);
+        if let Some(stage) = self.now.as_mut().filter(|_| !on) {
+            stage.mixer.sources_mut().for_each(Player::end_one_shots);
+        }
+    }
+
+    fn turn(&mut self, on: bool) {
         if on == self.playing {
             return;
         }

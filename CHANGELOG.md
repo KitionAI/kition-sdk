@@ -102,6 +102,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   (`music_sound_begin`, `_input`, `_write`, `_end`, `_forget`), at most 90 minutes in all.
 - `kition_media_music::Live`: a strip that an edit adds comes in where the music is. Its part was played
   from the start of the piece, also while the music stood.
+- `kition_media_music::Live`: a stop ends the one shots of samplers within 50 milliseconds, those played by
+  hand too, also when the music stands already (`Instrument::end_one_shots`). They played to the end of their
+  sound, which can be minutes long.
 - `kition_media_playback::audio::decode_within` decodes a sound up to a length and answers
   `MediaError::TooLong` beyond it: hours of silence fit in a file of some kilobytes. `decode` answers it
   too where there is no memory for the sound, in place of ending the program.

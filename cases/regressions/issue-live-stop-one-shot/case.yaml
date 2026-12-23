@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-live-stop-one-shot
+feature: sdk.media.music
+intent: >-
+  A stop silences a sampler's one shots within 50 milliseconds and without a click, those of the score and those
+  played by hand, also when the music stands already; going elsewhere silences them too. A loop leaves them alone, and
+  a note that is held on a key goes on.
+layer: gate
+source: { kind: issue, from: SDK regression suite, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music, test: takes, filter: a_stop_ends_one_shots }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-22"

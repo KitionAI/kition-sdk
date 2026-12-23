@@ -266,6 +266,13 @@ impl Player {
         }
     }
 
+    /// Ends the notes, live ones too, that would play to the end of their sound.
+    pub(crate) fn end_one_shots(&mut self) {
+        if let Some(instrument) = &mut self.instrument {
+            instrument.end_one_shots();
+        }
+    }
+
     /// Plays a live note, until its key is let go of.
     pub(crate) fn key_down(&mut self, key: u32, pitch: f32, velocity: f32) {
         self.key_up(key);

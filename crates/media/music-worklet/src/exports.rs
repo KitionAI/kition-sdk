@@ -64,7 +64,8 @@ fn key(low: u32, high: u32) -> u64 {
     (u64::from(high) << 32) | u64::from(low)
 }
 
-/// Starts the music where it stands, or stops it there with 0.
+/// Starts the music where it stands, or stops it there with 0. A 0 also ends the one shots of samplers,
+/// when the music stands already too.
 #[unsafe(no_mangle)]
 pub extern "C" fn music_play(on: u32) {
     with(|worklet| worklet.live.play(on != 0));

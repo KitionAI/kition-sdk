@@ -68,6 +68,11 @@ pub trait Instrument: Send {
     /// Lets go of a note at the next sample rendered; it may sound on. A note that is not sounding is
     /// left alone.
     fn note_off(&mut self, key: u64);
+    /// Ends the notes that play to the end of their sound however they are let go of: each fades as long as
+    /// its release takes, and not longer than 50 milliseconds. Others are left alone, and an instrument
+    /// without such notes has no use for it. It is for a person who stops the music; [`Instrument::note_off`]
+    /// is still what ends a note of the music.
+    fn end_one_shots(&mut self) {}
     /// Silence, at once. Parameters keep their values, and a sampler its sound.
     fn reset(&mut self);
     /// Adds the sound of the samples from `start` on to `left` and `right`, which are as long as one
