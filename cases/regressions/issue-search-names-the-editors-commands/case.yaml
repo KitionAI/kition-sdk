@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-search-names-the-editors-commands
+feature: sdk.agent.person-commands
+intent: >-
+  A search of `<prefix>_commands` for something only the editor does (a command the kit keeps for a person, by its id, a word of it or the words of its description) says that the command is the editor's and what an agent uses instead, or that there is nothing. It answered the closest commands by spelling, which have nothing to do with the words, as if the kit could not do it. A search a command of the agent's answers names no other. The refusal of a command or parameter with nothing to use instead says there is nothing; it read "use nothing yet: ...".
+layer: gate
+dimension: ai
+source: { kind: probe, from: "making a short film with a kit's agent tools: a search for the rigid body commands", license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, person_commands] }
+  - cargo-test: { package: kition-kit, filter: a_refusal_with_nothing_to_use_instead_says_there_is_nothing }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/editorOnly.test.ts] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 900

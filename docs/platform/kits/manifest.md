@@ -326,6 +326,10 @@ Requirements:
   `check-manifest --commands <file>` checks that a family names at least one of
   the kit's commands and closes none that `agent/commands.json` offers. Kition's tools never list them to an agent and refuse a step that
   names one with that text; the kit and the tools themselves still run them.
+  A text that begins with `nothing` says that there is no such call and why
+  (`"nothing: an agent has no selection"`): the refusal then says so instead of
+  "use ...". A search of `<prefix>_commands` that finds only these commands names
+  them in `editorOnly`, each with its text.
   Three reads the tools already do are closed to agents in every kit without a
   declaration: `file.inspect` (use `<prefix>_inspect`), `file.render` (`<prefix>_inspect` with `preview: true`) and `file.export`
   (`<prefix>_export`, for a kit with `agent.export`). `file.properties` is not

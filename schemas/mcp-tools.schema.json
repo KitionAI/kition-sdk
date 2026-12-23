@@ -1324,6 +1324,29 @@
             ],
             "type": "object"
           },
+          "editorOnly": {
+            "description": "What the search found among the editor's commands, which an agent does not run: at most 8, when no command an agent runs answers it.",
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "instead": {
+                  "description": "What an agent uses instead; it begins with `nothing` when there is no such call.",
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "instead"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "error": {
             "$ref": "#/$defs/error"
           },

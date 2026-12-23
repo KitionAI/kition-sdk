@@ -198,7 +198,11 @@ name, a closed command; a refused `at.time` names the value given.
 `agent.editorOnly`, each with what an agent uses instead (a key `<command>#<parameter>` keeps
 one parameter): `<prefix>_commands` does not list them, and a `<prefix>_run` step or a
 `<prefix>_batch` command operation that names one is refused (`unknown-command`, or
-`invalid-params` for a parameter) with that text before anything runs. Three reads the tools
+`invalid-params` for a parameter) with that text before anything runs. A search that finds only
+such commands (one's id, or words no command of the agent's has all of) says that they are the
+editor's and lists them in `editorOnly`, each with its text (`{id, title?, instead}`), so the agent
+does not take it that the kit cannot do the thing. A text that begins with `nothing` says that there
+is no such call. Three reads the tools
 already do are closed to agents in every kit without a declaration: `file.inspect` (use
 `<prefix>_inspect`), `file.render` (`<prefix>_inspect` with `preview: true`) and `file.export`
 (`<prefix>_export`). The tools still run them for the agent. `file.properties` stays open: it also

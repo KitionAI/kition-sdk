@@ -377,6 +377,19 @@ pub fn output_schema(action: Action) -> Value {
                 "closest": { "type": "boolean", "description": "No command matches the query: the commands listed are the nearest, marked `closest` (KHP A49)." },
                 "types": { "type": "object", "description": "The shared value types the listed parameters reference (`#/types/<name>`), each once." },
                 "hint": { "type": "string", "description": "The tool that does what the search asks, when a tool and not a command does it." },
+                "editorOnly": {
+                    "type": "array",
+                    "description": "What the search found among the editor's commands, which an agent does not run: at most 8, when no command an agent runs answers it.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": { "type": "string" },
+                            "title": { "type": "string" },
+                            "instead": { "type": "string", "description": "What an agent uses instead; it begins with `nothing` when there is no such call." }
+                        },
+                        "required": ["id", "instead"]
+                    }
+                },
                 "export": {
                     "type": "object",
                     "properties": {

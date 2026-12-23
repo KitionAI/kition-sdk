@@ -5,6 +5,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A search of `<prefix>_commands` that finds only what a kit keeps for a person (`agent.editorOnly`) says so:
+  `editorOnly` lists the commands, each with what an agent uses instead. It answered the closest commands by
+  spelling, as if the kit could not do the thing at all. The refusal of a command or parameter that has no such
+  call says there is nothing; it read "use nothing yet: ...".
+
 ## 0.2.12
 
 - `<prefix>_export` takes the times in `options` in seconds, as every other time an agent writes and as

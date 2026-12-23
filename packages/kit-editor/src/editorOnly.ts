@@ -44,6 +44,15 @@ export function editorOnlyParams(editorOnly: KitEditorOnly | undefined, command:
   return out
 }
 
+/**
+ * How a refusal goes on from the manifest's text (`kition_kit::schema::editor_only_instead`): `: use
+ * <text>`, or, for a text that begins with `nothing` (there is no such call), `. For an agent there is
+ * <text>`.
+ */
+function insteadOf(text: string): string {
+  return /^nothing(?![\p{L}\p{N}._-])/u.test(text) ? `. For an agent there is ${text}` : `: use ${text}`
+}
+
 /** The first agent step that gives a parameter the kit keeps for a person, with the refusal's text; null when none does. */
 export function refusedParam(editorOnly: KitEditorOnly | undefined, steps: ReadonlyArray<{ command: string; params?: Record<string, unknown> }>): { step: number; command: string; param: string; message: string } | null {
   for (const [index, step] of steps.entries()) {
@@ -54,7 +63,7 @@ export function refusedParam(editorOnly: KitEditorOnly | undefined, steps: Reado
       // that names the parameter itself.
       if (param === 'scope' && params.scope === 'agent' && (step.command === 'edit.undo' || step.command === 'edit.redo')) continue
       if (Object.hasOwn(params, param)) {
-        return { step: index, command: step.command, param, message: `step ${index}: \`${param}\` of \`${step.command}\` is the editor's, not an agent's parameter: use ${instead}. Nothing was run.` }
+        return { step: index, command: step.command, param, message: `step ${index}: \`${param}\` of \`${step.command}\` is the editor's, not an agent's parameter${insteadOf(instead)}. Nothing was run.` }
       }
     }
   }

@@ -239,7 +239,7 @@ all to a model gives it more ways to choose wrong.
 **What Kition does.** A kit lists the commands that are for a person only in its manifest's
 `agent.editorOnly`, each with what an agent uses instead. `<prefix>_commands` does not list them,
 and a step that names one is refused with that text before anything runs
-([agent.md](agent.md#the-server)).
+([agent.md](agent.md#the-server)). A search that finds nothing else says that the editor has them.
 
 **The mechanism.** The closing is enforced by the server and the kit's own gate, not by the
 agent's instructions. Some reads are closed in every kit because a tool already does them:

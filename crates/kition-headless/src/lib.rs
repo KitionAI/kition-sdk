@@ -726,7 +726,7 @@ impl CommandGate {
             return Err(Refusal::new(
                 RefusalCode::NotAllowed,
                 command,
-                format!("`{command}` is the editor's, not an agent's command (agent.editorOnly): use {instead}"),
+                format!("`{command}` is the editor's, not an agent's command (agent.editorOnly){}", kition_kit::schema::editor_only_instead(instead)),
             ));
         }
         Ok(spec)

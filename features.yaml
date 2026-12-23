@@ -3204,6 +3204,15 @@ features:
     cases: [sdk.agent.closed-reads/defaults]
     since: "2026-12-11"
 
+  - id: sdk.agent.person-commands
+    title: What a kit keeps for a person (`agent.editorOnly`) is refused with what an agent uses instead, or that there is nothing, and a search that finds only such commands names them
+    dimension: [ai]
+    priority: P1
+    status: has
+    paths: [crates/kition-kit/src/schema.rs, crates/kition-kits/src/tools.rs, crates/kition-kits/src/tools/schemas.rs, crates/kition-kits/tests/person_commands.rs, crates/kition-headless/src/lib.rs, packages/kit-editor/src/editorOnly.ts, packages/kit-editor/src/editorOnly.test.ts, schemas/mcp-tools.schema.json, docs/platform/kits/manifest.md, docs/sdk/agent.md]
+    cases: [regressions/issue-search-names-the-editors-commands]
+    since: "2026-12-23"
+
   - id: sdk.agent.comment-author
     title: An agent's comment is written as its caller, when it is written; its author and time are closed to agents in every kit
     dimension: [ai, collab]

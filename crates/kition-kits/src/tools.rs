@@ -45,6 +45,7 @@ use crate::bridge::{BridgeFailure, LiveDocument};
 use crate::definitions::{KitExport, known};
 use crate::drafts::{self, DraftState};
 use crate::manager::{Caller, DocumentView, ExecuteFailure, KitDefinition, KitError, KitManager, PreviewRequest, SaveFailure};
+use kition_kit::schema::editor_only_instead;
 use kition_kit_process_protocol::Origin;
 
 const PREVIEW_SIZE: u32 = 1024;
@@ -4130,7 +4131,7 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
     let page = if query.is_empty() { Some(Page::from_input(input)?) } else { None };
     if let Some(document) = live(kits, kit, &path).await {
         let answer = kits.bridge().call(&document, "commands", json!({ "query": query })).await?;
-        let found = answer["commands"]
+        let found: Vec<Value> = answer["commands"]
             .as_array()
             .into_iter()
             .flatten()
@@ -4144,11 +4145,12 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
                 command
             })
             .collect();
-        return Ok(answer_commands(kit, &query, page, found, detail));
+        let persons = person_commands(kits, kit, None, &query, &found).await;
+        return Ok(answer_commands(kit, &query, page, found, &persons, detail));
     }
     let view = kits.open(Caller::Agent, &path).await?;
     let found = kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), Some(&query)).await?;
-    let found = found
+    let found: Vec<Value> = found
         .into_iter()
         .map(|command| {
             let mut entry = json!({
@@ -4169,13 +4171,125 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
             entry
         })
         .collect();
-    Ok(answer_commands(kit, &query, page, found, detail))
+    let persons = person_commands(kits, kit, Some(&view.document_id), &query, &found).await;
+    Ok(answer_commands(kit, &query, page, found, &persons, detail))
+}
+
+/// A command the kit keeps for a person (`agent.editorOnly`), as a search finds it.
+#[derive(Clone, Debug, PartialEq)]
+struct PersonCommand {
+    id: String,
+    /// `None` when only the manifest names it here.
+    title: Option<String>,
+    /// It has every word of the query.
+    every_word: bool,
+}
+
+/// What the search `query` finds among the commands the kit keeps for a person, best first, when
+/// `found`, what an agent may run, does not answer it ([`persons_found`]). They are never listed,
+/// so a search for one answered commands that have nothing to do with it, as if the kit could not
+/// do the thing at all. Their titles and descriptions are the headless kit's, asked as the person;
+/// where it cannot be asked, the ids the manifest names are searched.
+async fn person_commands(kits: &KitManager, kit: &KitDefinition, document_id: Option<&str>, query: &str, found: &[Value]) -> Vec<PersonCommand> {
+    if query.trim().is_empty() || kit.agent.editor_only.is_empty() || answers_search(kit, query, found) {
+        return Vec::new();
+    }
+    let listed = if kits.has_executable(kit.id) {
+        kits.commands(Caller::User, kit.id, document_id, Some(query)).await.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let listed = listed
+        .into_iter()
+        .map(|command| (PersonCommand { id: command.id, title: Some(command.title), every_word: command.all_words }, command.closest))
+        .collect();
+    persons_found(kit, query, found, listed)
+}
+
+/// Whether `found` holds a command an agent may run with every word of `query`, and `query` is not
+/// the id of one it may not.
+fn answers_search(kit: &KitDefinition, query: &str, found: &[Value]) -> bool {
+    let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+    editor_only(kit, query.trim()).is_none()
+        && found.iter().any(|command| {
+            command["id"].as_str().is_some_and(|id| editor_only(kit, id).is_none())
+                && command["closest"] != true
+                // An open editor answers only commands with every word, and does not say so.
+                && command["allWords"].as_bool().unwrap_or(!words.is_empty())
+        })
+}
+
+/// The commands of `listed` (each with whether it is only one of the closest by spelling) and of the
+/// manifest that the kit keeps for a person and `query` finds: the one it names by its id; else
+/// those with every word of it; else, when no command an agent may run has a word of it either,
+/// those with some.
+fn persons_found(kit: &KitDefinition, query: &str, found: &[Value], listed: Vec<(PersonCommand, bool)>) -> Vec<PersonCommand> {
+    let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+    let mut kept: Vec<PersonCommand> =
+        listed.into_iter().filter(|(command, closest)| !closest && editor_only(kit, &command.id).is_some()).map(|(command, _)| command).collect();
+    for (id, instead) in kit.agent.editor_only {
+        let names_a_command = !id.contains(['#', '*']) && instead.is_some();
+        if names_a_command && !kept.iter().any(|command| command.id == *id) {
+            let lower = id.to_lowercase();
+            if words.iter().all(|word| lower.contains(word.as_str())) {
+                kept.push(PersonCommand { id: (*id).to_owned(), title: None, every_word: true });
+            }
+        }
+    }
+    if let Some(named) = kept.iter().find(|command| command.id == query.trim()) {
+        return vec![named.clone()];
+    }
+    if kept.iter().any(|command| command.every_word) {
+        kept.retain(|command| command.every_word);
+    } else if found.iter().any(|command| command["closest"] != true && command["id"].as_str().is_some_and(|id| editor_only(kit, id).is_none())) {
+        kept.clear();
+    }
+    kept
+}
+
+/// The most commands of a person a search names.
+const MAX_PERSON_COMMANDS: usize = 8;
+
+/// What a search says of the commands it found that an agent does not run, and their rows
+/// (`editorOnly`): each with what an agent uses instead.
+fn tell_person_commands(kit: &KitDefinition, query: &str, persons: &[PersonCommand]) -> Option<(String, Value)> {
+    let instead = |command: &PersonCommand| editor_only(kit, &command.id).unwrap_or_default();
+    let first = persons.first()?;
+    let shown = persons.iter().take(MAX_PERSON_COMMANDS);
+    let rows: Vec<Value> = shown
+        .clone()
+        .map(|command| {
+            let mut row = json!({ "id": command.id, "instead": instead(command) });
+            if let Some(title) = &command.title {
+                row["title"] = json!(title);
+            }
+            row
+        })
+        .collect();
+    let told = if persons.len() == 1 {
+        format!("`{}` is the editor's, not an agent's command{}.", first.id, editor_only_instead(instead(first)))
+    } else {
+        let names = shown.map(|command| format!("`{}`", command.id)).collect::<Vec<_>>().join(", ");
+        let more = if persons.len() > MAX_PERSON_COMMANDS { ", ..." } else { "" };
+        let same = persons.iter().all(|command| instead(command) == instead(first));
+        let goes_on = if same { editor_only_instead(instead(first)) } else { "; `editorOnly` says what an agent uses instead of each".to_owned() };
+        format!("{} commands that match `{query}` are the editor's, not an agent's ({names}{more}){goes_on}.", persons.len())
+    };
+    Some((told, json!(rows)))
 }
 
 /// `<prefix>_commands`' answer from the commands `found`, of the open editor or the headless kit: a
 /// page of all of them, or what the search `query` matched. A search for exporting or creating files
-/// names the tool that does it, and an export's `options` as that tool takes them.
-fn answer_commands(kit: &KitDefinition, query: &str, page: Option<Page>, found: Vec<Value>, detail: bool) -> KitToolOutput {
+/// names the tool that does it, and an export's `options` as that tool takes them; one that finds
+/// only what the kit keeps for a person (`persons`) names it, with what an agent uses instead.
+fn answer_commands(
+    kit: &KitDefinition,
+    query: &str,
+    page: Option<Page>,
+    found: Vec<Value>,
+    persons: &[PersonCommand],
+    detail: bool,
+) -> KitToolOutput {
     let hint = if page.is_none() { file_tool_hint(kit, query) } else { None };
     let options = hint.as_ref().and_then(|_| export_options(kit, query, &found));
     let (found, used) = with_shared_types(found, kit);
@@ -4190,6 +4304,9 @@ fn answer_commands(kit: &KitDefinition, query: &str, page: Option<Page>, found: 
     if let Some(hint) = hint {
         answer.summary = format!("{hint}\n{}", answer.summary);
         answer.output["hint"] = json!(hint);
+    } else if let Some((told, rows)) = tell_person_commands(kit, query, persons) {
+        answer.summary = format!("{told}\n{}", answer.summary);
+        answer.output["editorOnly"] = rows;
     }
     answer
 }
@@ -5391,7 +5508,8 @@ fn refuse_editor_only(kit: &KitDefinition, action: Action, input: &Value) -> Res
             if params.get(index).copied().flatten().and_then(|params| params.get(param)).is_some() {
                 let what = if action == Action::Run { "step" } else { "op" };
                 return Err(KitToolError::invalid(format!(
-                    "{what} {index}: `{param}` of `{command}` is the editor's, not an agent's parameter: use {instead}. Nothing was run."
+                    "{what} {index}: `{param}` of `{command}` is the editor's, not an agent's parameter{}. Nothing was run.",
+                    editor_only_instead(instead)
                 ))
                 .at(Some(index)));
             }
@@ -5400,7 +5518,7 @@ fn refuse_editor_only(kit: &KitDefinition, action: Action, input: &Value) -> Res
             let what = if action == Action::Run { "step" } else { "op" };
             return Err(KitToolError::new(
                 ErrorCode::UnknownCommand,
-                format!("{what} {index}: `{command}` is the editor's, not an agent's command: use {instead}. Nothing was run."),
+                format!("{what} {index}: `{command}` is the editor's, not an agent's command{}. Nothing was run.", editor_only_instead(instead)),
             )
             .at(Some(index)));
         }
@@ -7118,16 +7236,16 @@ mod tests {
         };
         let every = json!({ "format": { "type": "string" }, "path": { "type": "string" }, "printer": { "type": "string" }, "sheet": sheet });
         for query in ["export", "write csv", "file.export"] {
-            let answer = answer_commands(x, query, None, found(every.clone()), false);
+            let answer = answer_commands(x, query, None, found(every.clone()), &[], false);
             assert_eq!(answer.output["export"], json!({ "tool": "x_export", "options": { "sheet": sheet } }), "{query}");
             assert!(answer.output["hint"].as_str().is_some_and(|hint| hint.contains("x_export")), "{query}");
             let listed = answer.output["commands"].as_array().cloned().unwrap_or_default();
             assert_eq!(listed.iter().map(|command| command["id"].clone()).collect::<Vec<_>>(), [json!("chart.export")], "{query}");
         }
-        assert!(answer_commands(x, "sheet", None, found(every.clone()), false).output.get("export").is_none(), "not asked");
-        let nothing_more = answer_commands(x, "export", None, found(json!({ "format": { "type": "string" } })), false);
+        assert!(answer_commands(x, "sheet", None, found(every.clone()), &[], false).output.get("export").is_none(), "not asked");
+        let nothing_more = answer_commands(x, "export", None, found(json!({ "format": { "type": "string" } })), &[], false);
         assert!(nothing_more.output.get("export").is_none(), "the tool's own parameters say it all");
-        let all = answer_commands(x, "", Page::from_input(&json!({})).ok(), found(every), false);
+        let all = answer_commands(x, "", Page::from_input(&json!({})).ok(), found(every), &[], false);
         assert!(all.output.get("export").is_none(), "a page of every command asks for nothing");
     }
 

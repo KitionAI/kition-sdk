@@ -15,4 +15,10 @@ describe('the parameters a kit keeps for a person', () => {
     expect(refusedParam(editorOnly, [{ command: 'edit.redo', params: { scope: 'all' } }])).toMatchObject({ param: 'scope' })
     expect(refusedParam(editorOnly, [{ command: 'layer.set', params: { owner: 'agent' } }])).toMatchObject({ param: 'owner' })
   })
+
+  it('says there is nothing to use instead when the kit names no call', () => {
+    const kept = { 'layer.set#owner': 'layer.set without it', 'layer.set#lock': 'nothing: a lock is the person\'s' }
+    expect(refusedParam(kept, [{ command: 'layer.set', params: { owner: 'agent' } }])?.message).toBe("step 0: `owner` of `layer.set` is the editor's, not an agent's parameter: use layer.set without it. Nothing was run.")
+    expect(refusedParam(kept, [{ command: 'layer.set', params: { lock: true } }])?.message).toBe("step 0: `lock` of `layer.set` is the editor's, not an agent's parameter. For an agent there is nothing: a lock is the person's. Nothing was run.")
+  })
 })
