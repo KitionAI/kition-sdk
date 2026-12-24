@@ -89,18 +89,19 @@ impl std::error::Error for GraphError {}
 fn memory(effect: &str, sample_rate: f32) -> u64 {
     // For each sample a second, and beside that.
     let (each, more) = match effect {
-        "multitapDelay" => (129, 0),
-        "convolutionReverb" => (122, 0),
-        "analogDelay" => (97, 0),
-        "delay" => (33, 0),
-        "reverb" | "surroundReverb" | "mastering" => (6, 10_000),
-        "denoise" | "dereverb" | "pitchShifter" | "fftFilter" => (4, 190_000),
-        "loudnessMeter" => (0, 300_000),
-        "clickRemover" => (0, 50_000),
-        "chorusFlanger" | "flanger" | "limiter" => (1, 8_000),
-        _ => (0, 8_000),
+        "multitapDelay" => (129.0, 0),
+        "convolutionReverb" => (122.0, 0),
+        "analogDelay" => (97.0, 0),
+        "delay" => (33.0, 0),
+        "reverb" | "surroundReverb" | "mastering" => (6.0, 10_000),
+        "denoise" | "dereverb" | "pitchShifter" | "fftFilter" => (4.0, 190_000),
+        "loudnessMeter" => (0.0, 300_000),
+        "clickRemover" => (0.0, 50_000),
+        "chorusFlanger" | "flanger" | "limiter" => (1.0, 8_000),
+        "vibrato" => (0.17, 2_000),
+        _ => (0.0, 8_000),
     };
-    (sample_rate.max(0.0) as u64).saturating_mul(each).saturating_add(more)
+    ((f64::from(sample_rate.max(0.0)).floor() * each) as u64).saturating_add(more)
 }
 
 impl Graph {

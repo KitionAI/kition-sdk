@@ -342,6 +342,10 @@ fn riff(mut file: Rest<'_>, little: bool) -> Look {
                 let block = chunk.little(2)?;
                 chunk.take(2)?;
                 rate_of(rate as f64)?;
+                // A reader multiplies by it before it looks whether there are so many places for a speaker.
+                if !(1..32).contains(&channels) {
+                    return Err(Stop::Refused("it has no possible number of channels"));
+                }
                 // Each block of four-bit samples starts with some bytes for each channel.
                 let each = match kind {
                     0x02 => 7,
@@ -351,6 +355,15 @@ fn riff(mut file: Rest<'_>, little: bool) -> Look {
                 if each * channels > block {
                     return Err(Stop::Refused("its blocks have no room for sound"));
                 }
+                if kind == 0xFFFE {
+                    let mut more = chunk;
+                    more.take(4)?;
+                    let places = more.little(4)?;
+                    // A reader puts the places that are missing above the highest, and there is none above the last.
+                    if places >> 31 == 1 && u64::from(places.count_ones()) < channels {
+                        return Err(Stop::Refused("its channels have no place"));
+                    }
+                }
                 // As far as a reader goes, whatever the length is said to be.
                 read = match kind {
                     0x02 | 0x06 | 0x07 | 0x11 => chunk.little(2)? + 18,
@@ -359,7 +372,11 @@ fn riff(mut file: Rest<'_>, little: bool) -> Look {
                 };
             }
             (b"COMM", false) => {
-                chunk.take(8)?;
+                // It may have more than there are places for a speaker. A reader multiplies by it.
+                if !(1..256).contains(&chunk.number(2)?) {
+                    return Err(Stop::Refused("it has no possible number of channels"));
+                }
+                chunk.take(6)?;
                 let power = chunk.number(2)?;
                 let digits = chunk.number(8)?;
                 rate_of(if power < 0x8000 { digits as f64 * 2f64.powi(power as i32 - 16_446) } else { 0.0 })?;

@@ -35,6 +35,12 @@ fn format(kind: u16, channels: u16, rate: u32, block: u16, bits: u16, more: &[u8
     chunk(b"fmt ", &numbers.concat())
 }
 
+/// The format of samples of 16 bits that says where each channel is heard.
+fn placed(channels: u16, places: u32) -> Vec<u8> {
+    let plain = [1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71];
+    format(0xFFFE, channels, RATE, 2 * channels, 16, &[&[22, 0, 16, 0][..], &places.to_le_bytes(), &plain].concat())
+}
+
 /// A chunk of notes, the last of which says it has `length` bytes.
 fn notes(length: Option<u32>) -> Vec<u8> {
     let mut note = chunk(b"INAM", b"Name\0\0");
@@ -268,6 +274,9 @@ fn a_header_that_cannot_be_is_an_error_of_the_file() {
     let coded = |bytes: u32, channels: u32| described(b"aac ", 48_000.0, bytes, 1_024, channels, 0);
     let table = |packets: i64, first: &[u8]| caf_chunk(b"pakt", &[&packets.to_be_bytes()[..], &[0; 16], first].concat());
     let title = |length: u32| [&b"TIT2"[..], &length.to_be_bytes(), &[0, 0], b"\0Name"].concat();
+    let mut many = aiff([0x40, 0x0E, 0xBB, 0x80, 0, 0, 0, 0, 0, 0]).to_vec();
+    many[20..22].copy_from_slice(&0x8001u16.to_be_bytes());
+    let many = Arc::new(many);
     let refused = [
         // Lengths and tables.
         ("notes in WAV", endless(notes(Some(HUGE - 1_000)))),
@@ -301,7 +310,11 @@ fn a_header_that_cannot_be_is_an_error_of_the_file() {
         ("the coding in MP4", changed(b"esds", 8, &[5, 0xFF, 0xFF, 0xFF, 0x7F])),
         // Clocks and samples.
         ("the rate of WAV", riff(&[format(1, 1, 0, 2, 16, &[]), chunk(b"data", &[0; 200])])),
+        ("the channels of WAV", riff(&[format(1, 0x4002, RATE, 4, 32, &[]), chunk(b"data", &[0; 200])])),
+        ("the channels of WAV, of none", riff(&[format(1, 0, RATE, 4, 16, &[]), chunk(b"data", &[0; 200])])),
+        ("the places of the channels of WAV", riff(&[placed(2, 0x8000_0000), chunk(b"data", &[0; 200])])),
         ("the rate of AIFF", aiff([0; 10])),
+        ("the channels of AIFF", many),
         ("the rate of CAF", caf(&described(b"lpcm", 0.25, 2, 1, 1, 16), &[caf_chunk(b"data", &[0; 204])])),
         ("the clock of Matroska", flac_in_matroska(0, &[])),
         ("the clock of Matroska, faster than any", flac_in_matroska(1 << 40, &[])),
@@ -390,6 +403,10 @@ fn what_a_decoder_would_stop_at_is_refused() {
     assert_eq!(decode(&aac(20)).unwrap().frames(), 4 * 1_024);
     // One that says its samples have no size, and holds a hundred.
     assert_eq!(decode(&riff(&[format(1, 1, RATE, 0, 16, &[]), chunk(b"data", &[0; 200])])).unwrap().frames(), 100);
+    // Too few places for the channels, too many, and none at all.
+    for places in [0b1, 0xFFFF_FFFF, 0] {
+        assert_eq!(decode(&riff(&[placed(2, places), chunk(b"data", &[0; 200])])).unwrap().frames(), 50, "{places:b}");
+    }
     let far = |kind: &[u8], from| changed(kind, from, &0xFFFF_FFF0u32.to_be_bytes());
     for (name, frames, bytes) in [
         ("more bands than there are", None, aac(63)),

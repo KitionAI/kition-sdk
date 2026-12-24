@@ -324,7 +324,7 @@ mod tests {
         let mut put = |value: u32, count: u32| bits.extend((0..count).rev().map(|at| value >> at & 1 == 1));
         put(0xFFFF_C4C0, 32);
         put(14, 4);
-        put(0, 31 * 4);
+        (0..31).for_each(|_| put(0, 4));
         put(0, 6);
         for _ in 0..12 {
             put(0x7FFE, 15);
