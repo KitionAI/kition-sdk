@@ -126,6 +126,23 @@ pub fn in_published_form<T>(role: Role, run: impl FnOnce() -> T) -> T {
     with_gate(Arc::new(Checked(role)), run)
 }
 
+/// Runs `run` as the page's `executeAs(command, params, origin, published)` runs a command: with
+/// `published`, [`in_published_form`] for the caller `origin` names, else as the editor's own call.
+/// A kit that writes that binding itself takes `published` and runs the command through this; one
+/// that leaves it out takes a host's step for its editor's.
+#[cfg(feature = "session")]
+pub fn in_page<T>(origin: OriginKind, published: bool, run: impl FnOnce() -> T) -> T {
+    if !published {
+        return run();
+    }
+    let role = match origin {
+        OriginKind::Agent => Role::Agent,
+        OriginKind::System => Role::System,
+        _ => Role::Person,
+    };
+    in_published_form(role, run)
+}
+
 /// Whom the call the engine is running is for; `None` when no host set a gate.
 #[must_use]
 pub fn role() -> Option<Role> {
@@ -221,6 +238,11 @@ mod tests {
             assert_eq!(in_published_form(role, || takes_listed_form(OriginKind::System)), listed, "{role:?}");
         }
         assert!(in_published_form(Role::Person, || takes_listed_form(OriginKind::Agent)));
+        // The page's `executeAs`, which says so with `published`.
+        for (published, role, listed) in [(true, Some(Role::System), true), (false, None, false)] {
+            let run = || (super::role(), takes_listed_form(OriginKind::System));
+            assert_eq!(in_page(OriginKind::System, published, run), (role, listed));
+        }
     }
 
     #[test]
