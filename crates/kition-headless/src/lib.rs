@@ -751,7 +751,10 @@ impl Gate for CommandGate {
         let withheld: Vec<&str> = withheld.iter().map(String::as_str).collect();
         match kition_kit::schema::call_refusal(command, schema, params, spec.open_params, &withheld, form.as_deref()) {
             None => Ok(()),
-            Some(kition_kit::schema::CallRefusal::Unknown(message)) => Err(Refusal::new(RefusalCode::InvalidParams, command, message)),
+            Some(kition_kit::schema::CallRefusal::Unknown(message)) => {
+                let errors = kition_kit::schema::unknown_key(schema, params, &message).into_iter().collect();
+                Err(Refusal { errors, ..Refusal::new(RefusalCode::InvalidParams, command, message) })
+            }
             Some(kition_kit::schema::CallRefusal::Params(errors)) => {
                 let errors = kition_kit::schema::with_id_forms(schema, errors, &self.id_prefixes);
                 let message = errors.first().map(|first| first.message.clone()).unwrap_or_default();
@@ -912,15 +915,32 @@ fn edit_distance(a: &str, b: &str) -> usize {
     row.last().copied().unwrap_or(0)
 }
 
+/// `invalid_params` for a refusal of the call's parameters that does not say which one is wrong:
+/// `data.errors` names the params as a whole (the pointer `""`), so a client tells it from a command
+/// that failed (Kit Process Protocol section 10).
+fn params_refused(message: &str) -> RpcError {
+    RpcError::kit_data(ErrorData {
+        reason: ErrorReason::InvalidParams,
+        detail: Some(message.to_owned()),
+        errors: Some(vec![json!({ "path": "", "message": message })]),
+        step: None,
+    })
+}
+
+/// How an engine's own message begins when it refuses the call's parameters and gives no typed
+/// reason: the words the kits' engines share.
+const PARAMS_WORDS: [&str; 2] = ["invalid parameters for `", "invalid-params: "];
+
 /// The error of a command that did not run: the reason the kit gave (`kition_kit::failure`), else
 /// its refusal of the call's parameters (`kition_kit::schema::refusal`); only a message that
-/// carries neither is read by its wording.
+/// carries neither is read by its wording. One that says nothing of the parameters either is a
+/// command that failed: `invalid_params` without `data.errors`.
 fn command_error(message: String) -> RpcError {
     if let Some((text, reason)) = kition_kit::failure::parse_failure(&message) {
         let reason = match reason {
             kition_kit::failure::CommandFailure::NotFound => ErrorReason::CommandNotFound,
             kition_kit::failure::CommandFailure::Disabled => ErrorReason::CommandDisabled,
-            kition_kit::failure::CommandFailure::InvalidParams => ErrorReason::InvalidParams,
+            kition_kit::failure::CommandFailure::InvalidParams => return params_refused(text),
         };
         return RpcError::kit_detail(reason, text);
     }
@@ -932,6 +952,9 @@ fn command_error(message: String) -> RpcError {
             errors: Some(errors.iter().map(|error| serde_json::to_value(error).unwrap_or(Value::Null)).collect()),
             step: None,
         });
+    }
+    if PARAMS_WORDS.iter().any(|words| message.starts_with(words)) {
+        return params_refused(&message);
     }
     let lower = message.to_ascii_lowercase();
     if lower.contains("unknown command") || lower.contains("no such command") {

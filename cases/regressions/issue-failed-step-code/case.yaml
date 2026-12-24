@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-failed-step-code
+feature: sdk.agent.headless-runs
+intent: >-
+  A step whose command ran and failed answers `command-failed`, and one whose parameters the kit
+  refuses answers `invalid-params` (KHP A18). A kit has no other reason than `invalid_params` for a
+  command that failed, so `data.errors` tells them apart: a refusal names what is wrong there, also for
+  a key the schema does not name, and a failure names nothing. After issue-refused-params-code a
+  missing id or a missing model read as wrong parameters.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "a kit's own tests of a recognition model that is not installed", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_step_that_failed_is_not_a_refusal_of_its_parameters }
+  - cargo-test: { package: kition-kits, filter: an_earlier_step_whose_command_failed_is_command_failed }
+  - cargo-test: { package: kition-headless, filter: data_errors_tell_wrong_parameters_from_a_command_that_failed }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 900

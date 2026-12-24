@@ -979,7 +979,7 @@ keep their meaning. Kit errors carry a stable string `data.reason`:
 | -32019 | `file_quota` | A per-grant or per-session byte cap |
 | -32020 | `command_not_found` | Unknown command id |
 | -32021 | `command_disabled` | Command not enabled in the current state |
-| -32022 | `invalid_params` | Command parameters failed schema validation; `data.errors` lists them, one `{ path, message, expected? }` for each wrong parameter: `path` a JSON Pointer into the params (`/fields/0/type`), `expected` what the command takes there in words; `data.detail` repeats the first `message` |
+| -32022 | `invalid_params` | Command parameters failed schema validation; `data.errors` lists them, one `{ path, message, expected? }` for each wrong parameter: `path` a JSON Pointer into the params (`/fields/0/type`), `expected` what the command takes there in words; `path` is `""` when the kit does not say which parameter; `data.detail` repeats the first `message`. A command that failed for a reason no other code names answers this code too, without `data.errors`; a client reports that as a failed command, not as wrong parameters |
 | -32023 | `file_not_found` | A file the kit asked for by path (`storage.resolve`) that passes every check of the host's confinement and does not exist; never answered for a path that fails one (below) |
 | -32040 | `link_not_found` | No such link target, or one the person may not see ([`KitLinks 1.0`](../sets/links.md) LR2, PV7) |
 | -32041 | `link_not_linked` | The target is not in the document's link set (LR1) |

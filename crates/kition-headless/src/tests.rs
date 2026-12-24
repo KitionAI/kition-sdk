@@ -98,6 +98,15 @@ impl KitDocument for Grid {
                 "the label is locked (no such command can change it)",
             ));
         }
+        if command == "grid.fail" && params["why"] == "wrong" {
+            return Err(kition_kit::failure::failure(kition_kit::failure::CommandFailure::InvalidParams, "`why` is no reason"));
+        }
+        if command == "grid.fail" && params["why"] == "worded" {
+            return Err("invalid parameters for `grid.fail`: `why` is no reason".into());
+        }
+        if command == "grid.fail" && params["why"] == "broken" {
+            return Err("not-found: the label printer is not installed".into());
+        }
         if command == "grid.fail" {
             return Err("unknown command for this label".into());
         }
@@ -2009,6 +2018,38 @@ fn a_kits_typed_failure_decides_the_error_code_over_its_wording() {
     assert_eq!(detail, "the label is locked (no such command can change it)", "the reason is not shown");
     let worded = kit.execute(&info.id, "grid.fail", Map::from_iter([("why".into(), json!("missing"))]), Origin::Agent).unwrap_err();
     assert_eq!(worded.code, ErrorReason::CommandNotFound.code(), "no reason: the wording decides: {worded:?}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// `data.errors` tells a refusal of the call's parameters from a command that ran and failed (Kit
+/// Process Protocol section 10): the kit names what is wrong, by a pointer into the params, `""` when
+/// it does not say which parameter; a failure it says nothing about names none
+/// (regressions/issue-failed-step-code).
+#[test]
+fn data_errors_tell_wrong_parameters_from_a_command_that_failed() {
+    let _turn = lent_turn();
+    let root = workspace("named-errors");
+    std::fs::write(root.join("a.grid"), GridDocument::create("a.grid", 2, 2).unwrap().save(None).unwrap()).unwrap();
+    let mut kit = Headless::<Grid>::new(kit());
+    let folder = serve(&mut kit, &root);
+    let info = open(&mut kit, &folder, "a.grid");
+    let mut errors = |params: Value| {
+        let refused = kit.execute(&info.id, "grid.fail", params.as_object().cloned().unwrap(), Origin::Agent).unwrap_err();
+        assert_eq!(refused.code, ErrorReason::InvalidParams.code(), "{refused:?}");
+        let data = refused.data.unwrap();
+        (data["errors"].clone(), data["detail"].as_str().unwrap_or_default().to_owned())
+    };
+    // The gate's: a key the schema does not name.
+    let (unknown, detail) = errors(json!({ "why": "locked", "a/b": 1 }));
+    assert_eq!(unknown.as_array().map(Vec::len), Some(1), "{unknown}");
+    assert_eq!(unknown[0]["path"], "/a~1b", "{unknown}");
+    assert_eq!(unknown[0]["message"], detail.as_str(), "{unknown}");
+    // The engine's, by its typed reason and by the words the engines share.
+    assert_eq!(errors(json!({ "why": "wrong" })).0, json!([{ "path": "", "message": "`why` is no reason" }]));
+    let worded = "invalid parameters for `grid.fail`: `why` is no reason";
+    assert_eq!(errors(json!({ "why": "worded" })), (json!([{ "path": "", "message": worded }]), worded.to_owned()));
+    // A command that ran and could not do its work.
+    assert_eq!(errors(json!({ "why": "broken" })), (Value::Null, "not-found: the label printer is not installed".to_owned()));
     let _ = std::fs::remove_dir_all(root);
 }
 

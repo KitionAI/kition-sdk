@@ -273,7 +273,8 @@ and a harness that moves files keeps those links working
   (`retryable`), `conflict` (`retryable`: others changed what a write with
   `basis` acts on, nothing ran; see the SDK's [agent guide](../../sdk/agent.md#what-others-changed)),
   and `failed`; `index` is the failing step or operation. A step whose
-  parameters the kit refuses is `invalid-params`; `command-failed` is a command
+  parameters the kit refuses, naming them in `data.errors` (Kit Process
+  Protocol section 10), is `invalid-params`; `command-failed` is a command
   that ran and could not do its work. A call whose kit
   did not start in time, or stopped before the call ran, MUST fail with that,
   `retryable`, and say that nothing was run and that the same call can be

@@ -78,8 +78,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   arguments and so lost that a step was a host's.
 - A page's own change through `editor.commands.run` (`origin: 'system'`) takes the parameters
   `commands.list` gives. The kit read them in the form of its editor's calls.
-- A step whose parameters the kit refuses fails with `invalid-params`. It was `command-failed`, as for a
-  command that ran and failed.
+- A step whose parameters the kit refuses fails with `invalid-params`. It was `command-failed`, as for a command
+  that ran and failed. The kit names what it refuses in `data.errors`, now also for a key the command does not
+  take; a command that failed names nothing there and stays `command-failed`.
 - A host's system call no longer takes the agents' notice of a change made outside (`changedOutside`), nor
   their one refusal: it is told for itself. An agent that never called on a file is not refused for a change
   only the host saw.
