@@ -46,7 +46,7 @@ describe('package fonts', () => {
 describe('a worker with an engine that asks for its package’s fonts', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  type Module = { fonts: { given: [string, number | undefined][]; laidOutWith: number[]; atCommand?: number; atOpen?: number } }
+  type Module = { fonts: { given: [string, number | undefined][]; laidOutWith: number[]; came: number[]; atCommand?: number; atOpen?: number } }
 
   async function opened(kitId: string, text: string, files: Record<string, number>, name = 'a.notes') {
     const read: string[] = []
@@ -69,6 +69,7 @@ describe('a worker with an engine that asks for its package’s fonts', () => {
     const { fonts } = (await loadKitModule(manifest)) as unknown as Module
     fonts.given.length = 0
     fonts.laidOutWith.length = 0
+    fonts.came.length = 0
     const open = { method: 'open', manifest, name, bytes: new TextEncoder().encode(text).buffer as ArrayBuffer, lent: null } as const
     await handle(open)
     await afterRequest(open)
@@ -129,6 +130,18 @@ describe('a worker with an engine that asks for its package’s fonts', () => {
     arrive()
     expect(await saving, 'the engine had it when the document was saved').toBe(2)
     expect(read).toHaveLength(2)
+  })
+
+  it('tells the document that its fonts came, before the next request', async () => {
+    const { fonts, slow, run, beforeRequest } = await opened('kit.packageFontsCame', 'Report', { 'Latin.ttf': 1, 'Song.ttf': 2 })
+    expect(fonts.came, 'once it opened').toEqual([1])
+    let arrive = () => {}
+    slow.set('Song.ttf', new Promise((resolve) => (arrive = resolve)))
+    await run({ text: '中文' })
+    expect(fonts.came, 'the text was drawn without it').toEqual([1])
+    const saving = beforeRequest({ method: 'save' }).then(() => [...fonts.came])
+    arrive()
+    expect(await saving, 'it is drawn again before the document is saved').toEqual([1, 2])
   })
 
   it('has the engine take its next font for a file that cannot be read', async () => {

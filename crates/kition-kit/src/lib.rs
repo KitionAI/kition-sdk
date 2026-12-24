@@ -908,6 +908,13 @@ pub trait KitDocument: Sized {
     fn add_package_font(_file: &str, _bytes: Vec<u8>) -> usize {
         0
     }
+    /// Fonts the document asked for came, or could not be read (engine contract E9b, E9c): called
+    /// after [`KitDocument::add_fonts`] and [`KitDocument::add_package_font`], before the next request.
+    /// A kit that keeps in the document what it drew or measured of a text (its pixels, the box of a
+    /// text that sizes itself), and did so while the font was on its way, does it again here: no
+    /// step of the undo history, a new `revision()`, and a clean document stays clean. Nothing by
+    /// default: a kit that lays its text out from the content each time.
+    fn fonts_came(&mut self) {}
     /// How this process reads the files of the kit's own `fonts/` folder (engine contract E9c), told
     /// once, before a document opens, where it can read them while the engine runs (kition-headless):
     /// the engine reads a file the first time a text needs it, and [`KitDocument::package_fonts`]
@@ -1554,6 +1561,12 @@ macro_rules! __export_kit_document_paste {
                 #[wasm_bindgen(js_name = addPackageFont)]
                 pub fn add_package_font(file: &str, bytes: Vec<u8>) -> u32 {
                     u32::try_from(<$document as $crate::KitDocument>::add_package_font(file, bytes)).unwrap_or(u32::MAX)
+                }
+
+                /// Fonts the document asked for came (`KitDocument::fonts_came`, E9b, E9c).
+                #[wasm_bindgen(js_name = fontsCame)]
+                pub fn fonts_came(&mut self) {
+                    $crate::KitDocument::fonts_came(&mut self.0);
                 }
 
                 /// The families the host can lend, as JSON `[{fontFamily, localName?}]`

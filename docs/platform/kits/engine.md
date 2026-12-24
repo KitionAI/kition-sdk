@@ -193,6 +193,11 @@ The engine contract is specified member by member in
     process (the static `addPackageFont` on the class). `bytes` is empty when
     the file could not be read: the engine does without it and asks for the
     next font that would do.
+  - `fonts_came()`: fonts the document asked for came, lent ones (E9b) too, or
+    could not be read (`fontsCame()` on the document). A document that keeps
+    what it drew or measured of a text (a layer's pixels, the box of a text
+    that sizes itself) and did so while the font was on its way MUST do it
+    again there, without a step in the undo history.
   - `read_package_fonts(reader)`: how the process reads the files while the
     engine runs. An engine told so reads each file itself when a text first
     needs it, and `package_fonts()` names none. kition-headless reads them from

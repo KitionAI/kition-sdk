@@ -74,8 +74,20 @@ function commandsOf(request: KitEngineRequest): { command: string; params: unkno
 
 /** Whether a document is opening: it has not been laid out yet, so no face changes what the page shows. */
 let opening = false
-function tellFacesAdded(count: number) {
-  if (count > 0 && !opening) post({ facesAdded: count })
+/**
+ * Fonts came for `open`, `added` faces of them (none: a file that cannot be read, and the engine does
+ * without it): the engine makes again what it keeps of a text it drew without them (`fontsCame()`),
+ * and the page hears of new faces, to draw again.
+ */
+function fontsCame(open: KitModuleDocument, added: number) {
+  if (doc === open) {
+    try {
+      open.fontsCame?.()
+    } catch {
+      // The text stays as it was drawn until it changes.
+    }
+  }
+  if (added > 0 && !opening) post({ facesAdded: added })
 }
 
 /**
@@ -94,7 +106,7 @@ async function lendFonts(uses: (open: KitModuleDocument) => ReturnType<typeof pa
   }
   if (!wanted || !lendsFonts || !fontHooks) return
   const added = await lentFonts.lend(wanted, fontHooks)
-  tellFacesAdded(added)
+  if (added > 0) fontsCame(open, added)
 }
 
 /**
@@ -112,7 +124,7 @@ async function readPackageFonts(): Promise<boolean> {
   }
   if (!files.length) return false
   const { added, settled } = await givePackageFonts(files)
-  tellFacesAdded(added)
+  if (settled) fontsCame(open, added)
   return settled
 }
 

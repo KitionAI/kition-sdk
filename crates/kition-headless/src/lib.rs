@@ -503,12 +503,17 @@ impl LentFonts {
     /// Has the host lend what `document` uses, and then what it uses besides, now that it knows
     /// which families the host can lend and which it did (the stand-in of a family it has not), until
     /// there is nothing new to ask for.
-    fn settle<D: KitDocument>(&mut self, host: Option<&Host>, document: &D) {
+    fn settle<D: KitDocument>(&mut self, host: Option<&Host>, document: &mut D) {
         self.list::<D>(host);
+        let mut came = false;
         for _ in 0..FONT_ROUNDS {
             if !self.lend::<D>(host, &document.font_families()) {
-                return;
+                break;
             }
+            came = true;
+        }
+        if came {
+            document.fonts_came();
         }
     }
 }
@@ -1127,17 +1132,17 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     /// Has the host lend what document `index` uses and it was not asked for ([`LentFonts::lend`]):
     /// once the document opened and after each command that changed it, as the page's editor does.
     fn borrow_fonts(&mut self, index: usize) {
-        let Some(open) = self.docs.get(index) else { return };
-        self.fonts.settle(self.host.as_ref(), &open.doc);
+        let Some(open) = self.docs.get_mut(index) else { return };
+        self.fonts.settle(self.host.as_ref(), &mut open.doc);
     }
 
     /// Has the host lend what `commands` on document `index` need while they run
     /// (`KitDocument::command_fonts`), before any of them does.
     fn borrow_command_fonts<'a>(&mut self, index: usize, commands: impl IntoIterator<Item = (&'a str, &'a Value)>) {
-        let Some(open) = self.docs.get(index) else { return };
+        let Some(open) = self.docs.get_mut(index) else { return };
         let uses: Vec<_> = commands.into_iter().flat_map(|(command, params)| open.doc.command_fonts(command, params)).collect();
-        if !uses.is_empty() {
-            self.fonts.lend::<D>(self.host.as_ref(), &uses);
+        if !uses.is_empty() && self.fonts.lend::<D>(self.host.as_ref(), &uses) {
+            open.doc.fonts_came();
         }
     }
 

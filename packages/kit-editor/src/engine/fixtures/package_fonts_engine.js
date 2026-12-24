@@ -4,11 +4,11 @@
  * `fonts` records the files it was given with their first byte, and `laidOutWith` how many it had
  * each time its size was asked for (when it is laid out). An `.svg` measures its text while it is
  * read, and `atOpen` is how many files the engine had then. A command with `measured` stores the
- * width of its text.
+ * width of its text. `came` is how many files the engine had each time it heard that some came.
  */
 import { NotesDocument } from './notes_engine.js'
 
-export const fonts = { given: [], laidOutWith: [] }
+export const fonts = { given: [], laidOutWith: [], came: [] }
 
 export default async function prepare() {}
 
@@ -42,6 +42,10 @@ export class PackagedDocument extends NotesDocument {
     const files = ['Latin.ttf']
     if (/\p{Script=Han}/u.test(this.title + (this.written ?? ''))) files.push(...(settled('Song.ttf') && !has('Song.ttf') ? ['Song.ttf', 'Both.ttf'] : ['Song.ttf']))
     return JSON.stringify(files.filter((file) => !settled(file)))
+  }
+
+  fontsCame() {
+    fonts.came.push(fonts.given.length)
   }
 
   commandFonts(_command, params) {

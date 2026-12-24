@@ -23,6 +23,9 @@ static AT_COMMAND: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// The grey a cell is set to by a command that writes in "Ink Brush", which the document does not use.
 const INK: u64 = 5;
 
+/// How many `add_fonts` calls the engine had got each time the document heard that fonts came.
+static AT_CAME: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
 /// The grid kit, using "Test Song", and "Late Serif" too once a cell was set black.
 struct Fonted(GridDocument, bool);
 
@@ -83,6 +86,10 @@ impl KitDocument for Fonted {
         let count = files.len();
         GIVEN.lock().unwrap_or_else(PoisonError::into_inner).1.push(files);
         count
+    }
+    fn fonts_came(&mut self) {
+        let given = GIVEN.lock().unwrap_or_else(PoisonError::into_inner).1.len();
+        AT_CAME.lock().unwrap_or_else(PoisonError::into_inner).push(given);
     }
     fn set_font_families(families: &[FontFamilyEntry]) {
         GIVEN.lock().unwrap_or_else(PoisonError::into_inner).0 = families.to_vec();
@@ -267,6 +274,24 @@ fn what_a_command_needs_is_lent_before_it_runs() {
     let unknown = Map::from_iter([("grey".into(), json!(INK)), ("nowhere".into(), json!(1))]);
     assert!(kit.execute(&info.id, "grid.set", unknown, Origin::Agent).is_err());
     assert_eq!(host.count("fonts.match"), 2);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A document that keeps what it drew of a text draws it again with the font that came.
+#[test]
+fn a_document_hears_that_fonts_came() {
+    let _turn = lent_turn();
+    let root = prepared("fonts-came");
+    AT_CAME.lock().unwrap().clear();
+    let host = FontHost::new(&root);
+    let mut kit = kit();
+    kit.set_host(Host::new(vec!["storage".into(), "fonts".into()], Arc::clone(&host) as Arc<dyn HostCall>));
+    let info = kit.open(OpenRequest { file: &host.folder.file("a.grid").unwrap(), read_only: false, create: None }).unwrap();
+    set_grey(&mut kit, &info.id, 9);
+    assert_eq!(*AT_CAME.lock().unwrap(), [1], "once it opened, with every font that came; not after a command that needs none");
+    set_grey(&mut kit, &info.id, INK);
+    set_grey(&mut kit, &info.id, 0);
+    assert_eq!(*AT_CAME.lock().unwrap(), [1, 2, 3], "before the command that needs one, and after the one that made it use another");
     let _ = std::fs::remove_dir_all(root);
 }
 

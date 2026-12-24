@@ -146,9 +146,11 @@ engine needs and has not got as a JSON array of names, and the static
 `addPackageFont(file, bytes)`, which takes one of them (`bytes` empty when it
 could not be read) and answers how many faces it added. An engine that measures
 text while it reads a file answers the static `packageFontsToOpen(name, bytes)`
-with the files opening that one needs, asked before it is opened.
-`export_kit_document!` adds the three from `KitDocument::package_fonts`,
-`add_package_font` and `package_fonts_to_open`; kit-editor reads the files from
+with the files opening that one needs, asked before it is opened. A document that
+keeps what it drew or measured of a text has `fontsCame()`, called once fonts it
+asked for came. `export_kit_document!` adds the four from
+`KitDocument::package_fonts`, `add_package_font`, `package_fonts_to_open` and
+`fonts_came`; kit-editor reads the files from
 the engine manifest's `packageFonts`.
 
 Commands must include `edit.undo` and `edit.redo`; the shared frame's Undo and

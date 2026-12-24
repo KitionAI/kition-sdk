@@ -151,6 +151,11 @@ export interface KitModuleDocument {
   commandFonts?(command: string, params: string): string
   /** The files of the package's `fonts/` folder the engine needs and has not got, as a JSON array of names (engine contract E9c); optional. */
   packageFonts?(): string
+  /**
+   * Fonts the document asked for came, or could not be read: it makes again what it keeps of a text it
+   * drew or measured without them (engine contract E9b, E9c); optional.
+   */
+  fontsCame?(): void
   /** Runs an engine command with JSON parameters; returns its JSON result. */
   execute(command: string, params: string): string
   /** The document as JSON; it includes `canUndo` and `canRedo`. */
