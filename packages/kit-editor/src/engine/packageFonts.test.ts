@@ -46,9 +46,9 @@ describe('package fonts', () => {
 describe('a worker with an engine that asks for its package’s fonts', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  type Module = { fonts: { given: [string, number | undefined][]; laidOutWith: number[]; atCommand?: number } }
+  type Module = { fonts: { given: [string, number | undefined][]; laidOutWith: number[]; atCommand?: number; atOpen?: number } }
 
-  async function opened(kitId: string, text: string, files: Record<string, number>) {
+  async function opened(kitId: string, text: string, files: Record<string, number>, name = 'a.notes') {
     const read: string[] = []
     const slow = new Map<string, Promise<void>>()
     vi.stubGlobal('fetch', async (url: string) => {
@@ -69,7 +69,7 @@ describe('a worker with an engine that asks for its package’s fonts', () => {
     const { fonts } = (await loadKitModule(manifest)) as unknown as Module
     fonts.given.length = 0
     fonts.laidOutWith.length = 0
-    const open = { method: 'open', manifest, name: 'a.notes', bytes: new TextEncoder().encode(text).buffer as ArrayBuffer, lent: null } as const
+    const open = { method: 'open', manifest, name, bytes: new TextEncoder().encode(text).buffer as ArrayBuffer, lent: null } as const
     await handle(open)
     await afterRequest(open)
     return { fonts, read, slow, beforeRequest, async run(params: Record<string, unknown>) {
@@ -95,6 +95,16 @@ describe('a worker with an engine that asks for its package’s fonts', () => {
     expect(fonts.atCommand, 'the engine had both when the command ran').toBe(2)
     await run({ text: '更多' })
     expect(read, 'each file once').toHaveLength(2)
+  })
+
+  it('reads what an engine measures an import with before it opens it', async () => {
+    const files = { 'Latin.ttf': 1, 'Song.ttf': 2 }
+    const own = await opened('kit.packageFontsOwn', '中文', files)
+    expect(own.fonts.atOpen, 'its own file names them once it is open').toBe(0)
+    vi.unstubAllGlobals()
+    const imported = await opened('kit.packageFontsImport', '中文', files, 'a.svg')
+    expect(imported.fonts.atOpen).toBe(1)
+    expect(imported.read).toEqual(['Song.ttf', 'Latin.ttf'])
   })
 
   it('has a command wait for a file its text is measured with, however slow', async () => {

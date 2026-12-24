@@ -144,9 +144,12 @@ Package fonts ([engine contract](../kits/engine.md) E9c, optional) are
 `packageFonts()` on the document, the files of the package's `fonts/` folder the
 engine needs and has not got as a JSON array of names, and the static
 `addPackageFont(file, bytes)`, which takes one of them (`bytes` empty when it
-could not be read) and answers how many faces it added. `export_kit_document!`
-adds both from `KitDocument::package_fonts` and `add_package_font`; kit-editor
-reads the files from the engine manifest's `packageFonts`.
+could not be read) and answers how many faces it added. An engine that measures
+text while it reads a file answers the static `packageFontsToOpen(name, bytes)`
+with the files opening that one needs, asked before it is opened.
+`export_kit_document!` adds the three from `KitDocument::package_fonts`,
+`add_package_font` and `package_fonts_to_open`; kit-editor reads the files from
+the engine manifest's `packageFonts`.
 
 Commands must include `edit.undo` and `edit.redo`; the shared frame's Undo and
 Redo call them. Under engine contract 2 they take an optional `scope` (`"person"`

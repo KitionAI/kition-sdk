@@ -5,7 +5,7 @@
  * file is, and a failing engine cannot take the page down. Requests are
  * answered in the order they arrive.
  */
-import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleLazyFonts, kitModulePackageFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
+import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleFontsToOpen, kitModuleLazyFonts, kitModulePackageFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitFontsAnswer, KitModelChanges, KitToolMethod } from './kitEngine'
 import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, type KitDiagnostic, type KitionComments } from '@kition/kit-ui-protocol'
 import type { LazyFonts } from './lazyFonts'
@@ -177,6 +177,13 @@ async function fontsWithin(fonts: Promise<void>, ms: number) {
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** Reads the package's fonts an engine measures text with while it opens this file (E9c), before it does. */
+async function settleFontsToOpen(sdk: Awaited<ReturnType<typeof loadKitModule>>, manifest: KitModuleManifest, name: string, bytes: Uint8Array) {
+  if (!givePackageFonts) return
+  const files = kitModuleFontsToOpen(sdk, manifest, name, bytes)
+  if (files.length) await fontsWithin(givePackageFonts(files).then(() => undefined), FONTS_WAIT_MS)
 }
 
 /** Settles the fonts of the document just opened, before it is first laid out, so that is done once. */
@@ -1058,6 +1065,8 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       fileSha256 = await sha256Hex(opened)
       listsComments = null
       commentsHome = commentsHomeOf(request.manifest)
+      givePackageFonts = kitModulePackageFonts(sdk, request.manifest)
+      await settleFontsToOpen(sdk, request.manifest, request.name, opened)
       const unread: string[] = []
       const stored = request.kdmState?.stored ?? null
       doc = openWithStored(sdk, request.manifest, request.name, opened, stored, (why) => unread.push(why))
@@ -1066,7 +1075,6 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       reconcileStoredComments(doc, stored ? stored.comments : request.kdmState?.comments, (why) => unread.push(why), () => void (partUnread = true))
       lendsFonts = request.lendsFonts === true
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
-      givePackageFonts = kitModulePackageFonts(sdk, request.manifest)
       resetLiveBlobs()
       reopenForPlan = forkKitModuleKdmState.bind(null, sdk, request.manifest, request.name)
       templateStatics = hasTemplateStatics(sdk, request.manifest)

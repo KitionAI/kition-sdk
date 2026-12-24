@@ -185,6 +185,9 @@ The engine contract is specified member by member in
     layout for the drawing. An engine that stores what it measured (the box of
     a text that sizes itself) also names what a command's text needs, in
     `command_fonts` (E9b): the page reads those files before the command runs.
+  - `package_fonts_to_open(name, bytes)`: the same for a file it is about to
+    open, when it measures text while it reads one, such as an import whose
+    text is placed by its width (the static `packageFontsToOpen` on the class).
   - `add_package_font(file, bytes)`: one of them, for every document of the
     process (the static `addPackageFont` on the class). `bytes` is empty when
     the file could not be read: the engine does without it and asks for the

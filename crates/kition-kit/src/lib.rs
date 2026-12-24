@@ -893,6 +893,13 @@ pub trait KitDocument: Sized {
     fn package_fonts(&self) -> Vec<String> {
         Vec::new()
     }
+    /// The files of the kit's own `fonts/` folder that opening a file needs and the engine has not
+    /// got (engine contract E9c), for a kit that measures text while it reads one (an import whose
+    /// text is placed by its width) and stores what it measured: the page's editor reads them before
+    /// [`KitDocument::open`]. It reads the file no further than that takes. Empty by default.
+    fn package_fonts_to_open(_name: &str, _bytes: &[u8]) -> Vec<String> {
+        Vec::new()
+    }
     /// Adds a file of the kit's own `fonts/` folder, for every document of this process (engine
     /// contract E9c); the engine lays out with it from its next call on (E9). `bytes` is empty when
     /// the file could not be read: the engine then does without it, and asks for the next font that
@@ -1532,6 +1539,13 @@ macro_rules! __export_kit_document_paste {
                 #[wasm_bindgen(js_name = packageFonts)]
                 pub fn package_fonts(&self) -> String {
                     $crate::__serde_json_string(&$crate::KitDocument::package_fonts(&self.0))
+                }
+
+                /// The files of the kit's own `fonts/` folder that opening a file needs, as JSON
+                /// (`KitDocument::package_fonts_to_open`, E9c).
+                #[wasm_bindgen(js_name = packageFontsToOpen)]
+                pub fn package_fonts_to_open(name: &str, bytes: &[u8]) -> String {
+                    $crate::__serde_json_string(&<$document as $crate::KitDocument>::package_fonts_to_open(name, bytes))
                 }
 
                 /// Adds a file of the kit's own `fonts/` folder (`KitDocument::add_package_font`,

@@ -6,7 +6,7 @@
 
 import type { AxisMove, KitionComments } from '@kition/kit-ui-protocol'
 import { LazyFonts, type AddFont } from './lazyFonts'
-import { PackageFonts, type AddPackageFont } from './packageFonts'
+import { PackageFonts, parsePackageFonts, type AddPackageFont } from './packageFonts'
 import type { KitFontHooks } from './lentFonts'
 
 /** One engine command, as the editor's menus and shortcuts show it. */
@@ -380,6 +380,8 @@ type KitModuleClass = {
   addFonts?: (bytes: Uint8Array, lengths: Uint32Array, faces: Int32Array) => number
   /** The families the host can lend, as JSON `[{ fontFamily, localName? }]` (engine contract E9b). */
   setFontFamilies?: (families: string) => void
+  /** The files of the package's `fonts/` folder that opening a file needs, as JSON, for an engine that measures text while it reads one (engine contract E9c). */
+  packageFontsToOpen?: (name: string, bytes: Uint8Array) => string
   /** Adds a file of the package's `fonts/` folder, empty when it could not be read (engine contract E9c). */
   addPackageFont?: AddPackageFont
 }
@@ -413,6 +415,18 @@ export function kitModulePackageFonts(module: KitModuleExports, manifest: KitMod
   if (!fonts) packaged.set(manifest.kitId, (fonts = new PackageFonts(manifest.packageFonts)))
   const from = fonts
   return (files: readonly string[]) => from.give(files, (file, bytes) => add(file, bytes))
+}
+
+/** The files of its package's fonts an engine measures text with while it opens `bytes` (engine contract E9c). */
+export function kitModuleFontsToOpen(module: KitModuleExports, manifest: KitModuleManifest, name: string, bytes: Uint8Array): string[] {
+  const documentClass = module[manifest.documentClass] as KitModuleClass | undefined
+  if (typeof documentClass?.packageFontsToOpen !== 'function') return []
+  try {
+    return parsePackageFonts(documentClass.packageFontsToOpen(name, bytes))
+  } catch {
+    // A file it cannot read: opening it says why.
+    return []
+  }
 }
 
 /**

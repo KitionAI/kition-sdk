@@ -2,7 +2,8 @@
  * A `ts-worker` engine module for the package fonts' tests (engine contract E9c): a document needs
  * `Latin.ttf`, and `Song.ttf` or, once that cannot be read, `Both.ttf` when its text has Chinese.
  * `fonts` records the files it was given with their first byte, and `laidOutWith` how many it had
- * each time its size was asked for (when it is laid out).
+ * each time its size was asked for (when it is laid out). An `.svg` measures its text while it is
+ * read, and `atOpen` is how many files the engine had then.
  */
 import { NotesDocument } from './notes_engine.js'
 
@@ -14,7 +15,13 @@ const has = (file) => fonts.given.some(([name, byte]) => name === file && byte !
 const settled = (file) => fonts.given.some(([name]) => name === file)
 
 export class PackagedDocument extends NotesDocument {
+  static packageFontsToOpen(name, bytes) {
+    const wants = name.endsWith('.svg') && /\p{Script=Han}/u.test(new TextDecoder().decode(bytes)) && !settled('Song.ttf')
+    return JSON.stringify(wants ? ['Song.ttf'] : [])
+  }
+
   static open(_name, bytes) {
+    fonts.atOpen = fonts.given.length
     return new PackagedDocument(new TextDecoder().decode(bytes))
   }
 
