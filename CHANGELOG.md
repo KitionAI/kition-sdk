@@ -5,6 +5,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `kition kit list` shows `-`, not `none`, under `EDITOR` for a kit that is not installed (`--json`:
+  `editor.available` is `null`), and with no kit installed it says that Kition Desktop's own kits are not
+  listed.
+- `kition_kit::clock` is the one place a kit reads now and the local time (platform E24). In a page it takes the
+  browser's time zone in whole minutes. Each kit had its own: some gave a fixed date or UTC, and Table's grid did
+  not open where the browser counts the seconds of an old local time.
 - A kit no longer fails to start with "could not create the kit's private folder" when another kit ends at
   the same moment.
 - KitCommon has rules for words: titles in menus are in Title Case (CM-T5), an ellipsis is "…" (CM-T6), and

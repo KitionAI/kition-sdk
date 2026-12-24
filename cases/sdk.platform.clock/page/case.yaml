@@ -1,0 +1,17 @@
+format: 1
+id: sdk.platform.clock/page
+feature: sdk.platform.clock
+intent: >-
+  In a page a kit reads the page's clock and the browser's time zone through kition_kit::clock, in
+  whole minutes also where the browser counts the seconds of an old local time (Istanbul before 1910
+  in Chromium 156). Kits that wrote their own gave a fixed date, UTC, or an offset their engine
+  refused.
+layer: gate
+source: { kind: synthetic, from: the offsets Chromium 156 answers, license: owned }
+input: []
+steps:
+  - exec: { cmd: [wasm-pack, test, --node, crates/kition-kit, --test, model] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 60

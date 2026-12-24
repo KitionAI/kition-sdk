@@ -26,9 +26,9 @@ If you know Docker, `kition` plays the same roles for kits:
 | `docker run` | `kition mcp`, `kition serve`, `kition gateway`: the kits in use, running for one workspace |
 | a mounted volume | the workspace folder (`--workspace`), the only folder the kits read and write |
 | the daemon | [`kition gateway`](#the-gateway): the one process that holds one workspace's kits and editors |
-| Docker Desktop | Kition Desktop, which adds kits to the same store ([below](#the-store)) |
 
-The likeness ends there: a kit runs as a process of your system, not in a container (`--sandbox`
+The likeness ends there: Kition Desktop carries its own kits and does not use this store
+([below](#the-store)); a kit runs as a process of your system, not in a container (`--sandbox`
 puts it in the operating system's sandbox), and a gateway serves one workspace, not the whole
 machine.
 
@@ -134,11 +134,14 @@ run `kition --help` for the commands
 
 ```text
 $ kition kit list
-KIT    NAME   INSTALLED  LATEST  FILES
-note   Note   0.2.0      0.2.0   .md .markdown
-table  Table  -          0.2.0   .ktable
-html   HTML   -          0.2.0   .html .htm
+KIT    NAME   INSTALLED  EDITOR     LATEST  FILES
+note   Note   0.2.0      installed  0.2.0   .md .markdown
+table  Table  -          -          0.2.0   .ktable
+html   HTML   -          -          0.2.0   .html .htm
 ```
+
+It lists the kits of [this store](#the-store), not those inside Kition Desktop. A `-` under
+`INSTALLED` is a kit the store does not hold yet; with none installed, `kit list` says so on stderr.
 
 `(upgrade)` after a version means a newer one is in the index; `(pinned)` means the version was
 asked for by number; `(newer than the index)` means the index offers only older versions (see
@@ -559,7 +562,7 @@ is not that kit version's editor), into
 `kition kit remove` removes them all. The gateway installs a kit's editor the first time its page
 opens a file of the kit (the page shows the download's progress), as the version of the kit in use,
 or the newest the index offers when none is installed. `kition kit list` shows it (`EDITOR`:
-`installed`, `missing`, `none` when the index has none), and so do `kition kit info` and
+`installed`, `missing`, `none` when the index has none, `-` when the kit is not installed), and so do `kition kit info` and
 `kition doctor` (`editor <kit>`, for information).
 
 ## When something is wrong
@@ -638,7 +641,11 @@ The Kition home is `~/.kition` on every system (`%USERPROFILE%\.kition` on Windo
   close it; `kit upgrade` leaves the old version and removes it next time.
 - There are no links, so the store works the same on every system.
 
-**Another program adding a kit** (Kition Desktop) does what `kition` does: it builds the
+**Kition Desktop does not use this store.** The app carries its kits' editors inside it, without the
+executables `kition` runs, so `kit list` does not list them, and a kit installed here does not
+appear in the app.
+
+**Another program adding a kit** does what `kition` does: it builds the
 complete version folder somewhere on the same volume (the home's `tmp/` is meant for it) and renames
 it to `kits/<kit>/<version>/`. `kition` sees it at once: `kit list`, and the next `kition mcp`.
 

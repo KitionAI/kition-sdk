@@ -178,19 +178,24 @@ fn list(store: &Store, source: &Source, json: bool) -> ExitCode {
         let line: Vec<String> = row.iter().zip(&widths).map(|(cell, width)| format!("{cell:<width$}")).collect();
         println!("{}", line.join("  ").trim_end());
     }
+    // A person who has Kition Desktop looks for the app's kits here.
+    if stored.is_empty() {
+        eprintln!(
+            "kition: no kit is installed in {} yet; `kition mcp` installs each one the first time a file of it is opened. The kits inside Kition Desktop are the app's own and are not listed here.",
+            store.home().kits().display()
+        );
+    }
     ExitCode::SUCCESS
 }
 
 /// Whether the editor package of the version of `name` in use (`in_use`) is installed:
 /// `{ installed: [versions], inUse: bool, available: bool }`, `available` saying whether the kit
-/// index lists one for that version (`null` when the index could not be read).
+/// index lists one for that version (`null` when no version is in use or the index could not be read).
 fn editor_state(store: &Store, loaded: Option<&Loaded>, name: &str, in_use: Option<&Version>) -> Value {
     let editors = Editors::new(store.clone());
     let installed: Vec<String> = editors.installed(name).iter().map(|editor| editor.version.to_string()).collect();
-    let available = loaded.map(|loaded| {
-        in_use.is_some_and(|version| {
-            loaded.index.kits.get(name).and_then(|kit| kit.versions.get(&version.to_string())).is_some_and(|entry| entry.ui.is_some())
-        })
+    let available = loaded.zip(in_use).map(|(loaded, version)| {
+        loaded.index.kits.get(name).and_then(|kit| kit.versions.get(&version.to_string())).is_some_and(|entry| entry.ui.is_some())
     });
     json!({
         "installed": installed,

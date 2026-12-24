@@ -1,0 +1,15 @@
+format: 1
+id: sdk.platform.clock/civil
+feature: sdk.platform.clock
+intent: >-
+  A time reads as the date and the time of day a calendar and a clock show, before 1970 and on a leap
+  day too; the headless kit reads UTC, and SOURCE_DATE_EPOCH fixes its time.
+layer: gate
+source: { kind: synthetic, from: known dates, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, filter: "clock::tests::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 60

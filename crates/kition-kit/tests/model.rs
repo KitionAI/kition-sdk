@@ -990,6 +990,26 @@ mod wasm_live {
         fn edit_across_kdm_states(writer: JsValue, reader: JsValue, note: &str) -> Result<(), JsValue>;
         #[wasm_bindgen(catch, js_name = readThroughPort)]
         fn read_through_port(doc: JsValue) -> Result<(), JsValue>;
+        #[wasm_bindgen(js_name = pageTime)]
+        fn page_time() -> f64;
+        #[wasm_bindgen(js_name = withOffset)]
+        fn with_offset(offset: f64, read: &mut dyn FnMut());
+    }
+
+    /// The page's clock and time zone, read as every kit reads them (case
+    /// sdk.platform.clock/page).
+    #[wasm_bindgen_test]
+    fn the_clock_is_the_pages() {
+        use kition_kit::clock;
+        let before = page_time() as i64;
+        let now = clock::now();
+        assert!((before..=page_time() as i64).contains(&now), "{now}");
+        let mut offsets = Vec::new();
+        // Shanghai today, and Istanbul before 1910 as Chromium 156 answers it.
+        for offset in [-480.0, -116.933_333_333_333_34, 186.466_666_666_666_67] {
+            with_offset(offset, &mut || offsets.push((clock::local_offset(0), clock::to_local(0))));
+        }
+        assert_eq!(offsets, [(480, 28_800_000), (116, 6_960_000), (-186, -11_160_000)]);
     }
 
     #[wasm_bindgen_test]
