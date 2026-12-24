@@ -1,0 +1,16 @@
+format: 1
+id: sdk.model.list-writes/fewest
+feature: sdk.model.list-writes
+intent: >-
+  A kit writes the list its view holds into the KDM state: one moved element is one operation, the longest run already
+  in order stays put, a list without an order keeps the places it has, and an element listed twice is listed once.
+  Elements without ids pair with what they were, a renamed one where names can change.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: lists named in the tests, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, filter: "list::tests" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

@@ -134,7 +134,7 @@ handed to the host as opaque bytes, and changes exported to other KDM states of 
 
 | Code | Its job |
 | --- | --- |
-| `crates/kition-kdm` | `Schema`, `KdmState`, transactions, changes and versions, undo scopes, merges of drafts, the comments part, shared types such as `kition_kdm::color` |
+| `crates/kition-kdm` | `Schema`, `KdmState`, transactions, changes and versions, undo scopes, merges of drafts, the comments part, how a kit writes the lists its view holds (`kition_kdm::list`), shared types such as `kition_kdm::color` |
 | `packages/kdm` (`@kition/kdm`) | The KDM reader for TypeScript: loads a content or a snapshot, follows the changes `kition-kdm` exports, reads objects |
 
 ## 6. The file and the host's store

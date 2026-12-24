@@ -16,6 +16,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   import one; Photo and Vector each had a copy.
 - `kition-hyphenation` has the English hyphenation dictionary, its patterns and the hyphenator that Doc and Layout
   each had a copy of.
+- `kition_kdm::list` writes a view's list into a KDM state with as few operations as possible (`sync_list`,
+  `sync_set`) and pairs the elements of two versions of a list without ids (`align`, `align_named`), for the seven
+  kits that each had it.
 - `kition kit list` shows `-`, not `none`, under `EDITOR` for a kit that is not installed (`--json`:
   `editor.available` is `null`), and with no kit installed it says that Kition Desktop's own kits are not
   listed.

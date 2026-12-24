@@ -235,6 +235,14 @@ features:
     paths: [crates/kition-kit/src/clock.rs, crates/kition-kit/tests/model.rs, crates/kition-kit/tests/wasm/live.cjs, docs/platform/kits/engine.md]
     cases: [sdk.platform.clock/page, sdk.platform.clock/civil]
     since: "2026-12-24"
+  - id: sdk.model.list-writes
+    title: A view's list is written into a KDM state with as few operations as possible, and an edited element without an id keeps its object (kition_kdm::list)
+    dimension: [function, collab]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/list.rs, crates/kition-kdm/src/list/**]
+    cases: [sdk.model.list-writes/fewest]
+    since: "2026-12-24"
   - id: sdk.model.content-encoding
     title: A person's file holds the document's content as one deterministic JSON encoding (content.json), the same bytes for the same state
     dimension: [data-safety, conversion]
