@@ -97,6 +97,11 @@ fn a_part_fits_the_whole() {
         ("tremolo", vec![("rate", 7.3)]),
         ("tremolo", vec![("rate", 0.0), ("shape", 1.0)]),
         ("tremolo", vec![("rate", 31.0), ("shape", 1.0), ("depth", 100.0)]),
+        ("vibrato", vec![("rate", 3.1), ("depth", 5.0)]),
+        ("vibrato", vec![("rate", 0.0), ("depth", 20.0)]),
+        ("vibrato", vec![("rate", 71.0), ("shape", 1.0), ("depth", 20.0)]),
+        // Deep and quick, so that a sweep worked out at other samples is heard.
+        ("phaser", vec![("rate", 5.3), ("depth", 100.0), ("intensity", 100.0), ("feedback", 20.0), ("phaseDiff", 70.0)]),
         ("bitCrusher", vec![("downsample", 7.0)]),
         ("flanger", vec![("feedback", 0.0), ("rate", 6.1), ("mix", 100.0)]),
         ("chorusFlanger", vec![("intensity", 0.0), ("speed", 2.7)]),
@@ -196,8 +201,17 @@ fn curves_keep_their_slope_and_stay_within_one() {
 }
 
 #[test]
+fn the_last_curve_is_a_tube_with_a_less_driven_lower_half() {
+    for i in -400..=400 {
+        let v = i as f32 * 0.05;
+        let want = if v >= 0.0 { f64::from(v).tanh() } else { (0.6 * f64::from(v)).tanh() };
+        assert!((f64::from(shape(7, v)) - want).abs() < 1e-6, "{v}");
+    }
+}
+
+#[test]
 fn a_rack_compressor_with_a_knee_and_its_own_release() {
-    let mut rack = DynamicsRack::new(SR, 2);
+    let mut rack = DynamicsRack::exact(SR, 2);
     set(&mut rack, &[("compThreshold", -20.0), ("compRatio", 4.0), ("compKnee", 12.0), ("compMakeup", -3.0)]);
     let out = |rack: &DynamicsRack, level: f32| rack.transfer_db(0, level).unwrap();
     // The knee meets the straight curve at its edges, and is 1.125 dB down in its middle.
@@ -210,7 +224,7 @@ fn a_rack_compressor_with_a_knee_and_its_own_release() {
 
     // How long after a loud part of `long` seconds a quiet tone is back to 1 dB below its level.
     let recovers = |auto: f32, long: f64| {
-        let mut rack = DynamicsRack::new(SR, 2);
+        let mut rack = DynamicsRack::exact(SR, 2);
         set(&mut rack, &[("compThreshold", -20.0), ("compRatio", 8.0), ("compAttack", 1.0), ("compRelease", 4_000.0), ("compAutoRelease", auto)]);
         let loud = (long * SR as f64) as usize;
         let x: Vec<f32> = (0..loud + 5 * SR as usize).map(|i| if i < loud { 1.0 } else { 0.01 }).collect();
@@ -235,6 +249,126 @@ fn a_gate_that_is_closed_stays_closed() {
     // It opens for what is loud.
     let loud = vec![0.5; 24_000];
     assert!((run(&mut rack, &loud, &loud)[0][23_999] - 0.5).abs() < 1e-3);
+}
+
+/// The rack of whoever makes it by its type: attacks of 0, the level itself, and a gate that shuts.
+#[test]
+fn an_exact_rack_acts_at_once() {
+    let ms = |ms: f64| (ms / 1000.0 * SR as f64) as usize;
+    // 0 dB over -60 dB at 30:1 comes out 58 dB lower, the first sample too.
+    let mut rack = DynamicsRack::exact(SR, 2);
+    set(&mut rack, &[("compThreshold", -60.0), ("compRatio", 30.0), ("compAttack", 0.0), ("compRelease", 1.0)]);
+    let [y, _] = run(&mut rack, &[1.0; 100], &[1.0; 100]);
+    assert!(y.iter().all(|v| (db(f64::from(*v)) + 58.0).abs() < 1e-3), "{} dB", db(f64::from(y[0])));
+
+    let gate = |attack: f32, hold: f32, release: f32| {
+        let mut rack = DynamicsRack::exact(SR, 2);
+        let times = [("gateAttack", attack), ("gateHold", hold), ("gateRelease", release)];
+        set(&mut rack, &[("compOn", 0.0), ("gateOn", 1.0), ("gateThreshold", -20.0)]);
+        set(&mut rack, &times);
+        rack.close_gate();
+        rack
+    };
+    // Nothing of what is under the threshold, not even 80 dB down, and all of what is over it.
+    let mut shut = gate(0.0, 0.0, 5.0);
+    let [y, _] = run(&mut shut, &[0.09; 100], &[0.09; 100]);
+    assert!(y.iter().all(|v| *v == 0.0));
+    let [y, _] = run(&mut shut, &[0.5; 100], &[0.5; 100]);
+    assert!(y.iter().all(|v| *v == 0.5));
+    // 1 ms of it, then quiet: with 10 ms to open and 40 to hold it goes on opening until those have gone.
+    let burst: Vec<f32> = (0..ms(200.0)).map(|i| if i < ms(1.0) { 0.5 } else { 0.05 }).collect();
+    let [y, _] = run(&mut gate(10.0, 40.0, 5.0), &burst, &burst);
+    let open = |at: usize| f64::from(y[at]) / 0.05;
+    for at in [ms(1.0), ms(20.0), ms(41.0) - 1] {
+        let want = 1.0 - (-((at + 1) as f64) / (0.010 * SR as f64)).exp();
+        assert!((open(at) - want).abs() < 1e-5, "{at}: {} and not {want}", open(at));
+    }
+    let closed = open(ms(41.0) - 1) * (-(ms(20.0) as f64) / (0.005 * SR as f64)).exp();
+    assert!((open(ms(61.0) - 1) - closed).abs() < 1e-5, "{} and not {closed}", open(ms(61.0) - 1));
+}
+
+/// An effect is switched off while the sound goes on, and on again when nothing of it is left to hear.
+#[test]
+fn what_is_switched_on_again_begins_anew() {
+    let (loud, silence) = (noise(6, 48_000), vec![0.0; 48_000]);
+    // Auto Release has a gain that takes seconds to go.
+    let after = |loud: &[f32]| {
+        let mut rack = DynamicsRack::new(SR, 2);
+        let auto = |rack: &mut DynamicsRack, on: f32| assert!(rack.set_param("compAutoRelease", on));
+        set(&mut rack, &[("compThreshold", -40.0), ("compRatio", 20.0), ("compRelease", 1.0), ("compAutoRelease", 1.0)]);
+        run(&mut rack, loud, loud);
+        auto(&mut rack, 0.0);
+        run(&mut rack, &silence, &silence);
+        auto(&mut rack, 1.0);
+        run(&mut rack, &[0.005; 1_000], &[0.005; 1_000])[0].clone()
+    };
+    let off = largest(after(&loud).iter().zip(after(&silence)).map(|(a, b)| a / b - 1.0));
+    assert!(off < 1e-5, "{off} of the gain comes back");
+    // Diffusion holds sound for a tenth of a second; the room around it is made short.
+    let mut reverb = SurroundReverb::new(SR, 2);
+    set(&mut reverb, &[("decay", 0.1), ("roomSize", 0.0), ("early", 0.0), ("dry", 0.0), ("wet", 100.0), ("diffusion", 100.0)]);
+    run(&mut reverb, &loud, &loud);
+    assert!(reverb.set_param("diffusion", 0.0));
+    // Long enough for the diffuser to fade out, and for the late field to have nothing left.
+    run(&mut reverb, &silence, &silence);
+    assert!(reverb.set_param("diffusion", 100.0));
+    let back = largest(run(&mut reverb, &silence, &silence)[0].iter().copied());
+    assert!(back < 1e-9, "{back} comes back");
+}
+
+#[test]
+fn a_vibrato_adds_no_delay() {
+    let x = noise(7, 9_600);
+    let mut vibrato = Vibrato::new(SR, 2);
+    // A triangle starts at the sound itself and stays there while it stands still.
+    set(&mut vibrato, &[("shape", 1.0), ("rate", 0.0), ("depth", 20.0)]);
+    assert!(run(&mut vibrato, &x, &x)[0] == x);
+    // A sine that stands still is in the middle: half of 5 ms.
+    set(&mut vibrato, &[("shape", 0.0), ("depth", 5.0)]);
+    let [y, _] = run(&mut vibrato, &x, &x);
+    assert!(y[..120].iter().all(|v| *v == 0.0) && largest(y[120..].iter().zip(&x).map(|(a, b)| a - b)) < 1e-5);
+    // Swinging it is between the sound itself and `depth` behind: a ramp shows how far.
+    for shape in [0.0, 1.0] {
+        set(&mut vibrato, &[("shape", shape), ("rate", 4.0), ("depth", 5.0)]);
+        let ramp: Vec<f32> = (0..48_000).map(|i| i as f32).collect();
+        let [y, _] = run(&mut vibrato, &ramp, &ramp);
+        for (i, y) in y.iter().enumerate().skip(240) {
+            let t = 4.0 * i as f64 / SR as f64;
+            let swing = if shape == 0.0 { (std::f64::consts::TAU * t).sin() } else { 1.0 - 4.0 * (t.fract() - 0.5).abs() };
+            let late = i as f64 - f64::from(*y);
+            assert!((late - 120.0 * (1.0 + swing)).abs() < 0.02, "{i}: {late}");
+        }
+    }
+}
+
+/// An open reverb has the highs an open room has: damping of none takes none.
+#[test]
+fn an_open_reverb_keeps_the_highs() {
+    let highs = |open: f32| {
+        let mut reverb = SurroundReverb::new(SR, 2);
+        let room = [("decay", 1.0), ("damping", 0.0), ("early", 0.0), ("dry", 0.0), ("wet", 100.0), ("highCut", 20_000.0), ("open", open)];
+        set(&mut reverb, &room);
+        let level = |reverb: &mut SurroundReverb, hertz: f64| {
+            reverb.reset();
+            let x = band_burst(hertz);
+            db(rms(&run(reverb, &x, &x)[0][24_000..]))
+        };
+        level(&mut reverb, 15_000.0) - level(&mut reverb, 1_000.0)
+    };
+    let (closed, open) = (highs(0.0), highs(1.0));
+    assert!(open.abs() < 3.0 && closed < open - 3.0, "{closed} dB and {open} dB");
+}
+
+/// Half a second of a band of noise around `hertz`, then as much of silence: what is heard in that is the tail.
+fn band_burst(hertz: f64) -> Vec<f32> {
+    let mut rng = Rng::new(8);
+    let waves: Vec<(f64, f64)> = (0..64).map(|k| (hertz * (0.95 + 0.1 * k as f64 / 64.0), f64::from(rng.uniform()) * std::f64::consts::PI)).collect();
+    (0..48_000)
+        .map(|i| {
+            let t = i as f64 / SR as f64;
+            if i < 24_000 { waves.iter().map(|(f, p)| (std::f64::consts::TAU * f * t + p).sin()).sum::<f64>() as f32 / 64.0 } else { 0.0 }
+        })
+        .collect()
 }
 
 /// What feeds the late field has every frequency as loud as before, so the tail holds as much, spread out.

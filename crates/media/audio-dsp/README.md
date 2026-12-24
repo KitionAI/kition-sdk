@@ -60,17 +60,18 @@ id, name, range, default, `Unit`, log-scale hint and choice labels so UIs can be
 | `notchFilter` | 6 constant-bandwidth cuts (`FilterType::Cut` = 1 + (g − 1)·BP: the width stays f/Q however deep), Narrow / Very Narrow / Super Narrow |
 | `scientificFilter` | Bessel / Butterworth / Chebyshev I / elliptic, LP / HP / BP / BS, order 1–12 (`design`: analog prototype → frequency transform at pre-warped edges → bilinear → biquads; elliptic via Landen-transformation Jacobi functions after Orfanidis) |
 | `fftFilter` | 8-point gain curve (log-frequency, linear or smoothstep), applied zero-phase by √Hann STFT at 75 % overlap (latency = FFT size) |
-| `dynamicsRack` | Dynamics: auto gate (hold) → expander → compressor (soft knee, a release of its own that follows the music, auto make-up) → limiter (soft clip), stereo-linked; `transfer_db` gives the static curve; `DynamicsRack::close_gate` starts with the gate closed |
+| `dynamicsRack` | Dynamics: auto gate (hold) → expander → compressor (soft knee, a release of its own that follows the music, auto make-up) → limiter (soft clip), stereo-linked; `transfer_db` gives the static curve; `DynamicsRack::close_gate` starts with the gate closed; `DynamicsRack::exact`, below |
 | `multibandCompressor` | 4 bands with LR4 crossovers and all-pass phase compensation (bands sum to an all-pass: flat magnitude), per-band threshold/ratio/attack/release/gain/solo/bypass, output limiter, channel link |
 | `tubeCompressor` | RMS detector, 10 dB soft knee, program-dependent release, gentle `tanh(x/2)·2` saturation |
 | `chorusFlanger` | chorus (3 voices, 15–35 ms) or flanger (0.3–5 ms, feedback), transience emphasis, mix |
-| `flanger` | initial/final delay sweep, stereo phasing, ±feedback, inverted / special / sinusoidal modes; without feedback and all wet a vibrato |
+| `flanger` | initial/final delay sweep, stereo phasing, ±feedback, inverted / special / sinusoidal modes |
 | `tremolo` | the level swings on a sine or a triangle, 0–100 Hz |
+| `vibrato` | the pitch swings on a sine or a triangle, 0–100 Hz: a delay of 0 to `depth` (≤ 20 ms), and none besides |
 | `phaser` | 2–12 swept first-order all-passes, depth (octaves below the upper frequency), feedback, stereo phase difference |
 | `analogDelay` | Tape / Tape+Tube / Analog: low-passed, saturating feedback (bounded up to 200 %), trash, stereo spread |
 | `multitapDelay` | 4 independent feedback taps, levels, mix |
 | `convolutionReverb` | uniformly partitioned overlap-save convolution (256-sample partitions, latency 256) with 7 impulses generated here (noise with frequency-dependent exponential decay + early reflections, unit energy); room size (resampling), LF/HF damping, pre-delay, width |
-| `surroundReverb` | early reflections + FDN late field, centre input, diffusion (four all-pass delays in front of the late field), low/high cut, width, dry/wet (stereo rendering) |
+| `surroundReverb` | early reflections + FDN late field, centre input, diffusion (four all-pass delays in front of the late field), low/high cut, open highs (only damping and a cut below 20 kHz take them), width, dry/wet (stereo rendering) |
 | `clickRemover` | LPC residual outlier detection (k·σ, σ from the median), AR forward/backward interpolation of ≤ 64-sample regions (latency 640) |
 | `channelMixer`, `stereoExpander`, `mute` | 2×2 matrix with inversion; mid/side expand + centre pan; ramped mute |
 | `distortion`, `guitarSuite` | waveshaper (soft/hard/tube/foldback, asymmetry, tone); compressor → distortion → amp/cabinet voicing → filter |
@@ -82,22 +83,30 @@ id, name, range, default, `Unit`, log-scale hint and choice labels so UIs can be
 
 `AudioEffect::response_db(freq)` (EQs and filters) and `transfer_db(band, input_db)` (dynamics)
 expose the analytic curves for the graphical effect editors. An LFO starts at the beginning of a
-chain; `AudioEffect::seek(seconds)` puts it, and the samples the bit crusher holds, where they are at
-any other place in the sound, so that a part rendered by itself is what it is in the whole.
+chain; `AudioEffect::seek(seconds)` puts it, and the bit crusher's count of samples, where they are at
+any other place in the sound. A part rendered by itself is then what it is in the whole once it has been
+fed what comes before it for as long as the effect remembers. The exceptions are an LFO whose rate has
+moved, and the effects that work in windows, laid from the first sample they get: `denoise`, `dereverb`,
+`pitchShifter`, `fftFilter` and `clickRemover`.
 
-Two more are made by their type and not listed by `effects()`, because they hold more sound than those:
+Three more are made by their type and not listed by `effects()`, two because they hold more sound than those,
+and one because it goes further than a listed effect may without changing what is stored:
 
 | type | effect |
 |---|---|
 | `LongDelay` | feedback delay of up to 10 s, whole samples |
 | `VoiceChorus` | 1–8 voices at even distances of up to 100 ms, each drifting on a sine of its own phase, in turns left and right if asked |
+| `DynamicsRack::exact` | `dynamicsRack` with wider ranges (`EXACT_PARAMS`: attacks from 0, which act at once, ratios from 0.4, make-up below 0) and envelopes in double precision; its gate moves the level, from silence, and goes on opening while it holds |
 
-`effects::special::shape` is the curve of `distortion` by itself, with three curves more (a rational one, a
-cubic, a fuzz).
+`effects::special::shape` is the curve of `distortion` by itself, with four curves more (a rational one, a
+cubic, a fuzz, and a tube whose lower half is less driven). `biquad::Coeffs::peaking_octaves` is the peaking
+filter from its width in octaves, however wide.
 
-`effects::extended_set_tests` checks every listed effect: neutral settings are (delayed) identity, output is
-deterministic and latency constant (impulse lands at `latency()`), plus a level / frequency-response
-test on generated tones, noise or impulses and a realtime-factor floor.
+`effects::extended_set_tests` checks that the output of every listed effect is deterministic and its latency
+constant, and of those of the extended set that neutral settings are (delayed) identity, with a level /
+frequency-response test on generated tones, noise or impulses and a realtime-factor floor.
+`effects::placed_tests` checks `seek`, what is made by its type, and the options. `tests/same_bits.rs` holds
+what songs and films already use to the bit: a new option is off until it is set, and changes nothing before.
 
 Audio mixing builds on these (Repair: `denoise`, high-pass via `parametricEq`, `dehum`,
 `deesser`, `dereverb`; Clarity: `compressor`, `simpleEq`, `speechEnhance`; Creative: `reverb`,

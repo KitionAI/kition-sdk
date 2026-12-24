@@ -5,7 +5,8 @@
 use super::dynamics::{compressor_curve, expander_curve};
 use super::util::{coef, lin_db};
 use crate::biquad::{Biquad, Coeffs, FilterType};
-use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, db_to_gain, param_plumbing};
+use crate::math::double;
+use crate::{AudioEffect, ParamSpec, ParamValues, Smoothed, Unit, block_len, db_to_gain, flush, param_plumbing};
 
 /// Attenuation of a closed gate (dB).
 const GATE_RANGE: f32 = 80.0;
@@ -46,59 +47,94 @@ pub fn soft_clip(x: f32, t: f32) -> f32 {
 
 /// Dynamics: Auto Gate, Compressor, Expander and Limiter sections in series
 /// (stereo-linked peak detection), plus output gain.
+///
+/// One made with [`exact`](Self::exact) follows the level more finely; see there.
 pub struct DynamicsRack {
     pv: ParamValues,
     sr: f32,
-    gate_env: f32,
-    gate_hold: u32,
-    exp_env: f32,
-    comp_env: f32,
+    exact: bool,
+    /// Gains (dB) of the sections.
+    gate_env: f64,
+    exp_env: f64,
+    comp_env: f64,
+    lim_env: f64,
     /// The compressor's slow envelope, for its own release.
-    comp_slow: f32,
-    lim_env: f32,
+    comp_slow: f64,
+    /// How far the gate of an exact rack is open: its gain, 0 to 1.
+    gate_open: f64,
+    gate_hold: u32,
     out: Smoothed,
     /// Cached coefficients.
-    c: [f32; 10],
+    c: [f64; 10],
     hold: u32,
 }
 
 impl DynamicsRack {
-    pub const PARAMS: &'static [ParamSpec] = &[
-        ParamSpec::toggle("gateOn", "Auto Gate", false),
-        ParamSpec::new("gateThreshold", "Gate Threshold", -80.0, 0.0, -50.0, Unit::Decibels),
-        ParamSpec::log("gateAttack", "Gate Attack", 0.1, 1000.0, 2.0, Unit::Milliseconds),
-        ParamSpec::log("gateRelease", "Gate Release", 1.0, 4000.0, 100.0, Unit::Milliseconds),
-        ParamSpec::new("gateHold", "Gate Hold", 0.0, 2500.0, 50.0, Unit::Milliseconds),
-        ParamSpec::toggle("compOn", "Compressor", true),
-        ParamSpec::new("compThreshold", "Compressor Threshold", -60.0, 0.0, -20.0, Unit::Decibels),
-        // Below 1 what is over the threshold gets louder.
-        ParamSpec::new("compRatio", "Compressor Ratio", 0.4, 30.0, 2.0, Unit::Ratio),
-        ParamSpec::new("compKnee", "Compressor Knee", 0.0, 30.0, 0.0, Unit::Decibels),
-        ParamSpec::log("compAttack", "Compressor Attack", 0.01, 400.0, 10.0, Unit::Milliseconds),
-        ParamSpec::log("compRelease", "Compressor Release", 1.0, 4000.0, 100.0, Unit::Milliseconds),
-        ParamSpec::toggle("compAutoRelease", "Auto Release", false),
-        ParamSpec::toggle("compAuto", "Auto Makeup", false),
-        ParamSpec::new("compMakeup", "Compressor Makeup", -30.0, 30.0, 0.0, Unit::Decibels),
-        ParamSpec::toggle("expOn", "Expander", false),
-        ParamSpec::new("expThreshold", "Expander Threshold", -80.0, 0.0, -60.0, Unit::Decibels),
-        ParamSpec::new("expRatio", "Expander Ratio", 1.0, 30.0, 2.0, Unit::Ratio),
-        ParamSpec::toggle("limOn", "Limiter", false),
-        ParamSpec::new("limThreshold", "Limiter Threshold", -30.0, 0.0, -1.0, Unit::Decibels),
-        ParamSpec::log("limRelease", "Limiter Release", 1.0, 1000.0, 50.0, Unit::Milliseconds),
-        ParamSpec::toggle("softClip", "Soft Clip", false),
-        ParamSpec::new("output", "Output Gain", -30.0, 30.0, 0.0, Unit::Decibels),
-    ];
+    pub const PARAMS: &'static [ParamSpec] = &Self::specs(false);
+    /// Those of [`exact`](Self::exact): the same, some with a wider range.
+    pub const EXACT_PARAMS: &'static [ParamSpec] = &Self::specs(true);
+
+    const fn specs(exact: bool) -> [ParamSpec; 22] {
+        const fn time(id: &'static str, name: &'static str, min: f32, max: f32, default: f32) -> ParamSpec {
+            let spec = ParamSpec::log(id, name, min, max, default, Unit::Milliseconds);
+            // A logarithmic control does not reach 0.
+            ParamSpec { log_scale: min > 0.0, ..spec }
+        }
+        const fn of(exact: bool, wide: f32, listed: f32) -> f32 {
+            if exact { wide } else { listed }
+        }
+        [
+            ParamSpec::toggle("gateOn", "Auto Gate", false),
+            ParamSpec::new("gateThreshold", "Gate Threshold", -80.0, 0.0, -50.0, Unit::Decibels),
+            time("gateAttack", "Gate Attack", of(exact, 0.0, 0.1), of(exact, 1000.0, 100.0), 2.0),
+            time("gateRelease", "Gate Release", 1.0, of(exact, 4000.0, 3000.0), 100.0),
+            ParamSpec::new("gateHold", "Gate Hold", 0.0, of(exact, 2500.0, 1000.0), 50.0, Unit::Milliseconds),
+            ParamSpec::toggle("compOn", "Compressor", true),
+            ParamSpec::new("compThreshold", "Compressor Threshold", -60.0, 0.0, -20.0, Unit::Decibels),
+            // Below 1 what is over the threshold gets louder.
+            ParamSpec::new("compRatio", "Compressor Ratio", of(exact, 0.4, 1.0), 30.0, 2.0, Unit::Ratio),
+            ParamSpec::new("compKnee", "Compressor Knee", 0.0, 30.0, 0.0, Unit::Decibels),
+            time("compAttack", "Compressor Attack", of(exact, 0.0, 0.1), of(exact, 400.0, 300.0), 10.0),
+            time("compRelease", "Compressor Release", 1.0, of(exact, 4000.0, 3000.0), 100.0),
+            ParamSpec::toggle("compAutoRelease", "Auto Release", false),
+            ParamSpec::toggle("compAuto", "Auto Makeup", false),
+            ParamSpec::new("compMakeup", "Compressor Makeup", of(exact, -30.0, 0.0), 30.0, 0.0, Unit::Decibels),
+            ParamSpec::toggle("expOn", "Expander", false),
+            ParamSpec::new("expThreshold", "Expander Threshold", -80.0, 0.0, -60.0, Unit::Decibels),
+            ParamSpec::new("expRatio", "Expander Ratio", 1.0, 30.0, 2.0, Unit::Ratio),
+            ParamSpec::toggle("limOn", "Limiter", false),
+            ParamSpec::new("limThreshold", "Limiter Threshold", -30.0, 0.0, -1.0, Unit::Decibels),
+            time("limRelease", "Limiter Release", 1.0, 1000.0, 50.0),
+            ParamSpec::toggle("softClip", "Soft Clip", false),
+            ParamSpec::new("output", "Output Gain", -30.0, 30.0, 0.0, Unit::Decibels),
+        ]
+    }
 
     pub fn new(sample_rate: f32, _channels: usize) -> Self {
+        Self::made(sample_rate, false)
+    }
+
+    /// One for whoever makes it by its type. [`EXACT_PARAMS`](Self::EXACT_PARAMS) go further: an attack of 0
+    /// acts on the sample that asks for it. Its envelopes are in double precision, so a slow one arrives
+    /// where the settings say. Its gate moves the level itself, from silence to all of the sound, where the
+    /// listed effect's moves decibels, from 80 below; and it goes on opening while it holds, where that one
+    /// stays as far open as it was.
+    pub fn exact(sample_rate: f32, _channels: usize) -> Self {
+        Self::made(sample_rate, true)
+    }
+
+    fn made(sample_rate: f32, exact: bool) -> Self {
         let mut s = DynamicsRack {
-            pv: ParamValues::new(Self::PARAMS),
+            pv: ParamValues::new(if exact { Self::EXACT_PARAMS } else { Self::PARAMS }),
             sr: sample_rate,
+            exact,
             gate_env: 0.0,
-            gate_hold: 0,
             exp_env: 0.0,
             comp_env: 0.0,
-            comp_slow: 0.0,
             lim_env: 0.0,
+            comp_slow: 0.0,
+            gate_open: 1.0,
+            gate_hold: 0,
             out: Smoothed::with_ms(1.0, sample_rate, 20.0),
             c: [0.0; 10],
             hold: 0,
@@ -110,26 +146,33 @@ impl DynamicsRack {
     /// Closes the gate at once. One starts open, so a sound that is quiet from its start is heard
     /// until the gate has closed.
     pub fn close_gate(&mut self) {
-        self.gate_env = -GATE_RANGE;
+        self.gate_env = f64::from(-GATE_RANGE);
+        self.gate_open = 0.0;
         self.gate_hold = 0;
     }
 
     fn apply_params(&mut self, snap: bool) {
         let p = &self.pv;
-        let sr = self.sr;
+        let (sr, exact) = (self.sr, self.exact);
+        let coef = |ms: f32| match exact {
+            true if ms <= 0.0 => 0.0,
+            true => double::exp(-1.0 / (f64::from(ms) / 1000.0 * f64::from(sr))),
+            false => f64::from(coef(ms, sr)),
+        };
         self.c = [
-            coef(p.v("gateAttack"), sr),
-            coef(p.v("gateRelease"), sr),
-            coef(1.0, sr),
-            coef(80.0, sr),
-            coef(p.v("compAttack"), sr),
-            coef(if p.on("compAutoRelease") { AUTO_RELEASE } else { p.v("compRelease") }, sr),
+            coef(p.v("gateAttack")),
+            coef(p.v("gateRelease")),
+            coef(1.0),
+            coef(80.0),
+            coef(p.v("compAttack")),
+            coef(if p.on("compAutoRelease") { AUTO_RELEASE } else { p.v("compRelease") }),
             0.0,
-            coef(p.v("limRelease"), sr),
-            coef(AUTO_SLOW_ATTACK, sr),
-            coef(AUTO_SLOW_RELEASE, sr),
+            coef(p.v("limRelease")),
+            coef(AUTO_SLOW_ATTACK),
+            coef(AUTO_SLOW_RELEASE),
         ];
-        self.hold = (p.v("gateHold") * 0.001 * sr) as u32;
+        let hold = p.v("gateHold");
+        self.hold = if exact { (f64::from(hold) / 1000.0 * f64::from(sr)) as u32 } else { (hold * 0.001 * sr) as u32 };
         self.out.set(db_to_gain(p.v("output") + self.makeup_db()));
         if snap {
             self.out.snap();
@@ -155,7 +198,8 @@ impl DynamicsRack {
         let p = &self.pv;
         let mut l = level;
         if p.on("gateOn") && l < p.v("gateThreshold") {
-            l -= GATE_RANGE;
+            // Silence is 200 dB down, as far as levels are told apart.
+            l -= if self.exact { 200.0 } else { GATE_RANGE };
         }
         if p.on("expOn") {
             l = expander_curve(l, p.v("expThreshold"), p.v("expRatio"), EXP_RANGE);
@@ -170,6 +214,23 @@ impl DynamicsRack {
     }
 }
 
+/// [`smooth`] for a rack's envelope: in double precision if it is an exact one.
+#[inline]
+fn follow(env: &mut f64, target: f32, att: f64, rel: f64, exact: bool) {
+    if exact {
+        let target = f64::from(target);
+        let c = if target < *env { att } else { rel };
+        *env = target + (*env - target) * c;
+        if env.abs() < 1e-7 {
+            *env = 0.0;
+        }
+    } else {
+        let mut single = *env as f32;
+        smooth(&mut single, target, att as f32, rel as f32);
+        *env = f64::from(single);
+    }
+}
+
 impl AudioEffect for DynamicsRack {
     param_plumbing!("dynamicsRack");
     fn transfer_db(&self, band: usize, input_db: f32) -> Option<f32> {
@@ -177,6 +238,7 @@ impl AudioEffect for DynamicsRack {
     }
     fn reset(&mut self) {
         self.gate_env = 0.0;
+        self.gate_open = 1.0;
         self.gate_hold = 0;
         self.exp_env = 0.0;
         self.comp_env = 0.0;
@@ -188,57 +250,75 @@ impl AudioEffect for DynamicsRack {
         let n = block_len(channels);
         let p = &self.pv;
         let (gate_on, gt) = (p.on("gateOn"), p.v("gateThreshold"));
+        let gate_level = double::pow(10.0, f64::from(gt) / 20.0);
         let (exp_on, et, er) = (p.on("expOn"), p.v("expThreshold"), p.v("expRatio"));
         let (comp_on, ct, cr, ck) = (p.on("compOn"), p.v("compThreshold"), p.v("compRatio"), p.v("compKnee"));
         let auto_release = p.on("compAutoRelease");
         let (lim_on, lt) = (p.on("limOn"), p.v("limThreshold"));
         let clip = p.on("softClip");
         let ceiling = db_to_gain(lt);
-        let c = self.c;
+        let (c, exact) = (self.c, self.exact);
         for i in 0..n {
             let peak = channels.iter().fold(0.0f32, |a, ch| a.max(ch[i].abs()));
-            let mut l = lin_db(peak);
+            // What the gate of an exact rack leaves of the level.
+            let mut open = 1.0f32;
+            if gate_on && exact {
+                let over = f64::from(peak) >= gate_level;
+                let held = !over && self.gate_hold > 0;
+                self.gate_hold = if over { self.hold } else { self.gate_hold.saturating_sub(1) };
+                let target = if over || held { 1.0 } else { 0.0 };
+                let c = if target > self.gate_open { c[0] } else { c[1] };
+                self.gate_open = flush(target + (self.gate_open - target) * c);
+                open = self.gate_open as f32;
+            } else {
+                self.gate_open = 1.0;
+            }
+            let mut l = lin_db(peak * open);
             let mut g = 0.0f32;
-            if gate_on {
+            if gate_on && !exact {
                 let target = if l < gt { -GATE_RANGE } else { 0.0 };
                 if target >= 0.0 {
                     self.gate_hold = self.hold;
-                    smooth(&mut self.gate_env, 0.0, c[1], c[0]);
+                    follow(&mut self.gate_env, 0.0, c[1], c[0], false);
                 } else if self.gate_hold > 0 {
                     self.gate_hold -= 1;
                 } else {
-                    smooth(&mut self.gate_env, target, c[1], c[1]);
+                    follow(&mut self.gate_env, target, c[1], c[1], false);
                 }
-                g += self.gate_env;
-                l += self.gate_env;
+                g += self.gate_env as f32;
+                l += self.gate_env as f32;
             }
             if exp_on {
                 let target = expander_curve(l, et, er, EXP_RANGE) - l;
-                smooth(&mut self.exp_env, target, c[2], c[3]);
-                g += self.exp_env;
-                l += self.exp_env;
+                follow(&mut self.exp_env, target, c[2], c[3], exact);
+                g += self.exp_env as f32;
+                l += self.exp_env as f32;
             }
             if comp_on {
                 let target = compressor_curve(l, ct, cr, ck) - l;
-                smooth(&mut self.comp_env, target, c[4], c[5]);
-                let mut change = self.comp_env;
+                follow(&mut self.comp_env, target, c[4], c[5], exact);
+                let mut change = self.comp_env as f32;
                 if auto_release {
-                    smooth(&mut self.comp_slow, target, c[8], c[9]);
-                    change = change.min(self.comp_slow);
+                    follow(&mut self.comp_slow, target, c[8], c[9], exact);
+                    change = change.min(self.comp_slow as f32);
                 }
                 g += change;
                 l += change;
             }
+            if !(comp_on && auto_release) {
+                // Switched on again it begins anew, not where it once was.
+                self.comp_slow = 0.0;
+            }
             if lim_on {
                 let target = (lt - l).min(0.0);
-                if target < self.lim_env {
-                    self.lim_env = target;
+                if f64::from(target) < self.lim_env {
+                    self.lim_env = f64::from(target);
                 } else {
-                    smooth(&mut self.lim_env, target, 0.0, c[7]);
+                    follow(&mut self.lim_env, target, 0.0, c[7], exact);
                 }
-                g += self.lim_env;
+                g += self.lim_env as f32;
             }
-            let gain = db_to_gain(g);
+            let gain = db_to_gain(g) * open;
             let o = self.out.tick();
             for ch in channels.iter_mut() {
                 let mut y = ch[i] * gain;

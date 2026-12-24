@@ -132,10 +132,17 @@ pub trait AudioEffect: Send {
     /// Clear all internal state (delay lines, envelopes, filter memories); smoothed parameters
     /// jump to their targets.
     fn reset(&mut self);
-    /// The next sample is `seconds` into the sound. What moves with the clock (an LFO, a sample that
-    /// is held) is then where it would be had the sound played from its start, so a part rendered
-    /// by itself fits the whole. Filters, echoes and envelopes know the sound only by what they
-    /// are fed. [`reset`](Self::reset) goes back to the start.
+    /// The next sample is `seconds` into the sound. An LFO and what goes by it, and the count of the
+    /// samples a bit crusher takes, are then where they are in a sound that played from its start
+    /// with the settings of now. [`reset`](Self::reset) goes back to the start.
+    ///
+    /// Everything else knows the sound only from what it is fed, and a part that is to be what it is
+    /// in the whole is fed what comes before it first: filters, echoes, reverbs and envelopes until
+    /// what they held is gone, and the sample a bit crusher holds, up to 63 samples old. No such
+    /// start brings back the phase of an LFO whose rate has moved on the way. Nor does it place the
+    /// windows of the effects that work on the spectrum (`denoise`, `dereverb`, `pitchShifter`,
+    /// `fftFilter`) or of `clickRemover`: they are laid from the first sample fed, so such a part
+    /// is close to the whole and not the same.
     fn seek(&mut self, _seconds: f64) {}
     /// Process one block in place. All channel slices must have the same length (the shortest
     /// length is used otherwise). Zero-length blocks are allowed.
@@ -208,7 +215,7 @@ macro_rules! param_plumbing {
             $id
         }
         fn params(&self) -> &'static [$crate::ParamSpec] {
-            Self::PARAMS
+            self.pv.specs
         }
         fn set_param(&mut self, id: &str, value: f32) -> bool {
             // A mix sets every parameter again and again, most of them to what they are.

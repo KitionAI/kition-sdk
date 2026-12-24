@@ -50,6 +50,8 @@ fn neutral(id: &str) -> Option<Vec<(&'static str, f32)>> {
         "chorusFlanger" | "flanger" | "phaser" | "multitapDelay" | "distortion" | "guitarSuite" | "binauralizer" | "convolutionReverb" => {
             vec![("mix", 0.0)]
         }
+        "tremolo" | "vibrato" => vec![("depth", 0.0)],
+        "bitCrusher" => vec![("bits", 24.0), ("downsample", 1.0)],
         "analogDelay" => vec![("wet", 0.0), ("dry", 100.0)],
         "surroundReverb" => vec![("wet", 0.0), ("dry", 100.0)],
         "clickRemover" => vec![("threshold", 100.0)],
@@ -73,6 +75,9 @@ const NEW_IDS: &[&str] = &[
     "chorusFlanger",
     "flanger",
     "phaser",
+    "tremolo",
+    "vibrato",
+    "bitCrusher",
     "analogDelay",
     "multitapDelay",
     "convolutionReverb",

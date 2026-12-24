@@ -78,6 +78,10 @@ pub mod double {
     pub fn tan(x: f64) -> f64 {
         libm::tan(x)
     }
+    #[inline]
+    pub fn sinh(x: f64) -> f64 {
+        libm::sinh(x)
+    }
 }
 
 /// Decibels as a gain.

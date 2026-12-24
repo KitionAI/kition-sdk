@@ -366,7 +366,8 @@ impl Diffuser {
 /// Early reflections (8 taps, alternating sides) plus the 8-line FDN late field, with
 /// low/high cut on the wet signal, wet width, and separate dry/wet levels. The centre input
 /// level controls how much of the mid (L+R) signal feeds the reverb. Diffusion scatters what the
-/// late field is fed, so that its echoes are not heard one by one.
+/// late field is fed, so that its echoes are not heard one by one. An open one loses highs to Damping
+/// and to a High Frequency Cut below 20 kHz, and to nothing else.
 pub struct SurroundReverb {
     pv: ParamValues,
     sr: f32,
@@ -385,9 +386,12 @@ pub struct SurroundReverb {
     diffusion: Smoothed,
     /// Whether the sound goes through the diffuser at all, 0 or 1.
     diffused: Smoothed,
+    /// Whether the diffuser holds sound.
+    scattering: bool,
 }
 
 impl SurroundReverb {
+    const MOST_HIGHS: f32 = 20_000.0;
     pub const PARAMS: &'static [ParamSpec] = &[
         ParamSpec::new("centerInput", "Center Input", 0.0, 100.0, 100.0, Unit::Percent),
         ParamSpec::new("roomSize", "Room Size", 0.0, 100.0, 50.0, Unit::Percent),
@@ -397,7 +401,8 @@ impl SurroundReverb {
         ParamSpec::new("diffusion", "Diffusion", 0.0, 100.0, 0.0, Unit::Percent),
         ParamSpec::new("early", "Early Reflections", 0.0, 100.0, 40.0, Unit::Percent),
         ParamSpec::log("lowCut", "Low Frequency Cut", 20.0, 1000.0, 20.0, Unit::Hertz),
-        ParamSpec::log("highCut", "High Frequency Cut", 1000.0, 20000.0, 12000.0, Unit::Hertz),
+        ParamSpec::log("highCut", "High Frequency Cut", 1000.0, Self::MOST_HIGHS, 12000.0, Unit::Hertz),
+        ParamSpec::toggle("open", "Open Highs", false),
         ParamSpec::new("width", "Width", 0.0, 100.0, 100.0, Unit::Percent),
         ParamSpec::new("dry", "Dry", 0.0, 100.0, 80.0, Unit::Percent),
         ParamSpec::new("wet", "Wet", 0.0, 100.0, 30.0, Unit::Percent),
@@ -424,6 +429,7 @@ impl SurroundReverb {
             size: sm(1.0),
             diffusion: sm(0.0),
             diffused: sm(0.0),
+            scattering: false,
         };
         s.apply_params(true);
         s
@@ -434,6 +440,7 @@ impl SurroundReverb {
         self.late.set_param("decay", self.pv.v("decay"));
         self.late.set_param("predelay", self.pv.v("predelay"));
         self.late.set_param("damping", self.pv.v("damping"));
+        self.late.set_open(self.pv.on("open"));
         self.dry.set(self.pv.v("dry") / 100.0);
         self.wet.set(self.pv.v("wet") / 100.0);
         self.early.set(self.pv.v("early") / 100.0);
@@ -463,6 +470,7 @@ impl AudioEffect for SurroundReverb {
     fn reset(&mut self) {
         self.late.reset();
         self.diffuser.reset();
+        self.scattering = false;
         self.er.reset();
         self.lc = [OnePole::default(); 2];
         self.hc = [OnePole::default(); 2];
@@ -475,6 +483,7 @@ impl AudioEffect for SurroundReverb {
             return;
         }
         let (alc, ahc) = (OnePole::alpha(self.pv.v("lowCut"), self.sr), OnePole::alpha(self.pv.v("highCut"), self.sr));
+        let all_highs = self.pv.on("open") && self.pv.v("highCut") >= Self::MOST_HIGHS;
         let ms = self.sr * 0.001;
         let mut start = 0;
         while start < n {
@@ -494,6 +503,11 @@ impl AudioEffect for SurroundReverb {
                     let scattered = diffused * (self.diffuser.tick(mean, gain) - mean);
                     self.scratch[0][i] += scattered;
                     self.scratch[1][i] += scattered;
+                    self.scattering = true;
+                } else if self.scattering {
+                    // Switched on again it would go on with what it held.
+                    self.diffuser.reset();
+                    self.scattering = false;
                 }
             }
             {
@@ -513,7 +527,9 @@ impl AudioEffect for SurroundReverb {
                 let (dry, wet, width) = (self.dry.tick(), self.wet.tick(), self.width.tick());
                 let mut w = [self.scratch[0][i] + early * el, self.scratch[1][i] + early * er];
                 for c in 0..2 {
-                    w[c] = self.hc[c].lp(ahc, self.lc[c].hp(alc, w[c]));
+                    let low_cut = self.lc[c].hp(alc, w[c]);
+                    let high_cut = self.hc[c].lp(ahc, low_cut);
+                    w[c] = if all_highs { low_cut } else { high_cut };
                 }
                 let m = 0.5 * (w[0] + w[1]);
                 let (wl, wr) = (m + width * (w[0] - m), m + width * (w[1] - m));

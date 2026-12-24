@@ -22,7 +22,7 @@ pub use declick::ClickRemover;
 pub use dynamics::{Compressor, Gate, Limiter};
 pub use eq::{ParametricEq, SimpleEq};
 pub use filters::{FftFilter, FullParametricEq, GraphicEq, NotchFilter, ScientificFilter};
-pub use modulation::{AnalogDelay, ChorusFlanger, Flanger, MultitapDelay, Phaser, Tremolo, VoiceChorus};
+pub use modulation::{AnalogDelay, ChorusFlanger, Flanger, MultitapDelay, Phaser, Tremolo, Vibrato, VoiceChorus};
 pub use multiband::{DynamicsRack, MultibandCompressor, TubeCompressor};
 pub use pitch::PitchShifter;
 pub use restoration::{DeHum, DeNoise};
@@ -132,6 +132,7 @@ static REGISTRY: &[EffectInfo] = &[
     entry!("flanger", "Flanger", Modulation, Flanger),
     entry!("phaser", "Phaser", Modulation, Phaser),
     entry!("tremolo", "Tremolo", Modulation, Tremolo),
+    entry!("vibrato", "Vibrato", Modulation, Vibrato),
     entry!("analogDelay", "Analog Delay", Time, AnalogDelay),
     entry!("multitapDelay", "Multitap Delay", Time, MultitapDelay),
     entry!("convolutionReverb", "Convolution Reverb", Reverb, ConvolutionReverb),

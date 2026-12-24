@@ -225,6 +225,7 @@ pub struct Reverb {
     pre_w: usize,
     pre_len: Smoothed,
     counter: u32,
+    open: bool,
 }
 
 impl Reverb {
@@ -255,9 +256,17 @@ impl Reverb {
             pre_w: 0,
             pre_len: Smoothed::with_ms(1.0, sample_rate, 100.0),
             counter: 0,
+            open: false,
         };
         s.apply_params(true);
         s
+    }
+
+    /// Whether nothing but the damping takes highs. A line that ends between two samples is read from both,
+    /// and so loses some each time round, and what is heard has been through the damping once more: an open
+    /// one has whole lines, and is heard before it.
+    pub(crate) fn set_open(&mut self, open: bool) {
+        self.open = open;
     }
 
     fn apply_params(&mut self, snap: bool) {
@@ -331,19 +340,23 @@ impl AudioEffect for Reverb {
             self.pre_w = (self.pre_w + 1) % pre_len;
 
             let mut v = [0.0f32; FDN];
+            let mut heard = [0.0f32; FDN];
             let mut sum = 0.0;
             for k in 0..FDN {
-                let d = read_frac(&self.lines[k], self.w, self.len[k].value());
+                let len = self.len[k].value();
+                let whole = self.open && !self.len[k].is_smoothing();
+                let d = read_frac(&self.lines[k], self.w, if whole { len.round() } else { len });
                 self.lp[k] = flush32(d + (self.lp[k] - d) * damp);
                 v[k] = self.lp[k] * self.gains[k];
+                heard[k] = if self.open { d * self.gains[k] } else { v[k] };
                 sum += v[k];
             }
             let (mut wl, mut wr) = (0.0, 0.0);
             for k in 0..FDN {
                 let fbk = v[k] - hh * sum;
                 self.lines[k][self.w] = flush32(fbk + input * 0.5);
-                wl += SIGN_L[k] * v[k];
-                wr += SIGN_R[k] * v[k];
+                wl += SIGN_L[k] * heard[k];
+                wr += SIGN_R[k] * heard[k];
             }
             self.w = (self.w + 1) % line_len;
             let (wl, wr) = (wl * 0.35, wr * 0.35);

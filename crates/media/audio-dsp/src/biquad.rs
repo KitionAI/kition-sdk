@@ -73,7 +73,7 @@ impl Coeffs {
                 let g = double::pow(10.0, gain_db / 20.0);
                 Self::norm(1.0 + g * alpha, -2.0 * cs, 1.0 - g * alpha, 1.0 + alpha, -2.0 * cs, 1.0 - alpha)
             }
-            FilterType::Peaking => Self::norm(1.0 + alpha * a, -2.0 * cs, 1.0 - alpha * a, 1.0 + alpha / a, -2.0 * cs, 1.0 - alpha / a),
+            FilterType::Peaking => Self::peaking(cs, alpha, a),
             FilterType::LowShelf => {
                 let k = 2.0 * a.sqrt() * alpha;
                 Self::norm(
@@ -97,6 +97,20 @@ impl Coeffs {
                 )
             }
         }
+    }
+
+    fn peaking(cs: f64, alpha: f64, a: f64) -> Coeffs {
+        Self::norm(1.0 + alpha * a, -2.0 * cs, 1.0 - alpha * a, 1.0 + alpha / a, -2.0 * cs, 1.0 - alpha / a)
+    }
+
+    /// The peaking filter of [`design`](Self::design) from its width, `octaves` between the points with half
+    /// the gain, as the cookbook has it. Near half the sample rate a wide one has a Q below the least of
+    /// `design`, which here has no end.
+    pub fn peaking_octaves(sample_rate: f64, freq: f64, octaves: f64, gain_db: f64) -> Coeffs {
+        let w0 = 2.0 * PI * freq.clamp(1.0, sample_rate * 0.49) / sample_rate;
+        let (sn, cs) = double::sin_cos(w0);
+        let alpha = sn * double::sinh(std::f64::consts::LN_2 / 2.0 * octaves * w0 / sn);
+        Self::peaking(cs, alpha, double::pow(10.0, gain_db / 40.0))
     }
 
     /// |H(e^{jω})| at `freq` Hz.
@@ -170,6 +184,27 @@ mod tests {
         assert!((c.magnitude_db(1000.0, SR) - 6.0).abs() < 1e-9);
         assert!(c.magnitude_db(20.0, SR).abs() < 0.05);
         assert!((measured_db(&c, 1000.0) - 6.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn peaking_by_octaves() {
+        // Half the gain half the octaves away, on both sides.
+        let c = Coeffs::peaking_octaves(SR, 1000.0, 1.5, 12.0);
+        let edge = 2f64.powf(0.75);
+        for (hertz, db) in [(1000.0, 12.0), (1000.0 * edge, 6.0), (1000.0 / edge, 6.0)] {
+            assert!((c.magnitude_db(hertz, SR) - db).abs() < 0.1, "{hertz}: {}", c.magnitude_db(hertz, SR));
+        }
+        // A Q both take is the same filter.
+        let w0 = 2.0 * PI * 1000.0 / SR;
+        let q = 0.5 / (std::f64::consts::LN_2 / 2.0 * 1.5 * w0 / w0.sin()).sinh();
+        let of_q = Coeffs::design(FilterType::Peaking, SR, 1000.0, q, 12.0);
+        assert!((c.b0 - of_q.b0).abs() < 1e-12 && (c.a2 - of_q.a2).abs() < 1e-12);
+        // Three octaves at 20 kHz of 44.1 reach down to the lowest sound. The Q of it is 0.000034, and by the
+        // least one of `design`, 0.001, there were 5.7 dB at 40 Hz.
+        let wide = Coeffs::peaking_octaves(44_100.0, 20_000.0, 3.0, 24.0);
+        for (hertz, db) in [(40.0, 23.57), (100.0, 23.93), (1000.0, 24.0)] {
+            assert!((wide.magnitude_db(hertz, 44_100.0) - db).abs() < 0.01, "{hertz}: {}", wide.magnitude_db(hertz, 44_100.0));
+        }
     }
 
     #[test]

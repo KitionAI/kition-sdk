@@ -26,10 +26,10 @@ pub struct ChannelMixer {
 
 impl ChannelMixer {
     pub const PARAMS: &'static [ParamSpec] = &[
-        ParamSpec::new("lFromL", "Left - Left", -400.0, 400.0, 100.0, Unit::Percent),
-        ParamSpec::new("lFromR", "Left - Right", -400.0, 400.0, 0.0, Unit::Percent),
-        ParamSpec::new("rFromL", "Right - Left", -400.0, 400.0, 0.0, Unit::Percent),
-        ParamSpec::new("rFromR", "Right - Right", -400.0, 400.0, 100.0, Unit::Percent),
+        ParamSpec::new("lFromL", "Left - Left", -100.0, 100.0, 100.0, Unit::Percent),
+        ParamSpec::new("lFromR", "Left - Right", -100.0, 100.0, 0.0, Unit::Percent),
+        ParamSpec::new("rFromL", "Right - Left", -100.0, 100.0, 0.0, Unit::Percent),
+        ParamSpec::new("rFromR", "Right - Right", -100.0, 100.0, 100.0, Unit::Percent),
         ParamSpec::toggle("invertL", "Invert Left", false),
         ParamSpec::toggle("invertR", "Invert Right", false),
     ];
@@ -95,9 +95,10 @@ impl ChannelMixer {
 
 pub const DIST_CURVES: &[&str] = &["Soft Clip", "Hard Clip", "Tube", "Foldback"];
 
-/// Memoryless transfer curves: those of [`DIST_CURVES`], then three more, a rational one with a
-/// gentler knee than the soft clip's, a cubic that is flat from ±1.5, and a fuzz near to a square.
-/// The slope at 0 is 1, the fuzz's 3. None leaves ±1.
+/// Memoryless transfer curves: those of [`DIST_CURVES`], then four more, a rational one with a
+/// gentler knee than the soft clip's, a cubic that is flat from ±1.5, a fuzz near to a square, and a
+/// tube whose lower half is less driven and goes as far as the upper, where that of [`DIST_CURVES`] ends
+/// at -0.625. The slope at 0 is 1, the fuzz's 3, and below 0 the last one's 0.6. None leaves ±1.
 #[inline]
 pub fn shape(kind: usize, v: f32) -> f32 {
     match kind {
@@ -116,7 +117,8 @@ pub fn shape(kind: usize, v: f32) -> f32 {
             let v = v.clamp(-1.5, 1.5);
             v - v * v * v * (4.0 / 27.0)
         }
-        _ => v.signum() * (1.0 - math::exp(-3.0 * v.abs())),
+        6 => v.signum() * (1.0 - math::exp(-3.0 * v.abs())),
+        _ => math::tanh(if v >= 0.0 { v } else { 0.6 * v }),
     }
 }
 

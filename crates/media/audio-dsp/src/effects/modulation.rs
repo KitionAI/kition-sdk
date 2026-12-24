@@ -1,6 +1,6 @@
-//! Modulation and echo effects: Chorus/Flanger, Voice Chorus, Flanger, Phaser, Tremolo, Analog
-//! Delay and Multitap Delay. All modulated delays read with linear interpolation; feedback loops
-//! are bounded (|g| < 1, or saturating for the Analog Delay).
+//! Modulation and echo effects: Chorus/Flanger, Voice Chorus, Flanger, Phaser, Tremolo, Vibrato,
+//! Analog Delay and Multitap Delay. All modulated delays read with linear interpolation; feedback
+//! loops are bounded (|g| < 1, or saturating for the Analog Delay).
 
 use super::util::{AllPass1, DelayLine, Envelope, Lfo, OnePole, coef, uni_sine, uni_tri};
 use crate::math::{self, double};
@@ -143,7 +143,7 @@ pub struct VoiceChorus {
     sr: f32,
     lines: Vec<DelayLine>,
     lfo: Lfo,
-    /// Samples.
+    /// Milliseconds: in samples a long one has more digits than an `f32`.
     separation: Smoothed,
     depth: Smoothed,
     mix: Smoothed,
@@ -182,7 +182,7 @@ impl VoiceChorus {
     }
 
     fn apply_params(&mut self, snap: bool) {
-        self.separation.set((self.pv.v("separation") as f64 * 0.001 * self.sr as f64) as f32);
+        self.separation.set(self.pv.v("separation"));
         self.depth.set(self.pv.v("depth") / 100.0);
         self.mix.set(self.pv.v("mix") / 100.0);
         if snap {
@@ -217,7 +217,8 @@ impl AudioEffect for VoiceChorus {
         let rate = self.pv.v("rate");
         let mut late = [0.0f64; Self::MAX_VOICES];
         for i in 0..n {
-            let (separation, depth, mix) = (self.separation.tick() as f64, self.depth.tick() as f64, self.mix.tick());
+            let separation = self.separation.tick() as f64 * self.sr as f64 / 1000.0;
+            let (depth, mix) = (self.depth.tick() as f64, self.mix.tick());
             for (v, late) in late[..voices].iter_mut().enumerate() {
                 let swing = double::sin(std::f64::consts::TAU * self.lfo.phase(v as f64 * phase));
                 *late = separation * (v + 1) as f64 * (1.0 + depth * swing);
@@ -261,7 +262,7 @@ impl Flanger {
         ParamSpec::log("finalDelay", "Final Delay", 0.1, 20.0, 5.0, Unit::Milliseconds),
         ParamSpec::new("stereoPhasing", "Stereo Phasing", 0.0, 180.0, 90.0, Unit::None),
         ParamSpec::new("feedback", "Feedback", -100.0, 100.0, 50.0, Unit::Percent),
-        ParamSpec::log("rate", "Modulation Rate", 0.01, 100.0, 0.5, Unit::Hertz),
+        ParamSpec::log("rate", "Modulation Rate", 0.01, 10.0, 0.5, Unit::Hertz),
         ParamSpec::toggle("inverted", "Inverted", false),
         ParamSpec::toggle("special", "Special Effects", false),
         ParamSpec::toggle("sinusoidal", "Sinusoidal", true),
@@ -344,6 +345,8 @@ impl AudioEffect for Flanger {
 // -------------------------------------------------------------------------------------- phaser
 
 const MAX_STAGES: usize = 12;
+/// The sweep is worked out at every eighth sample of the sound.
+const SWEEP_EVERY: u32 = 8;
 
 /// Swept cascade of first-order all-pass stages with feedback.
 pub struct Phaser {
@@ -404,6 +407,19 @@ impl Phaser {
             }
         }
     }
+
+    /// The coefficients where `lfo` is.
+    fn sweep(&mut self, lfo: Lfo, channels: usize) {
+        let depth = self.pv.v("depth") / 100.0;
+        let upper = self.pv.v("upperFreq");
+        let diff = self.pv.v("phaseDiff") as f64 / 360.0;
+        for (ch, coef) in self.coefs.iter_mut().enumerate().take(channels) {
+            let p = lfo.phase(if ch == 1 { diff } else { 0.0 });
+            // Sweep down from the upper frequency by up to 6 octaves.
+            let f = upper * math::exp2(-6.0 * depth * uni_sine(p));
+            *coef = AllPass1::coef(f, self.sr);
+        }
+    }
 }
 
 impl AudioEffect for Phaser {
@@ -418,26 +434,24 @@ impl AudioEffect for Phaser {
         }
     }
     fn seek(&mut self, seconds: f64) {
-        self.lfo.seek(self.pv.v("rate"), seconds);
+        let rate = self.pv.v("rate");
+        // Between two of the samples at which the sweep is worked out, the last one's holds.
+        let sample = (seconds * self.sr as f64).round() as i64;
+        self.counter = sample.rem_euclid(i64::from(SWEEP_EVERY)) as u32;
+        self.lfo.seek(rate, seconds - f64::from(self.counter) / self.sr as f64);
+        self.sweep(self.lfo, self.coefs.len());
+        self.lfo.seek(rate, seconds);
     }
     fn process(&mut self, channels: &mut [&mut [f32]]) {
         let n = block_len(channels);
         let nch = channels.len().min(self.ap.len());
         let stages = ((self.pv.v("stages").round() as usize / 2) * 2).clamp(2, MAX_STAGES);
-        let depth = self.pv.v("depth") / 100.0;
-        let upper = self.pv.v("upperFreq");
-        let diff = self.pv.v("phaseDiff") as f64 / 360.0;
         let rate = self.pv.v("rate");
         for i in 0..n {
             if self.counter == 0 {
-                for ch in 0..nch {
-                    let p = self.lfo.phase(if ch == 1 { diff } else { 0.0 });
-                    // Sweep down from the upper frequency by up to 6 octaves.
-                    let f = upper * math::exp2(-6.0 * depth * uni_sine(p));
-                    self.coefs[ch] = AllPass1::coef(f, self.sr);
-                }
+                self.sweep(self.lfo, nch);
             }
-            self.counter = (self.counter + 1) % 8;
+            self.counter = (self.counter + 1) % SWEEP_EVERY;
             let (inten, mix, fb, out) = (self.intensity.tick(), self.mix.tick(), self.fb.tick() as f64, self.out.tick());
             for ch in 0..nch {
                 let x = channels[ch][i];
@@ -506,6 +520,77 @@ impl AudioEffect for Tremolo {
             let g = 1.0 - self.depth.tick() * (1.0 - level);
             for ch in channels.iter_mut() {
                 ch[i] *= g;
+            }
+            self.lfo.advance(rate, self.sr);
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------- vibrato
+
+/// The pitch swings: the sound is heard from up to `depth` ago, and nearer and farther by turns. A sine
+/// starts halfway and goes farther, a triangle at the sound as it is. It adds no delay of its own: with
+/// no depth, and at a triangle's start, a sample is heard as it comes.
+pub struct Vibrato {
+    pv: ParamValues,
+    sr: f32,
+    lines: Vec<DelayLine>,
+    lfo: Lfo,
+    /// Samples.
+    depth: Smoothed,
+}
+
+impl Vibrato {
+    /// The deepest (ms).
+    pub const MAX_MS: f32 = 20.0;
+    pub const PARAMS: &'static [ParamSpec] = &[
+        ParamSpec::choice("shape", "Shape", &["Sine", "Triangle"], 0),
+        ParamSpec::new("rate", "Rate", 0.0, 100.0, 5.0, Unit::Hertz),
+        ParamSpec::new("depth", "Depth", 0.0, Self::MAX_MS, 1.0, Unit::Milliseconds),
+    ];
+
+    pub fn new(sample_rate: f32, channels: usize) -> Self {
+        let mut s = Vibrato {
+            pv: ParamValues::new(Self::PARAMS),
+            sr: sample_rate,
+            lines: vec![DelayLine::new((Self::MAX_MS * 0.001 * sample_rate) as usize + 1); channels.max(1)],
+            lfo: Lfo::default(),
+            depth: Smoothed::with_ms(0.0, sample_rate, 50.0),
+        };
+        s.apply_params(true);
+        s
+    }
+
+    fn apply_params(&mut self, snap: bool) {
+        self.depth.set((self.pv.v("depth") as f64 * 0.001 * self.sr as f64) as f32);
+        if snap {
+            self.depth.snap();
+        }
+    }
+}
+
+impl AudioEffect for Vibrato {
+    param_plumbing!("vibrato");
+    fn reset(&mut self) {
+        self.lines.iter_mut().for_each(DelayLine::reset);
+        self.lfo.reset();
+        self.depth.snap();
+    }
+    fn seek(&mut self, seconds: f64) {
+        self.lfo.seek(self.pv.v("rate"), seconds);
+    }
+    fn process(&mut self, channels: &mut [&mut [f32]]) {
+        let n = block_len(channels);
+        let nch = channels.len().min(self.lines.len());
+        let triangle = self.pv.idx("shape") == 1;
+        let rate = self.pv.v("rate");
+        for i in 0..n {
+            let phase = self.lfo.phase(0.0);
+            let swing = if triangle { 1.0 - 2.0 * (2.0 * phase - 1.0).abs() } else { double::sin(std::f64::consts::TAU * phase) };
+            let late = self.depth.tick() as f64 * 0.5 * (1.0 + swing);
+            for ch in 0..nch {
+                self.lines[ch].push(channels[ch][i]);
+                channels[ch][i] = self.lines[ch].read_long(late);
             }
             self.lfo.advance(rate, self.sr);
         }
