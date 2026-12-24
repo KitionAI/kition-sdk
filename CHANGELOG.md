@@ -10,6 +10,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `add_package_font`, `read_package_fonts`; kit-editor's manifest `packageFonts`). `kition-fontbook` does it for a
   kit and describes the fonts of kition-fonts. A document gets its fonts, its host's too, before it is first
   laid out, so it is laid out once.
+- The engine functions `addFont` and `wantsFonts` (engine contract E9, E9a), kit-editor's manifest `fonts` and
+  `lazyFonts`, `KitEngine.loadFonts` and `KitEngine.fontsPending` are gone: every kit reads its fonts by E9c.
 - `kition kit list` shows `-`, not `none`, under `EDITOR` for a kit that is not installed (`--json`:
   `editor.available` is `null`), and with no kit installed it says that Kition Desktop's own kits are not
   listed.

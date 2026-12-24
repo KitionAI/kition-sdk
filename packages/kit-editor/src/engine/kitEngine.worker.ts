@@ -5,10 +5,9 @@
  * file is, and a failing engine cannot take the page down. Requests are
  * answered in the order they arrive.
  */
-import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleFontsToOpen, kitModuleLazyFonts, kitModulePackageFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
+import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleFontsToOpen, kitModulePackageFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitFontsAnswer, KitModelChanges, KitToolMethod } from './kitEngine'
 import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, type KitDiagnostic, type KitionComments } from '@kition/kit-ui-protocol'
-import type { LazyFonts } from './lazyFonts'
 import { LentFonts, parseFontUses, type KitFontAsk, type KitFontHooks } from './lentFonts'
 import { parsePackageFonts } from './packageFonts'
 import { lendFiles, lendHandle } from './lentFiles'
@@ -20,8 +19,6 @@ import type { ChangeAudit, Origin } from '@kition/kdm'
 declare const self: DedicatedWorkerGlobalScope
 
 let doc: KitModuleDocument | null = null
-/** The engine's lazy fonts (`lazyFonts.ts`), once a document opened. */
-let fonts: LazyFonts | null = null
 /** The engine's hooks for lent fonts (E9b), and whether the page lends any (`open`'s `lendsFonts`). */
 let fontHooks: KitFontHooks | null = null
 let lendsFonts = false
@@ -722,16 +719,6 @@ function setup(open: KitModuleDocument, manifest: KitModuleManifest) {
 }
 
 /** Opens a document's session: read-only or not (and commenting or not), its commands not yet known. */
-/** The page hears how many lazy fonts are left now and after each one is given to the engine. */
-function followFonts(manifest: KitModuleManifest) {
-  const lazy = kitModuleLazyFonts(manifest)
-  if (lazy !== fonts) {
-    fonts = lazy
-    lazy?.onSettled((pending) => post({ fonts: pending }))
-  }
-  post({ fonts: fonts?.pending ?? 0 })
-}
-
 /** An event to the page (`KitEngineEvent`); none outside a worker (the tests call `handle`). */
 function post(event: KitEngineEvent) {
   if (typeof self !== 'undefined' && typeof self.postMessage === 'function' && typeof window === 'undefined') self.postMessage(event)
@@ -1097,7 +1084,6 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       infoSent = null
       setup(doc, request.manifest)
       start(request.readOnly === true, request.canComment === true, request.manifest, request.commentName ?? '')
-      followFonts(request.manifest)
       await settleFontsOnOpen()
       const value = sent(info(doc))
       return { value: unread.length || partUnread ? { ...value, ...(unread.length ? { storedUnread: unread.join('; ') } : {}), ...(partUnread ? { partUnread } : {}) } : value }
@@ -1124,7 +1110,6 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       infoSent = null
       setup(doc, request.manifest)
       start(request.readOnly === true, false, request.manifest)
-      followFonts(request.manifest)
       await settleFontsOnOpen()
       return { value: sent(info(doc)) }
     }
@@ -1242,9 +1227,6 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     }
     case 'info':
       return { value: info(opened(), true) }
-    case 'fonts':
-      await fonts?.loadAll()
-      return { value: null }
     case 'markSaved': {
       if (readOnly) throw new ReadOnlyError('markSaved')
       const open = opened()
@@ -1485,7 +1467,5 @@ self.onmessage = (event: MessageEvent<{ id: number; request: KitEngineRequest } 
     }
     // The fonts the host lends for what the document now uses, before the next request (E9b).
     await afterRequest(request)
-    // Text this request laid out may have wanted a face the engine has not got yet.
-    fonts?.check()
   })
 }

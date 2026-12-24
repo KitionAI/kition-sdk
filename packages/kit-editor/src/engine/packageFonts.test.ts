@@ -2,6 +2,7 @@
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KitEngine, type KitEngineEvent, type KitEngineRequest, type KitEngineResponse } from './kitEngine'
 import { loadKitModule, type KitModuleManifest } from './kitModule'
 import { PackageFonts, parsePackageFonts } from './packageFonts'
 
@@ -151,5 +152,43 @@ describe('a worker with an engine that asks for its package’s fonts', () => {
     for (let i = 0; i < 4; i++) await afterRequest(render)
     expect(read.filter((file) => file === 'Song.ttf')).toHaveLength(3)
     expect(fonts.given).toEqual([['Latin.ttf', 1], ['Song.ttf', undefined], ['Both.ttf', 3]])
+  })
+})
+
+describe('KitEngine and fonts that came', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('tells its listeners each time the engine added faces, once it knows the document as it is now', async () => {
+    let worker: FakeWorker | null = null
+    let width = 1
+    class FakeWorker {
+      onmessage: ((event: MessageEvent<KitEngineResponse | KitEngineEvent>) => void) | null = null
+      onerror: unknown = null
+      constructor() {
+        worker = this
+      }
+      say(data: KitEngineResponse | KitEngineEvent) {
+        this.onmessage?.({ data } as MessageEvent)
+      }
+      postMessage({ id }: { id: number; request: KitEngineRequest }) {
+        const value = { width, height: 1, pinned: { left: 0, top: 0 }, revision: 0, dirty: false, canUndo: false, canRedo: false, inspected: {} }
+        queueMicrotask(() => this.say({ id, ok: true, value }))
+      }
+      terminate() {}
+    }
+    vi.stubGlobal('Worker', FakeWorker)
+    const engine = await KitEngine.open({ kitId: 'kit.fonts', module: 'package_fonts_engine', documentClass: 'PackagedDocument' }, 'a.notes', new ArrayBuffer(1))
+    const heard: number[] = []
+    const stop = engine.onFonts(() => heard.push(engine.info.width))
+    width = 2
+    worker!.say({ facesAdded: 1 })
+    await vi.waitFor(() => expect(heard).toEqual([2]))
+    worker!.say({ facesAdded: 3 })
+    await vi.waitFor(() => expect(heard).toEqual([2, 2]))
+    stop()
+    worker!.say({ facesAdded: 1 })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(heard).toEqual([2, 2])
+    engine.dispose()
   })
 })

@@ -120,7 +120,6 @@ export type KitEngineRequest =
   | { method: 'save' }
   | { method: 'markSaved'; revision?: number }
   | { method: 'info' }
-  | { method: 'fonts' }
   | { method: 'invoke'; name: string; args: unknown[] }
   | { method: 'tool'; name: KitToolMethod; args: unknown[]; settled: boolean; quiet?: boolean }
   | { method: 'saveWithKdmState' }
@@ -162,13 +161,11 @@ export type KitEngineResponse =
   | { id: number; ok: false; error: string; reason?: string; data?: ModelErrorData; errors?: KitParamError[]; step?: number; command?: string }
 
 /**
- * What the worker tells the page unasked: `fonts`, how many of the manifest's `lazyFonts` the
- * engine has not been given yet, when the document opens and after each one is in; `lendFonts`,
+ * What the worker tells the page unasked: `lendFonts`,
  * the fonts it asks the host for (the page answers with a `KitFontsAnswer`), and `facesAdded`, how
  * many faces the engine just added, lent (engine contract E9b) or from its package (E9c).
  */
 export type KitEngineEvent =
-  | { fonts: number }
   | { lendFonts: { id: number; list: boolean; fontFamilies: KitFontUse[] } }
   | { facesAdded: number }
 
@@ -206,8 +203,6 @@ export class KitEngine {
   private nextId = 1
   private failure: Error | null = null
   private readonly fontListeners = new Set<() => void>()
-  /** How many of the manifest's `lazyFonts` the engine has not been given yet. */
-  fontsPending = 0
   /**
    * Why the stored document data given to `open` did not come in (its snapshot does not open in
    * this engine, or its comments part could not be reconciled), or `null`: the stored data may be
@@ -290,12 +285,6 @@ export class KitEngine {
         .then(() => {
           for (const listener of this.fontListeners) listener()
         })
-      return
-    }
-    if (!('id' in response)) {
-      const added = response.fonts < this.fontsPending
-      this.fontsPending = response.fonts
-      if (added) for (const listener of this.fontListeners) listener()
       return
     }
     const waiting = this.pending.get(response.id)
@@ -583,18 +572,12 @@ export class KitEngine {
   }
 
   /**
-   * Calls `listener` each time the engine was given one of the manifest's `lazyFonts`: what it
-   * draws may have changed (text it drew as missing glyphs), so the page draws again. Answers how
-   * to stop.
+   * Calls `listener` each time the engine was given fonts, the host's (engine contract E9b) or its
+   * package's (E9c): what it draws may have changed, so the page draws again. Answers how to stop.
    */
   onFonts(listener: () => void): () => void {
     this.fontListeners.add(listener)
     return () => this.fontListeners.delete(listener)
-  }
-
-  /** Gives the engine every one of the manifest's `lazyFonts` now; resolves once each is in (or skipped). */
-  async loadFonts() {
-    await this.call({ method: 'fonts' })
   }
 
   /** Brings `info` up to date after changes it does not follow (an `invoke` that edits, such as a merge of the file). */

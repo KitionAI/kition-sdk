@@ -5,7 +5,6 @@
  */
 
 import type { AxisMove, KitionComments } from '@kition/kit-ui-protocol'
-import { LazyFonts, type AddFont } from './lazyFonts'
 import { PackageFonts, parsePackageFonts, type AddPackageFont } from './packageFonts'
 import type { KitFontHooks } from './lentFonts'
 
@@ -71,21 +70,6 @@ export type KitModuleManifest = {
    * text needs them (engine contract E9c, `packageFonts()`): it is given those and no others.
    */
   packageFonts?: string
-  /**
-   * Font files (URLs) given to the engine's `addFont(bytes)` once it loads, in order, before any
-   * document opens: the faces the first frame needs (the primary face). One that does not load is
-   * skipped; text in it shows in the engine's own faces.
-   */
-  fonts?: string[]
-  /**
-   * Font files (URLs) given to `addFont` after the document opened, in order (engine contract E9):
-   * faces for scripts the engine does not embed and few documents use (a CJK or emoji font in a
-   * web build), so the first frame does not wait for them. They load once the engine's
-   * `wantsFonts()` says text needed a face it does not have, or right after the document opens
-   * when the engine has no `wantsFonts`. `KitEngine.onFonts` tells the page when each one is in,
-   * since what the engine draws may then change.
-   */
-  lazyFonts?: string[]
   /**
    * The commands that write only comment threads (KitModel rule M23): the kit's
    * `kit.json` `collaboration.comments.commands`. A commenter's read-only session runs them (the
@@ -334,7 +318,6 @@ function sdkURL(manifest: KitModuleManifest, file: string) {
 }
 
 const loading = new Map<string, Promise<KitModuleExports>>()
-const lazy = new Map<string, LazyFonts>()
 const packaged = new Map<string, PackageFonts>()
 
 /** Loads and starts a kit's SDK once per page or worker. */
@@ -351,23 +334,12 @@ export function loadKitModule(manifest: KitModuleManifest): Promise<KitModuleExp
       } else {
         await loaded.default({ module_or_path: sdkURL(manifest, `${manifest.module}_bg.wasm`) })
       }
-      const exports = loaded as Record<string, unknown>
-      const addFont = typeof exports.addFont === 'function' ? (exports.addFont as AddFont) : null
-      const wantsFonts = typeof exports.wantsFonts === 'function' ? (exports.wantsFonts as () => boolean) : null
-      // The primary faces now, the rest once the engine wants them (or the document opened).
-      if (addFont) await new LazyFonts(manifest.fonts ?? [], addFont, null).loadAll()
-      lazy.set(manifest.kitId, new LazyFonts(manifest.lazyFonts ?? [], addFont, wantsFonts))
       return loaded
     })()
     loading.set(manifest.kitId, module)
     module.catch(() => loading.delete(manifest.kitId))
   }
   return module
-}
-
-/** The lazy fonts of a kit's loaded SDK (its manifest's `lazyFonts`); null before `loadKitModule` answered. */
-export function kitModuleLazyFonts(manifest: KitModuleManifest): LazyFonts | null {
-  return lazy.get(manifest.kitId) ?? null
 }
 
 type KitModuleClass = {
