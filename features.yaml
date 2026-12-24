@@ -227,6 +227,14 @@ features:
     paths: [tools/check-manifest.mjs, tools/check-manifest.test.mjs, schemas/kit.schema.json, docs/platform/kits/manifest.md, docs/platform/kits/engine.md]
     cases: [sdk.platform.engine-session-members/check-manifest, regressions/issue-manifest-merge-optional, regressions/issue-manifest-month, regressions/issue-agent-save-refused]
     since: "2026-11-24"
+  - id: sdk.platform.clock
+    title: Every kit reads now and the local time from one clock, which takes the page's time zone in whole minutes (platform E24)
+    dimension: [platform, function]
+    priority: P1
+    status: has
+    paths: [crates/kition-kit/src/clock.rs, crates/kition-kit/tests/model.rs, crates/kition-kit/tests/wasm/live.cjs, docs/platform/kits/engine.md]
+    cases: [sdk.platform.clock/page, sdk.platform.clock/civil]
+    since: "2026-12-24"
   - id: sdk.model.content-encoding
     title: A person's file holds the document's content as one deterministic JSON encoding (content.json), the same bytes for the same state
     dimension: [data-safety, conversion]

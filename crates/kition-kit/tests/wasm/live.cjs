@@ -43,3 +43,16 @@ exports.readThroughPort = function (doc) {
   doc.acceptLive(5n, changes)
   assert.equal(doc.exportLive().length, 0)
 }
+
+exports.pageTime = () => Date.now()
+
+/** Runs `read` in a page whose time zone is `offset` minutes west of UTC, as getTimezoneOffset answers it. */
+exports.withOffset = function (offset, read) {
+  const own = Date.prototype.getTimezoneOffset
+  Date.prototype.getTimezoneOffset = () => offset
+  try {
+    read()
+  } finally {
+    Date.prototype.getTimezoneOffset = own
+  }
+}

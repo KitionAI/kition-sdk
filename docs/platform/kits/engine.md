@@ -244,6 +244,18 @@ The engine contract is specified member by member in
   included (E21). `kition_headless::agent_ready::workspace_only` launches the
   kit as a host does and fails on any file it leaves in its private folder
   ([host contract](host.md) H14a). In the page's worker it is not set.
+- **E24** *One clock.* An engine that reads the time (a date it writes,
+  `TODAY()`, a stamp, the date of a header) MUST read it from
+  `kition_kit::clock`: `now` (UTC), `local_now` and `local_offset` (local
+  time), `Civil` (their parts). WebAssembly has no clock of its own
+  (`SystemTime::now` traps), and a browser's offset may hold a fraction of a
+  minute, which `local_offset` drops.
+  - In the page, local time is the browser's time zone, with its daylight
+    saving time at that moment.
+  - In the headless kit, local time is UTC, which its host fixes (KHP A26),
+    and `SOURCE_DATE_EPOCH`, when set, is now
+    ([kit process protocol](../reference/kit-process-protocol.md)).
+  - An engine MUST NOT answer a made-up date where it finds no clock.
 
 
 ## Engine contract 2
