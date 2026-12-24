@@ -221,9 +221,10 @@ export async function beforeRequest(request: KitEngineRequest) {
   } catch {
     return
   }
-  // What it needs may be on its way.
+  if (!uses.length) return fontsWithin(settleFonts(false), FONTS_NEXT_MS)
+  // The command measures or draws with these: it waits for them, also when they are on their way.
   if (settling) await settling
-  if (uses.length) await lendFonts(() => uses)
+  await lendFonts(() => uses)
   await settleFonts(false)
 }
 

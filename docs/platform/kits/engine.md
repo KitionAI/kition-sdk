@@ -183,8 +183,9 @@ The engine contract is specified member by member in
     document opened and after each change, MUST name what the document needs
     before it is drawn; an engine that lays it out to find that out keeps the
     layout for the drawing. An engine that stores what it measured (the box of
-    a text that sizes itself) also names what a command's text needs, in
-    `command_fonts` (E9b): the page reads those files before the command runs.
+    a text that sizes itself) also names what a command's text needs, the file
+    here and its family in `command_fonts` (E9b): the page has the command wait
+    for it.
   - `package_fonts_to_open(name, bytes)`: the same for a file it is about to
     open, when it measures text while it reads one, such as an import whose
     text is placed by its width (the static `packageFontsToOpen` on the class).

@@ -3,7 +3,8 @@
  * `Latin.ttf`, and `Song.ttf` or, once that cannot be read, `Both.ttf` when its text has Chinese.
  * `fonts` records the files it was given with their first byte, and `laidOutWith` how many it had
  * each time its size was asked for (when it is laid out). An `.svg` measures its text while it is
- * read, and `atOpen` is how many files the engine had then.
+ * read, and `atOpen` is how many files the engine had then. A command with `measured` stores the
+ * width of its text.
  */
 import { NotesDocument } from './notes_engine.js'
 
@@ -44,8 +45,9 @@ export class PackagedDocument extends NotesDocument {
   }
 
   commandFonts(_command, params) {
-    this.written = JSON.parse(params).text
-    return '[]'
+    const { text, measured } = JSON.parse(params)
+    this.written = text
+    return JSON.stringify(measured && !has('Song.ttf') ? [{ fontFamily: 'Song' }] : [])
   }
 
   execute(_command, params) {

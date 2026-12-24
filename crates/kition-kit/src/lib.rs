@@ -866,8 +866,9 @@ pub trait KitDocument: Sized {
     /// is asked after it. It reads the document as it is, must not change it, and adds nothing for
     /// parameters it cannot read: the command itself refuses those. An object model batch with
     /// operations that are no command is asked for as `model.batch`, `params` being its request.
-    /// What text the command measures needs of the kit's own fonts ([`KitDocument::package_fonts`],
-    /// E9c) is found here too: the page reads those files before the command runs. Empty by default.
+    /// A kit that stores what it measured answers the families of its own fonts too that the
+    /// command's text needs and whose files have not come ([`KitDocument::package_fonts`], E9c): the
+    /// command then waits for them. Empty by default.
     fn command_fonts(&self, _command: &str, _params: &Value) -> Vec<fonts::FontUse> {
         Vec::new()
     }
