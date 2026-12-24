@@ -232,8 +232,8 @@ names the member, the value received and the one form
 
 An accepted run answers `completed` (each step's command, `changed: false` for a step that changed
 nothing, and its result when it has one, cut to 8,000 characters with `truncated`), `saved` (as
-the call asked), `document` (summary, `dirty`, `canUndo`, `canRedo`: the calling agent's own, from
-the journal; and `warnings` when the save could not keep a part), `note` when edits stay unsaved, and the receipt from `tools/receipts.rs`:
+the call asked), `document` (summary, `dirty`, the caller's `canUndo` and `canRedo`, `warnings`
+when a part was not kept), `note` when a headless run is not saved, and `tools/receipts.rs`' receipt:
 
 - `changes`: the whole call's change set, from `model.changes` since the version read before the
   first step, objects named by the ids the reads use; `changes: "summary"` by default (left out
