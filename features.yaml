@@ -1146,6 +1146,7 @@ features:
       - docs/sdk/agent.md
     cases:
       - regressions/issue-inspect-view-dropped
+      - regressions/issue-live-own-reads-kept
       - regressions/issue-live-render-view-schema
       - sdk.agent.preview-view/leaves-the-editor
       - sdk.agent.preview-view/passes-the-view

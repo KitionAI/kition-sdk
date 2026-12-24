@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-live-own-reads-kept
+feature: sdk.agent.preview-view
+intent: >-
+  On a document open in its editor, `<prefix>_inspect` with `preview: true` and `<prefix>_export`
+  work also when the kit keeps the commands behind them from agents, as Note, HTML and Vector do:
+  the editor refuses the step to the agent, and the tools run it as the host's, as the headless kit
+  runs it. Before, the preview failed and told the agent to use the very tool it had called. Another
+  refusal is not asked again, and an agent's own step is never run as the host's.
+layer: gate
+source:
+  kind: issue
+  from: SDK regression suite
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -q, -p, kition-kits, --test, live_editor, own_reads_]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-24"
+timeout_s: 600
