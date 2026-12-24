@@ -38,7 +38,8 @@ pub fn read_resampled(src: &[Vec<f32>], src_rate: u32, start: i64, frames: usize
     out
 }
 
-/// A standalone audio file decoded fully into memory (audio files are small next to video).
+/// A file of sound alone decoded fully into memory (such files are small next to video): MP3, FLAC, WAV, AIFF,
+/// CAF, AAC in ADTS, and FLAC or Vorbis in Ogg. [`crate::open_bytes`] opens M4A and everything else.
 pub struct AudioFileSource {
     info: MediaInfo,
     rate: u32,

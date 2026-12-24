@@ -3,8 +3,9 @@ id: sdk.media.pipeline/same-sound
 feature: sdk.media.pipeline
 intent: >-
   A film sounds the same whether its sound is decoded at once, as an editor plays it, or piece by piece, as it is
-  exported, and both take the same kinds: FLAC, samples that are not compressed, and AAC in stereo, in surround
-  sound and as HE-AAC, in MP4, QuickTime and Matroska. A sound file that cannot be is an error both ways.
+  exported, forwards or backwards. Both take the same kinds: FLAC, samples that are not compressed, and AAC in
+  stereo, in surround sound and as HE-AAC, in MP4, QuickTime and Matroska. Both take the first sound of several,
+  and leave out what an encoder added before it. A sound file that cannot be is an error both ways.
 layer: gate
 source: { kind: synthetic, from: sounds the test makes, license: owned }
 input: []

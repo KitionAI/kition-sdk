@@ -1,6 +1,7 @@
 //! A decoder for each kind of sound: what is in a packet, channel by channel.
 
 use kition_media_isobmff::PcmConfig;
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_MP1, CODEC_ID_MP2, CODEC_ID_MP3, CODEC_ID_VORBIS};
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::packet::PacketRef;
@@ -41,8 +42,8 @@ enum Inner {
     Ac3(Box<kition_media_ac3::Decoder>),
     /// Samples that are not compressed.
     Pcm(PcmConfig),
-    /// MPEG audio, ALAC, FLAC, Vorbis and the rest.
-    Symphonia(Box<dyn AudioDecoder>),
+    /// MPEG audio, ALAC, FLAC, Vorbis and the rest. `full_scale`: nothing is louder than that.
+    Symphonia { dec: Box<dyn AudioDecoder>, full_scale: bool },
 }
 
 /// A packet decoder producing planar f32. [`crate::Coded::decoder`] makes the one for a track.
@@ -65,8 +66,11 @@ impl PacketDecoder {
         }
         claims::codec(params)?;
         let options = AudioDecoderOptions::default().gapless(gapless);
-        let decoder = guarded(|| codecs.make_audio_decoder(params, &options).map_err(|e| Error::Unsupported(e.to_string())))?;
-        Ok(Self::of(Inner::Symphonia(decoder)))
+        let dec = guarded(|| codecs.make_audio_decoder(params, &options).map_err(|e| Error::Unsupported(e.to_string())))?;
+        // A sound that was full scale comes a little louder out of these, and is cut off there. What a file
+        // of numbers with a point holds beyond that is meant.
+        let full_scale = [CODEC_ID_MP1, CODEC_ID_MP2, CODEC_ID_MP3, CODEC_ID_VORBIS].contains(&params.codec);
+        Ok(Self::of(Inner::Symphonia { dec, full_scale }))
     }
 
     /// AAC-LC and the AAC-LC core of HE-AAC (v1/v2), by our decoder. `sample_rate` is the stream's output
@@ -165,14 +169,17 @@ impl PacketDecoder {
                 (rate, out)
             }
             Inner::Pcm(config) => (config.sample_rate.round() as u32, pcm::decode_pcm(packet.data, config)),
-            Inner::Symphonia(decoder) => guarded(|| {
-                let decoded = decoder.decode_ref(packet).map_err(|e| match e {
+            Inner::Symphonia { dec, full_scale } => guarded(|| {
+                let decoded = dec.decode_ref(packet).map_err(|e| match e {
                     SymError::DecodeError(_) | SymError::IoError(_) => Error::Packet(e.to_string()),
                     SymError::Unsupported(what) => Error::Unsupported(what.to_string()),
                     other => Error::Corrupt(other.to_string()),
                 })?;
                 let mut out: Vec<Vec<f32>> = Vec::new();
                 decoded.copy_to_vecs_planar(&mut out);
+                if *full_scale {
+                    out.iter_mut().flatten().for_each(|sample| *sample = sample.clamp(-1.0, 1.0));
+                }
                 Ok::<_, Error>((decoded.spec().rate(), out))
             })?,
         };
@@ -191,7 +198,7 @@ impl PacketDecoder {
                 }
             }
             Inner::Opus { dec, .. } => dec.reset(),
-            Inner::Symphonia(d) => d.reset(),
+            Inner::Symphonia { dec, .. } => dec.reset(),
             Inner::Ac3(d) => d.reset(),
             Inner::AacPending | Inner::Pcm(_) => {}
         }
@@ -309,6 +316,41 @@ mod tests {
         assert_eq!(aac_output_rate(&LC_22K, []), Some(22_050));
         // AAC-LC at 44.1 kHz stays as it is, even with SBR-looking fill data
         assert_eq!(aac_output_rate(&[0x12, 0x10], [&SBR_FILL[..]]), Some(44_100));
+    }
+
+    /// A frame of MPEG-1 layer I, 48 kHz, one channel, 384 kbit/s: the lowest band as loud as it can be.
+    fn loudest_frame() -> Vec<u8> {
+        let mut bits = Vec::new();
+        let mut put = |value: u32, count: u32| bits.extend((0..count).rev().map(|at| value >> at & 1 == 1));
+        put(0xFFFF_C4C0, 32);
+        put(14, 4);
+        put(0, 31 * 4);
+        put(0, 6);
+        for _ in 0..12 {
+            put(0x7FFE, 15);
+        }
+        bits.resize(384 * 8, false);
+        bits.chunks(8).map(|byte| byte.iter().fold(0, |all, bit| all << 1 | u8::from(*bit))).collect()
+    }
+
+    /// Lossy sound at full scale comes out a little louder, and was always cut off there.
+    #[test]
+    fn mpeg_audio_is_never_louder_than_full_scale() {
+        let sound = crate::Coded { codec: crate::Codec::Mpeg(1), rate: 48_000, channels: 1 };
+        let mut decoder = sound.decoder(Aac::Ours).unwrap();
+        let frame = loudest_frame();
+        let heard: Vec<f32> = (0..4).flat_map(|_| decoder.decode(&frame).unwrap().remove(0)).collect();
+        assert_eq!(heard.len(), 4 * 384);
+        assert_eq!(heard.iter().fold(0.0, |most: f32, sample| most.max(sample.abs())), 1.0);
+    }
+
+    /// Numbers with a point may be beyond full scale: a mix that is turned down later.
+    #[test]
+    fn samples_that_are_not_compressed_may_be_louder() {
+        let config = PcmConfig { bits: 32, float: true, big_endian: false, signed: true, channels: 1, sample_rate: 48_000.0 };
+        let sound = crate::Coded { codec: crate::Codec::Pcm(config), rate: 48_000, channels: 1 };
+        let heard = sound.decoder(Aac::Ours).unwrap().decode(&[1.5f32.to_le_bytes(), (-3.0f32).to_le_bytes()].concat()).unwrap();
+        assert_eq!(heard, [[1.5, -3.0]]);
     }
 
     #[test]

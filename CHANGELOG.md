@@ -25,11 +25,18 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `kition-media-sound` is new: the one place that decodes the sound of media files. `kition-media-codecs` and
   `kition-media-playback` had their own, and each refused what the other could do. Both now decode FLAC in MP4,
   surround sound and HE-AAC in AAC, AC-3, Opus in MP4, A-law and mu-law, and MPEG audio of layer I and II in
-  Matroska. What both could decode sounds as it did.
+  Matroska. An export sounds as it did.
+- `kition-media-playback` plays the sound an export has where the two were not the same. Of a film with
+  several, it is the first that holds anything, also when that one could not be played before. What an encoder
+  added before the sound is left out whichever track it is. Stereo in HE-AAC that says so has its whole rate.
+- `kition-media-playback` leaves out what an encoder added after the end of Vorbis in Ogg, and tells how long
+  AAC in ADTS is to the last packet.
 - `kition-media-codecs` looks at what a sound file says of itself before it decodes it, as
-  `kition-media-playback` does: a file that cannot be is an error. It decodes a damaged file on after the
-  damaged place. `PacketDecoder`, and what reads ADTS, LATM and samples that are not compressed, moved from
-  its `audio` to `kition-media-sound`.
+  `kition-media-playback` does: a file that cannot be is an error. Where the reader finds the next packet, it
+  decodes a damaged file on after the damaged place. `PacketDecoder`, and what reads ADTS, LATM and samples
+  that are not compressed, moved from its `audio` to `kition-media-sound`; the `PacketDecoder` of a film's
+  track is now made by `Coded::decoder`, and `decode` takes the packet alone. `AudioFileSource::decode` reads
+  files of sound alone; `open_bytes` opens M4A, as before.
 - `kition-media-isobmff` reads `raw ` in a sound track as samples of eight bits. It took them for a picture.
 - `kition-media-synth` has a classical guitar that plays recordings of its own (`guitar`), the eighth such
   instrument.

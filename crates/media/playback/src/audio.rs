@@ -123,14 +123,12 @@ fn decode_up_to(bytes: &Bytes, limit: Limit) -> Result<Pcm> {
     }
 }
 
-/// A single normal-speed edit selects the audible part of an AAC or Opus track. Apply it only to
-/// complete, untrimmed output, never twice if a decoder has already removed delay or dropped a packet.
-fn presentation(movie: &kition_media_isobmff::Mp4File, pcm: &Pcm) -> Option<std::ops::Range<usize>> {
-    use kition_media_isobmff::{CodecConfig, TrackKind};
-    let mut tracks = movie.tracks.iter().filter(|t| t.kind == TrackKind::Audio);
-    let t = tracks.next()?;
+/// A single normal-speed edit selects the audible part of the AAC or Opus track `t` that `pcm` is. Apply it
+/// only to complete, untrimmed output, never twice if a decoder has already removed delay or dropped a packet.
+fn presentation(movie: &kition_media_isobmff::Mp4File, t: &kition_media_isobmff::Track, pcm: &Pcm) -> Option<std::ops::Range<usize>> {
+    use kition_media_isobmff::CodecConfig;
     let channels = usize::from(pcm.channels);
-    if tracks.next().is_some() || t.timescale != pcm.rate {
+    if t.timescale != pcm.rate {
         return None;
     }
     match t.codec()? {
@@ -187,16 +185,14 @@ fn decode_ogg_opus(bytes: &Bytes, limit: Limit) -> Option<Result<Pcm>> {
     })())
 }
 
-/// WebM / Matroska Opus with our decoder; `None` when there is no Opus track.
+/// WebM / Matroska Opus with our decoder; `None` when another sound comes first.
 fn decode_mkv_opus(bytes: &Bytes, limit: Limit) -> Option<Result<Pcm>> {
     let src: &[u8] = bytes;
     let file = kition_media_matroska::open(src).ok()?;
-    let (ti, head) = file.tracks.iter().enumerate().find_map(|(i, t)| match &t.codec {
-        kition_media_matroska::Codec::Opus { head } => Some((i, head.clone())),
-        _ => None,
-    })?;
+    let (ti, first) = full_first(&file.tracks, |t| t.samples.is_empty()).find(|(_, t)| Coded::matroska(t).is_some())?;
+    let kition_media_matroska::Codec::Opus { head } = &first.codec else { return None };
     Some((|| {
-        let mut dec = kition_media_opus::Decoder::new(&head).map_err(|e| MediaError::Corrupt(e.to_string()))?;
+        let mut dec = kition_media_opus::Decoder::new(head).map_err(|e| MediaError::Corrupt(e.to_string()))?;
         dec.set_trim_pre_skip(true);
         let channels = dec.channels() as u16;
         let order = dec.head().wav_order();
@@ -248,7 +244,8 @@ fn read_file(bytes: &Bytes, kind: &str, limit: Limit) -> Result<Pcm> {
 fn read_matroska(bytes: &Bytes, limit: Limit) -> Result<Pcm> {
     let src: &[u8] = bytes;
     let file = kition_media_matroska::open(src).map_err(|e| MediaError::Corrupt(e.to_string()))?;
-    let (track, mut decoder) = decoder_of(file.tracks.iter().enumerate().filter_map(|(at, t)| Some((at, Coded::matroska(t)?))))?;
+    let tracks = full_first(&file.tracks, |t| t.samples.is_empty());
+    let (track, mut decoder) = decoder_of(tracks.filter_map(|(at, t)| Some((at, Coded::matroska(t)?))))?;
     let mut sound = Heard::new(limit);
     for at in 0..file.tracks.get(track).map_or(0, |t| t.samples.len()) {
         let Ok(data) = file.read_sample(src, track, at) else { continue };
@@ -264,7 +261,8 @@ fn read_mp4(bytes: &Bytes, limit: Limit) -> Result<Pcm> {
     let file: &[u8] = bytes;
     let movie = kition_media_isobmff::open(file).map_err(|e| MediaError::Corrupt(e.to_string()))?;
     let coded = |t: &kition_media_isobmff::Track| t.audio().and_then(|audio| Coded::mp4(t.codec()?, audio.sample_rate, audio.channels));
-    let (track, mut decoder) = decoder_of(movie.tracks.iter().filter_map(|t| Some((t, coded(t)?))))?;
+    let tracks = full_first(&movie.tracks, |t| t.samples.is_empty());
+    let (track, mut decoder) = decoder_of(tracks.filter_map(|(_, t)| Some((t, coded(t)?))))?;
     // One sample for each channel is a sample of the file when it is not compressed; those that follow one
     // another are decoded together.
     let plain = coded(track).is_some_and(|sound| matches!(sound.codec, Codec::Pcm(_) | Codec::Alaw | Codec::Mulaw));
@@ -283,14 +281,21 @@ fn read_mp4(bytes: &Bytes, limit: Limit) -> Result<Pcm> {
         }
     }
     let mut pcm = sound.done()?;
-    if let Some(range) = presentation(&movie, &pcm) {
+    if let Some(range) = presentation(&movie, track, &pcm) {
         pcm.samples.copy_within(range.clone(), 0);
         pcm.samples.truncate(range.len());
     }
     Ok(pcm)
 }
 
-/// A decoder for the first track there is one for (a video's audio track follows its video track).
+/// The tracks of a film in its order, those that hold nothing last: an export leaves them out.
+fn full_first<T>(tracks: &[T], is_empty: fn(&T) -> bool) -> impl Iterator<Item = (usize, &T)> {
+    let those = move |empty| tracks.iter().enumerate().filter(move |(_, track)| is_empty(track) == empty);
+    those(false).chain(those(true))
+}
+
+/// A decoder for the first track there is one for (a video's audio track follows its video track): the one an
+/// export takes, too.
 fn decoder_of<T>(tracks: impl Iterator<Item = (T, Coded)>) -> Result<(T, PacketDecoder)> {
     for (track, coded) in tracks {
         match coded.decoder(Aac::Theirs) {

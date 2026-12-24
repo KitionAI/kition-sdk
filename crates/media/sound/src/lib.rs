@@ -3,11 +3,14 @@
 //! film from anywhere in it.
 //!
 //! - [`Coded`]: how a track is coded, taken from what an MP4, QuickTime or Matroska file says of it, and
-//!   the [`PacketDecoder`] for it. A kind of sound that is added here plays everywhere.
+//!   the [`PacketDecoder`] for it. A kind of sound that is added here is one both can decode.
 //! - [`FileReader`]: files of sound alone (MP3, FLAC, WAV, AIFF, CAF, AAC in ADTS, FLAC and Vorbis in
 //!   Ogg), packet after packet.
 //! - [`times`]: where the packets of a film belong. [`streams`]: AAC in ADTS and LATM. [`pcm`]: samples
 //!   that are not compressed.
+//!
+//! What belongs to a container stays with its reader: the edit of an MP4, and what Ogg and Matroska say an
+//! encoder added to Opus.
 //!
 //! AAC, Opus and AC-3 have decoders of our own; the others, and the readers of [`FileReader`], are those
 //! of symphonia (MPL-2.0, used unmodified). It gets to see only what [`claims`] let through, and where it
