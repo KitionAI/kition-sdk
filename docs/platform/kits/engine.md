@@ -155,7 +155,9 @@ The engine contract is specified member by member in
   document opened and after each request that may change what it uses, they
   ask the host for the families not asked for before and give the engine what
   it lends, before the next request runs. Before a command, the commands of a
-  batch or the steps of a plan run, they do the same with `command_fonts`.
+  batch or the steps of a plan run, they do the same with `command_fonts`; a
+  batch with operations that are no command is asked about as `model.batch`,
+  its request being the parameters.
   kition-headless passes the list before it asks for the first family, the
   page with it: an engine that picks its stand-ins among the families the host
   has MAY answer nothing until it got the list, and is asked again then. What a
@@ -180,7 +182,9 @@ The engine contract is specified member by member in
     MUST be cheap when nothing changed. It and `font_families()`, asked once a
     document opened and after each change, MUST name what the document needs
     before it is drawn; an engine that lays it out to find that out keeps the
-    layout for the drawing.
+    layout for the drawing. An engine that stores what it measured (the box of
+    a text that sizes itself) also names what a command's text needs, in
+    `command_fonts` (E9b): the page reads those files before the command runs.
   - `add_package_font(file, bytes)`: one of them, for every document of the
     process (the static `addPackageFont` on the class). `bytes` is empty when
     the file could not be read: the engine does without it and asks for the

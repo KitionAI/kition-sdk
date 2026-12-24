@@ -928,6 +928,19 @@ fn command_ops(request: &Value) -> Vec<(usize, String, Value)> {
         .collect()
 }
 
+/// What [`KitDocument::command_fonts`] is asked before a batch: each command it runs, and once the
+/// batch itself (`model.batch`, its request being the parameters) for operations that are no command.
+fn batch_fonts_asked(request: &Value) -> Vec<(&str, &Value)> {
+    let ops = request["ops"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let is_command = |op: &&Value| op["op"] == "command";
+    let mut asked: Vec<_> =
+        ops.iter().filter(is_command).filter_map(|op| Some((op["id"].as_str()?, op.get("params").unwrap_or(&Value::Null)))).collect();
+    if !ops.iter().all(|op| is_command(&op)) {
+        asked.push(("model.batch", request));
+    }
+    asked
+}
+
 /// An optional base64 parameter, decoded.
 fn base64_param(params: &Value, key: &str) -> Result<Option<Vec<u8>>, RpcError> {
     match params.get(key) {
@@ -1169,8 +1182,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         self.lend_for(file.as_deref());
         if method == "model.batch" {
             self.read_id_prefixes(index);
-            let commands = command_ops(&params);
-            self.borrow_command_fonts(index, commands.iter().map(|(_, command, given)| (command.as_str(), given)));
+            self.borrow_command_fonts(index, batch_fonts_asked(&params));
         }
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         let answer = match method {

@@ -54,15 +54,17 @@ const MAY_USE_FONTS: ReadonlySet<KitEngineRequest['method']> = new Set([
   'liveAccept',
 ])
 
-/** The commands a request runs, each with its parameters: one command's, a batch's, a plan's steps. */
+/**
+ * The commands a request runs, each with its parameters: one command's, a batch's (its operations
+ * that are no command as one, `model.batch`, with the whole request), a plan's steps.
+ */
 function commandsOf(request: KitEngineRequest): { command: string; params: unknown }[] {
   if (request.method === 'execute') return [{ command: request.command, params: request.params }]
+  const ops = request.method === 'modelBatch' && Array.isArray(request.request.ops) ? (request.request.ops as ({ op?: unknown; id?: unknown; params?: unknown } | null)[]) : []
+  const isCommand = (op: (typeof ops)[number]) => op?.op === 'command'
   const steps: unknown =
     request.method === 'modelBatch'
-      ? (request.request.ops as unknown[] | undefined)?.map((op) => {
-          const { op: kind, id, params } = (op ?? {}) as { op?: unknown; id?: unknown; params?: unknown }
-          return { command: kind === 'command' ? id : undefined, params }
-        })
+      ? [...ops.filter(isCommand).map((op) => ({ command: op!.id, params: op!.params })), ...(ops.every(isCommand) ? [] : [{ command: 'model.batch', params: request.request }])]
       : request.method === 'premiseRead' && request.name === 'plan'
         ? request.params.steps
         : undefined
@@ -212,10 +214,9 @@ export async function beforeRequest(request: KitEngineRequest) {
   } catch {
     return
   }
-  if (!uses.length) return fontsWithin(settleFonts(false), FONTS_NEXT_MS)
   // What it needs may be on its way.
   if (settling) await settling
-  await lendFonts(() => uses)
+  if (uses.length) await lendFonts(() => uses)
   await settleFonts(false)
 }
 

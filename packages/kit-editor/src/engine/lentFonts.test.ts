@@ -174,6 +174,9 @@ describe('a worker with an engine that takes lent fonts', () => {
       request: { ops: [{ op: 'set', id: 'n1' }, { op: 'command', id: 'page.addText', params: { fontFamily: 'FangSong' } }, { op: 'command', id: 'page.addText' }, null] },
     })
     expect(asked.at(-1)?.fontFamilies).toEqual([{ fontFamily: 'FangSong' }])
+    // Its operations that are no command are asked about once, as the batch they are in.
+    await beforeRequest({ method: 'modelBatch', request: { fontFamily: 'YouYuan', ops: [{ op: 'create', type: 'Text' }] } })
+    expect(asked.at(-1)?.fontFamilies).toEqual([{ fontFamily: 'YouYuan' }])
     await beforeRequest({ method: 'premiseRead', name: 'plan', params: { action: 'begin', steps: [{ command: 'page.addText', params: { fontFamily: 'LiSu' } }] } })
     expect(asked.at(-1)?.fontFamilies, 'the steps of a plan, which run on a copy').toEqual([{ fontFamily: 'LiSu' }])
   })

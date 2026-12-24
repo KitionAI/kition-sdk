@@ -97,14 +97,23 @@ describe('a worker with an engine that asks for its package’s fonts', () => {
     expect(read, 'each file once').toHaveLength(2)
   })
 
+  it('has a command wait for a file its text is measured with, however slow', async () => {
+    const { fonts, slow, run } = await opened('kit.packageFontsMeasured', 'Report', { 'Latin.ttf': 1, 'Song.ttf': 2 })
+    slow.set('Song.ttf', new Promise((resolve) => setTimeout(resolve, 400)))
+    await run({ text: '中文' })
+    expect(fonts.atCommand).toBe(2)
+  })
+
   it('goes on while a file is on its way, reads it once, and saves only when it is in', async () => {
-    const { fonts, read, slow, run, beforeRequest, afterRequest } = await opened('kit.packageFontsSlow', 'Report', { 'Latin.ttf': 1, 'Song.ttf': 2 })
+    const { fonts, read, slow, beforeRequest, afterRequest } = await opened('kit.packageFontsSlow', 'Report', { 'Latin.ttf': 1, 'Song.ttf': 2 })
     let arrive = () => {}
     slow.set('Song.ttf', new Promise((resolve) => (arrive = resolve)))
-    await run({ text: '中文' })
-    expect(fonts.atCommand, 'the command did not wait for it').toBe(1)
-    await run({ text: '更多' })
+    const { handle } = await import('./kitEngine.worker')
+    // A change nobody asked the engine about before (another editor's), then a frame.
+    await handle({ method: 'execute', command: 'text.insert', params: { text: '中文' } })
+    await afterRequest({ method: 'execute', command: 'text.insert', params: { text: '中文' } })
     await afterRequest({ method: 'info' })
+    expect(fonts.given, 'neither waited for it').toHaveLength(1)
     expect(read, 'it is read once').toEqual(['Latin.ttf', 'Song.ttf'])
     const saving = beforeRequest({ method: 'save' }).then(() => fonts.given.length)
     arrive()

@@ -270,6 +270,18 @@ fn what_a_command_needs_is_lent_before_it_runs() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// A batch's operations that are no command can create text too: they are asked about as the batch.
+#[test]
+fn a_batch_is_asked_about_command_by_command_and_once_for_the_rest() {
+    let command = json!({"op": "command", "id": "grid.set", "params": {"grey": INK}});
+    let create = json!({"op": "create", "type": "Text", "props": {"text": "a"}});
+    let only_commands = json!({"documentId": "a", "ops": [command]});
+    assert_eq!(batch_fonts_asked(&only_commands), [("grid.set", &json!({"grey": INK}))]);
+    let mixed = json!({"documentId": "a", "ops": [create, command, create]});
+    assert_eq!(batch_fonts_asked(&mixed), [("grid.set", &json!({"grey": INK})), ("model.batch", &mixed)]);
+    assert!(batch_fonts_asked(&json!({"documentId": "a"})).is_empty());
+}
+
 /// One failed answer (a host still starting, a file busy for a moment) must not cost the document
 /// its fonts for as long as the kit runs.
 #[test]
