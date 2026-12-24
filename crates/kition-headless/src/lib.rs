@@ -31,7 +31,7 @@ mod test_support;
 pub use folder::HostFolder;
 pub use kition_kit_server::{EmbeddedKdmState, FileIdentity};
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -432,23 +432,72 @@ pub struct Headless<D> {
 }
 
 /// What a host that serves `fonts` (Kit Process Protocol section 5.1a) was asked for: the
-/// families it can lend once, then each family a document uses once. The engine keeps what it
-/// was given for the life of the process, as the page's does.
+/// families it can lend once, then each family a document uses once ([`kition_kit::fonts::Asked`]).
+/// The engine keeps what it was given for the life of the process, as the page's does.
 #[derive(Default)]
 struct LentFonts {
     listed: bool,
-    asked: BTreeSet<kition_kit::fonts::FontUse>,
+    /// How often the host failed to list its families; it is asked as often as for a font.
+    list_failures: u8,
+    asked: kition_kit::fonts::Asked,
+}
+
+impl LentFonts {
+    /// Asks `host` for those of `uses` it was not asked for, and gives the engine what it lends,
+    /// all at once (engine contract E9b). The first time it also tells the engine which families
+    /// the host can lend. A host that fails is a host that lends nothing: the text keeps the kit's
+    /// own fonts, and the next use asks again.
+    fn lend<D: KitDocument>(&mut self, host: Option<&Host>, uses: &[kition_kit::fonts::FontUse]) {
+        let Some(host) = host.filter(|host| host.serves(HOST_SERVICE_FONTS)) else { return };
+        if !self.listed && self.list_failures < kition_kit::fonts::Asked::TRIES {
+            match host.request::<FontsList>(&Empty {}) {
+                Ok(list) => {
+                    self.listed = true;
+                    D::set_font_families(&list.font_families);
+                }
+                Err(_) => self.list_failures += 1,
+            }
+        }
+        let wanted = self.asked.take(uses);
+        if wanted.is_empty() {
+            return;
+        }
+        let Ok(answer) = host.request::<FontsMatch>(&FontsMatchParams { font_families: wanted.clone() }) else {
+            self.asked.failed(&wanted);
+            return;
+        };
+        // Each file once, with the faces lent from it: a collection's faces share its bytes.
+        let mut lent: Vec<(String, u64, Vec<u32>)> = Vec::new();
+        for face in answer.faces {
+            match lent.iter_mut().find(|(font, ..)| *font == face.font) {
+                Some((_, _, indices)) => indices.push(face.index),
+                None => lent.push((face.font, face.byte_length, vec![face.index])),
+            }
+        }
+        // A file too large to read is not one the host failed: asking again would not change it.
+        lent.retain(|(_, byte_length, _)| *byte_length <= LENT_FONT_LIMIT);
+        let asked = lent.len();
+        let files: Vec<kition_kit::fonts::FontFile> = lent
+            .into_iter()
+            .filter_map(|(font, byte_length, indices)| {
+                Some(kition_kit::fonts::FontFile { bytes: read_lent_font(host, &font, byte_length)?, indices })
+            })
+            .collect();
+        if files.len() < asked {
+            self.asked.failed(&wanted);
+        }
+        if !files.is_empty() {
+            D::add_fonts(files);
+        }
+    }
 }
 
 /// The most bytes one lent font file may have: a font collection larger than this is not read.
 const LENT_FONT_LIMIT: u64 = 256 << 20;
 
 /// The whole font file `font` names (`fonts.read`, chunk by chunk), or `None` when the host
-/// fails a read or the file is larger than [`LENT_FONT_LIMIT`].
+/// fails a read. The caller leaves out a file larger than [`LENT_FONT_LIMIT`].
 fn read_lent_font(host: &Host, font: &str, byte_length: u64) -> Option<Vec<u8>> {
-    if byte_length > LENT_FONT_LIMIT {
-        return None;
-    }
     let mut bytes = Vec::with_capacity(usize::try_from(byte_length).ok()?);
     while (bytes.len() as u64) < byte_length {
         let length = (byte_length - bytes.len() as u64).min(FILE_CHUNK as u64);
@@ -1020,46 +1069,20 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         }
     }
 
-    /// Asks a host that serves `fonts` for what document `index` uses and has not been asked for,
-    /// and gives the engine what it lends, all at once (engine contract E9b): once the document
-    /// opened and after each command that changed it, as the page's editor does. The first time
-    /// it also tells the engine which families the host can lend. A host that fails is a host
-    /// that lends nothing: the document is laid out with the kit's own fonts.
+    /// Has the host lend what document `index` uses and it was not asked for ([`LentFonts::lend`]):
+    /// once the document opened and after each command that changed it, as the page's editor does.
     fn borrow_fonts(&mut self, index: usize) {
-        let Some(host) = self.host.clone().filter(|host| host.serves(HOST_SERVICE_FONTS)) else { return };
-        if !self.fonts.listed {
-            self.fonts.listed = true;
-            if let Ok(list) = host.request::<FontsList>(&Empty {}) {
-                D::set_font_families(&list.font_families);
-            }
-        }
         let Some(open) = self.docs.get(index) else { return };
-        let wanted = kition_kit::fonts::not_asked(&open.doc.font_families(), &self.fonts.asked);
-        if wanted.is_empty() {
-            return;
-        }
-        self.fonts.asked.extend(wanted.iter().cloned());
-        let Ok(answer) = host.request::<FontsMatch>(&FontsMatchParams { font_families: wanted }) else { return };
-        // Each file once, with the faces lent from it: a collection's faces share its bytes.
-        let mut order: Vec<String> = Vec::new();
-        let mut indices: HashMap<String, Vec<u32>> = HashMap::new();
-        let mut lengths: HashMap<String, u64> = HashMap::new();
-        for face in answer.faces {
-            if !indices.contains_key(&face.font) {
-                order.push(face.font.clone());
-            }
-            indices.entry(face.font.clone()).or_default().push(face.index);
-            lengths.insert(face.font, face.byte_length);
-        }
-        let files: Vec<kition_kit::fonts::FontFile> = order
-            .into_iter()
-            .filter_map(|font| {
-                let bytes = read_lent_font(&host, &font, lengths.get(&font).copied().unwrap_or(0))?;
-                Some(kition_kit::fonts::FontFile { bytes, indices: indices.remove(&font).unwrap_or_default() })
-            })
-            .collect();
-        if !files.is_empty() {
-            D::add_fonts(files);
+        self.fonts.lend::<D>(self.host.as_ref(), &open.doc.font_families());
+    }
+
+    /// Has the host lend what `commands` on document `index` need while they run
+    /// (`KitDocument::command_fonts`), before any of them does.
+    fn borrow_command_fonts<'a>(&mut self, index: usize, commands: impl IntoIterator<Item = (&'a str, &'a Value)>) {
+        let Some(open) = self.docs.get(index) else { return };
+        let uses: Vec<_> = commands.into_iter().flat_map(|(command, params)| open.doc.command_fonts(command, params)).collect();
+        if !uses.is_empty() {
+            self.fonts.lend::<D>(self.host.as_ref(), &uses);
         }
     }
 
@@ -1104,6 +1127,8 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         self.lend_for(file.as_deref());
         if method == "model.batch" {
             self.read_id_prefixes(index);
+            let commands = command_ops(&params);
+            self.borrow_command_fonts(index, commands.iter().map(|(_, command, given)| (command.as_str(), given)));
         }
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         let answer = match method {
@@ -1425,6 +1450,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             ));
         }
         self.lend_for(open.file.as_deref());
+        self.borrow_command_fonts(index, [(command, &params)]);
         let run_as = self.run_as;
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         // Outputs nobody took are dropped, not kept for as long as the document is open.
@@ -2097,6 +2123,10 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     // The step runs as `command.execute` runs it for the agent, and fails as it
                     // would: its own error, which names the step (`data.step`).
                     let gate = CommandGate::new(&self.kit, plan.doc.commands(), Role::Agent).with_id_prefixes(self.id_prefixes.as_ref());
+                    let uses = plan.doc.command_fonts(command, &given);
+                    if !uses.is_empty() {
+                        self.fonts.lend::<D>(self.host.as_ref(), &uses);
+                    }
                     // The step runs for whom the run does (`command.execute` with origin `agent`): a
                     // write that checks its caller (a comment's author) plans as it will run.
                     let result = execute_gated(gate, &mut plan.doc, self.run_as, command, given, &agent_origin(None))

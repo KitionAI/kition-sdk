@@ -129,13 +129,16 @@ has no `wantsFonts`); `KitEngine.onFonts` tells the page after each one.
 
 Lent fonts ([engine contract](../kits/engine.md) E9b, optional) are
 `fontFamilies()` on the document, the families it uses as JSON
-`[{ fontFamily, weight?, italic? }]`, and two statics on the class:
+`[{ fontFamily, weight?, italic? }]`, `commandFonts(command, params)` beside it,
+in the same form the fonts a command with those JSON parameters needs while it
+runs and the engine has not got, and two statics on the class:
 `addFonts(bytes, lengths, faces)`, the font files the host lent, each once,
 one after another, with each file's length and each file's face indices in
 turn, every list ended by `-1` (`[-1]` alone: every face of the file), all in
 one call; and `setFontFamilies(json)`, the families the
 host can lend (`[{ fontFamily, localName? }]`). `export_kit_document!` adds all
-three from `KitDocument::font_families`, `add_fonts` and `set_font_families`.
+four from `KitDocument::font_families`, `command_fonts`, `add_fonts` and
+`set_font_families`.
 
 Commands must include `edit.undo` and `edit.redo`; the shared frame's Undo and
 Redo call them. Under engine contract 2 they take an optional `scope` (`"person"`

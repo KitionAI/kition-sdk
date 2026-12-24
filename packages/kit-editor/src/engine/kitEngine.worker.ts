@@ -53,20 +53,37 @@ const MAY_USE_FONTS: ReadonlySet<KitEngineRequest['method']> = new Set([
   'liveAccept',
 ])
 
+/** The commands a request runs, each with its parameters: one command's, a batch's, a plan's steps. */
+function commandsOf(request: KitEngineRequest): { command: string; params: unknown }[] {
+  if (request.method === 'execute') return [{ command: request.command, params: request.params }]
+  const steps: unknown =
+    request.method === 'modelBatch'
+      ? (request.request.ops as unknown[] | undefined)?.map((op) => {
+          const { op: kind, id, params } = (op ?? {}) as { op?: unknown; id?: unknown; params?: unknown }
+          return { command: kind === 'command' ? id : undefined, params }
+        })
+      : request.method === 'premiseRead' && request.name === 'plan'
+        ? request.params.steps
+        : undefined
+  if (!Array.isArray(steps)) return []
+  return (steps as ({ command?: unknown; params?: unknown } | null)[]).flatMap((step) => (typeof step?.command === 'string' ? [{ command: step.command, params: step.params }] : []))
+}
+
 /**
- * Lends the engine the fonts the document uses and was not lent yet (E9b), before the worker takes
- * its next request; the page hears how many faces were added, to draw again.
+ * Lends the engine the fonts `uses` names on the open document that it was not lent yet (E9b); the
+ * page hears how many faces were added, to draw again.
  */
-async function lendDocumentFonts() {
+async function lendFonts(uses: (open: KitModuleDocument) => ReturnType<typeof parseFontUses> | null) {
   const open = doc
-  if (!lendsFonts || !fontHooks || !open || typeof open.fontFamilies !== 'function') return
-  let uses: ReturnType<typeof parseFontUses>
+  if (!lendsFonts || !fontHooks || !open) return
+  let wanted: ReturnType<typeof uses>
   try {
-    uses = parseFontUses(open.fontFamilies())
+    wanted = uses(open)
   } catch {
     return
   }
-  const added = await lentFonts.lend(uses, fontHooks)
+  if (!wanted) return
+  const added = await lentFonts.lend(wanted, fontHooks)
   if (added > 0) post({ lentFaces: added })
 }
 
@@ -75,9 +92,23 @@ export function askFontsWith(ask: KitFontAsk) {
   lentFonts = new LentFonts(ask)
 }
 
-/** Runs what follows a request: the fonts it made the document use, once it opened or changed. Exported for tests. */
+/** Runs what comes before a request: the fonts its commands need while they run. Exported for tests. */
+export async function beforeRequest(request: KitEngineRequest) {
+  const commands = commandsOf(request)
+  if (!commands.length) return
+  await lendFonts((open) => {
+    if (typeof open.commandFonts !== 'function') return null
+    const uses = commands.flatMap(({ command, params }) => parseFontUses(open.commandFonts!(command, JSON.stringify(params ?? {}))))
+    return uses.length ? uses : null
+  })
+}
+
+/**
+ * Runs what follows a request: the fonts it made the document use, once it opened or changed, before
+ * the worker takes its next request. Exported for tests.
+ */
 export async function afterRequest(request: KitEngineRequest) {
-  if (MAY_USE_FONTS.has(request.method)) await lendDocumentFonts()
+  if (MAY_USE_FONTS.has(request.method)) await lendFonts((open) => (typeof open.fontFamilies === 'function' ? parseFontUses(open.fontFamilies()) : null))
 }
 /**
  * The file name the document was opened or made with. Saves pass it to the engine, which picks
@@ -1285,12 +1316,14 @@ self.onmessage = (event: MessageEvent<{ id: number; request: KitEngineRequest } 
   // The page's answer to a `lendFonts` event: the worker is waiting for it inside the queue.
   if ('lentFonts' in event.data) {
     const { id, ...answer } = event.data.lentFonts
-    fontAnswers.get(id)?.({ fontFamilies: answer.fontFamilies, faces: answer.faces ?? [] })
+    fontAnswers.get(id)?.({ fontFamilies: answer.fontFamilies, faces: answer.faces ?? [], failed: answer.failed })
     fontAnswers.delete(id)
     return
   }
   const { id, request } = event.data
   queue = queue.then(async () => {
+    // The fonts the host lends for what the request's commands draw or write (E9b).
+    await beforeRequest(request)
     try {
       const { value, transfer = [] } = await handle(request)
       self.postMessage({ id, ok: true, value } satisfies KitEngineResponse, transfer)

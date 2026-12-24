@@ -269,6 +269,13 @@
    "why": "Sync between the KDM states of a session."
   },
   {
+   "match": "crates/kition-fontbook/**",
+   "read": [
+    "platform/kits/engine.md"
+   ],
+   "why": "Which font draws a family's text (E9b)."
+  },
+  {
    "match": "crates/kition-kit-host/**",
    "read": [
     "platform/kits/host.md",

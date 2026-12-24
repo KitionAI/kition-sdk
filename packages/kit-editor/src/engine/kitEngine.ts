@@ -172,8 +172,8 @@ export type KitEngineEvent =
   | { lendFonts: { id: number; list: boolean; fontFamilies: KitFontUse[] } }
   | { lentFaces: number }
 
-/** The page's answer to a `lendFonts` event: what the host lent (nothing when it lends no fonts or failed). */
-export type KitFontsAnswer = { lentFonts: { id: number; fontFamilies?: KitFontFamilyEntry[]; faces?: KitLentFace[] } }
+/** The page's answer to a `lendFonts` event: what the host lent (nothing when it lends no fonts), and whether it `failed` to answer. */
+export type KitFontsAnswer = { lentFonts: { id: number; fontFamilies?: KitFontFamilyEntry[]; faces?: KitLentFace[]; failed?: boolean } }
 
 /** Where the page gets the fonts the host lends (the Kit UI protocol's `lend-fonts`, section 7o). */
 export type KitFonts = {
@@ -312,8 +312,12 @@ export class KitEngine {
     const answer: KitFontsAnswer['lentFonts'] = { id: request.id, faces: [] }
     const transfer: Transferable[] = []
     if (this.fonts) {
-      if (request.list) answer.fontFamilies = await this.fonts.list().catch(() => [])
-      if (request.fontFamilies.length) answer.faces = await this.fonts.match(request.fontFamilies).catch(() => [])
+      const failed = () => {
+        answer.failed = true
+        return undefined
+      }
+      if (request.list) answer.fontFamilies = await this.fonts.list().catch(failed)
+      if (request.fontFamilies.length) answer.faces = (await this.fonts.match(request.fontFamilies).catch(failed)) ?? []
       for (const face of answer.faces ?? []) if (!transfer.includes(face.bytes)) transfer.push(face.bytes)
     }
     this.worker.postMessage({ lentFonts: answer } satisfies KitFontsAnswer, transfer)

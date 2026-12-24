@@ -1275,6 +1275,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kition-fontbook"
+version = "0.2.12"
+dependencies = [
+ "kition-fontbook",
+ "ttf-parser",
+]
+
+[[package]]
 name = "kition-headless"
 version = "0.2.12"
 dependencies = [
@@ -1340,6 +1348,7 @@ version = "0.2.12"
 dependencies = [
  "fontdb",
  "hex",
+ "kition-fontbook",
  "kition-kdm",
  "kition-kit-process-protocol",
  "kition-package",
@@ -1352,6 +1361,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "ttf-parser",
 ]
 
 [[package]]

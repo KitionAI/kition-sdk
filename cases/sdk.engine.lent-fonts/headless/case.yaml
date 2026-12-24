@@ -1,0 +1,16 @@
+format: 1
+id: sdk.engine.lent-fonts/headless
+feature: sdk.engine.lent-fonts
+intent: >-
+  A headless kit is lent what a document uses once it opened, what a command needs before the command runs
+  and what it made the document use after it, each family once; a host that failed to list, match or read is
+  asked again on the next change; a host that lends no fonts is never asked.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: fonts made in code (kition-fontbook testing), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: "font_tests::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

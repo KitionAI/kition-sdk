@@ -1802,15 +1802,19 @@ them (engine contract E9b); a page reads no font of the machine itself.
 - `host/matchFonts { fontFamilies: [{ fontFamily, weight?, italic? }] }`
   answers `{ faces: [{ bytes, fontFamily, weight, italic, index }] }`: for
   each family, every face when it asks for no weight and no slant, else the
-  nearest one; `bytes` is the whole font file, transferred (faces of one
-  collection share one `ArrayBuffer`, so the file crosses once), and `index`
-  the face's in a collection.
+  nearest one; `bytes` is the font file, transferred, and `index` the face's
+  in it. Of a collection a host lends the one face as a font file of its own
+  (`index` 0) when that is smaller; the faces of a collection lent whole share
+  one `ArrayBuffer`, so the file crosses once.
 - kit-editor asks once a document opened and after each request that may
   change what it uses (a command, a tool, a batch, an import or merge of
   changes), for the families the document uses and has not asked for, and
   gives the engine what the host lends in one `addFonts` call before the
   engine runs the next request; the first time it also asks `host/listFonts`.
-  A failure lends nothing: the document keeps the kit's own fonts.
+  Before a command, the commands of a batch or the steps of a plan run, it asks
+  the same way for the fonts they need while they run (`commandFonts`).
+  A failure lends nothing: the document keeps the kit's own fonts, and what
+  failed is asked for again the next time it is used, three times in all.
   `KitEngine.onFonts` tells the page once the faces are in, and `KitCanvas`
   draws again.
 - A host lends the page the same fonts it lends its headless kits (Kit Process

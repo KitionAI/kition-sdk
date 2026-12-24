@@ -1,0 +1,16 @@
+format: 1
+id: sdk.engine.lent-fonts/host
+feature: sdk.engine.lent-fonts
+intent: >-
+  A host lends one face of a collection as a font file of its own, the same bytes in any size of read, and
+  the collection whole when its faces are no smaller apart or its directory is damaged; a font is read by its
+  id on the connection and never by a path.
+layer: gate
+dimension: performance
+source: { kind: synthetic, from: fonts made in code (kition-fontbook testing), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit-host, filter: "fonts::tests::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

@@ -1,0 +1,43 @@
+#![forbid(unsafe_code)]
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
+//! The fonts a Kition engine draws with, in one place for every kit: the faces a kit ships, and
+//! the faces its host lends out of the fonts installed where it runs (engine contract E9b). An
+//! engine never looks for a font itself (E22).
+//!
+//! A [`Fontbook`] keeps them for the life of the process and answers which face text in a family
+//! is drawn with ([`Fontbook::find`]):
+//!
+//! 1. a face the host lent whose family has that name, in any language ("宋体" and "SimSun" name
+//!    one font);
+//! 2. else a face the kit ships under that name.
+//!
+//! A character no face of the family has is drawn with a face the kit ships
+//! ([`Fontbook::shipped_for`]), never with one the host lent: lent faces are there for the text that
+//! names them, so what a document looks like never depends on what another document, opened
+//! earlier in the same process, asked for.
+//!
+//! The book names faces and says what they hold ([`Face`]). Shaping, line breaking, drawing and
+//! writing a font into a file stay with the kit, which reads the face's file ([`Face::data`],
+//! [`Face::index`]) with the parser it lays out with.
+//!
+//! ```
+//! use kition_fontbook::Fontbook;
+//! use kition_fontbook::testing::TestFont;
+//!
+//! static BOOK: Fontbook = Fontbook::new();
+//!
+//! let song = TestFont::new("SimSun").named("宋体").chars("中文").build();
+//! assert_eq!(BOOK.lend(vec![(song, vec![])]), 1);
+//! let found = BOOK.find("宋体", 700, false).unwrap();
+//! assert_eq!(found.face.family(), "SimSun");
+//! assert!(found.embolden, "the family has no bold face: its regular one is drawn bolder");
+//! assert!(BOOK.shipped_for('中').is_none(), "a lent face draws only text that names it");
+//! ```
+
+mod book;
+mod face;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+
+pub use book::{Family, Fontbook, Found};
+pub use face::Face;

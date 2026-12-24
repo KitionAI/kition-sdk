@@ -4,10 +4,11 @@
  * and after each request that may change what it uses, the worker asks the engine which families
  * the document uses (`fontFamilies()`), asks the page for those it has not asked for (the page
  * asks the host, `host/matchFonts`), and gives the engine every file the host lent in one call
- * (`addFonts`), before it answers the next request. The first time it also tells the engine which
- * families the host can lend (`setFontFamilies`), what its font pickers offer. kition-headless does
- * the same with the Kit Process Protocol's `fonts.*`, so the page and an agent's headless kit lay
- * the document out with the same faces (KHP A26).
+ * (`addFonts`), before it answers the next request. A command that needs a font while it runs says
+ * so before it does (`commandFonts()`). The first time it also tells the engine which families the
+ * host can lend (`setFontFamilies`), what its font pickers offer. kition-headless does the same with
+ * the Kit Process Protocol's `fonts.*`, so the page and an agent's headless kit lay the document
+ * out with the same faces (KHP A26).
  */
 
 import type { KitFontFamilyEntry, KitFontUse, KitLentFace } from '@kition/kit-ui-protocol'
@@ -18,8 +19,11 @@ export type KitFontHooks = {
   setFontFamilies: ((families: string) => void) | null
 }
 
-/** One round trip to the page: the families the host can lend when `list`, and the faces it lends for `fontFamilies`. */
-export type KitFontAsk = (request: { list: boolean; fontFamilies: KitFontUse[] }) => Promise<{ fontFamilies?: KitFontFamilyEntry[]; faces: KitLentFace[] }>
+/**
+ * One round trip to the page: the families the host can lend when `list`, and the faces it lends
+ * for `fontFamilies`. `failed` when the host did not answer: what was asked may be asked again.
+ */
+export type KitFontAsk = (request: { list: boolean; fontFamilies: KitFontUse[] }) => Promise<{ fontFamilies?: KitFontFamilyEntry[]; faces: KitLentFace[]; failed?: boolean }>
 
 /** A family's key: what makes two uses the same ask. */
 function key(font: KitFontUse) {
@@ -67,17 +71,26 @@ export function packFaces(faces: readonly KitLentFace[]) {
   return { bytes, lengths, faces: Int32Array.from(list) }
 }
 
-/** What one worker asked its page for: the families it can lend once, then each family once. */
+/** How often one use is asked for while the page or the host fails (`kition_kit::fonts::Asked::TRIES`). */
+const TRIES = 3
+
+/**
+ * What one worker asked its page for: the families it can lend once, then each family once, and one
+ * the page or the host failed to answer again the next time it is used, `TRIES` times in all.
+ */
 export class LentFonts {
   private listed = false
+  /** Each use that was asked for and need not be again. */
   private readonly asked = new Set<string>()
+  /** How often each use failed. */
+  private readonly failures = new Map<string, number>()
 
   constructor(private readonly ask: KitFontAsk) {}
 
   /**
    * Lends the engine what `uses` has that was not asked for yet; resolves once the engine has it
    * (or the page lent nothing). A page or host that fails lends nothing: the document keeps the
-   * kit's own fonts. Answers how many faces the engine added.
+   * kit's own fonts, and the next use asks again. Answers how many faces the engine added.
    */
   async lend(uses: readonly KitFontUse[], hooks: KitFontHooks): Promise<number> {
     const wanted: KitFontUse[] = []
@@ -94,8 +107,9 @@ export class LentFonts {
     try {
       answer = await this.ask({ list, fontFamilies: wanted })
     } catch {
-      return 0
+      answer = { faces: [], failed: true }
     }
+    if (answer.failed) this.failed(wanted, list && !answer.fontFamilies)
     if (list && answer.fontFamilies) {
       try {
         hooks.setFontFamilies?.(JSON.stringify(answer.fontFamilies))
@@ -110,5 +124,16 @@ export class LentFonts {
     } catch {
       return 0
     }
+  }
+
+  /** The host did not answer for `uses` (or for its list): they are asked for again, `TRIES` times in all. */
+  private failed(uses: readonly KitFontUse[], list: boolean) {
+    const again = (id: string) => {
+      const count = (this.failures.get(id) ?? 0) + 1
+      this.failures.set(id, count)
+      return count < TRIES
+    }
+    for (const id of uses.map(key)) if (again(id)) this.asked.delete(id)
+    if (list && again('')) this.listed = false
   }
 }

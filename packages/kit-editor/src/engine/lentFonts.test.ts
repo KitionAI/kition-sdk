@@ -55,6 +55,31 @@ describe('lent fonts', () => {
     expect(added).toEqual([])
   })
 
+  it('asks again for what the host failed to answer, three times in all, and for nothing it answered', async () => {
+    const asked: Parameters<KitFontAsk>[0][] = []
+    let answers = 0
+    const fonts = new LentFonts(async (request) => {
+      asked.push(request)
+      answers += 1
+      if (answers === 1) throw new Error('the host is starting')
+      return answers === 2 ? { faces: [], failed: true } : { fontFamilies: [], faces: request.fontFamilies.map(() => face([1])) }
+    })
+    const { hooks, added, lists } = engine()
+    const song = { fontFamily: 'Test Song' }
+    expect(await fonts.lend([song], hooks)).toBe(0)
+    expect(await fonts.lend([song], hooks)).toBe(0)
+    expect(await fonts.lend([song], hooks)).toBe(1)
+    expect(asked, 'the list with it, since that failed too').toEqual([1, 2, 3].map(() => ({ list: true, fontFamilies: [song] })))
+    expect([added.length, lists.length]).toEqual([1, 1])
+    await fonts.lend([song], hooks)
+    expect(asked, 'answered: never again').toHaveLength(3)
+
+    const broken = vi.fn<KitFontAsk>(async () => ({ faces: [], failed: true }))
+    const never = new LentFonts(broken)
+    for (let i = 0; i < 6; i++) await never.lend([song], { ...hooks, setFontFamilies: null })
+    expect(broken, 'a host that keeps failing is left alone').toHaveBeenCalledTimes(3)
+  })
+
   it('reads only well-formed uses from the engine', () => {
     expect(parseFontUses('[{"fontFamily":"SimSun"},{"fontFamily":"Calibri","weight":700,"italic":true},{"weight":400},{"fontFamily":""},7]')).toEqual([
       { fontFamily: 'SimSun' },
@@ -109,5 +134,47 @@ describe('a worker with an engine that takes lent fonts', () => {
     const render = { method: 'render', x: 0, y: 0, scale: 1, width: 1, height: 1 } as const
     await afterRequest(render)
     expect(asked).toHaveLength(2)
+  })
+
+  it('lends what a command needs before it runs, for one command, for a batch and for a plan', async () => {
+    const manifest: KitModuleManifest = {
+      kitId: 'kit.commandFonts',
+      base: pathToFileURL(path.join(import.meta.dirname, 'fixtures') + '/').href,
+      module: 'lent_fonts_engine',
+      documentClass: 'FontedDocument',
+      runtime: 'ts-worker',
+    }
+    const { afterRequest, askFontsWith, beforeRequest, handle } = await import('./kitEngine.worker')
+    const asked: Parameters<KitFontAsk>[0][] = []
+    askFontsWith(async (request) => {
+      asked.push(request)
+      return { faces: request.fontFamilies.map((font) => ({ bytes: new Uint8Array([1]).buffer, fontFamily: font.fontFamily, weight: 400, italic: false, index: 0 })) }
+    })
+    const open = { method: 'open', manifest, name: 'a.notes', bytes: new TextEncoder().encode('SimSun').buffer as ArrayBuffer, lent: null, lendsFonts: true } as const
+    await beforeRequest(open)
+    await handle(open)
+    await afterRequest(open)
+    const module = (await loadKitModule(manifest)) as unknown as { lent: { added: unknown[]; atCommand: number[] } }
+    const before = module.lent.added.length
+
+    const add = { method: 'execute', command: 'page.addText', params: { fontFamily: 'KaiTi' } } as const
+    await beforeRequest(add)
+    await handle(add)
+    expect(asked.at(-1)?.fontFamilies).toEqual([{ fontFamily: 'KaiTi' }])
+    expect(module.lent.atCommand.at(-1), 'the engine had the font when the command ran').toBe(before + 1)
+
+    // A command that names no font, or one the engine was lent, asks for nothing.
+    const count = asked.length
+    await beforeRequest({ method: 'execute', command: 'notes.anything', params: {} })
+    await beforeRequest(add)
+    expect(asked).toHaveLength(count)
+
+    await beforeRequest({
+      method: 'modelBatch',
+      request: { ops: [{ op: 'set', id: 'n1' }, { op: 'command', id: 'page.addText', params: { fontFamily: 'FangSong' } }, { op: 'command', id: 'page.addText' }, null] },
+    })
+    expect(asked.at(-1)?.fontFamilies).toEqual([{ fontFamily: 'FangSong' }])
+    await beforeRequest({ method: 'premiseRead', name: 'plan', params: { action: 'begin', steps: [{ command: 'page.addText', params: { fontFamily: 'LiSu' } }] } })
+    expect(asked.at(-1)?.fontFamilies, 'the steps of a plan, which run on a copy').toEqual([{ fontFamily: 'LiSu' }])
   })
 })

@@ -107,7 +107,7 @@ is](layers.md) lists each with its job and the dependencies between them.
 | Consumers | `kition-env` | `script`, `extensions` |
 | Hosts | `kition-cli`, `kition-kits`, `kition-kits-http`, `kition-kit-host`, `kition-http-guard`, `kition-open-token`, `kition-license` | `kition` (`@kition/cli`), `embed`, `embed-server`, `gateway-page`, `kit-host`, `kit-dev-host`, `sdk` |
 | Host protocols | `kition-kit-process-protocol`, `kition-kit-server`, `kition-headless`, `kition-sync-protocol` | `kit-ui-protocol`, `sync` |
-| The kit | `kition-kit`, `kition-office-core`, `media`, `kition-kit-mock`, `kition-convergence` | `kit-editor` |
+| The kit | `kition-kit`, `kition-fontbook`, `kition-office-core`, `media`, `kition-kit-mock`, `kition-convergence` | `kit-editor` |
 | The Kit Data Model | `kition-kdm` | `kdm` |
 | The file and the host's store | `kition-container`, `kition-package`, `kition-document-store` | none |
 

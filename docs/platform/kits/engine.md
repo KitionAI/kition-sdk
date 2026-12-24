@@ -113,31 +113,48 @@ The engine contract is specified member by member in
 - **E9b** *Lent fonts.* The fonts installed where the host runs reach an
   engine only as the host lends them; an engine never looks for a font
   itself (E22). An engine that lays out text with the families a document
-  names MAY implement three hooks of `KitDocument`, which
-  `export_kit_document!` exports as `fontFamilies()` on the document and the
-  statics `addFonts(bytes, lengths, faces)` and `setFontFamilies(json)` on
-  its class:
+  names MAY implement four hooks of `KitDocument`, which
+  `export_kit_document!` exports as `fontFamilies()` and
+  `commandFonts(command, params)` on the document and the statics
+  `addFonts(bytes, lengths, faces)` and `setFontFamilies(json)` on its class:
   - `font_families()`: the families the document uses, as it stores their
     names, each with the `weight` and `italic` it asks for when it asks for
     one (`kition_kit::fonts::FontUse`).
+  - `command_fonts(command, params)`: the fonts a command needs while it runs
+    and the engine has not got. The host lends them before the command runs.
+    A command that draws, measures or writes text in a family the document
+    does not use yet answers it here (`page.addText` with a `fontFamily`),
+    since it could only refuse the family or draw another one otherwise. It
+    reads the document and changes nothing, and answers nothing for
+    parameters it cannot read. A command that only stores a family's name
+    needs none: `font_families()` is asked after it.
   - `add_fonts(files)`: the font files the host lent, each file once with the
     indices of its faces to add, for every document of the process, **all at
     once**: a lookup sees the whole batch or none of it,
     never a family with only some of its styles (which would resolve, and be
     cached as, a synthesized bold or italic). A face the host lent comes
-    before a face the kit ships under the same name. From its next call on
+    before a face the kit ships under the same name, and draws only text that
+    names its family: a character another family lacks is drawn with a face
+    the kit ships, so a document looks the same whatever was open before it.
+    A face lent before may come again and is skipped. From its next call on
     the engine lays out with the new faces, as E9 requires.
   - `set_font_families(families)`: the families the host can lend, each with
     its name in the person's language when the font has one; the kit's font
     pickers offer them beside its own. Choosing one is a command like any
     other, and its files are lent after the command ran.
 
+  `kition-fontbook` keeps the faces and follows these rules for a kit: names in
+  any language, the nearest style and what it lacks, the batch, the faces of a
+  collection, the licence to embed. A kit uses it rather than a list of its own.
+
   The page's editor (Kit UI protocol section 7o) and `kition-headless` (Kit
   Process Protocol section 5.1a) drive these hooks the same way: once a
   document opened and after each request that may change what it uses, they
   ask the host for the families not asked for before and give the engine what
-  it lends, before the next request runs. The first time, they also pass the
-  list. So a page and an agent's headless kit served by the same host lay a
+  it lends, before the next request runs. Before a command, the commands of a
+  batch or the steps of a plan run, they do the same with `command_fonts`. The
+  first time, they also pass the list. What a host failed to answer is asked
+  for again the next time it is used, three times in all. So a page and an agent's headless kit served by the same host lay a
   document out with the same faces (KHP A26). A host that lends no fonts (a
   server, the conformance checks, CI) leaves the engine with its own, and
   the engine reports a family it replaced as `<kit>.font-substituted` (KHP

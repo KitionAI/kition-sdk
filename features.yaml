@@ -3092,6 +3092,15 @@ features:
     cases: [sdk.editor.history-authors/batch-objects, sdk.editor.history-authors/version-outlines]
     since: "2026-12-01"
 
+  - id: sdk.engine.lent-fonts
+    title: "An engine draws text in the fonts its host lends: found by any of the family's names, one face out of a collection, before a command that needs it runs, asked again after a failure, and never for text that names another family"
+    dimension: [function, fidelity, performance]
+    priority: P0
+    status: has
+    paths: [crates/kition-fontbook/**, crates/kition-kit/src/fonts.rs, crates/kition-kit/src/lib.rs, crates/kition-kit-host/src/fonts.rs, crates/kition-kit-host/src/collection.rs, crates/kition-headless/src/lib.rs, crates/kition-headless/src/font_tests.rs, packages/kit-editor/src/engine/lentFonts.ts, packages/kit-editor/src/engine/kitEngine.worker.ts, docs/platform/kits/engine.md]
+    cases: [sdk.engine.lent-fonts/book, sdk.engine.lent-fonts/headless, sdk.engine.lent-fonts/host, sdk.engine.lent-fonts/page]
+    since: "2026-12-24"
+
   - id: sdk.file.container
     title: One reader and writer of the Kition document file for every kit whose format embeds its model
     dimension: [conversion, data-safety]

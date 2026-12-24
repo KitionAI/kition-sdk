@@ -859,11 +859,21 @@ pub trait KitDocument: Sized {
     fn font_families(&self) -> Vec<fonts::FontUse> {
         Vec::new()
     }
+    /// The fonts `command` with `params` needs while it runs and the engine has not got (engine
+    /// contract E9b): its host lends them before it runs the command. For a command that draws,
+    /// measures or writes text the document does not use yet (`page.addText` with a `fontFamily`);
+    /// a command that only stores a family's name needs none, since [`KitDocument::font_families`]
+    /// is asked after it. It reads the document as it is, must not change it, and adds nothing for
+    /// parameters it cannot read: the command itself refuses those. Empty by default.
+    fn command_fonts(&self, _command: &str, _params: &Value) -> Vec<fonts::FontUse> {
+        Vec::new()
+    }
     /// Adds the faces of font files the host lent, for every document of this process, all at
     /// once: a lookup sees the whole batch or none of it, never a family with only some of its
     /// styles (engine contract E9b). A lent face comes before a face the kit ships under the same
-    /// name, and the engine lays out with the new faces from its next call on (E9). Answers how
-    /// many faces it added; none by default.
+    /// name, and the engine lays out with the new faces from its next call on (E9). A face lent
+    /// before may come again (a host asked twice after a failure) and is skipped. Answers how many
+    /// faces it added; none by default.
     fn add_fonts(_files: Vec<fonts::FontFile>) -> usize {
         0
     }
@@ -1077,6 +1087,12 @@ pub fn __set_context<D: KitDocument>(document: &mut D, context: &str) -> Result<
 #[doc(hidden)]
 pub fn __font_families<D: KitDocument>(document: &D) -> String {
     serde_json::to_string(&document.font_families()).unwrap_or_else(|_| "[]".into())
+}
+
+#[doc(hidden)]
+pub fn __command_fonts<D: KitDocument>(document: &D, command: &str, params: &str) -> String {
+    let fonts = parse_params(params).map(|params| document.command_fonts(command, &params)).unwrap_or_default();
+    serde_json::to_string(&fonts).unwrap_or_else(|_| "[]".into())
 }
 
 #[doc(hidden)]
@@ -1469,6 +1485,13 @@ macro_rules! __export_kit_document_paste {
                 #[wasm_bindgen(js_name = fontFamilies)]
                 pub fn font_families(&self) -> String {
                     $crate::__font_families(&self.0)
+                }
+
+                /// The fonts a command needs while it runs and the engine has not got, as JSON
+                /// (`KitDocument::command_fonts`, E9b); `params` is the command's, as `execute` takes them.
+                #[wasm_bindgen(js_name = commandFonts)]
+                pub fn command_fonts(&self, command: &str, params: &str) -> String {
+                    $crate::__command_fonts(&self.0, command, params)
                 }
 
                 /// Adds lent font files all at once (`KitDocument::add_fonts`, E9b): `bytes` is the

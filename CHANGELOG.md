@@ -95,6 +95,16 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A kit's answer of more than 64 MiB, which a host skips unread, goes out as an error that says how large it is. The
   request waited for it until its deadline, with nothing to say why: a movie of more than 48 MB in `data` never
   finished exporting.
+- A command can say which fonts it needs before it runs (`KitDocument::command_fonts`, engine contract E9b), and
+  its host lends them first. A command that writes text in a family the document did not use could only refuse
+  the family, since fonts were lent after a command.
+- A host lends one face of a font collection as a font file of its own when that is smaller. A kit that needed
+  one face of a system collection got the whole file, tens of megabytes more, for as long as it ran.
+- A font a host failed to lend is asked for again the next time it is used, three times in all. One failure left
+  the document without it until the kit was closed.
+- `kition-fontbook` is new: which font draws a family's text, in one place for every kit. It finds a family by any
+  of its names, says what the nearest style lacks and whether a file may carry the font, and never draws a
+  character of other text with a font the host lent.
 
 ## 0.2.12
 

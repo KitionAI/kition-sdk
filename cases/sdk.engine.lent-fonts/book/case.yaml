@@ -1,0 +1,17 @@
+format: 1
+id: sdk.engine.lent-fonts/book
+feature: sdk.engine.lent-fonts
+intent: >-
+  A family is found by its English or its local name in any case; the nearest style is taken and what it
+  lacks (bold, italic) is said; a lent face comes before a shipped one of its name and draws no character for
+  text that names another family; a face comes once, whether out of a collection or cut out of it; a file
+  that is no font, is cut short or has no outlines adds nothing.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: fonts made in code (kition-fontbook testing), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-fontbook, test: book }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

@@ -1,6 +1,7 @@
 //! Engine contract E9b: a host that serves `fonts` lends the families a document uses, once the
 //! document opened and after a command that made it use another, and the engine gets each file
 //! once, all of one call at once; the families the host can lend reach the engine before any.
+//! What a command needs while it runs is lent before it does, and a host that failed is asked again.
 //! A host that does not serve `fonts` is never asked. Before, a headless kit had only its own fonts.
 
 use std::sync::Mutex;
@@ -15,6 +16,12 @@ use crate::test_support::lent_turn;
 
 /// What the engine was given: the families the host can lend, and each `add_fonts` call.
 static GIVEN: Mutex<(Vec<FontFamilyEntry>, Vec<Vec<FontFile>>)> = Mutex::new((Vec::new(), Vec::new()));
+
+/// How many `add_fonts` calls the engine had got when each `grid.set` ran.
+static AT_COMMAND: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// The grey a cell is set to by a command that writes in "Ink Brush", which the document does not use.
+const INK: u64 = 5;
 
 /// The grid kit, using "Test Song", and "Late Serif" too once a cell was set black.
 struct Fonted(GridDocument, bool);
@@ -46,6 +53,8 @@ impl KitDocument for Fonted {
     }
     fn execute(&mut self, command: &str, params: Value) -> Result<Value, String> {
         self.1 |= command == "grid.set" && params["grey"] == 0;
+        let given = GIVEN.lock().unwrap_or_else(PoisonError::into_inner).1.len();
+        AT_COMMAND.lock().unwrap_or_else(PoisonError::into_inner).push(given);
         self.0.execute(command, params)
     }
     fn inspect(&self) -> Result<Value, String> {
@@ -67,6 +76,9 @@ impl KitDocument for Fonted {
         }
         families
     }
+    fn command_fonts(&self, command: &str, params: &Value) -> Vec<FontUse> {
+        if command == "grid.set" && params["grey"] == INK { vec![FontUse::family("Ink Brush")] } else { Vec::new() }
+    }
     fn add_fonts(files: Vec<FontFile>) -> usize {
         let count = files.len();
         GIVEN.lock().unwrap_or_else(PoisonError::into_inner).1.push(files);
@@ -77,7 +89,8 @@ impl KitDocument for Fonted {
     }
 }
 
-/// Two font files: "Test Song" (a regular and a bold face in one collection) and "Late Serif".
+/// "Test Song" (a regular and a bold face in one collection), "Late Serif", and "Ink Brush", which
+/// the list leaves out.
 struct TwoFonts(std::path::PathBuf);
 
 impl FontSource for TwoFonts {
@@ -98,17 +111,32 @@ impl FontSource for TwoFonts {
         let faces = match wanted.font_family.as_str() {
             "Test Song" => vec![face("song.ttc", "Test Song", 400, 0), face("song.ttc", "Test Song", 700, 1)],
             "Late Serif" => vec![face("late.ttf", "Late Serif", 400, 0)],
+            "Ink Brush" => vec![face("ink.ttf", "Ink Brush", 400, 0)],
             _ => Vec::new(),
         };
         kition_kit_host::fonts::nearest(faces, wanted)
     }
 }
 
-/// The folder's files and the fonts of `fonts`, as one host; every `fonts.*` call is counted.
+/// The folder's files and the fonts of `fonts`, as one host; every `fonts.*` call is counted, and
+/// fails while its method is in `failing`.
 struct FontHost {
     folder: HostFolder,
     fonts: HostFonts,
     calls: Mutex<Vec<String>>,
+    failing: Mutex<Vec<&'static str>>,
+}
+
+impl FontHost {
+    fn new(root: &std::path::Path) -> Arc<Self> {
+        let folder = HostFolder::new(&root.join("work")).unwrap();
+        let fonts = HostFonts::new(Arc::new(TwoFonts(root.join("fonts"))));
+        Arc::new(Self { folder, fonts, calls: Mutex::default(), failing: Mutex::default() })
+    }
+
+    fn count(&self, method: &str) -> usize {
+        self.calls.lock().unwrap().iter().filter(|call| *call == method).count()
+    }
 }
 
 impl HostCall for FontHost {
@@ -116,6 +144,9 @@ impl HostCall for FontHost {
         match self.fonts.serve(method, params.clone()) {
             Some(answer) => {
                 self.calls.lock().unwrap_or_else(PoisonError::into_inner).push(method.to_owned());
+                if self.failing.lock().unwrap_or_else(PoisonError::into_inner).contains(&method) {
+                    return Err(RpcError::internal("the host is starting"));
+                }
                 answer
             }
             None => kition_kit_host::HostService::serve(self.folder.files(), method, params),
@@ -125,6 +156,31 @@ impl HostCall for FontHost {
 
 fn kit() -> Headless<Fonted> {
     Headless::<Fonted>::new(KitInfo::from_manifest(include_str!("../../../examples/grid-kit/kit.json"), &[], &[]).unwrap())
+}
+
+/// A folder with the document `work/a.grid` and the fonts, and nothing given to the engine yet.
+fn prepared(name: &str) -> std::path::PathBuf {
+    *GIVEN.lock().unwrap() = Default::default();
+    AT_COMMAND.lock().unwrap().clear();
+    let root = scratch(name);
+    std::fs::create_dir_all(root.join("work")).unwrap();
+    std::fs::create_dir_all(root.join("fonts")).unwrap();
+    std::fs::write(root.join("work/a.grid"), GridDocument::create("a.grid", 2, 2).unwrap().save(None).unwrap()).unwrap();
+    for (file, bytes) in [("song.ttc", "song"), ("late.ttf", "late"), ("ink.ttf", "ink")] {
+        std::fs::write(root.join("fonts").join(file), bytes).unwrap();
+    }
+    root
+}
+
+fn set_grey(kit: &mut Headless<Fonted>, id: &str, grey: u64) {
+    let params = Map::from_iter([("x".into(), json!(0)), ("y".into(), json!(0)), ("grey".into(), json!(grey))]);
+    kit.execute(id, "grid.set", params, Origin::User).unwrap();
+}
+
+/// The font files the engine was given, call by call.
+fn given() -> Vec<Vec<String>> {
+    let calls = &GIVEN.lock().unwrap().1;
+    calls.iter().map(|files| files.iter().map(|file| String::from_utf8_lossy(&file.bytes).into_owned()).collect()).collect()
 }
 
 #[test]
@@ -139,8 +195,7 @@ fn a_host_lends_the_fonts_a_document_uses_once_each() {
     std::fs::write(fonts.join("song.ttc"), vec![7u8; FILE_CHUNK + 5]).unwrap();
     std::fs::write(fonts.join("late.ttf"), b"late").unwrap();
 
-    let folder = HostFolder::new(&root.join("work")).unwrap();
-    let host = Arc::new(FontHost { folder, fonts: HostFonts::new(Arc::new(TwoFonts(fonts))), calls: Mutex::default() });
+    let host = FontHost::new(&root);
     let mut kit = kit();
     kit.set_host(Host::new(vec!["storage".into(), "fonts".into()], Arc::clone(&host) as Arc<dyn HostCall>));
     let info = kit.open(OpenRequest { file: &host.folder.file("a.grid").unwrap(), read_only: false, create: None }).unwrap();
@@ -187,6 +242,56 @@ fn a_host_that_lends_no_fonts_is_never_asked() {
     let given = GIVEN.lock().unwrap();
     assert!(given.0.is_empty() && given.1.is_empty(), "the document keeps the kit's own fonts");
     let _ = std::fs::remove_dir_all(root);
+}
+
+/// A command that draws or writes text in a family the document does not use (`page.addText`) could
+/// only refuse it, or draw it in another font: the engine was asked after the command, never before.
+#[test]
+fn what_a_command_needs_is_lent_before_it_runs() {
+    let _turn = lent_turn();
+    let root = prepared("command-fonts");
+    let host = FontHost::new(&root);
+    let mut kit = kit();
+    kit.set_host(Host::new(vec!["storage".into(), "fonts".into()], Arc::clone(&host) as Arc<dyn HostCall>));
+    let info = kit.open(OpenRequest { file: &host.folder.file("a.grid").unwrap(), read_only: false, create: None }).unwrap();
+    assert_eq!(given(), [["song"]]);
+
+    set_grey(&mut kit, &info.id, 9);
+    set_grey(&mut kit, &info.id, INK);
+    assert_eq!(given(), [["song"], ["ink"]]);
+    assert_eq!(*AT_COMMAND.lock().unwrap(), [1, 2], "the engine had the font when the command that needs it ran");
+    set_grey(&mut kit, &info.id, INK);
+    assert_eq!(host.count("fonts.match"), 2, "the host was asked for it once");
+
+    // A command that is refused asks for nothing.
+    let unknown = Map::from_iter([("grey".into(), json!(INK)), ("nowhere".into(), json!(1))]);
+    assert!(kit.execute(&info.id, "grid.set", unknown, Origin::Agent).is_err());
+    assert_eq!(host.count("fonts.match"), 2);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// One failed answer (a host still starting, a file busy for a moment) must not cost the document
+/// its fonts for as long as the kit runs.
+#[test]
+fn a_host_that_failed_is_asked_again() {
+    let _turn = lent_turn();
+    for failing in ["fonts.match", "fonts.read"] {
+        let root = prepared("failed-fonts");
+        let host = FontHost::new(&root);
+        *host.failing.lock().unwrap() = vec!["fonts.list", failing];
+        let mut kit = kit();
+        kit.set_host(Host::new(vec!["storage".into(), "fonts".into()], Arc::clone(&host) as Arc<dyn HostCall>));
+        let info = kit.open(OpenRequest { file: &host.folder.file("a.grid").unwrap(), read_only: false, create: None }).unwrap();
+        assert!(given().is_empty() && GIVEN.lock().unwrap().0.is_empty(), "{failing}: the document opens with the kit's own fonts");
+
+        host.failing.lock().unwrap().clear();
+        set_grey(&mut kit, &info.id, 9);
+        assert_eq!(given(), [["song"]], "{failing}: the next change asks again");
+        assert_eq!(GIVEN.lock().unwrap().0.len(), 2, "and for the list");
+        set_grey(&mut kit, &info.id, 8);
+        assert_eq!((host.count("fonts.match"), host.count("fonts.list")), (2, 2), "{failing}: once it answered, never again");
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
 
 /// An empty folder of this test process's own.

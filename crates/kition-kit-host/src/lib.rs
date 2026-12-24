@@ -7,6 +7,7 @@
 //! (through `kition-kit-server`), re-exported here as [`protocol`].
 
 pub mod client;
+pub mod collection;
 pub mod endpoint;
 pub mod files;
 pub mod fonts;

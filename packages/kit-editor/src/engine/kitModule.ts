@@ -138,6 +138,11 @@ export interface KitModuleDocument {
   renderArea(x0: number, y0: number, x1: number, y1: number, width: number, height: number): Uint8Array
   /** The font families the document uses, as JSON `[{ fontFamily, weight?, italic? }]` (engine contract E9b); optional. */
   fontFamilies?(): string
+  /**
+   * The fonts a command with JSON parameters needs while it runs and the engine has not got, as
+   * `fontFamilies()` answers them (engine contract E9b); optional.
+   */
+  commandFonts?(command: string, params: string): string
   /** Runs an engine command with JSON parameters; returns its JSON result. */
   execute(command: string, params: string): string
   /** The document as JSON; it includes `canUndo` and `canRedo`. */

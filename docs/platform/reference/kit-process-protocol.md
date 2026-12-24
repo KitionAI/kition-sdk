@@ -399,13 +399,20 @@ apply) and a sandboxed kit reaches them as it reaches nothing else:
 - The host matches names as the platform does (any of the family's names,
   any case). It answers only fonts installed where it runs, never a file of
   the workspace.
+- `font` is one face as a font file of its own, `index` 0, when the face is in
+  a collection and the faces asked for are smaller apart than the collection is:
+  a system collection holds a dozen faces in tens of megabytes, and a kit keeps
+  what it was lent. A collection is lent whole otherwise.
 - `kition-headless` asks once a document opened and after each command,
   batch or import that changed it, for the families the document uses that no
   document of the process asked for before, reads every file whole, and gives
   the engine all of them in one call (engine contract E9b) before it answers
-  the next request; the first time it also asks `fonts.list`. A host that
-  fails is a host that lends nothing: the document is laid out with the kit's
-  own fonts.
+  the next request; the first time it also asks `fonts.list`. Before a
+  command, the commands of a batch or a step of a plan runs, it asks the same
+  way for the fonts the command needs while it runs (`command_fonts`). A host
+  that fails is a host that lends nothing: the document is laid out with the
+  kit's own fonts, and what failed is asked for again the next time it is
+  used, three times in all.
 - A host lends its headless kits the same fonts it lends the editor pages it
   serves (Kit UI protocol section 7o), or none to either (KHP A26). In
   `kition-kits`, `KitManager::with_fonts` lends a `FontSource`
