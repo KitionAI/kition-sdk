@@ -44,6 +44,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `@kition/sdk/editor/sound` is new. `SoundPlayer` plays what an engine renders piece by piece, with the
   sound's clock leading the picture, and `Microphone` records a take that says when it was sung to what
   was heard. The shell has the words for a microphone that cannot be used.
+- `session.hold(finish)` is new, for what a person makes that is not in the document yet, such as a
+  recording: the host hears of unsaved work, and a save brings it in first.
 - `FRAME_ALLOW` of `@kition/sdk/embed` has `microphone`, for a kit that records. The browser asks the
   person first. A page that frames kits itself adds it to the frame's `allow`, as the DeepSeek Harness
   plugin does.

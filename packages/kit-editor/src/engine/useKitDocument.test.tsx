@@ -195,6 +195,21 @@ describe('useKitDocument following its file (checkFile, followFile)', () => {
     expect(fake.opens).toBe(2)
   })
 
+  it('asks before a changed file replaces the document while something is held, and reopens it again once it is not', async () => {
+    const { file, session } = await mountFile()
+    let release = () => {}
+    await act(async () => void (release = session().hold(async () => undefined)))
+    expect(session()).toMatchObject({ held: true, dirty: false })
+    file.stamp = 'v2'
+    await act(() => session().checkFile())
+    expect(session().conflict).toBe(true)
+    expect(fake.opens).toBe(1)
+    await act(async () => release())
+    expect(session().held).toBe(false)
+    await act(() => session().checkFile())
+    expect(fake.opens).toBe(2)
+  })
+
   it('lets the kit take the change in (followFile): no reopen, and the new stamp is the document’s', async () => {
     const followFile = vi.fn(async () => true)
     const { engine, file, session } = await mountFile({ followFile })
@@ -379,6 +394,60 @@ describe('useKitDocument save over a file changed on disk', () => {
     await act(async () => current.session!.save())
     expect((engine as unknown as { serialize: ReturnType<typeof vi.fn> }).serialize).toHaveBeenCalledTimes(1)
     expect(current.session!.conflict).toBe(false)
+  })
+})
+
+describe('useKitDocument and what the person makes that is not in the document yet (hold)', () => {
+  async function open() {
+    const engine = fakeEngine()
+    const order: string[] = []
+    Object.assign(engine, {
+      serialize: vi.fn(async () => {
+        order.push('write')
+        return { bytes: new Uint8Array([1]), revision: engine.info.revision }
+      }),
+      markSaved: vi.fn(async () => undefined),
+    })
+    const current: { session: ReturnType<typeof useKitDocument<null>> | null } = { session: null }
+    function Probe() {
+      current.session = useKitDocument(host, manifest, 'a.md', false, () => null)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => root.render(<Probe />))
+    await act(async () => undefined)
+    cleanups.push(() => act(() => root.unmount()))
+    return { order, session: () => current.session! }
+  }
+
+  it('is brought in before the document is written, by a save somebody asked for and not by one of itself', async () => {
+    const { order, session } = await open()
+    let release = () => {}
+    const finish = async () => {
+      await Promise.resolve()
+      order.push('take')
+      release()
+    }
+    await act(async () => void (release = session().hold(finish)))
+    await act(async () => session().save({ auto: true }))
+    expect(order).toEqual(['write'])
+    expect(session().held).toBe(true)
+    await act(async () => session().save())
+    expect(order).toEqual(['write', 'take', 'write'])
+    expect(session().held).toBe(false)
+    await act(async () => session().save())
+    expect(order).toEqual(['write', 'take', 'write', 'write'])
+  })
+
+  it('stays held when it cannot be brought in, and the document is written all the same', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { order, session } = await open()
+    await act(async () => void session().hold(async () => Promise.reject(new Error('no room'))))
+    await act(async () => session().save())
+    expect(order).toEqual(['write'])
+    expect(session().held).toBe(true)
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
   })
 })
 

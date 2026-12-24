@@ -355,11 +355,12 @@ Apache-2.0 ([LICENSE](https://github.com/KitionAI/kition-sdk/blob/main/LICENSE))
 neither React nor a document, so a kit's unit tests load it as it is.
 
 `SoundPlayer` plays a `SoundSource`, which is read half a second at a time a little ahead of what is
-heard. The sound's clock is the clock of the play (`elapsed()`), and `position()` says where in the
-source it is, so pictures follow the sound; without an output that runs, wall time goes on in its
-place. A source with a `loop` goes round it without a gap. `changed()` says that the source sounds
-different now, after an edit, or has another end or loop: it is read again from where the play is,
-with no gap. `onChunk` hears every stretch with the time it is heard at, for a meter.
+heard. The sound's clock is the clock of the play: `elapsed()` is what has come out of the speakers, and
+`position()` says where in the source that is, so pictures follow the sound; without an output that
+runs, or on a page that can have none, wall time goes on in its place and `onFailure` says so. A source
+with a `loop` goes round it without a gap, as long as it is read in time. `changed()` says that the
+source sounds different now, after an edit, or has another end or loop: it is read again from where the
+play is, and the old sound is heard until the new one is there. `onChunk` hears every stretch with the time it is heard at, for a meter.
 `wholeSound(samples, channels, rate)` is the source of a sound that is all there. A sound of any rate
 plays as one; the engine need not know the output's.
 
@@ -380,11 +381,21 @@ The microphone is on from `open` to `close`, and the browser shows that it is.
 import { Microphone, microphoneFailure } from '@kition/sdk/editor/sound'
 import worklet from '@kition/sdk/editor/sound/microphone.js?url&no-inline'
 
-const microphone = await Microphone.open(player.context, { worklet, onLost: finish })
+player.awake = true
+const microphone = await Microphone.open(player.context, { worklet, onLost: finish, signal })
 microphone.record()
 const take = await microphone.stop()
 microphone.close()
+player.awake = false
 ```
+
+Aborting `signal` calls the opening off, also while the person is asked. How exact `at` is depends on the
+latency the browser gives for the output and the microphone; one that gives none counts as no latency.
+
+A take is not in the document before it ends, so the kit tells the session of it:
+`const release = session.hold(finish)`. Until `release()`, the host hears of unsaved work, a file that
+changed on disk does not replace the document unasked, and a save that the person or the host asks for
+first awaits `finish()`, which ends the take and puts it into the document. Autosave leaves it alone.
 
 The worklet is a file of the kit's package (`no-inline`), as the Content-Security-Policy of the pages
 kits run in allows no other script. A `SoundPlayer` whose context a microphone uses is kept `awake`.

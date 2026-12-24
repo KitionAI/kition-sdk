@@ -54,7 +54,7 @@ export function Autosave({ delayMs = AUTOSAVE_MS, waiting = false }: AutosaveOpt
     const timer = window.setTimeout(() => {
       const now = latest.current
       if (!now.allowed || now.waiting || !now.editor.session.dirty) return
-      void now.editor.session.save().catch((error: unknown) => {
+      void now.editor.session.save({ auto: true }).catch((error: unknown) => {
         if (!isFileChangedError(error)) now.editor.report(t('saveFailed'), error)
       })
     }, delayMs)
@@ -65,7 +65,7 @@ export function Autosave({ delayMs = AUTOSAVE_MS, waiting = false }: AutosaveOpt
   useEffect(() => {
     const flush = () => {
       const now = latest.current
-      if (!off.current && now.allowed && !now.waiting && now.editor.session.dirty && !now.editor.session.saving) void now.editor.session.save().catch(() => undefined)
+      if (!off.current && now.allowed && !now.waiting && (now.editor.session.dirty || now.editor.session.held) && !now.editor.session.saving) void now.editor.session.save().catch(() => undefined)
     }
     window.addEventListener('pagehide', flush)
     return () => window.removeEventListener('pagehide', flush)

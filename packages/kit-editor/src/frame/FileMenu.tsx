@@ -111,7 +111,7 @@ export function FileMenuNodes({ tree, nodes }: { tree: MenuTree; nodes: readonly
   // The save state, as Word's File menu opens: where the document is kept and whether it is.
   const path = host.init.document.path
   const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')).split('/').pop() : ''
-  const saved = !session.dirty && !session.saving
+  const saved = !session.dirty && !session.held && !session.saving
   const header = host.readOnly ? null : (
     <div className="kui-file-status" data-state={session.saving ? 'saving' : saved ? 'saved' : 'unsaved'} data-testid={`${testId}-file-status`}>
       <SavedIcon size={15} strokeWidth={ICON_STROKE} aria-hidden="true" />

@@ -145,6 +145,24 @@ describe('useKitSession', () => {
     expect(heard).toEqual([{ revision: 1, dirty: true }])
   })
 
+  it('tells the host of unsaved work while something is held that the document does not have yet', async () => {
+    const { hostPeer, rerender, session } = await mount()
+    const heard: boolean[] = []
+    hostPeer.on('document/changed', ({ dirty }) => heard.push(dirty))
+    const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+    fake.session = { ...session, held: true }
+    await rerender()
+    await settle()
+    expect(heard).toEqual([true])
+    expect(await hostPeer.request('document/state', {})).toMatchObject({ dirty: true })
+    expect(await hostPeer.request('document/save', {})).toMatchObject({ saved: false })
+    fake.session = { ...session, held: false }
+    await rerender()
+    await settle()
+    expect(heard).toEqual([true, false])
+    expect(await hostPeer.request('document/save', {})).toMatchObject({ saved: true })
+  })
+
   it('tells the host once of each newer schema a document was written under (document/schema)', async () => {
     const { hostPeer, rerender, session, doc } = await mount()
     const heard: unknown[] = []

@@ -332,7 +332,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   // The host hears of the engine's changes, keyed on its revision and saved state, not on the
   // editor's own refreshes (a view-only command refreshes the editor without changing the document).
   const revision = doc?.info.revision ?? null
-  const dirty = doc?.info.dirty ?? false
+  const dirty = (doc?.info.dirty ?? false) || session.held === true
   const latest = useRef(session)
   latest.current = session
 
@@ -490,7 +490,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       lastEdit.current = null
       setEditedBy(null)
     }
-    host.changed({ dirty: doc.info.dirty, revision: doc.info.revision, title: host.init.document.name, ...by })
+    host.changed({ dirty, revision: doc.info.revision, title: host.init.document.name, ...by })
   }, [doc, host, revision, dirty])
 
   // A newer kit edited the document (protocol section 7f, KitModel rule M5a): the engine
@@ -525,12 +525,12 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     const { peer } = host
     peer.handle('document/state', () => {
       const open = latest.current.doc
-      return { dirty: open?.info.dirty ?? false, revision: open?.info.revision ?? 0, title: host.init.document.name }
+      return { dirty: (open?.info.dirty ?? false) || latest.current.held === true, revision: open?.info.revision ?? 0, title: host.init.document.name }
     })
     peer.handle('document/save', async () => {
       if (readOnly) throw new KitRpcError(-32000, 'the document is read-only', { reason: READ_ONLY_REASON })
       await latest.current.save()
-      return { saved: !(latest.current.doc?.info.dirty ?? true), version: null }
+      return { saved: !(latest.current.doc?.info.dirty ?? true) && latest.current.held !== true, version: null }
     })
     const opened = () => {
       const open = latest.current.doc
@@ -746,7 +746,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const saveAllowed = !readOnly && !uiState(host.ui.get(), 'action:save').denied
       if (save && saveAllowed && open.info.dirty) {
         try {
-          await latest.current.save()
+          await latest.current.save({ auto: true })
         } catch (error) {
           throw await unsavedRun(open, completed, error, track, options(null), by)
         }

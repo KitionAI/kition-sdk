@@ -322,6 +322,26 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    * the person chose completes, a changed file never replaces the document unseen (`checkFile`).
    */
   const dataPending = useRef(false)
+  /** Work of the person's that is not in the document yet (`hold`): what brings each in. */
+  const holds = useRef(new Set<() => Promise<void>>())
+  const [held, setHeld] = useState(false)
+  /**
+   * The person makes something that is not in the document yet, as a recording is until it ends:
+   * until the answer is called, the host hears of unsaved work, a changed file never replaces the
+   * document unseen, and a save the person or the host asks for first runs `finish`, which brings it
+   * in. One that cannot be brought in rejects, or stays held: the save goes on, and the document
+   * stays unsaved.
+   */
+  const hold = useCallback((finish: () => Promise<void>) => {
+    // Its own entry each time, also for one function held twice.
+    const one = () => finish()
+    holds.current.add(one)
+    setHeld(true)
+    return () => {
+      holds.current.delete(one)
+      setHeld(holds.current.size > 0)
+    }
+  }, [])
   /**
    * The stored comments part was read in this session (the host answered `kdmStateRead` with data
    * that checks) and the engine took it in: only then may a commit replace or delete it
@@ -487,12 +507,12 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const kept = useRef<{ doc: KitEngine | null; version: string | null }>({ doc: null, version: null })
   /**
    * What keeps `open` from being replaced unseen by its changed file: `ask` the person, for unsaved
-   * edits or document data a commit did not keep (`dataPending`); `wait`, for a commenter's comment
+   * edits, document data a commit did not keep (`dataPending`) or work that is held (`hold`); `wait`, for a commenter's comment
    * that is about to be written (a read-only document is never `dirty`: its KDM state's version
    * tells), after which the next check follows the file; null when there is nothing.
    */
   const unkeptWork = useCallback((open: KitEngine): 'ask' | 'wait' | null => {
-    if (open.info.dirty || dataPending.current) return 'ask'
+    if (open.info.dirty || dataPending.current || holds.current.size) return 'ask'
     const version = open.info.kdmState ? Array.from(open.info.kdmState).join(',') : null
     if (!keepsComments || live.current || version === null || kept.current.doc !== open || kept.current.version === version) return null
     return permission.current === 'consumed' ? 'wait' : 'ask'
@@ -817,8 +837,9 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       setSaving(false)
     }
   }, [dataConflict, host, notKept, ordered, path, readOnly, refresh])
-  /** Writes the document back to its workspace file. */
-  const save = useCallback(async () => {
+  /** Writes the document back to its workspace file, with what is held (`hold`). A save nobody asked for (`auto`) leaves that as it is. */
+  const save = useCallback(async ({ auto = false }: { auto?: boolean } = {}) => {
+    if (!auto) await Promise.all([...holds.current].map((finish) => finish().catch((error: unknown) => console.warn('[kit] what was held is not in the document', error))))
     await saveWith()
   }, [saveWith])
   /**
@@ -1096,5 +1117,5 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /** Whether commands or tool calls sent to the engine are still waiting for its answer. */
   const pending = useCallback(() => inflight.current.size > 0, [])
 
-  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict, dataChanged, dataProblem, run, tool, commands, disabledCommands, inOrder, pending, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
+  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict, dataChanged, dataProblem, run, tool, commands, disabledCommands, inOrder, pending, held, hold, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
 }

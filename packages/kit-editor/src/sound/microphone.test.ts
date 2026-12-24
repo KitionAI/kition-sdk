@@ -150,6 +150,80 @@ describe('Microphone', () => {
     expect(await Microphone.devices()).toEqual([{ id: 'a', name: 'Desk' }])
   })
 
+  it('begins a take where it was asked to, though blocks from before are still on their way', async () => {
+    const { context } = setup()
+    const microphone = await Microphone.open(context, { worklet: WORKLET })
+    context.currentTime = 2
+    microphone.record()
+    const post = (at: number, value: number) => FakeNode.all.at(-1)!.port.onmessage?.({ data: { at, samples: new Float32Array(BLOCK).fill(value) } })
+    post(2 - (2 * BLOCK) / RATE, 0.9)
+    post(2 - 100 / RATE, 0.5)
+    post(2 + (BLOCK - 100) / RATE, 0.5)
+    const take = (await microphone.stop())!
+    expect(take.frames).toBe(2 * BLOCK - 100)
+    expect(take.at).toBeCloseTo(2 - 0.02, 9)
+    expect(new DataView(take.wav(0, 1).buffer).getInt16(45, true) / 0x8000).toBeCloseTo(0.5, 3)
+  })
+
+  it('says when a take was sung by the latency there was then, though the output changes', async () => {
+    const { context, hear } = setup()
+    const microphone = await Microphone.open(context, { worklet: WORKLET })
+    context.currentTime = 10
+    microphone.record()
+    hear(0.5, 2)
+    ;(context as unknown as { outputLatency: number }).outputLatency = 0.2
+    const pending = microphone.stop()
+    hear(0.5, 12)
+    expect((await pending)!.at).toBeCloseTo(10 - 0.02, 9)
+  })
+
+  it('keeps one take at a time, and gives it to each who stops it', async () => {
+    const { context, hear } = setup()
+    const microphone = await Microphone.open(context, { worklet: WORKLET })
+    microphone.record()
+    hear(0.5, 2)
+    expect(() => microphone.record()).toThrow('records already')
+    const both = [microphone.stop(), microphone.stop()]
+    hear(0.5, 3)
+    const [one, other] = await Promise.all(both)
+    expect(one!.frames).toBeGreaterThanOrEqual(2 * BLOCK)
+    expect(other).toBe(one)
+    microphone.record()
+    microphone.close()
+    await microphone.stop()
+    expect(() => microphone.record()).toThrow('closed')
+  })
+
+  it('lets go of the microphone when it is called off, whatever it waits for', async () => {
+    const { context, track } = setup({ added: () => new Promise(() => undefined) })
+    const loading = new AbortController()
+    const opening = Microphone.open(context, { worklet: WORKLET, signal: loading.signal })
+    await new Promise((resolve) => setImmediate(resolve))
+    loading.abort(new Error('called off'))
+    await expect(opening).rejects.toThrow('called off')
+    expect(track.stopped).toBe(1)
+
+    // While the person is asked: what they allow later is let go of too.
+    let allow = () => {}
+    const late = fakeTrack()
+    const stream = { getTracks: () => [late], getAudioTracks: () => [late] }
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => new Promise((resolve) => (allow = () => resolve(stream))) } })
+    const asking = new AbortController()
+    const asked = Microphone.open(context, { worklet: WORKLET, signal: asking.signal })
+    asking.abort(new Error('called off'))
+    await expect(asked).rejects.toThrow('called off')
+    expect(late.stopped).toBe(0)
+    allow()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(late.stopped).toBe(1)
+  })
+
+  it('does not open a microphone that went away meanwhile', async () => {
+    const { context, track } = setup({ added: async () => void Object.assign(track, { readyState: 'ended' }) })
+    await expect(Microphone.open(context, { worklet: WORKLET })).rejects.toMatchObject({ reason: 'missing' })
+    expect(track.stopped).toBe(1)
+  })
+
   it('tells when it is lost, and keeps what was recorded', async () => {
     const { context, track, hear } = setup()
     let lost = 0

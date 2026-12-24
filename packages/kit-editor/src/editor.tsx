@@ -1736,7 +1736,7 @@ export function DocumentActions({ before, mode, more, history = false }: { befor
   const editor = useKitEditor()
   const ui = useUi()
   const { session, host, t, testId } = editor
-  const { dirty } = session
+  const dirty = session.dirty || session.held
   const state = (id: string) => ui.state(`action:${id}`)
   const { undo, redo, readOnly, commenting } = useHistoryState()
   const agent = host.init.capabilities.includes('agent') && !state('agent').hidden
@@ -1917,7 +1917,7 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
   }, [])
   const tools = useKitTools()
   const { session, t, testId } = editor
-  const { dirty } = session
+  const dirty = session.dirty || session.held
   const outer = useContext(UiContext)
   const ui = useUi()
   /**

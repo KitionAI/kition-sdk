@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SoundPlayer, wholeSound, type HeardChunk, type SoundContext, type SoundSource } from './index'
 
 const RATE = 48_000
@@ -267,6 +267,7 @@ describe('SoundPlayer', () => {
     advance(100)
     player.elapsed()
     expect(player.position()).toBeCloseTo(1.52, 9)
+    expect(chunks.length).toBeGreaterThan(2)
     for (const [index, chunk] of chunks.slice(1).entries()) {
       const before = chunks[index]!
       expect(chunk.when).toBeCloseTo(before.when + before.samples.length / 2 / RATE, 9)
@@ -377,6 +378,19 @@ describe('SoundPlayer', () => {
     expect(context.suspended).toBe(1)
   })
 
+  it('suspends a context that starts only after the stop', async () => {
+    const { context, player } = setup()
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 5))
+    context.state = 'suspended'
+    player.start(fakeSource().source, 0)
+    player.stop()
+    await wait()
+    expect(context.suspended).toBe(0)
+    context.setState('running')
+    await wait()
+    expect(context.suspended).toBe(1)
+  })
+
   it('suspends the context when nothing else needs it any more and nothing plays', async () => {
     const { context, player } = setup()
     const wait = () => new Promise((resolve) => setTimeout(resolve, 5))
@@ -393,5 +407,196 @@ describe('SoundPlayer', () => {
     player.awake = false
     await wait()
     expect(context.suspended).toBe(1)
+  })
+
+  it('says what is heard: the output takes its time, and never takes a play back', async () => {
+    const { context, player, advance, settle, chunks } = setup()
+    context.outputLatency = 0.2
+    player.start(fakeSource({ loop: { from: 0, to: 1 } }).source, 0.5)
+    await settle()
+    advance(60)
+    player.elapsed()
+    const due = context.currentTime + 0.08
+    expect(chunks[0]!.when).toBeCloseTo(due, 9)
+    advance(200)
+    expect(player.elapsed()).toBe(0)
+    advance(380)
+    // Half a second went to the output, and the 0.2 s it takes are still to come.
+    expect(player.elapsed()).toBeCloseTo(0.3, 9)
+    expect(player.position()).toBeCloseTo(0.8, 9)
+    expect(player.timeOf(0.8)).toBeCloseTo(due + 0.3, 9)
+    // A new loop is on its way: what is heard is still on the old one.
+    player.changed()
+    expect(player.position()).toBeCloseTo(0.8, 9)
+    context.outputLatency = 0.5
+    expect(player.elapsed()).toBeCloseTo(0.3, 9)
+    advance(400)
+    expect(player.elapsed()).toBeCloseTo(0.4, 9)
+    player.stop()
+  })
+
+  it('goes on without a jump when the audio clock takes over, whatever the output takes', async () => {
+    const { context, player, advance, settle, chunks } = setup()
+    context.state = 'suspended'
+    context.outputLatency = 0.2
+    player.start(fakeSource().source, 0)
+    await settle()
+    advance(1080)
+    expect(player.elapsed()).toBeCloseTo(1, 9)
+    context.state = 'running'
+    advance(100)
+    const taken = player.elapsed()!
+    expect(taken).toBeCloseTo(1.1, 9)
+    await settle()
+    // What goes to the output now is heard 0.2 s later.
+    expect(chunks[0]!.at).toBeCloseTo(1.3, 3)
+    advance(100)
+    expect(player.elapsed()).toBeCloseTo(1.2, 3)
+    player.stop()
+  })
+
+  it('schedules nothing more once what hears of a stretch has stopped it', async () => {
+    const { context, player, advance, settle } = setup()
+    player.start(fakeSource().source, 0)
+    await settle()
+    player.onChunk = () => player.stop()
+    advance(60)
+    player.elapsed()
+    await settle()
+    expect(context.nodes).toHaveLength(1)
+    expect(context.nodes[0]!.stops).toHaveLength(1)
+  })
+
+  it('schedules nothing more when the clock is found standing still while a stretch is read', async () => {
+    const { context, player, advance, settle, failures } = setup()
+    let hold: Promise<void> | null = null
+    const { source } = fakeSource({
+      read: async (_, frames) => {
+        if (hold) await hold
+        return new Float32Array(frames * 2)
+      },
+    })
+    player.start(source, 0)
+    await settle()
+    advance(100)
+    player.elapsed()
+    let go!: () => void
+    hold = new Promise((resolve) => (go = resolve))
+    player.changed()
+    await settle()
+    const count = context.nodes.length
+    advance(1500, { audio: false })
+    go()
+    await settle()
+    expect(failures).toEqual(['stalled'])
+    expect(context.nodes).toHaveLength(count)
+    player.stop()
+  })
+
+  it('ends what was scheduled where a source that became shorter ends', async () => {
+    const { context, player, advance, settle } = setup()
+    const { source } = fakeSource({ end: 3 })
+    player.start(source, 0)
+    await settle()
+    advance(60)
+    player.elapsed()
+    advance(150)
+    const before = [...context.nodes]
+    source.end = 0.05
+    player.changed()
+    await settle()
+    expect(context.nodes).toHaveLength(before.length)
+    expect(before.every(({ stops }) => stops.length === 1 && stops[0]! <= context.currentTime + 1e-9)).toBe(true)
+    player.stop()
+  })
+
+  it('follows a loop that changes while wall time leads after a failure', async () => {
+    const { context, player, advance, settle } = setup()
+    const { source } = fakeSource({ loop: { from: 0, to: 1 }, end: 5 })
+    player.start(source, 0)
+    await settle()
+    advance(1000)
+    player.elapsed()
+    context.setState('suspended')
+    advance(660)
+    expect(player.position()).toBeCloseTo(player.elapsed()! - 1, 9)
+    const at = player.position()!
+    source.loop = null
+    player.changed()
+    advance(1000)
+    expect(player.position()).toBeCloseTo(at + 1, 9)
+    player.stop()
+  })
+
+  it('plays without sound, and says so, where the page can make no context', async () => {
+    let wall = 0
+    const failures: string[] = []
+    const player = new SoundPlayer({
+      context: () => {
+        throw new Error('no output')
+      },
+      now: () => wall,
+      onFailure: (why) => failures.push(why),
+    })
+    const { source, asked } = fakeSource({ loop: { from: 1, to: 2 } })
+    player.start(source, 1.5)
+    wall += 1080
+    expect(player.position()).toBeCloseTo(1.5, 9)
+    expect(failures).toEqual(['failed'])
+    await Promise.resolve()
+    expect(asked).toHaveLength(0)
+    player.setMuted(true)
+    player.stop()
+    expect(player.position()).toBeNull()
+    player.close()
+  })
+
+  it('hears nothing of what is outside a loop, also at another rate', async () => {
+    const rate = 8000
+    const samples = Float32Array.from({ length: 3 * rate }, (_, index) => (index >= rate && index < 1.5 * rate ? 0 : 1))
+    const { player, advance, settle, chunks } = setup()
+    player.start({ ...wholeSound(samples, 1, rate), loop: { from: 1, to: 1.5 } }, 1.2)
+    await settle()
+    advance(60)
+    player.elapsed()
+    expect(chunks.length).toBeGreaterThan(2)
+    expect(Math.max(...chunks.flatMap((chunk) => [...chunk.samples].map(Math.abs)))).toBe(0)
+    // A loop of whole waves goes on over its end as if it were one sound.
+    const wave = (at: number) => Math.sin(2 * Math.PI * 400 * at)
+    player.start({ ...wholeSound(samples.map((_, index) => (index >= rate && index < 1.5 * rate ? wave(index / rate) : 1)), 1, rate), loop: { from: 1, to: 1.5 } }, 1.2)
+    const count = chunks.length
+    await settle()
+    for (const { at, samples: heard } of chunks.slice(count)) expect(Math.max(...heard.map((sample, index) => Math.abs(sample - wave(at + index / RATE))))).toBeLessThan(2e-3)
+    player.stop()
+  })
+
+  describe('with time of its own', () => {
+    afterEach(() => vi.useRealTimers())
+
+    it('plays a short sound though nobody asks where it is', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const { context, player, chunks } = setup()
+      player.start(wholeSound(new Float32Array(RATE / 10).fill(1), 1, RATE), 0)
+      for (let count = 0; count < 20; count += 1) {
+        context.currentTime += 0.01
+        await vi.advanceTimersByTimeAsync(10)
+      }
+      expect(chunks.map(({ samples }) => samples.length)).toEqual([RATE / 10])
+      player.stop()
+      expect(vi.getTimerCount()).toBeLessThanOrEqual(1)
+    })
+
+    it('keeps no more than what may still be heard while the output does not run', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const { context, player, advance } = setup()
+      context.state = 'suspended'
+      player.start(fakeSource().source, 0)
+      for (let count = 0; count < 100; count += 1) {
+        advance(250)
+        await vi.advanceTimersByTimeAsync(250)
+      }
+      expect((player as unknown as { stream: { waiting: unknown[] } }).stream.waiting.length).toBeLessThanOrEqual(5)
+      player.stop()
+    })
   })
 })

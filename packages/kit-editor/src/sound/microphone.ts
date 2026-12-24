@@ -40,6 +40,8 @@ export type MicrophoneOptions = {
   device?: string
   /** Hears that it is gone: unplugged, no longer allowed, or the context stopped. What was recorded is still there to `stop()`. */
   onLost?: () => void
+  /** Calls the opening off: `open` fails at once, and the microphone is let go of, also one that the person allows later. */
+  signal?: AbortSignal
 }
 
 /** What was recorded, in one channel. */
@@ -56,7 +58,17 @@ export type MicrophoneTake = {
 }
 
 type Block = { at: number; samples: Float32Array }
-type Taking = { sound: Pcm24; first: number | null; over: { until: number; done: () => void } | null }
+type Taking = {
+  sound: Pcm24
+  /** The time on the context's clock it records from. */
+  from: number
+  /** The time of its first sample, and how long that one was on its way (`way`). */
+  first: { at: number; way: number } | null
+  over: { until: number; done: () => void } | null
+  /** Its last sample is in. */
+  complete: boolean
+  ended: Promise<MicrophoneTake> | null
+}
 
 const NODE = 'kition-microphone'
 /** How much longer than the sound's way the last of it is waited for (milliseconds): the context may have stopped. */
@@ -104,26 +116,47 @@ export class Microphone {
     if (context.state !== 'running') void context.resume().catch(() => undefined)
     // Neither is there on a page that is not secure.
     if (!navigator.mediaDevices?.getUserMedia || !context.audioWorklet) throw new MicrophoneError('unsupported')
-    let stream: MediaStream
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-          channelCount: 1,
-          ...(options.device ? { deviceId: { exact: options.device } } : {}),
-        },
-      })
-    } catch (error) {
-      throw new MicrophoneError(REASONS[(error as DOMException | null)?.name ?? ''] ?? 'unsupported', error)
+    const { signal } = options
+    signal?.throwIfAborted()
+    // Fetched while the person is asked: the microphone is not on for longer than it is needed.
+    const loading = load(context, options.worklet)
+    loading.catch(() => undefined)
+    const asked = navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: 1,
+        ...(options.device ? { deviceId: { exact: options.device } } : {}),
+      },
+    })
+    const letGo = (stream: MediaStream) => {
+      for (const track of stream.getTracks()) track.stop()
     }
+    let calledOff = () => {}
+    const off = new Promise<never>((_, reject) => {
+      calledOff = () => reject(signal?.reason)
+      signal?.addEventListener('abort', calledOff)
+    })
+    let stream: MediaStream | null = null
     try {
-      await load(context, options.worklet)
+      try {
+        stream = await Promise.race([asked, off])
+      } catch (error) {
+        // Called off: the person may still allow it.
+        void asked.then(letGo, () => undefined)
+        throw signal?.aborted ? error : new MicrophoneError(REASONS[(error as DOMException | null)?.name ?? ''] ?? 'unsupported', error)
+      }
+      await Promise.race([loading, off])
+      signal?.throwIfAborted()
+      // Unplugged meanwhile: it says so only once.
+      if (stream.getAudioTracks().some(({ readyState }) => readyState === 'ended')) throw new MicrophoneError('missing')
       return new Microphone(context, stream, options.onLost ?? (() => undefined))
     } catch (error) {
-      for (const track of stream.getTracks()) track.stop()
-      throw new MicrophoneError('unsupported', error)
+      if (stream) letGo(stream)
+      throw signal?.aborted || error instanceof MicrophoneError ? error : new MicrophoneError('unsupported', error)
+    } finally {
+      signal?.removeEventListener('abort', calledOff)
     }
   }
 
@@ -160,9 +193,10 @@ export class Microphone {
     return (positive(context.outputLatency) || positive(context.baseLatency)) + positive(settings?.latency)
   }
 
-  /** Keeps what it hears from now on. */
+  /** Keeps what it hears from now on. One take at a time: another is refused until the first is `stop`ped. */
   record(): void {
-    this.taking = { sound: new Pcm24(), first: null, over: null }
+    if (this.closed || this.taking) throw new Error(this.closed ? 'the microphone is closed' : 'the microphone records already')
+    this.taking = { sound: new Pcm24(), from: this.context.currentTime, first: null, over: null, complete: false, ended: null }
   }
 
   /** How long it has recorded, in seconds. */
@@ -170,10 +204,16 @@ export class Microphone {
     return (this.taking?.sound.frames ?? 0) / this.context.sampleRate
   }
 
-  /** Ends the recording, with what is sung at this moment still in it. `null` when it does not record. */
+  /** Ends the recording, with what is sung at this moment still in it. `null` when it does not record; asked again meanwhile, the same take. */
   async stop(): Promise<MicrophoneTake | null> {
-    const { taking, way } = this
+    const { taking } = this
     if (!taking) return null
+    taking.ended ??= this.end(taking)
+    return taking.ended
+  }
+
+  private async end(taking: Taking): Promise<MicrophoneTake> {
+    const { way } = this
     if (!this.closed) {
       let timer: ReturnType<typeof setTimeout> | undefined
       await new Promise<void>((done) => {
@@ -183,9 +223,10 @@ export class Microphone {
       clearTimeout(timer)
     }
     if (this.taking === taking) this.taking = null
-    const { sound, first } = taking
+    const { sound } = taking
+    const first = taking.first ?? { at: this.context.currentTime, way }
     const rate = this.context.sampleRate
-    return { rate, frames: sound.frames, at: (first ?? this.context.currentTime) - way, wav: (from, to) => sound.wav(rate, from, to) }
+    return { rate, frames: sound.frames, at: first.at - first.way, wav: (from, to) => sound.wav(rate, from, to) }
   }
 
   close(): void {
@@ -206,11 +247,16 @@ export class Microphone {
   private take({ at, samples }: Block): void {
     for (const sample of samples) this.peak = Math.max(this.peak, Math.abs(sample))
     const { taking } = this
-    if (!taking) return
-    taking.first ??= at
-    taking.sound.push(samples)
-    if (!taking.over || at + samples.length / this.context.sampleRate < taking.over.until) return
-    this.taking = null
+    if (!taking || taking.complete) return
+    // The first block may have begun before the take: that part, and blocks still on their way then, are not in it.
+    const rate = this.context.sampleRate
+    const from = Math.max(0, Math.round((taking.from - at) * rate))
+    if (from >= samples.length) return
+    // The latency of now: an output that changes during the take does not move what was sung before.
+    taking.first ??= { at: at + from / rate, way: this.way }
+    taking.sound.push(from ? samples.subarray(from) : samples)
+    if (!taking.over || at + samples.length / rate < taking.over.until) return
+    taking.complete = true
     taking.over.done()
   }
 
