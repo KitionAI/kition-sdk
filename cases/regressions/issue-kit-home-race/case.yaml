@@ -8,7 +8,9 @@ intent: >-
   could take another launch's lock file between its creation and its locking, remove it, and then
   remove that launch's new folder as an orphan, so kits started at once failed about one run in
   three with "could not create the kit's private folder", and the call-context tests had to start
-  their kits one at a time; they start at once again.
+  their kits one at a time; they start at once again. The host's own base goes with the last folder
+  in it, and a launch at that moment makes it again whichever error the system answers: on macOS a
+  kit failed to start with "Invalid argument" when another one had just ended.
 layer: gate
 source:
   kind: issue
@@ -18,6 +20,8 @@ input: []
 steps:
   - exec:
       cmd: [cargo, test, -q, -p, kition-kit-host, --lib, homes_made_at_once_under_one_base_all_start_and_stay_until_dropped]
+  - exec:
+      cmd: [cargo, test, -q, -p, kition-kit-host, --lib, a_launch_makes_the_base_again_when_the_last_home_takes_it]
   - exec:
       cmd: [cargo, build, -q, -p, kition-kit-mock]
   - exec:

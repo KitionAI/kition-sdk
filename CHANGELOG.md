@@ -5,6 +5,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A kit no longer fails to start with "could not create the kit's private folder" when another kit ends at
+  the same moment.
 - KitCommon has rules for words: titles in menus are in Title Case (CM-T5), an ellipsis is "…" (CM-T6), and
   undo, delete, select all, arrange and other shared actions have one name (CM-T7) and one Chinese
   translation (CM-T8). `tools/check-common.mjs` reports them as warnings for now. It also names the context
