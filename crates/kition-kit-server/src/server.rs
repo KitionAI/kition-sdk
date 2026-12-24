@@ -240,27 +240,25 @@ pub(crate) async fn connection<B: KitBackend>(shared: Arc<Shared<B>>, reader: Bo
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let (out, mut outgoing) = mpsc::unbounded_channel::<Out>();
+    let requests = Arc::clone(&shared.host);
     tokio::spawn(async move {
         let mut writer = writer;
         while let Some(item) = outgoing.recv().await {
-            match item {
-                Out::Message(message) => {
-                    if let Ok(frame) = framing::encode(&message)
-                        && write_frame_async(&mut writer, &frame).await.is_err()
-                    {
-                        break;
-                    }
-                }
+            let frame = match item {
+                Out::Message(message) => framing::encode(&message).ok(),
                 Out::Text(text) => {
                     let mut frame = text.into_bytes();
                     frame.push(b'\n');
-                    if write_frame_async(&mut writer, &frame).await.is_err() {
-                        break;
-                    }
+                    Some(frame)
                 }
                 Out::Flush(done) => {
                     let _ = done.send(());
+                    None
                 }
+            };
+            let Some(frame) = frame.and_then(|frame| within_limit(frame, framing::MAX_MESSAGE_BYTES, &requests)) else { continue };
+            if write_frame_async(&mut writer, &frame).await.is_err() {
+                break;
             }
         }
     });
@@ -342,6 +340,39 @@ pub(crate) async fn connection<B: KitBackend>(shared: Arc<Shared<B>>, reader: Bo
 }
 
 use p::NotificationMethod as _;
+
+/// `frame` as the other side can read it. A message of more than `limit` bytes is skipped there
+/// unread (section 2), and whoever waits for it would wait until the deadline: an answer goes out as
+/// the error that says so, the kit's own request fails here, and a notification is dropped.
+fn within_limit(frame: Vec<u8>, limit: usize, requests: &Mutex<HostRequests>) -> Option<Vec<u8>> {
+    // The newline at the end is no part of the message.
+    let size = frame.len().saturating_sub(1);
+    if size <= limit {
+        return Some(frame);
+    }
+    #[derive(serde::Deserialize)]
+    struct Envelope {
+        id: Option<RequestId>,
+        method: Option<String>,
+    }
+    let Envelope { id, method } = serde_json::from_slice(&frame).ok()?;
+    let error = RpcError::internal(format!(
+        "{} is {} MB and a message holds {} MB: a kit hands a large file over in parts, as its command's `outputs` (file.takeOutput)",
+        method.as_deref().map_or_else(|| "the answer".to_owned(), |method| format!("`{method}`")),
+        size.div_ceil(1024 * 1024),
+        limit / (1024 * 1024)
+    ));
+    match (method, id) {
+        (None, id) => framing::encode(&reply::error_response(id.as_ref(), &error)).ok(),
+        (Some(_), Some(RequestId::Number(id))) => {
+            if let Some(waiting) = host_requests(requests).pending.remove(&id) {
+                let _ = waiting.send(Err(error));
+            }
+            None
+        }
+        _ => None,
+    }
+}
 
 /// Routes an answer from the host connection to the kit's request waiting for it.
 fn answer_host_request<B>(shared: &Shared<B>, connection: u64, response: Response) {
@@ -1121,6 +1152,31 @@ mod tests {
             assert_eq!(plan["token"], "plan-1");
             assert_eq!(plan["step"], 1);
         }
+    }
+
+    /// The host skips a message past the limit unread: a 60 MB movie in an answer's `data` left the
+    /// export waiting for ever, with nothing to say why.
+    #[test]
+    fn a_message_past_the_limit_fails_its_request_instead_of_vanishing() {
+        const LIMIT: usize = 1024 * 1024;
+        let requests: Arc<Mutex<HostRequests>> = Arc::default();
+        let large = "A".repeat(LIMIT);
+        let framed = |message: Value| framing::encode(&message).unwrap();
+        let read = |frame: Vec<u8>| serde_json::from_slice::<Value>(&frame).unwrap();
+        let small = framed(json!({ "jsonrpc": "2.0", "id": 1, "result": { "data": "AAAA" } }));
+        assert_eq!(within_limit(small.clone(), LIMIT, &requests), Some(small));
+        for id in [json!(7), json!("seven")] {
+            let answer = read(within_limit(framed(json!({ "jsonrpc": "2.0", "id": id, "result": { "data": large } })), LIMIT, &requests).unwrap());
+            assert_eq!((&answer["id"], answer["error"]["code"].as_i64()), (&id, Some(RpcError::INTERNAL_ERROR)));
+            let shown = answer["error"]["message"].as_str().unwrap();
+            assert!(shown.contains("2 MB") && shown.contains("holds 1 MB") && shown.contains("outputs"), "{shown}");
+        }
+        assert_eq!(within_limit(framed(json!({ "jsonrpc": "2.0", "method": "kit.log", "params": { "text": large } })), LIMIT, &requests), None);
+        let (waiting, answered) = std::sync::mpsc::channel();
+        host_requests(&requests).pending.insert(3, waiting);
+        let request = framed(json!({ "jsonrpc": "2.0", "id": 3, "method": "storage.write", "params": { "data": large } }));
+        assert_eq!(within_limit(request, LIMIT, &requests), None);
+        assert!(answered.try_recv().unwrap().unwrap_err().message.contains("`storage.write`"));
     }
 
     #[test]

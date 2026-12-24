@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-answer-past-message-limit
+feature: sdk.agent.export-outputs
+intent: >-
+  An answer longer than a message may be (64 MiB) goes out as an error that names its size and the
+  way to hand a large file over (`outputs`, `file.takeOutput`); a kit's own request that long fails
+  at once, and a notification is dropped. Before, the host skipped the message unread and whoever
+  waited for it waited until the deadline: a movie of more than 48 MB in `data` never finished
+  exporting, with nothing to say why.
+layer: gate
+source:
+  kind: issue
+  from: SDK regression suite
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kit-server, filter: server::tests::a_message_past_the_limit_fails_its_request_instead_of_vanishing }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-24"
+timeout_s: 60

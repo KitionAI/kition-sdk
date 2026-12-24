@@ -76,6 +76,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - The summary of a document that is open in an editor is the kit's own line (`KitDocument::summary`), as for a
   closed file. It was the size of the picture (`772 × 236` for a table).
 - The host example in `docs/sdk/hosts.md` writes a record as Table's tools list it.
+- A kit's answer of more than 64 MiB, which a host skips unread, goes out as an error that says how large it is. The
+  request waited for it until its deadline, with nothing to say why: a movie of more than 48 MB in `data` never
+  finished exporting.
 
 ## 0.2.12
 

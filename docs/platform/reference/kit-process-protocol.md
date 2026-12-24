@@ -71,6 +71,8 @@ motion kit's times in seconds, as Kition's MCP tools show them.
 - Maximum message size is 64 MiB. File bytes travel base64 in chunks of at
   most 8 MiB (`storage.read`, `storage.write`, section 5.1; `file.takeOutput`,
   section 5.7).
+  A reader skips a longer message, so a kit whose answer would be longer
+  answers the request with `-32603` and says so instead.
 
 ## 3. Launch
 
