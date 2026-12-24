@@ -118,16 +118,17 @@ async function readPackageFonts(): Promise<boolean> {
 const FONT_ROUNDS = 16
 
 /**
- * Gets the engine the fonts the open document uses: what the host lends (E9b), and once the engine
- * knows what that is, the files of its own package (E9c); again, until it needs nothing new (the
- * stand-in of a family nobody has, a font for characters the first ones lack).
+ * Gets the engine the fonts the open document uses: what the host lends (E9b), then the files of its
+ * own package (E9c); again, until it needs nothing new (the stand-in of a family nobody has, a font
+ * for characters the first ones lack).
  */
 async function settleFonts() {
   const open = doc
   for (let round = 0; round < FONT_ROUNDS && doc === open; round++) {
     const answered = lentFonts.answered
     await lendFonts((open) => (typeof open.fontFamilies === 'function' ? parseFontUses(open.fontFamilies()) : null))
-    if (lentFonts.answered === answered && !(await readPackageFonts())) return
+    const settled = await readPackageFonts()
+    if (lentFonts.answered === answered && !settled) return
   }
 }
 

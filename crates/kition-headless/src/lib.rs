@@ -443,22 +443,28 @@ struct LentFonts {
 }
 
 impl LentFonts {
+    /// Tells the engine once which families `host` can lend (engine contract E9b), before it is asked
+    /// which it needs: it picks a stand-in among them.
+    fn list<D: KitDocument>(&mut self, host: Option<&Host>) {
+        let Some(host) = host.filter(|host| host.serves(HOST_SERVICE_FONTS)) else { return };
+        if self.listed || self.list_failures >= kition_kit::fonts::Asked::TRIES {
+            return;
+        }
+        match host.request::<FontsList>(&Empty {}) {
+            Ok(list) => {
+                self.listed = true;
+                D::set_font_families(&list.font_families);
+            }
+            Err(_) => self.list_failures += 1,
+        }
+    }
+
     /// Asks `host` for those of `uses` it was not asked for, and gives the engine what it lends,
-    /// all at once (engine contract E9b). The first time it also tells the engine which families
-    /// the host can lend. A host that fails is a host that lends nothing: the text keeps the kit's
-    /// own fonts, and the next use asks again. Answers whether there was anything new to ask and
-    /// the host answered all of it.
+    /// all at once (engine contract E9b). A host that fails is a host that lends nothing: the text
+    /// keeps the kit's own fonts, and the next use asks again. Answers whether there was anything new
+    /// to ask and the host answered all of it.
     fn lend<D: KitDocument>(&mut self, host: Option<&Host>, uses: &[kition_kit::fonts::FontUse]) -> bool {
         let Some(host) = host.filter(|host| host.serves(HOST_SERVICE_FONTS)) else { return false };
-        if !self.listed && self.list_failures < kition_kit::fonts::Asked::TRIES {
-            match host.request::<FontsList>(&Empty {}) {
-                Ok(list) => {
-                    self.listed = true;
-                    D::set_font_families(&list.font_families);
-                }
-                Err(_) => self.list_failures += 1,
-            }
-        }
         let wanted = self.asked.take(uses);
         if wanted.is_empty() {
             return false;
@@ -498,6 +504,7 @@ impl LentFonts {
     /// which families the host can lend and which it did (the stand-in of a family it has not), until
     /// there is nothing new to ask for.
     fn settle<D: KitDocument>(&mut self, host: Option<&Host>, document: &D) {
+        self.list::<D>(host);
         for _ in 0..FONT_ROUNDS {
             if !self.lend::<D>(host, &document.font_families()) {
                 return;

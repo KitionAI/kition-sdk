@@ -155,10 +155,14 @@ The engine contract is specified member by member in
   document opened and after each request that may change what it uses, they
   ask the host for the families not asked for before and give the engine what
   it lends, before the next request runs. Before a command, the commands of a
-  batch or the steps of a plan run, they do the same with `command_fonts`. The
-  first time, they also pass the list. What a host failed to answer is asked
-  for again the next time it is used, three times in all. So a page and an agent's headless kit served by the same host lay a
-  document out with the same faces (KHP A26). A host that lends no fonts (a
+  batch or the steps of a plan run, they do the same with `command_fonts`.
+  kition-headless passes the list before it asks for the first family, the
+  page with it: an engine that picks its stand-ins among the families the host
+  has MAY answer nothing until it got the list, and is asked again then. What a
+  host failed to answer is asked for again the next time it is used, three
+  times in all; until then the text is drawn with the fonts the engine has. So
+  a page and an agent's headless kit served by the same host lay a document out
+  with the same faces (KHP A26). A host that lends no fonts (a
   server, the conformance checks, CI) leaves the engine with its own, and
   the engine reports a family it replaced as `<kit>.font-substituted` (KHP
   A39).
@@ -173,8 +177,10 @@ The engine contract is specified member by member in
   for the moment and names the file:
   - `package_fonts()`: the files it needs and has not got, by name
     (`packageFonts()` on the document). It is asked after every request and
-    MUST be cheap. `font_families()`, asked once a document opened and after
-    each change, MUST find out what the document needs without laying it out.
+    MUST be cheap when nothing changed. It and `font_families()`, asked once a
+    document opened and after each change, MUST name what the document needs
+    before it is drawn; an engine that lays it out to find that out keeps the
+    layout for the drawing.
   - `add_package_font(file, bytes)`: one of them, for every document of the
     process (the static `addPackageFont` on the class). `bytes` is empty when
     the file could not be read: the engine does without it and asks for the
@@ -187,8 +193,8 @@ The engine contract is specified member by member in
   The page's editor is told where the folder is (kit-editor's engine manifest
   `packageFonts`). It asks for what the host lends first (E9b): with a family
   the host has, no stand-in is read. It settles both before the document is
-  first laid out, so that is done once, and waits three seconds at most; a font
-  that comes later is drawn with then. An engine that has E9c needs neither
+  first shown, and waits three seconds at most; a font that comes later is
+  drawn with then. An engine that has E9c needs neither
   `fonts` nor `lazyFonts` (E9), nor `wantsFonts()` (E9a).
 - **E10** A document MAY pin bands that stay in view while the rest
   scrolls: the getters `pinnedLeft` and `pinnedTop` (document pixels, 0 when
