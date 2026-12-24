@@ -50,9 +50,11 @@ describe('a worker with an engine that asks for its package’s fonts', () => {
 
   async function opened(kitId: string, text: string, files: Record<string, number>) {
     const read: string[] = []
+    const slow = new Map<string, Promise<void>>()
     vi.stubGlobal('fetch', async (url: string) => {
       const file = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1))
       read.push(file)
+      await slow.get(file)
       return file in files ? { ok: true, arrayBuffer: async () => new Uint8Array([files[file]]).buffer } : { ok: false }
     })
     const manifest: KitModuleManifest = {
@@ -70,7 +72,7 @@ describe('a worker with an engine that asks for its package’s fonts', () => {
     const open = { method: 'open', manifest, name: 'a.notes', bytes: new TextEncoder().encode(text).buffer as ArrayBuffer, lent: null } as const
     await handle(open)
     await afterRequest(open)
-    return { fonts, read, async run(params: Record<string, unknown>) {
+    return { fonts, read, slow, beforeRequest, async run(params: Record<string, unknown>) {
       const execute = { method: 'execute', command: 'text.insert', params } as const
       await beforeRequest(execute)
       await handle(execute)
@@ -93,6 +95,21 @@ describe('a worker with an engine that asks for its package’s fonts', () => {
     expect(fonts.atCommand, 'the engine had both when the command ran').toBe(2)
     await run({ text: '更多' })
     expect(read, 'each file once').toHaveLength(2)
+  })
+
+  it('goes on while a file is on its way, reads it once, and saves only when it is in', async () => {
+    const { fonts, read, slow, run, beforeRequest, afterRequest } = await opened('kit.packageFontsSlow', 'Report', { 'Latin.ttf': 1, 'Song.ttf': 2 })
+    let arrive = () => {}
+    slow.set('Song.ttf', new Promise((resolve) => (arrive = resolve)))
+    await run({ text: '中文' })
+    expect(fonts.atCommand, 'the command did not wait for it').toBe(1)
+    await run({ text: '更多' })
+    await afterRequest({ method: 'info' })
+    expect(read, 'it is read once').toEqual(['Latin.ttf', 'Song.ttf'])
+    const saving = beforeRequest({ method: 'save' }).then(() => fonts.given.length)
+    arrive()
+    expect(await saving, 'the engine had it when the document was saved').toBe(2)
+    expect(read).toHaveLength(2)
   })
 
   it('has the engine take its next font for a file that cannot be read', async () => {

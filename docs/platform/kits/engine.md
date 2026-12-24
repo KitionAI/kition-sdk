@@ -193,7 +193,9 @@ The engine contract is specified member by member in
   The page's editor is told where the folder is (kit-editor's engine manifest
   `packageFonts`). It asks for what the host lends first (E9b): with a family
   the host has, no stand-in is read. It settles both before the document is
-  first shown, and waits three seconds at most; a font that comes later is
+  first shown, and waits three seconds at most, as it does before a save, an
+  export and an agent's call; any other request holds back the next one a fifth
+  of a second at most. A font that comes later is
   drawn with then. An engine that has E9c needs neither
   `fonts` nor `lazyFonts` (E9), nor `wantsFonts()` (E9a).
 - **E10** A document MAY pin bands that stay in view while the rest

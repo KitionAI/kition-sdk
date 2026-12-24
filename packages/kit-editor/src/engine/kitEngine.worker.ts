@@ -122,30 +122,69 @@ const FONT_ROUNDS = 16
  * own package (E9c); again, until it needs nothing new (the stand-in of a family nobody has, a font
  * for characters the first ones lack).
  */
-async function settleFonts() {
+async function fontRounds(families: boolean) {
   const open = doc
   for (let round = 0; round < FONT_ROUNDS && doc === open; round++) {
     const answered = lentFonts.answered
-    await lendFonts((open) => (typeof open.fontFamilies === 'function' ? parseFontUses(open.fontFamilies()) : null))
+    if (families) await lendFonts((open) => (typeof open.fontFamilies === 'function' ? parseFontUses(open.fontFamilies()) : null))
     const settled = await readPackageFonts()
-    if (lentFonts.answered === answered && !settled) return
+    if (!settled && (!families || lentFonts.answered === answered)) return
   }
 }
 
-/** How long opening a document waits for its fonts; those that come later are drawn with then. */
+/** The fonts on their way to the engine; null while there are none. */
+let settling: Promise<void> | null = null
+/** What to look at once more when those are in: the families too (`true`), or the package's files alone. */
+let settleAgain: boolean | null = null
+
+/**
+ * Settles the open document's fonts (`fontRounds`), one time at a time: asked while fonts are on
+ * their way, it looks once more when they are in, so no font is asked for twice.
+ */
+function settleFonts(families = true): Promise<void> {
+  if (settling) {
+    settleAgain = families || settleAgain === true
+    return settling
+  }
+  settling = (async () => {
+    try {
+      await fontRounds(families)
+      while (settleAgain !== null) {
+        const again = settleAgain
+        settleAgain = null
+        await fontRounds(again)
+      }
+    } finally {
+      settling = null
+    }
+  })()
+  return settling
+}
+
+/** How long opening a document, and writing a file, wait for the fonts on their way; those that come later are drawn with then. */
 const FONTS_WAIT_MS = 3000
+/** How long any other request holds back the next one for its fonts: less than a person notices while typing. */
+const FONTS_NEXT_MS = 200
+
+/** Waits for the fonts on their way, `ms` at most. */
+async function fontsWithin(fonts: Promise<void>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)))
+  try {
+    await Promise.race([fonts, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /** Settles the fonts of the document just opened, before it is first laid out, so that is done once. */
 async function settleFontsOnOpen() {
   if (typeof doc?.fontFamilies !== 'function' && typeof doc?.packageFonts !== 'function') return
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, FONTS_WAIT_MS)))
   opening = true
   try {
-    await Promise.race([settleFonts(), late])
+    await fontsWithin(settleFonts(), FONTS_WAIT_MS)
   } finally {
     opening = false
-    clearTimeout(timer)
   }
 }
 
@@ -154,25 +193,40 @@ export function askFontsWith(ask: KitFontAsk) {
   lentFonts = new LentFonts(ask)
 }
 
+/** What is written out or answered to an agent, and so is not made with a stand-in for a font on its way. */
+const RESTS_ON_FONTS: ReadonlySet<KitEngineRequest['method']> = new Set(['save', 'saveWithKdmState', 'tool', 'agentInspect', 'inspectAt', 'check'])
+
+function restsOnFonts(request: KitEngineRequest): boolean {
+  return RESTS_ON_FONTS.has(request.method) || commandsOf(request).some(({ command }) => command.startsWith('file.'))
+}
+
 /** Runs what comes before a request: the fonts its commands need while they run. Exported for tests. */
 export async function beforeRequest(request: KitEngineRequest) {
+  if (settling && restsOnFonts(request)) await fontsWithin(settling, FONTS_WAIT_MS)
   const commands = commandsOf(request)
-  if (!commands.length || typeof doc?.commandFonts !== 'function') return
-  await lendFonts((open) => {
-    const uses = commands.flatMap(({ command, params }) => parseFontUses(open.commandFonts!(command, JSON.stringify(params ?? {}))))
-    return uses.length ? uses : null
-  })
-  await readPackageFonts()
+  const open = doc
+  if (!commands.length || typeof open?.commandFonts !== 'function') return
+  let uses: ReturnType<typeof parseFontUses>
+  try {
+    uses = commands.flatMap(({ command, params }) => parseFontUses(open.commandFonts!(command, JSON.stringify(params ?? {}))))
+  } catch {
+    return
+  }
+  if (!uses.length) return fontsWithin(settleFonts(false), FONTS_NEXT_MS)
+  // What it needs may be on its way.
+  if (settling) await settling
+  await lendFonts(() => uses)
+  await settleFonts(false)
 }
 
 /**
  * Runs what follows a request, before the worker takes its next one: the fonts it made the document
  * use, once it changed; after any other, only the files of the package that text it laid out needed.
+ * A font that takes longer comes while the next ones run, and the page then draws again.
  * Exported for tests.
  */
 export async function afterRequest(request: KitEngineRequest) {
-  if (MAY_USE_FONTS.has(request.method)) await settleFonts()
-  else await readPackageFonts()
+  await fontsWithin(settleFonts(MAY_USE_FONTS.has(request.method)), FONTS_NEXT_MS)
 }
 /**
  * The file name the document was opened or made with. Saves pass it to the engine, which picks
