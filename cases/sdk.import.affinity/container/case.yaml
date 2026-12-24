@@ -1,0 +1,16 @@
+format: 1
+id: sdk.import.affinity/container
+feature: sdk.import.affinity
+intent: >-
+  A native Affinity document's archive, tagged object stream and embedded preview are read by one bounded reader:
+  every entry must match its CRC-32 and size, budgets are checked before anything is allocated, shared objects and
+  links resolve, and a truncated, changed or hostile file is an error, never a panic.
+layer: gate
+dimension: data-safety
+source: { kind: synthetic, from: containers and streams made in code (kition-affinity synth), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-affinity, filter: "tests::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

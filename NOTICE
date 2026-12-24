@@ -14,6 +14,20 @@ Based on DeckCraft (https://github.com/storytold/deckcraft), Copyright (c) 2026 
 DeckCraft contributors, dual-licensed under MIT or Apache-2.0 and used here under the MIT License
 (below). Modified by the Kition authors.
 
+Based on DesignCraft (https://github.com/storytold/designcraft), Copyright (c) 2026 ArtCraft Team and the
+DesignCraft contributors, dual-licensed under MIT or Apache-2.0 and used here under the MIT License
+(below). Modified by the Kition authors.
+
+Based on VectorCraft (https://github.com/storytold/vectorcraft), Copyright (c) 2026 ArtCraft Team and the
+VectorCraft contributors, dual-licensed under MIT or Apache-2.0 and used here under the MIT License
+(below). Modified by the Kition authors.
+
+Based on WordCraft (https://github.com/storytold/wordcraft), Copyright (c) 2026 ArtCraft Team and the
+WordCraft contributors, dual-licensed under MIT or Apache-2.0 and used here under the MIT License
+(below). Modified by the Kition authors.
+
+- English hyphenation word list (crates/kition-hyphenation/assets/en-us.dic): from the Moby Hyphenator II
+  list by Grady Ward, public domain.
 - MPL-2.0 crates used unmodified (source on crates.io): symphonia, symphonia-bundle-flac,
   symphonia-bundle-mp3, symphonia-codec-aac, symphonia-codec-adpcm, symphonia-codec-alac,
   symphonia-codec-pcm, symphonia-codec-vorbis, symphonia-common, symphonia-core,
@@ -22,6 +36,72 @@ DeckCraft contributors, dual-licensed under MIT or Apache-2.0 and used here unde
 MIT License (DeckCraft)
 
 Copyright (c) 2026 ArtCraft Team and the DeckCraft contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+MIT License (DesignCraft)
+
+Copyright (c) 2026 ArtCraft Team and the DesignCraft contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+MIT License (VectorCraft)
+
+Copyright (c) 2026 ArtCraft Team and the VectorCraft contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+MIT License (WordCraft)
+
+Copyright (c) 2026 ArtCraft Team and the WordCraft contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

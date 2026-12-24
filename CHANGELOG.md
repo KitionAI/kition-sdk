@@ -12,6 +12,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   laid out, so it is laid out once.
 - The engine functions `addFont` and `wantsFonts` (engine contract E9, E9a), kit-editor's manifest `fonts` and
   `lazyFonts`, `KitEngine.loadFonts` and `KitEngine.fontsPending` are gone: every kit reads its fonts by E9c.
+- `kition-affinity` reads what every Affinity document is made of (archive, object stream, preview), for the kits that
+  import one; Photo and Vector each had a copy.
+- `kition-hyphenation` has the English hyphenation dictionary, its patterns and the hyphenator that Doc and Layout
+  each had a copy of.
 - `kition kit list` shows `-`, not `none`, under `EDITOR` for a kit that is not installed (`--json`:
   `editor.available` is `null`), and with no kit installed it says that Kition Desktop's own kits are not
   listed.

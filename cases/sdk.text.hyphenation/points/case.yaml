@@ -1,0 +1,16 @@
+format: 1
+id: sdk.text.hyphenation/points
+feature: sdk.text.hyphenation
+intent: >-
+  A word breaks where the bundled English dictionary says, an unknown word where the trained patterns do, and never
+  against the paragraph's limits, next to an apostrophe or in a word of capitals; Spanish breaks by its own patterns;
+  the time a word takes grows with its length, not with its square.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: words named in the tests, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-hyphenation, features: [spanish] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

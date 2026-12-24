@@ -1,0 +1,20 @@
+[package]
+name = "kition-hyphenation"
+description = "Hyphenation for the kits that set text: an English dictionary and trained patterns, and TeX patterns for other languages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# One per language beside English, so a kit carries only the patterns it offers.
+spanish = ["dep:hypher", "hypher/spanish"]
+
+[dependencies]
+hypher = { version = "0.1.8", default-features = false, features = ["alloc"], optional = true }
+miniz_oxide = "0.8"
