@@ -84,6 +84,25 @@ describe('the engine worker running a command as an origin', () => {
     expect(plain).toEqual([])
   })
 
+  // regressions/issue-host-run-in-open-editor
+  it('tells the engine that a host’s step is in the published form, and says nothing of any other step', async () => {
+    fakeDocument(true)
+    const given: unknown[][] = []
+    ;(fake.doc as { executeAs: unknown }).executeAs = (...args: unknown[]) => {
+      given.push(args)
+      return 'null'
+    }
+    await open()
+    await handle({ method: 'execute', command: 'edit.thing', params: {}, origin: system, published: true })
+    await handle({ method: 'execute', command: 'edit.thing', params: {}, origin: system })
+    await handle({ method: 'execute', command: 'edit.thing', params: {}, origin: agent })
+    expect(given).toEqual([
+      ['edit.thing', '{}', '["system","kdm","emailsync"]', true],
+      ['edit.thing', '{}', '["system","kdm","emailsync"]'],
+      ['edit.thing', '{}', '["agent","user:test","ai/run"]'],
+    ])
+  })
+
   it('answers an engine’s refusal of the parameters (kition_kit::schema::refusal) as its text and its errors', async () => {
     const errors = [{ path: '/values/Nmae', message: '`values` names no field `Nmae`', expected: 'a field of the table' }]
     fakeDocument(true)
@@ -129,6 +148,17 @@ describe('the engine worker serving an agent through the editor', () => {
     expect(faced.agentFace).toBe(true)
     expect((await handle({ method: 'agentInspect' })).value).toEqual({ layers: ['layer:1'], canUndo: false, canRedo: false })
     expect(((await handle({ method: 'agentCommands' })).value as Array<{ id: string }>).map((command) => command.id)).toEqual(['layer.add'])
+  })
+
+  // regressions/issue-open-summary-is-the-kits
+  it("says the engine's one line on the document (summary), and that an engine has none", async () => {
+    fakeDocument(true)
+    expect(((await open()).value as { summary?: boolean }).summary).toBeUndefined()
+    expect((await handle({ method: 'summary' })).value).toBeNull()
+    fakeDocument(true)
+    Object.assign(fake.doc as object, { summary: () => '2 tables, 14 records' })
+    expect(((await open()).value as { summary?: boolean }).summary).toBe(true)
+    expect((await handle({ method: 'summary' })).value).toBe('2 tables, 14 records')
   })
 
   it("checks as the agent reads it (agentCheck) for an agent, and as the person's (check) otherwise or without one", async () => {

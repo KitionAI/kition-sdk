@@ -542,7 +542,8 @@ A host that starts the gateway for itself may set `KITION_GATEWAY_HOST_TOKEN` in
 it to no kit; a message that shows it in `Kition-Host-Token` may send `{"origin":"system"}` in
 `Kition-Mcp-Options`, and then its `<prefix>_run` steps are the app's own changes: no step in any
 undo history, never refused once after a change made outside, and the open editor says the app
-made them ("Edited by the app (emailsync)"). A system write takes no draft, no undo or redo step
+made them ("Edited by the app (emailsync)"). The steps are written as `<prefix>_commands` lists
+them, for an open file as for a closed one. A system write takes no draft, no undo or redo step
 and no `<prefix>_batch`. The lockfile's token, which every relaying `kition mcp` reads, does not
 allow it. See [hosts.md](hosts.md#a-desktop-app-on-the-gateway).
 

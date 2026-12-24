@@ -256,6 +256,19 @@ describe('useKitSession', () => {
     expect((await hostPeer.request('ai/commands', { query: '' })).map((item) => item.id)).toEqual(['layer.add'])
   })
 
+  // regressions/issue-open-summary-is-the-kits
+  it("sums the document up in the engine's own words (summary), as its closed file is, and by its size without them", async () => {
+    const plain = await mount()
+    const { width, height } = plain.doc.info
+    expect((await plain.hostPeer.request('ai/inspect', {})).summary).toBe(`${width} × ${height}`)
+    const { doc, hostPeer } = await mount()
+    Object.assign(doc, { summary: vi.fn(async () => '“Plan”: 2 tables, 14 records') })
+    Object.assign(doc.info, { summary: true })
+    expect((await hostPeer.request('ai/inspect', {})).summary).toBe('“Plan”: 2 tables, 14 records')
+    Object.assign(doc.info, { dirty: true })
+    expect((await hostPeer.request('ai/inspect', { origin: 'system' })).summary).toBe('“Plan”: 2 tables, 14 records, unsaved')
+  })
+
   it("tells an agent's inspection the stored values the schema does not allow (A21a), when there are any", async () => {
     const { doc, hostPeer } = await mount()
     const stored = [{ code: 'film.invalid-value', severity: 'warning', target: { objectId: 'clip:4', path: 'speed' }, message: '`speed` stores "fast".' }]
@@ -501,6 +514,27 @@ describe('useKitSession', () => {
       await settle()
       expect(kit().editedBy).toBeNull()
       expect(heard.at(-1)).toEqual({ dirty: true, revision: 2, title: 'a.psd', by: 'person' })
+    })
+
+    // regressions/issue-host-run-in-open-editor
+    it('runs the steps in the published form when the host says they are in it, and only a host may say so', async () => {
+      const { hostPeer, session } = await mount()
+      const step = { steps: [{ command: 'layer.new' }], save: false }
+      await act(async () => {
+        await hostPeer.request('ai/run', { ...step, origin: 'system', originLabel: 'emailsync', form: 'published' })
+      })
+      await settle()
+      expect(session.run).toHaveBeenLastCalledWith('layer.new', {}, null, { origin: { kind: 'system', principal: 'kdm', label: 'emailsync' }, published: true })
+      const ran = session.run.mock.calls.length
+      for (const params of [
+        { ...step, origin: 'system', form: 'editor' },
+        { ...step, form: 'published' },
+      ]) {
+        const failure = await hostPeer.request('ai/run', params as never).catch((error: unknown) => error)
+        expect(failure, JSON.stringify(params)).toBeInstanceOf(KitRpcError)
+        expect((failure as KitRpcError).code, JSON.stringify(params)).toBe(-32602)
+      }
+      expect(session.run.mock.calls.length).toBe(ran)
     })
 
     it('labels the change host when the host names no feature, and an agent step still says agent', async () => {

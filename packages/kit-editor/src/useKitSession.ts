@@ -56,10 +56,6 @@ function errorText(error: unknown) {
 export type KitEditedBy = Exclude<DocumentChangeBy, { by: 'person' }>
 
 /**
- * Who an `ai/run` runs as: the agent, or the host's own change with `origin:
- * "system"` and its `originLabel`. A malformed origin is refused (`-32602`) before any step runs.
- */
-/**
  * Whether an `ai/inspect` is the host's own read (`origin: "system"`), which answers the person's
  * editor state, rather than an agent's, which answers the kit's agent face. A malformed origin,
  * and the host's read of the agent's draft, are refused (`-32602`).
@@ -103,8 +99,16 @@ function resultsInSeconds<T>(answer: T, timed: Map<string, KitCommand>): T {
   return { ...answer, ...Object.fromEntries(lists.map((list) => [list, (told[list] as Array<{ command?: string }>).map(inSeconds)])) }
 }
 
-function runAs(params: Pick<AiRunParams, 'origin' | 'originLabel' | 'draft'>): KitEditedBy {
-  const { origin, originLabel, draft } = params
+/**
+ * Who an `ai/run` runs as: the agent, or the host's own change with `origin:
+ * "system"` and its `originLabel`. A malformed origin, and a `form` that is not a host's
+ * `published`, are refused (`-32602`) before any step runs.
+ */
+function runAs(params: Pick<AiRunParams, 'origin' | 'originLabel' | 'form' | 'draft'>): KitEditedBy {
+  const { origin, originLabel, form, draft } = params
+  if (form !== undefined && (form !== 'published' || origin !== 'system')) {
+    throw new KitRpcError(-32602, `\`form\` is "published", for a host's steps (\`origin: "system"\`), or absent, not ${JSON.stringify(form)}`)
+  }
   if (origin === undefined) {
     if (originLabel !== undefined) throw new KitRpcError(-32602, '`originLabel` names a host feature: it needs `origin: "system"`')
     return { by: 'agent' }
@@ -557,7 +561,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const hostRead = readAs(params)
       const open = isDraft ? await draftEngine(false) : opened()
       const { width, height, dirty, canUndo, canRedo, inspected } = open.info
-      const summary = `${width} × ${height}${isDraft ? ', draft' : dirty ? ', unsaved' : ''}`
+      // The engine's own line, as its headless executable gives it for the closed file.
+      const said = open.info.summary === true ? await open.summary() : null
+      const summary = `${said ?? `${width} × ${height}`}${isDraft ? ', draft' : dirty ? ', unsaved' : ''}`
       // The kit's agent face (`agentInspect`) when it has one: what its headless executable serves.
       const at = params.context
         ? await open.inspectAt(params.context, params.part, !hostRead)
@@ -615,7 +621,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const map = await menusFor(open)
       // A parameter the kit keeps for a person (`agent.editorOnly` `<command>#<parameter>`): an
       // agent's step that gives one is refused before anything runs, as Kition's agent tools refuse it.
-      const kept = by.by === 'agent' ? refusedParam(host.editorOnly, steps) : null
+      // A host's steps in the form the tools list have it no more than an agent's.
+      const published = params.form === 'published'
+      const kept = by.by === 'agent' || published ? refusedParam(host.editorOnly, steps) : null
       if (kept) throw new KitRpcError(-32000, kept.message, { reason: INVALID_PARAMS_REASON, command: kept.command, step: kept.step })
       const refused = refusedStep(host.ui.get(), steps, (id) => map.get(id) ?? [])
       if (refused >= 0) throw notAllowed(steps[refused].command, refused)
@@ -658,14 +666,14 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // A context the engine cannot set apart from the person's state is refused, never ignored.
       const contextless = open.info.context === true ? -1 : given.findIndex((step) => step.context != null)
       if (contextless >= 0) throw noAgentState(given[contextless].command, contextless)
-      return inSeconds(oneAgentRun(() => runLive(open, given, save, by, names)))
+      return inSeconds(oneAgentRun(() => runLive(open, given, save, by, names, published)))
     })
     /**
      * Runs `steps` on the live document as `by`. A failed run is atomic (KHP A53): the steps before
      * the failing one are undone in the agent's undo scope (`rolledBackRun`). A step another
      * session's lease refuses is the exception (section 7b): the steps before it stay.
      */
-    const runLive = async (open: KitEngine, steps: AiRunParams['steps'], save: boolean, by: KitEditedBy, names: Array<string | null>) => {
+    const runLive = async (open: KitEngine, steps: AiRunParams['steps'], save: boolean, by: KitEditedBy, names: Array<string | null>, published: boolean) => {
       const completed: RunStep[] = []
       /** What each step's name (`as`) stands for once its step ran. */
       const bound = new BoundNames()
@@ -678,7 +686,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // The agent's own editor state through the run (C3b), on an engine that can hold one: each
       // step runs in it with its context, and the person's selection, part and time stay put.
       const own: KitAgentState | null = open.info.context === true ? { state: null } : null
-      const options = (set: KitCallContext | null): KitRunOptions => ({ ...(skipUnchanged ? { skipUnchangedPaint: true } : {}), origin, ...(own ? { agent: { state: own, set } } : {}) })
+      const options = (set: KitCallContext | null): KitRunOptions => ({ ...(skipUnchanged ? { skipUnchangedPaint: true } : {}), origin, ...(published ? { published: true } : {}), ...(own ? { agent: { state: own, set } } : {}) })
       running.current = by
       try {
         await dropOutputs(open)

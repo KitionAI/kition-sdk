@@ -247,6 +247,9 @@ impl KitSessionDocument for NotesDocument {
 
     /// `note.clear {except?: id}`: deletes every note but `except`.
     fn execute_as(&mut self, command: &str, params: Value, origin: &Origin) -> Result<Value, String> {
+        if command == "caller.role" {
+            return Ok(json!(kition_kit::dispatch::role().map(|role| format!("{role:?}"))));
+        }
         if command == "board.new" {
             if params["named"] == true {
                 let mut schema: Value = serde_json::from_str(SCHEMA).unwrap();
@@ -942,6 +945,33 @@ fn writes_from_the_view_after_a_merge_join_its_undo_step() {
     assert!(document.0.execute_in_step(UndoScope::Person, &person, |_, tx| Ok(tx.set(&root, "title", json!("Joined"))?)).is_err());
     assert!(document.0.record_in_step(UndoScope::Person, &person, |tx| Ok(tx.set(&root, "title", json!("Joined"))?)).is_err());
     assert_eq!((document.0.version(), title(&document)), (version, json!("System")));
+}
+
+// regressions/issue-host-run-in-open-editor
+#[test]
+fn a_step_in_the_published_form_runs_as_the_headless_kit_runs_it() {
+    let mut document = open();
+    let system = r#"["system","kdm","emailsync"]"#;
+    let mut role = |published: bool, origin: &str| {
+        if published {
+            kition_kit::session::__execute_published(&mut document, "caller.role", "{}", origin)
+        } else {
+            kition_kit::session::__execute_as(&mut document, "caller.role", "{}", origin)
+        }
+        .unwrap()
+    };
+    // The engine sees the caller a headless host's gate names, so it reads the parameters in the
+    // form its tools list; the editor's own call names none.
+    assert_eq!(role(true, system), r#""System""#);
+    assert_eq!(role(true, r#"["agent","local"]"#), r#""Agent""#);
+    assert_eq!(role(true, r#"["person","local"]"#), r#""Person""#);
+    assert_eq!(role(false, system), "null");
+    assert_eq!(kition_kit::dispatch::role(), None, "no gate stays behind");
+    // The page has no list of what may run: a command that runs others is not refused its own.
+    assert!(
+        kition_kit::dispatch::in_published_form(kition_kit::dispatch::Role::System, || kition_kit::dispatch::may_run("note.clear", &json!({})))
+            .is_ok()
+    );
 }
 
 // The fixture exports exactly the bindings a session kit gets from the SDK.

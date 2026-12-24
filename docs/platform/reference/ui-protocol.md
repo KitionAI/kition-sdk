@@ -250,7 +250,7 @@ so an agent edits the live document the person sees:
 | --- | --- | --- |
 | `ai/inspect` | `{ draft?, context?, part?, origin?, times? }` | `{ path, kit, dirty, revision, summary, details, diagnostics? }`; `diagnostics`, for an agent and only when there are any, the stored values the schema does not allow (A21a) |
 | `ai/commands` | `{ query }` | `[{ id, title, description, enabled, schema }]` |
-| `ai/run` | `{ steps: [{ command, params, context?, as? }], save, draft?, origin?, originLabel?, times? }` | `{ completed: [{ command, changed, result, as?, id? }], saved }` |
+| `ai/run` | `{ steps: [{ command, params, context?, as? }], save, draft?, origin?, originLabel?, form?, times? }` | `{ completed: [{ command, changed, result, as?, id? }], saved }` |
 | `ai/preview` | `{ maxSize, draft? }` | `{ png: <base64> }`, at most `maxSize` pixels on the longer side |
 | `ai/takeOutput` | `{ output, max?, draft? }` | (capability `outputs`) `{ bytes }`, an ArrayBuffer: the next chunk of a file a run answered |
 | `ai/version` | `{}` | (capability `changes`) `{ version }`, the KDM state's version, base64 |
@@ -350,6 +350,14 @@ says in its status line that the app made the change, not the agent.
   without `origin: "system"` or not of the form above, and `origin:
   "system"` with `draft: true` are refused with `-32602` before any step
   runs.
+- `form: "published"` says that a host's steps are in the form the kit's
+  tools list (`ai/commands`), as an agent's always are. The kit then reads
+  their parameters as its headless kit does (`executeAs`'s `published`), and
+  refuses in them a parameter it keeps for a person (`agent.editorOnly`), so
+  one step works on an open document and on a closed one. Kition's tools send
+  it with a host's run. Absent, the steps are in the form of the editor's own
+  calls, which a kit may have beside the published one. `form` with any other
+  value, or without `origin: "system"`, is refused with `-32602`.
 - A kit whose engine cannot keep a change out of its undo histories (it does
   not run commands as an origin: no `executeAs`) refuses the step with
   `-32000`, `data` `{ reason: "unsupported", command, step }`, and changes

@@ -142,6 +142,8 @@ export interface KitModuleDocument {
   execute(command: string, params: string): string
   /** The document as JSON; it includes `canUndo` and `canRedo`. */
   inspect(): string
+  /** One line on what the document is (`KitDocument::summary`); optional: absent, its size stands for it. */
+  summary?(): string
   /** Every command as JSON: id, title, menu path, shortcut, mutates, enabled. */
   commands(): string
   /**
@@ -198,8 +200,12 @@ export interface KitModuleDocument {
   /** Undo and redo of the engine's own history (contract 2); `undo()` answers `{"done", "damage"}`. */
   canUndo?(): boolean
   canRedo?(): boolean
-  /** Runs a command as `origin`, the KDM's commit form `[kind, principal, label]` (contract 2). */
-  executeAs?(command: string, params: string, origin: string): string
+  /**
+   * Runs a command as `origin`, the KDM's commit form `[kind, principal, label]` (contract 2).
+   * `published`: the parameters are in the form the kit's tools list, as its headless executable
+   * takes them; a class whose commands have one form may leave the argument out.
+   */
+  executeAs?(command: string, params: string, origin: string, published?: boolean): string
   /** The schema version the KDM state reads (its kit's `model.schemaVersion`). */
   schemaVersion?(): number
   /**

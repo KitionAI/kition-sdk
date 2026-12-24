@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-open-summary-is-the-kits
+feature: sdk.agent.live-editor
+intent: >-
+  The one-line summary of a document that is open in an editor is the engine's own (`KitDocument::summary`), as its closed file's is. It was the width and height of the picture, `772 × 236` for a table of 14 records. An engine without `summary` still answers its size.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "an app that writes into open and closed files through the gateway", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, packages/kit-editor/src/engine/kitEngine.origin.test.ts] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 900

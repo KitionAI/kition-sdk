@@ -327,9 +327,11 @@ describe('mountKit', () => {
     })
     await connection.ai.run([{ command: 'record.add' }], true, { origin: 'system', originLabel: 'emailsync' })
     await connection.ai.run([{ command: 'record.add' }], false, { origin: 'system' })
+    await connection.ai.run([{ command: 'record.add' }], false, { origin: 'system', form: 'published' })
     expect(calls).toEqual([
       { steps: [{ command: 'record.add' }], save: true, origin: 'system', originLabel: 'emailsync' },
       { steps: [{ command: 'record.add' }], save: false, origin: 'system' },
+      { steps: [{ command: 'record.add' }], save: false, origin: 'system', form: 'published' },
     ])
     connection.close()
   })

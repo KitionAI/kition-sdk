@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-can-undo-is-the-callers
+feature: sdk.agent.headless-runs
+intent: >-
+  `canUndo` and `canRedo` of an inspection and of a write's answer say whether the caller's own `edit.undo` or `edit.redo` takes a step: true after its edit, false after another agent's, and false for a host's system call. They were what the kit's editor offers the person, false after an agent's edit in most kits and true in others.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "an app that writes into open and closed files through the gateway", license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, headless_runs, can_undo_says_whether] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 900

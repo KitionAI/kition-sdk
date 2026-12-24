@@ -72,8 +72,8 @@ fn document_schema() -> Value {
             "path": { "type": ["string", "null"], "description": "The file's workspace path." },
             "summary": { "type": "string", "description": "One line on the document." },
             "dirty": { "type": "boolean", "description": "It has unsaved changes." },
-            "canUndo": { "type": "boolean" },
-            "canRedo": { "type": "boolean" },
+            "canUndo": { "type": "boolean", "description": "Whether your own `edit.undo` takes a step back now." },
+            "canRedo": { "type": "boolean", "description": "Whether your own `edit.redo` does a step again now." },
             "details": { "description": "What the kit reports about the document." },
             "warnings": {
                 "type": "array",

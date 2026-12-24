@@ -58,6 +58,22 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `FRAME_ALLOW` of `@kition/sdk/embed` has `microphone`, for a kit that records. The browser asks the
   person first. A page that frames kits itself adds it to the frame's `allow`, as the DeepSeek Harness
   plugin does.
+- A host's system run (`origin: "system"`) takes the parameters `<prefix>_commands` lists on a file that is
+  open in an editor too. The editor read them in the form of its own calls, so Table refused `record.add
+  {table}` there and took it on the closed file. `ai/run` has `form: "published"` for it
+  (`@kition/kit-ui-protocol`, `@kition/kit-host`, `@kition/kit-editor`), and an engine's `executeAs` a fourth
+  argument, `published`.
+- A host's system call no longer takes the agents' notice of a change made outside (`changedOutside`), nor
+  their one refusal: it is told for itself. An agent that never called on a file is not refused for a change
+  only the host saw.
+- A step's result that is cut to 8,000 characters no longer keeps the page's `next`, `nextOffset`, `to` and
+  `returned`: to read on from them skipped the items cut off without a word. The hint says which `limit`
+  fits. `kition_kit::paging` sizes a page so that it is not cut.
+- `canUndo` and `canRedo` in the tools' answers are the calling agent's: whether its own `edit.undo` takes a
+  step back. They were the person's, and kits answered them differently after an agent's edit.
+- The summary of a document that is open in an editor is the kit's own line (`KitDocument::summary`), as for a
+  closed file. It was the size of the picture (`772 × 236` for a table).
+- The host example in `docs/sdk/hosts.md` writes a record as Table's tools list it.
 
 ## 0.2.12
 

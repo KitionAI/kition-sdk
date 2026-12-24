@@ -179,6 +179,19 @@ naming the ones it takes) before anything runs. Failed calls answer `isError` wi
 (`not-found`, `read-only`, `unknown-command`, …) and `error.index` for the failing step. Objects are also `kit://`
 resources. Tell the model to call `<prefix>_check` after editing and to fix what it reports.
 
+**Where an inspection's document is.** `<prefix>_inspect` answers a file no editor has open with the
+document's members at the top: `summary`, `dirty`, `canUndo`, `canRedo`, `details`. When the file's
+open editor answered (`live: true`) the same members are under `document` (`document.details`).
+`canUndo` and `canRedo`, there and in a write's answer, are the caller's: whether an `edit.undo` or
+`edit.redo` step of this agent takes a step back or does one again now. They are false after another
+agent's step, and always false for a host's system call, which has no undo. What the person can
+undo in the editor is not told.
+
+**Long answers.** A step's `result` over 8,000 characters is cut: the longest list keeps its first
+items and the step's entry says so in `truncated` (`path`, `shown`, `total`, `hint`). What a page
+says of its end (`next`, `nextOffset`, `to`, `returned`) is left out of a page that was cut, since
+to go on from there would skip the items cut off; the hint gives the `limit` that fits.
+
 **When a run fails.** The first failing step stops the run, and the steps before it are taken back
 ([`KitAgent` Recover](../platform/sets/agent.md#6-recover)). The error's output says only what was
 verified: `rolledBack` lists them when the document is as it was before the call (its changes since
@@ -530,7 +543,9 @@ staleness refusals, the one after a change made outside included, but still answ
 the next read says so once (`changedOutside`) and the next `_run` or `_batch` is refused once
 (`failed`, retryable, KHP A56; the error's output carries `changedOutside`, which tells this refusal
 from any other); reads do not clear the refusal. Both are kept per
-file, not per connection: the first caller to write after the change is the one refused. On the mock kit a debug build's run took 5.8 ms without `basis`
+file, not per connection: the first agent to write after the change is the one refused. A host's
+system call is told for itself, once, is not refused, and leaves both for the agents. Who never
+called on the file, an agent or the host, is not told of a change made before its first call. On the mock kit a debug build's run took 5.8 ms without `basis`
 and 7.0 ms with it (median of 20, another agent writing between runs); a `revision` is about 4
 characters, a typical `others` of one changed object about 175.
 
@@ -627,7 +642,8 @@ for receipts and the revision chain, and guards premises (`premise`) as on the h
   gateway restarts. Any other client of `POST /api/v1/mcp/kits` may name its connection the same
   way ([cli.md](cli.md#the-gateway) lists the headers).
 - The host's own writes (a mail sync, an import) are not an agent's: with the host's token, a
-  message may ask for `origin: "system"`, and its runs are the app's changes, in no undo history
+  message may ask for `origin: "system"`, and its runs are the app's changes, in no undo history,
+  their steps written as an agent's are
   ([hosts.md](hosts.md#a-desktop-app-on-the-gateway)). A relaying `kition mcp` never can.
 - `--drafts`, `--guard` and `--require-basis` go with each message. The kits, the sandbox, the
   limits and the kit store are the gateway's: `--kit`, `--kits-dir` and the others apply only when

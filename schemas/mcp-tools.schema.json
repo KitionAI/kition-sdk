@@ -82,9 +82,11 @@
     "document": {
       "properties": {
         "canRedo": {
+          "description": "Whether your own `edit.redo` does a step again now.",
           "type": "boolean"
         },
         "canUndo": {
+          "description": "Whether your own `edit.undo` takes a step back now.",
           "type": "boolean"
         },
         "details": {
@@ -1819,9 +1821,11 @@
       "output": {
         "properties": {
           "canRedo": {
+            "description": "Whether your own `edit.redo` does a step again now.",
             "type": "boolean"
           },
           "canUndo": {
+            "description": "Whether your own `edit.undo` takes a step back now.",
             "type": "boolean"
           },
           "changedOutside": {

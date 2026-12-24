@@ -150,12 +150,14 @@ never both.
    curl -s "$URL/api/v1/mcp/kits" -H "Kition-Token: $TOKEN" -H "Kition-Host-Token: $HOST_TOKEN" \
      -H 'Content-Type: application/json' -H 'Kition-Mcp-Connection: myapp-host-0123456789' \
      -H 'Kition-Mcp-Options: {"origin":"system","originLabel":"emailsync"}' \
-     -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"table_run","arguments":{"path":"contacts.ktable","steps":[{"command":"record.add","params":{"tableId":1,"values":{"name":"Ada Lovelace"}}}]}}}'
+     -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"table_run","arguments":{"path":"contacts.ktable","steps":[{"command":"record.add","params":{"table":"table:1","records":[{"values":{"name":"Ada Lovelace"}}]}}]}}}'
    ```
 
    Such a run is the app's change: the open editor says "Edited by the app (emailsync)", it is
    no step in the person's or an agent's undo history, and a change made to the file outside
-   the app does not refuse it (the answer says so in `changedOutside`). It takes no draft, no
+   the app does not refuse it (the answer says so in `changedOutside`, once; the agents are
+   still told, and refused once, for themselves). Its steps are written as `table_commands` lists
+   them and take the same parameters whether the file is open in an editor or not. It takes no draft, no
    `edit.undo`/`edit.redo` step and no `table_batch`. Without the host token the gateway answers
    `403`; an agent's `kition mcp`, which relays with the lockfile's token, never can.
 
@@ -164,6 +166,10 @@ and the first write after a change made outside is refused once (`failed`, with 
 in the error's output), so the agent reads
 again before it edits by ids it read earlier. A host connection that writes as an agent and wants
 no such refusal sends `{"guard":"off"}` in `Kition-Mcp-Options`.
+
+`<kit>_inspect` and `<kit>_run` answer an open file in the same shape as a closed one but for the
+document's place: with `live: true` the editor answered, and what `<kit>_inspect` gives at the top
+for a closed file (`summary`, `dirty`, `canUndo`, `details`) is under `document` (`document.details`).
 
 `<kit>_create` makes the missing folders of its path inside the workspace (`mail/x.ktable` with no
 `mail/` yet); a path through a link out of the workspace is still refused.

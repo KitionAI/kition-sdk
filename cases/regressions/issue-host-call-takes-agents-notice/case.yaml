@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-host-call-takes-agents-notice
+feature: sdk.agent.headless-runs
+intent: >-
+  After a file changed outside, a host's system call is told of it for itself and leaves the agents' notice and one refusal where they are, so the agent is still stopped before it edits by ids it read earlier. The host's call took both. An agent that never called on the file remembers nothing of it, and is not refused for a change only the host's calls saw.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "an app that writes into open and closed files through the gateway", license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, headless_runs, system_] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 900

@@ -63,6 +63,11 @@ export type KitRunOptions = {
    */
   origin?: Origin
   /**
+   * With `origin`: the parameters are in the form the kit's tools list, not in the editor's own
+   * (`ai/run`'s `form: "published"`). An engine whose commands have one form ignores it.
+   */
+  published?: boolean
+  /**
    * An agent step in the agent's own editor state (`KitAgentStep`, C3b): the person's selection,
    * part and time stay as they are, and `agent.state` follows the agent's.
    */
@@ -711,7 +716,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (!open) return null
       const before = options.skipUnchangedPaint ? { revision: open.info.revision, inspected: JSON.stringify(open.info.inspected) } : null
       const infoBefore = open.info
-      const result = await open.execute(command, params, options.origin, options.agent)
+      const result = await open.execute(command, params, options.origin, options.agent, options.published)
       if (docRef.current === open) {
         if (open.closed) {
           open.dispose()

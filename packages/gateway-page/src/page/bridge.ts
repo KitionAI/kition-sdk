@@ -90,8 +90,12 @@ async function call(editor: BridgeEditor, tool: string, args: Args): Promise<unk
       if (draft && !can('draft')) throw new Error(`${editor.path} is open in an editor that keeps no drafts; edit it live`)
       if (!draft && args.save !== false && editor.readOnly) throw new BridgeRefusal(`${editor.path} is open read-only`, { code: 'read-only' })
       // The host's own write (`origin: "system"`): the editor runs it as the app the label
-      // names, in no undo history, and says the app made it.
-      const system = args.origin === 'system' ? { origin: 'system' as const, ...(typeof args.originLabel === 'string' ? { originLabel: args.originLabel } : {}) } : {}
+      // names, in no undo history, and says the app made it. `form` says the steps are in the form
+      // the tools list, not the one of the editor's own calls.
+      const system =
+        args.origin === 'system'
+          ? { origin: 'system' as const, ...(typeof args.originLabel === 'string' ? { originLabel: args.originLabel } : {}), ...(args.form === 'published' ? { form: 'published' as const } : {}) }
+          : {}
       const result = await connection.ai.run(steps, !draft && args.save !== false, { ...onDraft, ...system })
       // A run that closed the document leaves nothing to inspect.
       const closed = result.closed === true || (result.completed.at(-1)?.result as { closed?: unknown } | null)?.closed === true

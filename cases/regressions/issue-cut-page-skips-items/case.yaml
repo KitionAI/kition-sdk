@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-cut-page-skips-items
+feature: sdk.agent.headless-runs
+intent: >-
+  A step's result that is cut to fit does not keep what the page says of its end (`next`, `nextOffset`, `to`, `returned`), and its hint gives the `limit` that fits. A page of 50 records showed 4 and said to go on from the 50th, so an agent that did skipped 46 without a word. `kition_kit::paging` counts how many items fit, for a command that sizes its own pages.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "an app that writes into open and closed files through the gateway", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_page_cut_to_fit_does_not_say_it_was_given_whole }
+  - cargo-test: { package: kition-kit, filter: a_page_holds_what_fits_beside_the_rest_and_at_least_one_item }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 900

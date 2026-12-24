@@ -289,7 +289,7 @@ function engineCan(open: KitModuleDocument, what: 'undo' | 'redo') {
 const encodeOrigin = (origin: Origin) => JSON.stringify([origin.kind, origin.principal, origin.label ?? null])
 
 /** The shared contract's own methods, which `invoke` must not reach around. */
-const CONTRACT = new Set(['free', 'execute', 'agentInspect', 'agentCommands', 'agentCheck', 'invalidValues', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithKdmState', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
+const CONTRACT = new Set(['free', 'execute', 'summary', 'agentInspect', 'agentCommands', 'agentCheck', 'invalidValues', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithKdmState', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
 
 const diagnosticsOf = (answer: string) => {
   const { diagnostics } = JSON.parse(answer) as { diagnostics?: unknown }
@@ -504,6 +504,7 @@ function inspectedInfo(open: KitModuleDocument): KitEngineInfo {
     ...(typeof open.executeAs === 'function' ? { origins: true } : {}),
     ...(typeof open.agentInspect === 'function' || typeof open.agentCommands === 'function' || typeof open.agentCheck === 'function' ? { agentFace: true } : {}),
     ...(typeof open.invalidValues === 'function' ? { invalidValues: true } : {}),
+    ...(typeof open.summary === 'function' ? { summary: true } : {}),
     ...(contextHooks ? { context: true } : {}),
     ...(keepsChanges(open) ? { changes: true } : {}),
     ...(typeof open.premiseRead === 'function' ? { premises: true } : {}),
@@ -848,7 +849,8 @@ async function executeCommand(request: Extract<KitEngineRequest, { method: 'exec
   // 2.7, as Kit Process Protocol's `command.execute` refuses it).
   const system = origin?.kind === 'system'
   if (system && !asOrigin) throw new KitEngineRefusal(UNSUPPORTED_REASON, `\`${request.command}\` was not run: this kit cannot keep a host's change out of the undo history`)
-  const execute = asOrigin ? () => open.executeAs!(request.command, JSON.stringify(request.params), encodeOrigin(origin)) : () => open.execute(request.command, JSON.stringify(request.params))
+  // `true` last: the parameters are in the form the kit's tools list (`ai/run`'s `form`).
+  const execute = asOrigin ? () => open.executeAs!(request.command, JSON.stringify(request.params), encodeOrigin(origin), ...(request.published ? ([true] as const) : [])) : () => open.execute(request.command, JSON.stringify(request.params))
   const step = () => guarded(open, `\`${request.command}\``, execute)
   if (request.agent) {
     const { value: result, state } = inAgentState(open, request.agent, step)
@@ -969,6 +971,8 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     }
     case 'commands':
       return { value: kitModuleCommands(opened().commands()) }
+    case 'summary':
+      return { value: opened().summary?.() ?? null }
     case 'agentInspect': {
       // The kit's agent face (what its headless executable serves), else the person's.
       const open = opened()

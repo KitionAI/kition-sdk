@@ -281,10 +281,14 @@ engine keeps a materialised view of its KDM document and
 Contract 1 members stay available, so 1.1 hosts keep working. The engine's
 class adds the session members: `version()`, `exportChanges(since)`,
 `importChanges(bytes)`, `snapshot()`, `undo()`, `redo()`, `canUndo()`,
-`canRedo()`, `executeAs(command, params, origin)`, and the static
+`canRedo()`, `executeAs(command, params, origin, published?)`, and the static
 `openWithKdmState(name, bytes, snapshot, blobs, fileUnchanged?)` (`fileUnchanged`: the
 file has not changed since the KDM state was stored, so the KDM state's comment threads are kept,
-[data model](../data-model.md) section 7.3); kits whose documents carry
+[data model](../data-model.md) section 7.3). `published` is `true` when the parameters are in the
+form the kit's tools list (a host's step from the tools, Kit UI protocol `ai/run` `form`): while
+the command runs `kition_kit::dispatch::role()` then names the caller, as it does in the headless
+kit, so a kit whose editor has a form of its own reads both by one test, `role().is_some()` or an
+`agent` origin; a class of a kit's own with one form may leave the argument out. Kits whose documents carry
 media add `blobs()`, `addBlobs(bytes)`, and `blobsSince(since)`. The object
 model is `modelDescribe()` and `modelBatch(request)` (JSON text in and out).
 A draft's changes are compared with the document by `compareChanges(changes)`

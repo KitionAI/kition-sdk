@@ -1162,6 +1162,8 @@ features:
     paths:
       - crates/kition-kits/src/tools.rs
       - crates/kition-kits/src/tools/outside.rs
+      - crates/kition-kits/src/tools/journal.rs
+      - crates/kition-kit/src/paging.rs
       - crates/kition-kits/src/manager.rs
       - crates/kition-kits/tests/headless_runs.rs
       - crates/kition-kits/tests/document_data.rs
@@ -1180,6 +1182,9 @@ features:
       - sdk.agent.headless-runs/photo-create-source
       - sdk.agent.headless-runs/guard-off-outside
       - sdk.agent.headless-runs/create-folders
+      - regressions/issue-host-call-takes-agents-notice
+      - regressions/issue-can-undo-is-the-callers
+      - regressions/issue-cut-page-skips-items
     since: "2026-11-16"
   - id: sdk.agent.call-context
     title: Every run step says what it acts on (`on`) and where (`at`, the run's `target`); the server sets the kit's editor state for the call and puts it back, so no call leaves hidden state behind
@@ -1557,6 +1562,8 @@ features:
       - sdk.gateway.page/e2e
       - regressions/issue-editor-only-kit-tools
       - regressions/issue-live-inspect-content
+      - regressions/issue-host-run-in-open-editor
+      - regressions/issue-open-summary-is-the-kits
     since: "2026-11-16"
   - id: sdk.agent.required-params
     title: A kit that opts in publishes as required the parameters its notation leaves without a default and not optional; the gate refuses a call missing one with invalid-params naming it and where a value comes from; testing proves the opt-in both ways

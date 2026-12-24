@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-host-run-in-open-editor
+feature: sdk.agent.live-editor
+intent: >-
+  A host's system run (`origin: "system"`) on a file that is open in an editor takes the parameters the kit's tools list, as on the closed file. The server marks the steps (`form: "published"`), the gateway page, the host package and the editor pass the mark on, and the engine runs them seeing the caller its headless kit sees. The editor read them in the form of its own calls: Table refused `record.add {table}` when open and took it when closed. Only a host may send the mark, and an agent's run and the editor's own calls are as before.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "an app that writes into open and closed files through the gateway", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: live_editor, filter: a_hosts_system_run_reaches_the_editor_as_the_app_it_names }
+  - cargo-test: { package: kition-kit, test: model, filter: a_step_in_the_published_form_runs_as_the_headless_kit_runs_it }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, packages/kit-editor/src/engine/kitEngine.origin.test.ts, packages/kit-host/src/index.test.ts, packages/gateway-page/test/page.test.ts] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-23"
+timeout_s: 900

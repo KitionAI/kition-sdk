@@ -413,14 +413,15 @@ export type KitConnection = {
   /**
    * The Kit AI bridge; `draft` (capability `draft`) works on the agent's draft instead of the live
    * document. `run`'s steps are the agent's, or with `origin: 'system'` the host's
-   * own change, recorded with `originLabel` (`host` when absent) and no undo step in any history.
+   * own change, recorded with `originLabel` (`host` when absent) and no undo step in any history;
+   * `form: 'published'` says those steps are in the form the kit's tools list (`AiRunParams`).
    * Only the host's own features send `origin`, never a model's call. `inspect` with
    * `origin: 'system'` is the host's own read: the person's editor state, not the kit's agent face.
    */
   ai: {
     inspect: (options?: { draft?: boolean; context?: AiStep['context']; part?: number; origin?: 'system'; times?: AiTimes }) => Promise<Record<string, unknown>>
     commands: (query: string) => Promise<Array<Record<string, unknown>>>
-    run: (steps: AiStep[], save: boolean, options?: Pick<AiRunParams, 'draft' | 'origin' | 'originLabel' | 'times'>) => Promise<AiRunResult>
+    run: (steps: AiStep[], save: boolean, options?: Pick<AiRunParams, 'draft' | 'origin' | 'originLabel' | 'form' | 'times'>) => Promise<AiRunResult>
     preview: (maxSize: number, options?: { draft?: boolean }) => Promise<{ png: string }>
     /**
      * (capability `outputs`) The next chunk, at most 8 MiB, of a file the last `run` answered under
@@ -941,6 +942,7 @@ function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilit
           ...(options?.draft ? { draft: true } : {}),
           ...(options?.origin ? { origin: options.origin } : {}),
           ...(options?.originLabel != null ? { originLabel: options.originLabel } : {}),
+          ...(options?.form ? { form: options.form } : {}),
           ...(options?.times ? { times: options.times } : {}),
         }),
       preview: (maxSize, options) => peer.request('ai/preview', options?.draft ? { maxSize, draft: true } : { maxSize }),

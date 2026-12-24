@@ -354,14 +354,6 @@ export type AiStep = { command: string; params?: Record<string, unknown>; contex
 export type AiRunResult = { completed: Array<{ command: string; changed: boolean; result: unknown; as?: string; id?: unknown }>; saved: boolean; closed?: boolean; notRun?: number }
 
 /**
- * `ai/run`'s params. Without `origin` the steps are the agent's (section 2). (2.7) With `origin:
- * "system"` they are the host's own change on the person's behalf (a host feature such as mail
- * sync writing into the open document): no undo step in any history, recorded under the KDM
- * `system` origin with `originLabel` (`ORIGIN_LABEL`; `host` when absent), as Kit Process Protocol's
- * `command.execute` runs them. Only the host sends it, never for a model's call, and never with
- * `draft`.
- */
-/**
  * `times: "seconds"`: the agent's times are the agent's seconds, and the editor converts them at its
  * agent boundary by the kit's declarations (`unit: tick`, `kdm.Tick`, `agent.details`), as Kition's
  * agent tools convert them for a headless kit. Absent, the times are the kit's own ticks: Kition's
@@ -369,7 +361,20 @@ export type AiRunResult = { completed: Array<{ command: string; changed: boolean
  */
 export type AiTimes = 'seconds'
 
-export type AiRunParams = { steps: AiStep[]; save: boolean; draft?: boolean; origin?: 'system'; originLabel?: string; times?: AiTimes }
+/**
+ * `ai/run`'s params. Without `origin` the steps are the agent's (section 2). (2.7) With `origin:
+ * "system"` they are the host's own change on the person's behalf (a host feature such as mail
+ * sync writing into the open document): no undo step in any history, recorded under the KDM
+ * `system` origin with `originLabel` (`ORIGIN_LABEL`; `host` when absent), as Kit Process Protocol's
+ * `command.execute` runs them. Only the host sends it, never for a model's call, and never with
+ * `draft`.
+ *
+ * `form: "published"`, only with `origin: "system"`: the steps are in the form the kit's tools list
+ * (`ai/commands`, `kition commands`), as an agent's always are, so a parameter the kit keeps for a
+ * person is refused in them too. Kition's tools send it with a host's run. Absent, a host's steps are
+ * in the form of the editor's own calls, where a kit has two.
+ */
+export type AiRunParams = { steps: AiStep[]; save: boolean; draft?: boolean; origin?: 'system'; originLabel?: string; form?: 'published'; times?: AiTimes }
 
 /** A host feature's name for a change it makes (`originLabel`): 1 to 64 letters, digits, `.`, `_`, `-`. */
 export const ORIGIN_LABEL = /^[A-Za-z0-9._-]{1,64}$/

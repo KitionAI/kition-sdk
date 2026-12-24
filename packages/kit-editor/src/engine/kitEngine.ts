@@ -52,6 +52,8 @@ export type KitEngineInfo = {
   premises?: boolean
   /** The engine tells the stored values the document's schema does not allow (KitAgent A21a, `invalidValues`). */
   invalidValues?: boolean
+  /** The engine sums the document up in one line of its own (`summary`), as its headless executable does. */
+  summary?: boolean
   /** The engine hands over the files its commands answer under `outputs` (E16, `takeOutput`). */
   outputs?: boolean
   /**
@@ -103,10 +105,11 @@ export type KitEngineKdmState = { stored: KitModuleKdmState | null; follow: bool
 export type KitEngineRequest =
   | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; kdmState?: KitEngineKdmState | null; readOnly?: boolean; canComment?: boolean; commentName?: string; lendsFonts?: boolean }
   | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; readOnly?: boolean; lendsFonts?: boolean }
-  | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null } }
+  | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null }; published?: boolean }
   | { method: 'render'; x: number; y: number; scale: number; width: number; height: number }
   | { method: 'renderArea'; x0: number; y0: number; x1: number; y1: number; width: number; height: number }
   | { method: 'commands' }
+  | { method: 'summary' }
   | { method: 'agentInspect' }
   | { method: 'agentCommands' }
   | { method: 'disabledCommands' }
@@ -334,10 +337,10 @@ export class KitEngine {
   /**
    * Runs an engine command, as `origin` when given and the engine runs commands as an origin
    * (`executeAs`); with `agent`, in the agent's own editor state (`KitAgentStep`), which it
-   * updates.
+   * updates. `published`: the parameters are in the form the kit's tools list (`KitRunOptions`).
    */
-  async execute(command: string, params: Record<string, unknown> = {}, origin?: Origin, agent?: KitAgentStep) {
-    const request: KitEngineRequest = { method: 'execute', command, params, ...(origin ? { origin } : {}), ...(agent ? { agent: { state: agent.state.state, set: agent.set } } : {}) }
+  async execute(command: string, params: Record<string, unknown> = {}, origin?: Origin, agent?: KitAgentStep, published?: boolean) {
+    const request: KitEngineRequest = { method: 'execute', command, params, ...(origin ? { origin } : {}), ...(agent ? { agent: { state: agent.state.state, set: agent.set } } : {}), ...(published ? { published: true } : {}) }
     // `null` when nothing `info` holds changed (a read): the info the page has stays.
     const { result, info, state, closed } = (await this.call(request)) as { result: string; info: KitEngineInfo | null; state?: string | null; closed?: boolean }
     if (closed) {
@@ -361,6 +364,11 @@ export class KitEngine {
 
   async commands() {
     return (await this.call({ method: 'commands' })) as KitCommand[]
+  }
+
+  /** One line on what the document is, in the engine's own words (`info.summary`); `null` when it has none. */
+  async summary() {
+    return (await this.call({ method: 'summary' })) as string | null
   }
 
   /**

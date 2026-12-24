@@ -177,6 +177,14 @@ describe('the gateway page: the Kit AI bridge', () => {
     expect(asked.find(([what]) => what === 'run')?.[1]).toEqual({ steps, save: false, options: { origin: 'system', originLabel: 'emailsync' } })
   })
 
+  // regressions/issue-host-run-in-open-editor
+  it('passes on the form a host’s system write is in', async () => {
+    const { map, asked } = editors(['context', 'changes', 'model'])
+    const steps = [{ command: 'record.add', params: { table: 'table:1' } }]
+    await answer(map, 'kit/call', { path: 'tables/tasks.ktable', kit: 'kit.table', tool: 'run', arguments: { steps, save: false, origin: 'system', originLabel: 'emailsync', form: 'published' } })
+    expect(asked.find(([what]) => what === 'run')?.[1]).toEqual({ steps, save: false, options: { origin: 'system', originLabel: 'emailsync', form: 'published' } })
+  })
+
   it('refuses what the kit does not list, with a code the gateway reads', async () => {
     const { map } = editors([])
     const call = (tool: string) => answer(map, 'kit/call', { path: 'tables/tasks.ktable', tool, arguments: {} })
