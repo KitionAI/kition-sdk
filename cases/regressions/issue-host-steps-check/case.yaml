@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-host-steps-check
+feature: sdk.agent.live-editor
+intent: >-
+  `kition_kit::testing::check_host_steps` finds a kit that takes a host's step in its editor's form: it
+  runs the same steps as an agent's and as a host's through the tools, and tells the step that is
+  refused, or the member of an answer that differs (`shape:1` for the agent, `1` for the host). Kits
+  had no such test, and ten refused steps their own guide gives.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "an app that writes into open and closed files through the gateway", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, test: model, filter: a_kit_that_takes_a_hosts_step_in_the_editors_form_is_told }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 900

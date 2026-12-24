@@ -1575,6 +1575,7 @@ features:
       - regressions/issue-host-run-in-open-editor
       - regressions/issue-embed-page-change-form
       - regressions/issue-listed-form-callers
+      - regressions/issue-host-steps-check
       - regressions/issue-open-summary-is-the-kits
     since: "2026-11-16"
   - id: sdk.agent.required-params

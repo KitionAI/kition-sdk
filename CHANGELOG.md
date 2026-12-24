@@ -73,6 +73,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   argument, `published`.
 - `kition_kit::dispatch::takes_listed_form` says whether a call is in the form `<prefix>_commands` lists: an
   agent's, and a host's step through the tools. Each kit decided for itself.
+  `kition_kit::testing::check_host_steps` runs the same steps for both and tells what differs.
 - A page's own change through `editor.commands.run` (`origin: 'system'`) takes the parameters
   `commands.list` gives. The kit read them in the form of its editor's calls.
 - A step whose parameters the kit refuses fails with `invalid-params`. It was `command-failed`, as for a

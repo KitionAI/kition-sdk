@@ -947,6 +947,33 @@ fn writes_from_the_view_after_a_merge_join_its_undo_step() {
     assert_eq!((document.0.version(), title(&document)), (version, json!("System")));
 }
 
+// regressions/issue-host-steps-check
+#[test]
+fn a_kit_that_takes_a_hosts_step_in_the_editors_form_is_told() {
+    use kition_kit::testing::check_host_steps;
+    let steps = json!([
+        { "command": "shape.add", "as": "first", "params": { "text": "One" } },
+        { "command": "shape.set", "params": { "id": "$first" } },
+    ]);
+    // A kit in little: its document is a count, and only an agent's form has typed ids.
+    let kit = |listed: fn(&kition_kit::kdm::Origin) -> bool| {
+        move |count: &mut u32, step: &Value, origin: &kition_kit::kdm::Origin| {
+            *count += 1;
+            let id = if listed(origin) { json!(format!("shape:{count}")) } else { json!(*count) };
+            match step["params"].get("id") {
+                Some(given) if given.is_string() != listed(origin) => Err(format!("no shape {given}")),
+                _ => Ok(json!({ "id": id })),
+            }
+        }
+    };
+    assert_eq!(check_host_steps(&steps, || 0, kit(|origin| kition_kit::dispatch::takes_listed_form(origin.kind))), Ok(2));
+    let told = check_host_steps(&steps, || 0, kit(|origin| origin.kind == kition_kit::kdm::OriginKind::Agent)).unwrap_err();
+    assert_eq!(told, r#"step 0: answer.id is "shape:1" for an agent, 1 for a host"#);
+    let named = json!([{ "command": "shape.set", "params": { "id": "shape:9" } }]);
+    let told = check_host_steps(&named, || 0, kit(|origin| origin.kind == kition_kit::kdm::OriginKind::Agent)).unwrap_err();
+    assert_eq!(told, r#"a host's step 0 ("shape.set"): no shape "shape:9""#);
+}
+
 // regressions/issue-host-run-in-open-editor
 #[test]
 fn a_step_in_the_published_form_runs_as_the_headless_kit_runs_it() {
