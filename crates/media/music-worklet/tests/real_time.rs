@@ -284,7 +284,7 @@ fn a_long_sound_costs_a_call_no_more_than_its_part() {
         unsafe { std::slice::from_raw_parts_mut(room, 2 * count) }.fill(0.25);
         assert_eq!(asked(|| music_sound_write(at, count)), (0, 0, 0), "a part goes where it stays");
     }
-    let (answer, taken, touched) = asked(|| music_sound_end());
+    let (answer, taken, touched) = asked(music_sound_end);
     assert!(answer == 0 && taken < 10 && touched == 0, "{taken} {touched}");
 }
 
