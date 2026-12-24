@@ -2674,6 +2674,7 @@ features:
       - sdk.gateway.editor-packages/index
       - sdk.gateway.editor-packages/install
       - sdk.gateway.editor-packages/serve
+      - regressions/issue-kit-list-not-installed
     since: "2026-11-19"
   - id: sdk.gateway.page
     title: "kition gateway serves an editor page (/page/?path=<file>) that opens one workspace file in its kit's own editor over the Kit UI protocol (host read, stamp, version-checked atomic write, KDM states, KitFiles, theme, locale, shortcuts, Menus only when narrow) and is the Kit AI bridge's window for it (kit/documents with the kit's capabilities; kit/call including version, changes and premise; reconnecting), under any proxy prefix with the proxy's token or opened directly through a one-time signed bootstrap traded for a page session; it shows why it cannot open a file, installs a missing editor with its progress, asks before unsaved edits are lost unless a framing host asks itself (closing=host), and speaks a postMessage protocol with a framing host"

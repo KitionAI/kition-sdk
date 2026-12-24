@@ -49,6 +49,40 @@ fn json_of(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or_else(|err| panic!("{err}: {text}"))
 }
 
+/// A kit that is not installed has no version in use, so nothing is said of its editor (`-`, not
+/// `none`, which reads as "this kit has no editor"); and with no kit installed `kit list` says whose
+/// kits it lists, as a person who has Kition Desktop looks for the app's kits there.
+#[test]
+fn a_kit_not_installed_has_no_editor_state_and_the_list_says_whose_kits_it_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let (index, registry) = index(dir.path());
+    let list = |extra: &[&str]| run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).args(["kit", "list", "--index", &index]).args(extra));
+    let columns = |out: &str, name: &str| -> Vec<String> {
+        out.lines().find(|line| line.starts_with(name)).unwrap_or_default().split_whitespace().map(str::to_owned).collect()
+    };
+
+    let (ok, out, err) = list(&[]);
+    assert!(ok, "{out}{err}");
+    assert_eq!(columns(&out, "fake"), ["fake", "Fake", "-", "-", "0.2.0", ".kfake"], "{out}");
+    assert_eq!(columns(&out, "bare"), ["bare", "Bare", "-", "-", "1.0.0", ".kbare"], "{out}");
+    assert!(err.contains(&home.join("kits").display().to_string()) && err.contains("Kition Desktop"), "{err}");
+    let (_, out, err) = list(&["--json"]);
+    for row in json_of(&out)["kits"].as_array().unwrap() {
+        assert_eq!(row["editor"], json!({ "installed": [], "inUse": false, "available": null }), "{row}");
+    }
+    assert_eq!(err, "", "--json says nothing beside its answer");
+    let (_, out, _) = run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).args(["kit", "info", "fake", "--index", &index]));
+    assert!(out.lines().any(|line| line.split_whitespace().collect::<Vec<_>>() == ["editor:", "-"]), "{out}");
+
+    let (ok, out, err) = run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).args(["kit", "install", "bare", "--index", &index]));
+    assert!(ok, "{out}{err}");
+    let (_, out, err) = list(&[]);
+    assert_eq!(columns(&out, "bare"), ["bare", "Bare", "1.0.0", "none", "1.0.0", ".kbare"], "{out}");
+    assert_eq!(columns(&out, "fake")[3], "-", "{out}");
+    assert_eq!(err, "", "with a kit installed the table speaks for itself");
+}
+
 #[test]
 fn install_and_upgrade_bring_the_editor_and_list_info_and_doctor_name_it() {
     let dir = tempfile::tempdir().unwrap();

@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-kit-list-not-installed
+feature: sdk.gateway.editor-packages
+intent: >-
+  A person installed Kition Desktop and then @kition/cli on Windows, and read `kition kit list` as
+  the command line failing to find the app (github.com/KitionAI/kition/issues/110): every kit was
+  `-` under INSTALLED and `none` under EDITOR, as if the kits had no editor. A kit that is not
+  installed has no version in use, so EDITOR is `-` (`--json`: `editor.available` null) and kit info
+  says `-`; `none` is only for an installed version the index lists no editor for. With no kit
+  installed, kit list says on stderr where the command line keeps its kits and that those inside
+  Kition Desktop are not listed; with one installed, or with --json, it says nothing more.
+layer: gate
+dimension: platform
+source:
+  kind: probe
+  from: crates/kition-cli/tests/editors.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: editors, filter: a_kit_not_installed_has_no_editor_state }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 300

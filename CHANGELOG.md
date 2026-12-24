@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `kition kit list` shows `-`, not `none`, under `EDITOR` for a kit that is not installed (`--json`:
+  `editor.available` is `null`), and with no kit installed it says that Kition Desktop's own kits are not
+  listed.
 - `kition_kit::clock` is the one place a kit reads now and the local time (platform E24). In a page it takes the
   browser's time zone in whole minutes. Each kit had its own: some gave a fixed date or UTC, and Table's grid did
   not open where the browser counts the seconds of an old local time.

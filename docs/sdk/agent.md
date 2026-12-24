@@ -113,8 +113,10 @@ Other clients:
   (`@kition/cli` at its version): each kit file in its kit's editor in the
   right sidebar, the tools, which act on each session's own folder through its `kition gateway`
   (live in an open editor), an editing skill per kit and the person's draft review.
-- **Kition Desktop running**: its loopback endpoint `POST /api/v1/mcp/kits` also edits files open in kit
-  editors live.
+- **Kition Desktop**: an agent it runs in AI Chat gets these tools from the app itself (its loopback
+  endpoint `POST /api/v1/mcp/kits`) and edits files open in kit editors live. The endpoint takes a
+  token the app makes for each launch, and `kition mcp` does not connect to it: an agent outside the
+  app edits the file on disk.
 - **A `kition gateway` for the workspace**: `kition mcp` relays to it
   ([below](#editors-attached-to-a-gateway)).
 - **Agent skill**: [skill/SKILL.md](skill/SKILL.md) tells a coding agent how to use the tools.
