@@ -1,0 +1,14 @@
+format: 1
+id: sdk.engine.package-fonts/headless
+feature: sdk.engine.package-fonts
+intent: >-
+  A headless kit reads its own fonts from the folder beside its executable, by name, and nothing outside it.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: fonts made in code (kition-fontbook testing), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: the_kits_own_fonts_are_read_from_the_folder_beside_it }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

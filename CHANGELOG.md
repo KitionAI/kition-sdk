@@ -5,6 +5,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A kit's own fonts are read when a document needs them (engine contract E9c): an engine picks a face as if it
+  had every font of its package and asks for the file of the one it picked (`KitDocument::package_fonts`,
+  `add_package_font`, `read_package_fonts`; kit-editor's manifest `packageFonts`). `kition-fontbook` does it for a
+  kit and describes the fonts of kition-fonts. A document gets its fonts, its host's too, before it is first
+  laid out, so it is laid out once.
 - `kition kit list` shows `-`, not `none`, under `EDITOR` for a kit that is not installed (`--json`:
   `editor.available` is `null`), and with no kit installed it says that Kition Desktop's own kits are not
   listed.

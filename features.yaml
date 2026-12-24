@@ -3101,6 +3101,15 @@ features:
     cases: [sdk.engine.lent-fonts/book, sdk.engine.lent-fonts/headless, sdk.engine.lent-fonts/host, sdk.engine.lent-fonts/page]
     since: "2026-12-24"
 
+  - id: sdk.engine.package-fonts
+    title: "An engine reads its package's own fonts when a document needs them, and lays it out as with every font in memory"
+    dimension: [fidelity, performance]
+    priority: P0
+    status: has
+    paths: [crates/kition-fontbook/**, crates/kition-kit/src/lib.rs, crates/kition-kit/src/fonts.rs, crates/kition-headless/src/lib.rs, packages/kit-editor/src/engine/packageFonts.ts, packages/kit-editor/src/engine/kitEngine.worker.ts, docs/platform/kits/engine.md]
+    cases: [sdk.engine.package-fonts/book, sdk.engine.package-fonts/headless, sdk.engine.package-fonts/page]
+    since: "2026-12-24"
+
   - id: sdk.file.container
     title: One reader and writer of the Kition document file for every kit whose format embeds its model
     dimension: [conversion, data-safety]

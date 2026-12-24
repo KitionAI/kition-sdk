@@ -6,6 +6,7 @@
 
 import type { AxisMove, KitionComments } from '@kition/kit-ui-protocol'
 import { LazyFonts, type AddFont } from './lazyFonts'
+import { PackageFonts, type AddPackageFont } from './packageFonts'
 import type { KitFontHooks } from './lentFonts'
 
 /** One engine command, as the editor's menus and shortcuts show it. */
@@ -65,6 +66,11 @@ export type KitModuleManifest = {
    * before the first render: an embedded editor's view options, such as one slide at a time.
    */
   setup?: Array<{ method: string; args: unknown[] }>
+  /**
+   * The URL of the package's `fonts/` folder, for an engine that asks for its own font files when a
+   * text needs them (engine contract E9c, `packageFonts()`): it is given those and no others.
+   */
+  packageFonts?: string
   /**
    * Font files (URLs) given to the engine's `addFont(bytes)` once it loads, in order, before any
    * document opens: the faces the first frame needs (the primary face). One that does not load is
@@ -143,6 +149,8 @@ export interface KitModuleDocument {
    * `fontFamilies()` answers them (engine contract E9b); optional.
    */
   commandFonts?(command: string, params: string): string
+  /** The files of the package's `fonts/` folder the engine needs and has not got, as a JSON array of names (engine contract E9c); optional. */
+  packageFonts?(): string
   /** Runs an engine command with JSON parameters; returns its JSON result. */
   execute(command: string, params: string): string
   /** The document as JSON; it includes `canUndo` and `canRedo`. */
@@ -322,6 +330,7 @@ function sdkURL(manifest: KitModuleManifest, file: string) {
 
 const loading = new Map<string, Promise<KitModuleExports>>()
 const lazy = new Map<string, LazyFonts>()
+const packaged = new Map<string, PackageFonts>()
 
 /** Loads and starts a kit's SDK once per page or worker. */
 export function loadKitModule(manifest: KitModuleManifest): Promise<KitModuleExports> {
@@ -371,6 +380,8 @@ type KitModuleClass = {
   addFonts?: (bytes: Uint8Array, lengths: Uint32Array, faces: Int32Array) => number
   /** The families the host can lend, as JSON `[{ fontFamily, localName? }]` (engine contract E9b). */
   setFontFamilies?: (families: string) => void
+  /** Adds a file of the package's `fonts/` folder, empty when it could not be read (engine contract E9c). */
+  addPackageFont?: AddPackageFont
 }
 
 function documentClassOf(module: KitModuleExports, manifest: KitModuleManifest) {
@@ -389,6 +400,19 @@ export function kitModuleFontHooks(module: KitModuleExports, manifest: KitModule
     addFonts: documentClass.addFonts.bind(documentClass),
     setFontFamilies: typeof documentClass.setFontFamilies === 'function' ? documentClass.setFontFamilies.bind(documentClass) : null,
   }
+}
+
+/**
+ * How a document of this kit gets its package's font files (engine contract E9c): gives the engine
+ * `files`. Null for an engine that asks for none, or a manifest that does not say where they are.
+ */
+export function kitModulePackageFonts(module: KitModuleExports, manifest: KitModuleManifest) {
+  const add = (module[manifest.documentClass] as KitModuleClass | undefined)?.addPackageFont
+  if (typeof add !== 'function' || !manifest.packageFonts) return null
+  let fonts = packaged.get(manifest.kitId)
+  if (!fonts) packaged.set(manifest.kitId, (fonts = new PackageFonts(manifest.packageFonts)))
+  const from = fonts
+  return (files: readonly string[]) => from.give(files, (file, bytes) => add(file, bytes))
 }
 
 /**

@@ -119,7 +119,10 @@ The engine contract is specified member by member in
   `addFonts(bytes, lengths, faces)` and `setFontFamilies(json)` on its class:
   - `font_families()`: the families the document uses, as it stores their
     names, each with the `weight` and `italic` it asks for when it asks for
-    one (`kition_kit::fonts::FontUse`).
+    one (`kition_kit::fonts::FontUse`). It is asked again once the host
+    answered, until it names nothing new: an engine that then knows the host
+    has no Calibri names the next family that stands in for it, not every one
+    that could.
   - `command_fonts(command, params)`: the fonts a command needs while it runs
     and the engine has not got. The host lends them before the command runs.
     A command that draws, measures or writes text in a family the document
@@ -159,6 +162,34 @@ The engine contract is specified member by member in
   server, the conformance checks, CI) leaves the engine with its own, and
   the engine reports a family it replaced as `<kit>.font-substituted` (KHP
   A39).
+- **E9c** *Package fonts.* A kit's own font files are files of its package
+  (its `fonts/` folder), not part of its engine, and an engine has only those
+  a text needed. It lists them with what it must know to choose among them:
+  each one's names, style, weights and the characters it has
+  (`kition_fontbook::PackagedFont`; `kition_fontbook::kition_fonts` describes
+  the fonts of kition-fonts). It picks a face as if it had every one of them,
+  so a document is laid out the same whichever files are in memory. When the
+  face it picked is in a file it has not got, it draws with the nearest it has
+  for the moment and names the file:
+  - `package_fonts()`: the files it needs and has not got, by name
+    (`packageFonts()` on the document). It is asked after every request and
+    MUST be cheap. `font_families()`, asked once a document opened and after
+    each change, MUST find out what the document needs without laying it out.
+  - `add_package_font(file, bytes)`: one of them, for every document of the
+    process (the static `addPackageFont` on the class). `bytes` is empty when
+    the file could not be read: the engine does without it and asks for the
+    next font that would do.
+  - `read_package_fonts(reader)`: how the process reads the files while the
+    engine runs. An engine told so reads each file itself when a text first
+    needs it, and `package_fonts()` names none. kition-headless reads them from
+    the `fonts/` folder beside the kit's executable.
+
+  The page's editor is told where the folder is (kit-editor's engine manifest
+  `packageFonts`). It asks for what the host lends first (E9b): with a family
+  the host has, no stand-in is read. It settles both before the document is
+  first laid out, so that is done once, and waits three seconds at most; a font
+  that comes later is drawn with then. An engine that has E9c needs neither
+  `fonts` nor `lazyFonts` (E9), nor `wantsFonts()` (E9a).
 - **E10** A document MAY pin bands that stay in view while the rest
   scrolls: the getters `pinnedLeft` and `pinnedTop` (document pixels, 0 when
   absent) name the columns left of and the rows above which stay put, as a

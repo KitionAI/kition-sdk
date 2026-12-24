@@ -273,7 +273,7 @@
    "read": [
     "platform/kits/engine.md"
    ],
-   "why": "Which font draws a family's text (E9b)."
+   "why": "Which font draws a family's text, and which files that needs (E9b, E9c)."
   },
   {
    "match": "crates/kition-kit-host/**",

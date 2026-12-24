@@ -5,11 +5,12 @@
  * file is, and a failing engine cannot take the page down. Requests are
  * answered in the order they arrive.
  */
-import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleLazyFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
+import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleLazyFonts, kitModulePackageFonts, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitFontsAnswer, KitModelChanges, KitToolMethod } from './kitEngine'
 import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, type KitDiagnostic, type KitionComments } from '@kition/kit-ui-protocol'
 import type { LazyFonts } from './lazyFonts'
 import { LentFonts, parseFontUses, type KitFontAsk, type KitFontHooks } from './lentFonts'
+import { parsePackageFonts } from './packageFonts'
 import { lendFiles, lendHandle } from './lentFiles'
 import { KitModelError, batchWrites, modelSupport } from './kitModel'
 import { READ_ONLY_RULES, ReadOnlyError, commentCommands, commentObjectsOf, commenterHistory, editsDocument } from './readOnly'
@@ -24,6 +25,8 @@ let fonts: LazyFonts | null = null
 /** The engine's hooks for lent fonts (E9b), and whether the page lends any (`open`'s `lendsFonts`). */
 let fontHooks: KitFontHooks | null = null
 let lendsFonts = false
+/** Gives the engine files of its package's `fonts/` folder (E9c); null for one that asks for none. */
+let givePackageFonts: ReturnType<typeof kitModulePackageFonts> = null
 /** The page's answers to `lendFonts` events, by id. */
 const fontAnswers = new Map<number, (answer: Awaited<ReturnType<KitFontAsk>>) => void>()
 let nextFontAsk = 1
@@ -38,10 +41,8 @@ const askPage: KitFontAsk = (request) => {
 }
 let lentFonts = new LentFonts(askPage)
 
-/** The requests after which a document may use a family it did not use before. */
+/** The requests after which a document may use a family it did not use before; one that opened has had its fonts settled. */
 const MAY_USE_FONTS: ReadonlySet<KitEngineRequest['method']> = new Set([
-  'open',
-  'create',
   'execute',
   'invoke',
   'tool',
@@ -69,22 +70,82 @@ function commandsOf(request: KitEngineRequest): { command: string; params: unkno
   return (steps as ({ command?: unknown; params?: unknown } | null)[]).flatMap((step) => (typeof step?.command === 'string' ? [{ command: step.command, params: step.params }] : []))
 }
 
+/** Whether a document is opening: it has not been laid out yet, so no face changes what the page shows. */
+let opening = false
+function tellFacesAdded(count: number) {
+  if (count > 0 && !opening) post({ facesAdded: count })
+}
+
 /**
  * Lends the engine the fonts `uses` names on the open document that it was not lent yet (E9b); the
  * page hears how many faces were added, to draw again.
  */
 async function lendFonts(uses: (open: KitModuleDocument) => ReturnType<typeof parseFontUses> | null) {
   const open = doc
-  if (!lendsFonts || !fontHooks || !open) return
+  if (!open) return
   let wanted: ReturnType<typeof uses>
   try {
+    // Asked also when the host lends none: the engine finds out which files of its package it needs.
     wanted = uses(open)
   } catch {
     return
   }
-  if (!wanted) return
+  if (!wanted || !lendsFonts || !fontHooks) return
   const added = await lentFonts.lend(wanted, fontHooks)
-  if (added > 0) post({ lentFaces: added })
+  tellFacesAdded(added)
+}
+
+/**
+ * Gives the engine the files of its package it says it needs (E9c); the page hears how many faces
+ * were added, to draw again. Answers whether the engine was told anything new.
+ */
+async function readPackageFonts(): Promise<boolean> {
+  const open = doc
+  if (!givePackageFonts || typeof open?.packageFonts !== 'function') return false
+  let files: string[]
+  try {
+    files = parsePackageFonts(open.packageFonts())
+  } catch {
+    return false
+  }
+  if (!files.length) return false
+  const { added, settled } = await givePackageFonts(files)
+  tellFacesAdded(added)
+  return settled
+}
+
+/** How often one document is asked again which fonts it needs: more than the stand-ins an engine tries for one family. */
+const FONT_ROUNDS = 16
+
+/**
+ * Gets the engine the fonts the open document uses: what the host lends (E9b), and once the engine
+ * knows what that is, the files of its own package (E9c); again, until it needs nothing new (the
+ * stand-in of a family nobody has, a font for characters the first ones lack).
+ */
+async function settleFonts() {
+  const open = doc
+  for (let round = 0; round < FONT_ROUNDS && doc === open; round++) {
+    const answered = lentFonts.answered
+    await lendFonts((open) => (typeof open.fontFamilies === 'function' ? parseFontUses(open.fontFamilies()) : null))
+    if (lentFonts.answered === answered && !(await readPackageFonts())) return
+  }
+}
+
+/** How long opening a document waits for its fonts; those that come later are drawn with then. */
+const FONTS_WAIT_MS = 3000
+
+/** Settles the fonts of the document just opened, before it is first laid out, so that is done once. */
+async function settleFontsOnOpen() {
+  if (typeof doc?.fontFamilies !== 'function' && typeof doc?.packageFonts !== 'function') return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, FONTS_WAIT_MS)))
+  opening = true
+  try {
+    await Promise.race([settleFonts(), late])
+  } finally {
+    opening = false
+    clearTimeout(timer)
+  }
 }
 
 /** For the tests: the page to ask instead of a worker's (`handle` runs outside a worker there). */
@@ -95,20 +156,22 @@ export function askFontsWith(ask: KitFontAsk) {
 /** Runs what comes before a request: the fonts its commands need while they run. Exported for tests. */
 export async function beforeRequest(request: KitEngineRequest) {
   const commands = commandsOf(request)
-  if (!commands.length) return
+  if (!commands.length || typeof doc?.commandFonts !== 'function') return
   await lendFonts((open) => {
-    if (typeof open.commandFonts !== 'function') return null
     const uses = commands.flatMap(({ command, params }) => parseFontUses(open.commandFonts!(command, JSON.stringify(params ?? {}))))
     return uses.length ? uses : null
   })
+  await readPackageFonts()
 }
 
 /**
- * Runs what follows a request: the fonts it made the document use, once it opened or changed, before
- * the worker takes its next request. Exported for tests.
+ * Runs what follows a request, before the worker takes its next one: the fonts it made the document
+ * use, once it changed; after any other, only the files of the package that text it laid out needed.
+ * Exported for tests.
  */
 export async function afterRequest(request: KitEngineRequest) {
-  if (MAY_USE_FONTS.has(request.method)) await lendFonts((open) => (typeof open.fontFamilies === 'function' ? parseFontUses(open.fontFamilies()) : null))
+  if (MAY_USE_FONTS.has(request.method)) await settleFonts()
+  else await readPackageFonts()
 }
 /**
  * The file name the document was opened or made with. Saves pass it to the engine, which picks
@@ -947,6 +1010,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       reconcileStoredComments(doc, stored ? stored.comments : request.kdmState?.comments, (why) => unread.push(why), () => void (partUnread = true))
       lendsFonts = request.lendsFonts === true
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
+      givePackageFonts = kitModulePackageFonts(sdk, request.manifest)
       resetLiveBlobs()
       reopenForPlan = forkKitModuleKdmState.bind(null, sdk, request.manifest, request.name)
       templateStatics = hasTemplateStatics(sdk, request.manifest)
@@ -957,6 +1021,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       setup(doc, request.manifest)
       start(request.readOnly === true, request.canComment === true, request.manifest, request.commentName ?? '')
       followFonts(request.manifest)
+      await settleFontsOnOpen()
       const value = sent(info(doc))
       return { value: unread.length || partUnread ? { ...value, ...(unread.length ? { storedUnread: unread.join('; ') } : {}), ...(partUnread ? { partUnread } : {}) } : value }
     }
@@ -972,6 +1037,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       doc = createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height)
       lendsFonts = request.lendsFonts === true
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
+      givePackageFonts = kitModulePackageFonts(sdk, request.manifest)
       resetLiveBlobs()
       reopenForPlan = forkKitModuleKdmState.bind(null, sdk, request.manifest, request.name)
       templateStatics = hasTemplateStatics(sdk, request.manifest)
@@ -982,6 +1048,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       setup(doc, request.manifest)
       start(request.readOnly === true, false, request.manifest)
       followFonts(request.manifest)
+      await settleFontsOnOpen()
       return { value: sent(info(doc)) }
     }
     case 'execute':

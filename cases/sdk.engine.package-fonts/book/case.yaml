@@ -1,0 +1,16 @@
+format: 1
+id: sdk.engine.package-fonts/book
+feature: sdk.engine.package-fonts
+intent: >-
+  A text gets the face it gets with every font in memory: only the file of that face is wanted, whichever file
+  came first; a file that cannot be read leaves its text to the next font; a family the host lends wants no
+  file; the descriptions compiled in are those of the files.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: fonts made in code (kition-fontbook testing), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-fontbook, test: package }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

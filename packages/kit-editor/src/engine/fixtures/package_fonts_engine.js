@@ -1,0 +1,49 @@
+/**
+ * A `ts-worker` engine module for the package fonts' tests (engine contract E9c): a document needs
+ * `Latin.ttf`, and `Song.ttf` or, once that cannot be read, `Both.ttf` when its text has Chinese.
+ * `fonts` records the files it was given with their first byte, and `laidOutWith` how many it had
+ * each time its size was asked for (when it is laid out).
+ */
+import { NotesDocument } from './notes_engine.js'
+
+export const fonts = { given: [], laidOutWith: [] }
+
+export default async function prepare() {}
+
+const has = (file) => fonts.given.some(([name, byte]) => name === file && byte !== undefined)
+const settled = (file) => fonts.given.some(([name]) => name === file)
+
+export class PackagedDocument extends NotesDocument {
+  static open(_name, bytes) {
+    return new PackagedDocument(new TextDecoder().decode(bytes))
+  }
+
+  static addPackageFont(file, bytes) {
+    fonts.given.push([file, bytes[0]])
+    return bytes.length ? 1 : 0
+  }
+
+  get width() {
+    fonts.laidOutWith.push(fonts.given.length)
+    return 1
+  }
+
+  set width(_width) {}
+
+  packageFonts() {
+    const files = ['Latin.ttf']
+    if (/\p{Script=Han}/u.test(this.title + (this.written ?? ''))) files.push(...(settled('Song.ttf') && !has('Song.ttf') ? ['Song.ttf', 'Both.ttf'] : ['Song.ttf']))
+    return JSON.stringify(files.filter((file) => !settled(file)))
+  }
+
+  commandFonts(_command, params) {
+    this.written = JSON.parse(params).text
+    return '[]'
+  }
+
+  execute(_command, params) {
+    fonts.atCommand = fonts.given.length
+    this.title += JSON.parse(params).text ?? ''
+    return 'null'
+  }
+}

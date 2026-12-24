@@ -16,6 +16,11 @@
 //! names them, so what a document looks like never depends on what another document, opened
 //! earlier in the same process, asked for.
 //!
+//! A kit need not have the fonts it ships in memory: it lists the files of its package
+//! ([`Fontbook::package`]), the book picks a face as if they were all here, and says which files it
+//! needs for that ([`Fontbook::wanted`]; engine contract E9c). A document in English so never loads
+//! a Chinese font, and is drawn the same as with every font loaded.
+//!
 //! The book names faces and says what they hold ([`Face`]). Shaping, line breaking, drawing and
 //! writing a font into a file stay with the kit, which reads the face's file ([`Face::data`],
 //! [`Face::index`]) with the parser it lays out with.
@@ -36,8 +41,18 @@
 
 mod book;
 mod face;
+pub mod packaged;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
+/// The fonts of kition-fonts (<https://github.com/KitionAI/kition-fonts>), one description each: a kit
+/// lists the ones its package has ([`Fontbook::package`]), and only those are compiled into it.
+pub mod kition_fonts {
+    use crate::PackagedFont;
+
+    include!("kition_fonts.rs");
+}
+
 pub use book::{Family, Fontbook, Found};
 pub use face::Face;
+pub use packaged::{Package, PackagedFont};

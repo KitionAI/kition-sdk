@@ -6,16 +6,16 @@ use ttf_parser::{GlyphId, Language, OutlineBuilder, PlatformId, Tag, Width, name
 /// What a face says of itself, whoever holds its file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Traits {
-    family: String,
-    style: String,
+    pub(crate) family: String,
+    pub(crate) style: String,
     /// Every name of its family, in every language, in lower case.
-    names: Vec<String>,
-    weight: u16,
+    pub(crate) names: Vec<String>,
+    pub(crate) weight: u16,
     /// The weights a variable face can be set to.
-    weights: Option<(u16, u16)>,
-    italic: bool,
+    pub(crate) weights: Option<(u16, u16)>,
+    pub(crate) italic: bool,
     /// Condensed or expanded: drawn only when its family has no face of normal width.
-    other_width: bool,
+    pub(crate) other_width: bool,
     embeddable: bool,
 }
 
@@ -24,6 +24,8 @@ pub struct Face {
     data: &'static [u8],
     index: u32,
     lent: bool,
+    /// Its place in the kit's package, for a font read from there.
+    place: Option<usize>,
     traits: Traits,
     parsed: ttf_parser::Face<'static>,
 }
@@ -56,7 +58,7 @@ impl OutlineBuilder for Skip {
 }
 
 /// A name record as text: Unicode, or an old Macintosh one in plain ASCII.
-fn text(name: &ttf_parser::name::Name<'_>) -> Option<String> {
+pub(crate) fn text(name: &ttf_parser::name::Name<'_>) -> Option<String> {
     let text = match name.to_string() {
         Some(text) => text,
         None if name.platform_id == PlatformId::Macintosh && name.name.is_ascii() => String::from_utf8(name.name.to_vec()).ok()?,
@@ -116,7 +118,16 @@ impl Face {
     /// [`Traits`].
     pub(crate) fn parse(data: &'static [u8], index: u32, lent: bool) -> Option<Self> {
         let parsed = ttf_parser::Face::parse(data, index).ok()?;
-        Some(Self { data, index, lent, traits: Traits::of(&parsed)?, parsed })
+        Some(Self { data, index, lent, place: None, traits: Traits::of(&parsed)?, parsed })
+    }
+
+    /// The face as the font at `place` of the kit's package.
+    pub(crate) fn packaged(self, place: usize) -> Self {
+        Self { place: Some(place), ..self }
+    }
+
+    pub(crate) fn place(&self) -> Option<usize> {
+        self.place
     }
 
     /// What it says of itself.

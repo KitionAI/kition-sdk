@@ -881,6 +881,27 @@ pub trait KitDocument: Sized {
     /// what the kit's font pickers offer besides its own fonts. Choosing one is a command like any
     /// other; its files are lent after it ran. Ignored by default.
     fn set_font_families(_families: &[fonts::FontFamilyEntry]) {}
+    /// The files of the kit's own `fonts/` folder that text it lays out needs and the engine has not
+    /// got, by name (engine contract E9c): an engine picks a face as if it had every font its
+    /// package has, and asks for the file of the one it picked. The page's editor reads them, after
+    /// it asked the host for [`KitDocument::font_families`], and gives them to
+    /// [`KitDocument::add_package_font`]. Empty by default: a kit whose fonts are all compiled in,
+    /// or that is given a reader ([`KitDocument::read_package_fonts`]).
+    fn package_fonts(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Adds a file of the kit's own `fonts/` folder, for every document of this process (engine
+    /// contract E9c); the engine lays out with it from its next call on (E9). `bytes` is empty when
+    /// the file could not be read: the engine then does without it, and asks for the next font that
+    /// would do. Answers how many faces it added; none by default.
+    fn add_package_font(_file: &str, _bytes: Vec<u8>) -> usize {
+        0
+    }
+    /// How this process reads the files of the kit's own `fonts/` folder (engine contract E9c), told
+    /// once, before a document opens, where it can read them while the engine runs (kition-headless):
+    /// the engine reads a file the first time a text needs it, and [`KitDocument::package_fonts`]
+    /// then never names one. Ignored by default.
+    fn read_package_fonts(_read: fonts::PackageReader) {}
     /// A snapshot of the editor state that is not the document (the selection, the current part,
     /// the current time, a mode), opaque to hosts, which hand it back to
     /// [`KitDocument::restore_editor_state`]. A host saves it before an agent's call and restores
@@ -1501,6 +1522,20 @@ macro_rules! __export_kit_document_paste {
                 pub fn add_fonts(bytes: Vec<u8>, lengths: Vec<u32>, faces: Vec<i32>) -> u32 {
                     let files = $crate::fonts::split_files(&bytes, &lengths, &faces);
                     u32::try_from(<$document as $crate::KitDocument>::add_fonts(files)).unwrap_or(u32::MAX)
+                }
+
+                /// The files of the kit's own `fonts/` folder the engine needs and has not got, as
+                /// JSON (`KitDocument::package_fonts`, E9c).
+                #[wasm_bindgen(js_name = packageFonts)]
+                pub fn package_fonts(&self) -> String {
+                    $crate::__serde_json_string(&$crate::KitDocument::package_fonts(&self.0))
+                }
+
+                /// Adds a file of the kit's own `fonts/` folder (`KitDocument::add_package_font`,
+                /// E9c), empty when it could not be read; answers how many faces it added.
+                #[wasm_bindgen(js_name = addPackageFont)]
+                pub fn add_package_font(file: &str, bytes: Vec<u8>) -> u32 {
+                    u32::try_from(<$document as $crate::KitDocument>::add_package_font(file, bytes)).unwrap_or(u32::MAX)
                 }
 
                 /// The families the host can lend, as JSON `[{fontFamily, localName?}]`

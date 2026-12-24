@@ -84,6 +84,8 @@ export class LentFonts {
   private readonly asked = new Set<string>()
   /** How often each use failed. */
   private readonly failures = new Map<string, number>()
+  /** How many times the page answered what the host lends: an engine that knows more may use another family. */
+  answered = 0
 
   constructor(private readonly ask: KitFontAsk) {}
 
@@ -110,6 +112,7 @@ export class LentFonts {
       answer = { faces: [], failed: true }
     }
     if (answer.failed) this.failed(wanted, list && !answer.fontFamilies)
+    else this.answered += 1
     if (list && answer.fontFamilies) {
       try {
         hooks.setFontFamilies?.(JSON.stringify(answer.fontFamilies))

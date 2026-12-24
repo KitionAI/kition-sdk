@@ -446,9 +446,10 @@ impl LentFonts {
     /// Asks `host` for those of `uses` it was not asked for, and gives the engine what it lends,
     /// all at once (engine contract E9b). The first time it also tells the engine which families
     /// the host can lend. A host that fails is a host that lends nothing: the text keeps the kit's
-    /// own fonts, and the next use asks again.
-    fn lend<D: KitDocument>(&mut self, host: Option<&Host>, uses: &[kition_kit::fonts::FontUse]) {
-        let Some(host) = host.filter(|host| host.serves(HOST_SERVICE_FONTS)) else { return };
+    /// own fonts, and the next use asks again. Answers whether there was anything new to ask and
+    /// the host answered all of it.
+    fn lend<D: KitDocument>(&mut self, host: Option<&Host>, uses: &[kition_kit::fonts::FontUse]) -> bool {
+        let Some(host) = host.filter(|host| host.serves(HOST_SERVICE_FONTS)) else { return false };
         if !self.listed && self.list_failures < kition_kit::fonts::Asked::TRIES {
             match host.request::<FontsList>(&Empty {}) {
                 Ok(list) => {
@@ -460,11 +461,11 @@ impl LentFonts {
         }
         let wanted = self.asked.take(uses);
         if wanted.is_empty() {
-            return;
+            return false;
         }
         let Ok(answer) = host.request::<FontsMatch>(&FontsMatchParams { font_families: wanted.clone() }) else {
             self.asked.failed(&wanted);
-            return;
+            return false;
         };
         // Each file once, with the faces lent from it: a collection's faces share its bytes.
         let mut lent: Vec<(String, u64, Vec<u32>)> = Vec::new();
@@ -483,13 +484,44 @@ impl LentFonts {
                 Some(kition_kit::fonts::FontFile { bytes: read_lent_font(host, &font, byte_length)?, indices })
             })
             .collect();
-        if files.len() < asked {
+        let failed = files.len() < asked;
+        if failed {
             self.asked.failed(&wanted);
         }
         if !files.is_empty() {
             D::add_fonts(files);
         }
+        !failed
     }
+
+    /// Has the host lend what `document` uses, and then what it uses besides, now that it knows
+    /// which families the host can lend and which it did (the stand-in of a family it has not), until
+    /// there is nothing new to ask for.
+    fn settle<D: KitDocument>(&mut self, host: Option<&Host>, document: &D) {
+        for _ in 0..FONT_ROUNDS {
+            if !self.lend::<D>(host, &document.font_families()) {
+                return;
+            }
+        }
+    }
+}
+
+/// How often one document is asked again which fonts it uses, after the host lent some: more than
+/// the stand-ins an engine tries for one family.
+const FONT_ROUNDS: usize = 16;
+
+/// Reads the kit's own font files from the `fonts/` folder beside its executable
+/// ([`KitDocument::read_package_fonts`], engine contract E9c).
+fn package_fonts() -> Option<kition_kit::fonts::PackageReader> {
+    package_fonts_in(std::env::current_exe().ok()?.parent()?.join("fonts"))
+}
+
+/// Reads the font files of `folder`, by their names alone; `None` when there is no such folder.
+fn package_fonts_in(folder: std::path::PathBuf) -> Option<kition_kit::fonts::PackageReader> {
+    let named = |file: &str| !file.is_empty() && !file.starts_with('.') && !file.contains(['/', '\\']);
+    folder
+        .is_dir()
+        .then(|| -> kition_kit::fonts::PackageReader { Arc::new(move |file| named(file).then(|| std::fs::read(folder.join(file)).ok()).flatten()) })
 }
 
 /// The most bytes one lent font file may have: a font collection larger than this is not read.
@@ -1030,6 +1062,9 @@ fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, RpcError>
 
 impl<D: KitDocument + Send + 'static> Headless<D> {
     pub fn new(kit: KitInfo) -> Self {
+        if let Some(read) = package_fonts() {
+            D::read_package_fonts(read);
+        }
         Self {
             kit,
             host: None,
@@ -1073,7 +1108,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     /// once the document opened and after each command that changed it, as the page's editor does.
     fn borrow_fonts(&mut self, index: usize) {
         let Some(open) = self.docs.get(index) else { return };
-        self.fonts.lend::<D>(self.host.as_ref(), &open.doc.font_families());
+        self.fonts.settle(self.host.as_ref(), &open.doc);
     }
 
     /// Has the host lend what `commands` on document `index` need while they run

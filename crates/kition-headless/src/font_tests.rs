@@ -294,6 +294,23 @@ fn a_host_that_failed_is_asked_again() {
     }
 }
 
+/// Engine contract E9c: a kit's own fonts are files beside its executable, read by name when a text
+/// needs one. Nothing outside that folder can be named.
+#[test]
+fn the_kits_own_fonts_are_read_from_the_folder_beside_it() {
+    let root = scratch("package-fonts");
+    assert!(package_fonts_in(root.join("fonts")).is_none(), "a kit with its fonts compiled in has no such folder");
+    std::fs::create_dir_all(root.join("fonts")).unwrap();
+    std::fs::write(root.join("fonts/Song.ttf"), b"song").unwrap();
+    std::fs::write(root.join("secret"), b"secret").unwrap();
+    let read = package_fonts_in(root.join("fonts")).unwrap();
+    assert_eq!(read("Song.ttf"), Some(b"song".to_vec()));
+    for file in ["Gone.ttf", "../secret", "..", "", "fonts/../../secret"] {
+        assert_eq!(read(file), None, "{file}");
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// An empty folder of this test process's own.
 fn scratch(name: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("kition-headless-{name}-{}", std::process::id()));

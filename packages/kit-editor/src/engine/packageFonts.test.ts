@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { loadKitModule, type KitModuleManifest } from './kitModule'
+import { PackageFonts, parsePackageFonts } from './packageFonts'
+
+/** Engine contract E9c, the page's side: the files an engine asks for, read from its package. */
+describe('package fonts', () => {
+  const folder = 'https://kits.example/doc/fonts/'
+
+  it('reads the files at once and gives them in the order the engine listed them', async () => {
+    const waiting = new Map<string, (bytes: Uint8Array) => void>()
+    const fonts = new PackageFonts(folder, (url) => new Promise((resolve) => waiting.set(url, resolve)))
+    const given: [string, number][] = []
+    const done = fonts.give(['Latin.ttf', 'Song Ti.ttf'], (file, bytes) => given.push([file, bytes[0]]) && 1)
+    expect([...waiting.keys()], 'both are being read').toEqual([`${folder}Latin.ttf`, `${folder}Song%20Ti.ttf`])
+    waiting.get(`${folder}Song%20Ti.ttf`)!(new Uint8Array([2]))
+    waiting.get(`${folder}Latin.ttf`)!(new Uint8Array([1]))
+    expect(await done).toEqual({ added: 2, settled: true })
+    expect(given).toEqual([['Latin.ttf', 1], ['Song Ti.ttf', 2]])
+  })
+
+  it('reads a file that failed again the next time, and after three times has the engine do without it', async () => {
+    const read = vi.fn(async (): Promise<Uint8Array | null> => {
+      throw new Error('offline')
+    })
+    const fonts = new PackageFonts(folder, read)
+    const add = vi.fn((_file: string, bytes: Uint8Array) => (bytes.length ? 1 : 0))
+    for (let i = 0; i < 2; i++) expect(await fonts.give(['Song.ttf'], add)).toEqual({ added: 0, settled: false })
+    expect(add).not.toHaveBeenCalled()
+    expect(await fonts.give(['Song.ttf'], add)).toEqual({ added: 0, settled: true })
+    expect(add).toHaveBeenCalledWith('Song.ttf', new Uint8Array(0))
+
+    read.mockImplementation(async () => new Uint8Array([3]))
+    expect(await new PackageFonts(folder, read).give(['Song.ttf'], add)).toEqual({ added: 1, settled: true })
+  })
+
+  it('takes only names of files in the folder', () => {
+    expect(parsePackageFonts('["Carlito-Bold.ttf","../secret.ttf","a/b.ttf",".hidden","",7]')).toEqual(['Carlito-Bold.ttf'])
+    expect(parsePackageFonts('not json')).toEqual([])
+    expect(parsePackageFonts(undefined)).toEqual([])
+  })
+})
+
+describe('a worker with an engine that asks for its package’s fonts', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  type Module = { fonts: { given: [string, number | undefined][]; laidOutWith: number[]; atCommand?: number } }
+
+  async function opened(kitId: string, text: string, files: Record<string, number>) {
+    const read: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      const file = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1))
+      read.push(file)
+      return file in files ? { ok: true, arrayBuffer: async () => new Uint8Array([files[file]]).buffer } : { ok: false }
+    })
+    const manifest: KitModuleManifest = {
+      kitId,
+      base: pathToFileURL(path.join(import.meta.dirname, 'fixtures') + '/').href,
+      module: 'package_fonts_engine',
+      documentClass: 'PackagedDocument',
+      runtime: 'ts-worker',
+      packageFonts: 'https://kits.example/doc/fonts',
+    }
+    const { afterRequest, beforeRequest, handle } = await import('./kitEngine.worker')
+    const { fonts } = (await loadKitModule(manifest)) as unknown as Module
+    fonts.given.length = 0
+    fonts.laidOutWith.length = 0
+    const open = { method: 'open', manifest, name: 'a.notes', bytes: new TextEncoder().encode(text).buffer as ArrayBuffer, lent: null } as const
+    await handle(open)
+    await afterRequest(open)
+    return { fonts, read, async run(params: Record<string, unknown>) {
+      const execute = { method: 'execute', command: 'text.insert', params } as const
+      await beforeRequest(execute)
+      await handle(execute)
+      await afterRequest(execute)
+    }, afterRequest }
+  }
+
+  it('reads what the document needs before it is first laid out, and nothing else', async () => {
+    const { fonts, read } = await opened('kit.packageFontsLatin', 'Report', { 'Latin.ttf': 1, 'Song.ttf': 2 })
+    expect(read).toEqual(['Latin.ttf'])
+    expect(fonts.given).toEqual([['Latin.ttf', 1]])
+    expect(fonts.laidOutWith.length).toBeGreaterThan(0)
+    expect(Math.min(...fonts.laidOutWith), 'its fonts were there each time it was laid out').toBe(1)
+  })
+
+  it('reads what a command needs before it runs', async () => {
+    const { fonts, read, run } = await opened('kit.packageFontsCommand', 'Report', { 'Latin.ttf': 1, 'Song.ttf': 2 })
+    await run({ text: '中文' })
+    expect(read).toEqual(['Latin.ttf', 'Song.ttf'])
+    expect(fonts.atCommand, 'the engine had both when the command ran').toBe(2)
+    await run({ text: '更多' })
+    expect(read, 'each file once').toHaveLength(2)
+  })
+
+  it('has the engine take its next font for a file that cannot be read', async () => {
+    const { fonts, read, afterRequest } = await opened('kit.packageFontsMissing', '中文', { 'Latin.ttf': 1, 'Both.ttf': 3 })
+    // Each request the page makes (a frame) tries again.
+    const render = { method: 'render', x: 0, y: 0, scale: 1, width: 1, height: 1 } as const
+    for (let i = 0; i < 4; i++) await afterRequest(render)
+    expect(read.filter((file) => file === 'Song.ttf')).toHaveLength(3)
+    expect(fonts.given).toEqual([['Latin.ttf', 1], ['Song.ttf', undefined], ['Both.ttf', 3]])
+  })
+})

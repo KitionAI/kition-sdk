@@ -110,7 +110,7 @@ object-model batch (`model/batch`) is one transaction of its model operations
 | Code | Its job |
 | --- | --- |
 | `crates/kition-kit` | The engine contract: `KitDocument`, `export_kit_document!` (the JavaScript class an editor loads), `testing::check_contract`; with the feature `session`, engine contract 2 (`KitModel`, `KitSession`) |
-| `crates/kition-fontbook` | The fonts an engine draws with: the faces a kit ships and those a host lends (E9b), found by any of their names, with the nearest style and what it lacks |
+| `crates/kition-fontbook` | The fonts an engine draws with: the faces a kit ships and those a host lends (E9b), found by any of their names, with the nearest style and what it lacks; a kit's own are read from its package when a text needs one (E9c) |
 | `crates/kition-office-core` | What the doc, sheet and slide engines share: drawing objects (`KitDrawing`), charts, ink, text warps, equations, smart graphics |
 | `crates/media` (40 crates `kition-media-*`) | Containers, video and audio codecs, playback and shot assembly, edit timelines and their interchange formats, for engines that hold media; [its README](../../crates/media/README.md) groups them |
 | `crates/kition-kit-mock` | A minimal headless kit for `.mocktext`, independent of `kition-kit-server`, to test hosts and the conformance suite |

@@ -164,13 +164,13 @@ export type KitEngineResponse =
 /**
  * What the worker tells the page unasked: `fonts`, how many of the manifest's `lazyFonts` the
  * engine has not been given yet, when the document opens and after each one is in; `lendFonts`,
- * the fonts it asks the host for (the page answers with a `KitFontsAnswer`), and `lentFaces`, how
- * many lent faces the engine just added (engine contract E9b).
+ * the fonts it asks the host for (the page answers with a `KitFontsAnswer`), and `facesAdded`, how
+ * many faces the engine just added, lent (engine contract E9b) or from its package (E9c).
  */
 export type KitEngineEvent =
   | { fonts: number }
   | { lendFonts: { id: number; list: boolean; fontFamilies: KitFontUse[] } }
-  | { lentFaces: number }
+  | { facesAdded: number }
 
 /** The page's answer to a `lendFonts` event: what the host lent (nothing when it lends no fonts), and whether it `failed` to answer. */
 export type KitFontsAnswer = { lentFonts: { id: number; fontFamilies?: KitFontFamilyEntry[]; faces?: KitLentFace[]; failed?: boolean } }
@@ -283,7 +283,7 @@ export class KitEngine {
 
   private settle(response: KitEngineResponse | KitEngineEvent) {
     if ('lendFonts' in response) return void this.lendFonts(response.lendFonts)
-    if ('lentFaces' in response) {
+    if ('facesAdded' in response) {
       // The engine lays out with the new faces: what it measures and draws may have changed.
       void this.refreshInfo()
         .catch(() => undefined)
