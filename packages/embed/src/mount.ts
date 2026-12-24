@@ -559,8 +559,9 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       run: async (id, params, runOptions) => {
         const steps = [{ command: id, ...(params ? { params } : {}) }]
         const save = runOptions?.save ?? false
-        // The page's own change (EM31): the kit records it under the system origin, no undo step.
-        const origin = runOptions?.origin ? { origin: runOptions.origin, ...(runOptions.originLabel != null ? { originLabel: runOptions.originLabel } : {}) } : null
+        // The page's own change (EM31): the kit records it under the system origin, no undo step, and
+        // takes the parameters its tools list, as from the agent and on a closed file.
+        const origin = runOptions?.origin ? { origin: runOptions.origin, form: 'published' as const, ...(runOptions.originLabel != null ? { originLabel: runOptions.originLabel } : {}) } : null
         const connection = await opened()
         const result = await (origin ? connection.ai.run(steps, save, origin) : connection.ai.run(steps, save))
         return result.completed[0] ?? { command: id, changed: false, result: null }

@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-listed-form-callers
+feature: sdk.agent.live-editor
+intent: >-
+  `kition_kit::dispatch::takes_listed_form` says which calls a kit reads in the form its tools list
+  (agent-interface R16): an agent's, by the caller or by the origin, and a host's step through the
+  tools. The person's calls, and a host's that reach the engine without a gate, stay in the editor's
+  form. Each kit decided for itself, and most took a host's step for the editor's own call.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "an app that writes into open and closed files through the gateway", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, filter: an_agents_and_a_hosts_calls_through_the_tools_take_the_listed_form }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 900

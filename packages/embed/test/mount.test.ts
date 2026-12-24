@@ -164,8 +164,8 @@ describe('mount', () => {
     await editor.commands.run('note.append', { text: '!' }, { origin: 'system' })
     await editor.commands.run('note.append', { text: '?' })
     expect(run.mock.calls).toEqual([
-      [[{ command: 'note.append', params: { text: 'mail' } }], true, { origin: 'system', originLabel: 'emailsync' }],
-      [[{ command: 'note.append', params: { text: '!' } }], false, { origin: 'system' }],
+      [[{ command: 'note.append', params: { text: 'mail' } }], true, { origin: 'system', form: 'published', originLabel: 'emailsync' }],
+      [[{ command: 'note.append', params: { text: '!' } }], false, { origin: 'system', form: 'published' }],
       [[{ command: 'note.append', params: { text: '?' } }], false],
     ])
     const changed = vi.fn()

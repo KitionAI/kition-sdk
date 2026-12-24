@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-embed-page-change-form
+feature: sdk.agent.live-editor
+intent: >-
+  A page's own change through the open editor (`commands.run` with `origin: 'system'`, KitEmbed EM31)
+  takes the parameters `commands.list` gives, as the agent's steps and a closed file do: the embed
+  sends `form: "published"` with it. A kit with a form of its own for the editor refused them.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "an app that writes into open and closed files through the gateway", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/mount.test.ts, -t, "page's own change"] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 60

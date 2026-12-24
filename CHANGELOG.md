@@ -65,6 +65,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   {table}` there and took it on the closed file. `ai/run` has `form: "published"` for it
   (`@kition/kit-ui-protocol`, `@kition/kit-host`, `@kition/kit-editor`), and an engine's `executeAs` a fourth
   argument, `published`.
+- `kition_kit::dispatch::takes_listed_form` says whether a call is in the form `<prefix>_commands` lists: an
+  agent's, and a host's step through the tools. Each kit decided for itself.
+- A page's own change through `editor.commands.run` (`origin: 'system'`) takes the parameters
+  `commands.list` gives. The kit read them in the form of its editor's calls.
+- A step whose parameters the kit refuses fails with `invalid-params`. It was `command-failed`, as for a
+  command that ran and failed.
 - A host's system call no longer takes the agents' notice of a change made outside (`changedOutside`), nor
   their one refusal: it is told for itself. An agent that never called on a file is not refused for a change
   only the host saw.

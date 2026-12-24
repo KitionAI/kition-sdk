@@ -1186,6 +1186,7 @@ features:
       - regressions/issue-host-call-takes-agents-notice
       - regressions/issue-can-undo-is-the-callers
       - regressions/issue-cut-page-skips-items
+      - regressions/issue-refused-params-code
     since: "2026-11-16"
   - id: sdk.agent.call-context
     title: Every run step says what it acts on (`on`) and where (`at`, the run's `target`); the server sets the kit's editor state for the call and puts it back, so no call leaves hidden state behind
@@ -1564,6 +1565,8 @@ features:
       - regressions/issue-editor-only-kit-tools
       - regressions/issue-live-inspect-content
       - regressions/issue-host-run-in-open-editor
+      - regressions/issue-embed-page-change-form
+      - regressions/issue-listed-form-callers
       - regressions/issue-open-summary-is-the-kits
     since: "2026-11-16"
   - id: sdk.agent.required-params

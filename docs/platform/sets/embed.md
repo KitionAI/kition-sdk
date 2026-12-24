@@ -256,7 +256,8 @@ unchanged with a newer embed.
   "system"` and `originLabel` (Kit UI protocol section 2), and the kit
   runs it as the KDM `system` origin with that label, the same change Kit
   Process Protocol's `command.execute` with origin `system` makes on a closed
-  document. It is a step of no undo history: neither the person's Undo nor
+  document. Its parameters are those `commands.list` gives, as the agent's are:
+  the embed sends `form: "published"` with it. It is a step of no undo history: neither the person's Undo nor
   the agent's takes it back. `originLabel` names the page's feature
   (`emailsync`: 1 to 64 letters, digits, `.`, `_`, `-`; `host` when absent).
   The `changed` event says `by: 'system'` with that `originLabel`, and the

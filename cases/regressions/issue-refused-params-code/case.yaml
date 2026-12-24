@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-refused-params-code
+feature: sdk.agent.headless-runs
+intent: >-
+  A run whose step has parameters the kit refuses answers `invalid-params` (KHP A18) with the step's
+  index, on the file and on the agent's draft, so a caller tells a call to correct from a command that
+  failed. It answered `command-failed` for both. What a run does then is the same: the steps before
+  it are rolled back and nothing is saved.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "an app that writes into open and closed files through the gateway", license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, headless_runs, atomic_a_] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 900

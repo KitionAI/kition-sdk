@@ -330,7 +330,8 @@ export type DocumentChange = { dirty: boolean; revision: number; title: string }
  * into the open document), as Kit Process Protocol's `command.execute` with origin `system` does on
  * a closed one: no undo step in any history, and the editor says the app made it. `originLabel`
  * names the page's feature (`emailsync`: 1 to 64 letters, digits, `.`, `_`, `-`; `host` when
- * absent). Without `origin` the command runs as the agent's step.
+ * absent). Without `origin` the command runs as the agent's step. With or without it, the parameters
+ * are those `commands.list` gives.
  */
 export type EmbedRunOptions = { save?: boolean; origin?: 'system'; originLabel?: string }
 
