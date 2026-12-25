@@ -185,7 +185,7 @@ A kit version (`kit.json` `version`) is published as npm packages, written and c
 | Package | Holds | Used by |
 | --- | --- | --- |
 | `@kition/<kit>-<platform>` | `kit.json` and the executable `kition-<kit>`, with `agent/guide.md` and `agent/checks.json` beside them when the kit has them (`checks.json` is required at the Agent-ready tiers) | `kition`, which installs it into its kit store (`kition kit install`, or `kition mcp` on first use) |
-| `@kition/<kit>` | the folder `<kit>-ui/`: `index.html`, the engine, fonts and the kit's `kit.json` | an embedding page serving it from its own origin, and `kition gateway` for its editor page |
+| `@kition/<kit>` | the folder `<kit>-ui/`: `index.html`, the engine, its [resources](../standards/kit-resources.md) (fonts) and the kit's `kit.json` | an embedding page serving it from its own origin, and `kition gateway` for its editor page |
 
 The kit index `@kition/kits` lists the published kits and versions `kition` installs from.
 

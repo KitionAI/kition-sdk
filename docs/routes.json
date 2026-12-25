@@ -271,9 +271,26 @@
   {
    "match": "crates/kition-fontbook/**",
    "read": [
-    "platform/kits/engine.md"
+    "platform/kits/engine.md",
+    "standards/kit-resources.md"
    ],
    "why": "Which font draws a family's text, and which files that needs (E9b, E9c)."
+  },
+  {
+   "match": "crates/kition-kit/src/resources.rs",
+   "read": [
+    "standards/kit-resources.md",
+    "platform/kits/engine.md"
+   ],
+   "why": "The files a kit brings for its engine: where they sit and how they are read (E9c)."
+  },
+  {
+   "match": "packages/kit-editor/src/engine/packageResources.ts",
+   "read": [
+    "standards/kit-resources.md",
+    "platform/kits/engine.md"
+   ],
+   "why": "The files a kit brings for its engine: where they sit and how they are read (E9c)."
   },
   {
    "match": "crates/kition-kit-host/**",
@@ -381,6 +398,13 @@
     "development.md"
    ],
    "why": "The files Kition repositories share."
+  },
+  {
+   "match": "kition-*/assets/**",
+   "read": [
+    "standards/kit-resources.md"
+   ],
+   "why": "The files a kit brings for its engine: where they sit and how they are read."
   },
   {
    "match": "kition-*/bindings/**",

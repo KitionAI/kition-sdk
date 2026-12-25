@@ -18,6 +18,7 @@ with an id and the check that enforces it. Look one up with `node tools/docs.mjs
 | [vocabulary-lock.md](vocabulary-lock.md) | The rules the vocabulary check applies, and how its lists change | S, C, X (X1-X2), L | you answer a finding of `tools/vocabulary.mjs` or change the tool |
 | [document-data.md](document-data.md) | Where a document's data lives: its file, its document data by `fileId`, the attachment store; templates and instances | D (D1-D19) | you store anything for a document that its file does not hold, or write a host's store |
 | [kit-assets.md](kit-assets.md) | Attachments: `kition-asset:` references, the host's store and services, the package, what each kit does | R, H, P, K, I | you add a way to insert, show or export a picture or file, or write package code |
+| [kit-resources.md](kit-resources.md) | The files a kit brings for its engine (fonts, recordings): where they sit, what is one, how they are read | RS (RS1-RS11) | you add a font, a recording or another data file to a kit, or a kit's engine or package grew |
 | [kit-repository.md](kit-repository.md) | The files, layout and settings every kit repository shares, and where they come from | KR (KR1-KR11) | you add or change a top-level entry, a `docs/` file or a shared file of a kit repository |
 | [quality-terms.md](quality-terms.md) | The words of the quality system: expected result, gate, eval, dimension, maintainer | T (T1-T6) | you write a case, a quality document or a tool that names these things |
 

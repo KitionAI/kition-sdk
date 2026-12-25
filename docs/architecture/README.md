@@ -134,6 +134,7 @@ names the check that enforces it. The pages under them explain and specify.
 | A command, its parameters or what a read returns | [commands](../standards/commands.md) and [agent interface](../standards/agent-interface.md); then [KCA](../sdk/kca.md), [`KitCommon`](../platform/sets/common.md), [agent tools](../platform/sets/agent.md) |
 | A stored field, an enum value or a unit | [vocabulary](../standards/vocabulary.md); then [the data architecture](../platform/data-architecture.md), [shared types](../platform/shared-types.md) |
 | Anything kept outside the document's file | [document data](../standards/document-data.md) and [attachments](../standards/kit-assets.md); then [what is stored outside the file](../platform/data-architecture.md#10-what-is-stored-outside-the-file), [KDM](../sdk/kdm.md) |
+| A font, a recording or another data file a kit brings | [kit resources](../standards/kit-resources.md); then [engine contract](../platform/kits/engine.md) E9c |
 | The editor and what it asks of its host | [kit editors](../platform/kits/ui.md), [Kit UI protocol](../platform/reference/ui-protocol.md) |
 | The headless executable or `kition` | [Kit Process Protocol](../platform/reference/kit-process-protocol.md), [the command line](../sdk/cli.md) |
 | An embedding page's API | [embed](../sdk/embed.md), [`KitEmbed`](../platform/sets/embed.md) |
