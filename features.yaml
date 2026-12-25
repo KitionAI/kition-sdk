@@ -316,7 +316,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kition-kits/src/tools/derived.rs, crates/kition-kdm/src/schema.rs, packages/kdm/src/schema.ts]
-    cases: [regressions/issue-c8-fix-18-derived, regressions/issue-c8-fix-19-editor-facts, regressions/issue-c8-fix-20-content-demand]
+    cases: [regressions/issue-c8-fix-18-derived, regressions/issue-c8-fix-19-editor-facts, regressions/issue-c8-fix-20-content-demand, regressions/issue-whole-read-shared]
     since: "2026-11-16"
   - id: sdk.agent.text-history
     title: Guard callbacks receive bounded full basis text and formatting independently of public excerpts

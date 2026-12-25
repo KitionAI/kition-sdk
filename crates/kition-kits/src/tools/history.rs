@@ -215,18 +215,23 @@ fn references(value: &Value, refs: &mut BTreeMap<String, usize>) {
     }
 }
 
-/// Capture from the outgoing session, never from the file that may already be replaced.
-pub(crate) async fn capture(kits: &KitManager, key: &str, view: &DocumentView) {
-    capture_from(kits, key, super::guard::Reader::Kit(view)).await;
+/// A read of a whole document: the journal's revision when it began, and the objects.
+pub(crate) type Read = (String, Map<String, Value>);
+
+/// Capture from the outgoing session, never from the file that may already be replaced. Answers
+/// what it read, for another capture of the same state ([`super::derived::capture`]).
+pub(crate) async fn capture(kits: &KitManager, key: &str, view: &DocumentView) -> Option<Read> {
+    capture_from(kits, key, super::guard::Reader::Kit(view)).await
 }
 
-pub(crate) async fn capture_from(kits: &KitManager, key: &str, reader: super::guard::Reader<'_>) {
-    let Some(described) = reader.described(kits).await else { return };
-    let Some(objects) = super::guard::objects_from(kits, reader).await else { return };
+pub(crate) async fn capture_from(kits: &KitManager, key: &str, reader: super::guard::Reader<'_>) -> Option<Read> {
+    let described = reader.described(kits).await?;
+    let began = kits.inner.journals.revision(key);
+    let objects = super::guard::objects_from(kits, reader).await?;
     let basis = kits.inner.journals.revision(key);
     kits.inner.history.remember_snapshot(key, &basis, objects.clone());
     if described["blobBytes"] != true {
-        return;
+        return Some((began, objects));
     }
     let mut refs = BTreeMap::new();
     for object in objects.values() {
@@ -269,6 +274,7 @@ pub(crate) async fn capture_from(kits: &KitManager, key: &str, reader: super::gu
         }
     }
     kits.inner.history.retain(&kits.inner.journals, key, basis, refs.into_keys().collect(), captured);
+    Some((began, objects))
 }
 
 #[cfg(test)]

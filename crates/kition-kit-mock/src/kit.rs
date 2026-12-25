@@ -1519,6 +1519,17 @@ impl Kit {
                 self.with_document(&id, |document| space::carried(document.model()?, &ids, &changes).map_err(RpcError::invalid_params))
             }
             "model.batch" => {
+                // A read of the whole document (its object inventory), told to a test that counts them.
+                if params["objects"] == true
+                    && let Some(log) = std::env::var_os("KITION_KIT_MOCK_READS")
+                {
+                    std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(log)
+                        .and_then(|mut log| std::io::Write::write_all(&mut log, b"read\n"))
+                        .map_err(|error| RpcError::invalid_params(format!("KITION_KIT_MOCK_READS: {error}")))?;
+                }
                 let id = document_param(&params)?;
                 let (changed, answer) = self.with_document(&id, |document| document.batch(&params))?;
                 if changed {

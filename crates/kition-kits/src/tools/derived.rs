@@ -29,6 +29,8 @@ pub(crate) const MARK: char = '~';
 
 /// The largest `before` or `after` (as JSON text) an edit of a derived value carries.
 const SMALL: usize = 200;
+/// The most objects a checkpoint ([`capture`]) holds; a larger document has none.
+const OBJECTS: usize = 20_000;
 type Basis = (String, Value, usize);
 
 /// What this server last read of each kit document's derived values, with the object model's
@@ -86,13 +88,22 @@ impl Cache {
     }
 }
 
-/// Complete model checkpoints for content premises and on-demand facts.
-pub(crate) async fn capture(kits: &KitManager, key: &str, view: &crate::manager::DocumentView) {
-    capture_from(kits, key, super::guard::Reader::Kit(view)).await;
+/// Complete model checkpoints for content premises and on-demand facts. `read` is what
+/// [`super::history::capture`] just read of the same state (`None`: read here): a large document
+/// takes seconds to read, so it is read once for both.
+pub(crate) async fn capture(kits: &KitManager, key: &str, view: &crate::manager::DocumentView, read: Option<super::history::Read>) {
+    capture_read(kits, key, super::guard::Reader::Kit(view), read).await;
 }
 
 pub(crate) async fn capture_from(kits: &KitManager, key: &str, reader: super::guard::Reader<'_>) {
-    let basis = kits.inner.journals.revision(key);
+    capture_read(kits, key, reader, None).await;
+}
+
+async fn capture_read(kits: &KitManager, key: &str, reader: super::guard::Reader<'_>, read: Option<super::history::Read>) {
+    let (basis, objects) = match read {
+        Some((basis, objects)) => (basis, Some(objects)),
+        None => (kits.inner.journals.revision(key), None),
+    };
     if kits.inner.derived.basis(key, &basis).is_some() {
         return;
     }
@@ -106,7 +117,11 @@ pub(crate) async fn capture_from(kits: &KitManager, key: &str, reader: super::gu
     if !has_facts {
         return;
     }
-    let Some(mut objects) = super::guard::objects_from(kits, reader).await else {
+    let read = match objects {
+        Some(objects) => Some(objects),
+        None => super::guard::objects_from(kits, reader).await,
+    };
+    let Some(mut objects) = read.filter(|objects| objects.len() <= OBJECTS) else {
         return;
     };
     let mut derived = Map::new();
@@ -122,7 +137,7 @@ pub(crate) async fn capture_from(kits: &KitManager, key: &str, reader: super::gu
     }
     let model = json!({"objects":objects,"derived":derived});
     let bytes = serde_json::to_vec(&model).map_or(usize::MAX, |v| v.len());
-    if bytes > 64 * 1024 * 1024 || objects.len() > 20_000 {
+    if bytes > 64 * 1024 * 1024 {
         return;
     }
     let mut bases = kits.inner.derived.bases.lock().unwrap_or_else(PoisonError::into_inner);
