@@ -7,7 +7,7 @@
 // `kit`: installed with the kit; `use`: once a document uses one. A group is a folder of files of one
 // kind with their licence texts and a `resource.json` ({ "version", "license": { "id", "text" } }): the kit's own
 // `assets/<kind>/<group>/`, or `<kind>/<group>/` of a kition-fonts checkout (`KITION_FONTS_DIR`, or
-// the one beside the repository).
+// the one beside the repository), or of a catalogue in it that only some kits may use (`photo/`).
 //
 //   node tools/resources.mjs lock --kit <repo> [--check]
 //       Writes the kit's resources.lock.json, beside its kit.json: every file of its groups by its
@@ -17,7 +17,8 @@
 //       lock: what a page and a program read when no host keeps the files for them.
 //   node tools/resources.mjs packages --kit <repo> [--kit <repo> ...] --out <dir>
 //       Writes the npm package of each group those kits name, as the folder it is packed from:
-//       <dir>/resource-<kind>-<group>/ with package.json and the files at their paths.
+//       <dir>/resource-<kind>-<group>/ with package.json and the files at their paths. Kits that each
+//       have a group of one name in their own repository must have the same files in it.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -55,7 +56,8 @@ export function readGroup(group, { repo, fonts = fontsRoot(repo) }) {
   if (!GROUP.test(group)) throw new Error(`${JSON.stringify(group)} is no group <kind>/<name> of lower-case words`)
   const kind = KINDS[group.split('/')[0]]
   if (!kind) throw new Error(`${group}: there is no kind of files ${group.split('/')[0]} (tools/resource-kinds.json)`)
-  const folder = [path.join(repo, 'assets', group), path.join(fonts, group)].find((dir) => fs.existsSync(path.join(dir, 'resource.json')))
+  const catalogues = fs.existsSync(fonts) ? fs.readdirSync(fonts, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => path.join(fonts, entry.name, group)) : []
+  const folder = [path.join(repo, 'assets', group), path.join(fonts, group), ...catalogues].find((dir) => fs.existsSync(path.join(dir, 'resource.json')))
   if (!folder) throw new Error(`${group}: no folder with a resource.json in ${path.join(repo, 'assets')} or ${fonts}`)
   const { version, license } = readJson(path.join(folder, 'resource.json'))
   if (!VERSION.test(String(version))) throw new Error(`${group}: resource.json's version ${JSON.stringify(version)} is not <major>.<minor>.<patch>`)
@@ -106,6 +108,21 @@ export function writeFolder(repo, out, options = {}) {
   return lock.files.length
 }
 
+/** Every group the kits in `repos` name, once each; refused when two of them have different files by one name. */
+export function groupsOfKits(repos, options = {}) {
+  const groups = new Map()
+  for (const repo of repos) {
+    for (const { group } of groupsOf(readJson(path.join(repo, 'kit.json')))) {
+      const read = readGroup(group, { repo, ...options })
+      const same = ({ version, license, files }) => JSON.stringify([version, license, files.map((file) => [file.path, sha256(file.bytes)])])
+      const first = groups.get(group)
+      if (first && same(first) !== same(read)) throw new Error(`${group} is not the same in ${first.folder} and ${read.folder}: one package cannot be both`)
+      if (!first) groups.set(group, read)
+    }
+  }
+  return [...groups.values()]
+}
+
 /** Writes the npm package of `group` as a folder in `out`; answers its name and version. */
 export function writePackage(read, out, scope = DEFAULT_SCOPE) {
   const { group, version, license, files } = read
@@ -151,9 +168,7 @@ function main(args) {
   } else if (command === 'folder' && options.out) {
     for (const repo of options.kit) console.log(`${path.basename(repo)}: ${writeFolder(repo, options.out)} files in ${path.join(options.out, 'resources')}`)
   } else if (command === 'packages' && options.out) {
-    const groups = new Map()
-    for (const repo of options.kit) for (const { group } of groupsOf(readJson(path.join(repo, 'kit.json')))) if (!groups.has(group)) groups.set(group, readGroup(group, { repo }))
-    for (const read of groups.values()) {
+    for (const read of groupsOfKits(options.kit)) {
       const { name, version } = writePackage(read, options.out, scope)
       console.log(`${name}@${version}`)
     }

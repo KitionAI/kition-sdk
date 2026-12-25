@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { writeHeadless, writeUi } from './kit-npm-package.mjs'
-import { lockOf, nameOf, packageOf, readGroup, textOf, writeFolder, writePackage } from './resources.mjs'
+import { groupsOfKits, lockOf, nameOf, packageOf, readGroup, textOf, writeFolder, writePackage } from './resources.mjs'
 
 let dir
 beforeEach(() => {
@@ -58,6 +58,12 @@ describe('a kit’s lock', () => {
     expect(lockOf(repo).files.map((file) => file.path)).toEqual(['fonts/plain/Mine.ttf', 'fonts/plain/OFL.txt'])
   })
 
+  it('takes one from a catalogue of kition-fonts that only some kits may use', () => {
+    const { repo, fonts } = kit({ kit: ['fonts/plain'] })
+    group(fonts, 'photo/fonts/regional', { 'Regional.otf': 'for one kit', 'OFL.txt': 'terms' })
+    expect(readGroup('fonts/regional', { repo }).files.map((file) => file.path)).toEqual(['fonts/regional/Regional.otf', 'fonts/regional/OFL.txt'])
+  })
+
   it('refuses a group that is not whole: no kind, no licence, no text, no file, named twice', () => {
     const { repo, fonts } = kit({})
     const read = (name) => () => readGroup(name, { repo })
@@ -96,6 +102,20 @@ describe('the files themselves', () => {
     expect(fs.readFileSync(path.join(folder, 'fonts/book/Book.otf'), 'utf8')).toBe('a serif face')
     expect(fs.readFileSync(path.join(folder, 'fonts/book/LICENSE.txt'), 'utf8')).toBe('apache')
     expect(JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'))).toMatchObject({ license: 'Apache-2.0', files: ['fonts'] })
+  })
+})
+
+describe('a group several kits have in their own repositories', () => {
+  it('is one package, and refused when its files are not the same', () => {
+    const repos = ['kition-doc', 'kition-layout'].map((name) => {
+      const repo = path.join(dir, name)
+      group(path.join(repo, 'assets'), 'fonts/serif', { 'Serif.ttf': 'a serif face', 'OFL.txt': 'terms' })
+      write(path.join(repo, 'kit.json'), JSON.stringify({ resources: { kit: ['fonts/serif'] } }))
+      return repo
+    })
+    expect(groupsOfKits(repos).map((read) => read.group)).toEqual(['fonts/serif'])
+    write(path.join(repos[1], 'assets/fonts/serif/Serif-Bold.ttf'), 'one more')
+    expect(() => groupsOfKits(repos)).toThrow(/fonts\/serif is not the same in .*kition-doc.* and .*kition-layout/)
   })
 })
 
