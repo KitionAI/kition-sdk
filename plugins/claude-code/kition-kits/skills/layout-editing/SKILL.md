@@ -106,7 +106,7 @@ Use `file.place` with a workspace `path` and either the graphic frame's `id` or 
 `spread` and a `frame` box. MP4, MOV and WebM movies keep the original file and get a
 first-picture poster when readable. WAV, MP3 and M4A files use sound frames.
 Preview short clips in the Links panel (up to 64 MiB and two minutes, mono or stereo).
-A printed page shows the poster. Keep the layout and its referenced assets together.
+A printed page shows the poster. The layout file you save carries what you placed.
 
 ## More examples
 
@@ -130,9 +130,10 @@ layout_check {"path": "Zine.klayout"}
 → {"diagnostics": []}
 ```
 
-A comment can be on exact words of a story: `comment.add` with `{"body": "…", "anchor": {"ids":
-["story:10"], "field": "text", "range": {"start": 4, "end": 11}}}` (characters of the story's text;
-the quote is read from the text). The thread follows those words as the text is edited, and
+A comment is on objects, `comment.add` with `{"body": "…", "anchor": {"ids": ["shape:9"]}}`, on a
+point of a page, `{"page": "page:3", "point": {"x": 72, "y": 90}}`, or on exact words of a story,
+`{"ids": ["story:10"], "field": "text", "range": {"start": 4, "end": 11}}` (characters of the story's
+text; the quote is read from the text). The thread follows those words as the text is edited, and
 `comment.list` gives the anchor back, `orphaned` once all of the words are deleted. A thread on
 items is `orphaned` once its items are deleted, even while their page stays.
 
@@ -149,7 +150,7 @@ only when it is what the person asked for. Every code the kit reports is on the
 | `layout.overset` | error | Text does not fit: enlarge the frame, thread a new frame, cut text, or `fix` [`frame.fitText`](/kits/layout/commands/frame.fitText/) `{ids}` (shrinks the type to fit: check the answered `fontSize`) |
 | `layout.missing-font` | error | `fix` replaces it with the bundled family ([`font.replace`](/kits/layout/commands/font.replace/) `{fontFamily, toFontFamily}`) |
 | `layout.missing-glyphs` | error | The font lacks those characters: use a font that has them |
-| `layout.missing-link` | error | A placed graphic's file is gone or outside the workspace (never read from there): put it in the workspace and place it again ([`file.place`](/kits/layout/commands/file.place/) `{path}`), or remove the frame |
+| `layout.missing-link` | error | A placed graphic's file is gone or outside the workspace (never read from there), or only the person's editor keeps its bytes: put it in the workspace and place it again ([`file.place`](/kits/layout/commands/file.place/) `{path, id}`), or remove the frame |
 | `layout.unsupported-typography` | warning | A setting the kit keeps but does not compose (kinsoku, mojikumi, Arabic justification); tell the person |
 | `layout.low-resolution` | warning | The image is too small for print at its size: place a larger image or scale the frame down |
 | `layout.empty-frame` | warning | `fix` removes the empty text frame ([`edit.delete`](/kits/layout/commands/edit.delete/) `{ids}`) |

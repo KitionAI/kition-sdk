@@ -296,6 +296,7 @@ that part its own run.
 | Blank slide | [`slide.new`](/kits/slide/commands/slide.new/) `{layout: "blank"}` |
 | Shape, text box, chart, table, picture | [`drawing.insert`](/kits/slide/commands/drawing.insert/) `{kind, geometry, frame, fill, stroke, text, chart, table, picture}` |
 | Text and its look | [`drawing.text`](/kits/slide/commands/drawing.text/) `{ids, text}`; a run's `link` (`{"kind": "url", "url": "https://…"}` or `{"kind": "slide", "slide": "slide:<n>"}`) links its words |
+| Speaker notes | [`slide.notes`](/kits/slide/commands/slide.notes/) `{id, text}`: `text` is a plain string, not a text object; a line break starts a paragraph |
 | A table cell's text | [`drawing.text`](/kits/slide/commands/drawing.text/) `{ids: [table], cell: {row, column}, text}`, each counted from 0 as `table.cells[row][column]` of `drawing.describe` |
 | Fill, outline, geometry | [`drawing.format`](/kits/slide/commands/drawing.format/) `{ids, fill, stroke, geometry, effects}` |
 | Frame, move, turn | [`drawing.transform`](/kits/slide/commands/drawing.transform/) `{ids: [one id], frame}` or `{ids, dx, dy}` |
@@ -330,9 +331,9 @@ replaces them: give them again to keep them; without `mentions` the comment ment
 presentation's facts and metadata; it changes metadata only with `set`.
 
 The kit reads and writes files only in the workspace, through the host: `drawing.insert`'s
-`picture.path`, and the `path` of `image.change`, `audio.insert` and `video.insert`, name a file in
-the workspace (relative to the presentation's folder); a path outside the workspace is refused. The host opens, saves and
-exports presentations. Use `kit_export` with `path` and `to` for an MP4, PDF or PNG. For a picture of one
+`picture.path`, and the `path` of `image.change`, `audio.insert`, `video.insert` and `font.embed`,
+name a file by its path in the workspace (`assets/logo.png`), whatever folder the presentation is
+in; a path outside the workspace is refused. The host opens, saves and exports presentations. Use `kit_export` with `path` and `to` for an MP4, PDF or PNG. For a picture of one
 slide, pass its number from 1 in `options`, for example `{"pages":"2"}`.
 A picture a presentation links (rather than holds) is never read.
 
@@ -399,7 +400,7 @@ the slide. Every code the kit reports is on the
 | `slide.effects-dropped` | warning | Reduce the shadow, glow, soft edge or reflection size |
 | `slide.font-substituted` | warning or info | Embed the font file from the workspace with [`font.embed`](/kits/slide/commands/font.embed/) `{path}`, or choose a family the kit has in [`drawing.text`](/kits/slide/commands/drawing.text/) (a run's `fontFamily`) (info: a stand-in with the same metrics) |
 | `slide.off-slide` | warning | `fix`: [`drawing.transform`](/kits/slide/commands/drawing.transform/) `{ids, dx, dy}` puts it back on the slide; or delete it |
-| `slide.text-off-slide` | warning | `fix`: [`drawing.transform`](/kits/slide/commands/drawing.transform/) `{ids: [one id], frame}` brings the box inside the slide; or narrow it so its text wraps |
+| `slide.text-off-slide` | warning | `fix`: [`drawing.transform`](/kits/slide/commands/drawing.transform/) `{ids: [one id], frame}` moves the box so its text is inside the slide, or, for a box on the slide whose text runs out of it, [`drawing.text`](/kits/slide/commands/drawing.text/) `{ids, text}` wraps the text or shrinks it to the box |
 | `slide.empty-placeholder` | info | Fill it with [`drawing.text`](/kits/slide/commands/drawing.text/), or `fix`: [`drawing.delete`](/kits/slide/commands/drawing.delete/) `{ids}` |
 | `slide.small-text` | info | Enlarge the named text and its box |
 | `slide.low-contrast` | info | Change the text colour or its backing |

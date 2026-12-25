@@ -9,7 +9,7 @@ and mattes and for type that reads poorly on video, and export a composition to 
 
 ## Cutting a video from footage
 
-First call `motion_media` with `{"command":"analyze","file":"source.mp4"}`.
+First call `motion_media {"command":"analyze","file":"source.mp4"}`.
 Read the timed visual cues before writing any copy. Choose one hook and one or two short supporting lines in the user's
 language. Anchor each in a reported image, palette or contrast between shots, or in story details
 supplied by the user. Skip generic pacing and promotional copy. Only quote words or dialogue when
@@ -32,8 +32,9 @@ title, captions and closing line, changing only what was asked (`pace`: `slow`, 
 ## Choose an MP4 codec
 
 `motion_export` writes H.264 by default. For HEVC use
-`{"path":"Intro.kmotion","to":"Intro.mp4","options":{"codec":"hevc"}}`.
+`motion_export {"path":"Intro.kmotion","to":"Intro.mp4","options":{"codec":"hevc"}}`.
 For AV1 use `"codec":"av1"`. All three keep the composition's audio mix in the movie.
+A detailed or fast 1080p movie needs more than H.264's 10 Mbit/s: `"options":{"bitrate":20000000}`.
 The editor's Render Queue also writes ProRes MOV with optional alpha, AIFF, TIFF and OpenEXR.
 
 ## One prompt to a short video
@@ -128,7 +129,8 @@ charcoal). `tag` keeps a small label in the top corner. A scene's `cue` adds a `
 next cut or a `stinger` hit as it opens.
 
 Timing is fitted, never refused: leave out scene durations and Motion gives each scene its reading
-time and shares out the rest; the answer's `warnings` lists each change. To add one scene, use
+time and shares out the rest; a scene's `duration` is seconds, as every time a recipe takes or
+answers. The answer's `warnings` lists each change. To add one scene, use
 `video.scene` with the same scene members, `comp`, `theme`, `start` and `duration` (seconds). To
 change copy or pace, run the storyboard again with the revised scenes and `replace: true`; it
 rebuilds only the generated scenes.
@@ -139,6 +141,14 @@ Use Kition for video work. Never run ffmpeg, ffprobe, PyAV, Swift or Python medi
 `motion_media` tool on a workspace file without creating a project (probe, a frame, a contact
 sheet, an audio report, transcode, trim, concat, remux). Inside a project, `file.import {path}` for one file or `file.import {paths}` for a batch
 brings files in and answers their item `ids`; `layer.add {comp, kind: "item", item}` places one.
+One picture of a numbered run (`beauty/0001.exr`) brings the whole run as one item.
+
+An EXR render holds light brighter than white. Composite it at 32 bits a channel,
+`comp.settings {id, bitDepth: 32}` (the whole project's): at 8, a new project's, that light is cut
+to white before any effect sees it. `preserveRgb: true` in `file.import` keeps the file's linear values as they are.
+
+`motion_export` to png or jpg writes the picture at `options.time`, or with `options.timeSpan`
+(`"comp"`, or `{start, end}` in seconds) one numbered file for each frame.
 
 ## Tools
 
@@ -179,9 +189,9 @@ taken. A member the command does not list is refused, saying the ones it takes.
 | Text animators | `text.addAnimator {id, properties, selectors?, name?}` → `{id, path}` |
 | Shape items | `layer.addShapeItem {id, kind, in?, before?}` → `{id, path}` |
 | Markers | `marker.add {id, start, duration?, comment?, label?, chapter?, url?, frameTarget?, protected?, cuePoint?}` → `{id}`; `marker.set {id, …the same}` |
-| Files | `file.import {path}` or `file.import {paths}` → `{ids}` |
+| Files | `file.import {path, preserveRgb?}` or `file.import {paths, preserveRgb?}` → `{ids}`; numbered pictures: `file.import {path: "shot/0001.png", frameRate: {"numerator": 24, "denominator": 1}}` brings the whole run as one item (30 frames a second when left out), `sequence: false` one picture |
 | Undo | `edit.undo`, `edit.redo`: your own steps only |
-| Comments | `comment.add {anchor, body}`: `anchor` on layers `{ids, time?}`, at a point of a composition `{page, point, time?}`, or on a moment of one `{page, time}` (time in ticks); `comment.reply`, `comment.edit`, `comment.resolve`, `comment.move`, `comment.delete`, `comment.list` |
+| Comments | `comment.add {anchor, body}`: `anchor` on layers `{ids: ["layer:4"], time?}`, at a point of a composition `{page: "comp:1", point: {x, y}, time?}`, or on a moment of one `{page: "comp:1", time}` (`time` in seconds, as `comment.list` answers it); `comment.reply`, `comment.edit`, `comment.resolve`, `comment.move`, `comment.delete`, `comment.list` |
 
 ## Written forms
 
@@ -257,6 +267,8 @@ easing: it is an expression (`prop.setExpression`).
 options). `effect.apply {id: "layer:4", effect: {kind: "gradientRamp", startColor: {"rgb": "#3a4566"}}}`
 adds one and answers its `id` and its settings' property paths (`effects/#1/startColor`): animate a
 setting with prop.set on that path. `effect.move {id, before}` reorders; `edit.delete {ids}` removes.
+A setting of kind `file` (`applyColorLut`'s `lut`) takes a workspace file as a link, not a path string:
+`{kind: "applyColorLut", lut: {"kind": "media", "target": {"path": "look.cube"}}}`.
 
 ## Layer styles, text animators, shape items
 
@@ -361,11 +373,12 @@ when it is what the person asked for.
 | `motion.missing-matte` | error | `fix` drops the matte (`layer.set {ids, trackMatte: null}`) |
 | `motion.zero-duration` | warning | `fix` deletes the layer; or give it a `duration` |
 | `motion.outside-comp` | warning | Move it into the composition (`layer.set {ids, start}`), or lengthen the composition (`comp.settings {id, duration}`) |
+| `motion.clipped-light` | warning | `fix` composites the project at 32 bits a channel, which keeps an EXR's light above white |
 | `motion.empty-comp` | info | A new project starts empty; add layers |
 | `motion.flat-background`, `motion.no-depth` | info | The frame looks flat: a radial ramp of the background's colour, or a glow on the key elements |
 | `motion.small-title`, `motion.weak-hierarchy`, `motion.thin-type`, `motion.small-text`, `motion.low-contrast` | info | Type that reads small, close in size, faint or low in contrast: `fix` sets the size, weight or colour |
 | `motion.static-text` | info | Text that never moves: `fix` gives it a `blurSlide` entrance |
-| `motion.text-offscreen`, `motion.text-covered` | warning | Text cut by the frame or covered by another layer |
+| `motion.text-offscreen`, `motion.text-covered` | warning | Text cut by the frame or covered by another layer at a time when it is seen |
 | `motion.missing-font` | info | The font is drawn with a fallback: pick another family |
 | `motion.short-read`, `motion.dense-text`, `motion.safe-area` | info | Extend the visible span, split text across scenes, or move the title into the safe area |
 | `motion.truncated` | info | More of one code than listed: fix those and check again |

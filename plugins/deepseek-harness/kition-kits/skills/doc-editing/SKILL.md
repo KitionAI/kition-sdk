@@ -120,7 +120,10 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 - The **body** is a list of **blocks**: paragraphs and tables. `doc_inspect` lists them in
   `content.paragraphs` (and `details.blocks`), each with its `id`, `index` (its place, for reading
   only), `kind`, `style` and `text`; `details.blocks` also lists a table's `cells` by row, each
-  cell's first paragraph's `id` and `text`.
+  cell's first paragraph's `id` and `text`. A field (a citation, a page number), an equation, a
+  picture, a drawing and an end of a bookmark are not characters of the text: the `text` in
+  `details.blocks` leaves them out and `objects` lists them, `[{"off", "kind", "text"?}]` with what
+  each shows; `content.paragraphs` has that written into its `text`, so count no offset in it.
 - Every paragraph has a stable **id**, `para:` and eight hex digits (kept in the file), in the
   body, a table cell, a header, footer or note alike. A table has its own, `table:` and eight hex
   digits, which stays when rows are added above. A page is `page:` and its number from 1. A
@@ -132,14 +135,27 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   `{"id": "page:2"}`, or a paragraph's or table's id for the page it starts on.
 - A **position** is `{"para": "para:1A2B3C4D", "off": 5}`. `off` counts **characters** (Unicode
   scalar values, not UTF-8 bytes) from 0: `日本語😀` is 4 long; a paragraph's end is its text's length.
+  What `objects` lists takes one place each, its `off` there. A comment takes none.
 - A step acts on its `on`: paragraph ids select those paragraphs whole; one range
   `{"para": "para:…", "start": 0, "end": 5}` selects that text of one paragraph (equal ends are a
   caret). A range across paragraphs is a `select.range` step earlier in the same call. A drawing
   object or picture is named in the command's `ids`, never in `on`. A command that acts at the
-  caret without either is refused: the editor's caret is not yours.
+  caret without either is refused: the editor's caret is not yours. `comment.add` takes an `anchor`
+  instead, whole, as `comment.list` or `comment.anchor` answers it.
+- Paragraphs between two that `on` names are not named, and stay as they are. A command that sets
+  formatting (`format.set`, `paragraph.set`) acts on the named ones alone, wherever each is, table
+  cells too; one that sets the page (`page.pageSetup`, `page.columns`, `page.borders`) on the
+  sections they are in. One that acts on one stretch of text (typing, deleting, copying, a list, a link, a
+  comment) is refused when others are between them: give each run of neighbours its own step.
+- A command that puts something new in the document (`table.insert`, `drawing.insert`, `toc.insert`,
+  `field.insert`, `page.break`, …) puts it after the paragraphs `on` names, whose text stays; a
+  caret in `on` puts it inside one, and a longer range is the text it replaces. `text.insert` and
+  `edit.pasteSpecial` write over the paragraphs `on` names, `table.formula` over the cell's text.
 - A paragraph's text is split into **runs** with the same formatting; you never address runs.
 - A text box's text belongs to its drawing object: write it whole with `drawing.text`. Its
-  paragraphs take `align`, their indents and their spacing, not lists.
+  paragraphs take `align`, their indents and their spacing, not lists: a list there is a person's,
+  made in the editor. `drawing.describe` does not show it, and `drawing.text` writes plain
+  paragraphs in its place.
 - Page size and margins are in **points** (`page.section` answers them, `page.pageSetup` sets them).
 
 ## Comments: mentions and suggestions
@@ -205,13 +221,13 @@ selected paragraphs.
 
 | To | Use |
 |---|---|
-| Write or replace text | `text.insert {"text"}` on a range; delete with `text.delete` |
+| Write or replace text | `text.insert {"text"}` on a range (on a paragraph's id: all its text); delete with `text.delete` |
 | Add a paragraph | `paragraph.insert {"after": "para:…", "text"}` (answers the new id); split one at the caret with `text.newParagraph` |
 | Character formatting | `format.set {"props"}` with the members `format.state` reads in `props` (`bold`, `italic`, `underline`, `strikethrough` and `caps` as words, `fontFamily`, `fontSize`, `color`, `highlight`, …) |
 | Paragraph formatting and style | `paragraph.set {"props"}` with the members `paragraph.dialog` reads in `props` (`style`, `align`, `indentLeft`, `spaceBefore`, `lineSpacing`, `keepWithNext`, …) |
 | Lists | `paragraph.bullets`, `paragraph.numbering`, or `list.define` with `paragraph.set {"props": {"numbering"}}` |
 | Breaks | `page.break {"kind": "page" \| "column" \| "textWrapping" \| "nextPage" \| …}` |
-| A table | `table.insert {"cells": [[…], …], "style"}`; its rows, cells and options with `table.*` on a cell's paragraph |
+| A table | `table.insert {"cells": [[…], …], "style"}` on the paragraph it goes after; its rows, cells and options with `table.*` on a cell's paragraph |
 | Shapes, text boxes, charts, pictures | `drawing.insert`, `drawing.transform`, `drawing.format`, `drawing.text`, `drawing.chart`, `drawing.arrange`, `drawing.group`, `drawing.delete`; a picture is `drawing.insert {"kind": "picture", "picture": {"path", "description"}, "frame"}` from an image file of the workspace |
 | A picture's look | `image.crop`, `image.border`, `image.effects`, `image.corrections`, … with `ids`; its alternative text `drawing.format {"ids", "picture": {"description"}}` (a chart's: `image.altText {"ids", "text"}`), its size `drawing.transform {"ids", "frame": {"width", "height"}}` |
 | Page setup | `page.pageSetup {"section"}` with the members `page.section` reads |
@@ -220,7 +236,8 @@ selected paragraphs.
 
 Values are written as they are read: a colour is `{"rgb": "#C00000"}` or `{"theme": "accent1",
 "mods": [{"kind": "luminanceMultiply", "amount": 0.75}]}`; an agent writes no automatic colour
-(`{"auto": true}` is refused: leave the member out, or `null` to take it out, to take the style's); a style is its id (`Heading1`);
+(`{"auto": true}` is refused: leave the member out, or `null` to take it out, to take the style's); a style is its id (`Heading1`), one
+the document has (`style.manage` lists them; another is refused);
 ratios are from 0 to 1 (`view.zoom` takes `zoom`, 1 is 100%). A drawing object's values are those
 `drawing.describe` gives (`fill`, `stroke`, `effects`, `geometry`, `text`, and `frame` as
 `{x, y, width, height, rotation?, flipH?, flipV?}` in points and degrees; a turn is
@@ -257,7 +274,7 @@ else (`others` says what). What a write rests on:
   paragraphs' characters carry (typing in them applies; a word of them bolded refuses); a
   paragraph command (`paragraph.*`, the alignments) holds their paragraph properties.
 - **`paragraph.insert`** (`after`/`before`): the paragraph's properties, and what Enter reads at
-  its end: whether it is empty, what AutoCorrect does to its last word, its last character's
+  its end: whether it is empty, what AutoCorrect would do to its last word, its last character's
   formatting, its style's `next`.
 - **A style** (`style`, `basedOn`, `next`): that style (a change of another style applies).
 - **`drawing.*` by id**: what they name, every field of it. `drawing.erase` holds the ink strokes its path takes; `drawing.ink` and
@@ -368,6 +385,8 @@ only when it is what the person asked for. Every code the kit reports is on the
 - `doc.font-substituted` (info): a font, often the theme's Aptos, isn't installed here. The file
   keeps the font; only the preview and line breaks use a substitute. Don't change fonts to silence
   it unless asked.
+- `doc.missing-glyph` (warning): the watermark has a character no font here has, and shows an empty
+  box for it. Write it without that character with `page.watermark`.
 - `doc.text-overflow` (warning): text past the bottom of its text box, or of a table row of exact
   height. Make the box or the row taller, or the text shorter.
 - `doc.off-page` (warning): a drawing object, or a table's column, lies wholly outside its page.

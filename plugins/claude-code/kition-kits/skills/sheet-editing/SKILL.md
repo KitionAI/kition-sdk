@@ -1,6 +1,6 @@
 ---
 name: sheet-editing
-description: "Create, inspect, edit and check a spreadsheet (.xlsx (and opens .xlsm, .xls, .xltx, .csv, .ods, .xlsb)) with the Kition Sheet kit's tools: cells, formulas, formatting, sorting, filtering, tables, charts, pivot tables, and more; `range.setValues` writes values and formulas, `format.set` formats cells. Use when the user asks to make, read, change, review or fix .xlsx (and opens .xlsm, .xls, .xltx, .csv, .ods, .xlsb) files in this project. Export or convert .xlsx to PDF, CSV, HTML, PNG, or XLTX."
+description: "Create, inspect, edit and check a spreadsheet (.xlsx, .xlsm, .xltx, and .ksheet) with the Kition Sheet kit's tools: cells, formulas, formatting, sorting, filtering, tables, charts, pivot tables, and more; `range.setValues` writes values and formulas, `format.set` formats cells. Use when the user asks to make, read, change, review or fix .xlsx, .xlsm, .xltx, and .ksheet files in this project. Export or convert .xlsx to PDF, CSV, HTML, PNG, or XLTX."
 ---
 
 <!-- Generated from kition-sheet agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -33,6 +33,8 @@ command or a value? Ask: `sheet_commands {"path": …, "query": "format.set"}` l
 2. `sheet_run`: write values and formulas, then format; pass the last `revision` as `basis`.
 3. Read back: `sheet.read {"range": "A1:D4", "formulas": true}`, or `sheet_inspect {"preview": true}`.
 4. `sheet_check`; fix what it reports with the same commands.
+5. `sheet_export {"path": …, "to": "north.csv", "options": {"sheet": "sheet:2"}}`: a CSV, HTML or
+   PNG file holds one sheet, the shown one unless `sheet` names another.
 
 ### One table
 
@@ -98,6 +100,14 @@ refused): `drawing.insert {"kind": "picture", "picture": {"path": "logo.png", "d
 `data.fromTextCsv {"path": "sales.csv"}` imports CSV into a new sheet (`{"text": …}` imports CSV
 text you give). Spelling (`spelling.check`) is not available.
 
+### Export one sheet
+
+A CSV, HTML or PNG file holds one sheet: the one the workbook opens on, unless you name another by
+the id `sheet_inspect` lists, as in `sheet_export {"path": "Sales.xlsx", "to": "north.csv",
+"options": {"sheet": "sheet:2"}}`. `sheet.activate` does not choose it: after every call the
+workbook shows the sheet it showed before. A PDF takes `sheet` too, or several sheets by position (`"options": {"pages":
+"1-3"}`), and `cells` for a part of the sheet; PNG takes `cells` and `scale` (1 to 4), CSV `bom`.
+
 ### Export a workbook in DeepSeek Harness
 
 For a PDF of the saved workbook, call the unified tool
@@ -116,7 +126,7 @@ of them answers `no command X; did you mean Y?`, naming the command to use:
 |---|---|
 | write values and formulas | `range.setValues {range, values}`; a rich text is `{"runs": [{text, font}]}`, an array formula `{"formula": "=…", "array": "C1:C3"}`, as `cell.get` reads them; a text with no font in its runs is the plain string, an empty cell `null` |
 | format cells (font, fill, borders, alignment, number format, protection) | `format.set {range, style}` with the members `cell.get` reads |
-| merge cells | `cell.merge {range}`, `cell.unmerge {range}` |
+| merge cells | `cell.merge {range}` (its answer lists the cells it `cleared` and the merges it `unmerged`), `cell.unmerge {range}` |
 | move or copy a block on its sheet with everything on it | `edit.moveCells {from, to}`, `edit.moveCells {from, to, copy: true}` |
 | paste only values, formulas or formats, or turn rows into columns | `range.setValues {range, values}` with what `sheet.read` answers, `format.set {range, style}` with the style `cell.get` reads |
 | paste cells, also on another sheet | `edit.copy {range}` (or `edit.cut {range}` to move them), then `edit.paste {at}` in the same `sheet_run`: the clipboard is the call's own, empty when it starts and gone when it ends |
@@ -171,7 +181,10 @@ A command acts on what its parameters name, never on the person's selection or a
   (`anchor: {label: "Sheet1!B3:D7"}`), a thread is on the active cell and about the range, and a
   comment added on any cell of the range is that thread's reply; `comment.goto {id}` selects the
   range, the thread's cell active. A thread's id is `thread:…` and a comment's `comment:…`, as
-  `comment.list` gives them; `cell` names a thread by its cell instead. To
+  `comment.list` gives them; `cell` names a thread by its cell instead. `comment.add` answers the
+  new thread's id, and `comment.reply`, or `comment.add` on a cell that has a thread, the reply's
+  own. `comment.edit {id, body}` takes a comment's own id, not a thread's and no `cell`: change your
+  own comment, not the one you answer. To
   mention someone, write `@Name` in `body` and give `mentions: [{person, name, start, length}]`
   (`start`, `length` in UTF-16 units over `@Name`); `comment.edit` replaces them, so give them
   again to keep them. A cell holds a note or a thread; a note takes no
@@ -316,7 +329,9 @@ Each step lands on its own sheet; nothing else moves.
   one; `sheet.activate` is never needed to edit another sheet.
 - **Positions move:** a sheet's `index` changes when sheets move, and A1 addresses below inserted
   or deleted rows change; ids (`sheet:2`, `drawing:5`) do not.
-- **Merges:** a merged range shows only its top-left value.
+- **Merges:** a merge keeps only its top-left value and clears the rest: read `cleared` in the answer
+  of `cell.merge`. A range that covers only part of merged cells is refused: `cell.unmerge` them
+  first, or merge the whole range.
 
 ## Checks
 

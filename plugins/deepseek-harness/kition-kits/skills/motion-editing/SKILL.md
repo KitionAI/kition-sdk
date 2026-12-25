@@ -24,7 +24,7 @@ and mattes and for type that reads poorly on video, and export a composition to 
 
 ## Cutting a video from footage
 
-First call `motion_media` with `{"command":"analyze","file":"source.mp4"}`.
+First call `motion_media {"command":"analyze","file":"source.mp4"}`.
 Read the timed visual cues before writing any copy. Choose one hook and one or two short supporting lines in the user's
 language. Anchor each in a reported image, palette or contrast between shots, or in story details
 supplied by the user. Skip generic pacing and promotional copy. Only quote words or dialogue when
@@ -47,8 +47,9 @@ title, captions and closing line, changing only what was asked (`pace`: `slow`, 
 ## Choose an MP4 codec
 
 `motion_export` writes H.264 by default. For HEVC use
-`{"path":"Intro.kmotion","to":"Intro.mp4","options":{"codec":"hevc"}}`.
+`motion_export {"path":"Intro.kmotion","to":"Intro.mp4","options":{"codec":"hevc"}}`.
 For AV1 use `"codec":"av1"`. All three keep the composition's audio mix in the movie.
+A detailed or fast 1080p movie needs more than H.264's 10 Mbit/s: `"options":{"bitrate":20000000}`.
 The editor's Render Queue also writes ProRes MOV with optional alpha, AIFF, TIFF and OpenEXR.
 
 ## One prompt to a short video

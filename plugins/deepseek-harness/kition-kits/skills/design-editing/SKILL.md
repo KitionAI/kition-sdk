@@ -82,7 +82,7 @@ design_run {"path": "Card.kdesign", "steps": [
 | `design_query` | Reads a layer's stored fields by its id: `fills`, `strokes`, `stroke`, `effects`, `corners`, `layout`, `childLayout`, `constraints`, `kind`, `props`, `text` |
 | `design_commands` | The commands, each with its members |
 | `design_run` | Runs 1 to 50 steps in order; one failing step rolls the whole run back |
-| `design_check` | What is wrong with the design: each diagnostic names its layer (`target.objectId`, `shape:…`) and page (`target.part`); `design_inspect` with that `target` as it is and `preview: true` draws the layer |
+| `design_check` | What is wrong with the design: each diagnostic names its layer (`target.objectId`, `shape:…`) and page (`target.part`); its `fix` is a step for `design_run` as it is, and one without a `fix` needs your own step or is the person's to change; `design_inspect` with that `target` as it is and `preview: true` draws the layer |
 | `design_create`, `design_export` | Create a design or export a new file |
 | A prototype movie | `design_export {"path":"Flow.kdesign","to":"Preview.mp4","options":{"duration":3000,"fps":24}}`. Starts at the first flow or first frame. Set `options.ids` to one frame id in an array to choose the start. Video fills, timers and transitions run automatically. Visible video fills loop with sound. Set `options.sourceAudio` to false to mute them. Add music with `options.audio` such as `[{"path":"music.wav","gain":0.25,"loop":true}]`. Cue times (`at`, `offset`, `duration`, `fadeIn`, `fadeOut`) are seconds. No clicks are simulated. |
 | `design_draft_ready`, `design_draft_reopen` | Asks the person to review your draft, or takes it back |
@@ -104,7 +104,7 @@ design_run {"path": "Card.kdesign", "steps": [
 | Pages | `page.add {name?, before?}` → `{id}`, `page.rename {id, name}`, `page.move {id, before?}`, `page.duplicate {id}` → `{id}`, `page.delete {id}` |
 | Components | `component.add {ids}` → `{id}`, `component.combineVariants {ids}` → `{id}`, `component.addProperty {id, name, kind, default?, layer?}`, `instance.add {component, parent, frame}` → `{id}`, `instance.swap {ids, component}`, `component.detach {ids}` |
 | Styles | `style.add {kind, name, from}` → `{id}`, `style.apply {ids, style, target?}` |
-| A picture or a video fill | `image.place {path, parent, frame, mode?}` → `{id}` from a workspace file. MP4, MOV and WebM clips up to 64 MiB keep their original bytes in the workspace asset store. Keep those assets with the design. The canvas shows the first frame and the prototype loops the picture without sound. |
+| A picture or a video fill | `image.place {path, parent, frame, mode?}` → `{id}` from a workspace file. MP4, MOV and WebM clips up to 64 MiB keep their original bytes. The design's file carries what you placed. The canvas shows the first frame and the prototype loops the picture without sound. |
 | Replace words | `edit.replace {ids, text, replacement, matchCase?, wholeWord?}` → `{count}` |
 | Comments | `comment.list`, `comment.add {anchor, body}` → `{id}`, `comment.reply {id, body}` → `{id}`, `comment.edit {id, body}`, `comment.resolve {id}`, `comment.react {id, emoji}`, `comment.markRead {id}`, `comment.link {id}`, `comment.people` |
 | Undo | `edit.undo`, `edit.redo`: your own steps |

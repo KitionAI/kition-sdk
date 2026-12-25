@@ -92,8 +92,9 @@ draft of the scene and leave the file as it is.
 ## Ids and values
 
 - **Ids.** `details.objects[].id` is `object:<n>`, `details.materials[].id` `material:<n>`, a
-  modifier's `id` (in its object's `modifiers`) `modifier:<n>`, a node group's `nodeGroup:<n>`; an
-  image is its asset reference `kition-asset:<sha256>`. Receipts, answers and diagnostics name them
+  modifier's `id` (in its object's `modifiers`) `modifier:<n>`, a node group's `nodeGroup:<n>`, a
+  node's (in its group's `nodes`) `node:<n>`; an image is its asset reference
+  `kition-asset:<sha256>`. Receipts, answers and diagnostics name them
   the same way. A command that makes something answers `{"id"}` (`edit.duplicate` and
   `file.import` answer `{"ids"}`).
 - **What a command acts on** is its `id` or `ids` parameter, never the selection, the active object,
@@ -125,13 +126,17 @@ draft of the scene and leave the file as it is.
 | Change objects | `object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}` (`name` with one id; `material: null` takes it off) |
 | Place them | `object.transform {ids, location?, rotation?, scale?}` (the values to have), `object.lookAt {id, target}`, `object.parent {ids, parent}` (`parent: null` takes them off), `object.applyTransform`, `object.originToGeometry`, `object.convertToMesh {ids}` (curves and texts) |
 | Copy, delete | `edit.duplicate {ids, delta?}` → `{ids}`, `edit.delete {ids}` |
-| Shape a mesh | `mesh.setGeometry {id, positions, faces, smooth?}`; on its elements `{id, vertices?, faces?, …}`: `mesh.extrude`, `mesh.extrudeIndividual`, `mesh.inset`, `mesh.bevel`, `mesh.bevelVertices`, `mesh.loopCut {id, edge}`, `mesh.subdivide`, `mesh.bisect`, `mesh.spin`, `mesh.bridge`, `mesh.fill`, `mesh.merge`, `mesh.flip`, `mesh.deleteFaces`, `mesh.deleteVertices`, `mesh.dissolveVertices`, `mesh.dissolveEdges`, `mesh.dissolveFaces`, `mesh.separate`, `mesh.symmetrize`, `mesh.markSeam`, `mesh.clearSeam`, `mesh.edgeSlide`, `mesh.translate`, `mesh.rotate`, `mesh.scale`, `uv.unwrap`. Without `vertices` and `faces`, every vertex; on whole meshes `{ids}`: `mesh.recalculateNormals`, `uv.smartProject` |
+| Shape a mesh | `mesh.setGeometry {id, positions, faces, faceUvs?, smooth?}`; on its elements `{id, vertices?, faces?, …}`: `mesh.extrude`, `mesh.extrudeIndividual`, `mesh.inset`, `mesh.bevel`, `mesh.bevelVertices`, `mesh.loopCut {id, edge}`, `mesh.subdivide`, `mesh.bisect`, `mesh.spin`, `mesh.bridge`, `mesh.fill`, `mesh.merge`, `mesh.flip`, `mesh.deleteFaces`, `mesh.deleteVertices`, `mesh.dissolveVertices`, `mesh.dissolveEdges`, `mesh.dissolveFaces`, `mesh.separate`, `mesh.symmetrize`, `mesh.markSeam`, `mesh.clearSeam`, `mesh.edgeSlide`, `mesh.translate`, `mesh.rotate`, `mesh.scale`, `uv.unwrap`. Without `vertices` and `faces`, every vertex; on whole meshes `{ids}`: `mesh.recalculateNormals`, `uv.smartProject`, `uv.cubeProject {ids, size?}` |
 | Modifiers | `modifier.add {id, kind, …settings}` → `{id}`, `modifier.set {id, name?, enabled?, …}`, `modifier.move {id, to}` (from 1), `modifier.apply {id}`, `modifier.remove {id}` |
 | Materials | `material.new {name, …}` → `{id}`, `material.set {id, …}`, `material.setTexture {id, slot, path}`, `material.delete {id, force?}` |
 | Lights, cameras, world | `light.set {id, …}`, `camera.set {id, …}`, `object.setCamera {id}`, `world.set`, `world.setImage {path}`, `render.set` |
+| Node groups | `node.newGroup {tree, world?, material?, values?}` → `{id, node, output}`, `node.addNode {id, kind, values?}` → `{id}`, `node.setValue {id, socket, value}`, `node.link {from, fromSocket, to, toSocket}`, `node.unlink {to, toSocket}`, `node.removeNodes {ids}`, `node.renameGroup {id, name}`, `node.removeGroup {id}`, `node.describe {tree}` or `{kind}`; what a geometry group takes and gives: `node.addInput`, `node.removeInput`, `node.addOutput`, `node.removeOutput` `{id, name, …}`, and its zones `node.addZoneItem`, `node.removeZoneItem` `{id, name, …}` (Air and node groups) |
 | Curves, texts, lattices | `curve.set {id, …}`, `text.set {id, …}`, `lattice.set {id, …}` |
 | Keys | `animation.setKey {id, property, frame, value, interpolation?}`, `animation.deleteKey {id, property, frame?}`, `frame.range {start, end, fps?, ids?, scale?}`. Include both `ids` and `scale` to retime those objects around `start`. |
 | Keyed moves | `object.drop`, `object.hop`, `object.gather`, `object.wave`, `object.pop` `{ids, start, …}`; `camera.move {id, start, preset, …}`, `camera.shake {id, frame}`, `camera.handheld {id, start}`; `light.studio {target}`: each one step |
+| Physics | `physics.world.set {gravity?, frameStart?, frameEnd?, …}`; `physics.rigidBody.add {ids, kind, shape?, …}`, `physics.cloth.add {ids, pinGroup?, …}`, `physics.softBody.add {ids, …}`, `physics.collision.add {ids}`; `physics.field.new {kind, strength, …}` → `{id}`, `physics.field.add {ids, …}`; `physics.constraint.connect {ids, kind}` → `{ids}`, `physics.constraint.add {ids, …}`; `physics.bakeToKeys {ids?}` (Physics) |
+| Take physics off | `physics.rigidBody.remove`, `physics.cloth.remove`, `physics.softBody.remove`, `physics.collision.remove`, `physics.field.remove`, `physics.constraint.remove` `{ids}`; the keys and shapes of a bake stay |
+| Vertex groups | `vertexGroup.assign {id, name, vertices, weight?}`, `vertexGroup.remove {id, name}` |
 | Comments, undo | `comment.list`, `comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`; `edit.undo`, `edit.redo` (your own steps) |
 
 `animation.setKey` keys `location`, `rotation` and `scale` (`[x, y, z]`) and `hidden` (true or
@@ -146,6 +151,114 @@ For a strip reflection, use `light.add` with `{"lightKind":"area","radius":1,
 with its `id` and `radius` to change the unscaled side length. For point and
 spot lights `radius` is the sphere radius. Check the result in a fast camera
 export. In this render, lifting a part from a surface softens its shadow.
+
+## Images on a mesh
+
+`material.setTexture` puts an image on a material; where it lies on a mesh is in the mesh's texture
+coordinates (UVs), one [u, v] for each corner of each face: [0, 0] is the image's lower left corner,
+[1, 1] its upper right, and past them it repeats. The shapes `mesh.add` makes have them.
+`mesh.setGeometry` keeps them while `faces` stay the same; new faces have the ones `faceUvs` gives,
+or none, and then an image shows as one colour (`mesh.uvs` reads false, and `scene_check` says so).
+To have them made:
+
+- `uv.cubeProject {ids, size}`: from the side of a box each face looks to, the image repeating every
+  `size` metres. For walls, floors and steps under brick, wood or tiles.
+- `uv.unwrap {id}`: flat pieces, cut along the edges `mesh.markSeam` marked. For a drawn image.
+- `uv.smartProject {ids}`: flat pieces cut by angle, nothing to mark.
+
+## Air and node groups
+
+A landscape (`render.set {"landscape": true}`) has thin air of its own, so far hills pale. The world's
+volume sets how thick it is: a node group whose first node has a `Density`, what a metre of air takes
+from the light. 0 is none, 0.001 about the landscape's own, 0.004 a misty morning:
+
+```json
+scene_create {"path": "Valley.kscene"}
+scene_run {"path": "Valley.kscene", "steps": [
+  {"command": "render.set", "params": {"landscape": true}},
+  {"command": "node.newGroup", "params": {"tree": "shader", "world": true, "name": "Air", "values": {"Density": 0.004}}, "as": "air"},
+  {"command": "material.new", "params": {"name": "Rust", "roughness": 0.8}, "as": "rust"},
+  {"command": "node.newGroup", "params": {"tree": "shader", "material": "$rust", "name": "Rust"}, "as": "look"},
+  {"command": "node.addNode", "params": {"id": "$look", "kind": "colorRamp", "values": {"ramp": {"stops": [
+    {"position": 0.3, "color": {"rgbFloat": [0.1, 0.03, 0.01]}}, {"position": 0.7, "color": {"rgbFloat": [0.5, 0.2, 0.08]}}]}}}, "as": "ramp"},
+  {"command": "node.addNode", "params": {"id": "$look", "kind": "noiseTexture", "values": {"Scale": 6}}, "as": "noise"},
+  {"command": "node.link", "params": {"from": "$noise", "fromSocket": "Fac", "to": "$ramp", "toSocket": "Fac"}}
+]}
+```
+
+- Change the air later with `node.setValue {id, "socket": "Density", "value": 0}`, `id` the `node` that
+  `node.newGroup` answered. `node.removeGroup {id}` gives the landscape its own air back. The path
+  tracer fills the whole scene with the same volume.
+- `details.nodeGroups` lists each group's `nodes` and `links`. A node's `inputs` and `settings` have the
+  `id`, `kind` and default or `choices` that `node.addNode`'s `values` and `node.setValue`'s `socket`
+  take; its `outputs` are for `fromSocket`. `values` holds what is set, in the form it is written.
+- A group's own nodes come with it. To link into them (a colour into the Principled BSDF's
+  `Base Color`), take their ids from the answer, in the next `scene_run`.
+- `node.describe {"tree": "shader"}` lists the kinds of node, `node.describe {"kind": "noiseTexture"}`
+  one kind's sockets. A material's nodes show in camera pictures of both engines; a volume of its own
+  only in the path tracer's.
+- A `geometry` group changes a mesh: `modifier.add {id, "kind": "geometryNodes", group, inputs}`.
+
+## Physics
+
+Rigid bodies fall, slide, knock into each other and pile up. Make what stands still `passive`
+(`shape` `mesh` follows uneven ground; the default, `convexHull`, spans its hollows) and what moves
+`active`, then `physics.bakeToKeys` simulates them and keys each active body's `location` and
+`rotation`:
+
+```json
+scene_create {"path": "Slide.kscene"}
+scene_run {"path": "Slide.kscene", "steps": [
+  {"command": "mesh.add", "params": {"shape": "grid", "size": 12, "rotation": [0, 20, 0], "location": [0, 0, -3], "name": "Slope"}, "as": "slope"},
+  {"command": "mesh.add", "params": {"shape": "cube", "size": 0.6, "location": [-3, 0, 0], "name": "Brick"}, "as": "brick"},
+  {"command": "physics.world.set", "params": {"gravity": [0, 0, -9.81], "frameStart": 1, "frameEnd": 72}},
+  {"command": "physics.rigidBody.add", "params": {"ids": ["$slope"], "kind": "passive", "shape": "mesh", "friction": 0.2}},
+  {"command": "physics.rigidBody.add", "params": {"ids": ["$brick"], "kind": "active", "mass": 2, "friction": 0.2}},
+  {"command": "physics.bakeToKeys", "params": {}}
+]}
+scene_inspect {"path": "Slide.kscene", "preview": true, "target": {"view": "front", "time": 2}}
+```
+
+- The simulation runs over the physics world's frames (1 to 250 at first), not the timeline's: give
+  `frameEnd` the last frame you show. It starts from where the objects stand at `frameStart`.
+- The keys are the motion: `animation.channels` reads each body's place at its keys, straight
+  lines between them (within 0.1 mm and 0.01 degrees of the simulation), and the model formats and
+  the MP4 export them. They stay when the file is saved and opened again.
+- A baked body is `passive` and moved by its keys, and still pushes active ones baked later. To
+  simulate it again, `physics.rigidBody.add {ids, "kind": "active"}`: it starts
+  from its first key, and `physics.bakeToKeys` replaces its keys.
+- `physics.constraint.connect {ids, kind}` joins bodies one to the next: `fixed`, `point` (a ball
+  joint), `hinge` (turns about its Z), `slider` (along its X), `genericSpring`, `motor`. Each joint is
+  an empty halfway between two bodies: place and turn it with `object.transform {ids}`, and set its
+  limits with `physics.constraint.add {ids, …}`. The first body may be `passive`: a wall, a hook.
+- `details.physics` lists the world's settings and each body's.
+
+Cloth falls, folds and lies on what has `physics.collision.add`; `physics.bakeToKeys` keeps its
+shapes in the mesh:
+
+```json
+scene_create {"path": "Cover.kscene"}
+scene_run {"path": "Cover.kscene", "steps": [
+  {"command": "mesh.add", "params": {"shape": "uvSphere", "radius": 0.6, "location": [0, 0, 0], "name": "Ball"}, "as": "ball"},
+  {"command": "mesh.add", "params": {"shape": "grid", "size": 2, "xSubdivisions": 16, "ySubdivisions": 16, "location": [0, 0, 0.9], "name": "Sheet"}, "as": "sheet"},
+  {"command": "physics.world.set", "params": {"frameStart": 1, "frameEnd": 48}},
+  {"command": "physics.collision.add", "params": {"ids": ["$ball"]}},
+  {"command": "physics.cloth.add", "params": {"ids": ["$sheet"], "quality": 6}},
+  {"command": "physics.bakeToKeys", "params": {}}
+]}
+scene_inspect {"path": "Cover.kscene", "preview": true, "target": {"view": "camera", "time": 1.9}}
+```
+
+- Cloth bends only at its vertices: a `grid` of 16 to 32 faces a side, with a `subdivision` modifier
+  over it for a smooth look. More `quality` holds fast or tightly folded cloth better.
+- To hold some of it, `vertexGroup.assign {id, name: "Pins", vertices}` and
+  `physics.cloth.add {ids, "pinGroup": "Pins"}`: a flag's edge, a curtain's rail.
+- `physics.field.new` adds wind, a vortex, turbulence or a push at a place. Wind blows along the
+  field's Z: `rotation` `[0, 90, 0]` sends it along X. Fields act on rigid bodies too.
+- `physics.softBody.add {ids}` makes a mesh wobble round its place; `"goal": false` lets it fall.
+- Cloth and soft bodies end as plain meshes whose shape keys, one for each frame that needs it, are
+  keyed. For a still picture, show the last frame. To simulate one again, add it as cloth or a soft
+  body again with its settings: it starts from its first shape, and the new shapes replace the old.
 
 ## Previews
 
@@ -264,8 +377,11 @@ a `fix`: a step to run as it is, when it is what the person asked for.
   message as `warning`, and `modifier.apply` refuses it. An operand must be a closed solid.
 - `scene.emptyMesh`, `scene.degenerateFaces`, `scene.insideOut`, `scene.mixedNormals`: a mesh with
   nothing, with faces of no area, or facing inwards; fix `mesh.recalculateNormals {ids}`.
-- `scene.textureWithoutUvs` (warning): an image material on a mesh without UVs; fix
-  `uv.smartProject {ids}`.
+- `scene.missingGlyphs` (warning): a text has characters no font here has (an emoji, Arabic, …), so
+  they show as `?`; the message lists them. Latin, Greek, Cyrillic, Chinese, Japanese and Korean
+  are there.
+- `scene.textureWithoutUvs` (warning): an image material on a mesh without UVs, so it shows as one
+  colour; fix `uv.smartProject {ids}`, or see Images on a mesh.
 - `scene.noCamera` (warning), `scene.noLight` (warning): fix `camera.add`, `light.add`.
 - `scene.outOfShot` (info): a mesh outside the camera's view; fix `object.lookAt {id, target}`.
 - `scene.unusedMaterial` (info): fix `material.delete {id}`.

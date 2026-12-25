@@ -95,7 +95,7 @@ settings, markers, captions or duration) is named by the sequence, `sequence:<n>
   `effect.setParam {keys}` animates (a title's layers take keys in `graphics.add` and `graphics.set`).
 - A transition: `{id, kind, from?, to?, start, duration, align, reverse, <parameter>: value}`.
 - A marker: `{id, start, duration, name, comment, color, kind}`; a caption track
-  `{id, label, kind: "caption", name, captions: [{id, start, duration, text, speaker?}]}`.
+  `{id, label, kind: "caption", name, locked, enabled, captions: [{id, start, duration, text, speaker?}]}`.
 
 Every time is seconds on the sequence (0 at its first frame); a frame rate is `{numerator, denominator}`.
 
@@ -105,9 +105,9 @@ Every time is seconds on the sequence (0 at its first frame); a frame rate is `{
 
 | Need | Command |
 |---|---|
-| Media | `file.import {path}` → `{id}`; `item.newColorMatte {color, duration?}` → `{id}` |
+| Media | `file.import {path}` → `{id}` (a video that cannot be decoded here, such as VP8, is refused); `item.newColorMatte {color, duration?}` → `{id}` |
 | Sequences | `sequence.new {name?, width?, height?, frameRate?, sampleRate?}` → `{id}`; `sequence.settings {id, …}` |
-| Tracks | `sequence.addTracks {sequence, kind, before?}` → `{id}`; `timeline.setTrack {ids, name?, locked?, enabled?, muted?, solo?, volume?, pan?}` |
+| Tracks | `sequence.addTracks {sequence, kind, before?}` → `{id}`; `timeline.setTrack {ids, name?, locked?, enabled?, muted?, solo?, volume?, pan?}` (a caption track takes `name`, `locked` and `enabled`: hidden, its words are in no picture and stay in the project) |
 | Clips | `timeline.place {item, track, start, sourceIn?, duration?, insert?}` → `{ids, start, duration}`; `timeline.move {moves: [{id, track?, start}], insert?}`; `timeline.trim {id, mode?, edge?, delta}`; `timeline.razor {id, time}`; `clip.set {ids, item?, name?, enabled?, label?, speed?, reverse?}` |
 | Transitions | `transition.add {from?, to?, kind, duration?, align?, …}` → `{id}`; `transition.set {id, …}` |
 | Effects | `effect.apply {id, effect: {kind, …}}`; `effect.setParam {id, effect, param, value \| keys}`; `effect.remove {id, effect}`; `effect.list {effect?, kind?}` (the kinds and their parameters) |
@@ -144,10 +144,11 @@ edge: where the sound ends elsewhere than its picture (a J or an L cut), that cu
 roll of the picture, roll the cut between the linked sounds by the same `delta`. `clip.set` with
 `item`, `speed` or `reverse` and `edit.delete` take linked clips along as well.
 
-A locked track keeps its clips as they are. `timeline.trim`, and `clip.set` with `item`, `speed` or
-`reverse`, are refused when the clip or one linked to it is on one, and the refusal says which; a move
-leaves a linked clip on a locked track behind and names the two in `unsynced`. A person locks a track
-to keep it: unlock it only when that is what they want.
+A locked track keeps its clips as they are. `timeline.trim`, `edit.delete`, and `clip.set` with
+`item`, `speed` or `reverse`, are refused when the clip or one linked to it is on one, and the refusal
+says which; a move leaves a linked clip on a locked track behind and names the two in `unsynced`, and
+`timeline.razor` leaves it whole and names it in `uncut`. A person locks a track to keep it: unlock it
+only when that is what they want.
 
 `insert: true` in `timeline.place` and `timeline.move` opens the film at `start` on the track it puts
 the clip on and on every other one that is not locked and has its sync lock on, which each has unless
@@ -156,7 +157,9 @@ in; the answer's `cut` names each clip it cut on another track, the `rest` of it
 `duration` of what it opened. To keep the music whole, place without `insert`, or lock its track first
 (`timeline.setTrack {ids, locked: true}`). A ripple refused over a track is done the same way: lock
 the track, run it, unlock it. Clips that go together are deleted in one `edit.delete {ids, ripple:
-true}`, which closes up after all of them at once.
+true}`, which closes up after all of them at once. A gap it cannot close, because a clip that was not
+deleted plays through it on another of their tracks, stays: `open` in the answer lists each ({track,
+start, duration}).
 
 ## Music and its new versions
 
@@ -168,6 +171,11 @@ file from the same source In. `short` in the answer lists the clips the new file
 
 `timeline.placeMany` puts a sound on each beat and answers in `placed` where each is and how long, in
 the order written; `short` lists the ones whose file ends before the `duration` written, by how much.
+
+`audio.bed {sequence, item, duck: {against: "dialogue"}}` lays music under the film and turns it down
+under the voice: under the clips a person marked as dialogue or, where there is none, under every clip
+with sound that plays over it. So place the voice first and sound effects after the bed. Its `ducking`
+answers the clips it dips `under` and the `times` it is down; with nothing to dip under it is refused.
 
 ## Loudness and keys
 
@@ -212,7 +220,8 @@ so.
 
 ## Comments
 
-People's comment threads are not markers. `comment.list` reads them; `comment.add {anchor, body}`
+People's comment threads are not markers. `comment.list` reads them, each with its `anchor` as
+`comment.add` takes it (`clip:<n>`, `sequence:<n>`) and the `time` it shows at; `comment.add {anchor, body}`
 opens one on clips (`anchor: {ids: ["clip:<n>", "clip:<m>"]}`, one or more clips of one sequence) and
 `comment.reply`, `comment.resolve` answer and close one. A thread on clips shows at the earliest start
 of those still there and loses its place only when all of them are gone. A thread you have dealt with

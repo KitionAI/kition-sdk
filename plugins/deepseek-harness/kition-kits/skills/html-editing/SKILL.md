@@ -109,7 +109,7 @@ never fetched and an unavailable automatic recording stops the export.
 - There are no per-element commands and no element ids: you edit the page by writing its whole
   source.
 - Your page is always laid out in **640 × 480 CSS pixels** (`100vh` is 480): a page has no size of
-  its own, and the person's editor shows it at the size of their window. Your preview is that
+  its own. The person's editor shows it whole, scrolling a long one. Your preview is that
   viewport, longer when the page is: to the end of the content, at most 1920 × 2880 pixels of it.
   A preview that leaves some out says the whole page's size in `preview.page`; look at the rest with
   `target: {path}`.

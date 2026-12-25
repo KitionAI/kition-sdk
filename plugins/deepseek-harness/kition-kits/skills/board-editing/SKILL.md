@@ -209,14 +209,19 @@ the target as it is draws that element on its page.
 
 - `board.outside-frame`: an element reaches outside the frame that holds it. `frame.fit {id}` on
   the frame, or move the element.
-- `board.disconnected-node`: a flow node has no connector. Connect it with `connector.add`.
-- `board.overlap`, `board.connector-crosses-node`, `board.overlapping-label`: flow nodes or texts
-  overlap, or a connector crosses a node. `layout.apply {ids}` on the diagram's elements, or move
-  them apart with `element.transform`.
+- `board.disconnected-node`: a flow node has no connector. Connect it with
+  `connector.add {page, start: {element}, end: {element}}`.
+- `board.overlap`, `board.overlapping-label`: two flow nodes or two texts overlap. The `fix` puts
+  one after the other (`layout.stack`); for a whole diagram, `layout.apply {ids}` on its elements.
+- `board.connector-crosses-node`: a connector crosses a node. `layout.apply {ids}` on the diagram's
+  elements, or move the node with `element.transform`.
 - `board.label-overflow`: a label does not fit its box. Shorten it, or give the shape a larger
   `frame`.
-- `board.dangling-binding`: a connector end names an element that is gone. `connector.bind`.
-- `board.missing-label`, `board.empty-frame`, `board.card-target-missing`,
-  `board.image-no-asset`: the diagnostic's `fix` names the command.
+- `board.dangling-binding`: a connector end names an element that is gone. The `fix` is
+  `connector.bind {id, end}`: add `to`, what the end should reach (`{element}`).
+- `board.missing-label`: a node has no label. The `fix` is `element.setText {id}`: add its `text`.
+- `board.card-target-missing`: a card's file is gone. `card.setTarget {id, file}`, or `edit.delete`.
+- `board.image-no-asset`: a picture is not there. `image.insert` it again, or `edit.delete`.
+- `board.empty-frame`: a frame holds nothing. Put elements in it, or `edit.delete`.
 - `board.invalid-value`: a stored value the schema does not allow; `target.path` names the field. Set
   the field to a value its command takes.
