@@ -24,6 +24,11 @@ fn fail(message: impl std::fmt::Display) -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// The resources of `store`'s home, got from the registries this process is set to.
+pub fn of(store: &Store) -> Resources {
+    Resources::new(store.home(), registry::configured())
+}
+
 /// `kition resources <args>`.
 pub fn run(args: &[String]) -> ExitCode {
     let Some((command, rest)) = args.split_first() else { return help::print(&["resources"]) };
@@ -148,7 +153,7 @@ fn fetch(store: &Store, kits: &[&str]) -> ExitCode {
         eprintln!("kition resources: {kit} is not installed: install it with `kition kit install {kit}`");
         failed = true;
     }
-    let resources = Resources::new(store.home(), registry::configured());
+    let resources = of(store);
     for (kit, lock) in locks.iter().filter(|(kit, _)| wanted.is_empty() || wanted.contains(&kit.as_str())) {
         let missing = resources.missing(lock, true);
         if missing.is_empty() {
@@ -189,6 +194,13 @@ fn clean(store: &Store) -> ExitCode {
     }
     println!("removed {removed} file{} no installed kit lists ({})", if removed == 1 { "" } else { "s" }, bytes(size));
     ExitCode::SUCCESS
+}
+
+/// Copies every file `lock` lists into the folder `out`, getting those that are not here first.
+pub fn copy_to(store: &Store, registries: &Registries, lock: &Lock, out: &Path) -> Result<(), String> {
+    let resources = Resources::new(store.home(), registries.clone());
+    resources.bring(lock, &resources.missing(lock, true), LIMIT)?;
+    kition_resources::Folder::new(out).take(resources.fetches().folder(), lock).map(|_| ())
 }
 
 /// Gets what comes with the kit `name` installed in `folder`. One that cannot be had is said, and the

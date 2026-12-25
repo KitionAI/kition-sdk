@@ -286,8 +286,9 @@ async function fontsWithin(fonts: Promise<void>, ms: number) {
 
 /** The refusal of what needs files of the kit that did not come; `state` says what became of the document. */
 function resourcesRefusal(missing: readonly { path: string; why: string }[], state: string): KitEngineRefusal {
-  const which = missing.length ? missing.map(({ path, why }) => `${path} (${why})`).join(', ') : 'they are still being downloaded'
-  return new KitEngineRefusal(RESOURCES_REASON, `this needs files of the kit that are not on this machine: ${which}. Try again once they can be downloaded; ${state}`)
+  const whys = new Set(missing.map(({ why }) => why))
+  const which = missing.length ? `Missing: ${missing.map(({ path }) => path).join(', ')} (${[...whys].join('; ')})` : 'They are still being downloaded'
+  return new KitEngineRefusal(RESOURCES_REASON, `${state}: it needs files of the kit that are not on this machine yet; try again once there is a connection. ${which}`)
 }
 
 /** Reads the package's files an engine measures text with while it opens this file (E9c), before it does. */

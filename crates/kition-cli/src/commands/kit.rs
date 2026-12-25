@@ -51,6 +51,7 @@ pub fn run(args: &[String]) -> ExitCode {
         "upgrade" => (&[], &["--index", "--progress"]),
         "remove" | "add" => (&[], &[]),
         "pack" => (&[], &["--out"]),
+        "export" => (&[], &["--out", "--index"]),
         other if other.starts_with('-') => {
             return help::mistake(&["kit"], format!("{other} goes after the kit command (kition kit <command> {other})"));
         }
@@ -85,7 +86,11 @@ pub fn run(args: &[String]) -> ExitCode {
         ("info", [name]) => info(&store, &source, short(name), args.has("--json")),
         ("add", [path]) => add(&store, Path::new(path)),
         ("pack", [name]) => pack(&store, short(name), args.value("--out").map_or_else(|| PathBuf::from("."), PathBuf::from)),
-        ("remove" | "info" | "pack", []) => help::mistake(&path, "name a kit"),
+        ("export", kits) if !kits.is_empty() => match args.value("--out") {
+            Some(out) => export(&store, &source, kits, Path::new(out)),
+            None => help::mistake(&path, "--out names the folder to write"),
+        },
+        ("remove" | "info" | "pack" | "export", []) => help::mistake(&path, "name a kit"),
         ("add", []) => help::mistake(&path, "name a kit archive, a folder holding kit.json, or a kit executable"),
         (_, extra) => help::mistake(&path, format!("too many arguments: {}", extra.join(" "))),
     }
@@ -549,6 +554,69 @@ fn add(store: &Store, path: &Path) -> ExitCode {
         }
         Err(message) => fail(message),
     }
+}
+
+/// `kition kit export`: the editors of `kits` as a web server serves them to `KitionEmbed`: a folder
+/// `<kit>-ui/` each, and the files they share once in `resources/`, where the embed looks for them.
+fn export(store: &Store, source: &Source, kits: &[&str], out: &Path) -> ExitCode {
+    let loaded = match read_index(store, source) {
+        Ok(loaded) => loaded,
+        Err(error) => return fail(error),
+    };
+    let one = |kit: &str| -> Result<(), String> {
+        let (name, version) = kit_and_version(kit)?;
+        let name = short(&name).to_owned();
+        let editors = Editors::new(store.clone());
+        let version = version
+            .or_else(|| editors.version_for(&name))
+            .or_else(|| {
+                let (_, listed) = loaded.index.kit(&name)?;
+                let ours = kition_cli::protocol();
+                listed.versions().into_iter().find(|(_, entry)| entry.protocol == ours && entry.ui.is_some()).map(|(version, _)| version)
+            })
+            .ok_or_else(|| format!("no version of {name} is installed or in the kit index"))?;
+        if editors.find(&name, &version).is_none() {
+            install_editor(store, &loaded, &name, &version)?;
+        }
+        let editor = editors.find(&name, &version).ok_or_else(|| format!("{name} {version} has no editor package"))?;
+        // Written beside its place and then moved there: a server never sees half of one.
+        let (target, part) = (out.join(format!("{name}-ui")), out.join(format!(".{name}-ui-{}", std::process::id())));
+        if target.exists() {
+            return Err(format!("{} is there already: remove it, or export to another folder", target.display()));
+        }
+        let written = copy_folder(&editor.root, &part).and_then(|()| match kition_resources::Lock::beside(&editor.root)? {
+            Some(lock) => super::resources::copy_to(store, &loaded.registries, &lock, &out.join(kition_cli::resources::OWN_FOLDER)),
+            None => Ok(()),
+        });
+        let placed = written.and_then(|()| std::fs::rename(&part, &target).map_err(|error| format!("cannot write {}: {error}", target.display())));
+        if placed.is_err() {
+            let _ = std::fs::remove_dir_all(&part);
+        }
+        placed.map(|()| println!("wrote {} ({name} {version})", target.display()))
+    };
+    let mut failed = false;
+    for kit in kits {
+        if let Err(why) = one(kit) {
+            eprintln!("kition: {kit}: {why}");
+            failed = true;
+        }
+    }
+    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+/// Copies the files of the folder `from` into the new folder `to`.
+fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|error| format!("cannot write {}: {error}", to.display()))?;
+    for entry in std::fs::read_dir(from).map_err(|error| format!("cannot read {}: {error}", from.display()))? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let (source, target) = (entry.path(), to.join(entry.file_name()));
+        if source.is_dir() {
+            copy_folder(&source, &target)?;
+        } else {
+            std::fs::copy(&source, &target).map_err(|error| format!("cannot copy {}: {error}", source.display()))?;
+        }
+    }
+    Ok(())
 }
 
 fn pack(store: &Store, name: &str, out: PathBuf) -> ExitCode {

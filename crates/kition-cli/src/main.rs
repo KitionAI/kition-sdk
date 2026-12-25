@@ -78,7 +78,7 @@ fn take_store_flags(args: Vec<String>) -> Result<(Vec<String>, Option<String>, b
 fn store_for(command: &'static str, index: Option<String>, installs: bool) -> kition_kits::cli::mcp::Store {
     let source = Source::choose(index.as_deref());
     let store = kit::store().map(|store| {
-        let resources = kition_cli::resources::Resources::new(store.home(), kition_cli::registry::configured());
+        let resources = commands::resources::of(&store);
         (store, resources)
     });
     // One for the kits being installed and for what the running ones ask for.
@@ -124,8 +124,9 @@ fn gateway_command(args: Vec<String>) -> ExitCode {
 }
 
 fn serve(args: Vec<String>) -> ExitCode {
+    let resources = kit::store().ok().map(|store| commands::resources::of(&store).fetches().clone());
     let kits: Box<dyn FnOnce() -> _> = Box::new(|| kit::store().map(|store| supply::installed(&store)).unwrap_or_default());
-    kition_kits::cli::serve::main("kition", args.into_iter(), Some(kits))
+    kition_kits::cli::serve::main("kition", args.into_iter(), Some(kition_kits::cli::serve::Store { kits, resources }))
 }
 
 #[cfg(test)]

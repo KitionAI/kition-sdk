@@ -33,6 +33,18 @@ fn kit(name: &str, version: &str, lock: &[u8]) -> Vec<u8> {
     ])
 }
 
+fn editor(name: &str, version: &str, lock: &[u8]) -> Vec<u8> {
+    let manifest = serde_json::to_vec_pretty(&manifest(name, version, "kition-kit/1", &format!("k{name}"), &format!("kition-{name}"))).unwrap();
+    let top = format!("package/{name}-ui");
+    archive(&[
+        Entry::File("package/package.json", &package_json(&format!("@kition/{name}"), version), 0o644),
+        Entry::File(&format!("{top}/index.html"), b"<!doctype html>", 0o644),
+        Entry::File(&format!("{top}/kit.json"), &manifest, 0o644),
+        Entry::File(&format!("{top}/resources.lock.json"), lock, 0o644),
+        Entry::File(&format!("{top}/assets/main.js"), b"export {}", 0o644),
+    ])
+}
+
 fn publish_resource(dir: &Path, (package, path): (&str, &str), bytes: &[u8]) {
     let packed = archive(&[
         Entry::File("package/package.json", &package_json(package, "1.0.0"), 0o644),
@@ -55,6 +67,7 @@ impl Registry {
         let mut builder = IndexBuilder::new();
         for name in ["note", "table"] {
             builder = builder.kit(dir.path(), name, &format!("k{name}"), &[("0.1.0", "kition-kit/1", kit(name, "0.1.0", &lock()))]);
+            builder = builder.editor(dir.path(), name, "0.1.0", &editor(name, "0.1.0", &lock()), None);
         }
         let index = builder.write(dir.path()).display().to_string();
         Self { server: Server::start(dir.path()), index, _dir: dir }
@@ -160,4 +173,28 @@ fn a_kit_carried_to_a_machine_without_a_network_brings_its_resources() {
     std::fs::remove_file(file(here.path(), INTER)).unwrap();
     let (ok, _, err) = registry.kition(here.path(), &["kit", "pack", "note", "--out", &out_dir]);
     assert!(!ok && err.contains("kition resources fetch note"), "{err}");
+}
+
+#[test]
+fn editors_are_written_for_a_web_server_with_every_file_they_share_once() {
+    let registry = Registry::with_files();
+    let (home, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let site = out.path().join("kits");
+    let folder = site.display().to_string();
+    let (ok, said, err) = registry.kition(home.path(), &["kit", "export", "note", "table@0.1.0", "--out", &folder]);
+    assert!(ok, "{said}{err}");
+    for kit in ["note-ui", "table-ui"] {
+        assert!(site.join(kit).join("index.html").is_file() && site.join(kit).join("assets/main.js").is_file(), "{kit}");
+        assert!(!site.join(kit).join("resources").exists(), "{kit}: the files are shared");
+    }
+    let names = |folder: &Path| {
+        let mut names: Vec<String> = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    };
+    let mut files = [INTER, SERIF].map(|bytes| format!("{}.ttf", sha256(bytes))).to_vec();
+    files.sort();
+    assert_eq!((names(&site), names(&site.join("resources"))), (vec!["note-ui".into(), "resources".into(), "table-ui".into()], files));
+    let (ok, _, err) = registry.kition(home.path(), &["kit", "export", "note", "--out", &folder]);
+    assert!(!ok && err.contains("is there already"), "{err}");
 }

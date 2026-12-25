@@ -23,6 +23,12 @@ export type EmbedKit = {
   /** The UI entry inside the package; `index.html` by default. */
   entry?: string
   /**
+   * The base URL of the fonts and other files kits bring, once for all of them, on the package's
+   * origin; by default the `resources/` folder beside the package's own
+   * (`https://kits.example.com/resources/`), where `kition kit export` writes them.
+   */
+  resources?: string
+  /**
    * The kit's KDM schema (`@kition/script/kits/<kit>`'s descriptor `schema`), for reviewing drafts
    * and the agent's object-model calls when the kit's engine does not describe its own. When not
    * given, the package's own `model/schema.json` is read, else `@kition/script`'s generated kit's

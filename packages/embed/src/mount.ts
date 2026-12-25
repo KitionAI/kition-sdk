@@ -80,14 +80,24 @@ function toError(error: unknown) {
   return error instanceof Error ? error : new Error(String(error))
 }
 
-/** The kit package's origin, its base URL (with its trailing `/`), and the UI entry in it. */
-export function kitLocation(kit: EmbedKit, base = globalThis.location?.href) {
-  const url = new URL(kit.url, base)
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`the kit URL ${kit.url} is not http(s)`)
+function folderUrl(address: string, base: string | undefined) {
+  const url = new URL(address, base)
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`the kit URL ${address} is not http(s)`)
   url.search = ''
   url.hash = ''
   if (!url.pathname.endsWith('/')) url.pathname += '/'
+  return url
+}
+
+/** The kit package's origin, its base URL (with its trailing `/`), and the UI entry in it. */
+export function kitLocation(kit: EmbedKit, base = globalThis.location?.href) {
+  const url = folderUrl(kit.url, base)
   return { origin: url.origin, base: url.href, entry: new URL(kit.entry ?? 'index.html', url).href }
+}
+
+/** The folder of the files kits share: the one named, else `resources/` beside the package's folder. */
+export function resourcesLocation(kit: EmbedKit, base = globalThis.location?.href) {
+  return (kit.resources === undefined ? new URL('../resources/', folderUrl(kit.url, base)) : folderUrl(kit.resources, base)).href
 }
 
 /** `storage.lend`'s answer as the Kit UI protocol's `document.lend`: an http(s) URL ending in `/`, the document's folder at its root. */
@@ -265,6 +275,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       ui: kitUiConfig(sentUi, elements, personal),
       capabilitySets: [...EMBED_CAPABILITY_SETS, ...(options.templates ? ['KitTemplates 1.0'] : [])],
       timeoutMs: options.timeoutMs,
+      resources: resourcesLocation(kit),
       handlers: {
         ...createHandlers({
           file,

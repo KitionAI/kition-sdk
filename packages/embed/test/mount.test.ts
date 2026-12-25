@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MountOptions } from '@kition/kit-host'
-import { FRAME_ALLOW, FRAME_SANDBOX, kitLocation, mountEmbed } from '../src/mount'
+import { FRAME_ALLOW, FRAME_SANDBOX, kitLocation, mountEmbed, resourcesLocation } from '../src/mount'
 import { memoryDocumentData } from '../src/documentData'
 import type { EmbedOptions } from '../src/types'
 import { openDocument } from '../../script/src/index'
@@ -37,6 +37,7 @@ describe('mount', () => {
     expect(options.document).toMatchObject({ path: 'Notes.note', name: 'Notes.note', version: 'v1' })
     expect(options.document.readOnly).toBeUndefined()
     expect(new TextDecoder().decode(options.document.bytes)).toBe('hello')
+    expect(options.resources).toBe('https://kits.example.com/resources/')
     expect(options.locale).toBe('de')
     expect(options.theme.colorScheme).toBe('dark')
     expect(options.theme.tokens['--kit-primary']).toBe('#ff0000')
@@ -47,6 +48,12 @@ describe('mount', () => {
     expect(kitLocation({ id: 'k', url: 'https://kits.example.com/a/?x=1#y' })).toEqual({ origin: 'https://kits.example.com', base: 'https://kits.example.com/a/', entry: 'https://kits.example.com/a/index.html' })
     expect(kitLocation({ id: 'k', url: '/kits/a/', entry: 'editor.html' }, 'http://localhost:5173/app')).toEqual({ origin: 'http://localhost:5173', base: 'http://localhost:5173/kits/a/', entry: 'http://localhost:5173/kits/a/editor.html' })
     expect(() => kitLocation({ id: 'k', url: 'javascript:alert(1)' })).toThrow()
+  })
+
+  it('tells the kit where the fonts all kits share are: beside the package’s folder, or where the page says', () => {
+    expect(resourcesLocation({ id: 'k', url: 'https://kits.example.com/v2/slide-ui' })).toBe('https://kits.example.com/v2/resources/')
+    expect(resourcesLocation({ id: 'k', url: '/kits/a/', resources: '/fonts' }, 'http://localhost:5173/app')).toBe('http://localhost:5173/fonts/')
+    expect(() => resourcesLocation({ id: 'k', url: '/kits/a/', resources: 'data:x' }, 'http://localhost:5173/app')).toThrow()
   })
 
   it('serves no KDM state single-user without a KDM state store, and one with it', async () => {

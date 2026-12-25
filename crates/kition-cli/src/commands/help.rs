@@ -60,6 +60,7 @@ usage: kition kit <command> [options]
   info <kit> [--json]           a kit's versions, files, folder, protocol and agent tools
   add <path>                    put a kit built or copied here into the store
   pack <kit> [--out <folder>]   write the version in use as an archive that kit add takes
+  export <kit>... --out <folder>  write kits' editors as a web server serves them to a page
 
   <kit> is the short name (note) or the kit id (kit.note).
   --index <address or file>     the kit index to read instead of KITION_INDEX or the default
@@ -134,6 +135,17 @@ the current folder): kit.json and the executable at its top, as the index's arch
 resources/ those of its fonts and other files that are here. kition kit add <file> on another machine
 of the same platform installs it, with no network. For a machine that will have none, get all of them
 first: kition resources fetch <kit>.
+";
+
+const KIT_EXPORT: &str = "\
+usage: kition kit export <kit>[@<version>]... --out <folder> [--index <address or file>]
+
+Writes the editors of kits for a web server of your own, for a page that shows them with KitionEmbed
+(@kition/sdk/embed): <folder>/<kit>-ui/ each, and once for all of them <folder>/resources/, the
+fonts and other files they use, each named by its content. Serve the folder as it is, on another
+origin than the page's; the page gives KitionEmbed the address of <kit>-ui/, and the editor finds
+resources/ beside it. Without a version it is the one in use here, else the newest. A <kit>-ui/ that
+is there already is left alone, and its kit fails.
 ";
 
 pub const RESOURCES: &str = "\
@@ -309,6 +321,7 @@ pub fn of(path: &[&str]) -> Option<&'static str> {
         ["kit", "info"] => KIT_INFO,
         ["kit", "add"] => KIT_ADD,
         ["kit", "pack"] => KIT_PACK,
+        ["kit", "export"] => KIT_EXPORT,
         ["resources"] => RESOURCES,
         ["resources", "list"] => RESOURCES_LIST,
         ["resources", "fetch"] => RESOURCES_FETCH,
@@ -362,7 +375,7 @@ resolution by default. Set params.width to request a resized still.
 
 /// The commands, each with its subcommands.
 pub const COMMANDS: &[(&str, &[&str])] = &[
-    ("kit", &["list", "install", "upgrade", "remove", "info", "add", "pack"]),
+    ("kit", &["list", "install", "upgrade", "remove", "info", "add", "pack", "export"]),
     ("agent", &["add", "remove", "list"]),
     ("template", &["new"]),
     ("resources", &["list", "fetch", "clean"]),

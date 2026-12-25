@@ -41,7 +41,7 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     let input = json!({"command":command,"file":file,"output":args.value("--output"),"params":params});
     let result = kit::store().and_then(|store| {
-        let kits = KitManager::new(None, kition_cli::supply::installed(&store));
+        let kits = KitManager::new(None, kition_cli::supply::installed(&store)).with_resources(super::resources::of(&store).fetches().clone());
         let rt = kition_kits::runtime().map_err(|e| e.to_string())?;
         rt.block_on(media::local(&kits, &input)).map_err(|error| error.message)
     });

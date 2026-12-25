@@ -2,6 +2,7 @@
 //! read from the folders of this machine that keep them by their content (`kition-resources`), and
 //! asked of the host when none has one (`resources.fetch`). The process downloads nothing itself.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -32,16 +33,19 @@ pub(crate) struct PackageFiles {
 pub(crate) struct Missing(Vec<(String, String)>);
 
 impl fmt::Display for Missing {
+    /// The files, then why: each reason once, since the files of one package fail for one.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let files: Vec<String> = self.0.iter().map(|(path, why)| format!("{path} ({why})")).collect();
-        f.write_str(&files.join(", "))
+        let paths: Vec<&str> = self.0.iter().map(|(path, _)| path.as_str()).collect();
+        let whys: BTreeSet<&str> = self.0.iter().map(|(_, why)| why.as_str()).collect();
+        write!(f, "{} ({})", paths.join(", "), whys.into_iter().collect::<Vec<_>>().join("; "))
     }
 }
 
 impl Missing {
     /// The refusal of what needed them; `state` says what became of the document.
     pub(crate) fn error(&self, state: &str) -> RpcError {
-        let detail = format!("this needs files of the kit that are not on this machine: {self}. Try again once they can be downloaded; {state}");
+        let detail =
+            format!("{state}: it needs files of the kit that are not on this machine yet; try again once there is a connection. Missing: {self}");
         RpcError::kit_detail(ErrorReason::IoError, detail)
     }
 }
