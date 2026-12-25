@@ -2,7 +2,8 @@
 // Assembles the Kition SDK bundle for one platform, as the release workflow publishes it
 // (.github/workflows/release.yml, docs/sdk/distribution.md): the npm packages as tarballs, the kit
 // packages pinned in Kition's kits/kits.lock.json (each with its kit.json beside it, for
-// `kition-kits serve --kits-dir`), the executables (`kition-kits`, `kition-kits-mcp`, each kit's)
+// `kition-kits serve --kits-dir`), the fonts and other files those kits list, once for all
+// (kits/resources/), the executables (`kition-kits`, `kition-kits-mcp`, each kit's)
 // in bin/<platform>/, the SDK guide, the platform documents and schemas it links to (the Kit
 // Process Protocol among them), the examples it links to, and the Kit Harness Protocol (KHP, a KHP
 // specification checkout), with a manifest and SHA-256 sums. Every relative link in the bundle's
@@ -46,6 +47,7 @@ import { KIT_PACKAGES } from './kit-executables.mjs'
 import { handshake, readHandshakes, sdkProtocol } from './kit-handshake.mjs'
 import { lockPins } from './kit-lock.mjs'
 import { fetchPackage, integrityOf, registries as npmRegistries } from './kit-npm.mjs'
+import { LOCK_FILE, fetchResources } from './resources.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const sdk = JSON.parse(fs.readFileSync(path.join(root, 'sdk.json'), 'utf8'))
@@ -225,6 +227,12 @@ function unpackManifest(tarball, kit, kitsDir) {
   return target
 }
 
+/** The lock of a kit package's fonts and other files, or null for a kit that brings none. */
+function lockIn(tarball) {
+  const entry = run('tar', ['-tzf', tarball]).split('\n').find((name) => name.endsWith(`-ui/${LOCK_FILE}`))
+  return entry ? JSON.parse(run('tar', ['-xzOf', tarball, entry])) : null
+}
+
 const opts = options(process.argv.slice(2))
 const bundle = opts.out
 fs.rmSync(bundle, { recursive: true, force: true })
@@ -259,9 +267,11 @@ try {
 
   if (opts.withKits) {
     if (!fs.existsSync(opts.lock)) throw new Error(`no kit lock at ${opts.lock}: set --lock or KITION_KITS_LOCK, or pass --no-kits`)
+    const resources = []
     for (const pin of lockPins(opts.lock, opts.kits)) {
       const { kit } = pin
       const file = await fetchKit(pin, dirs.kits, opts.kitAssets)
+      resources.push(lockIn(file))
       const kitJson = unpackManifest(file, kit, dirs.kits)
       const declared = JSON.parse(fs.readFileSync(kitJson, 'utf8'))
       if (declared.version !== pin.version) throw new Error(`${packageFile(pin)}: its kit.json says ${declared.version}; the lock pins ${pin.version}`)
@@ -279,6 +289,8 @@ try {
         ...entry(bundle, file),
       })
     }
+    const locks = resources.filter(Boolean)
+    if (locks.length) await fetchResources(locks, path.join(dirs.kits, 'resources'), { from: npmRegistries(process.env, readNpmrc()) })
   }
 
   // What each executable speaks: a kit the Kit Process Protocol, with its package's id and

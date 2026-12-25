@@ -1,12 +1,14 @@
 // The files a kit brings that are not in its engine (tools/resources.mjs): the kit's lock, the
 // folder that holds them by their content, their npm packages, and the kit's packages without them.
+import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { tarballPath } from './kit-npm.mjs'
 import { writeHeadless, writeUi } from './kit-npm-package.mjs'
-import { groupsOfKits, lockOf, nameOf, packageOf, readGroup, textOf, writeFolder, writePackage } from './resources.mjs'
+import { fetchResources, groupsOfKits, lockOf, nameOf, packageOf, readGroup, textOf, writeFolder, writePackage } from './resources.mjs'
 
 let dir
 beforeEach(() => {
@@ -102,6 +104,40 @@ describe('the files themselves', () => {
     expect(fs.readFileSync(path.join(folder, 'fonts/book/Book.otf'), 'utf8')).toBe('a serif face')
     expect(fs.readFileSync(path.join(folder, 'fonts/book/LICENSE.txt'), 'utf8')).toBe('apache')
     expect(JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'))).toMatchObject({ license: 'Apache-2.0', files: ['fonts'] })
+  })
+})
+
+describe('the files of kit packages without their repositories', () => {
+  it('come from the npm packages the locks name, once each, and only with the content they list', async () => {
+    const { repo, lock } = kit({ kit: ['fonts/plain'], use: ['fonts/book'] })
+    const tarballs = new Map(
+      ['fonts/plain', 'fonts/book'].map((name) => {
+        const { name: npm, folder } = writePackage(readGroup(name, { repo }), path.join(dir, 'packages'))
+        const stage = path.join(dir, 'stage', path.basename(folder))
+        fs.cpSync(folder, path.join(stage, 'package'), { recursive: true })
+        execFileSync('tar', ['-czf', path.join(stage, 'p.tgz'), '-C', stage, 'package'])
+        return [tarballPath(npm, '1.0.0'), fs.readFileSync(path.join(stage, 'p.tgz'))]
+      }),
+    )
+    const asked = []
+    const registry = (served) => async (url) => {
+      asked.push(url)
+      const bytes = served(new URL(url))
+      return bytes ? new Response(bytes) : new Response('', { status: 404 })
+    }
+    const out = path.join(dir, 'kits', 'resources')
+    const from = ['https://first.example/', 'https://second.example/']
+    // The first registry has the other package under this one's name.
+    const swapped = [...tarballs.values()].reverse()
+    const served = registry(({ host, pathname }) => (host === 'first.example' ? swapped[[...tarballs.keys()].indexOf(pathname.slice(1))] : tarballs.get(pathname.slice(1))))
+    expect(await fetchResources([lock, lock], out, { from, fetchImpl: served })).toBe(lock.files.length)
+    expect(asked).toHaveLength(4)
+    for (const file of lock.files) expect(sha256(fs.readFileSync(path.join(out, nameOf(file))))).toBe(file.sha256)
+    asked.length = 0
+    await fetchResources([lock], out, { from, fetchImpl: served })
+    expect(asked).toEqual([])
+    fs.rmSync(out, { recursive: true })
+    await expect(fetchResources([lock], out, { from, fetchImpl: registry(() => null) })).rejects.toThrow(/@kition\/resource-fonts-plain@1\.0\.0 could not be had \(tried https:\/\/first\.example\/: HTTP 404; https:\/\/second/)
   })
 })
 

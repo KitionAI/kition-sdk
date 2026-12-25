@@ -2,16 +2,18 @@
 /**
  * Fetches the kit packages the viewer example opens (Doc, Sheet, Slide, PDF, Note) from npm into
  * KITION_KITS_DIR (or the folder given), as `<kit>-ui/` folders, for a machine without the sibling
- * Kition checkout (CI). Each kit's editor package `@kition/<kit>` holds its `<kit>-ui/` folder.
+ * Kition checkout (CI). Each kit's editor package `@kition/<kit>` holds its `<kit>-ui/` folder; the
+ * fonts the kits share come into `resources/` beside them (`tools/resources.mjs fetch`).
  *
  *   node examples/viewer-chat/fetch-kits.mjs [folder]
  *
  * KITION_KITS_SCOPE (default @kition) and KITION_KITS_VERSION (default 0.2.0) name the packages.
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { LOCK_FILE, fetchResources } from '../../tools/resources.mjs'
 
 const KITS = ['doc', 'sheet', 'slide', 'pdf', 'note']
 const folder = path.resolve(process.argv[2] || process.env.KITION_KITS_DIR || 'kits')
@@ -36,3 +38,5 @@ for (const kit of KITS) {
     rmSync(scratch, { recursive: true, force: true })
   }
 }
+const locks = KITS.map((kit) => path.join(folder, `${kit}-ui`, LOCK_FILE)).filter(existsSync)
+if (locks.length) console.log(`resources: ${await fetchResources(locks.map((file) => JSON.parse(readFileSync(file, 'utf8'))), path.join(folder, 'resources'))} files`)

@@ -19,11 +19,17 @@
 //       Writes the npm package of each group those kits name, as the folder it is packed from:
 //       <dir>/resource-<kind>-<group>/ with package.json and the files at their paths. Kits that each
 //       have a group of one name in their own repository must have the same files in it.
+//   node tools/resources.mjs fetch --lock <resources.lock.json> [--lock ...] --out <dir>
+//       Writes <dir>/<sha256>.<extension>, every file those locks list, from the npm packages they
+//       name (KITION_NPM_REGISTRY, npm's registry setting, registry.npmjs.org, registry.npmmirror.com):
+//       for kit packages put together without a kit's repository.
+import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_SCOPE, SCOPE_VARIABLE, checkScope } from './kit-npm.mjs'
+import { DEFAULT_SCOPE, SCOPE_VARIABLE, checkScope, registries, tarballPath } from './kit-npm.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 /** The kinds of files there are, by their folder's name. */
@@ -145,18 +151,65 @@ export function writePackage(read, out, scope = DEFAULT_SCOPE) {
   return { name, version, folder }
 }
 
-function main(args) {
+/** The files of the package `<name>@<version>` that `files` lists, by their names in a folder of resources; null when one is not what the lock says. */
+function filesOfPackage(tarball, files) {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-resources-'))
+  try {
+    fs.writeFileSync(path.join(scratch, 'package.tgz'), tarball)
+    execFileSync('tar', ['-xzf', 'package.tgz'], { cwd: scratch, stdio: ['ignore', 'ignore', 'pipe'] })
+    const read = files.map((file) => {
+      const at = path.join(scratch, 'package', file.path)
+      return { name: nameOf(file), bytes: fs.existsSync(at) ? fs.readFileSync(at) : null, sha256: file.sha256 }
+    })
+    return read.every(({ bytes, sha256: listed }) => bytes && sha256(bytes) === listed) ? read : null
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Writes every file `locks` list into `out`, once each; those there already stay, and one that only
+ * comes with its kit is in that kit's package. Answers how many there are.
+ */
+export async function fetchResources(locks, out, { from = registries(), fetchImpl = globalThis.fetch } = {}) {
+  const files = [...new Map(locks.flatMap((lock) => lock.files).filter((file) => file.from).map((file) => [nameOf(file), file])).values()]
+  const packages = Map.groupBy(files.filter((file) => !fs.existsSync(path.join(out, nameOf(file)))), (file) => file.from)
+  fs.mkdirSync(out, { recursive: true })
+  for (const [name, wanted] of packages) {
+    const at = name.lastIndexOf('@')
+    const tried = []
+    let read = null
+    for (const registry of from) {
+      try {
+        const response = await fetchImpl(`${registry}${tarballPath(name.slice(0, at), name.slice(at + 1))}`)
+        read = response.ok ? filesOfPackage(Buffer.from(await response.arrayBuffer()), wanted) : null
+        if (read) break
+        tried.push(`${registry}: ${response.ok ? 'other files than the lock lists' : `HTTP ${response.status}`}`)
+      } catch (error) {
+        tried.push(`${registry}: ${error.message}`)
+      }
+    }
+    if (!read) throw new Error(`${name} could not be had (tried ${tried.join('; ')})`)
+    for (const file of read) fs.writeFileSync(path.join(out, file.name), file.bytes)
+  }
+  return files.length
+}
+
+async function main(args) {
   const [command, ...rest] = args
-  const options = { kit: [], check: false, out: null }
+  const options = { kit: [], lock: [], check: false, out: null }
   for (let at = 0; at < rest.length; at++) {
     if (rest[at] === '--kit' && rest[at + 1]) options.kit.push(path.resolve(rest[++at]))
+    else if (rest[at] === '--lock' && rest[at + 1]) options.lock.push(readJson(path.resolve(rest[++at])))
     else if (rest[at] === '--out' && rest[at + 1]) options.out = path.resolve(rest[++at])
     else if (rest[at] === '--check') options.check = true
     else throw new Error(`unknown argument ${rest[at]}`)
   }
   const scope = checkScope(process.env[SCOPE_VARIABLE] || DEFAULT_SCOPE, SCOPE_VARIABLE)
-  if (!options.kit.length) throw new Error('--kit <repo> is missing')
-  if (command === 'lock') {
+  if (command === 'fetch' && options.lock.length && options.out) {
+    console.log(`${await fetchResources(options.lock, options.out)} files in ${options.out}`)
+  } else if (!options.kit.length) throw new Error('--kit <repo> is missing')
+  else if (command === 'lock') {
     for (const repo of options.kit) {
       const file = path.join(repo, LOCK_FILE)
       const lock = lockOf(repo, { scope })
@@ -172,12 +225,12 @@ function main(args) {
       const { name, version } = writePackage(read, options.out, scope)
       console.log(`${name}@${version}`)
     }
-  } else throw new Error('node tools/resources.mjs lock|folder|packages --kit <repo> [--out <dir>] [--check]')
+  } else throw new Error('node tools/resources.mjs lock|folder|packages --kit <repo> [--out <dir>] [--check], or fetch --lock <file> --out <dir>')
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    main(process.argv.slice(2))
+    await main(process.argv.slice(2))
   } catch (error) {
     console.error(`resources: ${error.message}`)
     process.exit(1)
