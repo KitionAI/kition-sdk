@@ -484,3 +484,32 @@ fn only_a_kit_that_lists_the_feature_and_forks_serves_it() {
     assert!(!root.join("b.card").exists() && !root.join("c.card").exists());
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn a_target_named_as_another_of_the_formats_is_refused_and_nothing_is_written() {
+    let _turn = lent_turn();
+    let root = workspace("template-extension");
+    // Two formats the kit only views, neither instantiating as another: a new document is written
+    // in the source's own format.
+    const VIEWED: &str = r#""formats": [
+    { "id": "cardweb", "extensions": ["cardhtml"], "role": "view" },
+    { "id": "cardsheet", "extensions": ["cardods"], "role": "view" },"#;
+    let manifest = MANIFEST.replacen(r#""formats": ["#, VIEWED, 1);
+    let mut kit =
+        Headless::<Cards>::new(KitInfo::from_manifest(&manifest, &[], &[]).unwrap()).with_file_identity(FileIdentity::Embedded(Arc::new(CardFile)));
+    for name in ["page.cardhtml", "numbers.cardods", "lease.cardtpl", "lease.card"] {
+        std::fs::write(root.join(name), "Words").unwrap();
+    }
+    let folder = serve(&mut kit, &root);
+    for (file, target) in [("page.cardhtml", "a.card"), ("numbers.cardods", "b.CARD"), ("lease.cardtpl", "c.cardtpl"), ("lease.card", "d.cardods")] {
+        let refused = run(&mut kit, &folder, request(&folder, file, target)).unwrap_err();
+        assert_eq!(refused.reason(), Some(ErrorReason::TemplateUnsupported), "{file} to {target}: {refused:?}");
+        assert!(!root.join(target).exists(), "{target} was written");
+    }
+    // The written format's own extension, one the kit does not know and none at all stay allowed.
+    for (file, target) in [("page.cardhtml", "e.cardhtml"), ("lease.cardtpl", "f.zip"), ("lease.card", "g")] {
+        run(&mut kit, &folder, request(&folder, file, target)).unwrap();
+        assert!(root.join(target).is_file(), "{target}");
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
