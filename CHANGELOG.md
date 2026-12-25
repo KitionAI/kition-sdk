@@ -5,6 +5,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.2026122601
+
 - The files a kit brings for its engine are read when a document needs them (engine contract E9c). They are in the
   `resources/` folder of its package, a folder for each kind (`resources/fonts/`); the engine names the ones it
   needs (`KitDocument::package_resources`, and `background_resources` for what nothing it draws depends on), and the

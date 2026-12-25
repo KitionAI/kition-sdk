@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/kition-*", "crates/media/*", "examples/grid-kit", "examples/grid-kit-headless"]
 
 [workspace.package]
-version = "0.2.12"
+version = "0.2.2026122601"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.95"
