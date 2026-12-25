@@ -1,0 +1,21 @@
+[package]
+name = "kition-resources"
+description = "The files the kits bring that not every document needs, kept once for every kit of a machine: the lock that lists a kit's, and the folder that holds them by their content."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+hex = "0.4"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"

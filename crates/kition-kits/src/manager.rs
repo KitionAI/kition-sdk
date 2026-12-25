@@ -475,6 +475,8 @@ pub(crate) struct Inner {
     /// The fonts the headless kits are lent (`fonts`, Kit Process Protocol section 5.1a); none
     /// unless the program lends the machine's ([`KitManager::with_fonts`]).
     fonts: Mutex<Option<Arc<dyn kition_kit_host::FontSource>>>,
+    /// Gets the files the kits' locks list ([`KitManager::with_resources`]).
+    resources: Mutex<Option<kition_resources::Fetches>>,
     limits: Mutex<crate::control::Limits>,
     /// The headless kits' draft documents, by workspace path.
     pub(crate) draft_documents: tokio::sync::Mutex<HashMap<String, crate::drafts::HeldDraft>>,
@@ -547,6 +549,7 @@ impl KitManager {
                 opener: std::sync::OnceLock::new(),
                 sandbox: AtomicBool::new(false),
                 fonts: Mutex::new(None),
+                resources: Mutex::new(None),
                 limits: Mutex::new(crate::control::Limits::default()),
                 draft_documents: tokio::sync::Mutex::default(),
                 saves: tokio::sync::broadcast::channel(256).0,
@@ -636,6 +639,21 @@ impl KitManager {
     pub fn with_fonts(self, source: Arc<dyn kition_kit_host::FontSource>) -> Self {
         *self.inner.fonts.lock().unwrap_or_else(PoisonError::into_inner) = Some(source);
         self
+    }
+
+    /// Gets every headless kit it starts from now on the files its `resources.lock.json` lists, with
+    /// `fetches`, which keeps them once for all kits (docs/standards/kit-resources.md).
+    pub fn with_resources(self, fetches: kition_resources::Fetches) -> Self {
+        *self.inner.resources.lock().unwrap_or_else(PoisonError::into_inner) = Some(fetches);
+        self
+    }
+
+    /// What the kit whose executable is `binary` may ask for, if its package has a lock and the host
+    /// gets such files.
+    fn resources_of(&self, binary: &Path) -> Result<Option<kition_kit_host::KitResources>, String> {
+        let Some(fetches) = self.inner.resources.lock().unwrap_or_else(PoisonError::into_inner).clone() else { return Ok(None) };
+        let lock = binary.parent().map_or(Ok(None), kition_resources::Lock::beside)?;
+        Ok(lock.map(|lock| kition_kit_host::KitResources::new(lock, fetches)))
     }
 
     /// The fonts the kits are lent, if any ([`KitManager::with_fonts`]).
@@ -1033,11 +1051,18 @@ impl KitManager {
         if let Some(source) = self.fonts() {
             services = Arc::new(kition_kit_host::WithFonts::new(services, source));
         }
+        let resources = self.resources_of(binary).map_err(launch_error)?;
+        if let Some(resources) = &resources {
+            services = Arc::new(kition_kit_host::WithResources::new(services, resources.clone()));
+        }
         let mut options = LaunchOptions::new(binary);
         // Named so the kit's private folder is refused inside it (KHP A58); the kit gets its files
         // as handles from `files`, never this path.
         options.workspace = Some(workspace.to_path_buf());
         options.sandbox = self.sandboxed().then(|| crate::definitions::sandbox_for(binary));
+        if let Some(resources) = &resources {
+            resources.open_to(&mut options);
+        }
         let limits = *self.inner.limits.lock().unwrap_or_else(PoisonError::into_inner);
         options.memory_limit_bytes = limits.memory_limit_bytes;
         options.ready_timeout = options.ready_timeout.min(limits.call_timeout);

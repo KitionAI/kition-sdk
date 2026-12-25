@@ -5,6 +5,7 @@
 //!   bin/                      kition itself, when an installer put it there
 //!   kits/<kit>/<version>/     an installed kit version: kit.json and kition-<kit> (.exe on Windows)
 //!   kits/<kit>/pinned         optional: the version to use instead of the newest
+//!   resources/                the files the kits bring that not every document needs, once for all of them
 //!   cache/                    the last kit index read from each address
 //!   tmp/                      downloads and unpacking in progress; never read as kits
 //! ```
@@ -49,6 +50,11 @@ impl Home {
     /// `kits/`: one folder per kit, one folder per installed version in it.
     pub fn kits(&self) -> PathBuf {
         self.root.join("kits")
+    }
+
+    /// `resources/`: the kits' fonts and other such files, named by their content (`kition-resources`).
+    pub fn resources(&self) -> PathBuf {
+        self.root.join("resources")
     }
 
     /// `cache/`: the kit index as last read from each address.

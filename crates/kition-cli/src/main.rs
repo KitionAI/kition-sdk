@@ -83,7 +83,12 @@ fn store_for(command: &'static str, index: Option<String>, installs: bool) -> ki
             (Vec::new(), None)
         }
     });
-    kition_kits::cli::mcp::Store { usage: MCP_STORE_USAGE, kits }
+    // Without a home there is no store either, which `kits` says.
+    let resources = kit::store().ok().map(|store| {
+        let resources = kition_cli::resources::Resources::new(store.home(), kition_cli::registry::configured());
+        resources.fetches().clone()
+    });
+    kition_kits::cli::mcp::Store { usage: MCP_STORE_USAGE, kits, resources }
 }
 
 fn mcp(args: Vec<String>) -> ExitCode {

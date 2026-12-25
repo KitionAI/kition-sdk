@@ -23,6 +23,7 @@ kition-http-guard = { path = "../kition-http-guard" }
 kition-kits = { path = "../kition-kits" }
 kition-kits-http = { path = "../kition-kits-http" }
 kition-kit-host = { path = "../kition-kit-host" }
+kition-resources = { path = "../kition-resources" }
 kition-kit-process-protocol = { path = "../kition-kit-process-protocol" }
 
 # Downloads: rustls with ring and the Mozilla roots built in (no OpenSSL, no system TLS library,

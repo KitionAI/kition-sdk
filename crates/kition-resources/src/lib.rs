@@ -1,0 +1,16 @@
+//! The files the kits bring that not every document needs (docs/standards/kit-resources.md): fonts,
+//! recordings, dictionaries. A kit's package lists them in its lock ([`Lock`], `resources.lock.json`),
+//! each with its SHA-256; a machine keeps them once for every kit in one folder, named by their
+//! content ([`Folder`]); and a host gets one that is not there from where the lock says it is
+//! ([`Fetches`], [`Source`]).
+//!
+//! Nothing here knows what a font is: a file is a path for the engine and people, a hash for the
+//! folder, and the lock's `about` for the engine alone.
+
+mod fetches;
+mod folder;
+mod lock;
+
+pub use fetches::{Fetches, Source, State};
+pub use folder::{Folder, sha256_of};
+pub use lock::{FILE_NAME, FORMAT, Install, License, Lock, LockedFile};

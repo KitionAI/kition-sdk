@@ -33,6 +33,7 @@ pub mod gateway;
 pub mod kit_files;
 pub mod mcp;
 pub mod page;
+pub mod resources;
 
 use std::sync::Arc;
 

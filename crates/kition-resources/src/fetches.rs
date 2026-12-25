@@ -1,0 +1,154 @@
+//! Getting the files that are not in the folder yet. A package brings a group of files (the faces of
+//! a family), so a package is what is downloaded, one at a time each: programs that want the same one
+//! wait for each other's (a lock on a file of its own), and requests in one program share a thread.
+//!
+//! A file that cannot be had is so for now only: asked for again a little later, it is tried again.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use crate::{Folder, Lock, LockedFile, sha256_of};
+
+/// Where the packages come from.
+pub trait Source: Send + Sync + 'static {
+    /// Writes each of `files`, which the package `from` (`<name>@<version>`) holds at their paths,
+    /// into the empty folder `into`, named [`LockedFile::name`]. Their bytes are checked afterwards;
+    /// a source with several places to ask gives up on one whose bytes are wrong (`checked`).
+    fn get(&self, from: &str, files: &[LockedFile], into: &Path, checked: &dyn Fn(&LockedFile, &Path) -> bool) -> Result<(), String>;
+}
+
+/// Where a file stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    /// It is in the folder.
+    Here,
+    /// It is on its way.
+    Coming,
+    /// It cannot be had now, and why: without a connection, or with a full disk. Asking again tries
+    /// again.
+    Unavailable(String),
+    /// No kit of this machine lists it: it is never got.
+    Unlisted,
+}
+
+/// How long a failed download is not tried again: a page that asks on every draw does not hammer a
+/// registry, and a person who reconnects does not notice.
+const PAUSE: Duration = Duration::from_secs(2);
+
+/// Gets files into a [`Folder`].
+#[derive(Clone)]
+pub struct Fetches(Arc<Inner>);
+
+struct Inner {
+    folder: Folder,
+    /// A folder on the same disk for what is not whole yet, and for the locks between programs.
+    tmp: PathBuf,
+    source: Box<dyn Source>,
+    packages: Mutex<HashMap<String, Package>>,
+    changed: Condvar,
+}
+
+enum Package {
+    Coming,
+    Failed(String, Instant),
+}
+
+impl Fetches {
+    pub fn new(folder: Folder, tmp: impl Into<PathBuf>, source: impl Source) -> Self {
+        Self(Arc::new(Inner { folder, tmp: tmp.into(), source: Box::new(source), packages: Mutex::default(), changed: Condvar::new() }))
+    }
+
+    #[must_use]
+    pub fn folder(&self) -> &Folder {
+        &self.0.folder
+    }
+
+    /// Where `file` of `lock` stands, at once; one that is not here is on its way from now on.
+    pub fn ask(&self, lock: &Lock, file: &LockedFile) -> State {
+        if self.0.folder.has(file) {
+            return State::Here;
+        }
+        let Some(from) = file.from.clone() else {
+            return State::Unavailable(format!("{} comes with the kit, and its package has not brought it: install the kit again", file.path));
+        };
+        let mut packages = self.0.packages();
+        match packages.get(&from) {
+            Some(Package::Coming) => return State::Coming,
+            Some(Package::Failed(why, at)) if at.elapsed() < PAUSE => return State::Unavailable(why.clone()),
+            _ => {}
+        }
+        packages.insert(from.clone(), Package::Coming);
+        drop(packages);
+        let files: Vec<LockedFile> = lock.files.iter().filter(|other| other.from.as_deref() == Some(&from)).cloned().collect();
+        let inner = Arc::clone(&self.0);
+        let work = move || {
+            let got = inner.get(&from, &files);
+            let mut packages = inner.packages();
+            match got {
+                Ok(()) => packages.remove(&from),
+                Err(why) => packages.insert(from, Package::Failed(why, Instant::now())),
+            };
+            drop(packages);
+            inner.changed.notify_all();
+        };
+        std::thread::spawn(work);
+        State::Coming
+    }
+
+    /// Waits until `file` of `lock` is here or cannot be had, `limit` at most ([`State::Coming`] then).
+    pub fn wait(&self, lock: &Lock, file: &LockedFile, limit: Duration) -> State {
+        let until = Instant::now() + limit;
+        let mut state = self.ask(lock, file);
+        while state == State::Coming {
+            let packages = self.0.packages();
+            let from = file.from.as_deref().unwrap_or_default();
+            state = match packages.get(from) {
+                Some(Package::Coming) => {
+                    let left = until.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return State::Coming;
+                    }
+                    drop(self.0.changed.wait_timeout(packages, left).unwrap_or_else(PoisonError::into_inner));
+                    continue;
+                }
+                Some(Package::Failed(why, _)) => State::Unavailable(why.clone()),
+                None if self.0.folder.has(file) => State::Here,
+                None => State::Unavailable(format!("{} is not in {from}", file.path)),
+            };
+        }
+        state
+    }
+}
+
+impl Inner {
+    fn packages(&self) -> MutexGuard<'_, HashMap<String, Package>> {
+        self.packages.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Brings `files` of the package `from` into the folder, unless another program did meanwhile.
+    fn get(&self, from: &str, files: &[LockedFile]) -> Result<(), String> {
+        std::fs::create_dir_all(&self.tmp).map_err(|error| format!("cannot write {}: {error}", self.tmp.display()))?;
+        let key = &sha256_of(from.as_bytes())[..16];
+        // Held until the end of the download; the system lets go of it when the program dies.
+        let lock_file = self.tmp.join(format!("resource-{key}.lock"));
+        let held = File::create(&lock_file).map_err(|error| format!("cannot write {}: {error}", lock_file.display()))?;
+        held.lock().map_err(|error| format!("cannot lock {}: {error}", lock_file.display()))?;
+        let missing: Vec<LockedFile> = files.iter().filter(|file| !self.folder.has(file)).cloned().collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        // One name for each package: what a program that died left is taken away by the next.
+        let work = self.tmp.join(format!("resource-{key}"));
+        let _ = std::fs::remove_dir_all(&work);
+        std::fs::create_dir_all(&work).map_err(|error| format!("cannot write {}: {error}", work.display()))?;
+        let checked = |file: &LockedFile, at: &Path| std::fs::read(at).is_ok_and(|bytes| sha256_of(&bytes) == file.sha256);
+        let got = self.source.get(from, &missing, &work, &checked);
+        // Those that came are kept also when another of the package did not.
+        let placed = got.and_then(|()| missing.iter().map(|file| self.folder.place(&work.join(file.name()), file)).fold(Ok(()), Result::and));
+        let _ = std::fs::remove_dir_all(&work);
+        placed
+    }
+}

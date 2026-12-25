@@ -64,7 +64,7 @@ pub const PAGE_SESSION: Duration = Duration::from_secs(12 * 3600);
 /// How long a bootstrap is good for: once, and only this long.
 pub const BOOTSTRAP: Duration = Duration::from_secs(120);
 /// The prefixes `POST /api/v1/gateway/sign` signs.
-pub const SIGNED_FOR_PAGES: [&str; 2] = ["/kits-ui/", "/kit-files/"];
+pub const SIGNED_FOR_PAGES: [&str; 3] = ["/kits-ui/", "/kit-files/", "/resources/"];
 
 /// The gate for `token`: `GET /health` open, and signed URLs for `/kit-files/`, the bridge
 /// stream, the editor packages, the editor page and its bootstrap.
@@ -74,6 +74,7 @@ pub fn gate(token: &str) -> Result<ApiGate, EmptyToken> {
         .signable("/kit-files/")
         .signable(&format!("{API_PREFIX}/kits/bridge"))
         .signable("/kits-ui/")
+        .signable("/resources/")
         .signable("/page/")
         .signable(&format!("{API_PREFIX}{PAGE_SESSION_ROUTE}")))
 }
@@ -151,8 +152,8 @@ struct SignBody {
     path: String,
 }
 
-/// `POST /api/v1/gateway/sign {path}`: a signed URL path for `path` under `/kits-ui/` or
-/// `/kit-files/`, for a frame or a worker that cannot send the page's header. It is good for six
+/// `POST /api/v1/gateway/sign {path}`: a signed URL path for `path` under `/kits-ui/`,
+/// `/kit-files/` or `/resources/`, for a frame or a worker that cannot send the page's header. It is good for six
 /// to twelve hours, the same for every request in a six-hour window, so the browser's cache
 /// keeps a package across page loads.
 async fn sign(State(state): State<PageState>, _caller: RequireToken, JsonBody(body): JsonBody<SignBody>) -> ApiResult<Response> {
@@ -194,6 +195,7 @@ impl Activity {
 /// The gateway app over `kits` (whose workspace it serves) behind `gate`; `identity` is what
 /// `GET /api/v1/gateway` answers; `activity` hears every request but the health probe; `editors`
 /// is the host's store of editor packages (none: the page shows that no editor can be loaded);
+/// `resources` holds the files the editors' engines ask for (none: each brings its own);
 /// the editors' KDM states are kept in the workspace's document data (`.kition/data/`), with the
 /// store's writer lock while no other Kition holds it;
 /// `data` is the gateway's own folder for this workspace, outside it, where it keeps the person's
@@ -204,6 +206,7 @@ pub fn app(
     identity: Value,
     activity: Activity,
     editors: Option<Arc<dyn EditorStore>>,
+    resources: Option<Arc<dyn crate::resources::ResourceStore>>,
     data: Option<std::path::PathBuf>,
     host_token: Option<String>,
 ) -> Router {
@@ -242,6 +245,9 @@ pub fn app(
     }
     if let Some(store) = editors {
         app = app.nest_service(crate::editors::PREFIX, crate::editors::router(store));
+    }
+    if let Some(store) = resources {
+        app = app.nest_service(crate::resources::PREFIX, crate::resources::router(store));
     }
     let app = app.fallback(kition_http_guard::not_found).layer(axum::middleware::from_fn(move |request: Request, next: Next| {
         let activity = activity.clone();

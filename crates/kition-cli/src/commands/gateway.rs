@@ -42,6 +42,7 @@ use kition_cli::editors::{EditorFolder, Editors, GatewayEditors};
 use kition_cli::gateway::{self, LOCKFILE_FORMAT, Lockfile};
 use kition_cli::home::Home;
 use kition_cli::index::Source;
+use kition_cli::resources::{GatewayResources, Resources};
 use kition_kits_http::gateway::{API_PREFIX, Activity, PROTOCOL};
 use serde_json::{Value, json};
 
@@ -221,6 +222,11 @@ pub fn run(args: Vec<String>, store: kition_kits::cli::mcp::Store, source: Sourc
             Err(message) => return help::mistake(&["gateway"], message),
         }
     }
+    let resources = GatewayResources::new(
+        home.clone(),
+        builds.iter().map(|build| build.root.clone()).collect(),
+        Resources::new(&home, kition_cli::registry::configured()),
+    );
     let editors = GatewayEditors::new(Editors::new(kition_cli::store::Store::new(home.clone())).with_local(builds), source);
     let path = gateway::lockfile_path(&home, &canonical);
     if let Some(lock) = gateway::read(&path) {
@@ -244,7 +250,7 @@ pub fn run(args: Vec<String>, store: kition_kits::cli::mcp::Store, source: Sourc
         }
     };
     let data = gateway::data_dir(&home, &canonical);
-    let code = runtime.block_on(serve(prepared, options, canonical, path, editors, data, host));
+    let code = runtime.block_on(serve(prepared, options, canonical, path, editors, resources, data, host));
     runtime.shutdown_timeout(Duration::from_secs(1));
     code
 }
@@ -255,6 +261,7 @@ async fn serve(
     canonical: PathBuf,
     path: PathBuf,
     editors: GatewayEditors,
+    resources: GatewayResources,
     data: PathBuf,
     host: Option<String>,
 ) -> ExitCode {
@@ -319,7 +326,16 @@ async fn serve(
     });
     let activity = Activity::default();
     let kits = prepared.kits.clone();
-    let app = kition_kits_http::gateway::app(kits.clone(), gate, identity, activity.clone(), Some(std::sync::Arc::new(editors)), Some(data), host);
+    let app = kition_kits_http::gateway::app(
+        kits.clone(),
+        gate,
+        identity,
+        activity.clone(),
+        Some(std::sync::Arc::new(editors)),
+        Some(std::sync::Arc::new(resources)),
+        Some(data),
+        host,
+    );
     println!("{}", announcement("gateway-ready", &lock, &path));
     let _ = std::io::Write::flush(&mut std::io::stdout());
     eprintln!("kition gateway: serving {} at {} (pid {})", lock.workspace, lock.url, lock.pid);

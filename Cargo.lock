@@ -1231,6 +1231,7 @@ dependencies = [
  "kition-kits-http",
  "kition-media-assembly",
  "kition-package",
+ "kition-resources",
  "rand 0.9.5",
  "semver",
  "serde",
@@ -1307,6 +1308,7 @@ dependencies = [
  "kition-kit-host",
  "kition-kit-server",
  "kition-package",
+ "kition-resources",
  "png 0.17.16",
  "serde_json",
  "tokio",
@@ -1376,6 +1378,7 @@ dependencies = [
  "kition-kdm",
  "kition-kit-process-protocol",
  "kition-package",
+ "kition-resources",
  "landlock",
  "rand 0.9.5",
  "seccompiler",
@@ -1444,6 +1447,7 @@ dependencies = [
  "kition-kit-process-protocol",
  "kition-office-core",
  "kition-package",
+ "kition-resources",
  "rand 0.9.5",
  "serde",
  "serde_json",
@@ -1931,6 +1935,17 @@ dependencies = [
  "kition-kdm",
  "serde_json",
  "zip",
+]
+
+[[package]]
+name = "kition-resources"
+version = "0.2.12"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]

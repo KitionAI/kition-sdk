@@ -97,7 +97,7 @@ pub fn router(store: Arc<dyn EditorStore>) -> Router {
     Router::new().fallback(serve).with_state(store)
 }
 
-fn status(code: StatusCode) -> Response {
+pub(crate) fn status(code: StatusCode) -> Response {
     let mut response = code.into_response();
     response.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     response
@@ -196,7 +196,7 @@ fn etag(metadata: &std::fs::Metadata) -> String {
     format!("\"{:x}-{modified:x}\"", metadata.len())
 }
 
-fn answer(method: &Method, request: &HeaderMap, file: std::fs::File, path: &Path, metadata: &std::fs::Metadata, local: bool) -> Response {
+pub(crate) fn answer(method: &Method, request: &HeaderMap, file: std::fs::File, path: &Path, metadata: &std::fs::Metadata, local: bool) -> Response {
     let size = metadata.len();
     let tag = etag(metadata);
     let mut headers = HeaderMap::new();

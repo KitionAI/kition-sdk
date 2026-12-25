@@ -319,6 +319,12 @@ pub fn download_bounded(registries: &Registries, package: &str, version: &str, l
     fetch(registries, package, version, Bytes::AtMost(limit), integrity, to, &mut |_| {})
 }
 
+/// Downloads `package` at `version` to `to` from `registry` alone, at most `limit` bytes. Nothing says
+/// which bytes are right: the caller checks each file it takes out (the kits' resources).
+pub fn download_unchecked(registry: &str, package: &str, version: &str, limit: u64, to: &Path) -> Result<(), String> {
+    download_from(&format!("{registry}{}", tarball_path(package, version)), Bytes::AtMost(limit), to, &mut |_| {})
+}
+
 /// How many bytes a download must have.
 #[derive(Clone, Copy)]
 enum Bytes {

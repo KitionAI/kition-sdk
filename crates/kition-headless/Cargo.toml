@@ -17,6 +17,7 @@ kition-kit-host = { path = "../kition-kit-host" }
 kition-kit-server = { path = "../kition-kit-server" }
 # `template_ready` writes and reads template packages.
 kition-package = { path = "../kition-package" }
+kition-resources = { path = "../kition-resources" }
 serde_json = { workspace = true }
 png = "0.17"
 # `agent_ready::workspace_only` drives a launched kit through kition-kit-host.

@@ -137,6 +137,7 @@ fn fixture_with<T>(before: impl FnOnce(&std::path::Path) -> T) -> (Fixture, T) {
         identity,
         kition_kits_http::gateway::Activity::default(),
         Some(store.clone()),
+        None,
         Some(data.clone()),
         None,
     );

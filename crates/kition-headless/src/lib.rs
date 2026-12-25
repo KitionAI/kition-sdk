@@ -23,6 +23,7 @@
 
 pub mod agent_ready;
 mod folder;
+mod package_files;
 pub mod template_ready;
 
 #[cfg(test)]
@@ -35,6 +36,8 @@ use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
+
+use package_files::{Missing, PackageFiles};
 
 use kition_kit::comments::CommentMembers;
 use kition_kit::dispatch::{self, Gate, Refusal, RefusalCode, Role};
@@ -428,6 +431,8 @@ pub struct Headless<D> {
     id_prefixes: Option<kition_kit::schema::IdPrefixes>,
     /// The fonts the host lent this process (engine contract E9b).
     fonts: LentFonts,
+    /// The files the kit brings (engine contract E9c).
+    resources: Arc<PackageFiles>,
     _doc: PhantomData<fn() -> D>,
 }
 
@@ -522,18 +527,17 @@ impl LentFonts {
 /// the stand-ins an engine tries for one family.
 const FONT_ROUNDS: usize = 16;
 
-/// Reads the files the kit brings from the `resources/` folder beside its executable
-/// ([`KitDocument::read_package_resources`], engine contract E9c).
-fn package_resources() -> Option<kition_kit::resources::Reader> {
-    package_resources_in(std::env::current_exe().ok()?.parent()?.join("resources"))
-}
-
 /// Reads the files of `folder`, by their paths there alone; `None` when there is no such folder.
 fn package_resources_in(folder: std::path::PathBuf) -> Option<kition_kit::resources::Reader> {
     folder.is_dir().then(|| -> kition_kit::resources::Reader {
         Arc::new(move |path| kition_kit::resources::is_path(path).then(|| std::fs::read(folder.join(path)).ok()).flatten())
     })
 }
+
+/// How long a command, an export or an opening waits for the files it needs that are on their way.
+const RESOURCES_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long a preview does: its request itself has 30 seconds (Kit Process Protocol section 11).
+const PREVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// The most bytes one lent font file may have: a font collection larger than this is not read.
 const LENT_FONT_LIMIT: u64 = 256 << 20;
@@ -748,6 +752,7 @@ const NAMES_FILES: &str = "commands that name files are not available to the age
 /// each `command` operation of `model.batch`, and every step a kit's own batch, macro, or script
 /// command dispatches through [`kition_kit::dispatch::may_run`] while either runs. It holds the
 /// document's commands as they were when the call began.
+#[derive(Clone)]
 struct CommandGate {
     role: Role,
     commands: Vec<KitCommand>,
@@ -1086,8 +1091,10 @@ fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, RpcError>
 
 impl<D: KitDocument + Send + 'static> Headless<D> {
     pub fn new(kit: KitInfo) -> Self {
-        if let Some(read) = package_resources() {
-            D::read_package_resources(read);
+        let resources = Arc::new(PackageFiles::beside_the_executable());
+        if resources.any() {
+            let files = Arc::clone(&resources);
+            D::read_package_resources(Arc::new(move |path| files.read(path)));
         }
         Self {
             kit,
@@ -1103,6 +1110,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             file_identity: None,
             id_prefixes: None,
             fonts: LentFonts::default(),
+            resources,
             _doc: PhantomData,
         }
     }
@@ -1136,13 +1144,44 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     }
 
     /// Has the host lend what `commands` on document `index` need while they run
-    /// (`KitDocument::command_fonts`), before any of them does.
-    fn borrow_command_fonts<'a>(&mut self, index: usize, commands: impl IntoIterator<Item = (&'a str, &'a Value)>) {
-        let Some(open) = self.docs.get_mut(index) else { return };
+    /// (`KitDocument::command_fonts`), before any of them does, and gives the engine the files of the
+    /// kit's package they need. One that measures text and cannot have its files is refused: it would
+    /// store places that are wrong wherever the files are there.
+    fn borrow_command_fonts<'a>(&mut self, index: usize, commands: impl IntoIterator<Item = (&'a str, &'a Value)>) -> Result<(), RpcError> {
+        let Some(open) = self.docs.get_mut(index) else { return Ok(()) };
         let uses: Vec<_> = commands.into_iter().flat_map(|(command, params)| open.doc.command_fonts(command, params)).collect();
-        if !uses.is_empty() && self.fonts.lend::<D>(self.host.as_ref(), &uses) {
+        if uses.is_empty() {
+            return Ok(());
+        }
+        if self.fonts.lend::<D>(self.host.as_ref(), &uses) {
             open.doc.resources_came();
         }
+        self.resources
+            .settle(self.host.as_ref(), &mut open.doc, RESOURCES_WAIT)
+            .map(|_| ())
+            .map_err(|missing| missing.error("the document was not changed"))
+    }
+
+    /// Runs `read`, which changes nothing, on document `index`, and again each time it asked for a
+    /// file of the kit's package that then came: what it drew or wrote without it is not answered.
+    /// Answers with the last try what it still lacks.
+    fn with_resources<T>(
+        &mut self,
+        index: usize,
+        limit: std::time::Duration,
+        mut read: impl FnMut(&mut D) -> Result<T, RpcError>,
+    ) -> Result<(T, Option<Missing>), RpcError> {
+        let document = || RpcError::kit(ErrorReason::DocumentNotFound);
+        let mut answer = read(&mut self.docs.get_mut(index).ok_or_else(document)?.doc)?;
+        for _ in 0..FONT_ROUNDS {
+            let open = self.docs.get_mut(index).ok_or_else(document)?;
+            match self.resources.settle(self.host.as_ref(), &mut open.doc, limit) {
+                Ok(false) => break,
+                Ok(true) => answer = read(&mut open.doc)?,
+                Err(missing) => return Ok((answer, Some(missing))),
+            }
+        }
+        Ok((answer, None))
     }
 
     /// The object model's methods (`KitBackend::model`).
@@ -1186,7 +1225,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         self.lend_for(file.as_deref());
         if method == "model.batch" {
             self.read_id_prefixes(index);
-            self.borrow_command_fonts(index, batch_fonts_asked(&params));
+            self.borrow_command_fonts(index, batch_fonts_asked(&params))?;
         }
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         let answer = match method {
@@ -1397,6 +1436,9 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     fn read(&self, file: &str, name: &str) -> Result<(D, String), RpcError> {
         let read = self.host()?.read(file)?;
         self.lend_for(Some(file));
+        // What the engine measures text with while it reads the file is there before it does.
+        let first = D::package_resources_to_open(name, &read.bytes);
+        self.resources.give::<D>(self.host.as_ref(), &first, RESOURCES_WAIT).map_err(|missing| missing.error("the file was not opened"))?;
         let doc = D::open(name, &read.bytes).map(hosted).map_err(|message| RpcError::kit_detail(ErrorReason::UnsupportedFormat, message))?;
         Ok((doc, read.version))
     }
@@ -1508,20 +1550,34 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             ));
         }
         self.lend_for(open.file.as_deref());
-        self.borrow_command_fonts(index, [(command, &params)]);
+        self.borrow_command_fonts(index, [(command, &params)])?;
         let run_as = self.run_as;
+        // A file written or drawn without a font it needs is a wrong one: it is made again with it.
+        let writes_file = command.starts_with("file.") && gate.allowed(command, &params).is_ok_and(|spec| !spec.mutates);
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         // Outputs nobody took are dropped, not kept for as long as the document is open.
         for output in std::mem::take(&mut open.outputs) {
             let _ = open.doc.take_output(&output, None);
         }
         let before = open.doc.revision();
-        let result = run_gated(gate, || match (acting, run_as) {
-            (Acting::Agent(label), Some(run_as)) => run_as(&mut open.doc, command, params, &agent_origin(label)),
-            // A host's change is no undo step in any history (Kit Process Protocol section 6, KitModel M12a).
-            (Acting::System(label), Some(run_as)) => run_as(&mut open.doc, command, params, &kition_kit::kdm::Origin::system(label)),
-            _ => open.doc.execute(command, params),
-        })?;
+        let run = |doc: &mut D| {
+            run_gated(gate.clone(), || match (acting, run_as) {
+                (Acting::Agent(label), Some(run_as)) => run_as(doc, command, params.clone(), &agent_origin(label)),
+                // A host's change is no undo step in any history (Kit Process Protocol section 6, KitModel M12a).
+                (Acting::System(label), Some(run_as)) => run_as(doc, command, params.clone(), &kition_kit::kdm::Origin::system(label)),
+                _ => doc.execute(command, params.clone()),
+            })
+        };
+        let result = if writes_file {
+            let (result, missing) = self.with_resources(index, RESOURCES_WAIT, run)?;
+            if let Some(missing) = missing {
+                return Err(missing.error("nothing was written"));
+            }
+            result
+        } else {
+            run(&mut open.doc)?
+        };
+        let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         if result["closed"] == true {
             self.docs.remove(index);
             return Ok(Executed { changed: false, result: Some(result) });
@@ -1889,7 +1945,11 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         let open = self.docs.get(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         self.lend_for(open.file.as_deref());
         let options = options.cloned().map(Value::Object).unwrap_or(Value::Object(Map::new()));
-        let bytes = open.doc.export(&format, &options).map_err(|message| RpcError::kit_detail(ErrorReason::UnsupportedFormat, message))?;
+        let write = |doc: &mut D| doc.export(&format, &options).map_err(|message| RpcError::kit_detail(ErrorReason::UnsupportedFormat, message));
+        let (bytes, missing) = self.with_resources(index, RESOURCES_WAIT, write)?;
+        if let Some(missing) = missing {
+            return Err(missing.error("nothing was exported"));
+        }
         let version = host.write(target, &bytes, None)?;
         Ok(Written { name: stat.name, version })
     }
@@ -1975,7 +2035,12 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         }
         let fit = |size: u32| ((f64::from(size) * scale).round() as u32).clamp(1, side);
         let (width, height) = (fit(w), fit(h));
-        let rgba = open.doc.render(0.0, 0.0, scale, width, height).map_err(RpcError::internal)?;
+        // A preview shows what there is; a file that did not come says so on standard error.
+        let (rgba, missing) =
+            self.with_resources(index, PREVIEW_WAIT, |doc| doc.render(0.0, 0.0, scale, width, height).map_err(RpcError::internal))?;
+        if let Some(missing) = missing {
+            eprintln!("{}: the preview is drawn without {missing}", self.kit.id);
+        }
         Ok(Screenshot { png: encode_png(&rgba, width, height)?, width, height })
     }
 
