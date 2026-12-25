@@ -26,12 +26,13 @@ export const kition = process.env.KITION_BINARY || path.join(repo, 'target/debug
 /**
  * The environment of every process: the home given, the index named (else kition's own), the
  * registries the person named (`KITION_NPM_REGISTRY`) kept, and no proxy for a loopback registry.
+ * `own` names another index and registry (a test that serves its own packages).
  */
-export function environment(home: string): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, KITION_HOME: home, KITION_INDEX: index }
-  const local = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(String(process.env.KITION_NPM_REGISTRY ?? ''))
+export function environment(home: string, own: { KITION_INDEX?: string; KITION_NPM_REGISTRY?: string } = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, KITION_HOME: home, KITION_INDEX: index, ...own }
+  const local = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(String(env.KITION_NPM_REGISTRY ?? ''))
   for (const key of Object.keys(env)) if ((local && /_proxy$/i.test(key)) || key.startsWith('KITION_KIT_')) delete env[key]
-  if (!index) delete env.KITION_INDEX
+  if (!env.KITION_INDEX) delete env.KITION_INDEX
   return env
 }
 
@@ -52,8 +53,8 @@ export function installKits(home: string, kits: string[]) {
 export type Gateway = { url: string; token: string; process: ChildProcessWithoutNullStreams; stderr: string[]; stop: () => Promise<void> }
 
 /** `kition gateway --workspace <workspace>` with `extra`: its address and token, once ready. */
-export async function startGateway(home: string, workspace: string, extra: string[] = []): Promise<Gateway> {
-  const child = spawn(kition, ['gateway', '--workspace', workspace, '--unified', ...extra], { env: environment(home), stdio: ['pipe', 'pipe', 'pipe'] })
+export async function startGateway(home: string, workspace: string, extra: string[] = [], env = environment(home)): Promise<Gateway> {
+  const child = spawn(kition, ['gateway', '--workspace', workspace, '--unified', ...extra], { env, stdio: ['pipe', 'pipe', 'pipe'] })
   const stderr: string[] = []
   readline.createInterface({ input: child.stderr }).on('line', (line) => stderr.push(line))
   const ready = await new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -80,8 +81,8 @@ export async function startGateway(home: string, workspace: string, extra: strin
 }
 
 /** The address `kition gateway url` prints for the page of `file` (a fresh bootstrap each time). */
-export function openUrl(home: string, workspace: string, file: string, review = false) {
-  const printed = spawnSync(kition, ['gateway', 'url', '--workspace', workspace, file, ...(review ? ['--review'] : [])], { env: environment(home), encoding: 'utf8' })
+export function openUrl(home: string, workspace: string, file: string, review = false, env = environment(home)) {
+  const printed = spawnSync(kition, ['gateway', 'url', '--workspace', workspace, file, ...(review ? ['--review'] : [])], { env, encoding: 'utf8' })
   if (printed.status !== 0) throw new Error(`kition gateway url: ${printed.stderr}`)
   return printed.stdout.trim()
 }
@@ -100,8 +101,8 @@ export class McpClient {
   private next = 1
   readonly stderr: string[] = []
 
-  constructor(home: string, workspace: string) {
-    this.child = spawn(kition, ['mcp', '--workspace', workspace, '--unified'], { env: environment(home), stdio: ['pipe', 'pipe', 'pipe'] })
+  constructor(home: string, workspace: string, extra: string[] = [], env = environment(home)) {
+    this.child = spawn(kition, ['mcp', '--workspace', workspace, '--unified', ...extra], { env, stdio: ['pipe', 'pipe', 'pipe'] })
     readline.createInterface({ input: this.child.stderr }).on('line', (line) => this.stderr.push(line))
     readline.createInterface({ input: this.child.stdout }).on('line', (line) => {
       const message = JSON.parse(line) as Record<string, unknown>
@@ -129,10 +130,16 @@ export class McpClient {
 
   /** `tools/call` of `name`: its structured answer, or a thrown error with its text. */
   async call(name: string, args: Record<string, unknown>) {
+    return (await this.answer(name, args)).structured
+  }
+
+  /** `tools/call` of `name`: its structured answer and its pictures (base64), or a thrown error with its text. */
+  async answer(name: string, args: Record<string, unknown>) {
     const answer = await this.request('tools/call', { name, arguments: args })
-    const result = answer.result as { isError?: boolean; content?: Array<{ text?: string }>; structuredContent?: Record<string, unknown> } | undefined
+    const result = answer.result as { isError?: boolean; content?: Array<{ type?: string; text?: string; data?: string }>; structuredContent?: Record<string, unknown> } | undefined
     if (!result || result.isError) throw new Error(`${name}: ${JSON.stringify(answer)}`)
-    return result.structuredContent ?? JSON.parse(result.content?.find((part) => part.text)?.text ?? '{}')
+    const structured = result.structuredContent ?? JSON.parse(result.content?.find((part) => part.text)?.text ?? '{}')
+    return { structured, images: (result.content ?? []).filter((part) => part.type === 'image').map((part) => part.data ?? '') }
   }
 
   stop() {

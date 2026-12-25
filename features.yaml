@@ -3109,7 +3109,7 @@ features:
     priority: P0
     status: has
     paths: [crates/kition-resources/**, crates/kition-cli/src/resources.rs, crates/kition-cli/src/commands/resources.rs, crates/kition-kit-host/src/resources.rs, crates/kition-kits-http/src/resources.rs, crates/kition-headless/src/package_files.rs, packages/kit-editor/src/engine/packageResources.ts, packages/kit-editor/src/resourceNotices.ts, packages/embed/src/mount.ts, tools/resources.mjs, tools/resource-kinds.json, docs/standards/kit-resources.md]
-    cases: [sdk.resources.shared/fetches, sdk.resources.shared/npm, sdk.resources.shared/home, sdk.resources.shared/program, sdk.resources.shared/lock, sdk.resources.shared/told]
+    cases: [sdk.resources.shared/fetches, sdk.resources.shared/npm, sdk.resources.shared/home, sdk.resources.shared/program, sdk.resources.shared/lock, sdk.resources.shared/told, sdk.resources.shared/e2e]
     since: "2026-12-24"
 
   - id: sdk.file.container

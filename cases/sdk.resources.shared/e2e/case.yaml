@@ -1,0 +1,26 @@
+format: 1
+id: sdk.resources.shared/e2e
+feature: sdk.resources.shared
+intent: >-
+  With Design's editor and Table's program built beside this checkout and installed into an empty Kition home
+  from a registry of the test's own, a real kition gateway and a real kition mcp: both want the same fonts at the
+  same moment and each package is downloaded once and each file kept once, and with every file there Design
+  stores the same boxes and Table draws the same picture; without a connection Table names the file it lacks and
+  still reads, an SVG with Chinese text is not taken in and the editor says why, and both are done once the
+  connection is back; an import waits for a file that is slow and stores what it stores with the file there;
+  Korean typed by hand without its font is saved, the editor says so, and the next opening stores the box
+  measured with the font; a new version of a kit with the same lock downloads none of its files.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: examples/gateway-page/e2e/resources.e2e.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, test:gateway:resources]
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 600
