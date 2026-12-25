@@ -4,14 +4,14 @@
 //! before the network is gone, and remove what no kit lists any more.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use kition_cli::resources::{KitLock, Resources, kit_locks};
 use kition_cli::store::Store;
 use kition_resources::registry::{self, Registries};
-use kition_resources::{Lock, LockedFile};
+use kition_resources::{Folder, Lock, LockedFile};
 use serde_json::{Value, json};
 
 use super::{Args, bytes, help};
@@ -75,24 +75,8 @@ fn locks(store: &Store) -> Vec<(String, Lock)> {
         .collect()
 }
 
-/// The files of the home's folder: name and size. What is still being written is none of them.
-fn held(store: &Store) -> Vec<(PathBuf, String, u64)> {
-    let mut files: Vec<(PathBuf, String, u64)> = std::fs::read_dir(store.home().resources())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let meta = entry.metadata().ok().filter(std::fs::Metadata::is_file)?;
-            (!name.starts_with('.')).then(|| (entry.path(), name, meta.len()))
-        })
-        .collect();
-    files.sort();
-    files
-}
-
 fn list(store: &Store, json: bool) -> ExitCode {
-    let held = held(store);
+    let held = Folder::new(store.home().resources()).files();
     // One row for each file, however many kits list it, by what it is called and what it is.
     let mut rows: BTreeMap<(String, String), (u64, BTreeSet<String>)> = BTreeMap::new();
     for (kit, lock) in locks(store) {
@@ -101,12 +85,12 @@ fn list(store: &Store, json: bool) -> ExitCode {
         }
     }
     let listed: BTreeSet<String> = rows.keys().map(|(_, name)| name.clone()).collect();
-    let here = |name: &str, size: u64| held.iter().any(|(_, held, length)| held == name && *length == size);
+    let here = |name: &str, size: u64| held.iter().any(|(held, _, length)| held == name && *length == size);
     let mut files: Vec<Value> = rows
         .iter()
         .map(|((path, name), (size, kits))| json!({ "path": path, "file": name, "size": size, "here": here(name, *size), "kits": kits }))
         .collect();
-    for (_, name, size) in held.iter().filter(|(_, name, _)| !listed.contains(name)) {
+    for (name, _, size) in held.iter().filter(|(name, _, _)| !listed.contains(name)) {
         files.push(json!({ "path": null, "file": name, "size": size, "here": true, "kits": [] }));
     }
     let folder = store.home().resources();
@@ -186,7 +170,8 @@ fn clean(store: &Store) -> ExitCode {
         }
     }
     let (mut removed, mut size) = (0, 0);
-    for (path, name, length) in held(store).into_iter().filter(|(_, name, _)| !listed.contains(name)) {
+    let folder = Folder::new(store.home().resources());
+    for (name, path, length) in folder.files().into_iter().filter(|(name, _, _)| !listed.contains(name)) {
         match std::fs::remove_file(&path) {
             Ok(()) => (removed, size) = (removed + 1, size + length),
             Err(error) => return fail(format!("cannot remove {name}: {error}")),
@@ -200,7 +185,7 @@ fn clean(store: &Store) -> ExitCode {
 pub fn copy_to(store: &Store, registries: &Registries, lock: &Lock, out: &Path) -> Result<(), String> {
     let resources = Resources::new(store.home(), registries.clone());
     resources.bring(lock, &resources.missing(lock, true), LIMIT)?;
-    kition_resources::Folder::new(out).take(resources.fetches().folder(), lock).map(|_| ())
+    Folder::new(out).take(resources.fetches().folder(), lock).map(|_| ())
 }
 
 /// Gets what comes with the kit `name` installed in `folder`. One that cannot be had is said, and the

@@ -221,9 +221,9 @@ export type InitializeParams = {
   ui?: KitUiConfig
   /**
    * Where the host keeps the files kits bring (their fonts), once for every kit: the URL of a folder,
-   * ending in `/`, of files named by their content, `<sha256>.<extension>`. The host answers `503` with
-   * why as text while a file cannot be had, and the kit asks again later. Absent: the kit reads those of
-   * its own package.
+   * ending in `/`, of files by their kind and content, `<kind>/<sha256>.<extension>`. The host answers
+   * `503` with why as text while a file cannot be had, and the kit asks again later. Absent: the kit
+   * reads those of its own package.
    */
   resources?: string
 }

@@ -1,7 +1,7 @@
 //! The kits' resources in the kition home (docs/standards/kit-resources.md): `resources/` holds them
-//! once for every kit, each named by its content, and a kit's `resources.lock.json` says which it may
-//! ask for. One that is not there comes from the npm package its lock names, from the registries the
-//! kits come from (`kition_resources::registry`).
+//! once for every kit, in a folder for each kind and named by their content, and a kit's
+//! `resources.lock.json` says which it may ask for. One that is not there comes from the npm package
+//! its lock names, from the registries the kits come from (`kition_resources::registry`).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -166,7 +166,7 @@ mod tests {
             if !self.0.exists() {
                 return Err("no connection".to_owned());
             }
-            std::fs::write(into.join(files[0].name()), b"a face").map_err(|error| error.to_string())
+            std::fs::write(into.join(&files[0].sha256), b"a face").map_err(|error| error.to_string())
         }
     }
 
@@ -177,7 +177,7 @@ mod tests {
         let online = dir.path().join("online");
         let resources = Resources::over(Fetches::new(Folder::new(home.resources()), home.tmp(), Fake(online.clone())));
         let gateway = GatewayResources::new(home.clone(), Vec::new(), resources);
-        let name = format!("{}.ttf", sha256_of(b"a face"));
+        let name = format!("fonts/{}.ttf", sha256_of(b"a face"));
         assert!(matches!(gateway.get(&name), Resource::Unlisted), "no kit is installed");
 
         let editor = home.kits().join("note").join(crate::editors::UI_FOLDER).join("0.1.0");
@@ -194,6 +194,6 @@ mod tests {
         std::thread::sleep(Duration::from_millis(2100));
         let Resource::Here(path) = gateway.get(&name) else { panic!("it is here once it can be had") };
         assert_eq!(std::fs::read(path).unwrap(), b"a face");
-        assert!(matches!(gateway.get(&format!("{}.ttf", "0".repeat(64))), Resource::Unlisted));
+        assert!(matches!(gateway.get(&format!("fonts/{}.ttf", "0".repeat(64))), Resource::Unlisted));
     }
 }

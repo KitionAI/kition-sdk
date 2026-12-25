@@ -1,5 +1,5 @@
 //! The files the kits bring that not every document needs, for the editor pages:
-//! `GET /resources/<sha256>.<extension>`, the same name in every kit and every version, so a browser
+//! `GET /resources/<kind>/<sha256>.<extension>`, the same name in every kit and every version, so a browser
 //! keeps one copy for all of them. A file the machine does not have yet is got when it is asked for;
 //! the request is answered once it is there.
 //!
@@ -32,18 +32,19 @@ pub enum Resource {
 
 /// The host's folder of resources.
 pub trait ResourceStore: Send + Sync + 'static {
-    /// The file named `name` (`<sha256>.<extension>`), got first when it is not there; waits for it.
+    /// The file named `name` (`<kind>/<sha256>.<extension>`), got first when it is not there; waits for it.
     fn get(&self, name: &str) -> Resource;
 }
 
 /// The router serving `store` at its root; mount it at [`PREFIX`].
 pub fn router(store: Arc<dyn ResourceStore>) -> Router {
-    Router::new().route("/{name}", get(serve)).with_state(store)
+    Router::new().route("/{kind}/{file}", get(serve)).with_state(store)
 }
 
-/// Whether `name` is a SHA-256 and an extension: nothing else is looked for.
-fn plain(name: &str) -> bool {
-    name.split_once('.').is_some_and(|(hash, extension)| {
+/// Whether `kind` is a plain word and `file` a SHA-256 and an extension: nothing else is looked for.
+fn plain(kind: &str, file: &str) -> bool {
+    let word = !kind.is_empty() && kind.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
+    word && file.split_once('.').is_some_and(|(hash, extension)| {
         hash.len() == 64
             && hash.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
             && !extension.is_empty()
@@ -51,11 +52,11 @@ fn plain(name: &str) -> bool {
     })
 }
 
-async fn serve(State(store): State<Arc<dyn ResourceStore>>, Path(name): Path<String>, request: Request) -> Response {
-    if !plain(&name) {
+async fn serve(State(store): State<Arc<dyn ResourceStore>>, Path((kind, file)): Path<(String, String)>, request: Request) -> Response {
+    if !plain(&kind, &file) {
         return crate::editors::status(StatusCode::NOT_FOUND);
     }
-    let found = tokio::task::spawn_blocking(move || match store.get(&name) {
+    let found = tokio::task::spawn_blocking(move || match store.get(&format!("{kind}/{file}")) {
         Resource::Here(path) => {
             let opened = std::fs::File::open(&path).and_then(|file| file.metadata().map(|metadata| (file, metadata)));
             opened.map(|(file, metadata)| Some((file, path, metadata))).map_err(|error| error.to_string())
@@ -81,13 +82,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_hash_and_an_extension_is_looked_for() {
+    fn only_a_kind_with_a_hash_and_an_extension_is_looked_for() {
         let hash = "0f".repeat(32);
-        assert!(plain(&format!("{hash}.ttf")));
+        assert!(plain("fonts", &format!("{hash}.ttf")));
         for name in
             [hash.clone(), format!("{hash}."), format!("{hash}.t/f"), format!("{hash}.TTF"), format!("{}.ttf", "0F".repeat(32)), "../x.ttf".into()]
         {
-            assert!(!plain(&name), "{name}");
+            assert!(!plain("fonts", &name), "{name}");
+        }
+        for kind in ["", ".", "..", "../fonts", "fonts/inter", "Fonts", "%2e%2e"] {
+            assert!(!plain(kind, &format!("{hash}.ttf")), "{kind}");
         }
     }
 }

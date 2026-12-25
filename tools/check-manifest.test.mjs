@@ -677,7 +677,7 @@ describe('check-manifest resources (kit resources RS)', () => {
     listed('instruments/piano/piano.opus', PIANO, 'use', { id: 'CC0-1.0', text: 'instruments/piano/NOTICE.txt' }),
     listed('instruments/piano/NOTICE.txt', NOTICE, 'use'),
   ]
-  const named = (name) => `resources/${sha256({ font: FONT, piano: PIANO, ofl: OFL, notice: NOTICE }[name])}.${{ font: 'ttf', piano: 'opus' }[name] ?? 'txt'}`
+  const named = (name) => `resources/${['piano', 'notice'].includes(name) ? 'instruments' : 'fonts'}/${sha256({ font: FONT, piano: PIANO, ofl: OFL, notice: NOTICE }[name])}.${{ font: 'ttf', piano: 'opus' }[name] ?? 'txt'}`
   const good = { [named('font')]: FONT, [named('ofl')]: OFL, [named('piano')]: PIANO, [named('notice')]: NOTICE, 'sample/a.kgrid': 'x' }
   const check = ({ files = good, wasm = '', list = lock, resources = { kit: ['fonts/song'], use: ['instruments/piano'] } } = {}) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-resources-'))

@@ -142,9 +142,9 @@ usage: kition kit export <kit>[@<version>]... --out <folder> [--index <address o
 
 Writes the editors of kits for a web server of your own, for a page that shows them with KitionEmbed
 (@kition/sdk/embed): <folder>/<kit>-ui/ each, and once for all of them <folder>/resources/, the
-fonts and other files they use, each named by its content. Serve the folder as it is, on another
-origin than the page's; the page gives KitionEmbed the address of <kit>-ui/, and the editor finds
-resources/ beside it. Without a version it is the one in use here, else the newest. A <kit>-ui/ that
+fonts and other files they use, in a folder for each kind (fonts/) and named by their content. Serve
+the folder as it is, on another origin than the page's; the page gives KitionEmbed the address of
+<kit>-ui/, and the editor finds resources/ beside it. Without a version it is the one in use here, else the newest. A <kit>-ui/ that
 is there already is left alone, and its kit fails.
 ";
 
@@ -157,8 +157,9 @@ usage: kition resources <command> [options]
   clean                     remove the files that no installed kit lists
 
 The fonts, recordings and other files the kits bring that not every document needs. They are kept
-in KITION_HOME/resources once for all kits, each named by its content, and come by themselves: with
-a kit, or when a document first needs one. The folder may be copied to another machine as it is.
+in KITION_HOME/resources once for all kits, in a folder for each kind (fonts/) and named by their
+content, and come by themselves: with a kit, or when a document first needs one. `list` says which is
+which. The folder may be copied to another machine as it is.
 
 kition resources <command> --help for one command.
 ";

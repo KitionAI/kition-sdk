@@ -140,8 +140,9 @@ impl HostCall for Shop {
         Ok(match &mut *late {
             None => json!({"files": [{"path": path, "status": "unavailable", "detail": "no connection"}]}),
             Some(0) => {
-                std::fs::create_dir_all(self.folder.root()).unwrap();
-                std::fs::write(self.folder.path(&locked(path)), if path == SONG { BYTES } else { NOTES }).unwrap();
+                let at = self.folder.path(&locked(path));
+                std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+                std::fs::write(at, if path == SONG { BYTES } else { NOTES }).unwrap();
                 json!({"files": [{"path": path, "status": "here"}]})
             }
             Some(left) => {
@@ -188,8 +189,8 @@ fn detail(error: &RpcError) -> String {
     serde_json::to_string(error).unwrap()
 }
 
-/// The files are in the `resources/` folder beside the executable or in the machine's, named by their
-/// content: only one the lock lists is read, and only when its bytes are the lock's.
+/// The files are in the `resources/` folder beside the executable or in the machine's, by their kind
+/// and content: only one the lock lists is read, and only when its bytes are the lock's.
 #[test]
 fn what_a_kit_brings_is_read_from_the_folder_beside_it() {
     let root = scratch("package-resources");
@@ -197,8 +198,8 @@ fn what_a_kit_brings_is_read_from_the_folder_beside_it() {
     let files = PackageFiles::of(Some(lock()), &root.join("package"), Some(shared.clone()));
     assert_eq!(files.read(SONG), None);
     for folder in [&beside, &shared] {
-        std::fs::create_dir_all(folder).unwrap();
         let at = Folder::new(folder.clone()).path(&locked(SONG));
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(&at, b"gnos").unwrap();
         assert_eq!(files.read(SONG), None, "other bytes than the lock's");
         std::fs::write(&at, BYTES).unwrap();

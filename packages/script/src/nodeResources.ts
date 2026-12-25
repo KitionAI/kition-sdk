@@ -116,7 +116,7 @@ export class NodeResources {
   }
 
   private read({ path, sha256 }: LockedFile): Uint8Array | null {
-    const name = `${sha256}.${path.slice(path.lastIndexOf('.') + 1)}`
+    const name = `${path.slice(0, path.indexOf('/'))}/${sha256}.${path.slice(path.lastIndexOf('.') + 1)}`
     for (const folder of this.folders) {
       const file = join(folder, name)
       if (!existsSync(file)) continue

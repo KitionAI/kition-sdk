@@ -52,7 +52,7 @@ impl Home {
         self.root.join("kits")
     }
 
-    /// `resources/`: the kits' fonts and other such files, named by their content (`kition-resources`).
+    /// `resources/`: the kits' fonts and other such files, by their kind and content (`kition-resources`).
     pub fn resources(&self) -> PathBuf {
         self.root.join("resources")
     }

@@ -93,7 +93,7 @@ impl Registry {
 }
 
 fn file(home: &Path, bytes: &[u8]) -> std::path::PathBuf {
-    home.join("resources").join(format!("{}.ttf", sha256(bytes)))
+    home.join("resources/fonts").join(format!("{}.ttf", sha256(bytes)))
 }
 
 #[test]
@@ -113,6 +113,7 @@ fn what_a_kit_comes_with_is_got_once_for_all_kits_and_the_rest_when_asked_for() 
     assert_eq!(listed["files"][0]["path"], BOOK.1);
     assert_eq!((&listed["files"][0]["here"], &listed["files"][1]["here"]), (&json!(false), &json!(true)));
     assert_eq!(listed["files"][1]["kits"], json!(["note", "table"]));
+    assert_eq!(listed["files"][1]["file"], format!("fonts/{}.ttf", sha256(INTER)));
 
     let (ok, out, err) = registry.kition(home, &["resources", "fetch", "kit.note"]);
     assert!(ok, "{out}{err}");
@@ -194,7 +195,8 @@ fn editors_are_written_for_a_web_server_with_every_file_they_share_once() {
     };
     let mut files = [INTER, SERIF].map(|bytes| format!("{}.ttf", sha256(bytes))).to_vec();
     files.sort();
-    assert_eq!((names(&site), names(&site.join("resources"))), (vec!["note-ui".into(), "resources".into(), "table-ui".into()], files));
+    assert_eq!((names(&site), names(&site.join("resources/fonts"))), (vec!["note-ui".into(), "resources".into(), "table-ui".into()], files));
+    assert_eq!(names(&site.join("resources")), ["fonts"], "a folder for each kind");
     let (ok, _, err) = registry.kition(home.path(), &["kit", "export", "note", "--out", &folder]);
     assert!(!ok && err.contains("is there already"), "{err}");
 }

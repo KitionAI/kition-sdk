@@ -13,14 +13,14 @@
 //       Writes the kit's resources.lock.json, beside its kit.json: every file of its groups by its
 //       SHA-256. With --check it writes nothing and fails when the lock is not what it would write.
 //   node tools/resources.mjs folder --kit <repo> --out <dir>
-//       Writes <dir>/resources.lock.json and <dir>/resources/<sha256>.<extension>, every file of the
-//       lock: what a page and a program read when no host keeps the files for them.
+//       Writes <dir>/resources.lock.json and <dir>/resources/<kind>/<sha256>.<extension>, every file of
+//       the lock: what a page and a program read when no host keeps the files for them.
 //   node tools/resources.mjs packages --kit <repo> [--kit <repo> ...] --out <dir>
 //       Writes the npm package of each group those kits name, as the folder it is packed from:
 //       <dir>/resource-<kind>-<group>/ with package.json and the files at their paths. Kits that each
 //       have a group of one name in their own repository must have the same files in it.
 //   node tools/resources.mjs fetch --lock <resources.lock.json> [--lock ...] --out <dir>
-//       Writes <dir>/<sha256>.<extension>, every file those locks list, from the npm packages they
+//       Writes <dir>/<kind>/<sha256>.<extension>, every file those locks list, from the npm packages they
 //       name (KITION_NPM_REGISTRY, npm's registry setting, registry.npmjs.org, registry.npmmirror.com):
 //       for kit packages put together without a kit's repository.
 import { execFileSync } from 'node:child_process'
@@ -43,8 +43,14 @@ const LICENCE = /^(LICEN[CS]E|NOTICE|OFL|COPYING)(\.txt)?$/
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex')
-/** A file's name in a folder of files named by their content. */
-export const nameOf = (file) => `${file.sha256}.${file.path.slice(file.path.lastIndexOf('.') + 1)}`
+/** A file's name in a folder of resources: its kind, then its content (`fonts/29160a80….ttf`). */
+export const nameOf = (file) => `${file.path.slice(0, file.path.indexOf('/'))}/${file.sha256}.${file.path.slice(file.path.lastIndexOf('.') + 1)}`
+
+/** Writes `bytes` as `name` ({@link nameOf}) into the folder of resources `folder`. */
+function put(folder, name, bytes) {
+  fs.mkdirSync(path.join(folder, path.dirname(name)), { recursive: true })
+  fs.writeFileSync(path.join(folder, name), bytes)
+}
 
 /** Where the groups that are no kit's own come from. */
 export function fontsRoot(repo) {
@@ -108,7 +114,7 @@ export function writeFolder(repo, out, options = {}) {
   for (const file of lock.files) {
     const bytes = from.get(file.path)
     if (!bytes || sha256(bytes) !== file.sha256) throw new Error(`${file.path} is not the file ${LOCK_FILE} lists: write the lock again`)
-    fs.writeFileSync(path.join(folder, nameOf(file)), bytes)
+    put(folder, nameOf(file), bytes)
   }
   fs.writeFileSync(path.join(out, LOCK_FILE), textOf(lock))
   return lock.files.length
@@ -190,7 +196,7 @@ export async function fetchResources(locks, out, { from = registries(), fetchImp
       }
     }
     if (!read) throw new Error(`${name} could not be had (tried ${tried.join('; ')})`)
-    for (const file of read) fs.writeFileSync(path.join(out, file.name), file.bytes)
+    for (const file of read) put(out, file.name, file.bytes)
   }
   return files.length
 }

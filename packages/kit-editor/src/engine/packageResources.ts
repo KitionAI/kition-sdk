@@ -3,7 +3,7 @@
  * docs/standards/kit-resources.md): its fonts, the recordings of its instruments. The engine names a
  * file it needs and has not got by its path (`packageResources()`, `backgroundResources()`); the
  * `resources.lock.json` beside the kit's `kit.json` says which bytes that is; and the file is read under
- * the name of its content, `<sha256>.<extension>`, from the folder the host gives, which every kit
+ * its kind and content, `<kind>/<sha256>.<extension>`, from the folder the host gives, which every kit
  * shares, or from the package's own `resources/`. A document that needs no Chinese so never loads a
  * Chinese font, and is laid out as with every font loaded.
  *
@@ -70,8 +70,9 @@ export function parseLock(text: string): Map<string, LockedFile> {
   return files
 }
 
-/** The name of `file` in a folder of resources. */
-export const nameOf = (file: { path: string; sha256: string }) => `${file.sha256}.${file.path.slice(file.path.lastIndexOf('.') + 1)}`
+/** The name of `file` in a folder of resources: its kind, then its content (`fonts/29160a80….ttf`). */
+export const nameOf = (file: { path: string; sha256: string }) =>
+  `${file.path.slice(0, file.path.indexOf('/'))}/${file.sha256}.${file.path.slice(file.path.lastIndexOf('.') + 1)}`
 
 /** How long a file that could not be read is not asked for again (milliseconds): twice as long each time, to half a minute. */
 const RETRY_MS = 1000
@@ -81,7 +82,7 @@ export class PackageResources {
   /** The files that could not be had, by their paths: why, how often in a row, and when to ask again. */
   private readonly failed = new Map<string, { why: string; times: number; again: number }>()
 
-  /** `folder`: the URL of the folder of files named by their content. */
+  /** `folder`: the URL of the folder of resources, its files named by {@link nameOf}. */
   constructor(
     private readonly files: ReadonlyMap<string, LockedFile>,
     private readonly folder: URL,

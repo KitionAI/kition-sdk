@@ -64,7 +64,12 @@ async function world(name: string) {
   const resources = path.join(home, 'resources')
   return {
     registry, workspace, env, resources, indexUpTo,
-    held: () => (fs.existsSync(resources) ? fs.readdirSync(resources).filter((file) => !file.startsWith('.')).sort() : []),
+    /** The files of the home's folder, by their names in it: `fonts/<sha256>.ttf`. */
+    held: () =>
+      (fs.existsSync(resources) ? fs.readdirSync(resources, { recursive: true, withFileTypes: true }) : [])
+        .filter((entry) => entry.isFile() && !entry.name.startsWith('.'))
+        .map((entry) => path.relative(resources, path.join(entry.parentPath, entry.name)))
+        .sort(),
     /** `kition kit <args>`; the registry it asks is in this process, so nothing here may block. */
     kit: async (...args: string[]) => (await promisify(execFile)(kition, ['kit', ...args], { env })).stdout,
     async gateway() {
@@ -266,7 +271,7 @@ test('typing goes on without the font, says so, and the next opening measures it
   fs.writeFileSync(file, empty)
   const lock = JSON.parse(fs.readFileSync(path.join(repo, '../kition-design/resources.lock.json'), 'utf8')) as { files: Array<{ path: string; sha256: string }> }
   const interface_ = lock.files.filter(({ path: at }) => at.startsWith('fonts/inter/')).map(({ sha256 }) => sha256)
-  for (const name of everything) if (!interface_.includes(name.split('.')[0])) fs.rmSync(path.join(here.resources, name))
+  for (const name of everything) if (!interface_.includes(path.basename(name).split('.')[0])) fs.rmSync(path.join(here.resources, name))
   here.registry.online = false
   served = await here.gateway()
   await visit(async (page) => {

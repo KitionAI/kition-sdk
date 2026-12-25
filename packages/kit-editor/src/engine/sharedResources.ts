@@ -1,6 +1,6 @@
 /**
  * Where this page's host keeps the files the kits bring, once for every kit
- * (docs/standards/kit-resources.md): the URL of a folder of files named by their content, which the
+ * (docs/standards/kit-resources.md): the URL of a folder of files by their kind and content, which the
  * host gives in `ui/initialize` (`resources`). Without one, a kit reads those of its own package.
  */
 let folder: string | null = null

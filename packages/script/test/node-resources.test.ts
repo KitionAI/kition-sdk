@@ -47,8 +47,8 @@ let root: string
 let kit: string
 
 const keep = (folder: string, bytes: string, content = bytes) => {
-  mkdirSync(folder, { recursive: true })
-  writeFileSync(join(folder, `${sha256(bytes)}.ttf`), content)
+  mkdirSync(join(folder, 'fonts'), { recursive: true })
+  writeFileSync(join(folder, 'fonts', `${sha256(bytes)}.ttf`), content)
 }
 
 beforeEach(() => {

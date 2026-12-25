@@ -19,9 +19,9 @@ const SHARED = 'https://host.example/resources/'
 
 /** Engine contract E9c, the page's side: the files an engine asks for, read by their content. */
 describe('a lock', () => {
-  it('names each file by its content, with the integrity a browser checks', () => {
+  it('names each file by its kind and its content, with the integrity a browser checks', () => {
     const file = parseLock(LOCK).get('fonts/Song.ttf')!
-    expect(nameOf(file)).toBe(`${sha256(SONG)}.ttf`)
+    expect(nameOf(file)).toBe(`fonts/${sha256(SONG)}.ttf`)
     expect(integrityOf(file.sha256)).toBe(`sha256-${createHash('sha256').update(SONG).digest('base64')}`)
   })
 
@@ -39,7 +39,7 @@ describe('files read by their content', () => {
     const given: [string, number][] = []
     const add = (path: string, bytes: Uint8Array) => given.push([path, bytes[0]]) > 0
     const resources = new PackageResources(parseLock(LOCK), new URL(SHARED), add, (url) => new Promise((resolve) => waiting.set(url, resolve)))
-    const [latin, song] = [LATIN, SONG].map((bytes) => `${SHARED}${sha256(bytes)}.ttf`)
+    const [latin, song] = [LATIN, SONG].map((bytes) => `${SHARED}fonts/${sha256(bytes)}.ttf`)
     const done = resources.give(['fonts/Latin.ttf', 'fonts/Song.ttf'])
     expect([...waiting.keys()], 'both are being read').toEqual([latin, song])
     waiting.get(song)!({ bytes: SONG })
@@ -61,7 +61,7 @@ describe('files read by their content', () => {
       expect(read).toHaveBeenCalledTimes(tries)
       vi.advanceTimersByTime(resources.again(['fonts/Song.ttf'])!)
     }
-    expect(read).toHaveBeenLastCalledWith(`${SHARED}${sha256(SONG)}.ttf`, sha256(SONG))
+    expect(read).toHaveBeenLastCalledWith(`${SHARED}fonts/${sha256(SONG)}.ttf`, sha256(SONG))
     expect(add, 'the engine is never told that the font does not exist').not.toHaveBeenCalled()
     expect(resources.missing(['fonts/Song.ttf', 'fonts/Latin.ttf'])).toEqual([{ path: 'fonts/Song.ttf', why: 'no connection' }])
 
@@ -122,12 +122,12 @@ describe('a worker with an engine that asks for files of its package', () => {
 
   beforeEach(() => {
     posted = []
-    host = new Map([[`${sha256(LATIN)}.ttf`, LATIN]])
+    host = new Map([[`fonts/${sha256(LATIN)}.ttf`, LATIN]])
     read = []
     slow = new Map()
     vi.stubGlobal('fetch', async (url: string | URL) => {
-      const name = String(url).split('/').pop()!
-      if (name === 'resources.lock.json') return new Response(LOCK)
+      const name = String(url).split('/').slice(-2).join('/')
+      if (name.endsWith('/resources.lock.json')) return new Response(LOCK)
       read.push(String(url))
       await slow.get(name)
       const bytes = host.get(name)
@@ -169,15 +169,15 @@ describe('a worker with an engine that asks for files of its package', () => {
 
   it('reads a file from the host by its content, and its page finds it there too', async () => {
     const { files, manifest } = await opened('kit.packagedLatin', 'Report')
-    expect(read).toEqual([`${SHARED}${sha256(LATIN)}.ttf`])
+    expect(read).toEqual([`${SHARED}fonts/${sha256(LATIN)}.ttf`])
     expect(files.given).toEqual([['fonts/Latin.ttf', 1]])
     expect(await kitResourceAddress(manifest, 'fonts/Latin.ttf', SHARED)).toBe(read[0])
-    expect(await kitResourceAddress(manifest, 'fonts/Latin.ttf', null), "without a host's folder, its package's").toBe(new URL(`../resources/${sha256(LATIN)}.ttf`, base).href)
+    expect(await kitResourceAddress(manifest, 'fonts/Latin.ttf', null), "without a host's folder, its package's").toBe(new URL(`../resources/fonts/${sha256(LATIN)}.ttf`, base).href)
     expect(await kitResourceAddress(manifest, 'fonts/Other.ttf', SHARED)).toBeNull()
   })
 
   it('reads what the document needs before it is first laid out, and what a command needs before it runs, each once', async () => {
-    host.set(`${sha256(SONG)}.ttf`, SONG)
+    host.set(`fonts/${sha256(SONG)}.ttf`, SONG)
     const { files } = await opened('kit.packagedOnce', 'Report')
     expect(files.given).toEqual([['fonts/Latin.ttf', 1]])
     expect(files.laidOutWith.length).toBeGreaterThan(0)
@@ -185,13 +185,13 @@ describe('a worker with an engine that asks for files of its package', () => {
     await insert('中文')
     expect(files.atCommand, 'the engine had both when the command ran').toBe(2)
     await insert('更多')
-    expect(read).toEqual([LATIN, SONG].map((bytes) => `${SHARED}${sha256(bytes)}.ttf`))
+    expect(read).toEqual([LATIN, SONG].map((bytes) => `${SHARED}fonts/${sha256(bytes)}.ttf`))
   })
 
   it('goes on while a file is on its way, reads it once, and tells the document that it came', async () => {
     const { files } = await opened('kit.packagedSlow', 'Report')
     expect(files.came, 'once it opened').toEqual([1])
-    const name = `${sha256(SONG)}.ttf`
+    const name = `fonts/${sha256(SONG)}.ttf`
     host.set(name, SONG)
     let arrive = () => {}
     slow.set(name, new Promise((resolve) => (arrive = resolve)))
@@ -213,7 +213,7 @@ describe('a worker with an engine that asks for files of its package', () => {
     expect((await insert('更多', {}, { measured: true })).ok, 'also what is measured').toBe(true)
     expect(files.given.map(([file]) => file), 'the engine is not told the font does not exist').toEqual(['fonts/Latin.ttf'])
     const came = files.came.length
-    host.set(`${sha256(SONG)}.ttf`, SONG)
+    host.set(`fonts/${sha256(SONG)}.ttf`, SONG)
     self.dispatchEvent(new Event('online'))
     await vi.waitFor(() => expect(files.given.at(-1)).toEqual(['fonts/Song.ttf', 2]))
     expect(files.came.length).toBeGreaterThan(came)
@@ -223,7 +223,7 @@ describe('a worker with an engine that asks for files of its package', () => {
 
   it("reads it again by itself, without the browser's word that the connection is back", async () => {
     const { files } = await opened('kit.packagedRetry', '中文')
-    host.set(`${sha256(SONG)}.ttf`, SONG)
+    host.set(`fonts/${sha256(SONG)}.ttf`, SONG)
     await vi.waitFor(() => expect(files.given.at(-1)).toEqual(['fonts/Song.ttf', 2]), 4000)
   })
 
@@ -236,14 +236,14 @@ describe('a worker with an engine that asks for files of its package', () => {
     expect(await ask({ method: 'execute', command: 'file.export', params: { text: '中文' } })).toMatchObject({ ok: false, reason: 'resources-unavailable' })
     expect((await ask({ method: 'execute', command: 'file.inspect', params: { text: '中文' }, ...AGENT })).ok, 'what only reads the document is answered').toBe(true)
     expect((await insert('Q4', AGENT)).ok, 'what measures nothing runs').toBe(true)
-    host.set(`${sha256(SONG)}.ttf`, SONG)
+    host.set(`fonts/${sha256(SONG)}.ttf`, SONG)
     expect((await insert('中文', AGENT, { measured: true })).ok, 'and again once the font can be had').toBe(true)
     expect(files.atCommand).toBe(2)
   })
 
   it("has an agent's command wait for a font on its way, and the person's work go on meanwhile", async () => {
     const { files } = await opened('kit.packagedWaits', 'Report')
-    const name = `${sha256(SONG)}.ttf`
+    const name = `fonts/${sha256(SONG)}.ttf`
     host.set(name, SONG)
     let arrive = () => {}
     slow.set(name, new Promise((resolve) => (arrive = resolve)))
@@ -257,7 +257,7 @@ describe('a worker with an engine that asks for files of its package', () => {
 
   it('holds what a page asks after an edit back once for a font on its way, not each question; saves meanwhile, and answers an agent with the font', async () => {
     const { files } = await opened('kit.packagedSlow', 'Report')
-    const name = `${sha256(SONG)}.ttf`
+    const name = `fonts/${sha256(SONG)}.ttf`
     host.set(name, SONG)
     let arrive = () => {}
     slow.set(name, new Promise((resolve) => (arrive = resolve)))
@@ -279,14 +279,14 @@ describe('a worker with an engine that asks for files of its package', () => {
     const { files, answer } = await opened('kit.packagedImport', '中文', 'a.svg')
     expect(answer).toMatchObject({ ok: false, reason: 'resources-unavailable' })
     expect(files.atOpen).toBeUndefined()
-    host.set(`${sha256(SONG)}.ttf`, SONG)
+    host.set(`fonts/${sha256(SONG)}.ttf`, SONG)
     const again = await opened('kit.packagedImport', '中文', 'a.svg')
     expect(again.answer.ok).toBe(true)
     expect(again.files.atOpen).toBe(1)
   })
 
   describe('that nothing on the page waits for', () => {
-    const piano = `${sha256(PIANO)}.opus`
+    const piano = `instruments/${sha256(PIANO)}.opus`
     const background = () => posted.flatMap((message) => ('background' in message ? [message.background] : []))
     const times = () => read.filter((url) => url.endsWith(piano)).length
 
