@@ -140,6 +140,7 @@ describe('a worker whose package has a lock', () => {
   }
   const insert = (text: string, more: Partial<Extract<KitEngineRequest, { method: 'execute' }>> = {}, params: Record<string, unknown> = {}) => ask({ method: 'execute', command: 'text.insert', params: { text, ...params }, ...more })
   const AGENT = { origin: { kind: 'agent', principal: 'agent' } } as const
+  const held = () => posted.flatMap((message) => ('held' in message ? [message.held] : []))
   const missing = () => posted.flatMap((message) => ('missing' in message ? [message.missing] : [])).at(-1)
 
   it('reads a file from the host by its content, and its page finds it there too', async () => {
@@ -178,6 +179,7 @@ describe('a worker whose package has a lock', () => {
     const refused = await insert('中文', AGENT, { measured: true })
     expect(refused).toMatchObject({ ok: false, reason: 'resources-unavailable', error: expect.stringContaining('fonts/Song.ttf (kits.kition.ai cannot be reached)') })
     expect(files.atCommand, 'it did not run').toBeUndefined()
+    expect(held(), 'the page heard that it waited, and that it no longer does').toEqual([1, 0])
     expect(await ask({ method: 'execute', command: 'file.export', params: { text: '中文' } })).toMatchObject({ ok: false, reason: 'resources-unavailable' })
     expect((await insert('Q4', AGENT)).ok, 'what measures nothing runs').toBe(true)
     host.set(`${sha256(SONG)}.ttf`, SONG)

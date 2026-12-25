@@ -165,14 +165,16 @@ export type KitEngineResponse =
  * What the worker tells the page unasked: `lendFonts`,
  * the fonts it asks the host for (the page answers with a `KitFontsAnswer`); `resourcesCame`,
  * that the engine has something new to draw or play with, fonts the host lent (engine contract E9b) or
- * files of its package (E9c); `background`, the files of its package being read in the background; and
- * `missing`, those what it shows needs and that cannot be had for now, each with why.
+ * files of its package (E9c); `background`, the files of its package being read in the background;
+ * `missing`, those what it shows needs and that cannot be had for now, each with why; and `held`, how
+ * many requests wait for such files.
  */
 export type KitEngineEvent =
   | { lendFonts: { id: number; list: boolean; fontFamilies: KitFontUse[] } }
   | { resourcesCame: true }
   | { background: KitBackgroundResources }
   | { missing: KitMissingResource[] }
+  | { held: number }
 
 /**
  * The files of the kit's package read while the document is in use, by their paths in its `resources/`
@@ -222,6 +224,12 @@ export class KitEngine {
   background: KitBackgroundResources = { waiting: [], failed: [] }
   /** The files of the kit's package that what the document shows needs and that cannot be had for now; `onResources` tells when it changes. */
   missing: readonly KitMissingResource[] = []
+  /**
+   * What may not be done without files of the kit's package (`file.import`, which stores what it
+   * measures): how many requests wait for them now, and how many were refused because they did not come;
+   * `onResources` tells when it changes.
+   */
+  held: { readonly waiting: number; readonly refused: number } = { waiting: 0, refused: 0 }
   /**
    * Why the stored document data given to `open` did not come in (its snapshot does not open in
    * this engine, or its comments part could not be reconciled), or `null`: the stored data may be
@@ -310,6 +318,10 @@ export class KitEngine {
       this.missing = response.missing
       return this.tellResources()
     }
+    if ('held' in response) {
+      this.held = { ...this.held, waiting: response.held }
+      return this.tellResources()
+    }
     if ('resourcesCame' in response) {
       // The engine lays out with the new faces: what it measures and draws may have changed.
       void this.refreshInfo()
@@ -322,6 +334,10 @@ export class KitEngine {
     this.pending.delete(response.id)
     if (response.ok === true) return waiting.resolve(response.value)
     const failure = engineFailure(response)
+    if (failure instanceof KitEngineRefusal && failure.reason === RESOURCES_REASON) {
+      this.held = { ...this.held, refused: this.held.refused + 1 }
+      this.tellResources()
+    }
     // A premise plan's step that failed on its own stays that step's error.
     waiting.reject(response.step === undefined ? failure : new KitPlanStepError(response.step, response.command, failure))
   }

@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DATA_CONFLICT_CAPABILITY, isArrayBuffer, HOST_ORIGIN_LABEL, INVALID_PARAMS_REASON, KitRpcError, LEASE_HELD_REASON, ORIGIN_LABEL, OUTPUT_CHUNK_BYTES, type AiRunParams, type DocumentChangeBy, type KitLease } from '@kition/kit-ui-protocol'
 import type { Origin } from '@kition/kdm'
 import type { HostConnection } from './host'
-import type { KitAgentState, KitCallContext, KitEngine, KitEngineInfo } from './engine/kitEngine'
+import { type KitAgentState, type KitCallContext, KitEngine, type KitEngineInfo } from './engine/kitEngine'
 import type { KitCommand, KitModuleManifest } from './engine/kitModule'
 import { isFileChangedError, useKitDocument, type KitDocumentOptions, type KitRunOptions } from './engine/useKitDocument'
 import type { RasterRect } from './engine/rasterViewport'
@@ -19,6 +19,7 @@ import { KitModelError, type ModelErrorData } from './engine/kitModel'
 import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, UNSUPPORTED_REASON } from './engine/refusal'
 import { KitDraft, previewPng } from './engine/kitDraft'
 import type { DraftOrigin, DraftSummary } from '@kition/kit-ui-protocol'
+import { useResourceNotices } from './resourceNotices'
 import { kitLeases, notifyLeaseRefusal, type KitLeases, type LeaseOptions, type LeaseOutcome } from './lease'
 import { KIT_UI_CATALOGS } from './editor'
 import { createStrings } from './strings'
@@ -411,6 +412,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   const latestOptions = useRef(options)
   latestOptions.current = options
   const strings = useMemo(() => createStrings(KIT_UI_CATALOGS, host.init.locale), [host])
+  useResourceNotices(doc instanceof KitEngine ? doc : null, strings)
   // A kit that leases agent steps hears the document's leases from the start, so a step knows
   // who holds what before its first acquire.
   const leasesAgent = options.agentLeaseScope != null

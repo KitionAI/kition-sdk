@@ -92,4 +92,17 @@ describe('kitModuleCommands', () => {
     expect(commands[1].params).toBeNull()
     expect(commands[1].menu).toEqual([])
   })
+
+  it('counts what waits for files of the kit, and what was refused without them', async () => {
+    vi.stubGlobal('Worker', FakeWorker)
+    const engine = await KitEngine.open(manifest, 'a.test', new ArrayBuffer(3))
+    const worker = FakeWorker.last!
+    const told: unknown[] = []
+    engine.onResources(() => told.push(engine.held))
+    worker.onmessage?.({ data: { held: 1 } } as MessageEvent)
+    worker.reply = () => ({ ok: false, error: 'the document was not changed: Missing: fonts/a.ttf', reason: 'resources-unavailable' })
+    await expect(engine.execute('file.import', {})).rejects.toMatchObject({ reason: 'resources-unavailable' })
+    worker.onmessage?.({ data: { held: 0 } } as MessageEvent)
+    expect(told).toEqual([{ waiting: 1, refused: 0 }, { waiting: 1, refused: 1 }, { waiting: 0, refused: 1 }])
+  })
 })

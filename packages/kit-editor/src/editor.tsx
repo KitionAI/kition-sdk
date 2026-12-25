@@ -34,6 +34,7 @@ import { UiContext, UiProvider, useUi, warnUndeclared, type UiContextValue } fro
 import { HostButtons } from './HostButtons'
 import { CustomizeDialog } from './CustomizeDialog'
 import { RenderFailure } from './RenderFailure'
+import { KitEngineRefusal, RESOURCES_REASON } from './engine/refusal'
 
 export type KitSession<T> = ReturnType<typeof useKitSession<T>>
 export type KitTools = ReturnType<typeof useEngineTools>
@@ -86,6 +87,9 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     hostEditedAs: 'Edited by the app ({name})',
     agentLeaseHeld: "{name} is editing this part of the document, so the agent's edit was not made. Try again when they are done.",
     someone: 'Someone',
+    resourcesComing: 'Downloading fonts or other files this needs…',
+    resourcesRefused: 'Not done: the fonts or other files it needs could not be downloaded. The document is unchanged. Try again when you are online.',
+    resourcesLacking: 'Some fonts or other files of this document could not be downloaded. Similar fonts stand in for them until you are online.',
     viewOnly: 'View only',
     viewOnlyRefused: 'This document is view only',
     commentOnly: 'Can comment',
@@ -441,6 +445,9 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     hostEditedAs: '由应用编辑（{name}）',
     agentLeaseHeld: '{name} 正在编辑文档的这一部分，因此未执行 Agent 的编辑。请等其完成后再试。',
     someone: '有人',
+    resourcesComing: '正在下载所需的字体等文件…',
+    resourcesRefused: '未执行：所需的字体等文件无法下载。文档没有改动，请联网后重试。',
+    resourcesLacking: '此文档的部分字体等文件无法下载，联网之前先用相近的字体显示。',
     viewOnly: '仅查看',
     viewOnlyRefused: '此文档仅供查看',
     commentOnly: '可评论',
@@ -852,6 +859,8 @@ export function useKitEditorState<T>(
    */
   const report = useCallback<KitReport>((title, error) => {
     if (import.meta.env?.DEV) console.error(`[kit-editor] ${title}: ${errorText(error)}`)
+    // Told already, in the person's words (`useResourceNotices`).
+    if (error instanceof KitEngineRefusal && error.reason === RESOURCES_REASON) return undefined
     return latestReport.current ? latestReport.current(title, error) : toast('error', title, errorText(error))
   }, [])
   const { doc, change } = session

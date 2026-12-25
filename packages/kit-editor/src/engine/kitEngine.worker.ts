@@ -1638,12 +1638,18 @@ async function answer(id: number, request: KitEngineRequest, tries = 0) {
 /** Whether a request may not be made yet for a file on its way; after so many times it is, with what there is. */
 const lacksItsFiles = (request: KitEngineRequest, tries: number) => tries < FONT_ROUNDS && needsItsFiles(request) && wantedResources().length > 0
 
+/** How many requests wait for files of the package now. */
+let held = 0
+
 /** Answers a request once its files are there; the requests behind it do not wait, so the document stays in use. */
 async function waitThenAnswer(id: number, request: KitEngineRequest, tries: number) {
+  post({ held: ++held })
   try {
     await allResources('the document was not changed')
   } catch (error) {
     return refuse(id, error)
+  } finally {
+    post({ held: --held })
   }
   queue = queue.then(() => answer(id, request, tries))
 }
