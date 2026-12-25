@@ -67,6 +67,7 @@ fn print(font: &Description) {
     println!("    instances: &{:?},", font.instances);
     println!("    italic: {},", font.italic);
     println!("    other_width: {},", font.other_width);
+    println!("    full_width: {:?},", font.full_width);
     let ranges: Vec<String> = font.characters.iter().map(|(first, last)| format!("({first:#x}, {last:#x})")).collect();
     println!("    characters: &[");
     for line in ranges.chunks(8) {

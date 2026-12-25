@@ -29,6 +29,7 @@ fn packaged(file: &str, font: &TestFont) -> &'static PackagedFont {
         instances: instances.leak(),
         italic: about.italic,
         other_width: about.other_width,
+        full_width: about.full_width,
         characters: &about.characters,
     });
     assert_eq!(*about, *font);
@@ -182,6 +183,18 @@ fn a_font_is_described_as_its_file_says() {
     assert!(font.covers('C') && font.covers('中') && !font.covers('丮') && !font.covers('\u{0}'));
     assert!(describe("not.ttf", b"not a font").is_none());
     assert!(describe("two.ttc", &collection(&[TestFont::new("One"), TestFont::new("Two")])).is_none());
+}
+
+/// A document keeps the measure of a text typed before the font came, so it has to be the font's own.
+#[test]
+fn text_takes_the_width_the_font_will_give_it_before_it_came() {
+    let korean = TestFont::new("Batang").chars("A가나").advance(940);
+    let font = packaged("Batang.ttf", &korean);
+    assert_eq!(font.full_width, Some(940));
+    let rooms = ['가', '나', 'A', '\u{ffb1}'].map(|c| font.room_for(u32::from(c)));
+    assert_eq!(rooms, [940, 940, 500, 500]);
+    let latin = packaged("Sans.ttf", &TestFont::new("Sans"));
+    assert_eq!((latin.full_width, latin.room_for(0x4e2d)), (None, 1000));
 }
 
 /// The descriptions compiled in are those of the files in kition-fonts (`KITION_FONTS_DIR`, or the

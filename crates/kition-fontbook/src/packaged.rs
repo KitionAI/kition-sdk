@@ -36,6 +36,9 @@ pub struct PackagedFont {
     pub italic: bool,
     /// Condensed or expanded.
     pub other_width: bool,
+    /// The width nearly all of its characters of Chinese, Japanese and Korean share, in thousandths of
+    /// an em; `None` for a font without such.
+    pub full_width: Option<u16>,
     /// The characters it has, as ranges from first to last, in order.
     pub characters: &'static [(u32, u32)],
 }
@@ -56,10 +59,25 @@ impl PackagedFont {
         after.checked_sub(1).and_then(|at| self.characters.get(at)).is_some_and(|(_, last)| c <= *last)
     }
 
+    /// The room the character `c` takes in a text laid out before the font's file is there, in
+    /// thousandths of an em. For Chinese, Japanese and Korean it is the width the file has, so a
+    /// document that keeps the measure of a text typed meanwhile keeps the right one; half an em for
+    /// a letter of other scripts.
+    #[must_use]
+    pub fn room_for(&self, c: u32) -> u16 {
+        if is_full_width(c) { self.full_width.unwrap_or(1000) } else { 500 }
+    }
+
     /// The weight text of `weight` gets in this font: a variable one goes there.
     pub(crate) fn nearest_weight(&self, weight: u16) -> u16 {
         self.weights.map_or(self.weight, |(lightest, heaviest)| weight.clamp(lightest.min(heaviest), heaviest.max(lightest)))
     }
+}
+
+/// Whether `c` is one of the characters that fill a square in East Asian text, and emoji: from the
+/// Hangul Jamo on, without the half-width forms.
+fn is_full_width(c: u32) -> bool {
+    c >= 0x1100 && !(0xFF61..=0xFFDC).contains(&c)
 }
 
 /// The fonts of a kit's package and which of their files an engine has: it asks for a file once a
@@ -125,6 +143,7 @@ pub struct Description {
     pub instances: Vec<(String, u16)>,
     pub italic: bool,
     pub other_width: bool,
+    pub full_width: Option<u16>,
     pub characters: Vec<(u32, u32)>,
 }
 
@@ -134,7 +153,8 @@ impl PartialEq<PackagedFont> for Description {
             && self.size == font.size
             && (self.family.as_str(), self.legacy_family.as_str(), self.style.as_str()) == (font.family, font.legacy_family, font.style)
             && self.names == font.names
-            && (self.weight, self.weights, self.italic, self.other_width) == (font.weight, font.weights, font.italic, font.other_width)
+            && (self.weight, self.weights, self.italic, self.other_width, self.full_width)
+                == (font.weight, font.weights, font.italic, font.other_width, font.full_width)
             && self.instances.iter().map(|(style, weight)| (style.as_str(), *weight)).eq(font.instances.iter().copied())
             && self.characters == font.characters
     }
@@ -164,6 +184,7 @@ pub fn describe(file: &str, data: &[u8]) -> Option<Description> {
         weights: traits.weights,
         italic: traits.italic,
         other_width: traits.other_width,
+        full_width: full_width(&font),
     })
 }
 
@@ -183,6 +204,19 @@ fn characters(font: &ttf_parser::Face<'_>) -> Vec<(u32, u32)> {
         }
     }
     ranges
+}
+
+/// The width nine of ten full-width characters of a font for Chinese, Japanese or Korean have, in
+/// thousandths of an em; `None` when it has none of their usual characters, or no such width.
+fn full_width(font: &ttf_parser::Face<'_>) -> Option<u16> {
+    ['\u{4e00}', '\u{3042}', '\u{ac00}'].into_iter().find_map(|c| font.glyph_index(c))?;
+    let of_font = characters(font).into_iter().flat_map(|(first, last)| first..=last);
+    let full = of_font.filter(|c| is_full_width(*c)).filter_map(char::from_u32);
+    let mut widths: Vec<u16> = full.filter_map(|c| font.glyph_hor_advance(font.glyph_index(c)?)).collect();
+    widths.sort_unstable();
+    let width = widths.chunk_by(|a, b| a == b).filter(|same| same.len() * 10 >= widths.len() * 9).find_map(|same| same.first())?;
+    let em = u32::from(font.units_per_em());
+    u16::try_from((u32::from(*width) * 1000 + em / 2) / em).ok()
 }
 
 /// The styles a variable font names (its `fvar` instances), each once, with its weight.
