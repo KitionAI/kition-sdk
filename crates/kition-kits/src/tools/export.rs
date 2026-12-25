@@ -193,7 +193,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
     let mut headless_document = None;
     // The draft exported, as every answer about a draft says it (KHP A12); none for the file.
     let mut state = None;
-    let (Exported { files, note }, live_editor, from_draft) = if reads_headless_draft(kits, kit, &path, draft, explicit).await {
+    let (Exported { files, note, warnings }, live_editor, from_draft) = if reads_headless_draft(kits, kit, &path, draft, explicit).await {
         let id = drafts::document(kits, kit, &path, false).await?;
         headless_document = Some(id.clone());
         state = Some(drafts::held_state(kits, &path, &id).await?);
@@ -257,6 +257,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
                 None => None,
             };
             say_note(&mut summary, &mut answer, note.into_iter().chain(shown).collect());
+            say_warnings(&mut summary, &mut answer, &warnings);
             return Ok(KitToolOutput::new(summary, answer));
         }
         Files::Pages(pages) => pages.into_iter().map(|(page, bytes)| (numbered(&to, page), Some(page), bytes)).collect(),
@@ -292,6 +293,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
         names.join(", ")
     );
     say_note(&mut summary, &mut answer, note.into_iter().collect());
+    say_warnings(&mut summary, &mut answer, &warnings);
     Ok(KitToolOutput::new(summary, answer))
 }
 
@@ -306,18 +308,32 @@ fn say_note(summary: &mut String, answer: &mut Value, notes: Vec<String>) {
     answer["note"] = json!(note);
 }
 
+/// Says what the files do not hold in an export's answer: in its text and as `warnings`.
+fn say_warnings(summary: &mut String, answer: &mut Value, warnings: &[String]) {
+    if warnings.is_empty() {
+        return;
+    }
+    let listed: Vec<&str> = warnings.iter().map(|warning| warning.trim_end_matches('.')).collect();
+    summary.push_str(&format!(" Warnings: {}.", listed.join("; ")));
+    answer["warnings"] = json!(warnings);
+}
+
 /// What an export answered: its files, and what the kit says about them (the answer's `note`, for
-/// example that the sheet the file holds is empty while another holds data).
+/// example that the sheet the file holds is empty while another holds data, and its `warnings`,
+/// for example an expression the format does not take).
 struct Exported {
     files: Files,
     note: Option<String>,
+    warnings: Vec<String>,
 }
 
 impl Exported {
-    /// `files` with the note of the kit's `answer`.
+    /// `files` with the note and the warnings of the kit's `answer`.
     fn with_note(files: Files, answer: Option<&Value>) -> Self {
-        let note = answer.and_then(|answer| answer["note"].as_str()).map(str::trim).filter(|note| !note.is_empty());
-        Self { files, note: note.map(str::to_owned) }
+        let said = |text: &Value| text.as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
+        let note = answer.and_then(|answer| said(&answer["note"]));
+        let warnings = answer.and_then(|answer| answer["warnings"].as_array()).into_iter().flatten().filter_map(said).collect();
+        Self { files, note, warnings }
     }
 }
 
