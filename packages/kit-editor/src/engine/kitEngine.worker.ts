@@ -231,8 +231,9 @@ async function fontRounds(families: boolean) {
   }
 }
 
-/** The fonts on their way to the engine; null while there are none. */
+/** The fonts on their way to the engine, null while there are none, and since when. */
 let settling: Promise<void> | null = null
+let settlingSince = 0
 /** What to look at once more when those are in: the families too (`true`), or the package's files alone. */
 let settleAgain: boolean | null = null
 
@@ -245,6 +246,7 @@ function settleFonts(families = true): Promise<void> {
     settleAgain = families || settleAgain === true
     return settling
   }
+  settlingSince = Date.now()
   settling = (async () => {
     try {
       await fontRounds(families)
@@ -262,7 +264,10 @@ function settleFonts(families = true): Promise<void> {
 
 /** How long opening a document, and writing a file, wait for the fonts on their way; those that come later are drawn with then. */
 const FONTS_WAIT_MS = 3000
-/** How long any other request holds back the next one for its fonts: less than a person notices while typing. */
+/**
+ * How long fonts on their way hold back the requests behind them, all together: less than a person
+ * notices while typing. The page asks dozens of things after one edit, so none has a wait of its own.
+ */
 const FONTS_NEXT_MS = 200
 
 /** How long what may not be made without the kit's files waits for them; kition-headless waits as long. */
@@ -283,6 +288,9 @@ async function within(work: Promise<unknown>, ms: number): Promise<boolean> {
 async function fontsWithin(fonts: Promise<void>, ms: number) {
   await within(fonts, ms)
 }
+
+/** Waits for the fonts on their way what is left of `FONTS_NEXT_MS`; fonts that need no reading are in then. */
+const fontsSoon = (fonts: Promise<void>) => fontsWithin(fonts, Math.max(0, settlingSince + FONTS_NEXT_MS - Date.now()))
 
 /** The refusal of what needs files of the kit that did not come; `state` says what became of the document. */
 function resourcesRefusal(missing: readonly { path: string; why: string }[], state: string): KitEngineRefusal {
@@ -326,15 +334,23 @@ export function askFontsWith(ask: KitFontAsk) {
 }
 
 /** What is written out or answered to an agent, and so is not made with a stand-in for a font on its way. */
-const RESTS_ON_FONTS: ReadonlySet<KitEngineRequest['method']> = new Set(['save', 'saveWithKdmState', 'tool', 'agentInspect', 'inspectAt', 'check'])
+const RESTS_ON_FONTS: ReadonlySet<KitEngineRequest['method']> = new Set(['agentInspect', 'inspectAt', 'check'])
 
 function restsOnFonts(request: KitEngineRequest): boolean {
+  // A save stores what the person wrote; with a lock it waits for nothing.
+  if (request.method === 'save' || request.method === 'saveWithKdmState') return !resources?.locked
   return RESTS_ON_FONTS.has(request.method) || commandsOf(request).some(({ command }) => command.startsWith('file.'))
 }
 
-/** Runs what comes before a request: the fonts its commands need while they run. Exported for tests. */
-export async function beforeRequest(request: KitEngineRequest) {
-  if (settling && restsOnFonts(request)) await fontsWithin(settling, FONTS_WAIT_MS)
+/** The wait of a request for the fonts on their way that its result rests on; null when it has none. */
+const waitsForFonts = (request: KitEngineRequest) => (settling && restsOnFonts(request) ? fontsWithin(settling, FONTS_WAIT_MS) : null)
+
+/**
+ * Runs what comes before a request: the fonts its commands need while they run. `waited`: it waited
+ * for the fonts its result rests on already. Exported for tests.
+ */
+export async function beforeRequest(request: KitEngineRequest, waited = false) {
+  if (!waited) await waitsForFonts(request)
   const commands = commandsOf(request)
   const open = doc
   if (!commands.length || typeof open?.commandFonts !== 'function') return
@@ -344,14 +360,14 @@ export async function beforeRequest(request: KitEngineRequest) {
   } catch {
     return
   }
-  if (!uses.length) return fontsWithin(settleFonts(false), FONTS_NEXT_MS)
+  if (!uses.length) return fontsSoon(settleFonts(false))
   // The command measures or draws with these: it waits for them, also when they are on their way.
   if (resources?.locked) {
     // Its files may take long, or not come at all. A person's typing goes on with the nearest font and
     // is laid out again; whatever may not be made so waits by itself (`answer`), not everyone behind it.
-    if (settling) await fontsWithin(settling, FONTS_NEXT_MS)
+    if (settling) await fontsSoon(settling)
     await lendFonts(() => uses)
-    return fontsWithin(settleFonts(false), FONTS_NEXT_MS)
+    return fontsSoon(settleFonts(false))
   }
   if (settling) await settling
   await lendFonts(() => uses)
@@ -412,7 +428,7 @@ function changesNothing(request: KitEngineRequest): boolean {
  */
 export async function afterRequest(request: KitEngineRequest) {
   readInBackground()
-  await fontsWithin(settleFonts(MAY_USE_FONTS.has(request.method)), FONTS_NEXT_MS)
+  await fontsSoon(settleFonts(MAY_USE_FONTS.has(request.method)))
 }
 /**
  * The file name the document was opened or made with. Saves pass it to the engine, which picks
@@ -1619,10 +1635,19 @@ self.onmessage = (event: MessageEvent<{ id: number; request: KitEngineRequest } 
 }
 
 /** Answers one request of the page, and what follows it, before the worker takes its next one. */
-async function answer(id: number, request: KitEngineRequest, tries = 0) {
+async function answer(id: number, request: KitEngineRequest, tries = 0, waited = false) {
+  const open = doc
+  const fonts = waited || tries > 0 ? null : waitsForFonts(request)
+  // It waits by itself: an agent that reads the document must not hold up who goes on typing.
+  if (fonts) {
+    return void fonts.then(() => {
+      if (doc !== open) return refuse(id, new Error('the document was closed'))
+      queue = queue.then(() => answer(id, request, tries, true))
+    })
+  }
   try {
     // The fonts the host lends for what the request's commands draw or write (E9b).
-    await beforeRequest(request)
+    await beforeRequest(request, true)
     if (lacksItsFiles(request, tries)) return void waitThenAnswer(id, request, tries + 1)
     const { value, transfer = [] } = await handle(request)
     // What it drew or wrote without a file it needed is not answered: it is made again with it.

@@ -201,6 +201,26 @@ describe('a worker whose package has a lock', () => {
     expect(files.atCommand, 'with both').toBe(2)
   })
 
+  it('holds what a page asks after an edit back once for a font on its way, not each question; saves meanwhile, and answers an agent with the font', async () => {
+    const { files } = await opened('kit.lockedSlow', 'Report')
+    const name = `${sha256(SONG)}.ttf`
+    host.set(name, SONG)
+    let arrive = () => {}
+    slow.set(name, new Promise((resolve) => (arrive = resolve)))
+    const started = Date.now()
+    await insert('中文')
+    const reading = ask({ method: 'agentInspect' })
+    const asked = Array.from({ length: 20 }, () => ask({ method: 'info' }))
+    expect((await Promise.all(asked)).every(({ ok }) => ok)).toBe(true)
+    expect(Date.now() - started, 'a fifth of a second for all of them').toBeLessThan(1000)
+    expect((await insert('Q4')).ok, 'typing goes on').toBe(true)
+    expect((await ask({ method: 'save' })).ok).toBe(true)
+    expect(files.given, 'the font is still on its way').toHaveLength(1)
+    arrive()
+    await reading
+    expect(files.given, 'the agent read the document with it').toHaveLength(2)
+  })
+
   it('does not open an import it cannot measure', async () => {
     const { files, answer } = await opened('kit.lockedImport', '中文', 'a.svg')
     expect(answer).toMatchObject({ ok: false, reason: 'resources-unavailable' })

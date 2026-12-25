@@ -229,6 +229,7 @@ test('an import waits for a file that is slow to come, and stores what it stores
 /** Types `text` in a new text on the canvas by hand, saves, and answers its box. */
 async function type(page: Page, here: World, text: string) {
   const file = path.join(here.workspace, 'a.kdesign')
+  const before = fs.statSync(file).mtimeMs
   const canvas = kitFrame(page).locator('[data-testid="kit-canvas-surface"]')
   await canvas.click({ position: { x: 40, y: 600 } })
   await page.keyboard.press('t')
@@ -238,7 +239,6 @@ async function type(page: Page, here: World, text: string) {
   await page.keyboard.insertText(text)
   await page.keyboard.press('Escape')
   await expect.poll(() => boxes(page, text)).toHaveLength(1)
-  const before = fs.statSync(file).mtimeMs
   await page.keyboard.press('ControlOrMeta+s')
   await expect.poll(() => fs.statSync(file).mtimeMs).toBeGreaterThan(before)
   return boxes(page, text)
