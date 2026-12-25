@@ -73,7 +73,7 @@ export function uiReadme(kitJson, { repository } = {}) {
     '',
     `[GitHub](${github}) · [Showcase](https://github.com/KitionAI/kition-showcase/tree/main/${kit}) · [Developer docs](${DEVELOPER})`,
     '',
-    `This package is ${info.title}'s editor and its WebAssembly engine: the folder \`${kit}-ui/\` (\`index.html\`, the engine, fonts and the kit's \`kit.json\`), kit \`${id}\` version ${version}.`,
+    `This package is ${info.title}'s editor and its WebAssembly engine: the folder \`${kit}-ui/\` (\`index.html\`, the engine and the kit's \`kit.json\`), kit \`${id}\` version ${version}.`,
     '',
     '## Use it',
     '',

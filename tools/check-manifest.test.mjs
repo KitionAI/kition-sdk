@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -664,40 +665,65 @@ describe('check-manifest resources (kit resources RS)', () => {
     bytes.writeUInt32BE(size - 28, 24)
     return bytes
   }
-  const check = (files, wasm) => {
+  const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex')
+  const FONT = font(4000)
+  const PIANO = noise(3000, 2)
+  const OFL = 'the font licence'
+  const NOTICE = 'CC0'
+  const listed = (name, bytes, install, license) => ({ path: name, sha256: sha256(bytes), size: bytes.length, install, ...(license ? { license } : {}) })
+  const lock = [
+    listed('fonts/song/Song.ttf', FONT, 'kit', { id: 'OFL-1.1', text: 'fonts/song/OFL.txt' }),
+    listed('fonts/song/OFL.txt', OFL, 'kit'),
+    listed('instruments/piano/piano.opus', PIANO, 'use', { id: 'CC0-1.0', text: 'instruments/piano/NOTICE.txt' }),
+    listed('instruments/piano/NOTICE.txt', NOTICE, 'use'),
+  ]
+  const named = (name) => `resources/${sha256({ font: FONT, piano: PIANO, ofl: OFL, notice: NOTICE }[name])}.${{ font: 'ttf', piano: 'opus' }[name] ?? 'txt'}`
+  const good = { [named('font')]: FONT, [named('ofl')]: OFL, [named('piano')]: PIANO, [named('notice')]: NOTICE, 'sample/a.kgrid': 'x' }
+  const check = ({ files = good, wasm = '', list = lock, resources = { kit: ['fonts/song'], use: ['instruments/piano'] } } = {}) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-resources-'))
-    const all = { [`engine/${manifest.engine.module}.js`]: module, [`engine/${manifest.engine.module}_bg.wasm`]: wasm ?? '', ...files }
+    const all = { [`engine/${manifest.engine.module}.js`]: module, [`engine/${manifest.engine.module}_bg.wasm`]: wasm, 'resources.lock.json': JSON.stringify({ format: 1, files: list }), ...files }
     for (const [name, content] of Object.entries(all)) {
       fs.mkdirSync(path.dirname(path.join(dir, 'public', name)), { recursive: true })
       fs.writeFileSync(path.join(dir, 'public', name), content)
     }
-    fs.writeFileSync(path.join(dir, 'kit.json'), JSON.stringify(manifest))
+    fs.writeFileSync(path.join(dir, 'kit.json'), JSON.stringify({ ...manifest, resources }))
     const result = spawnSync(process.execPath, [path.join(root, 'tools/check-manifest.mjs'), path.join(dir, 'kit.json'), '--module', path.join(dir, 'public/engine')], { encoding: 'utf8' })
     fs.rmSync(dir, { recursive: true, force: true })
     return { code: result.status, out: result.stdout }
   }
-  const good = { 'resources/fonts/A.ttf': font(4000), 'resources/fonts/A-OFL.txt': 'licence', 'resources/instruments/piano.opus': noise(3000, 2), 'resources/instruments/NOTICE.txt': 'CC0', 'sample/a.kgrid': 'x' }
 
-  it('accepts files in the folder of their kind with their licence, and an engine with a small first font', () => {
-    const result = check(good, Buffer.concat([noise(500, 3), font(9000, 4), noise(500, 5)]))
+  it('accepts the files the lock lists, by their content, and an engine with a small first font', () => {
+    const result = check({ wasm: Buffer.concat([noise(500, 3), font(9000, 4), noise(500, 5)]) })
     expect(result.out).toContain('PASS')
     expect(result.code).toBe(0)
   })
 
-  it('refuses a font elsewhere, a file without its kind and a kind without a licence (RS1, RS3)', () => {
-    const result = check({ ...good, 'fonts/B.ttf': font(100), 'resources/loose.bin': 'x', 'resources/tables/big.bin': 'x' })
+  it('refuses a font elsewhere, and a file the lock does not list, has not, or has with other bytes (RS1, RS2)', () => {
+    const { [named('piano')]: _, ...rest } = good
+    const result = check({ files: { ...rest, 'fonts/B.ttf': font(100), 'resources/loose.bin': 'x', [named('ofl')]: 'other terms' } })
     expect(result.code).toBe(1)
-    expect(result.out).toContain('FAIL fonts/B.ttf: a font is in resources/fonts/')
-    expect(result.out).toContain('FAIL resources/loose.bin: a file is in the folder of its kind')
-    expect(result.out).toContain('FAIL resources/tables: no licence')
-    expect(result.out).not.toContain('FAIL resources/fonts')
+    expect(result.out).toContain("FAIL fonts/B.ttf: a font is a file of the kit's resources")
+    expect(result.out).toContain('FAIL resources/loose.bin: resources.lock.json does not list it')
+    expect(result.out).toContain(`FAIL ${named('piano')}: is not there: it is instruments/piano/piano.opus`)
+    expect(result.out).toContain(`FAIL ${named('ofl')}: has not the content its name says`)
+    expect(result.out).not.toContain(named('font'))
   })
 
-  it('refuses a resource that is compiled into the engine too (RS5)', () => {
-    const result = check(good, Buffer.concat([noise(500, 3), good['resources/instruments/piano.opus'], noise(500, 5)]))
+  it('refuses a lock that is not of the groups kit.json names, and a file without its licence (RS2, RS3)', () => {
+    const other = check({ resources: { use: ['fonts/song', 'fonts/arabic'] } })
+    expect(other.code).toBe(1)
+    expect(other.out).toContain('FAIL resources.lock.json: has fonts/song installed otherwise than kit.json says')
+    expect(other.out).toContain('FAIL resources.lock.json: lists no file of fonts/arabic, which kit.json names')
+    expect(other.out).toContain('FAIL resources.lock.json: lists instruments/piano/piano.opus, and kit.json does not name its group')
+    const { [named('notice')]: _, ...files } = good
+    expect(check({ files, list: lock.slice(0, 3) }).out).toContain('FAIL resources.lock.json: instruments/piano/piano.opus has no licence text in it')
+  })
+
+  it('refuses a resource that is compiled into the engine too, and counts a font among those it begins with (RS5)', () => {
+    const result = check({ wasm: Buffer.concat([noise(500, 3), PIANO, noise(500, 5), FONT]) })
     expect(result.code).toBe(1)
-    expect(result.out).toContain('FAIL resources/instruments/piano.opus: is compiled into the engine too')
-    expect(result.out).not.toContain('A.ttf')
+    expect(result.out).toContain('FAIL instruments/piano/piano.opus: is compiled into the engine too')
+    expect(result.out).not.toContain('Song.ttf')
   })
 
   it('takes no table names in the engine\'s own code for a font (RS6)', () => {
@@ -706,13 +732,13 @@ describe('check-manifest resources (kit resources RS)', () => {
     names.writeUInt32BE(0x00010000, 0)
     names.writeUInt16BE(4, 4)
     names.write('glyf', 12 + 16)
-    const result = check(good, Buffer.concat([noise(500, 3), names, noise(500, 5)]))
+    const result = check({ wasm: Buffer.concat([noise(500, 3), names, noise(500, 5)]) })
     expect(result.out).not.toContain('are compiled into')
     expect(result.code).toBe(0)
   })
 
   it('refuses an engine with more fonts compiled in than it needs to begin with (RS6)', () => {
-    const result = check(good, Buffer.concat([font(900 * 1024, 4), noise(64, 3), font(900 * 1024, 5)]))
+    const result = check({ wasm: Buffer.concat([font(900 * 1024, 4), noise(64, 3), font(900 * 1024, 5)]) })
     expect(result.code).toBe(1)
     expect(result.out).toContain('fonts of 900, 900 KB are compiled into')
   })

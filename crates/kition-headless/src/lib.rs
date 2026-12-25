@@ -2258,7 +2258,12 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     let gate = CommandGate::new(&self.kit, plan.doc.commands(), Role::Agent).with_id_prefixes(self.id_prefixes.as_ref());
                     let uses = plan.doc.command_fonts(command, &given);
                     if !uses.is_empty() {
-                        self.fonts.lend::<D>(self.host.as_ref(), &uses);
+                        if self.fonts.lend::<D>(self.host.as_ref(), &uses) {
+                            plan.doc.resources_came();
+                        }
+                        self.resources
+                            .settle(self.host.as_ref(), &mut plan.doc, RESOURCES_WAIT)
+                            .map_err(|missing| missing.error("the document was not changed").at_step(first_step + at))?;
                     }
                     // The step runs for whom the run does (`command.execute` with origin `agent`): a
                     // write that checks its caller (a comment's author) plans as it will run.

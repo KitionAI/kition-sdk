@@ -25,11 +25,13 @@
 //   "test:contract": "node ../../kition-sdk/tools/check-manifest.mjs ../kit.json --module public/engine"
 //
 // (`--module` names the folder the kit's `engine` script writes). Then it also checks the files the
-// kit brings for its engine, in `resources/` beside that folder (docs/standards/kit-resources.md, RS).
+// kit brings, in `resources.lock.json` and `resources/` beside that folder (docs/standards/kit-resources.md, RS).
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { checkKitNaming } from './kit-naming.mjs'
+import { LOCK_FILE, groupsOf, nameOf } from './resources.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const schema = JSON.parse(fs.readFileSync(path.join(root, 'schemas', 'kit.schema.json'), 'utf8'))
@@ -428,33 +430,48 @@ function fontsIn(bytes) {
   return [...found.values()]
 }
 
-/** The files a kit brings for its engine (docs/standards/kit-resources.md), in the folder the page is served from. */
+/** The files a kit brings (docs/standards/kit-resources.md), in the folder the page is served from: its lock and, by their content, those the lock lists. */
 function checkResources(page) {
   const RS = (rule) => `(kit resources ${rule})`
   const FONT = /\.(ttf|otf|ttc|otc|woff2?)$/i
-  const LICENCE = /(licen[cs]e|notice|copying|ofl)[^/]*$/i
   /** What the fonts an engine has before the first file is there may take together (RS6). */
   const FIRST_FONTS = 1536 * 1024
-  const files = filesUnder(path.join(page, 'resources'))
   for (const name of filesUnder(page)) {
-    if (FONT.test(name) && !name.startsWith('resources/fonts/')) fail(name, `a font is in resources/fonts/ ${RS('RS1')}`)
-  }
-  for (const name of files) {
-    if (!/^[a-z][a-z-]*\/./.test(name)) fail(`resources/${name}`, `a file is in the folder of its kind, resources/<kind>/<file> ${RS('RS1')}`)
-  }
-  for (const kind of new Set(files.filter((name) => name.includes('/')).map((name) => name.split('/')[0]))) {
-    if (!files.some((name) => name.startsWith(`${kind}/`) && LICENCE.test(name))) fail(`resources/${kind}`, `no licence or notice of its files ${RS('RS3')}`)
+    if (FONT.test(name) && !name.startsWith('resources/')) fail(name, `a font is a file of the kit's resources ${RS('RS1')}`)
   }
   const wasm = filesUnder(moduleDir).filter((name) => name.endsWith('.wasm'))
   const engine = Buffer.concat(wasm.map((name) => fs.readFileSync(path.join(moduleDir, name))))
-  for (const name of files.filter((name) => !LICENCE.test(name))) {
-    const bytes = fs.readFileSync(path.join(page, 'resources', name))
-    if (bytes.length > 0 && engine.includes(pieceOf(bytes))) fail(`resources/${name}`, `is compiled into the engine too ${RS('RS5')}`)
+  const kept = filesUnder(path.join(page, 'resources'))
+  const lockFile = path.join(page, LOCK_FILE)
+  const files = fs.existsSync(lockFile) ? JSON.parse(fs.readFileSync(lockFile, 'utf8')).files : []
+  const groups = groupsOf(manifest)
+  const groupOf = (file) => file.path.split('/').slice(0, 2).join('/')
+  for (const { group, install } of groups) {
+    const listed = files.filter((file) => groupOf(file) === group)
+    if (!listed.length) fail(LOCK_FILE, `lists no file of ${group}, which kit.json names ${RS('RS2')}`)
+    else if (listed.some((file) => file.install !== install)) fail(LOCK_FILE, `has ${group} installed otherwise than kit.json says ${RS('RS2')}`)
+  }
+  for (const file of files) {
+    if (!groups.some(({ group }) => group === groupOf(file))) fail(LOCK_FILE, `lists ${file.path}, and kit.json does not name its group ${RS('RS2')}`)
+    if (!kept.includes(nameOf(file))) {
+      fail(`resources/${nameOf(file)}`, `is not there: it is ${file.path} ${RS('RS2')}`)
+      continue
+    }
+    const bytes = fs.readFileSync(path.join(page, 'resources', nameOf(file)))
+    if (crypto.createHash('sha256').update(bytes).digest('hex') !== file.sha256) fail(`resources/${nameOf(file)}`, `has not the content its name says ${RS('RS2')}`)
+    if (!file.license) continue
+    if (!files.some(({ path }) => path === file.license.text)) fail(LOCK_FILE, `${file.path} has no licence text in it ${RS('RS3')}`)
+    // A font may be one the engine begins with too: those are counted below.
+    if (!FONT.test(file.path) && bytes.length > 0 && engine.includes(pieceOf(bytes))) fail(file.path, `is compiled into the engine too ${RS('RS5')}`)
+  }
+  const names = new Set(files.map(nameOf))
+  for (const name of kept) {
+    if (!names.has(name)) fail(`resources/${name}`, `${LOCK_FILE} does not list it ${RS('RS2')}`)
   }
   const fonts = fontsIn(engine)
   if (fonts.reduce((sum, size) => sum + size, 0) > FIRST_FONTS) {
     const sizes = fonts.sort((a, b) => b - a).map((size) => Math.round(size / 1024)).join(', ')
-    fail('engine', `fonts of ${sizes} KB are compiled into ${wasm.join(', ')}, over ${FIRST_FONTS / 1024} KB together; the others are files of resources/fonts/ ${RS('RS6')}`)
+    fail('engine', `fonts of ${sizes} KB are compiled into ${wasm.join(', ')}, over ${FIRST_FONTS / 1024} KB together; the others are files of the kit's resources ${RS('RS6')}`)
   }
 }
 
