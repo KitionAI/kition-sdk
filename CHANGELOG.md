@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `<prefix>_export` passes on the `warnings` a kit's export command answers, what the file does not hold, in the
+  answer and its text. Only `note` was passed on, so a Lottie export from Kition Motion dropped an expression
+  without a word.
 - `kition kit list` shows `-`, not `none`, under `EDITOR` for a kit that is not installed (`--json`:
   `editor.available` is `null`), and with no kit installed it says that Kition Desktop's own kits are not
   listed.

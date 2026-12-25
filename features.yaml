@@ -1626,6 +1626,7 @@ features:
       - crates/kition-kits/src/tools/export.rs
       - crates/kition-kits/src/manager.rs
       - crates/kition-kits/tests/export_outputs.rs
+      - crates/kition-kits/tests/export_warnings.rs
       - crates/kition-headless/src/lib.rs
       - crates/kition-kit/src/outputs.rs
       - crates/kition-kit-mock/src/outputs.rs
@@ -1643,6 +1644,7 @@ features:
       - regressions/issue-export-answer-says-more
       - regressions/issue-answer-past-message-limit
       - regressions/issue-export-times-in-seconds
+      - regressions/issue-export-warnings-dropped
       - sdk.agent.export-outputs/headless
       - sdk.agent.export-outputs/open-editor
     since: "2026-12-22"
