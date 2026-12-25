@@ -79,7 +79,7 @@ describe('the pointer a tool is given', () => {
   })
 
   it('has the real Control key and the press’s click count', () => {
-    const doc = { width: 400, height: 200, render: async () => new Uint8Array(0), renderArea: async () => new Uint8Array(0), onFonts: () => () => undefined } as unknown as KitEngine
+    const doc = { width: 400, height: 200, render: async () => new Uint8Array(0), renderArea: async () => new Uint8Array(0), onResources: () => () => undefined } as unknown as KitEngine
     const pressed: KitPointer[] = []
     const moved: KitPointer[] = []
     host = document.createElement('div')

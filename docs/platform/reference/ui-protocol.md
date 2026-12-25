@@ -578,8 +578,9 @@ for the host's locales; it falls back to `en-US`.
 
 ## 5. Kit obligations
 
-- **UI-K1** The kit's UI, engine worker, WebAssembly, fonts, and assets are
-  all in its package and load from the package's own location. It loads
+- **UI-K1** The kit's UI, engine worker, WebAssembly, fonts and other
+  resources, and assets are all in its package and load from the package's own
+  location. It loads
   nothing from the network. A picture the person pasted or dropped by
   its web address reaches it only through the host (`host/fetchImage`,
   section 7l).
@@ -1815,7 +1816,7 @@ them (engine contract E9b); a page reads no font of the machine itself.
   the same way for the fonts they need while they run (`commandFonts`).
   A failure lends nothing: the document keeps the kit's own fonts, and what
   failed is asked for again the next time it is used, three times in all.
-  `KitEngine.onFonts` tells the page once the faces are in, and `KitCanvas`
+  `KitEngine.onResources` tells the page once the faces are in, and `KitCanvas`
   draws again.
 - A host lends the page the same fonts it lends its headless kits (Kit Process
   Protocol section 5.1a, `fonts.*`), or none to either, so the person and the

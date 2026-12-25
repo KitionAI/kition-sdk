@@ -99,7 +99,7 @@ describe('the canvas (Stage S of slide usable by hand)', () => {
   })
   const onMac = (mac: boolean) => Object.defineProperty(navigator, 'platform', { configurable: true, value: mac ? 'MacIntel' : 'Linux x86_64' })
 
-  const doc = { width: 400, height: 200, render: async () => new Uint8Array(0), renderArea: async () => new Uint8Array(0), onFonts: () => () => undefined } as unknown as KitEngine
+  const doc = { width: 400, height: 200, render: async () => new Uint8Array(0), renderArea: async () => new Uint8Array(0), onResources: () => () => undefined } as unknown as KitEngine
   function mount(tool: KitTool, props: Partial<Parameters<typeof KitCanvas>[0]> = {}, around?: (canvas: React.ReactNode) => React.ReactNode) {
     host = document.createElement('div')
     document.body.append(host)

@@ -131,18 +131,20 @@ host can lend (`[{ fontFamily, localName? }]`). `export_kit_document!` adds all
 four from `KitDocument::font_families`, `command_fonts`, `add_fonts` and
 `set_font_families`.
 
-Package fonts ([engine contract](../kits/engine.md) E9c, optional) are
-`packageFonts()` on the document, the files of the package's `fonts/` folder the
-engine needs and has not got as a JSON array of names, and the static
-`addPackageFont(file, bytes)`, which takes one of them (`bytes` empty when it
-could not be read) and answers how many faces it added. An engine that measures
-text while it reads a file answers the static `packageFontsToOpen(name, bytes)`
-with the files opening that one needs, asked before it is opened. A document that
-keeps what it drew or measured of a text has `fontsCame()`, called once fonts it
-asked for came. `export_kit_document!` adds the four from
-`KitDocument::package_fonts`, `add_package_font`, `package_fonts_to_open` and
-`fonts_came`; kit-editor reads the files from
-the engine manifest's `packageFonts`.
+Package resources ([engine contract](../kits/engine.md) E9c, optional) are
+`packageResources()` on the document, the files of the package's `resources/`
+folder that what it draws needs and the engine has not got, as a JSON array of
+their paths there (`["fonts/Inter-Variable.ttf"]`); `backgroundResources()`
+beside it, in the same form those nothing it draws depends on; and the static
+`addPackageResource(path, bytes)`, which takes one of them (`bytes` empty when it
+could not be read) and answers whether the engine has something new. An engine
+that measures text while it reads a file answers the static
+`packageResourcesToOpen(name, bytes)` with the files opening that one needs, asked
+before it is opened. A document that keeps what it drew or measured of a text has
+`resourcesCame()`, called once files it asked for came. `export_kit_document!`
+adds the five from `KitDocument::package_resources`, `background_resources`,
+`add_package_resource`, `package_resources_to_open` and `resources_came`; the
+folder is `../resources/` seen from the engine manifest's `base`.
 
 Commands must include `edit.undo` and `edit.redo`; the shared frame's Undo and
 Redo call them. Under engine contract 2 they take an optional `scope` (`"person"`

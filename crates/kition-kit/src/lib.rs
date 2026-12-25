@@ -63,6 +63,7 @@ pub mod outputs;
 pub mod paging;
 pub mod premise;
 pub mod raster;
+pub mod resources;
 pub mod schema;
 #[cfg(feature = "session")]
 pub mod session;
@@ -867,7 +868,7 @@ pub trait KitDocument: Sized {
     /// parameters it cannot read: the command itself refuses those. An object model batch with
     /// operations that are no command is asked for as `model.batch`, `params` being its request.
     /// A kit that stores what it measured answers the families of its own fonts too that the
-    /// command's text needs and whose files have not come ([`KitDocument::package_fonts`], E9c): the
+    /// command's text needs and whose files have not come ([`KitDocument::package_resources`], E9c): the
     /// command then waits for them. Empty by default.
     fn command_fonts(&self, _command: &str, _params: &Value) -> Vec<fonts::FontUse> {
         Vec::new()
@@ -885,41 +886,51 @@ pub trait KitDocument: Sized {
     /// what the kit's font pickers offer besides its own fonts. Choosing one is a command like any
     /// other; its files are lent after it ran. Ignored by default.
     fn set_font_families(_families: &[fonts::FontFamilyEntry]) {}
-    /// The files of the kit's own `fonts/` folder that text it lays out needs and the engine has not
-    /// got, by name (engine contract E9c): an engine picks a face as if it had every font its
-    /// package has, and asks for the file of the one it picked. The page's editor reads them, after
-    /// it asked the host for [`KitDocument::font_families`], and gives them to
-    /// [`KitDocument::add_package_font`]. Empty by default: a kit whose fonts are all compiled in,
-    /// or that is given a reader ([`KitDocument::read_package_fonts`]).
-    fn package_fonts(&self) -> Vec<String> {
+    /// The files of the kit's own `resources/` folder that what it draws needs and the engine has not
+    /// got (engine contract E9c), by their paths there (`fonts/Inter-Variable.ttf`,
+    /// [`resources::paths`]): an engine picks a face as if it had every font its package has, and
+    /// asks for the file of the one it picked. The page's editor reads them, after it asked the host
+    /// for [`KitDocument::font_families`], gives them to [`KitDocument::add_package_resource`], and
+    /// waits for them before it shows the document. Empty by default: a kit that brings no such
+    /// files, has them all compiled in, or is given a reader
+    /// ([`KitDocument::read_package_resources`]).
+    fn package_resources(&self) -> Vec<String> {
         Vec::new()
     }
-    /// The files of the kit's own `fonts/` folder that opening a file needs and the engine has not
+    /// Those the document needs that nothing it draws depends on (engine contract E9c), such as the
+    /// recordings of the instruments its song plays: read in the background, so that nothing waits
+    /// for them. One that cannot be read is read again later, and the engine is not told. Empty by
+    /// default.
+    fn background_resources(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The files of the kit's own `resources/` folder that opening a file needs and the engine has not
     /// got (engine contract E9c), for a kit that measures text while it reads one (an import whose
     /// text is placed by its width) and stores what it measured: the page's editor reads them before
     /// [`KitDocument::open`]. It reads the file no further than that takes. Empty by default.
-    fn package_fonts_to_open(_name: &str, _bytes: &[u8]) -> Vec<String> {
+    fn package_resources_to_open(_name: &str, _bytes: &[u8]) -> Vec<String> {
         Vec::new()
     }
-    /// Adds a file of the kit's own `fonts/` folder, for every document of this process (engine
-    /// contract E9c); the engine lays out with it from its next call on (E9). `bytes` is empty when
-    /// the file could not be read: the engine then does without it, and asks for the next font that
-    /// would do. Answers how many faces it added; none by default.
-    fn add_package_font(_file: &str, _bytes: Vec<u8>) -> usize {
-        0
+    /// Takes the file at `path` of the kit's own `resources/` folder, for every document of this
+    /// process (engine contract E9c), and uses it from its next call on (E9). `bytes` is empty when the
+    /// file could not be read: the engine then does without it, and asks for the next that would do.
+    /// Answers whether it has something new, so that what a document looks or sounds like may have
+    /// changed; `false` by default.
+    fn add_package_resource(_path: &str, _bytes: Vec<u8>) -> bool {
+        false
     }
-    /// Fonts the document asked for came, or could not be read (engine contract E9b, E9c): called
-    /// after [`KitDocument::add_fonts`] and [`KitDocument::add_package_font`], before the next request.
-    /// A kit that keeps in the document what it drew or measured of a text (its pixels, the box of a
-    /// text that sizes itself), and did so while the font was on its way, does it again here: no
-    /// step of the undo history, a new `revision()`, and a clean document stays clean. Nothing by
+    /// Files the document asked for came, or could not be read (engine contract E9b, E9c): called
+    /// after [`KitDocument::add_fonts`] and [`KitDocument::add_package_resource`], before the next
+    /// request. A kit that keeps in the document what it drew or measured of a text (its pixels, the
+    /// box of a text that sizes itself), and did so while the font was on its way, does it again here:
+    /// no step of the undo history, a new `revision()`, and a clean document stays clean. Nothing by
     /// default: a kit that lays its text out from the content each time.
-    fn fonts_came(&mut self) {}
-    /// How this process reads the files of the kit's own `fonts/` folder (engine contract E9c), told
+    fn resources_came(&mut self) {}
+    /// How this process reads the files of the kit's own `resources/` folder (engine contract E9c), told
     /// once, before a document opens, where it can read them while the engine runs (kition-headless):
-    /// the engine reads a file the first time a text needs it, and [`KitDocument::package_fonts`]
+    /// the engine reads a file the first time it is needed, and [`KitDocument::package_resources`]
     /// then never names one. Ignored by default.
-    fn read_package_fonts(_read: fonts::PackageReader) {}
+    fn read_package_resources(_read: resources::Reader) {}
     /// A snapshot of the editor state that is not the document (the selection, the current part,
     /// the current time, a mode), opaque to hosts, which hand it back to
     /// [`KitDocument::restore_editor_state`]. A host saves it before an agent's call and restores
@@ -1542,31 +1553,37 @@ macro_rules! __export_kit_document_paste {
                     u32::try_from(<$document as $crate::KitDocument>::add_fonts(files)).unwrap_or(u32::MAX)
                 }
 
-                /// The files of the kit's own `fonts/` folder the engine needs and has not got, as
-                /// JSON (`KitDocument::package_fonts`, E9c).
-                #[wasm_bindgen(js_name = packageFonts)]
-                pub fn package_fonts(&self) -> String {
-                    $crate::__serde_json_string(&$crate::KitDocument::package_fonts(&self.0))
+                /// The files of the kit's own `resources/` folder that what it draws needs and the
+                /// engine has not got, as JSON (`KitDocument::package_resources`, E9c).
+                #[wasm_bindgen(js_name = packageResources)]
+                pub fn package_resources(&self) -> String {
+                    $crate::__serde_json_string(&$crate::KitDocument::package_resources(&self.0))
                 }
 
-                /// The files of the kit's own `fonts/` folder that opening a file needs, as JSON
-                /// (`KitDocument::package_fonts_to_open`, E9c).
-                #[wasm_bindgen(js_name = packageFontsToOpen)]
-                pub fn package_fonts_to_open(name: &str, bytes: &[u8]) -> String {
-                    $crate::__serde_json_string(&<$document as $crate::KitDocument>::package_fonts_to_open(name, bytes))
+                /// Those nothing it draws depends on, as JSON (`KitDocument::background_resources`, E9c).
+                #[wasm_bindgen(js_name = backgroundResources)]
+                pub fn background_resources(&self) -> String {
+                    $crate::__serde_json_string(&$crate::KitDocument::background_resources(&self.0))
                 }
 
-                /// Adds a file of the kit's own `fonts/` folder (`KitDocument::add_package_font`,
-                /// E9c), empty when it could not be read; answers how many faces it added.
-                #[wasm_bindgen(js_name = addPackageFont)]
-                pub fn add_package_font(file: &str, bytes: Vec<u8>) -> u32 {
-                    u32::try_from(<$document as $crate::KitDocument>::add_package_font(file, bytes)).unwrap_or(u32::MAX)
+                /// The files of the kit's own `resources/` folder that opening a file needs, as JSON
+                /// (`KitDocument::package_resources_to_open`, E9c).
+                #[wasm_bindgen(js_name = packageResourcesToOpen)]
+                pub fn package_resources_to_open(name: &str, bytes: &[u8]) -> String {
+                    $crate::__serde_json_string(&<$document as $crate::KitDocument>::package_resources_to_open(name, bytes))
                 }
 
-                /// Fonts the document asked for came (`KitDocument::fonts_came`, E9b, E9c).
-                #[wasm_bindgen(js_name = fontsCame)]
-                pub fn fonts_came(&mut self) {
-                    $crate::KitDocument::fonts_came(&mut self.0);
+                /// Takes a file of the kit's own `resources/` folder (`KitDocument::add_package_resource`,
+                /// E9c), empty when it could not be read; answers whether the engine has something new.
+                #[wasm_bindgen(js_name = addPackageResource)]
+                pub fn add_package_resource(path: &str, bytes: Vec<u8>) -> bool {
+                    <$document as $crate::KitDocument>::add_package_resource(path, bytes)
+                }
+
+                /// Files the document asked for came (`KitDocument::resources_came`, E9b, E9c).
+                #[wasm_bindgen(js_name = resourcesCame)]
+                pub fn resources_came(&mut self) {
+                    $crate::KitDocument::resources_came(&mut self.0);
                 }
 
                 /// The families the host can lend, as JSON `[{fontFamily, localName?}]`

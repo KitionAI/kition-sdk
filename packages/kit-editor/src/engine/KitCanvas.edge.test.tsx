@@ -68,7 +68,7 @@ function runFrames(now: number) {
 }
 
 function mount(props: { edgeScroll?: KitEdgeScroll; wheelPan?: (pan: KitWheelPan) => { x: number; y: number } | null; pinned?: { left: number; top: number } }) {
-  const doc = { width: 4000, height: 4000, pinned: props.pinned, render: async () => new Uint8Array(0), renderArea: async () => new Uint8Array(0), onFonts: () => () => undefined } as unknown as KitEngine
+  const doc = { width: 4000, height: 4000, pinned: props.pinned, render: async () => new Uint8Array(0), renderArea: async () => new Uint8Array(0), onResources: () => () => undefined } as unknown as KitEngine
   const moved: KitPointer[] = []
   const ended: KitPointer[] = []
   const views: KitCanvasView[] = []

@@ -87,7 +87,7 @@ impl KitDocument for Fonted {
         GIVEN.lock().unwrap_or_else(PoisonError::into_inner).1.push(files);
         count
     }
-    fn fonts_came(&mut self) {
+    fn resources_came(&mut self) {
         let given = GIVEN.lock().unwrap_or_else(PoisonError::into_inner).1.len();
         AT_CAME.lock().unwrap_or_else(PoisonError::into_inner).push(given);
     }
@@ -279,7 +279,7 @@ fn what_a_command_needs_is_lent_before_it_runs() {
 
 /// A document that keeps what it drew of a text draws it again with the font that came.
 #[test]
-fn a_document_hears_that_fonts_came() {
+fn a_document_hears_that_resources_came() {
     let _turn = lent_turn();
     let root = prepared("fonts-came");
     AT_CAME.lock().unwrap().clear();
@@ -331,19 +331,20 @@ fn a_host_that_failed_is_asked_again() {
     }
 }
 
-/// Engine contract E9c: a kit's own fonts are files beside its executable, read by name when a text
-/// needs one. Nothing outside that folder can be named.
+/// Engine contract E9c: what a kit brings are files beside its executable, read by path when they are
+/// needed. Nothing outside that folder can be named.
 #[test]
-fn the_kits_own_fonts_are_read_from_the_folder_beside_it() {
-    let root = scratch("package-fonts");
-    assert!(package_fonts_in(root.join("fonts")).is_none(), "a kit with its fonts compiled in has no such folder");
-    std::fs::create_dir_all(root.join("fonts")).unwrap();
-    std::fs::write(root.join("fonts/Song.ttf"), b"song").unwrap();
+fn what_a_kit_brings_is_read_from_the_folder_beside_it() {
+    let root = scratch("package-resources");
+    let folder = root.join("resources");
+    assert!(package_resources_in(folder.clone()).is_none(), "a kit with all of it compiled in has no such folder");
+    std::fs::create_dir_all(folder.join("fonts")).unwrap();
+    std::fs::write(folder.join("fonts/Song.ttf"), b"song").unwrap();
     std::fs::write(root.join("secret"), b"secret").unwrap();
-    let read = package_fonts_in(root.join("fonts")).unwrap();
-    assert_eq!(read("Song.ttf"), Some(b"song".to_vec()));
-    for file in ["Gone.ttf", "../secret", "..", "", "fonts/../../secret"] {
-        assert_eq!(read(file), None, "{file}");
+    let read = package_resources_in(folder).unwrap();
+    assert_eq!(read("fonts/Song.ttf"), Some(b"song".to_vec()));
+    for path in ["Song.ttf", "fonts/Gone.ttf", "../secret", "..", "", "fonts", "fonts/../../secret"] {
+        assert_eq!(read(path), None, "{path}");
     }
     let _ = std::fs::remove_dir_all(root);
 }

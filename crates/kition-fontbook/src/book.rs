@@ -35,7 +35,7 @@ pub struct Fontbook {
     reader: RwLock<Option<Reader>>,
 }
 
-/// Reads a file of the kit's package by its name.
+/// Reads a font file of the kit's package by its name.
 type Reader = Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 
 /// A face the kit ships: one it has, or one whose file is still to come.
@@ -111,20 +111,20 @@ impl Fontbook {
     }
 
     /// How this process reads the files of the package while the engine runs
-    /// (`KitDocument::read_package_fonts`): a file is read when a text first needs it, and none is
+    /// (`KitDocument::read_package_resources`): a file is read when a text first needs it, and none is
     /// ever [`wanted`](Self::wanted).
     pub fn read_with(&self, read: Reader) {
         *self.reader.write().unwrap_or_else(PoisonError::into_inner) = Some(read);
     }
 
     /// The files of the kit's package that the texts looked up so far need and the book has not got
-    /// (`KitDocument::package_fonts`).
+    /// (`KitDocument::package_resources`).
     #[must_use]
     pub fn wanted(&self) -> Vec<&'static str> {
         self.package.read().unwrap_or_else(PoisonError::into_inner).wanted()
     }
 
-    /// Adds a file of the kit's package (`KitDocument::add_package_font`), and does not want it any
+    /// Adds a file of the kit's package (`KitDocument::add_package_resource`), and does not want it any
     /// more; one that is no font (an empty one, for a file that could not be read) leaves its
     /// texts to the other faces. Answers how many faces it added.
     pub fn unpack(&self, file: &str, bytes: Vec<u8>) -> usize {

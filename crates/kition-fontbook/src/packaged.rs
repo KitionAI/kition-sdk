@@ -1,4 +1,4 @@
-//! The fonts a kit ships as files beside its engine (`fonts/` of its package), known before any of
+//! The fonts a kit ships as files beside its engine (`resources/fonts/` of its package), known before any of
 //! them is read: their names, their styles and the characters they have. An engine picks a face as
 //! if it had them all, and asks for the file of the one it picked ([`crate::Fontbook::wanted`]).
 //!
@@ -14,7 +14,7 @@ use crate::face::{Traits, text};
 /// One font file of a kit's package: a single face, or a variable one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PackagedFont {
-    /// Its file name in the package's `fonts/` folder.
+    /// Its file name in the package's `resources/fonts/` folder.
     pub file: &'static str,
     /// The file's length in bytes.
     pub size: u32,

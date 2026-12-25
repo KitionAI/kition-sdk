@@ -24,7 +24,8 @@
 //
 //   "test:contract": "node ../../kition-sdk/tools/check-manifest.mjs ../kit.json --module public/engine"
 //
-// (`--module` names the folder the kit's `engine` script writes).
+// (`--module` names the folder the kit's `engine` script writes). Then it also checks the files the
+// kit brings for its engine, in `resources/` beside that folder (docs/standards/kit-resources.md, RS).
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -380,6 +381,70 @@ if (Array.isArray(manifest.commonExempt)) {
   }
 }
 
+/** The files under `folder`, as paths there. */
+function filesUnder(folder) {
+  if (!fs.existsSync(folder)) return []
+  return fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+}
+
+/** A piece of a file that is found again where the file was compiled in: a linker keeps a run of bytes that are not zeros whole. */
+function pieceOf(bytes) {
+  const size = 64
+  for (let at = bytes.length >> 1; at + size <= bytes.length; at += size) {
+    const piece = bytes.subarray(at, at + size)
+    if (new Set(piece).size > size / 4 && !piece.includes(Buffer.alloc(4))) return piece
+  }
+  return bytes
+}
+
+/** The sizes of the font files compiled into `bytes`: each begins with a table directory, whose entries say how far it reaches. */
+function fontsIn(bytes) {
+  const sizes = []
+  for (const outlines of ['glyf', 'CFF ', 'CFF2']) {
+    for (let at = bytes.indexOf(outlines); at >= 0; at = bytes.indexOf(outlines, at + 4)) {
+      for (let entry = 0; entry < 64; entry++) {
+        const start = at - 12 - entry * 16
+        if (start < 0) break
+        const tables = bytes.readUInt16BE(start + 4)
+        if (![0x00010000, 0x4f54544f, 0x74727565].includes(bytes.readUInt32BE(start)) || tables <= entry || tables > 64 || start + 12 + tables * 16 > bytes.length) continue
+        sizes.push(Math.max(...Array.from({ length: tables }, (_, table) => bytes.readUInt32BE(start + 12 + table * 16 + 8) + bytes.readUInt32BE(start + 12 + table * 16 + 12))))
+        break
+      }
+    }
+  }
+  return sizes
+}
+
+/** The files a kit brings for its engine (docs/standards/kit-resources.md), in the folder the page is served from. */
+function checkResources(page) {
+  const RS = (rule) => `(kit resources ${rule})`
+  const FONT = /\.(ttf|otf|ttc|otc|woff2?)$/i
+  const LICENCE = /(licen[cs]e|notice|copying|ofl)[^/]*$/i
+  /** What the fonts an engine has before the first file is there may take together (RS6). */
+  const FIRST_FONTS = 1536 * 1024
+  const files = filesUnder(path.join(page, 'resources'))
+  for (const name of filesUnder(page)) {
+    if (FONT.test(name) && !name.startsWith('resources/fonts/')) fail(name, `a font is in resources/fonts/ ${RS('RS1')}`)
+  }
+  for (const name of files) {
+    if (!/^[a-z][a-z-]*\/./.test(name)) fail(`resources/${name}`, `a file is in the folder of its kind, resources/<kind>/<file> ${RS('RS1')}`)
+  }
+  for (const kind of new Set(files.filter((name) => name.includes('/')).map((name) => name.split('/')[0]))) {
+    if (!files.some((name) => name.startsWith(`${kind}/`) && LICENCE.test(name))) fail(`resources/${kind}`, `no licence or notice of its files ${RS('RS3')}`)
+  }
+  const wasm = filesUnder(moduleDir).filter((name) => name.endsWith('.wasm'))
+  const engine = Buffer.concat(wasm.map((name) => fs.readFileSync(path.join(moduleDir, name))))
+  for (const name of files.filter((name) => !LICENCE.test(name))) {
+    const bytes = fs.readFileSync(path.join(page, 'resources', name))
+    if (bytes.length > 0 && engine.includes(pieceOf(bytes))) fail(`resources/${name}`, `is compiled into the engine too ${RS('RS5')}`)
+  }
+  const fonts = fontsIn(engine)
+  if (fonts.reduce((sum, size) => sum + size, 0) > FIRST_FONTS) {
+    const sizes = fonts.sort((a, b) => b - a).map((size) => Math.round(size / 1024)).join(', ')
+    fail('engine', `fonts of ${sizes} KB are compiled into ${wasm.join(', ')}, over ${FIRST_FONTS / 1024} KB together; the others are files of resources/fonts/ ${RS('RS6')}`)
+  }
+}
+
 // A brand color must read well (U5b). The same math as packages/kit-editor/src/brand.ts.
 const luminance = (hex) => {
   const value = parseInt(hex.slice(1), 16)
@@ -450,6 +515,8 @@ if (moduleDir && manifest.engine) {
     }
   }
 }
+
+if (moduleDir) checkResources(path.dirname(moduleDir))
 
 for (const message of warnings) console.log(`WARN ${message}`)
 if (failures.length) {

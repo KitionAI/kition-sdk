@@ -1,0 +1,15 @@
+format: 1
+id: sdk.engine.package-resources/headless
+feature: sdk.engine.package-resources
+intent: >-
+  A headless kit reads the files it brings from the resources folder beside its executable, by their paths there,
+  and nothing outside it.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: fonts made in code (kition-fontbook testing), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: what_a_kit_brings_is_read_from_the_folder_beside_it }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

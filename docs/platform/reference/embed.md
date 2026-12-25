@@ -461,7 +461,8 @@ note-ui/
     checks.json       the check catalogue; required at Agent-ready
     commands.json     the agent-facing commands with input and output schemas
     guide.md          the guide for models; required at Agent-ready complete
-  fonts/
+  resources/        the files the engine reads when a document needs them (E9c),
+                    a folder for each kind: fonts/, ...
   LICENSE
   NOTICE
 ```

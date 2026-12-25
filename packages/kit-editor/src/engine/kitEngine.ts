@@ -162,12 +162,21 @@ export type KitEngineResponse =
 
 /**
  * What the worker tells the page unasked: `lendFonts`,
- * the fonts it asks the host for (the page answers with a `KitFontsAnswer`), and `facesAdded`, how
- * many faces the engine just added, lent (engine contract E9b) or from its package (E9c).
+ * the fonts it asks the host for (the page answers with a `KitFontsAnswer`); `resourcesCame`,
+ * that the engine has something new to draw or play with, fonts the host lent (engine contract E9b) or
+ * files of its package (E9c); and `background`, the files of its package being read in the background.
  */
 export type KitEngineEvent =
   | { lendFonts: { id: number; list: boolean; fontFamilies: KitFontUse[] } }
-  | { facesAdded: number }
+  | { resourcesCame: true }
+  | { background: KitBackgroundResources }
+
+/**
+ * The files of the kit's package read while the document is in use, by their paths in its `resources/`
+ * folder (engine contract E9c): those on their way, and those that could not be read, which are read again
+ * after a while.
+ */
+export type KitBackgroundResources = { readonly waiting: readonly string[]; readonly failed: readonly string[] }
 
 /** The page's answer to a `lendFonts` event: what the host lent (nothing when it lends no fonts), and whether it `failed` to answer. */
 export type KitFontsAnswer = { lentFonts: { id: number; fontFamilies?: KitFontFamilyEntry[]; faces?: KitLentFace[]; failed?: boolean } }
@@ -202,7 +211,9 @@ export class KitEngine {
   private readonly pending = new Map<number, Pending>()
   private nextId = 1
   private failure: Error | null = null
-  private readonly fontListeners = new Set<() => void>()
+  private readonly resourceListeners = new Set<() => void>()
+  /** The files of the kit's package being read in the background; `onResources` tells when it changes. */
+  background: KitBackgroundResources = { waiting: [], failed: [] }
   /**
    * Why the stored document data given to `open` did not come in (its snapshot does not open in
    * this engine, or its comments part could not be reconciled), or `null`: the stored data may be
@@ -276,15 +287,21 @@ export class KitEngine {
     return this.info.pinned
   }
 
+  private tellResources() {
+    for (const listener of [...this.resourceListeners]) listener()
+  }
+
   private settle(response: KitEngineResponse | KitEngineEvent) {
     if ('lendFonts' in response) return void this.lendFonts(response.lendFonts)
-    if ('facesAdded' in response) {
+    if ('background' in response) {
+      this.background = response.background
+      return this.tellResources()
+    }
+    if ('resourcesCame' in response) {
       // The engine lays out with the new faces: what it measures and draws may have changed.
       void this.refreshInfo()
         .catch(() => undefined)
-        .then(() => {
-          for (const listener of this.fontListeners) listener()
-        })
+        .then(() => this.tellResources())
       return
     }
     const waiting = this.pending.get(response.id)
@@ -316,6 +333,7 @@ export class KitEngine {
     this.failure = error
     for (const waiting of this.pending.values()) waiting.reject(error)
     this.pending.clear()
+    this.tellResources()
   }
 
   private call(request: KitEngineRequest, transfer: Transferable[] = []) {
@@ -572,12 +590,32 @@ export class KitEngine {
   }
 
   /**
-   * Calls `listener` each time the engine was given fonts, the host's (engine contract E9b) or its
-   * package's (E9c): what it draws may have changed, so the page draws again. Answers how to stop.
+   * Calls `listener` each time the engine was given fonts of the host (engine contract E9b) or files of
+   * its package (E9c): what it draws may have changed, so the page draws again; and when `background`
+   * changed. Answers how to stop.
    */
-  onFonts(listener: () => void): () => void {
-    this.fontListeners.add(listener)
-    return () => this.fontListeners.delete(listener)
+  onResources(listener: () => void): () => void {
+    this.resourceListeners.add(listener)
+    return () => this.resourceListeners.delete(listener)
+  }
+
+  /**
+   * Waits for the files of the kit's package that are read in the background, those the document needs
+   * since the calls made so far too: before something that cannot do without them, such as an export of a
+   * song. Answers the paths of those that could not be read.
+   */
+  async backgroundSettled(): Promise<readonly string[]> {
+    // The worker says what it reads before it takes the next request, so before it answers this one.
+    await this.refreshInfo()
+    while (this.background.waiting.length && !this.failure) {
+      await new Promise<void>((resolve) => {
+        const stop = this.onResources(() => {
+          stop()
+          resolve()
+        })
+      })
+    }
+    return this.background.failed
   }
 
   /** Brings `info` up to date after changes it does not follow (an `invoke` that edits, such as a merge of the file). */

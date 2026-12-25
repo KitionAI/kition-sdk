@@ -644,3 +644,65 @@ describe('check-manifest template formats (KitTemplates 1.0: platform K27, K3b, 
     expect(plain.out).toContain('WARN engine.class: the module has no static forkFile')
   })
 })
+
+describe('check-manifest resources (kit resources RS)', () => {
+  // A module with every member the manifest needs, and the engine's WebAssembly beside it, which only the resource check reads.
+  const manifest = { ...example, capabilities: [], engine: { ...example.engine, runtime: 'ts-worker' } }
+  const extras = Object.keys(example.extras ?? {}).map((name) => `${name}() {}`).join(' ')
+  const module = `export class ${example.engine.class} { static contractVersion() { return 1 } ${extras} }`
+  const noise = (size, seed) => {
+    let state = seed * 2654435761
+    return Buffer.from(Array.from({ length: size }, () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) >>> 24))
+  }
+  /** A font file of `size` bytes, as far as its table directory tells. */
+  const font = (size, seed = 1) => {
+    const bytes = noise(size, seed)
+    bytes.writeUInt32BE(0x00010000, 0)
+    bytes.writeUInt16BE(1, 4)
+    bytes.write('glyf', 12, 'latin1')
+    bytes.writeUInt32BE(28, 20)
+    bytes.writeUInt32BE(size - 28, 24)
+    return bytes
+  }
+  const check = (files, wasm) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-resources-'))
+    const all = { [`engine/${manifest.engine.module}.js`]: module, [`engine/${manifest.engine.module}_bg.wasm`]: wasm ?? '', ...files }
+    for (const [name, content] of Object.entries(all)) {
+      fs.mkdirSync(path.dirname(path.join(dir, 'public', name)), { recursive: true })
+      fs.writeFileSync(path.join(dir, 'public', name), content)
+    }
+    fs.writeFileSync(path.join(dir, 'kit.json'), JSON.stringify(manifest))
+    const result = spawnSync(process.execPath, [path.join(root, 'tools/check-manifest.mjs'), path.join(dir, 'kit.json'), '--module', path.join(dir, 'public/engine')], { encoding: 'utf8' })
+    fs.rmSync(dir, { recursive: true, force: true })
+    return { code: result.status, out: result.stdout }
+  }
+  const good = { 'resources/fonts/A.ttf': font(4000), 'resources/fonts/A-OFL.txt': 'licence', 'resources/instruments/piano.opus': noise(3000, 2), 'resources/instruments/NOTICE.txt': 'CC0', 'sample/a.kgrid': 'x' }
+
+  it('accepts files in the folder of their kind with their licence, and an engine with a small first font', () => {
+    const result = check(good, Buffer.concat([noise(500, 3), font(9000, 4), noise(500, 5)]))
+    expect(result.out).toContain('PASS')
+    expect(result.code).toBe(0)
+  })
+
+  it('refuses a font elsewhere, a file without its kind and a kind without a licence (RS1, RS3)', () => {
+    const result = check({ ...good, 'fonts/B.ttf': font(100), 'resources/loose.bin': 'x', 'resources/tables/big.bin': 'x' })
+    expect(result.code).toBe(1)
+    expect(result.out).toContain('FAIL fonts/B.ttf: a font is in resources/fonts/')
+    expect(result.out).toContain('FAIL resources/loose.bin: a file is in the folder of its kind')
+    expect(result.out).toContain('FAIL resources/tables: no licence')
+    expect(result.out).not.toContain('FAIL resources/fonts')
+  })
+
+  it('refuses a resource that is compiled into the engine too (RS5)', () => {
+    const result = check(good, Buffer.concat([noise(500, 3), good['resources/instruments/piano.opus'], noise(500, 5)]))
+    expect(result.code).toBe(1)
+    expect(result.out).toContain('FAIL resources/instruments/piano.opus: is compiled into the engine too')
+    expect(result.out).not.toContain('A.ttf')
+  })
+
+  it('refuses an engine with more fonts compiled in than it needs to begin with (RS6)', () => {
+    const result = check(good, Buffer.concat([font(900 * 1024, 4), noise(64, 3), font(900 * 1024, 5)]))
+    expect(result.code).toBe(1)
+    expect(result.out).toContain('fonts of 900, 900 KB are compiled into')
+  })
+})

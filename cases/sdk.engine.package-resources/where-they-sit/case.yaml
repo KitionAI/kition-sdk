@@ -1,0 +1,17 @@
+format: 1
+id: sdk.engine.package-resources/where-they-sit
+feature: sdk.engine.package-resources
+intent: >-
+  tools/check-manifest.mjs, given a built engine, refuses a kit whose files are not where the kit resources
+  standard says: a font outside resources/fonts/, a file without the folder of its kind, a kind without a
+  licence, a file that is compiled into the engine as well, and an engine with more fonts than it begins with.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: bytes made in the test, license: owned }
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/check-manifest.test.mjs, -t, kit resources RS]
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-24"

@@ -53,7 +53,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const doc = { width: 400, height: 200, render: async () => new Uint8Array(0), renderArea: async () => new Uint8Array(0), onFonts: () => () => undefined } as unknown as KitEngine
+const doc = { width: 400, height: 200, render: async () => new Uint8Array(0), renderArea: async () => new Uint8Array(0), onResources: () => () => undefined } as unknown as KitEngine
 
 function mount(tool: KitTool) {
   const ref = createRef<KitCanvasHandle>()
@@ -211,7 +211,7 @@ describe('KitCanvas view and pointer reports', () => {
 
   it('renders the whole view again when the engine gets a lazy font, and stops listening when it goes', () => {
     const listeners = new Set<() => void>()
-    const fonts = { ...doc, onFonts: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)) } as unknown as KitEngine
+    const fonts = { ...doc, onResources: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)) } as unknown as KitEngine
     const render = vi.spyOn(RasterViewport.prototype, 'render')
     const invalidate = vi.spyOn(RasterViewport.prototype, 'invalidate')
     host = document.createElement('div')

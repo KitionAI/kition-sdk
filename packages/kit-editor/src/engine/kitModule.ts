@@ -5,7 +5,7 @@
  */
 
 import type { AxisMove, KitionComments } from '@kition/kit-ui-protocol'
-import { PackageFonts, parsePackageFonts, type AddPackageFont } from './packageFonts'
+import { PackageResources, parseResources, type AddPackageResource } from './packageResources'
 import type { KitFontHooks } from './lentFonts'
 
 /** One engine command, as the editor's menus and shortcuts show it. */
@@ -65,11 +65,6 @@ export type KitModuleManifest = {
    * before the first render: an embedded editor's view options, such as one slide at a time.
    */
   setup?: Array<{ method: string; args: unknown[] }>
-  /**
-   * The URL of the package's `fonts/` folder, for an engine that asks for its own font files when a
-   * text needs them (engine contract E9c, `packageFonts()`): it is given those and no others.
-   */
-  packageFonts?: string
   /**
    * The commands that write only comment threads (KitModel rule M23): the kit's
    * `kit.json` `collaboration.comments.commands`. A commenter's read-only session runs them (the
@@ -133,13 +128,18 @@ export interface KitModuleDocument {
    * `fontFamilies()` answers them (engine contract E9b); optional.
    */
   commandFonts?(command: string, params: string): string
-  /** The files of the package's `fonts/` folder the engine needs and has not got, as a JSON array of names (engine contract E9c); optional. */
-  packageFonts?(): string
   /**
-   * Fonts the document asked for came, or could not be read: it makes again what it keeps of a text it
+   * The files of the package's `resources/` folder that what the engine draws needs and it has not got,
+   * as a JSON array of their paths there (`fonts/Inter-Variable.ttf`, engine contract E9c); optional.
+   */
+  packageResources?(): string
+  /** Those nothing it draws depends on, such as a song's recorded instruments: read in the background; optional. */
+  backgroundResources?(): string
+  /**
+   * Files the document asked for came, or could not be read: it makes again what it keeps of a text it
    * drew or measured without them (engine contract E9b, E9c); optional.
    */
-  fontsCame?(): void
+  resourcesCame?(): void
   /** Runs an engine command with JSON parameters; returns its JSON result. */
   execute(command: string, params: string): string
   /** The document as JSON; it includes `canUndo` and `canRedo`. */
@@ -318,7 +318,7 @@ function sdkURL(manifest: KitModuleManifest, file: string) {
 }
 
 const loading = new Map<string, Promise<KitModuleExports>>()
-const packaged = new Map<string, PackageFonts>()
+const packaged = new Map<string, PackageResources>()
 
 /** Loads and starts a kit's SDK once per page or worker. */
 export function loadKitModule(manifest: KitModuleManifest): Promise<KitModuleExports> {
@@ -357,10 +357,10 @@ type KitModuleClass = {
   addFonts?: (bytes: Uint8Array, lengths: Uint32Array, faces: Int32Array) => number
   /** The families the host can lend, as JSON `[{ fontFamily, localName? }]` (engine contract E9b). */
   setFontFamilies?: (families: string) => void
-  /** The files of the package's `fonts/` folder that opening a file needs, as JSON, for an engine that measures text while it reads one (engine contract E9c). */
-  packageFontsToOpen?: (name: string, bytes: Uint8Array) => string
-  /** Adds a file of the package's `fonts/` folder, empty when it could not be read (engine contract E9c). */
-  addPackageFont?: AddPackageFont
+  /** The files of the package's `resources/` folder that opening a file needs, as JSON, for an engine that measures text while it reads one (engine contract E9c). */
+  packageResourcesToOpen?: (name: string, bytes: Uint8Array) => string
+  /** Takes a file of the package's `resources/` folder, empty when it could not be read (engine contract E9c). */
+  addPackageResource?: AddPackageResource
 }
 
 function documentClassOf(module: KitModuleExports, manifest: KitModuleManifest) {
@@ -382,24 +382,26 @@ export function kitModuleFontHooks(module: KitModuleExports, manifest: KitModule
 }
 
 /**
- * How a document of this kit gets its package's font files (engine contract E9c): gives the engine
- * `files`. Null for an engine that asks for none, or a manifest that does not say where they are.
+ * How a document of this kit gets its package's files (engine contract E9c): gives the engine those at
+ * `paths` of the `resources/` folder, which is beside the engine's in every package. Null for an engine
+ * that asks for none.
  */
-export function kitModulePackageFonts(module: KitModuleExports, manifest: KitModuleManifest) {
-  const add = (module[manifest.documentClass] as KitModuleClass | undefined)?.addPackageFont
-  if (typeof add !== 'function' || !manifest.packageFonts) return null
-  let fonts = packaged.get(manifest.kitId)
-  if (!fonts) packaged.set(manifest.kitId, (fonts = new PackageFonts(manifest.packageFonts)))
-  const from = fonts
-  return (files: readonly string[]) => from.give(files, (file, bytes) => add(file, bytes))
+export function kitModuleResources(module: KitModuleExports, manifest: KitModuleManifest) {
+  const add = (module[manifest.documentClass] as KitModuleClass | undefined)?.addPackageResource
+  if (typeof add !== 'function') return null
+  let resources = packaged.get(manifest.kitId)
+  if (!resources) packaged.set(manifest.kitId, (resources = new PackageResources(sdkURL(manifest, '../resources/'))))
+  const from = resources
+  const take = (path: string, bytes: Uint8Array) => add(path, bytes)
+  return { give: (paths: readonly string[]) => from.give(paths, take), bring: (path: string) => from.bring(path, take) }
 }
 
-/** The files of its package's fonts an engine measures text with while it opens `bytes` (engine contract E9c). */
-export function kitModuleFontsToOpen(module: KitModuleExports, manifest: KitModuleManifest, name: string, bytes: Uint8Array): string[] {
+/** The files of its package an engine measures text with while it opens `bytes` (engine contract E9c). */
+export function kitModuleResourcesToOpen(module: KitModuleExports, manifest: KitModuleManifest, name: string, bytes: Uint8Array): string[] {
   const documentClass = module[manifest.documentClass] as KitModuleClass | undefined
-  if (typeof documentClass?.packageFontsToOpen !== 'function') return []
+  if (typeof documentClass?.packageResourcesToOpen !== 'function') return []
   try {
-    return parsePackageFonts(documentClass.packageFontsToOpen(name, bytes))
+    return parseResources(documentClass.packageResourcesToOpen(name, bytes))
   } catch {
     // A file it cannot read: opening it says why.
     return []

@@ -53,7 +53,7 @@ describe('the canvas and its tool (Stage S of PDF usable by hand)', () => {
     vi.restoreAllMocks()
   })
 
-  const doc = { width: 400, height: 200, render: async () => new Uint8Array(0), renderArea: async () => new Uint8Array(0), onFonts: () => () => undefined } as unknown as KitEngine
+  const doc = { width: 400, height: 200, render: async () => new Uint8Array(0), renderArea: async () => new Uint8Array(0), onResources: () => () => undefined } as unknown as KitEngine
   function mount(tool: KitTool, children?: React.ReactNode) {
     host = document.createElement('div')
     document.body.append(host)

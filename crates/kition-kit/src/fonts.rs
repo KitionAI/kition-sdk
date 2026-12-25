@@ -19,10 +19,6 @@ pub struct FontFile {
     pub indices: Vec<u32>,
 }
 
-/// Reads a file of the kit's own `fonts/` folder by its name; `None` when it cannot
-/// ([`crate::KitDocument::read_package_fonts`]).
-pub type PackageReader = std::sync::Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
-
 /// The files of one `addFonts` call: `bytes` holds them one after another, `lengths[i]` is the
 /// length of file `i`, and `faces` lists each file's face indices in turn, each file's list ended
 /// by `-1` (`[-1]` alone: every face of that file). A length past the end takes what is left.

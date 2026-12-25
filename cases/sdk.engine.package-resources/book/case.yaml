@@ -1,6 +1,6 @@
 format: 1
-id: sdk.engine.package-fonts/book
-feature: sdk.engine.package-fonts
+id: sdk.engine.package-resources/book
+feature: sdk.engine.package-resources
 intent: >-
   A text gets the face it gets with every font in memory: only the file of that face is wanted, whichever file
   came first; a file that cannot be read leaves its text to the next font; a family the host lends wants no

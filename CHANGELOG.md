@@ -5,13 +5,16 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
-- A kit's own fonts are read when a document needs them (engine contract E9c): an engine picks a face as if it
-  had every font of its package and asks for the file of the one it picked (`KitDocument::package_fonts`,
-  `add_package_font`, `read_package_fonts`; kit-editor's manifest `packageFonts`). `kition-fontbook` does it for a
-  kit and describes the fonts of kition-fonts. A document gets its fonts, its host's too, before it is first
-  laid out, so it is laid out once.
+- The files a kit brings for its engine are read when a document needs them (engine contract E9c). They are in the
+  `resources/` folder of its package, a folder for each kind (`resources/fonts/`); the engine names the ones it
+  needs (`KitDocument::package_resources`, and `background_resources` for what nothing it draws depends on), and the
+  page or kition-headless reads them (`add_package_resource`, `read_package_resources`).
+- An engine picks a face as if it had every font of its package and asks for the file of the one it picked.
+  `kition-fontbook` does it for a kit and describes the fonts of kition-fonts. A document gets its fonts, its
+  host's too, before it is first laid out, so it is laid out once.
 - The engine functions `addFont` and `wantsFonts` (engine contract E9, E9a), kit-editor's manifest `fonts` and
-  `lazyFonts`, `KitEngine.loadFonts` and `KitEngine.fontsPending` are gone: every kit reads its fonts by E9c.
+  `lazyFonts`, `KitEngine.loadFonts`, `KitEngine.fontsPending` and `KitEngine.onFonts` are gone: every kit reads its
+  fonts by E9c, and `KitEngine.onResources` tells that they came.
 - `kition-affinity` reads what every Affinity document is made of (archive, object stream, preview), for the kits that
   import one; Photo and Vector each had a copy.
 - `kition-hyphenation` has the English hyphenation dictionary, its patterns and the hyphenator that Doc and Layout

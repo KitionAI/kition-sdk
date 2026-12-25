@@ -93,7 +93,7 @@ The engine contract is specified member by member in
   package (E9c). It MUST lay out with each new face from its next call on (no
   layout it cached with the faces it had before may answer again), so text it
   drew without its font draws with it once the page asks again. The editor
-  tells the page when fonts came (`KitEngine.onFonts`), which draws again:
+  tells the page when fonts came (`KitEngine.onResources`), which draws again:
   kit-editor's `KitCanvas` renders the whole view, and an editor that draws the
   engine's output itself asks for it again.
 - **E9b** *Lent fonts.* The fonts installed where the host runs reach an
@@ -154,48 +154,63 @@ The engine contract is specified member by member in
   server, the conformance checks, CI) leaves the engine with its own, and
   the engine reports a family it replaced as `<kit>.font-substituted` (KHP
   A39).
-- **E9c** *Package fonts.* A kit's own font files are files of its package
-  (its `fonts/` folder), not part of its engine, and an engine has only those
-  a text needed. It lists them with what it must know to choose among them:
-  each one's names, style, weights and the characters it has
+- **E9c** *Package resources.* The files a kit brings for its engine (its fonts,
+  the recordings of its instruments) are files of its package, in the folder
+  `resources/`, not part of the engine, which has only those something needed
+  (what belongs there is a standard of its own, kition-sdk's
+  `docs/standards/kit-resources.md`).
+  The engine never opens one. It names the files it needs and has not got by
+  their paths in that folder (`fonts/Inter-Variable.ttf`), and whoever runs it
+  reads them:
+  - `package_resources()`: those that what it draws needs (`packageResources()`
+    on the document). It is asked after every request and MUST be cheap when
+    nothing changed. It and `font_families()`, asked once a document opened and
+    after each change, MUST name what the document needs before it is drawn; an
+    engine that lays it out to find that out keeps the layout for the drawing.
+    An engine that stores what it measured (the box of a text that sizes
+    itself) also names what a command's text needs, the file here and its
+    family in `command_fonts` (E9b): the page has the command wait for it.
+  - `background_resources()`: those the document needs that nothing it draws
+    depends on, such as the recordings of the instruments its song plays
+    (`backgroundResources()`). Nothing waits for them, except what cannot do
+    without: an export of the sound.
+  - `package_resources_to_open(name, bytes)`: the same for a file it is about to
+    open, when it measures text while it reads one, such as an import whose
+    text is placed by its width (the static `packageResourcesToOpen` on the
+    class).
+  - `add_package_resource(path, bytes)`: one of them, for every document of the
+    process (the static `addPackageResource` on the class). `bytes` is empty when
+    the file could not be read: the engine does without it and asks for the
+    next that would do. It answers whether it has something new.
+  - `resources_came()`: files the document asked for came, lent fonts (E9b) too,
+    or could not be read (`resourcesCame()` on the document). A document that
+    keeps what it drew or measured of a text (a layer's pixels, the box of a text
+    that sizes itself) and did so while the font was on its way MUST do it
+    again there, without a step in the undo history.
+  - `read_package_resources(reader)`: how the process reads the files while the
+    engine runs. An engine told so reads each file itself when it is first
+    needed, and names none. kition-headless reads them from the `resources/`
+    folder beside the kit's executable.
+
+  An engine lists its fonts with what it must know to choose among them: each
+  one's names, style, weights and the characters it has
   (`kition_fontbook::PackagedFont`; `kition_fontbook::kition_fonts` describes
   the fonts of kition-fonts). It picks a face as if it had every one of them,
   so a document is laid out the same whichever files are in memory. When the
   face it picked is in a file it has not got, it draws with the nearest it has
-  for the moment and names the file:
-  - `package_fonts()`: the files it needs and has not got, by name
-    (`packageFonts()` on the document). It is asked after every request and
-    MUST be cheap when nothing changed. It and `font_families()`, asked once a
-    document opened and after each change, MUST name what the document needs
-    before it is drawn; an engine that lays it out to find that out keeps the
-    layout for the drawing. An engine that stores what it measured (the box of
-    a text that sizes itself) also names what a command's text needs, the file
-    here and its family in `command_fonts` (E9b): the page has the command wait
-    for it.
-  - `package_fonts_to_open(name, bytes)`: the same for a file it is about to
-    open, when it measures text while it reads one, such as an import whose
-    text is placed by its width (the static `packageFontsToOpen` on the class).
-  - `add_package_font(file, bytes)`: one of them, for every document of the
-    process (the static `addPackageFont` on the class). `bytes` is empty when
-    the file could not be read: the engine does without it and asks for the
-    next font that would do.
-  - `fonts_came()`: fonts the document asked for came, lent ones (E9b) too, or
-    could not be read (`fontsCame()` on the document). A document that keeps
-    what it drew or measured of a text (a layer's pixels, the box of a text
-    that sizes itself) and did so while the font was on its way MUST do it
-    again there, without a step in the undo history.
-  - `read_package_fonts(reader)`: how the process reads the files while the
-    engine runs. An engine told so reads each file itself when a text first
-    needs it, and `package_fonts()` names none. kition-headless reads them from
-    the `fonts/` folder beside the kit's executable.
+  for the moment and names the file.
 
-  The page's editor is told where the folder is (kit-editor's engine manifest
-  `packageFonts`). It asks for what the host lends first (E9b): with a family
+  The page's editor reads them from the `resources/` folder beside the engine's
+  own (`engine/`). It asks for what the host lends first (E9b): with a family
   the host has, no stand-in is read. It settles both before the document is
   first shown, and waits three seconds at most, as it does before a save, an
   export and an agent's call; any other request holds back the next one a fifth
-  of a second at most. A font that comes later is
-  drawn with then.
+  of a second at most. What comes later is drawn with then. The files of
+  `background_resources()` it reads without holding anything back, and tells the
+  page which are on their way and which could not be read
+  (`KitEngine.background`). Those it reads again after a while, for as long as
+  the document needs them, and the engine is not told that they failed. An export
+  that needs them waits for `KitEngine.backgroundSettled()`.
 - **E10** A document MAY pin bands that stay in view while the rest
   scrolls: the getters `pinnedLeft` and `pinnedTop` (document pixels, 0 when
   absent) name the columns left of and the rows above which stay put, as a

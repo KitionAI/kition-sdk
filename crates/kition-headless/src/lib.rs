@@ -513,7 +513,7 @@ impl LentFonts {
             came = true;
         }
         if came {
-            document.fonts_came();
+            document.resources_came();
         }
     }
 }
@@ -522,18 +522,17 @@ impl LentFonts {
 /// the stand-ins an engine tries for one family.
 const FONT_ROUNDS: usize = 16;
 
-/// Reads the kit's own font files from the `fonts/` folder beside its executable
-/// ([`KitDocument::read_package_fonts`], engine contract E9c).
-fn package_fonts() -> Option<kition_kit::fonts::PackageReader> {
-    package_fonts_in(std::env::current_exe().ok()?.parent()?.join("fonts"))
+/// Reads the files the kit brings from the `resources/` folder beside its executable
+/// ([`KitDocument::read_package_resources`], engine contract E9c).
+fn package_resources() -> Option<kition_kit::resources::Reader> {
+    package_resources_in(std::env::current_exe().ok()?.parent()?.join("resources"))
 }
 
-/// Reads the font files of `folder`, by their names alone; `None` when there is no such folder.
-fn package_fonts_in(folder: std::path::PathBuf) -> Option<kition_kit::fonts::PackageReader> {
-    let named = |file: &str| !file.is_empty() && !file.starts_with('.') && !file.contains(['/', '\\']);
-    folder
-        .is_dir()
-        .then(|| -> kition_kit::fonts::PackageReader { Arc::new(move |file| named(file).then(|| std::fs::read(folder.join(file)).ok()).flatten()) })
+/// Reads the files of `folder`, by their paths there alone; `None` when there is no such folder.
+fn package_resources_in(folder: std::path::PathBuf) -> Option<kition_kit::resources::Reader> {
+    folder.is_dir().then(|| -> kition_kit::resources::Reader {
+        Arc::new(move |path| kition_kit::resources::is_path(path).then(|| std::fs::read(folder.join(path)).ok()).flatten())
+    })
 }
 
 /// The most bytes one lent font file may have: a font collection larger than this is not read.
@@ -1087,8 +1086,8 @@ fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, RpcError>
 
 impl<D: KitDocument + Send + 'static> Headless<D> {
     pub fn new(kit: KitInfo) -> Self {
-        if let Some(read) = package_fonts() {
-            D::read_package_fonts(read);
+        if let Some(read) = package_resources() {
+            D::read_package_resources(read);
         }
         Self {
             kit,
@@ -1142,7 +1141,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         let Some(open) = self.docs.get_mut(index) else { return };
         let uses: Vec<_> = commands.into_iter().flat_map(|(command, params)| open.doc.command_fonts(command, params)).collect();
         if !uses.is_empty() && self.fonts.lend::<D>(self.host.as_ref(), &uses) {
-            open.doc.fonts_came();
+            open.doc.resources_came();
         }
     }
 

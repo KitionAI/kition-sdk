@@ -26,7 +26,7 @@ function fakeEngine() {
     info: { revision: 0, dirty: false, width: 400, height: 200, canUndo: false, canRedo: false, inspected: {} },
     render: async () => new Uint8Array(0),
     renderArea: async () => new Uint8Array(0),
-    onFonts: () => () => undefined,
+    onResources: () => () => undefined,
     execute: vi.fn(async () => {
       engine.info = { ...engine.info, revision: engine.info.revision + 1 }
       return null

@@ -110,7 +110,7 @@ object-model batch (`model/batch`) is one transaction of its model operations
 | Code | Its job |
 | --- | --- |
 | `crates/kition-kit` | The engine contract: `KitDocument`, `export_kit_document!` (the JavaScript class an editor loads), `testing::check_contract`; with the feature `session`, engine contract 2 (`KitModel`, `KitSession`) |
-| `crates/kition-fontbook` | The fonts an engine draws with: the faces a kit ships and those a host lends (E9b), found by any of their names, with the nearest style and what it lacks; a kit's own are read from its package when a text needs one (E9c) |
+| `crates/kition-fontbook` | The fonts an engine draws with: the faces a kit ships and those a host lends (E9b), found by any of their names, with the nearest style and what it lacks; a kit's own are files of its package (E9c), read when a text needs one |
 | `crates/kition-office-core` | What the doc, sheet and slide engines share: drawing objects (`KitDrawing`), charts, ink, text warps, equations, smart graphics |
 | `crates/kition-hyphenation` | Where a word may break: the English dictionary (also a word list for spelling) with patterns for unknown words, and other languages by cargo feature |
 | `crates/kition-affinity` | What every Affinity document is made of, for the kits that import one: the archive, the tagged object stream, the embedded preview; each kit maps the objects to its own document |
