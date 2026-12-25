@@ -1,6 +1,6 @@
 format: 1
 kit: sdk
-updated: "2026-12-19"
+updated: "2026-12-25"
 gate_budget_s: 600
 features:
   - id: sdk.media.pipeline
@@ -3298,7 +3298,7 @@ features:
       - crates/kition-kit-process-protocol/src/template.rs
       - crates/kition-kit-process-protocol/src/error.rs
       - schemas/kit-process-protocol.schema.json
-    cases: [sdk.template.instantiate/composed-headless, sdk.template.instantiate/through-a-kit-process, sdk.template.instantiate/package-format, sdk.template.instantiate/engine-refusals, sdk.template.instantiate/text-links]
+    cases: [sdk.template.instantiate/composed-headless, sdk.template.instantiate/through-a-kit-process, sdk.template.instantiate/package-format, sdk.template.instantiate/engine-refusals, sdk.template.instantiate/text-links, regressions/issue-template-target-extension]
     since: "2026-12-19"
 
   - id: sdk.template.format-function
