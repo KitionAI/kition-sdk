@@ -12,7 +12,7 @@ layer: gate
 dimension: platform
 source:
   kind: synthetic
-  from: crates/kition-cli/src/registry.rs
+  from: crates/kition-resources/src/registry.rs
   license: owned
 input: []
 steps:

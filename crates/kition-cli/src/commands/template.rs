@@ -184,7 +184,7 @@ fn make(executable: &Path, home: &Home, request: &Request) -> Result<String, Str
     options.private_base = Some(private);
     options.ready_timeout = KIT_TIMEOUT;
     options.initialize_timeout = KIT_TIMEOUT;
-    let resources = Resources::new(home, kition_cli::registry::configured());
+    let resources = Resources::new(home, kition_resources::registry::configured());
     options.resources = KitResources::of(executable, resources.fetches())?;
     let target_path = target.clone();
     let (template, target) = (relative(&workspace, &template)?, relative(&workspace, &target)?);

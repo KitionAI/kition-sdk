@@ -260,7 +260,7 @@ fn base64(bytes: &[u8]) -> String {
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        .user_agent(format!("kition/{}", crate::VERSION))
+        .user_agent(concat!("kition/", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_recv_response(Some(Duration::from_secs(30)))
         .timeout_recv_body(Some(Duration::from_secs(300)))
@@ -476,7 +476,6 @@ mod tests {
             let scope = Scope::parse(unset).unwrap();
             assert_eq!(scope.name(), "@kition");
             assert_eq!(scope.index_package(), "@kition/kits");
-            assert_eq!(format!("npm:{}", scope.index_package()), crate::index::DEFAULT_INDEX);
             assert_eq!(scope.kit_package("note", "ui").as_deref(), Some("@kition/note"));
             assert_eq!(scope.kit_package("note", "darwin-arm64").as_deref(), Some("@kition/note-darwin-arm64"));
         }

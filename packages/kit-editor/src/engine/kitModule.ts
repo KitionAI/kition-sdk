@@ -313,6 +313,11 @@ export type KitSavedKdmState = KitModuleKdmState & { version: ArrayBuffer }
 
 type KitModuleExports = {
   default: (input?: { module_or_path?: string | URL }) => Promise<unknown>
+  /**
+   * Optional: the document a person's New makes, beside the document class's `create` and with its
+   * arguments (Table: the starter table with empty records to type into).
+   */
+  createBlankDocument?: (name: string, width: number, height: number) => KitModuleDocument
 } & Record<string, { open(name: string, bytes: Uint8Array): KitModuleDocument } | unknown>
 
 function sdkURL(manifest: KitModuleManifest, file: string) {
@@ -517,9 +522,17 @@ export function forkKitModuleKdmState(module: KitModuleExports, manifest: KitMod
   }
 }
 
+/**
+ * Who a new document is for: `blank` is a person's New (the create menu), made with the module's
+ * `createBlankDocument` when it exports one; `plain` (everything else: agents, links, documents
+ * made from a file) always uses the document class's `create`.
+ */
+export type KitModuleCreation = 'plain' | 'blank'
+
 /** A new, empty document of the SDK's own making (New image, New video project). */
-export function createKitModuleDocument(module: KitModuleExports, manifest: KitModuleManifest, name: string, width: number, height: number) {
+export function createKitModuleDocument(module: KitModuleExports, manifest: KitModuleManifest, name: string, width: number, height: number, creation: KitModuleCreation = 'plain') {
   const documentClass = documentClassOf(module, manifest)
+  if (creation === 'blank' && typeof module.createBlankDocument === 'function') return module.createBlankDocument(name, width, height)
   if (typeof documentClass.create !== 'function') throw new Error(`${manifest.module} cannot create documents`)
   return documentClass.create(name, width, height)
 }

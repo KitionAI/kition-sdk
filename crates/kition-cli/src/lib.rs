@@ -15,7 +15,6 @@ pub mod gateway;
 pub mod home;
 pub mod index;
 pub mod launcher;
-pub mod registry;
 pub mod relay;
 pub mod resources;
 pub mod store;

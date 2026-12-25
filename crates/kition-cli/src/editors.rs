@@ -169,7 +169,7 @@ impl Editors {
         std::fs::create_dir_all(&work).map_err(|error| format!("cannot write {}: {error}", work.display()))?;
         let done = (|| {
             let file = work.join("package.tgz");
-            crate::registry::download(
+            kition_resources::registry::download(
                 &loaded.registries,
                 &package.package,
                 &version.to_string(),

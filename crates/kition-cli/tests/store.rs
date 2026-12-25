@@ -9,8 +9,8 @@ use std::path::Path;
 
 use kition_cli::home::Home;
 use kition_cli::index::{self, Freshness, Loaded, Source};
-use kition_cli::registry::Registries;
 use kition_cli::store::{Outcome, Store};
+use kition_resources::registry::Registries;
 use semver::Version;
 use support::{Entry, IndexBuilder, Server, archive, integrity, kit_archive, manifest, package_json};
 

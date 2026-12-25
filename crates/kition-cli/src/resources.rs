@@ -1,79 +1,16 @@
 //! The kits' resources in the kition home (docs/standards/kit-resources.md): `resources/` holds them
 //! once for every kit, each named by its content, and a kit's `resources.lock.json` says which it may
 //! ask for. One that is not there comes from the npm package its lock names, from the registries the
-//! kits come from (`registry.rs`).
+//! kits come from (`kition_resources::registry`).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use kition_resources::{Fetches, Folder, Install, Lock, LockedFile, Source, State};
-use semver::Version;
+use kition_resources::registry::Registries;
+use kition_resources::{Fetches, Folder, Install, Lock, LockedFile, Npm, State};
 
 use crate::home::Home;
-use crate::registry::{Registries, download_unchecked};
-
-/// The npm registries as a source of resource packages.
-struct Npm(Registries);
-
-/// What a package may have besides the files the lock lists: its licences and its package.json.
-const EXTRAS: u64 = 1 << 20;
-
-impl Source for Npm {
-    fn get(&self, from: &str, files: &[LockedFile], into: &Path, checked: &dyn Fn(&LockedFile, &Path) -> bool) -> Result<(), String> {
-        let (package, version) = package_of(from)?;
-        let limit = files.iter().map(|file| file.size).sum::<u64>() + EXTRAS;
-        let archive = into.join("package.tgz");
-        let mut tried = Vec::new();
-        for registry in &self.0.0 {
-            let got =
-                download_unchecked(registry, package, &version, limit, &archive).and_then(|()| take(&archive, files, into)).and_then(
-                    |()| match files.iter().find(|file| !checked(file, &into.join(file.name()))) {
-                        Some(file) => Err(format!("{} in it is not the file the kit's lock names: refused", file.path)),
-                        None => Ok(()),
-                    },
-                );
-            match got {
-                Ok(()) => return Ok(()),
-                Err(why) => tried.push(format!("{registry}: {why}")),
-            }
-        }
-        Err(format!("{from} could not be downloaded (tried {})", tried.join("; ")))
-    }
-}
-
-/// `<name>@<version>`, when both are plain.
-fn package_of(from: &str) -> Result<(&str, String), String> {
-    let refused = || format!("{from} is no npm package and version");
-    let (package, version) = from.rsplit_once('@').ok_or_else(refused)?;
-    let name =
-        package.strip_prefix('@').and_then(|scoped| scoped.split_once('/')).map_or(package, |(scope, name)| if scope.is_empty() { "" } else { name });
-    let plain =
-        |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.'));
-    let version = Version::parse(version).map_err(|_| refused())?;
-    if !plain(name) || name.starts_with('.') {
-        return Err(refused());
-    }
-    Ok((package, version.to_string()))
-}
-
-/// Takes `files` out of the package `archive` (`package/<path>`) into the folder `into`, by the names
-/// the lock gives them. Nothing else of the archive is written, whatever its names are.
-fn take(archive: &Path, files: &[LockedFile], into: &Path) -> Result<(), String> {
-    use std::io::Read as _;
-    let broken = |error: std::io::Error| format!("not a .tar.gz archive: {error}");
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(archive).map_err(|error| error.to_string())?));
-    let mut left: Vec<&LockedFile> = files.iter().collect();
-    for entry in tar.entries().map_err(broken)? {
-        let entry = entry.map_err(broken)?;
-        let path = entry.path().map_err(broken)?.into_owned();
-        let Some(at) = left.iter().position(|file| path == Path::new("package").join(&file.path)) else { continue };
-        let file = left.swap_remove(at);
-        let mut out = std::fs::File::create(into.join(file.name())).map_err(|error| error.to_string())?;
-        std::io::copy(&mut entry.take(file.size + 1), &mut out).map_err(|error| format!("unpacking {} failed: {error}", file.path))?;
-    }
-    left.first().map_or(Ok(()), |file| Err(format!("it holds no {}", file.path)))
-}
 
 /// The resources of one kition home, got from npm.
 #[derive(Clone)]
@@ -204,11 +141,11 @@ impl kition_kits_http::resources::ResourceStore for GatewayResources {
             if own.has(file) {
                 return Resource::Here(own.path(file));
             }
-            return match fetches.wait(&lock, file, PAGE_WAIT) {
-                State::Here => Resource::Here(fetches.folder().path(file)),
-                State::Coming => Resource::Unavailable(format!("{} is still being downloaded", file.path)),
-                State::Unavailable(why) => Resource::Unavailable(why),
-                State::Unlisted => Resource::Unlisted,
+            return match fetches.named(&lock, name, PAGE_WAIT) {
+                Ok(path) => Resource::Here(path),
+                Err(State::Unavailable(why)) => Resource::Unavailable(why),
+                Err(State::Unlisted) => Resource::Unlisted,
+                Err(_) => Resource::Unavailable(format!("{} is still being downloaded", file.path)),
             };
         }
         Resource::Unlisted
@@ -219,7 +156,7 @@ impl kition_kits_http::resources::ResourceStore for GatewayResources {
 mod tests {
     use super::*;
     use kition_kits_http::resources::{Resource, ResourceStore as _};
-    use kition_resources::sha256_of;
+    use kition_resources::{Source, sha256_of};
 
     /// A registry that has the file only while `online` is there.
     struct Fake(PathBuf);

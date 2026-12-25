@@ -240,7 +240,7 @@ impl Store {
     fn install_in(
         &self,
         work: &Path,
-        registries: &crate::registry::Registries,
+        registries: &kition_resources::registry::Registries,
         name: &str,
         kit: &IndexKit,
         version: &Version,
@@ -250,7 +250,7 @@ impl Store {
     ) -> Result<Outcome, String> {
         let file = work.join("package.tgz");
         let size = archive.size;
-        crate::registry::download(registries, &archive.package, &version.to_string(), size, &archive.integrity, &file, &mut |done| {
+        kition_resources::registry::download(registries, &archive.package, &version.to_string(), size, &archive.integrity, &file, &mut |done| {
             progress(done, size)
         })?;
         let shown = format!("{}@{version}", archive.package);

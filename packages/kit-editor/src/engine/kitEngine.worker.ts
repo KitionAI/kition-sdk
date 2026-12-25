@@ -1265,7 +1265,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       fileSha256 = null
       listsComments = null
       commentsHome = commentsHomeOf(request.manifest)
-      doc = createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height)
+      doc = createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height, request.creation)
       lendsFonts = request.lendsFonts === true
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
       resources = await kitModuleResources(sdk, request.manifest, request.resources)

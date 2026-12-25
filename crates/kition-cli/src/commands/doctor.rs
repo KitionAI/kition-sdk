@@ -84,7 +84,7 @@ pub fn run(args: &[String]) -> ExitCode {
         checks.push(Check::new(
             "registries",
             Status::Info,
-            format!("kits and the index come from {}", kition_cli::registry::configured().named()),
+            format!("kits and the index come from {}", kition_resources::registry::configured().named()),
             None,
         ));
         checks.push(check_index(home, &source));
@@ -224,7 +224,7 @@ fn check_index(home: &Home, source: &Source) -> Check {
     let location = &source.location;
     let fix = Some(format!(
         "check the network (and HTTPS_PROXY), name a registry that answers (export {}=<address>, such as https://registry.npmmirror.com), or another index ({INDEX_VARIABLE}=<address or file>); then kition doctor",
-        kition_cli::registry::REGISTRY_VARIABLE
+        kition_resources::registry::REGISTRY_VARIABLE
     ));
     match index::load(home, source, Freshness::Now) {
         Ok(loaded) if loaded.stale.is_none() => {

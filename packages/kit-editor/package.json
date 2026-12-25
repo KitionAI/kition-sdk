@@ -7,6 +7,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./engine": "./src/engine/index.ts",
     "./styles.css": "./src/styles.css",
     "./workspaceTree": "./src/workspaceTree.ts",
     "./sound": "./src/sound/index.ts",
@@ -47,6 +48,10 @@
       ".": {
         "types": "./dist/types/src/index.d.ts",
         "import": "./dist/index.js"
+      },
+      "./engine": {
+        "types": "./dist/types/src/engine/index.d.ts",
+        "import": "./dist/engine.js"
       },
       "./styles.css": "./dist/styles.css",
       "./workspaceTree": {

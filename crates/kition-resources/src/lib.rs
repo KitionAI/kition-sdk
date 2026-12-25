@@ -10,7 +10,13 @@
 mod fetches;
 mod folder;
 mod lock;
+#[cfg(feature = "npm")]
+mod npm;
+#[cfg(feature = "npm")]
+pub mod registry;
 
-pub use fetches::{Fetches, Source, State};
+pub use fetches::{Brought, Fetches, Source, State};
 pub use folder::{Folder, sha256_of};
 pub use lock::{FILE_NAME, FORMAT, Install, License, Lock, LockedFile};
+#[cfg(feature = "npm")]
+pub use npm::Npm;

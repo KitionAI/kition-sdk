@@ -1,0 +1,15 @@
+format: 1
+id: sdk.resources.shared/program
+feature: sdk.resources.shared
+intent: >-
+  A headless kit reads the files its lock lists from the machine's folder, asks its host for one that is not
+  there, waits for it when a result depends on it, and refuses with the file's name when it cannot be had.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: fonts made in code (kition-fontbook testing), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: resource_tests }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

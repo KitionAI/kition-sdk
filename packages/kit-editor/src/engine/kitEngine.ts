@@ -1,4 +1,4 @@
-import type { KitCommand, KitModuleManifest, KitModuleKdmState, KitSavedKdmState } from './kitModule'
+import type { KitCommand, KitModuleCreation, KitModuleManifest, KitModuleKdmState, KitSavedKdmState } from './kitModule'
 import type { KitFontFamilyEntry, KitFontUse, KitionComments, KitLentFace, LiveExport } from '@kition/kit-ui-protocol'
 import type { LentFiles } from './lentFiles'
 import type { RasterPins } from './rasterViewport'
@@ -105,7 +105,7 @@ export type KitEngineKdmState = { stored: KitModuleKdmState | null; follow: bool
 
 export type KitEngineRequest =
   | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; kdmState?: KitEngineKdmState | null; readOnly?: boolean; canComment?: boolean; commentName?: string; lendsFonts?: boolean; resources?: string | null }
-  | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; readOnly?: boolean; lendsFonts?: boolean; resources?: string | null }
+  | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; readOnly?: boolean; lendsFonts?: boolean; resources?: string | null; creation?: KitModuleCreation }
   | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null }; published?: boolean }
   | { method: 'render'; x: number; y: number; scale: number; width: number; height: number }
   | { method: 'renderArea'; x0: number; y0: number; x1: number; y1: number; width: number; height: number }
@@ -266,16 +266,17 @@ export class KitEngine {
 
   /**
    * Starts a worker with a new, empty document made by the kit's SDK; nothing is written yet.
-   * `lent` lets it read other files, for example the clip a video project is made from.
+   * `lent` lets it read other files, for example the clip a video project is made from; `creation`
+   * `blank` makes a person's New (`createKitModuleDocument`).
    */
-  static async create(manifest: KitModuleManifest, name: string, width: number, height: number, lent: LentFiles | null = null, readOnly = false, fonts: KitFonts | null = null) {
+  static async create(manifest: KitModuleManifest, name: string, width: number, height: number, lent: LentFiles | null = null, readOnly = false, fonts: KitFonts | null = null, creation: KitModuleCreation = 'plain') {
     const worker = new Worker(new URL('./kitEngine.worker.ts', import.meta.url), { type: 'module' })
     const engine = new KitEngine(worker, CLOSED_INFO)
     engine.fonts = fonts
     worker.onmessage = (event: MessageEvent<KitEngineResponse | KitEngineEvent>) => engine.settle(event.data)
     worker.onerror = (event) => engine.fail(new Error(event.message || 'the kit engine stopped'))
     try {
-      engine.info = (await engine.call({ method: 'create', manifest, name, width, height, lent, readOnly, lendsFonts: fonts !== null, resources: sharedResources() })) as KitEngineInfo
+      engine.info = (await engine.call({ method: 'create', manifest, name, width, height, lent, readOnly, lendsFonts: fonts !== null, resources: sharedResources(), creation })) as KitEngineInfo
       return engine
     } catch (error) {
       engine.dispose()

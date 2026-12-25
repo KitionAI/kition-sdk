@@ -1,0 +1,16 @@
+format: 1
+id: sdk.resources.shared/fetches
+feature: sdk.resources.shared
+intent: >-
+  Threads and programs that want a file at once download its package once; a program that is killed leaves
+  nothing in the way; a failure is told and tried again later; bytes that are not the lock's are refused; the
+  folder a program was installed with is read before anything is downloaded.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: files made in the test, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-resources, test: fetches }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

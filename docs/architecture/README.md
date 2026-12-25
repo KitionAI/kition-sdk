@@ -109,7 +109,7 @@ is](layers.md) lists each with its job and the dependencies between them.
 | Host protocols | `kition-kit-process-protocol`, `kition-kit-server`, `kition-headless`, `kition-sync-protocol` | `kit-ui-protocol`, `sync` |
 | The kit | `kition-kit`, `kition-fontbook`, `kition-office-core`, `kition-hyphenation`, `kition-affinity`, `media`, `kition-kit-mock`, `kition-convergence` | `kit-editor` |
 | The Kit Data Model | `kition-kdm` | `kdm` |
-| The file and the host's store | `kition-container`, `kition-package`, `kition-document-store` | none |
+| The file and the host's store | `kition-container`, `kition-package`, `kition-resources`, `kition-document-store` | none |
 
 A kit's repository holds the kit layer's own code, in the top level every kit shares (rule
 [KR1](../standards/kit-repository.md#rules), `templates/kit/layout.json`, which also records each

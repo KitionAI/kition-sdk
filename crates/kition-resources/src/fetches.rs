@@ -20,6 +20,27 @@ pub trait Source: Send + Sync + 'static {
     fn get(&self, from: &str, files: &[LockedFile], into: &Path, checked: &dyn Fn(&LockedFile, &Path) -> bool) -> Result<(), String>;
 }
 
+/// The files a program was installed with, before `then`: those `read` answers need no download, and are
+/// there also when the machine's own folder was cleaned.
+pub struct Brought<R, S> {
+    pub read: R,
+    pub then: S,
+}
+
+impl<R: Fn(&LockedFile) -> Option<Vec<u8>> + Send + Sync + 'static, S: Source> Source for Brought<R, S> {
+    fn get(&self, from: &str, files: &[LockedFile], into: &Path, checked: &dyn Fn(&LockedFile, &Path) -> bool) -> Result<(), String> {
+        let mut left = Vec::new();
+        for file in files {
+            let to = into.join(file.name());
+            // One whose bytes are others is as one that is not there.
+            if !(self.read)(file).is_some_and(|bytes| std::fs::write(&to, bytes).is_ok() && checked(file, &to)) {
+                left.push(file.clone());
+            }
+        }
+        if left.is_empty() { Ok(()) } else { self.then.get(from, &left, into, checked) }
+    }
+}
+
 /// Where a file stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum State {
@@ -120,6 +141,20 @@ impl Fetches {
             };
         }
         state
+    }
+
+    /// The file `lock` lists under the name `name` ([`LockedFile::name`]), got when it is not here:
+    /// what a page asks a host for. Waits `limit` at most.
+    ///
+    /// # Errors
+    ///
+    /// Where it stands, when it is not here.
+    pub fn named(&self, lock: &Lock, name: &str, limit: Duration) -> Result<PathBuf, State> {
+        let file = lock.named(name).ok_or(State::Unlisted)?;
+        match self.wait(lock, file, limit) {
+            State::Here => Ok(self.0.folder.path(file)),
+            state => Err(state),
+        }
     }
 }
 

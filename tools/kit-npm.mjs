@@ -186,7 +186,7 @@ export function packageManifest(kitJson, role, { platform, build, files, reposit
  * @kition) or its registry (`npm_config_registry`, else `~/.npmrc`: `<scope>:registry`, then
  * `registry`); then
  * npmjs.org and npmmirror.com. Each address ends with `/`; none twice. The same rules as
- * crates/kition-cli/src/registry.rs, for the tools and the tests.
+ * crates/kition-resources/src/registry.rs, for the tools and the tests.
  */
 export function registries(env = process.env, npmrcText = null) {
   const list = []

@@ -2,7 +2,7 @@
 //! Process Protocol, and per platform the npm package holding its kit (`kit.json` and the
 //! executable), with the package's size and integrity (`schemas/kits-index.schema.json`);
 //! per version, the package holding its editor. Packages are downloaded from npm registries
-//! (`registry.rs`) and checked against the integrity the index gives.
+//! (`kition_resources::registry`) and checked against the integrity the index gives.
 //!
 //! The index is read from `--index` or `KITION_INDEX` (an address or a file), else from the npm
 //! package [`Scope::index_package`] (`@kition/kits`) at its `latest`, which kition-sdk's
@@ -18,13 +18,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::home::Home;
-use crate::registry::{self, Registries, Scope};
+use kition_resources::registry::{self, Registries, Scope};
 
 /// The index format this program reads (`schemaVersion`).
 pub const SCHEMA_VERSION: u64 = 1;
 
 /// Where the index is when nothing else is named and `KITION_NPM_SCOPE` is not set: the npm
-/// package `@kition/kits` at its `latest`, from the registries `registry.rs` lists. In another
+/// package `@kition/kits` at its `latest`, from the registries `kition_resources::registry` lists. In another
 /// scope, its [`Scope::index_package`] (`<scope>/kits`).
 pub const DEFAULT_INDEX: &str = "npm:@kition/kits";
 
@@ -402,6 +402,11 @@ mod tests {
         // The schema takes another scope's names.
         let schema: serde_json::Value = serde_json::from_str(include_str!("../../../schemas/kits-index.schema.json")).unwrap();
         assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&sample_in("@kitionstage")));
+    }
+
+    #[test]
+    fn the_default_index_is_the_default_scopes_package() {
+        assert_eq!(format!("npm:{}", Scope::default().index_package()), DEFAULT_INDEX);
     }
 
     #[test]

@@ -1,0 +1,15 @@
+format: 1
+id: sdk.resources.shared/home
+feature: sdk.resources.shared
+intent: >-
+  Installing a kit brings the files it cannot do without, upgrading downloads none again, two kits keep one
+  copy; kition resources lists, fetches and cleans them; kition kit pack and kition kit export carry them.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: packages made in the test, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: resources }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

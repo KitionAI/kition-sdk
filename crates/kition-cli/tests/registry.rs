@@ -1,4 +1,4 @@
-//! Kits and the kit index from npm registries (`registry.rs`): the first registry that answers
+//! Kits and the kit index from npm registries (`kition_resources::registry`): the first registry that answers
 //! serves, a dead one or one serving other bytes passes to the next, a download cut short is
 //! taken up where it stopped, and the index comes from the npm package `@kition/kits`.
 //! Every registry here is on loopback.
@@ -36,7 +36,7 @@ fn a_dead_registry_or_one_serving_other_bytes_passes_to_the_next() {
     let good = Server::start(&good);
     // A mirror that serves other bytes, of the same size, under the same name and version.
     let bad_dir = dir.path().join("bad");
-    let path = kition_cli::registry::tarball_path(&format!("@kition/fake-{}", kition_cli::home::platform()), "0.1.0");
+    let path = kition_resources::registry::tarball_path(&format!("@kition/fake-{}", kition_cli::home::platform()), "0.1.0");
     let mut other = std::fs::read(dir.path().join("good").join(&path)).unwrap();
     let middle = other.len() / 2;
     other[middle] ^= 0xff;

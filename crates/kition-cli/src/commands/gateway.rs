@@ -223,7 +223,7 @@ pub fn run(args: Vec<String>, store: kition_kits::cli::mcp::Store, source: Sourc
         }
     }
     // The kits, their editors and the pages get their files together.
-    let shared = store.resources.clone().map_or_else(|| Resources::new(&home, kition_cli::registry::configured()), Resources::over);
+    let shared = store.resources.clone().map_or_else(|| Resources::new(&home, kition_resources::registry::configured()), Resources::over);
     let resources = GatewayResources::new(home.clone(), builds.iter().map(|build| build.root.clone()).collect(), shared.clone());
     let editors = GatewayEditors::new(Editors::new(kition_cli::store::Store::new(home.clone())).with_local(builds), source, shared);
     let path = gateway::lockfile_path(&home, &canonical);

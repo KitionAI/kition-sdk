@@ -148,6 +148,7 @@ its host through `host/write` and `host/kdmStateWrite` (Kit UI protocol) or `sto
 | --- | --- |
 | `crates/kition-container` | The Kition document file: a ZIP of `mimetype`, `meta.json` and `content.json`, bytes only |
 | `crates/kition-package` | The package (`kition-package/2`): a document, the attachments it refers to and its comments part when it has one, for templates and copies |
+| `crates/kition-resources` | The files the kits bring that not every document needs (fonts): the lock that lists a kit's, the folder that keeps each once by its content, and, with the feature `npm`, the registries they are downloaded from ([kit resources](../standards/kit-resources.md)) |
 | `crates/kition-document-store` | The workspace's document data under `.kition/data/`: the path-to-`fileId` index, each document's KDM state, comments part, blobs, checkpoints and drafts, one writer at a time |
 
 ## Which way the dependencies go
@@ -163,9 +164,10 @@ kition-cli ──► kition-kits-http ──► kition-kits ──► kition-kit
     │               ├──► kition-document-store ──► kition-kdm
     │               └──► kition-http-guard
     ├──► kition-kit-host ──► kition-kit-process-protocol
+    ├──► kition-resources
     └──► kition-media-assembly
 
-kition-headless ──► kition-kit, kition-kit-server, kition-kit-host, kition-package
+kition-headless ──► kition-kit, kition-kit-server, kition-kit-host, kition-package, kition-resources
 kition-kit-server ──► kition-kit-process-protocol, kition-package, kition-kdm
 kition-kit-mock ──► kition-kit, kition-kit-process-protocol, kition-package, kition-kdm
 kition-env ──► kition-kits, kition-kdm
@@ -173,10 +175,10 @@ kition-media-color, kition-media-time ──► kition-kdm
 ```
 
 The full lists, beyond the drawing: `kition-cli` also uses `kition-kits`, `kition-kit-process-protocol`
-and `kition-http-guard` directly; `kition-kits-http` uses `kition-kit-host` and
+and `kition-http-guard` directly; `kition-kits` and `kition-kit-host` also use `kition-resources`; `kition-kits-http` uses `kition-kit-host` and
 `kition-kit-process-protocol`; `kition-kits` uses `kition-kit-host`, `kition-kit-process-protocol`,
 `kition-document-store` and `kition-kdm`. `kition-kdm`, `kition-affinity`, `kition-container`, `kition-fontbook`,
-`kition-http-guard`, `kition-hyphenation`, `kition-license`, `kition-open-token`, `kition-sync-protocol` and `kition-convergence` depend on no other crate of
+`kition-http-guard`, `kition-hyphenation`, `kition-license`, `kition-open-token`, `kition-resources`, `kition-sync-protocol` and `kition-convergence` depend on no other crate of
 this repository (`kition-convergence` takes `kition-kit` only as a dev-dependency). The media
 crates depend on each other inside `crates/media` and on nothing else here but `kition-kdm`.
 

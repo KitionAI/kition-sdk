@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use kition_cli::registry::{self, Registries};
 use kition_cli::resources::{KitLock, Resources, kit_locks};
 use kition_cli::store::Store;
+use kition_resources::registry::{self, Registries};
 use kition_resources::{Lock, LockedFile};
 use serde_json::{Value, json};
 

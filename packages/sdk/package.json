@@ -177,6 +177,10 @@
       "types": "./dist/types/kit-editor/src/index.d.ts",
       "import": "./dist/lib/kit-editor/index.js"
     },
+    "./editor/engine": {
+      "types": "./dist/types/kit-editor/src/engine/index.d.ts",
+      "import": "./dist/lib/kit-editor/engine.js"
+    },
     "./editor/styles.css": "./dist/lib/kit-editor/styles.css",
     "./editor/workspaceTree": {
       "types": "./dist/types/kit-editor/src/workspaceTree.d.ts",

@@ -1,0 +1,17 @@
+format: 1
+id: sdk.distribution.npm-scope/registries
+feature: sdk.distribution.npm-scope
+intent: >-
+  The registries come in order (KITION_NPM_REGISTRY, npm's setting for the scope, npm's own, then
+  registry.npmjs.org and registry.npmmirror.com), the scope named by KITION_NPM_SCOPE is checked and names
+  the packages, and tarballs and integrity are named as npm names them: the rules kition and every other
+  program that downloads kits or their files share.
+layer: gate
+dimension: platform
+source: { kind: synthetic, from: crates/kition-resources/src/registry.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-resources, features: [npm], filter: "registry::tests::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

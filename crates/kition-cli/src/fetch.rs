@@ -1,6 +1,6 @@
 //! Reading a kit index named by an `http://` or `https://` address or a file on this machine (an
 //! index made locally, as tests and mirrors do; `KITION_INDEX`). Packages come from npm
-//! registries (`registry.rs`).
+//! registries (`kition_resources::registry`).
 //!
 //! HTTPS is rustls with the Mozilla root certificates built in, so nothing depends on the system's
 //! TLS library. Proxies come from the usual variables: `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`

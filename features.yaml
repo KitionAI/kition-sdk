@@ -698,7 +698,7 @@ features:
       - tools/kit-npm-package.mjs
       - .github/workflows/kits-index.yml
       - crates/kition-cli/src/index.rs
-      - crates/kition-cli/src/registry.rs
+      - crates/kition-resources/src/registry.rs
       - schemas/kits-index.schema.json
       - sdk.json
       - docs/sdk/distribution.md
@@ -723,7 +723,7 @@ features:
       - tools/kits-index.mjs
       - tools/kit-npm.test.mjs
       - tools/kits-index.test.mjs
-      - crates/kition-cli/src/registry.rs
+      - crates/kition-resources/src/registry.rs
       - crates/kition-cli/src/index.rs
       - crates/kition-cli/tests/cli.rs
       - schemas/kits-index.schema.json
@@ -733,6 +733,7 @@ features:
     cases:
       - sdk.distribution.npm-scope/layouts
       - sdk.distribution.npm-scope/cli
+      - sdk.distribution.npm-scope/registries
     since: "2026-11-21"
   - id: sdk.distribution.npm-registries
     title: "Kits, their editors, the kit index and kition itself come from npm, never from GitHub: each kit version is published as @kition/<kit>-<platform> and @kition/<kit> (the same files, a kition field in package.json, published once), and kition, its installers and the SDK bundle take them from KITION_NPM_REGISTRY, npm's own .npmrc setting, registry.npmjs.org, then registry.npmmirror.com: a registry that does not answer or serves other bytes passes to the next, a cut download resumes or passes on, the integrity is always checked, and an error names every registry tried"
@@ -740,7 +741,7 @@ features:
     priority: P1
     status: has
     paths:
-      - crates/kition-cli/src/registry.rs
+      - crates/kition-resources/src/registry.rs
       - crates/kition-cli/src/store.rs
       - crates/kition-cli/src/editors.rs
       - crates/kition-cli/src/index.rs
@@ -3100,6 +3101,15 @@ features:
     status: has
     paths: [crates/kition-fontbook/**, crates/kition-kit/src/lib.rs, crates/kition-kit/src/resources.rs, crates/kition-headless/src/lib.rs, packages/kit-editor/src/engine/packageResources.ts, packages/kit-editor/src/engine/kitEngine.worker.ts, packages/kit-editor/src/engine/KitCanvas.tsx, tools/check-manifest.mjs, templates/kit/web.gitignore, docs/platform/kits/engine.md, docs/standards/kit-resources.md]
     cases: [sdk.engine.package-resources/book, sdk.engine.package-resources/headless, sdk.engine.package-resources/page, sdk.engine.package-resources/where-they-sit]
+    since: "2026-12-24"
+
+  - id: sdk.resources.shared
+    title: "The files the kits bring are kept once on a machine for every kit, named by their content: a kit's lock lists them with their SHA-256, license and npm package, its packages carry the lock and not the files, a host gets one when a kit asks for it and lends it to the kit's page and its program, and a file that cannot be had is refused by name and tried again later"
+    dimension: [function, platform, performance]
+    priority: P0
+    status: has
+    paths: [crates/kition-resources/**, crates/kition-cli/src/resources.rs, crates/kition-cli/src/commands/resources.rs, crates/kition-kit-host/src/resources.rs, crates/kition-kits-http/src/resources.rs, crates/kition-headless/src/package_files.rs, packages/kit-editor/src/engine/packageResources.ts, packages/embed/src/mount.ts, tools/resources.mjs, tools/resource-kinds.json, docs/standards/kit-resources.md]
+    cases: [sdk.resources.shared/fetches, sdk.resources.shared/npm, sdk.resources.shared/home, sdk.resources.shared/program, sdk.resources.shared/lock]
     since: "2026-12-24"
 
   - id: sdk.file.container

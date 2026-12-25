@@ -1,0 +1,15 @@
+format: 1
+id: sdk.resources.shared/npm
+feature: sdk.resources.shared
+intent: >-
+  Only the files a lock lists are taken out of a resource package, by the names the lock gives them; a package
+  or a version that is not plain is refused; a registry that serves other bytes passes to the next.
+layer: gate
+dimension: platform
+source: { kind: synthetic, from: packages made in the test, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-resources, features: [npm], filter: "npm::tests" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

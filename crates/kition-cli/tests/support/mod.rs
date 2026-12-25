@@ -138,12 +138,12 @@ pub fn sha256(data: &[u8]) -> String {
 
 /// npm's integrity of `data`: `sha512-<base64>`.
 pub fn integrity(data: &[u8]) -> String {
-    kition_cli::registry::integrity_of(&Sha512::digest(data))
+    kition_resources::registry::integrity_of(&Sha512::digest(data))
 }
 
 /// Writes `bytes` where a registry serving `dir` serves `package` at `version`.
 pub fn publish(dir: &Path, package: &str, version: &str, bytes: &[u8]) {
-    let path = dir.join(kition_cli::registry::tarball_path(package, version));
+    let path = dir.join(kition_resources::registry::tarball_path(package, version));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, bytes).unwrap();
 }

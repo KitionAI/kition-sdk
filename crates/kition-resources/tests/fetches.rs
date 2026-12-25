@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use kition_resources::{Fetches, Folder, Install, Lock, LockedFile, Source, State, sha256_of};
+use kition_resources::{Brought, Fetches, Folder, Install, Lock, LockedFile, Source, State, sha256_of};
 
 const LIMIT: Duration = Duration::from_secs(20);
 
@@ -187,4 +187,36 @@ fn a_file_that_only_comes_with_the_kit_is_not_looked_for() {
     lock.files[0].from = None;
     assert!(matches!(machine.fetches().ask(&lock, &lock.files[0]), State::Unavailable(_)));
     assert_eq!(machine.downloads(), 0);
+}
+
+#[test]
+fn what_a_program_was_installed_with_is_not_downloaded() {
+    let machine = Machine::new();
+    let lock = lock();
+    let (a, b, c) = (&lock.files[0], &lock.files[1], &lock.files[2]);
+    let installed = Folder::new(machine.root.path().join("installed"));
+    std::fs::create_dir(installed.root()).unwrap();
+    std::fs::write(installed.path(a), b"face a").unwrap();
+    // One that was changed on the disk is not taken.
+    std::fs::write(installed.path(c), b"table x").unwrap();
+    let both = Brought { read: move |file: &LockedFile| std::fs::read(installed.path(file)).ok(), then: machine.source.clone() };
+    let fetches = Fetches::new(Folder::new(machine.root.path().join("resources")), machine.root.path().join("tmp"), both);
+
+    machine.source.offline.store(true, Ordering::Relaxed);
+    assert!(matches!(fetches.wait(&lock, b, LIMIT), State::Unavailable(_)), "it was not installed, and there is no connection");
+    machine.source.offline.store(false, Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(2100));
+    let from = machine.downloads();
+    assert_eq!(fetches.wait(&lock, c, LIMIT), State::Here);
+    assert_eq!(fetches.folder().read(c).as_deref(), Some(&b"table c"[..]));
+    assert_eq!(machine.downloads(), from + 1, "the changed one was downloaded");
+
+    let alone = Lock { format: 1, files: vec![a.clone()] };
+    assert_eq!(fetches.wait(&alone, a, LIMIT), State::Here);
+    assert_eq!(machine.downloads(), from + 1, "the installed one was not");
+    // Cleaned, it comes back without a connection.
+    machine.source.offline.store(true, Ordering::Relaxed);
+    std::fs::remove_file(fetches.folder().path(a)).unwrap();
+    assert_eq!(fetches.named(&alone, &a.name(), LIMIT), Ok(fetches.folder().path(a)));
+    assert_eq!(fetches.named(&alone, &b.name(), LIMIT), Err(State::Unlisted));
 }

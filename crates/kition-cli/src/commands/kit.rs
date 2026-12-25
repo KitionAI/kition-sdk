@@ -6,8 +6,8 @@ use std::process::ExitCode;
 use kition_cli::editors::Editors;
 use kition_cli::home::Home;
 use kition_cli::index::{self, Freshness, INDEX_VARIABLE, IndexKit, Loaded, Source};
-use kition_cli::registry::{self, Registries};
 use kition_cli::store::{Outcome, Store};
+use kition_resources::registry::{self, Registries};
 use semver::Version;
 use serde_json::{Value, json};
 
