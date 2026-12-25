@@ -56,7 +56,8 @@
       "profile": "kit",
       "title": "Kition CAD",
       "github": "KitionAI/kition-cad",
-      "description": "Kition CAD: a 2D CAD editor for .dxf drawings, for people and AI agents"
+      "description": "Kition CAD: a 2D CAD editor for .dxf drawings, for people and AI agents",
+      "fonts": true
     },
     "kition-design": {
       "profile": "kit",
@@ -77,13 +78,15 @@
       "profile": "kit",
       "title": "Kition Film",
       "github": "KitionAI/kition-film",
-      "description": "Kition Film: a video timeline editor, for people and AI agents"
+      "description": "Kition Film: a video timeline editor, for people and AI agents",
+      "fonts": true
     },
     "kition-html": {
       "profile": "kit",
       "title": "Kition HTML",
       "github": "KitionAI/kition-html",
       "description": "Kition HTML: an editor and live preview for HTML pages, for people and AI agents",
+      "fonts": true,
       "linksTessera": false,
       "uses": ["rust", "wasm32", "node", "pnpm"],
       "scope": [
@@ -127,7 +130,8 @@
         "cargo build --release -p kition-note",
         "cd web && pnpm install && pnpm engine && pnpm test:flow"
       ],
-      "notes": "`pnpm engine` copies fonts from the folder `KITION_FONTS_DIR` names; `tools/scripts/fetch-fonts.sh\n<folder>` downloads them there from their upstream sources and checks each file's SHA-256.\n\n[docs/development.md](docs/development.md) covers the requirements, the fonts, the engine, the editor, and the tests."
+      "fonts": true,
+      "notes": "[docs/development.md](docs/development.md) covers the requirements, the fonts, the engine, the editor, and the tests."
     },
     "kition-pdf": {
       "profile": "kit",
@@ -148,7 +152,8 @@
       "profile": "kit",
       "title": "Kition Scene",
       "github": "KitionAI/kition-scene",
-      "description": "Kition Scene: a 3D scene editor, for people and AI agents"
+      "description": "Kition Scene: a 3D scene editor, for people and AI agents",
+      "fonts": true
     },
     "kition-sheet": {
       "profile": "kit",
@@ -170,6 +175,7 @@
       "title": "Kition Table",
       "github": "KitionAI/kition-table",
       "description": "Kition Table: tables, views and dashboards in one file, for people and AI agents",
+      "fonts": true,
       "linksTessera": false,
       "scope": [
         ["`crates/`", "The engine: the `.ktable` file, the request layer, AI fields, and timestamps (`crates/engine/*`); import (`crates/formats/*`)"],
@@ -192,7 +198,8 @@
       "profile": "kit",
       "title": "Kition Vector",
       "github": "KitionAI/kition-vector",
-      "description": "Kition Vector: a vector graphics editor, for people and AI agents"
+      "description": "Kition Vector: a vector graphics editor, for people and AI agents",
+      "fonts": true
     },
     "kition-sdk": {
       "profile": "project",
