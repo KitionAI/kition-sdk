@@ -14,19 +14,29 @@ use crate::font_tests::scratch;
 
 const SONG: &str = "fonts/song/Song.ttf";
 const BYTES: &[u8] = b"song";
+/// What a "sung" grid is heard with; nothing that is drawn needs it.
+const TUNE: &str = "instruments/tune/tune.opus";
+const NOTES: &[u8] = b"notes";
 /// The grey a cell is set to by a command that writes in Chinese and measures it.
 const INK: u64 = 5;
 
 /// Whether the engine has the font, and how often it was drawn or written out without it.
 static ENGINE: Mutex<(bool, usize)> = Mutex::new((false, 0));
+/// Whether it has the tune.
+static HEARD: Mutex<bool> = Mutex::new(false);
 static TURN: Mutex<()> = Mutex::new(());
+
+fn heard() -> MutexGuard<'static, bool> {
+    HEARD.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn engine() -> MutexGuard<'static, (bool, usize)> {
     ENGINE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The grid kit, whose text needs `SONG` once a command wrote some.
-struct Lettered(GridDocument, Mutex<bool>);
+/// The grid kit, whose text needs `SONG` once a command wrote some, and whose sound needs `TUNE` when
+/// its name says that it is sung.
+struct Lettered(GridDocument, Mutex<bool>, bool);
 
 impl Lettered {
     fn draw(&self) {
@@ -37,10 +47,10 @@ impl Lettered {
 
 impl KitDocument for Lettered {
     fn open(name: &str, bytes: &[u8]) -> Result<Self, String> {
-        GridDocument::open(name, bytes).map(|grid| Self(grid, Mutex::new(name.contains("chinese"))))
+        GridDocument::open(name, bytes).map(|grid| Self(grid, Mutex::new(name.contains("chinese")), name.contains("sung")))
     }
     fn create(name: &str, width: u32, height: u32) -> Result<Self, String> {
-        GridDocument::create(name, width, height).map(|grid| Self(grid, Mutex::new(false)))
+        GridDocument::create(name, width, height).map(|grid| Self(grid, Mutex::new(false), false))
     }
     fn width(&self) -> u32 {
         self.0.width()
@@ -62,6 +72,9 @@ impl KitDocument for Lettered {
         self.0.render_area(x0, y0, x1, y1, width, height)
     }
     fn execute(&mut self, command: &str, params: Value) -> Result<Value, String> {
+        if command == "grid.exportPgm" && !self.background_resources().is_empty() {
+            return Err("unavailable: the tune is not here".into());
+        }
         self.0.execute(command, params)
     }
     fn inspect(&self) -> Result<Value, String> {
@@ -84,12 +97,23 @@ impl KitDocument for Lettered {
     fn package_resources(&self) -> Vec<String> {
         if *self.1.lock().unwrap() && !engine().0 { vec![SONG.into()] } else { Vec::new() }
     }
+    fn background_resources(&self) -> Vec<String> {
+        if self.2 && !*heard() { vec![TUNE.into()] } else { Vec::new() }
+    }
+    fn check(&self) -> Vec<kition_kit::diagnostics::Diagnostic> {
+        self.draw();
+        Vec::new()
+    }
     fn package_resources_to_open(name: &str, _bytes: &[u8]) -> Vec<String> {
         if name.starts_with("import") && !engine().0 { vec![SONG.into()] } else { Vec::new() }
     }
     fn add_package_resource(path: &str, bytes: Vec<u8>) -> bool {
-        assert_eq!((path, bytes.as_slice()), (SONG, BYTES), "the engine gets the file itself, never an empty one");
-        engine().0 = true;
+        assert_eq!(bytes, if path == SONG { BYTES } else { NOTES }, "the engine gets the file itself, never an empty one");
+        if path == SONG {
+            engine().0 = true
+        } else {
+            *heard() = true
+        }
         true
     }
 }
@@ -108,36 +132,39 @@ impl HostCall for Shop {
         if method != "resources.fetch" {
             return kition_kit_host::HostService::serve(self.files.files(), method, params);
         }
-        assert_eq!(params, json!({"paths": [SONG]}));
+        let path = params["paths"][0].as_str().unwrap();
+        assert_eq!(params, json!({"paths": [path]}));
         *self.asked.lock().unwrap() += 1;
         let mut late = self.late.lock().unwrap();
         Ok(match &mut *late {
-            None => json!({"files": [{"path": SONG, "status": "unavailable", "detail": "no connection"}]}),
+            None => json!({"files": [{"path": path, "status": "unavailable", "detail": "no connection"}]}),
             Some(0) => {
                 std::fs::create_dir_all(self.folder.root()).unwrap();
-                std::fs::write(self.folder.path(&locked()), BYTES).unwrap();
-                json!({"files": [{"path": SONG, "status": "here"}]})
+                std::fs::write(self.folder.path(&locked(path)), if path == SONG { BYTES } else { NOTES }).unwrap();
+                json!({"files": [{"path": path, "status": "here"}]})
             }
             Some(left) => {
                 *left -= 1;
-                json!({"files": [{"path": SONG, "status": "coming"}]})
+                json!({"files": [{"path": path, "status": "coming"}]})
             }
         })
     }
 }
 
 fn lock() -> kition_resources::Lock {
-    let text = json!({"format": 1, "files": [{"path": SONG, "sha256": sha256_of(BYTES), "size": BYTES.len(), "install": "use"}]});
+    let file = |path: &str, bytes: &[u8]| json!({"path": path, "sha256": sha256_of(bytes), "size": bytes.len(), "install": "use"});
+    let text = json!({"format": 1, "files": [file(SONG, BYTES), file(TUNE, NOTES)]});
     kition_resources::Lock::parse(&text.to_string()).unwrap()
 }
 
-fn locked() -> LockedFile {
-    lock().file(SONG).unwrap().clone()
+fn locked(path: &str) -> LockedFile {
+    lock().file(path).unwrap().clone()
 }
 
 /// A kit with a lock, on a host that gets its file after `late` questions, and the document `name` open.
 fn opened(test: &str, name: &str, late: Option<usize>) -> (Headless<Lettered>, Arc<Shop>, Result<String, RpcError>) {
     *engine() = (false, 0);
+    *heard() = false;
     let root = scratch(test);
     std::fs::create_dir_all(root.join("work")).unwrap();
     std::fs::write(root.join("work").join(name), GridDocument::create("a.grid", 2, 2).unwrap().save(None).unwrap()).unwrap();
@@ -205,6 +232,34 @@ fn a_document_opens_and_a_preview_is_drawn_with_what_there_is() {
     *shop.late.lock().unwrap() = Some(1);
     kit.screenshot(&id, &shot).unwrap();
     assert_eq!(*engine(), (true, 2), "drawn again with the file, once it came");
+}
+
+#[test]
+fn a_command_that_needs_a_background_file_runs_again_with_it() {
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut kit, shop, id) = opened("resource-background", "sung.grid", Some(2));
+    let id = id.unwrap();
+    set_grey(&mut kit, &id, 9).unwrap();
+    kit.describe(&id).unwrap();
+    assert_eq!(*shop.asked.lock().unwrap(), 0, "what needs no sound waits for none");
+    kit.execute(&id, "grid.exportPgm", Map::new(), Origin::User).unwrap();
+    assert_eq!((*heard(), *shop.asked.lock().unwrap()), (true, 3));
+
+    let (mut kit, _shop, id) = opened("resource-background", "sung.grid", None);
+    let error = detail(&kit.execute(&id.unwrap(), "grid.exportPgm", Map::new(), Origin::User).unwrap_err());
+    assert!(error.contains(TUNE) && error.contains("no connection") && error.contains("the document was not changed"), "{error}");
+}
+
+#[test]
+fn a_document_is_checked_with_all_its_files_or_with_what_there_is() {
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut kit, shop, id) = opened("resource-check", "sung chinese.grid", None);
+    let id = id.unwrap();
+    kit.check(&id).unwrap();
+    assert_eq!((*engine(), *heard()), ((false, 1), false));
+    *shop.late.lock().unwrap() = Some(0);
+    kit.check(&id).unwrap();
+    assert_eq!((*engine(), *heard()), ((true, 2), true), "checked again with the font, once it came");
 }
 
 #[test]

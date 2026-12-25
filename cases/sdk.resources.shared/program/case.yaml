@@ -3,7 +3,8 @@ id: sdk.resources.shared/program
 feature: sdk.resources.shared
 intent: >-
   A headless kit reads the files its lock lists from the machine's folder, asks its host for one that is not
-  there, waits for it when a result depends on it, and refuses with the file's name when it cannot be had.
+  there, waits for it when a result depends on it, and refuses with the file's name when it cannot be had. What nothing drawn
+  needs, such as a recording, is brought once a command refuses for want of it, and before a check.
 layer: gate
 dimension: function
 source: { kind: synthetic, from: fonts made in code (kition-fontbook testing), license: owned }

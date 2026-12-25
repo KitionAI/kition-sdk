@@ -14,7 +14,7 @@ use kition_kit_server::protocol::{HOST_SERVICE_RESOURCES, ResourceStatus, Resour
 use kition_kit_server::{ErrorReason, Host, RpcError};
 use kition_resources::{Folder, Lock};
 
-use crate::{FONT_ROUNDS, package_resources_in};
+use crate::{FONT_ROUNDS, RESOURCES_WAIT, package_resources_in};
 
 /// How long to wait before the host is asked again about a file on its way.
 const AGAIN: Duration = Duration::from_millis(100);
@@ -50,6 +50,11 @@ impl Missing {
     }
 }
 
+/// Whether the engine refused because something it cannot do without is not here.
+fn wants_files(error: &RpcError) -> bool {
+    error.data.as_ref().and_then(|data| data["detail"].as_str()).is_some_and(|detail| detail.starts_with("unavailable: "))
+}
+
 impl PackageFiles {
     /// The files `lock` lists, in the `resources/` folder beside this executable and in the machine's
     /// (which a host names, and which is in the kition home without one).
@@ -82,13 +87,28 @@ impl PackageFiles {
         }
     }
 
-    /// Gives the engine what `document` asks for until it asks for nothing more. Answers whether
-    /// anything came.
+    /// Gives the engine what `document` needs to be drawn until it asks for nothing more. Answers
+    /// whether anything came.
     pub(crate) fn settle<D: KitDocument>(&self, host: Option<&Host>, document: &mut D, limit: Duration) -> Result<bool, Missing> {
+        self.settle_those(host, document, limit, D::package_resources)
+    }
+
+    /// The same with what nothing it draws depends on, such as the recordings a song plays.
+    pub(crate) fn settle_background<D: KitDocument>(&self, host: Option<&Host>, document: &mut D, limit: Duration) -> Result<bool, Missing> {
+        self.settle_those(host, document, limit, D::background_resources)
+    }
+
+    fn settle_those<D: KitDocument>(
+        &self,
+        host: Option<&Host>,
+        document: &mut D,
+        limit: Duration,
+        needed: impl Fn(&D) -> Vec<String>,
+    ) -> Result<bool, Missing> {
         let mut came = false;
         if self.any() {
             for _ in 0..FONT_ROUNDS {
-                let paths = document.package_resources();
+                let paths = needed(document);
                 if paths.is_empty() {
                     break;
                 }
@@ -100,6 +120,25 @@ impl PackageFiles {
             }
         }
         Ok(came)
+    }
+
+    /// Runs `run` on `document`. When the engine refuses it for want of a file nothing it draws depends
+    /// on (`unavailable: `, a song measured without its recordings), it runs once more with the files.
+    pub(crate) fn run_with_background<D: KitDocument, T>(
+        &self,
+        host: Option<&Host>,
+        document: &mut D,
+        mut run: impl FnMut(&mut D) -> Result<T, RpcError>,
+    ) -> Result<T, RpcError> {
+        let refused = match run(document) {
+            Err(error) if wants_files(&error) => error,
+            answer => return answer,
+        };
+        match self.settle_background(host, document, RESOURCES_WAIT) {
+            Ok(true) => run(document),
+            Ok(false) => Err(refused),
+            Err(missing) => Err(missing.error("the document was not changed")),
+        }
     }
 
     /// Gives the engine the files at `paths`, waiting `limit` at most for those on their way. The

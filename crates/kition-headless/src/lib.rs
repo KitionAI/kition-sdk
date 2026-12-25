@@ -1182,9 +1182,9 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         mut read: impl FnMut(&mut D) -> Result<T, RpcError>,
     ) -> Result<(T, Option<Missing>), RpcError> {
         let document = || RpcError::kit(ErrorReason::DocumentNotFound);
-        let mut answer = read(&mut self.docs.get_mut(index).ok_or_else(document)?.doc)?;
+        let open = self.docs.get_mut(index).ok_or_else(document)?;
+        let mut answer = self.resources.run_with_background(self.host.as_ref(), &mut open.doc, &mut read)?;
         for _ in 0..FONT_ROUNDS {
-            let open = self.docs.get_mut(index).ok_or_else(document)?;
             match self.resources.settle(self.host.as_ref(), &mut open.doc, limit) {
                 Ok(false) => break,
                 Ok(true) => answer = read(&mut open.doc)?,
@@ -1585,7 +1585,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             }
             result
         } else {
-            run(&mut open.doc)?
+            self.resources.run_with_background(self.host.as_ref(), &mut open.doc, run)?
         };
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         if result["closed"] == true {
@@ -2058,8 +2058,11 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         let index = self.position(id)?;
         let open = self.docs.get(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         self.lend_for(open.file.as_deref());
-        let inspected = open.doc.inspect().map_err(RpcError::internal)?;
-        let summary = open.doc.summary();
+        let read = |doc: &mut D| Ok((doc.inspect().map_err(RpcError::internal)?, doc.summary()));
+        let ((inspected, summary), missing) = self.with_resources(index, PREVIEW_WAIT, read)?;
+        if let Some(missing) = missing {
+            eprintln!("{}: the description is made without {missing}", self.kit.id);
+        }
         let inspected = self.reply(id, inspected)?;
         let state = match kition_kit::document_content(inspected, &self.kit.volatile) {
             Value::Object(state) => state,
@@ -2072,7 +2075,13 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         let index = self.position(id)?;
         let open = self.docs.get(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         self.lend_for(open.file.as_deref());
-        let mut found = open.doc.check();
+        // It checks what the document looks and sounds like, so with the files both need.
+        let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
+        let silent = self.resources.settle_background(self.host.as_ref(), &mut open.doc, PREVIEW_WAIT).err();
+        let (mut found, missing) = self.with_resources(index, PREVIEW_WAIT, |doc| Ok(doc.check()))?;
+        for missing in [silent, missing].into_iter().flatten() {
+            eprintln!("{}: the document is checked without {missing}", self.kit.id);
+        }
         found.extend(self.invalid_values(id)?);
         self.reply(id, kition_kit::diagnostics::report(&found))
     }
@@ -2267,7 +2276,10 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     }
                     // The step runs for whom the run does (`command.execute` with origin `agent`): a
                     // write that checks its caller (a comment's author) plans as it will run.
-                    let result = execute_gated(gate, &mut plan.doc, self.run_as, command, given, &agent_origin(None))
+                    let step = |doc: &mut D| execute_gated(gate.clone(), doc, self.run_as, command, given.clone(), &agent_origin(None));
+                    let result = self
+                        .resources
+                        .run_with_background(self.host.as_ref(), &mut plan.doc, step)
                         .map_err(|error| error.at_step(first_step + at))?;
                     // Closing can destroy the KDM state and editor state. There is no next
                     // premise to read, and the consumed scratch plan is released here.
