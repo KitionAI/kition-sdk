@@ -563,7 +563,7 @@ async fn write_kdm_state(
 ) -> ApiResult<Response> {
     let path = workspace_path(&query.path)?;
     state.kits.resolve(path).map_err(app_error)?;
-    if state.kits.kit_for_path(path).is_none_or(|kit| kit.id != query.kit) {
+    if state.kits.editor_for_path(path).is_none_or(|kit| kit.id != query.kit) {
         return Err(app_error(KitError::InvalidPath(format!("{} does not edit `{path}`", query.kit))));
     }
     let Some((snapshot, rest)) = framed(&body) else {
@@ -762,7 +762,7 @@ async fn write_view_state(
 ) -> ApiResult<Response> {
     let path = workspace_path(&query.path)?;
     let file = view_state_file(&state, path)?;
-    if state.kits.kit_for_path(path).is_none_or(|kit| kit.id != query.kit) {
+    if state.kits.editor_for_path(path).is_none_or(|kit| kit.id != query.kit) {
         return Err(app_error(KitError::InvalidPath(format!("{} does not edit `{path}`", query.kit))));
     }
     let Some((json, bytes)) = framed(&body) else {

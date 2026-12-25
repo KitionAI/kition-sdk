@@ -955,6 +955,15 @@ impl KitManager {
         self.definitions().find(|kit| kit.extensions.contains(&extension.as_str()))
     }
 
+    /// The kit whose editor a page edits a workspace path in: an installed one, else one the supply
+    /// offers. An editor is a package of its own, so a page can have it before the kit is installed.
+    pub fn editor_for_path(&self, path: &str) -> Option<&'static KitDefinition> {
+        self.kit_for_path(path).or_else(|| {
+            let extension = path.rsplit_once('.')?.1.to_ascii_lowercase();
+            self.supply()?.available().into_iter().find(|kit| kit.extensions.contains(&extension.as_str()))
+        })
+    }
+
     fn workspace(&self) -> Result<&Path, KitError> {
         self.inner.workspace.as_deref().ok_or(KitError::NoWorkspace)
     }
@@ -2209,7 +2218,7 @@ impl KitManager {
     /// file and never replaces one (the in-page editors' `host/write` modes, Kit UI protocol). So
     /// one kit's editor never overwrites another file, its own kind or another kit's.
     pub fn write_file(&self, path: &str, bytes: &[u8], write: FileWrite<'_>) -> Result<(), KitError> {
-        let edited = self.kit_for_path(path).is_some();
+        let edited = self.editor_for_path(path).is_some();
         let target = self.resolve(path)?;
         match write {
             FileWrite::Save { document } => {

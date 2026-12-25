@@ -128,20 +128,23 @@ fn fixture_with<T>(before: impl FnOnce(&std::path::Path) -> T) -> (Fixture, T) {
     let store = Arc::new(Store { root: package, installs: Mutex::default() });
     let before = before(&root);
     let kits = KitManager::new(Some(root.clone()), vec![(&MOCK, None)]);
-    let gate = kition_kits_http::gateway::gate(TOKEN).unwrap();
-    let identity = json!({ "protocol": kition_kits_http::gateway::PROTOCOL });
     let data = base.join("data");
-    let app = kition_kits_http::gateway::app(
-        kits,
-        gate,
-        identity,
-        kition_kits_http::gateway::Activity::default(),
-        Some(store.clone()),
-        None,
-        Some(data.clone()),
-        None,
-    );
+    let app = app_over(kits, Some(store.clone()), &data);
     (Fixture { app, root, data, store, _dir: dir }, before)
+}
+
+/// The gateway app over `kits` with a store of editors and its data folder.
+fn app_over(kits: KitManager, store: Option<Arc<Store>>, data: &std::path::Path) -> Router {
+    kition_kits_http::gateway::app(
+        kits,
+        kition_kits_http::gateway::gate(TOKEN).unwrap(),
+        json!({ "protocol": kition_kits_http::gateway::PROTOCOL }),
+        kition_kits_http::gateway::Activity::default(),
+        store.map(|store| store as Arc<dyn EditorStore>),
+        None,
+        Some(data.to_owned()),
+        None,
+    )
 }
 
 async fn get(app: &Router, uri: &str, headers: &[(&str, &str)]) -> support::Answer {
@@ -846,4 +849,42 @@ async fn a_gateway_without_a_data_folder_keeps_no_view_state() {
     let app = support::app(&kits);
     let answer = call(&app, "GET", &api("/kits/view-state?path=art/note.mocktext&kit=kit.mock"), None).await;
     assert_eq!((answer.status, answer.reason()), (StatusCode::NOT_FOUND, &json!("unsupported")));
+}
+
+/// Offers the mock kit and installs nothing.
+struct Offer;
+
+impl kition_kits::supply::KitSupply for Offer {
+    fn available(&self) -> Vec<&'static KitDefinition> {
+        vec![&MOCK]
+    }
+
+    fn install(&self, extension: &str) -> Result<kition_kits::definitions::Found, kition_kits::supply::SupplyError> {
+        Err(kition_kits::supply::SupplyError::new("off", format!("nothing installs .{extension} here")))
+    }
+}
+
+#[tokio::test]
+async fn a_page_saves_a_document_whose_kit_is_offered_and_not_installed() {
+    let (dir, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    write(&root.join("note.mocktext"), b"hello");
+    let kits = KitManager::new(Some(root.clone()), Vec::new()).with_supply(Arc::new(Offer));
+    let app = app_over(kits, None, data.path());
+    let put = |uri: String, body: Vec<u8>| {
+        let app = app.clone();
+        async move { send(&app, Request::builder().method("PUT").uri(uri).body(Body::from(body)).unwrap()).await }
+    };
+    let saved = put(api("/kits/files?path=note.mocktext&document=note.mocktext"), b"edited".to_vec()).await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.json);
+    assert_eq!(std::fs::read(root.join("note.mocktext")).unwrap(), b"edited");
+    let kept = put(api("/kits/view-state?path=note.mocktext&kit=kit.mock"), view_state(b"{}", b"")).await;
+    assert_eq!(kept.status, StatusCode::OK, "{}", kept.json);
+    let state = put(api("/kits/kdm-state?path=note.mocktext&kit=kit.mock"), 99u64.to_le_bytes().to_vec()).await;
+    assert!(state.json["message"].as_str().unwrap().contains("snapshot's length"), "its body alone is refused: {}", state.json);
+    let other = put(api("/kits/view-state?path=note.mocktext&kit=kit.other"), view_state(b"{}", b"")).await;
+    assert_eq!(other.status, StatusCode::BAD_REQUEST);
+    write(&root.join("x.unknown"), b"a");
+    let unknown = put(api("/kits/files?path=x.unknown&document=x.unknown"), b"b".to_vec()).await;
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST, "a file no kit edits");
 }
