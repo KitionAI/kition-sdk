@@ -304,13 +304,16 @@ fn a_command_that_only_reads_runs_once_with_the_documents_fonts() {
 #[test]
 fn a_kits_tests_take_the_files_from_its_repository() {
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-    let repo = scratch("sources");
+    let checkouts = scratch("sources");
+    let repo = checkouts.join("kition-letters");
+    std::fs::create_dir_all(&repo).unwrap();
     let text = json!({"format": 1, "files": [
         {"path": SONG, "sha256": sha256_of(BYTES), "size": BYTES.len(), "install": "use", "license": {"id": "OFL-1.1", "text": "fonts/song/OFL.txt"}},
     ]});
     std::fs::write(repo.join("resources.lock.json"), text.to_string()).unwrap();
-    std::fs::create_dir_all(repo.join("assets/fonts/song")).unwrap();
-    std::fs::write(repo.join("assets").join(SONG), BYTES).unwrap();
+    // In the kition-resources checkout beside the kit's.
+    std::fs::create_dir_all(checkouts.join("kition-resources/fonts/song")).unwrap();
+    std::fs::write(checkouts.join("kition-resources").join(SONG), BYTES).unwrap();
     engine().0 = false;
     assert_eq!(give_resources::<Lettered>(&repo), Ok(1));
     assert!(std::mem::take(&mut engine().0));
