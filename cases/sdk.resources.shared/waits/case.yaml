@@ -1,0 +1,19 @@
+format: 1
+id: sdk.resources.shared/waits
+feature: sdk.resources.shared
+intent: >-
+  The page's worker reads the files a kit's lock lists by their content from the host's folder. A person's typing
+  goes on without one, and the document is drawn again once it came; what the page asks after an edit is held
+  back a fifth of a second for it in all, not each question; a save waits for nothing; an agent's command that
+  measures text, a written file and an import wait for it by themselves, and are refused by name with the
+  document unchanged when it cannot be had; it is asked for again later, and at once when the connection is back.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: files made in the test, license: owned }
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/lockedResources.test.ts]
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-24"
