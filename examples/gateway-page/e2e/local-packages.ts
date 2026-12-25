@@ -3,7 +3,7 @@
  * and can be slow or gone: `../kition-<kit>/web/dist` is the editor, and the program is
  * `target/release/kition-<kit>` or `target/debug/kition-<kit>` there, or the one in the folder
  * `GATEWAY_E2E_PROGRAMS`. The packages of the shared files their locks name are made from
- * kition-fonts (`KITION_FONTS_DIR`, else the checkout beside).
+ * kition-resources (`KITION_RESOURCES_DIR`, else the checkout beside).
  */
 import fs from 'node:fs'
 import http from 'node:http'

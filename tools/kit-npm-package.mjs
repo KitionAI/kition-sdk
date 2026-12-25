@@ -42,7 +42,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { kitFormats, kitOf, readFamily, renderFamily } from './kition-family.mjs'
-import { checkScope, integrityOf, kitRepository, kitionField, npmScope, packageManifest, packageName, PLATFORMS, tarballPath } from './kit-npm.mjs'
+import { checkScope, integrityOf, kitRepository, kitionField, npmScope, packageManifest, packageName, PLATFORMS, registryVersion, tarballPath } from './kit-npm.mjs'
 import { LOCK_FILE, nameOf } from './resources.mjs'
 
 const DEVELOPER = 'https://developer.kition.ai'
@@ -246,17 +246,6 @@ export function pack({ folder, out }) {
   }
   const bytes = fs.readFileSync(file)
   return { file, name: manifest.name, version: manifest.version, size: bytes.length, integrity: integrityOf(bytes) }
-}
-
-/** The registry's metadata of `name` at `version`, or null when it has no such version. */
-export async function registryVersion(registry, name, version, fetchImpl = globalThis.fetch) {
-  const base = registry.endsWith('/') ? registry : `${registry}/`
-  const response = await fetchImpl(`${base}${name.replace('/', '%2f')}/${encodeURIComponent(version)}`, { headers: { accept: 'application/json' } })
-  if (response.status === 404) return null
-  if (!response.ok) throw new Error(`${base} answered HTTP ${response.status} for ${name}@${version}`)
-  const found = await response.json()
-  if (found?.version !== version) return null
-  return found
 }
 
 /** `publish` or `published` for the packed `tarball`; throws when the registry holds other bytes. */

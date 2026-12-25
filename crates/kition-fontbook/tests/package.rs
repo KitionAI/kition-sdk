@@ -180,19 +180,19 @@ fn text_takes_the_width_the_font_will_give_it_before_it_came() {
     assert_eq!((latin.full_width, latin.room_for(0x4e2d)), (None, 1000));
 }
 
-/// The descriptions compiled in are those of the files in kition-fonts (`KITION_FONTS_DIR`, or the
+/// The descriptions compiled in are those of the files in kition-resources (`KITION_RESOURCES_DIR`, or the
 /// checkout beside this repository); without one there is nothing to compare with.
 #[test]
 fn kition_fonts_are_described_as_their_files_are() {
-    let root =
-        std::env::var_os("KITION_FONTS_DIR").map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../kition-fonts"), PathBuf::from);
+    let root = std::env::var_os("KITION_RESOURCES_DIR")
+        .map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../kition-resources"), PathBuf::from);
     let Ok(manifest) = std::fs::read_to_string(root.join("fonts/manifest.txt")) else {
-        eprintln!("skipped: no kition-fonts checkout at {}", root.display());
+        eprintln!("skipped: no kition-resources checkout at {}", root.display());
         return;
     };
     for font in kition_fonts::ALL {
         let line = manifest.lines().find(|line| line.split(" | ").nth(2).is_some_and(|file| file.ends_with(&format!("/{}", font.file))));
-        let path = root.join(line.unwrap_or_else(|| panic!("{} is not in kition-fonts any more", font.file)).split(" | ").nth(2).unwrap());
+        let path = root.join(line.unwrap_or_else(|| panic!("{} is not in kition-resources any more", font.file)).split(" | ").nth(2).unwrap());
         assert_eq!(describe(font.file, &std::fs::read(path).unwrap()).unwrap(), **font, "write kition_fonts.rs again (examples/catalogue.rs)");
     }
 }

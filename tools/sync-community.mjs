@@ -259,7 +259,7 @@ export function entryValues(name, data = readJson(path.join(templates, 'reposito
   if (kit && entry.hasWeb) notes.push(fill(template('partials/kition-link.md'), values, 'partials/kition-link.md').trimEnd())
   if (entry.fonts) {
     notes.push(
-      '`pnpm engine` and the build of the headless program copy the fonts `resources.lock.json` lists from a\n[kition-fonts](https://github.com/KitionAI/kition-fonts) checkout next to this repository (or the one\n`KITION_FONTS_DIR` names), and the tests read them there.',
+      '`pnpm engine` and the build of the headless program copy the fonts `resources.lock.json` lists from a\n[kition-resources](https://github.com/KitionAI/kition-resources) checkout next to this repository (or the one\n`KITION_RESOURCES_DIR` names), and the tests read them there.',
     )
   }
   if (entry.notes) notes.push(fill(entry.notes, values, where))

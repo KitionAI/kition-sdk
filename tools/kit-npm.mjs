@@ -245,3 +245,14 @@ export async function fetchPackage(list, name, version, integrity, fetchImpl = g
   }
   throw new Error(`${name}@${version} could not be downloaded (tried ${tried.join('; ')})`)
 }
+
+/** The registry's metadata of `name` at `version`, or null when it has no such version. */
+export async function registryVersion(registry, name, version, fetchImpl = globalThis.fetch) {
+  const base = registry.endsWith('/') ? registry : `${registry}/`
+  const response = await fetchImpl(`${base}${name.replace('/', '%2f')}/${encodeURIComponent(version)}`, { headers: { accept: 'application/json' } })
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error(`${base} answered HTTP ${response.status} for ${name}@${version}`)
+  const found = await response.json()
+  if (found?.version !== version) return null
+  return found
+}

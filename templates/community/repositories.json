@@ -1,5 +1,5 @@
 {
-  "$comment": "Data for tools/sync-community.mjs, by repository directory name. Defaults: docs https://developer.kition.ai (docsName \"Kition for Developers\"), developerLink true, quality true (the repository has docs/quality.md, and its check command comes from templates/quality/repositories.json, else cargo xtask ci; with quality false, give check here), changelog true, keep []. Kits also default to hasWeb true, linksTessera true (KITION_LINK=1 links kition-sdk and kition-tessera; false: kition-sdk only), fonts false (pnpm engine copies fonts from a kition-fonts checkout), uses [rust, wasm32, wasm-pack, node, pnpm], the scope rows and the build commands below under kitDefaults. keep lists generated paths the repository owns itself (a trailing /* keeps a directory). Markdown links in the data are relative to the repository root; the tool rewrites them for the files in .github/.",
+  "$comment": "Data for tools/sync-community.mjs, by repository directory name. Defaults: docs https://developer.kition.ai (docsName \"Kition for Developers\"), developerLink true, quality true (the repository has docs/quality.md, and its check command comes from templates/quality/repositories.json, else cargo xtask ci; with quality false, give check here), changelog true, keep []. Kits also default to hasWeb true, linksTessera true (KITION_LINK=1 links kition-sdk and kition-tessera; false: kition-sdk only), fonts false (pnpm engine copies fonts from a kition-resources checkout), uses [rust, wasm32, wasm-pack, node, pnpm], the scope rows and the build commands below under kitDefaults. keep lists generated paths the repository owns itself (a trailing /* keeps a directory). Markdown links in the data are relative to the repository root; the tool rewrites them for the files in .github/.",
   "family": {
     "$comment": "The Kition family, the one source of the family section tools/kition-family.mjs renders: the \"## The Kition family\" section of every repository's README (written by tools/sync-community.mjs between kition-family markers, before \"## License\"; an entry with family false has none), the npm READMEs of the kit packages (tools/kit-npm-package.mjs) and of the SDK's packages, and the organization profile (templates/community/org-profile.md). Products in order: id, name, line (one line), links ([label, URL], absolute), repo (the repositories entry it lives in, if one), soon (true: not released yet; the organization profile marks it \"coming soon\"). Kits by product line in order, each the entry kition-<kit> (its title, github and description; its short line is the description without \"Kition <Name>: \" and \", for people and AI agents\"). Public products only, no social links.",
     "tagline": "Kition: the open pro suite for AI.",
@@ -13,7 +13,7 @@
       { "id": "khp", "name": "Kit Harness Protocol (KHP)", "line": "The open protocol between a kit and its host", "links": [["GitHub", "https://github.com/kitharness/kitharness"], ["kitharness.org", "https://kitharness.org"]] },
       { "id": "tessera", "name": "Kition Tessera", "repo": "kition-tessera", "line": "The design system for kits", "links": [["GitHub", "https://github.com/KitionAI/kition-tessera"], ["tessera.kition.ai", "https://tessera.kition.ai"]] },
       { "id": "universe", "name": "Kition Universe", "repo": "kition-universe", "line": "A 3D map of the kits and what they make", "links": [["GitHub", "https://github.com/KitionAI/kition-universe"], ["universe.kition.ai", "https://universe.kition.ai"]] },
-      { "id": "fonts", "name": "Kition Fonts", "repo": "kition-fonts", "line": "The open fonts the editors use", "links": [["GitHub", "https://github.com/KitionAI/kition-fonts"]] }
+      { "id": "resources", "name": "Kition Resources", "repo": "kition-resources", "line": "The open fonts and the recordings of instruments the editors use", "links": [["GitHub", "https://github.com/KitionAI/kition-resources"]] }
     ],
     "lines": [
       { "name": "Office", "kits": ["note", "table", "board", "doc", "sheet", "slide", "pdf", "html"] },
@@ -260,25 +260,26 @@
       "uses": ["node", "pnpm"],
       "keep": [".github/CONTRIBUTING.md", ".github/SECURITY.md", ".github/SUPPORT.md", ".github/ISSUE_TEMPLATE/*"]
     },
-    "kition-fonts": {
+    "kition-resources": {
       "profile": "project",
-      "title": "Kition Fonts",
-      "github": "KitionAI/kition-fonts",
-      "description": "The fonts that Kition's kit editors serve to their engines at run time.",
+      "title": "Kition Resources",
+      "github": "KitionAI/kition-resources",
+      "description": "The open fonts and the recordings of instruments that the kits of Kition use.",
       "quality": false,
       "changelog": false,
       "uses": ["rust"],
       "scope": [
-        ["`fonts/`", "The font files, each with its license file, and `fonts/manifest.txt`"],
-        ["`tests/`", "The checks on every file: checksum, license, family name, and script coverage"],
-        ["`ATTRIBUTION.md`", "The authors of each font"]
+        ["`fonts/`", "The font files, a folder for each family with its license and `resource.json`, and `fonts/manifest.txt`"],
+        ["`instruments/`", "The recordings of instruments, a folder for each, and `tools/instruments/`, which makes them"],
+        ["`tests/`", "The checks on every file: license, checksum, family name, and script coverage"],
+        ["`ATTRIBUTION.md`", "The authors of each file"]
       ],
       "build": ["cargo test"],
       "check": "cargo test",
       "rules": [
-        "- **Only open licenses whose terms the source proves** (Apache-2.0, OFL-1.1, or MIT), nothing from Adobe or derived from Adobe's designs, and for every file a manifest line, its license file, and an attribution row ([README.md](README.md))."
+        "- **Only open licenses whose terms the source proves** (Apache-2.0, OFL-1.1, or MIT for a font, CC0-1.0 for a recording), nothing from Adobe or derived from its designs but the four fonts [README.md](README.md) names, and for every file its license and an attribution row."
       ],
-      "licenseNote": "Each font keeps its own license, named in `fonts/manifest.txt`."
+      "licenseNote": "Each resource keeps its own license, named in its `resource.json`."
     },
     "kiv": {
       "profile": "project",

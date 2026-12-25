@@ -138,7 +138,7 @@ export type LaunchOptions = {
   /**
    * Extra environment for the service. Its kits start with the launch environment of the Kit Process
    * Protocol (section 3): a private folder for their current folder, home and temporary folder,
-   * and of these variables only `KITION_FONTS_DIR`, `SOURCE_DATE_EPOCH`, `RUST_LOG`,
+   * and of these variables only `KITION_RESOURCES_DIR`, `SOURCE_DATE_EPOCH`, `RUST_LOG`,
    * `RUST_BACKTRACE` and the `KITION_KIT_*` ones.
    */
   env?: Record<string, string>

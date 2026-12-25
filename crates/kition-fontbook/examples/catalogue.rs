@@ -1,10 +1,8 @@
-//! Writes the descriptions of the font files a kit ships (`kition_fontbook::packaged`), as Rust:
+//! Writes the descriptions of the font files of kition-resources (`kition_fontbook::packaged`), as Rust
+//! (crates/kition-fontbook/src/kition_fonts.rs), or of the font files it is given:
 //!
 //! ```sh
-//! # kition-fonts' own (crates/kition-fontbook/src/kition_fonts.rs):
-//! cargo run -p kition-fontbook --example catalogue -- ../kition-fonts/fonts/manifest.txt
-//! # a kit's own files:
-//! cargo run -p kition-fontbook --example catalogue -- assets/fonts/*/*.ttf
+//! cargo run -p kition-fontbook --example catalogue -- ../kition-resources/fonts/manifest.txt
 //! ```
 //!
 //! A file is named by its path below the folder `fonts`: the folder of its group, and its name.
@@ -12,13 +10,13 @@ use std::path::{Path, PathBuf};
 
 use kition_fontbook::packaged::{Description, describe};
 
-/// The files to describe: those a kition-fonts manifest lists, or `argument` itself.
+/// The files to describe: those a kition-resources manifest lists, or `argument` itself.
 fn files(argument: &str) -> Result<Vec<PathBuf>, String> {
     let path = Path::new(argument);
     if path.extension().is_none_or(|extension| extension != "txt") {
         return Ok(vec![path.to_owned()]);
     }
-    let root = path.parent().and_then(Path::parent).ok_or("a manifest is fonts/manifest.txt of a kition-fonts checkout")?;
+    let root = path.parent().and_then(Path::parent).ok_or("a manifest is fonts/manifest.txt of a kition-resources checkout")?;
     let text = std::fs::read_to_string(path).map_err(|error| format!("{argument}: {error}"))?;
     let lines = text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#'));
     lines.map(|line| line.split(" | ").nth(2).map(|file| root.join(file)).ok_or_else(|| format!("a manifest line without a file: {line}"))).collect()

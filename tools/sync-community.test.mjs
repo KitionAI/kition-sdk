@@ -411,7 +411,7 @@ describe('repositories.json', () => {
     const sdk = files('kition-sdk')
     expect(sdk['.github/CONTRIBUTING.md']).toContain("The full checks and tests run on GitHub, in the repository's CI run (`.github/workflows/ci.yml`),\nfor your pull request too")
     expect(sdk['.github/pull_request_template.md']).toContain("- [ ] The repository's CI run passes on this pull request\n")
-    const fonts = files('kition-fonts')
+    const fonts = files('kition-resources')
     for (const text of [fonts['.github/CONTRIBUTING.md'], fonts['.github/pull_request_template.md']]) expect(text).not.toMatch(/CI run/)
     expect(fonts['.github/pull_request_template.md']).toContain('- [ ] `cargo test` exits 0\n')
   })
@@ -506,7 +506,7 @@ describe('the Kition family section', () => {
   it('bolds the README\'s own kit or product, and is left out where the entry sets family false', () => {
     expect(block('kition-film')).toContain('| Media | **Film** · [Motion](https://github.com/KitionAI/kition-motion) |')
     expect(block('kition-sdk')).toContain('| **Kition SDK** |')
-    expect(block('kition-fonts')).toContain('| **Kition Fonts** |')
+    expect(block('kition-resources')).toContain('| **Kition Resources** |')
     for (const entry of ['kiv', 'kitharness.org']) {
       expect(block(entry), entry).toBe('')
       expect(readmeSkeleton(entryValues(entry), null), entry).not.toContain('kition-family')
