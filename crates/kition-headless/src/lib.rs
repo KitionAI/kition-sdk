@@ -546,6 +546,8 @@ fn package_resources_in(folder: std::path::PathBuf) -> Option<kition_kit::resour
 
 /// How long a command, an export or an opening waits for the files it needs that are on their way.
 const RESOURCES_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long a command that only reads does: an agent runs many of them one after another.
+const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 /// How long a preview does: its request itself has 30 seconds (Kit Process Protocol section 11).
 const PREVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
@@ -1086,6 +1088,12 @@ fn command_error(message: String) -> RpcError {
     }
 }
 
+/// Whether `command` hands over a file or a picture of the document, which would stay wrong when it
+/// was made without a font.
+fn writes_out(command: &str) -> bool {
+    ["file.export", "file.print", "file.render", "file.package"].iter().any(|name| command.starts_with(name))
+}
+
 /// RGBA8 as a PNG.
 fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, RpcError> {
     let mut out = Vec::new();
@@ -1172,9 +1180,9 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             .map_err(|missing| missing.error("the document was not changed"))
     }
 
-    /// Runs `read`, which changes nothing, on document `index`, and again each time it asked for a
-    /// file of the kit's package that then came: what it drew or wrote without it is not answered.
-    /// Answers with the last try what it still lacks.
+    /// Runs `read`, which changes nothing, on document `index` once the files the document needs are
+    /// here, and again each time it asked for another that then came: what it drew or wrote without it
+    /// is not answered. Answers with the last try what it still lacks.
     fn with_resources<T>(
         &mut self,
         index: usize,
@@ -1183,15 +1191,20 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     ) -> Result<(T, Option<Missing>), RpcError> {
         let document = || RpcError::kit(ErrorReason::DocumentNotFound);
         let open = self.docs.get_mut(index).ok_or_else(document)?;
+        let mut missing = self.resources.settle(self.host.as_ref(), &mut open.doc, limit).err();
         let mut answer = self.resources.run_with_background(self.host.as_ref(), &mut open.doc, &mut read)?;
         for _ in 0..FONT_ROUNDS {
+            if missing.is_some() {
+                break;
+            }
+            let open = self.docs.get_mut(index).ok_or_else(document)?;
             match self.resources.settle(self.host.as_ref(), &mut open.doc, limit) {
                 Ok(false) => break,
                 Ok(true) => answer = read(&mut open.doc)?,
-                Err(missing) => return Ok((answer, Some(missing))),
+                Err(left) => missing = Some(left),
             }
         }
-        Ok((answer, None))
+        Ok((answer, missing))
     }
 
     /// The object model's methods (`KitBackend::model`).
@@ -1562,8 +1575,17 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         self.lend_for(open.file.as_deref());
         self.borrow_command_fonts(index, [(command, &params)])?;
         let run_as = self.run_as;
+        let reads = gate.allowed(command, &params).is_ok_and(|spec| !spec.mutates);
         // A file written or drawn without a font it needs is a wrong one: it is made again with it.
-        let writes_file = command.starts_with("file.") && gate.allowed(command, &params).is_ok_and(|spec| !spec.mutates);
+        let writes_file = reads && writes_out(command);
+        // What another read measures, it measures with the fonts the document has. It runs once: it may
+        // move the selection or the playhead.
+        if reads && !writes_file {
+            let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
+            if let Err(missing) = self.resources.settle(self.host.as_ref(), &mut open.doc, READ_WAIT) {
+                eprintln!("{}: {command} is answered without {missing}", self.kit.id);
+            }
+        }
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         // Outputs nobody took are dropped, not kept for as long as the document is open.
         for output in std::mem::take(&mut open.outputs) {
@@ -2030,24 +2052,26 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         }
         let open = self.docs.get(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         self.lend_for(open.file.as_deref());
-        let (w, h) = (open.doc.width().max(1), open.doc.height().max(1));
-        let side = request.max_size.clamp(1, MAX_SCREENSHOT);
-        let scale = request.scale.min(f64::from(side) / f64::from(w.max(h)));
-        let most = open.doc.max_render_scale().max(1.0);
-        if scale > most + 1e-9 {
-            return Err(RpcError::kit_detail(
-                ErrorReason::InvalidParams,
-                format!(
-                    "{} draws previews at scale {most} at most: at scale {scale} its engine would only enlarge the scale {most} image (KHP A39); ask for scale {most} or less, or a smaller maxSize",
-                    self.kit.id
-                ),
-            ));
-        }
-        let fit = |size: u32| ((f64::from(size) * scale).round() as u32).clamp(1, side);
-        let (width, height) = (fit(w), fit(h));
+        let (kit, side) = (self.kit.id.clone(), request.max_size.clamp(1, MAX_SCREENSHOT));
+        // A page of flowing text is as high as its fonts make it, so the size is asked for with them.
+        let draw = |doc: &mut D| {
+            let (w, h) = (doc.width().max(1), doc.height().max(1));
+            let scale = request.scale.min(f64::from(side) / f64::from(w.max(h)));
+            let most = doc.max_render_scale().max(1.0);
+            if scale > most + 1e-9 {
+                return Err(RpcError::kit_detail(
+                    ErrorReason::InvalidParams,
+                    format!(
+                        "{kit} draws previews at scale {most} at most: at scale {scale} its engine would only enlarge the scale {most} image (KHP A39); ask for scale {most} or less, or a smaller maxSize"
+                    ),
+                ));
+            }
+            let fit = |size: u32| ((f64::from(size) * scale).round() as u32).clamp(1, side);
+            let (width, height) = (fit(w), fit(h));
+            Ok((doc.render(0.0, 0.0, scale, width, height).map_err(RpcError::internal)?, width, height))
+        };
         // A preview shows what there is; a file that did not come says so on standard error.
-        let (rgba, missing) =
-            self.with_resources(index, PREVIEW_WAIT, |doc| doc.render(0.0, 0.0, scale, width, height).map_err(RpcError::internal))?;
+        let ((rgba, width, height), missing) = self.with_resources(index, PREVIEW_WAIT, draw)?;
         if let Some(missing) = missing {
             eprintln!("{}: the preview is drawn without {missing}", self.kit.id);
         }

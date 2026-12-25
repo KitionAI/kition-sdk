@@ -380,16 +380,20 @@ function byAnother(request: KitEngineRequest): boolean {
   return request.method === 'modelBatch' || request.method === 'premiseRead'
 }
 
+/** The commands that hand over a file or a picture of the document. */
+const WRITES_OUT = /^file\.(export|print|render|package)/
+
 /**
  * Whether a request's result would stay wrong when it was made without a file it needs: a file it
- * writes or takes in, and what an agent has it measure. A person's own typing does not wait: it is
- * drawn with the nearest font and laid out again once the file is there.
+ * writes, text it measures in one it takes in, and what an agent has it measure. A person's own
+ * typing does not wait: it is drawn with the nearest font and laid out again once the file is there.
+ * What only reads the document (`file.inspect`) is answered with what there is.
  */
 function needsItsFiles(request: KitEngineRequest): boolean {
   if (!resources?.locked) return false
   const commands = commandsOf(request)
-  if (commands.some(({ command }) => command.startsWith('file.'))) return true
-  return byAnother(request) && commands.some(({ command, params }) => measuresText(command, params))
+  const another = byAnother(request)
+  return commands.some(({ command, params }) => WRITES_OUT.test(command) || ((another || command.startsWith('file.')) && measuresText(command, params)))
 }
 
 /** Whether the engine measures or draws text while it runs `command`. */

@@ -181,6 +181,7 @@ describe('a worker whose package has a lock', () => {
     expect(files.atCommand, 'it did not run').toBeUndefined()
     expect(held(), 'the page heard that it waited, and that it no longer does').toEqual([1, 0])
     expect(await ask({ method: 'execute', command: 'file.export', params: { text: '中文' } })).toMatchObject({ ok: false, reason: 'resources-unavailable' })
+    expect((await ask({ method: 'execute', command: 'file.inspect', params: { text: '中文' }, ...AGENT })).ok, 'what only reads the document is answered').toBe(true)
     expect((await insert('Q4', AGENT)).ok, 'what measures nothing runs').toBe(true)
     host.set(`${sha256(SONG)}.ttf`, SONG)
     expect((await insert('中文', AGENT, { measured: true })).ok, 'and again once the font can be had').toBe(true)

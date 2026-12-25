@@ -55,8 +55,9 @@ impl KitDocument for Lettered {
     fn width(&self) -> u32 {
         self.0.width()
     }
+    /// Twice as high while the font its text flows in is not here.
     fn height(&self) -> u32 {
-        self.0.height()
+        self.0.height() * if self.package_resources().is_empty() { 1 } else { 2 }
     }
     fn revision(&self) -> u64 {
         self.0.revision()
@@ -227,11 +228,11 @@ fn a_document_opens_and_a_preview_is_drawn_with_what_there_is() {
     let (mut kit, shop, id) = opened("resource-preview", "chinese.grid", None);
     let id = id.unwrap();
     let shot = ScreenshotRequest { scope: kition_kit_server::protocol::ScreenshotScope::Canvas, max_size: 16, scale: 1.0, target: None };
-    kit.screenshot(&id, &shot).unwrap();
-    assert_eq!(*engine(), (false, 1));
+    let drawn = kit.screenshot(&id, &shot).unwrap();
+    assert_eq!((*engine(), drawn.width, drawn.height), ((false, 1), 2, 4));
     *shop.late.lock().unwrap() = Some(1);
-    kit.screenshot(&id, &shot).unwrap();
-    assert_eq!(*engine(), (true, 2), "drawn again with the file, once it came");
+    let drawn = kit.screenshot(&id, &shot).unwrap();
+    assert_eq!((*engine(), drawn.width, drawn.height), ((true, 1), 2, 2), "drawn once, with the file, and in the size it gives");
 }
 
 #[test]
@@ -259,7 +260,19 @@ fn a_document_is_checked_with_all_its_files_or_with_what_there_is() {
     assert_eq!((*engine(), *heard()), ((false, 1), false));
     *shop.late.lock().unwrap() = Some(0);
     kit.check(&id).unwrap();
-    assert_eq!((*engine(), *heard()), ((true, 2), true), "checked again with the font, once it came");
+    assert_eq!((*engine(), *heard()), ((true, 1), true), "checked once, with the font");
+}
+
+#[test]
+fn a_command_that_only_reads_runs_once_with_the_documents_fonts() {
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut kit, shop, id) = opened("resource-read", "chinese.grid", None);
+    let id = id.unwrap();
+    kit.execute(&id, "grid.exportPgm", Map::new(), Origin::User).unwrap();
+    assert!(!engine().0, "it is answered with what there is");
+    *shop.late.lock().unwrap() = Some(1);
+    kit.execute(&id, "grid.exportPgm", Map::new(), Origin::User).unwrap();
+    assert!(engine().0);
 }
 
 #[test]
