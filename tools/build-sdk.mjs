@@ -287,6 +287,14 @@ for (const file of declarations) {
   if (next !== text) fs.writeFileSync(file, next)
 }
 for (const { key, types: declared } of list) if (declared && !fs.existsSync(path.join(sdkDir, declared))) throw new Error(`${SDK}${key.slice(1)}: ${declared} was not emitted`)
+// A subpath can be a script that exports nothing (an audio worklet, which a page loads by its URL).
+// Its declarations are then no module, and importing them is an error, so they say they export nothing.
+for (const { types: declared } of list) {
+  if (!declared) continue
+  const file = path.join(sdkDir, declared)
+  const text = fs.readFileSync(file, 'utf8')
+  if (!ts.isExternalModule(ts.createSourceFile(file, text, ts.ScriptTarget.Latest))) fs.writeFileSync(file, `${text.trimEnd()}\nexport {};\n`)
+}
 
 // 6. The license, at the package's top (where npm and a reader look for it; not in git), and the
 // notices of the third-party code the bundles contain.
