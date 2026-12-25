@@ -331,24 +331,6 @@ fn a_host_that_failed_is_asked_again() {
     }
 }
 
-/// Engine contract E9c: what a kit brings are files beside its executable, read by path when they are
-/// needed. Nothing outside that folder can be named.
-#[test]
-fn what_a_kit_brings_is_read_from_the_folder_beside_it() {
-    let root = scratch("package-resources");
-    let folder = root.join("resources");
-    assert!(package_resources_in(folder.clone()).is_none(), "a kit with all of it compiled in has no such folder");
-    std::fs::create_dir_all(folder.join("fonts")).unwrap();
-    std::fs::write(folder.join("fonts/Song.ttf"), b"song").unwrap();
-    std::fs::write(root.join("secret"), b"secret").unwrap();
-    let read = package_resources_in(folder).unwrap();
-    assert_eq!(read("fonts/Song.ttf"), Some(b"song".to_vec()));
-    for path in ["Song.ttf", "fonts/Gone.ttf", "../secret", "..", "", "fonts", "fonts/../../secret"] {
-        assert_eq!(read(path), None, "{path}");
-    }
-    let _ = std::fs::remove_dir_all(root);
-}
-
 /// An empty folder of this test process's own.
 pub(crate) fn scratch(name: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("kition-headless-{name}-{}", std::process::id()));

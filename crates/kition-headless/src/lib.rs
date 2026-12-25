@@ -537,13 +537,6 @@ impl LentFonts {
 /// the stand-ins an engine tries for one family.
 const FONT_ROUNDS: usize = 16;
 
-/// Reads the files of `folder`, by their paths there alone; `None` when there is no such folder.
-fn package_resources_in(folder: std::path::PathBuf) -> Option<kition_kit::resources::Reader> {
-    folder.is_dir().then(|| -> kition_kit::resources::Reader {
-        Arc::new(move |path| kition_kit::resources::is_path(path).then(|| std::fs::read(folder.join(path)).ok()).flatten())
-    })
-}
-
 /// How long a command, an export or an opening waits for the files it needs that are on their way.
 const RESOURCES_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 /// How long a command that only reads does: an agent runs many of them one after another.
@@ -1110,10 +1103,6 @@ fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, RpcError>
 impl<D: KitDocument + Send + 'static> Headless<D> {
     pub fn new(kit: KitInfo) -> Self {
         let resources = Arc::new(PackageFiles::new(kit.resources.clone()));
-        if resources.any() {
-            let files = Arc::clone(&resources);
-            D::read_package_resources(Arc::new(move |path| files.read(path)));
-        }
         Self {
             kit,
             host: None,

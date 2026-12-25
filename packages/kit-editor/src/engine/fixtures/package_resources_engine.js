@@ -1,7 +1,6 @@
 /**
  * A `ts-worker` engine module for the tests of the files a kit brings (engine contract E9c): a document
- * needs `fonts/Latin.ttf`, and `fonts/Song.ttf` or, once that cannot be read, `fonts/Both.ttf` when its
- * text has Chinese; one with `piano` in its text also plays `instruments/piano.opus`, which nothing it
+ * needs `fonts/Latin.ttf`, and `fonts/Song.ttf` when its text has Chinese; one with `piano` in its text also plays `instruments/piano.opus`, which nothing it
  * draws depends on. `files` records those it was given with their first byte, and `laidOutWith` how many
  * it had each time its size was asked for (when it is laid out). An `.svg` measures its text while it is
  * read, and `atOpen` is how many files the engine had then. A command with `measured` stores the
@@ -41,7 +40,7 @@ export class PackagedDocument extends NotesDocument {
 
   packageResources() {
     const wants = ['fonts/Latin.ttf']
-    if (/\p{Script=Han}/u.test(this.title + (this.written ?? ''))) wants.push(...(settled('fonts/Song.ttf') && !has('fonts/Song.ttf') ? ['fonts/Song.ttf', 'fonts/Both.ttf'] : ['fonts/Song.ttf']))
+    if (/\p{Script=Han}/u.test(this.title + (this.written ?? ''))) wants.push('fonts/Song.ttf')
     return JSON.stringify(wants.filter((path) => !settled(path)))
   }
 

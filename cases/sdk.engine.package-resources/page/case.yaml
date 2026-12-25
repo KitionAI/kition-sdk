@@ -3,7 +3,7 @@ id: sdk.engine.package-resources/page
 feature: sdk.engine.package-resources
 intent: >-
   The page's worker reads the files an engine asks for at once and before the document is first laid out, and
-  those a command needs before it runs; a file that fails is read three times in all. Files nothing drawn
+  those a command needs before it runs; a file that fails is asked for again later. Files nothing drawn
   depends on are read in the background: nothing waits for them, and the page is told which are on their way and
   which could not be read. KitEngine tells its listeners when files came, and KitCanvas renders the whole view
   again then.

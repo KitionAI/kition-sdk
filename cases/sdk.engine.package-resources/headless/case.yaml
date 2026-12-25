@@ -2,8 +2,8 @@ format: 1
 id: sdk.engine.package-resources/headless
 feature: sdk.engine.package-resources
 intent: >-
-  A headless kit reads the files it brings from the resources folder beside its executable, by their paths there,
-  and nothing outside it.
+  A headless kit reads the files its lock lists, by their content, from the resources folder beside its executable
+  or the machine's, and nothing else.
 layer: gate
 dimension: function
 source: { kind: synthetic, from: fonts made in code (kition-fontbook testing), license: owned }

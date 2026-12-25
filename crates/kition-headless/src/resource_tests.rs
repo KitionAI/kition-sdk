@@ -188,6 +188,31 @@ fn detail(error: &RpcError) -> String {
     serde_json::to_string(error).unwrap()
 }
 
+/// The files are in the `resources/` folder beside the executable or in the machine's, named by their
+/// content: only one the lock lists is read, and only when its bytes are the lock's.
+#[test]
+fn what_a_kit_brings_is_read_from_the_folder_beside_it() {
+    let root = scratch("package-resources");
+    let [beside, shared] = [root.join("package/resources"), root.join("resources")];
+    let files = PackageFiles::of(Some(lock()), &root.join("package"), Some(shared.clone()));
+    assert_eq!(files.read(SONG), None);
+    for folder in [&beside, &shared] {
+        std::fs::create_dir_all(folder).unwrap();
+        let at = Folder::new(folder.clone()).path(&locked(SONG));
+        std::fs::write(&at, b"gnos").unwrap();
+        assert_eq!(files.read(SONG), None, "other bytes than the lock's");
+        std::fs::write(&at, BYTES).unwrap();
+        assert_eq!(files.read(SONG).as_deref(), Some(BYTES));
+        std::fs::remove_file(at).unwrap();
+    }
+    std::fs::write(root.join("secret"), b"secret").unwrap();
+    for path in ["Song.ttf", "fonts/song/Gone.ttf", "../secret", "..", "", "fonts", "fonts/../../secret"] {
+        assert_eq!(files.read(path), None, "{path}");
+    }
+    assert!(!PackageFiles::of(None, &root.join("package"), Some(shared)).any(), "a kit without a lock brings none");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn a_command_that_measures_text_waits_for_its_file() {
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);

@@ -8,13 +8,12 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use kition_kit::KitDocument;
-use kition_kit::resources::Reader;
 use kition_kit_server::protocol::methods::ResourcesFetch;
 use kition_kit_server::protocol::{HOST_SERVICE_RESOURCES, ResourceStatus, ResourcesFetchParams};
 use kition_kit_server::{ErrorReason, Host, RpcError};
 use kition_resources::{Folder, Lock};
 
-use crate::{FONT_ROUNDS, RESOURCES_WAIT, package_resources_in};
+use crate::{FONT_ROUNDS, RESOURCES_WAIT};
 
 /// How long to wait before the host is asked again about a file on its way.
 const AGAIN: Duration = Duration::from_millis(100);
@@ -24,8 +23,6 @@ const AGAIN: Duration = Duration::from_millis(100);
 pub(crate) struct PackageFiles {
     lock: Option<Lock>,
     folders: Vec<Folder>,
-    /// The `resources/` folder of a package without a lock, whose files are there by their paths.
-    plain: Option<Reader>,
 }
 
 /// Files that could not be had, each with why.
@@ -69,22 +66,18 @@ impl PackageFiles {
     }
 
     pub(crate) fn of(lock: Option<Lock>, package: &Path, shared: Option<std::path::PathBuf>) -> Self {
-        let own = package.join("resources");
-        let plain = if lock.is_none() { package_resources_in(own.clone()) } else { None };
-        Self { lock, folders: [Some(own), shared].into_iter().flatten().map(Folder::new).collect(), plain }
+        Self { lock, folders: [Some(package.join("resources")), shared].into_iter().flatten().map(Folder::new).collect() }
     }
 
     /// Whether the package has any.
     pub(crate) fn any(&self) -> bool {
-        self.lock.is_some() || self.plain.is_some()
+        self.lock.is_some()
     }
 
     /// The bytes of the file at `path`, when they are on this machine and are the right ones.
     pub(crate) fn read(&self, path: &str) -> Option<Vec<u8>> {
-        match &self.lock {
-            Some(lock) => lock.file(path).and_then(|file| self.folders.iter().find_map(|folder| folder.read(file))),
-            None => self.plain.as_ref().and_then(|read| read(path)),
-        }
+        let file = self.lock.as_ref()?.file(path)?;
+        self.folders.iter().find_map(|folder| folder.read(file))
     }
 
     /// Gives the engine what `document` needs to be drawn until it asks for nothing more. Answers

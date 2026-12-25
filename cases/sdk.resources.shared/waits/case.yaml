@@ -13,7 +13,7 @@ source: { kind: synthetic, from: files made in the test, license: owned }
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/lockedResources.test.ts]
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/packageResources.test.ts]
 expected:
   - { actual: out:exec, compare: exit, value: 0 }
 since: "2026-12-24"

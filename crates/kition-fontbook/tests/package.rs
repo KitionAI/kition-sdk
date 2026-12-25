@@ -2,7 +2,6 @@
 //! (engine contract E9c).
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 
 use kition_fontbook::packaged::describe;
 use kition_fontbook::testing::{TestFont, collection};
@@ -142,22 +141,6 @@ fn a_file_that_cannot_be_read_leaves_its_text_to_the_next_font() {
     assert!(book.shipped_for('中').is_none());
     assert_eq!(book.wanted(), ["Both.ttf"], "not asked for again; the next one is");
     assert_eq!(book.unpack("Elsewhere.ttf", TestFont::new("Elsewhere").build()), 0, "not a file of the package");
-}
-
-/// Where files can be read while the engine runs (a headless kit), nothing is asked for.
-#[test]
-fn a_book_that_can_read_its_files_reads_each_when_a_text_first_needs_it() {
-    static READ: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    let book = book(&fonts());
-    book.read_with(Arc::new(|file| {
-        READ.lock().unwrap().push(file.to_owned());
-        fonts().into_iter().find(|(name, _)| *name == file && file != "Song.ttf").map(|(_, font)| font.build())
-    }));
-    assert_eq!(book.find("Sans", 700, false).unwrap().face.style(), "Bold");
-    assert_eq!(book.shipped_for('中').unwrap().family(), "Both", "Song.ttf cannot be read: the next font that has it");
-    assert!(book.find("Sans", 700, false).is_some() && book.shipped_for('文').is_none());
-    assert_eq!(*READ.lock().unwrap(), ["Sans-Bold.ttf", "Song.ttf", "Both.ttf"], "each once");
-    assert!(book.wanted().is_empty());
 }
 
 #[test]

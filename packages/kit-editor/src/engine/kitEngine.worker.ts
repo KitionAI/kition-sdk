@@ -5,12 +5,11 @@
  * file is, and a failing engine cannot take the page down. Requests are
  * answered in the order they arrive.
  */
-import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleResources, kitModuleResourcesToOpen, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState, type KitModuleResources } from './kitModule'
+import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleResources, kitModuleResourcesToOpen, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitFontsAnswer, KitModelChanges, KitToolMethod } from './kitEngine'
 import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, type KitDiagnostic, type KitionComments } from '@kition/kit-ui-protocol'
 import { LentFonts, parseFontUses, type KitFontAsk, type KitFontHooks } from './lentFonts'
-import type { LockedResources } from './lockedResources'
-import { parseResources } from './packageResources'
+import { parseResources, type PackageResources } from './packageResources'
 import { lendFiles, lendHandle } from './lentFiles'
 import { KitModelError, batchWrites, modelSupport } from './kitModel'
 import { READ_ONLY_RULES, ReadOnlyError, commentCommands, commentObjectsOf, commenterHistory, editsDocument } from './readOnly'
@@ -24,7 +23,7 @@ let doc: KitModuleDocument | null = null
 let fontHooks: KitFontHooks | null = null
 let lendsFonts = false
 /** Gives the engine files of its package's `resources/` folder (E9c); null for one that asks for none. */
-let resources: KitModuleResources | null = null
+let resources: PackageResources | null = null
 /** The page's answers to `lendFonts` events, by id. */
 const fontAnswers = new Map<number, (answer: Awaited<ReturnType<KitFontAsk>>) => void>()
 let nextFontAsk = 1
@@ -118,7 +117,7 @@ async function readResources(now = false): Promise<boolean> {
   if (!from || !open || !paths.length) return false
   const { added, settled } = await from.give(paths, now)
   if (settled) resourcesCame(open, added > 0)
-  if (from.locked) readAgainLater(open, from.locked)
+  readAgainLater(open, from)
   return settled
 }
 
@@ -140,7 +139,7 @@ let toldMissing = '[]'
  * Has the files of the open document that could not be had read again after a while, for as long as it
  * needs them, and tells the page which those are: the text is drawn with the nearest font until then.
  */
-function readAgainLater(open: KitModuleDocument, from: LockedResources) {
+function readAgainLater(open: KitModuleDocument, from: PackageResources) {
   if (doc !== open) return
   clearTimeout(readAgain)
   const paths = wantedResources()
@@ -155,7 +154,7 @@ function readAgainLater(open: KitModuleDocument, from: LockedResources) {
 
 if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') {
   self.addEventListener('online', () => {
-    resources?.locked?.retry()
+    resources?.retry()
     if (doc) void settleFonts(false)
   })
 }
@@ -304,12 +303,10 @@ async function settleResourcesToOpen(sdk: Awaited<ReturnType<typeof loadKitModul
   if (!resources) return
   const paths = kitModuleResourcesToOpen(sdk, manifest, name, bytes)
   if (!paths.length) return
-  const { locked } = resources
-  if (!locked) return fontsWithin(resources.give(paths).then(() => undefined), FONTS_WAIT_MS)
   // What it measures without them would stay in the document: it opens with them, or not at all.
   const read = resources.give(paths, true)
   const inTime = await within(read, RESOURCES_WAIT_MS)
-  const missing = locked.missing(paths)
+  const missing = resources.missing(paths)
   if (!inTime || missing.length) throw resourcesRefusal(missing, 'the file was not opened')
 }
 
@@ -337,8 +334,6 @@ export function askFontsWith(ask: KitFontAsk) {
 const RESTS_ON_FONTS: ReadonlySet<KitEngineRequest['method']> = new Set(['agentInspect', 'inspectAt', 'check'])
 
 function restsOnFonts(request: KitEngineRequest): boolean {
-  // A save stores what the person wrote; with a lock it waits for nothing.
-  if (request.method === 'save' || request.method === 'saveWithKdmState') return !resources?.locked
   return RESTS_ON_FONTS.has(request.method) || commandsOf(request).some(({ command }) => command.startsWith('file.'))
 }
 
@@ -361,17 +356,12 @@ export async function beforeRequest(request: KitEngineRequest, waited = false) {
     return
   }
   if (!uses.length) return fontsSoon(settleFonts(false))
-  // The command measures or draws with these: it waits for them, also when they are on their way.
-  if (resources?.locked) {
-    // Its files may take long, or not come at all. A person's typing goes on with the nearest font and
-    // is laid out again; whatever may not be made so waits by itself (`answer`), not everyone behind it.
-    if (settling) await fontsSoon(settling)
-    await lendFonts(() => uses)
-    return fontsSoon(settleFonts(false))
-  }
-  if (settling) await settling
+  // The command measures or draws with these. What the host lends is there at once; a file of the kit
+  // may take long, or not come at all. A person's typing goes on with the nearest font and is laid out
+  // again; whatever may not be made so waits by itself (`answer`), not everyone behind it.
+  if (settling) await fontsSoon(settling)
   await lendFonts(() => uses)
-  await settleFonts(false)
+  await fontsSoon(settleFonts(false))
 }
 
 /** Whether an agent, a script or the host asks for this, not the person at the document. */
@@ -390,7 +380,7 @@ const WRITES_OUT = /^file\.(export|print|render|package)/
  * What only reads the document (`file.inspect`) is answered with what there is.
  */
 function needsItsFiles(request: KitEngineRequest): boolean {
-  if (!resources?.locked) return false
+  if (!resources) return false
   const commands = commandsOf(request)
   const another = byAnother(request)
   return commands.some(({ command, params }) => WRITES_OUT.test(command) || ((another || command.startsWith('file.')) && measuresText(command, params)))
@@ -409,11 +399,11 @@ function measuresText(command: string, params: unknown): boolean {
 async function allResources(state: string) {
   const open = doc
   const until = Date.now() + RESOURCES_WAIT_MS
-  resources?.locked?.retry()
+  resources?.retry()
   for (let round = 0; round < FONT_ROUNDS && wantedResources().length; round++) {
     const inTime = await within(settleFonts(false), until - Date.now())
     if (doc !== open) throw new Error('the document was closed')
-    const missing = resources?.locked?.missing(wantedResources()) ?? []
+    const missing = resources?.missing(wantedResources()) ?? []
     if (missing.length || !inTime) throw resourcesRefusal(missing, state)
   }
 }
