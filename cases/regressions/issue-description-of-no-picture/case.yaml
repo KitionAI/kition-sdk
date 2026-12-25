@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-description-of-no-picture
+feature: sdk.office.drawing-commands
+intent: >-
+  `drawing.format` with `picture.description` on a chart was refused with "object ... is not a picture" and nothing
+  more, so an agent asked for a chart's alternative text had no way on, though the kit has a command for it. The refusal
+  says what the object is, that the parameter is a picture's alone, and how to find the kit's command for another object.
+layer: gate
+dimension: function
+source: { kind: issue, from: a user's test report of 2026-12-25 (DOCX-04), license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-office-core, filter: a_pictures_description_is_formatted }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-25"

@@ -1179,6 +1179,7 @@ features:
     status: has
     paths:
       - crates/kition-kits/src/tools.rs
+      - crates/kition-kits/src/tools/files.rs
       - crates/kition-kits/src/tools/outside.rs
       - crates/kition-kits/src/tools/journal.rs
       - crates/kition-kit/src/paging.rs
@@ -1188,6 +1189,7 @@ features:
       - crates/kition-kit-mock/src/kit.rs
     cases:
       - regressions/issue-create-kind-from
+      - regressions/issue-files-by-workspace-path
       - regressions/issue-new-document-size
       - regressions/issue-outside-change-stale-document
       - regressions/issue-photo-source-placement
@@ -3192,6 +3194,16 @@ features:
     paths: [crates/kition-kdm/src/kdm_state/invalid.rs, crates/kition-kdm/src/conformance.rs, crates/kition-kdm/src/live_port.rs, crates/kition-kit/src/diagnostics.rs, crates/kition-kit/src/lib.rs, crates/kition-headless/src/lib.rs, crates/kition-kits/src/manager.rs, crates/kition-kits/src/tools.rs, packages/kit-editor/src/engine/kitEngine.worker.ts, packages/kit-editor/src/useKitSession.ts, docs/platform/sets/model.md, docs/platform/sets/agent.md]
     cases: [sdk.model.invalid-values/told, sdk.model.invalid-values/shared-path, sdk.model.invalid-values/editor]
     since: "2026-12-22"
+
+  - id: sdk.office.drawing-commands
+    title: One reading of the shared drawing commands (`drawing.*`) in the Office kits, and one refusal of what an object does not take
+    dimension: [ai, function]
+    priority: P1
+    status: partial
+    gap: The unit tests of the crate cover the commands; only the refusal of a picture's member on another object has a case.
+    paths: [crates/kition-office-core/src/ops.rs]
+    cases: [regressions/issue-description-of-no-picture]
+    since: "2026-12-25"
 
   - id: sdk.office.shared-type-definitions
     title: Machine-readable definitions of every shared type, and the format pages generated from a kit's schema

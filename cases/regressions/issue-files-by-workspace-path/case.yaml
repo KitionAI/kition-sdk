@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-files-by-workspace-path
+feature: sdk.agent.headless-runs
+intent: >-
+  A file parameter is a path in the workspace (KHP A29), and the harness checked it as one, then gave it as it was to
+  the kit, which asks its host for a file from the document's folder. For a document in a folder of the workspace,
+  `assets/a.png` was "no such file", `../assets/a.png` was refused as outside the workspace, and only a file under
+  the document's own folder could be used, by a path from there. A run, a run with a `basis` and a batch now take the
+  workspace path whatever folder the document is in, headless and in an open editor, and give it to the kit as the
+  document names files. An error names the file as the agent did.
+layer: gate
+dimension: function
+source: { kind: issue, from: a user's test report of 2026-12-25 (PPTX-03), license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - cargo-test: { package: kition-kits, filter: "files::tests::" }
+  - cargo-test: { package: kition-kits, test: headless_runs, filter: files_are_named_by_their_workspace_path }
+  - cargo-test: { package: kition-kits, test: live_editor, filter: files_reach_the_editor }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600

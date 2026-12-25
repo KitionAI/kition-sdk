@@ -22,6 +22,13 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `kition_kdm::list` writes a view's list into a KDM state with as few operations as possible (`sync_list`,
   `sync_set`) and pairs the elements of two versions of a list without ids (`align`, `align_named`), for the seven
   kits that each had it.
+- An agent names a file by its path in the workspace whatever folder the document is in (KHP A29). For a document in
+  a folder, `assets/a.png` was "no such file" and `../assets/a.png` was refused, so only a file under the document's
+  own folder could be placed, by a path from there. The harness gives the kit the file as the document names it,
+  headless and in an open editor. A run on the agent's draft in an open editor and a batch check their files too.
+  The absolute path of a file in the workspace is taken; it was refused once the file existed.
+- `drawing.format` with `picture.description` on an object that is no picture says what the object is and how to find
+  the kit's command for its alternative text; it said only that the object is not a picture.
 - `kition kit list` shows `-`, not `none`, under `EDITOR` for a kit that is not installed (`--json`:
   `editor.available` is `null`), and with no kit installed it says that Kition Desktop's own kits are not
   listed.
