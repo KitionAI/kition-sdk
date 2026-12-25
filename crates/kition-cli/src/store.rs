@@ -23,6 +23,7 @@ use serde_json::Value;
 
 use crate::home::{Home, executable_name};
 use crate::index::{IndexKit, Loaded};
+use crate::resources::OWN_FOLDER;
 
 /// The most an archive may unpack to.
 const UNPACKED_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
@@ -333,9 +334,9 @@ impl Store {
         let copy = |from: &Path, name: &str| {
             std::fs::copy(from, staged.join(name)).map(|_| ()).map_err(|error| format!("cannot copy {}: {error}", from.display()))
         };
-        // The kit's guide and check catalogue beside its kit.json (KHP K17), kept at their paths.
-        let copy_agent_files = |folder: &Path| -> Result<(), String> {
-            for name in AGENT_FILES {
+        // The files kept beside its kit.json, at their paths.
+        let copy_kept_files = |folder: &Path| -> Result<(), String> {
+            for name in KEPT_FILES {
                 let from = folder.join(name);
                 if from.is_file() {
                     std::fs::create_dir_all(staged.join(name).parent().unwrap_or(&staged)).map_err(|error| error.to_string())?;
@@ -352,7 +353,7 @@ impl Store {
             }
             copy(&path.join("kit.json"), "kit.json")?;
             copy(&path.join(&executable), &executable)?;
-            copy_agent_files(path)?;
+            copy_kept_files(path)?;
         } else if path.is_file() {
             if gzip(path) {
                 unpack(path, &staged).map_err(|why| format!("{shown}: {why}: refused"))?;
@@ -364,7 +365,7 @@ impl Store {
                 std::fs::write(staged.join("kit.json"), &text).map_err(|error| error.to_string())?;
                 copy(path, &executable)?;
                 if let Some(folder) = manifest.parent() {
-                    copy_agent_files(folder)?;
+                    copy_kept_files(folder)?;
                 }
             }
         } else {
@@ -387,6 +388,16 @@ impl Store {
         }
         speaks(&name, &protocol).map_err(|why| format!("{name} {version} cannot be installed: {why}"))?;
         check_unpacked(&staged, &id, &version, &protocol).map_err(|why| format!("{shown}: {why}: refused"))?;
+        // The files the kit was carried here with go where every kit reads them; its own folder
+        // keeps none.
+        let carried = [staged.join(OWN_FOLDER), path.join(OWN_FOLDER), path.with_file_name(OWN_FOLDER)];
+        if let Some(lock) = kition_resources::Lock::beside(&staged).map_err(|why| format!("{shown}: {why}: refused"))? {
+            let home = kition_resources::Folder::new(self.home.resources());
+            for folder in carried.iter().filter(|folder| folder.is_dir()) {
+                home.take(&kition_resources::Folder::new(folder), &lock).map_err(|why| format!("{shown}: {why}"))?;
+            }
+        }
+        let _ = std::fs::remove_dir_all(&carried[0]);
         if self.kit(&name).is_some_and(|stored| stored.versions.iter().any(|installed| installed.version == version)) {
             return Ok((name, Outcome::Present(version)));
         }
@@ -395,7 +406,9 @@ impl Store {
 
     /// Writes the version in use of `name` into the folder `out` as a kit archive laid out like the
     /// index's, `kition-<kit>-<version>-<platform>.tar.gz` (kit.json and the executable at its
-    /// top), for [`Store::add`] on another machine; answers its path.
+    /// top), for [`Store::add`] on another machine; answers its path. It has the resources of the kit
+    /// that are in the home too (`resources/`); one that comes with the kit and is not there is a
+    /// mistake, as the other machine may have no network.
     pub fn pack(&self, name: &str, out: &Path) -> Result<PathBuf, String> {
         let kit = self
             .kit(name)
@@ -407,10 +420,20 @@ impl Store {
         let file = out.join(format!("kition-{name}-{}-{}.tar.gz", installed.version, crate::home::platform()));
         let scratch = crate::fetch::scratch(out, ".kition-pack");
         let manifest_file = installed.folder.join("kit.json");
-        let agent_files: Vec<(&str, PathBuf)> =
-            AGENT_FILES.iter().map(|name| (*name, installed.folder.join(name))).filter(|(_, path)| path.is_file()).collect();
+        let mut kept: Vec<(String, PathBuf)> =
+            KEPT_FILES.iter().map(|name| ((*name).to_owned(), installed.folder.join(name))).filter(|(_, path)| path.is_file()).collect();
+        if let Some(lock) = kition_resources::Lock::beside(&installed.folder)? {
+            let home = kition_resources::Folder::new(self.home.resources());
+            for file in &lock.files {
+                if home.has(file) {
+                    kept.push((format!("{OWN_FOLDER}/{}", file.name()), home.path(file)));
+                } else if file.install == kition_resources::Install::Kit {
+                    return Err(format!("{} of {name} is not here: get it with `kition resources fetch {name}`", file.path));
+                }
+            }
+        }
         let mut files: Vec<(&str, &Path, u32)> = vec![("kit.json", &manifest_file, 0o644), (&executable, &installed.executable, 0o755)];
-        files.extend(agent_files.iter().map(|(name, path)| (*name, path.as_path(), 0o644)));
+        files.extend(kept.iter().map(|(name, path)| (name.as_str(), path.as_path(), 0o644)));
         let written = write_archive(&scratch, &files).and_then(|()| std::fs::rename(&scratch, &file).map_err(|error| error.to_string()));
         if let Err(error) = written {
             let _ = std::fs::remove_file(&scratch);
@@ -566,8 +589,9 @@ fn write_archive(archive: &Path, files: &[(&str, &Path, u32)]) -> Result<(), Str
 }
 
 /// The files of a kit version beside its `kit.json` that `kit add` and `kit pack` keep with it: its
-/// guide and check catalogue for models (KHP K17), which `kition mcp` serves and reads its start from.
-const AGENT_FILES: [&str; 2] = [kition_kits::definitions::GUIDE_FILE, kition_kits::definitions::CHECKS_FILE];
+/// guide and check catalogue for models (KHP K17), which `kition mcp` serves and reads its start from,
+/// and the list of the resources it may ask for.
+const KEPT_FILES: [&str; 3] = [kition_kits::definitions::GUIDE_FILE, kition_kits::definitions::CHECKS_FILE, kition_resources::FILE_NAME];
 
 /// Checks a kit unpacked into `folder` against what it must be: its `kit.json` is the kit `id`
 /// at `version`, speaks `protocol`, and its executable is there.

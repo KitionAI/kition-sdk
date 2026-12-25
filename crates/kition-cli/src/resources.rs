@@ -3,9 +3,11 @@
 //! ask for. One that is not there comes from the npm package its lock names, from the registries the
 //! kits come from (`registry.rs`).
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use kition_resources::{Fetches, Folder, Lock, LockedFile, Source, State};
+use kition_resources::{Fetches, Folder, Install, Lock, LockedFile, Source, State};
 use semver::Version;
 
 use crate::home::Home;
@@ -82,47 +84,94 @@ impl Resources {
         Self(Fetches::new(Folder::new(home.resources()), home.tmp(), Npm(registries)))
     }
 
+    /// The same over `fetches`, which something else of this program gets its files with too.
+    #[must_use]
+    pub fn over(fetches: Fetches) -> Self {
+        Self(fetches)
+    }
+
     #[must_use]
     pub fn fetches(&self) -> &Fetches {
         &self.0
     }
 
-    /// Installs what `lock` says comes with its kit; every reason when some of it does not.
-    pub fn install(&self, lock: &Lock, limit: std::time::Duration) -> Result<usize, String> {
-        let with_kit: Vec<&LockedFile> = lock.files.iter().filter(|file| file.install == kition_resources::Install::Kit).collect();
-        for file in &with_kit {
+    /// What `lock` lists and the home has not: only what comes with the kit, or all of it.
+    #[must_use]
+    pub fn missing(&self, lock: &Lock, all: bool) -> Vec<LockedFile> {
+        lock.files.iter().filter(|file| (all || file.install == Install::Kit) && !self.0.folder().has(file)).cloned().collect()
+    }
+
+    /// Starts getting what comes with the kit installed in `folder`, and waits for none of it: a kit
+    /// that needs one before it is here waits for it, or says so.
+    pub fn begin(&self, folder: &Path) {
+        match Lock::beside(folder) {
+            Ok(Some(lock)) => {
+                for file in self.missing(&lock, false) {
+                    self.0.ask(&lock, &file);
+                }
+            }
+            Ok(None) => {}
+            Err(why) => eprintln!("kition: {}: {why}", folder.display()),
+        }
+    }
+
+    /// Gets `files` of `lock`, waiting `limit` at most for each; why, when some of them did not come.
+    pub fn bring(&self, lock: &Lock, files: &[LockedFile], limit: Duration) -> Result<(), String> {
+        for file in files {
             // All of them at once; the waiting comes after.
             self.0.ask(lock, file);
         }
-        let failed: Vec<String> = with_kit
-            .iter()
-            .filter_map(|file| match self.0.wait(lock, file, limit) {
-                State::Here => None,
-                State::Coming => Some(format!("{} is still on its way", file.path)),
-                State::Unavailable(why) => Some(why),
-                State::Unlisted => Some(format!("{} is not listed", file.path)),
-            })
-            .collect();
-        if failed.is_empty() { Ok(with_kit.len()) } else { Err(failed.join("; ")) }
+        // The files of one package fail for one reason.
+        let mut failed = BTreeSet::new();
+        for file in files {
+            match self.0.wait(lock, file, limit) {
+                State::Here => {}
+                State::Coming => drop(failed.insert(format!("{} is still on its way", file.path))),
+                State::Unavailable(why) => drop(failed.insert(why)),
+                State::Unlisted => drop(failed.insert(format!("{} is not listed", file.path))),
+            }
+        }
+        if failed.is_empty() { Ok(()) } else { Err(failed.into_iter().collect::<Vec<_>>().join("; ")) }
     }
 }
 
-/// The folders under the home's `kits/` that may hold a lock: each kit's versions and editors.
-#[must_use]
-pub fn kit_folders(home: &Home) -> Vec<PathBuf> {
-    let below = |folder: PathBuf| {
-        std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect::<Vec<_>>()
-    };
-    let mut folders = Vec::new();
-    for kit in below(home.kits()) {
-        folders.extend(below(kit.join(crate::editors::UI_FOLDER)));
-        folders.extend(below(kit).into_iter().filter(|folder| folder.file_name().is_some_and(|name| name != crate::editors::UI_FOLDER)));
-    }
-    folders
+/// The lock of one kit version, or of its editor, installed in a home.
+pub struct KitLock {
+    /// The kit's short name: `note`.
+    pub kit: String,
+    /// The folder it is in, beside the `kit.json`.
+    pub folder: PathBuf,
+    /// What it says, or why it cannot be read.
+    pub lock: Result<Lock, String>,
 }
+
+/// Every lock under the home's `kits/`: each kit's versions and editors.
+#[must_use]
+pub fn kit_locks(home: &Home) -> Vec<KitLock> {
+    let below = |folder: PathBuf| {
+        let mut found: Vec<PathBuf> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+        found.retain(|path| path.is_dir());
+        found.sort();
+        found
+    };
+    let mut locks = Vec::new();
+    for kit in below(home.kits()) {
+        let name = kit.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        for folder in below(kit.clone()).into_iter().chain(below(kit.join(crate::editors::UI_FOLDER))) {
+            if let Some(lock) = Lock::beside(&folder).transpose() {
+                locks.push(KitLock { kit: name.clone(), folder, lock });
+            }
+        }
+    }
+    locks
+}
+
+/// The folder in a kit's package that holds the files themselves, when it was made to need no
+/// download: `kition kit pack`, a development build.
+pub const OWN_FOLDER: &str = "resources";
 
 /// How long a page's request waits for a file on its way.
-const PAGE_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
+const PAGE_WAIT: Duration = Duration::from_secs(300);
 
 /// The resources `kition gateway` serves its pages: the home's, for the kits installed there and for
 /// the development builds in `local`.
@@ -146,11 +195,12 @@ impl kition_kits_http::resources::ResourceStore for GatewayResources {
         if path.is_file() {
             return Resource::Here(path);
         }
-        for folder in self.local.iter().cloned().chain(kit_folders(&self.home)) {
-            let Ok(Some(lock)) = Lock::beside(&folder) else { continue };
+        let local = self.local.iter().filter_map(|folder| Some((folder.clone(), Lock::beside(folder).ok()??)));
+        let installed = kit_locks(&self.home).into_iter().filter_map(|kit| Some((kit.folder, kit.lock.ok()?)));
+        for (folder, lock) in local.chain(installed) {
             let Some(file) = lock.named(name) else { continue };
             // A build that has its own files beside its engine needs no download.
-            let own = Folder::new(folder.join("resources"));
+            let own = Folder::new(folder.join(OWN_FOLDER));
             if own.has(file) {
                 return Resource::Here(own.path(file));
             }
@@ -162,5 +212,51 @@ impl kition_kits_http::resources::ResourceStore for GatewayResources {
             };
         }
         Resource::Unlisted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kition_kits_http::resources::{Resource, ResourceStore as _};
+    use kition_resources::sha256_of;
+
+    /// A registry that has the file only while `online` is there.
+    struct Fake(PathBuf);
+
+    impl Source for Fake {
+        fn get(&self, _from: &str, files: &[LockedFile], into: &Path, _checked: &dyn Fn(&LockedFile, &Path) -> bool) -> Result<(), String> {
+            if !self.0.exists() {
+                return Err("no connection".to_owned());
+            }
+            std::fs::write(into.join(files[0].name()), b"a face").map_err(|error| error.to_string())
+        }
+    }
+
+    #[test]
+    fn a_page_gets_what_an_installed_kit_lists_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path().join("home"));
+        let online = dir.path().join("online");
+        let resources = Resources::over(Fetches::new(Folder::new(home.resources()), home.tmp(), Fake(online.clone())));
+        let gateway = GatewayResources::new(home.clone(), Vec::new(), resources);
+        let name = format!("{}.ttf", sha256_of(b"a face"));
+        assert!(matches!(gateway.get(&name), Resource::Unlisted), "no kit is installed");
+
+        let editor = home.kits().join("note").join(crate::editors::UI_FOLDER).join("0.1.0");
+        std::fs::create_dir_all(&editor).unwrap();
+        let lock = format!(
+            r#"{{"format":1,"files":[{{"path":"fonts/a/A.ttf","sha256":"{}","size":6,"install":"use","from":"@kition/a@1.0.0"}}]}}"#,
+            sha256_of(b"a face")
+        );
+        std::fs::write(editor.join(kition_resources::FILE_NAME), lock).unwrap();
+        assert!(matches!(gateway.get(&name), Resource::Unavailable(why) if why.contains("no connection")));
+
+        std::fs::write(&online, "").unwrap();
+        // One that failed is tried again a little later.
+        std::thread::sleep(Duration::from_millis(2100));
+        let Resource::Here(path) = gateway.get(&name) else { panic!("it is here once it can be had") };
+        assert_eq!(std::fs::read(path).unwrap(), b"a face");
+        assert!(matches!(gateway.get(&format!("{}.ttf", "0".repeat(64))), Resource::Unlisted));
     }
 }

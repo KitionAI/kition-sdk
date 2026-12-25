@@ -284,13 +284,14 @@ impl Downloads {
 pub struct GatewayEditors {
     editors: Editors,
     source: crate::index::Source,
+    resources: crate::resources::Resources,
     downloads: Downloads,
     loaded: Mutex<Option<Loaded>>,
 }
 
 impl GatewayEditors {
-    pub fn new(editors: Editors, source: crate::index::Source) -> Self {
-        Self { editors, source, downloads: Downloads::default(), loaded: Mutex::new(None) }
+    pub fn new(editors: Editors, source: crate::index::Source, resources: crate::resources::Resources) -> Self {
+        Self { editors, source, resources, downloads: Downloads::default(), loaded: Mutex::new(None) }
     }
 
     /// The kit index, read once (the copy kept within the hour) and kept; `fresh` reads it again
@@ -371,11 +372,12 @@ impl kition_kits_http::editors::EditorStore for GatewayEditors {
         if !self.downloads.start(kit) {
             return Ok(false);
         }
-        let (editors, downloads, kit) = (self.editors.clone(), self.downloads.clone(), kit.to_owned());
+        let (editors, resources, downloads, kit) = (self.editors.clone(), self.resources.clone(), self.downloads.clone(), kit.to_owned());
         std::thread::spawn(move || {
             let outcome = editors.install(&loaded, &kit, &version, &mut |done, total| downloads.update(&kit, done, total));
-            if let Err(why) = &outcome {
-                eprintln!("kition gateway: the editor of {kit} {version}: {why}");
+            match &outcome {
+                Ok(_) => resources.begin(&editors.folder(&kit).join(version.to_string())),
+                Err(why) => eprintln!("kition gateway: the editor of {kit} {version}: {why}"),
             }
             downloads.finish(&kit, outcome.map(|_| ()));
         });

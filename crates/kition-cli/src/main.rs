@@ -37,6 +37,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("kit") => kit::run(rest),
+        Some("resources") => commands::resources::run(rest),
         Some("media") => commands::media::run(rest),
         Some("agent") => agent::run(rest),
         Some("template") => template::run(rest),
@@ -76,17 +77,18 @@ fn take_store_flags(args: Vec<String>) -> Result<(Vec<String>, Option<String>, b
 /// The kit store `kition mcp` and `kition gateway` serve from, with the index and install flags.
 fn store_for(command: &'static str, index: Option<String>, installs: bool) -> kition_kits::cli::mcp::Store {
     let source = Source::choose(index.as_deref());
-    let kits: Box<dyn FnOnce() -> _ + Send> = Box::new(move || match kit::store() {
-        Ok(store) => supply::for_mcp(store, source, installs),
+    let store = kit::store().map(|store| {
+        let resources = kition_cli::resources::Resources::new(store.home(), kition_cli::registry::configured());
+        (store, resources)
+    });
+    // One for the kits being installed and for what the running ones ask for.
+    let resources = store.as_ref().ok().map(|(_, resources)| resources.fetches().clone());
+    let kits: Box<dyn FnOnce() -> _ + Send> = Box::new(move || match store {
+        Ok((store, resources)) => supply::for_mcp(store, source, resources, installs),
         Err(message) => {
             eprintln!("kition {command}: {message}");
             (Vec::new(), None)
         }
-    });
-    // Without a home there is no store either, which `kits` says.
-    let resources = kit::store().ok().map(|store| {
-        let resources = kition_cli::resources::Resources::new(store.home(), kition_cli::registry::configured());
-        resources.fetches().clone()
     });
     kition_kits::cli::mcp::Store { usage: MCP_STORE_USAGE, kits, resources }
 }

@@ -17,6 +17,7 @@ kits:
   kition kit add <path>                    put a kit built or copied here into the store
   kition kit pack <kit> [--out <folder>]   write the kit in use as an archive for kit add
   kition template new <kit> <template> <file>  a new document from a template
+  kition resources list|fetch|clean        the kits' fonts and other files, kept once for all
 
 agents:
   kition agent add <claude|codex|cursor>   register kition mcp as the agent's MCP server kition
@@ -41,8 +42,7 @@ environment:
   KITION_NPM_REGISTRY  the npm registries kits and the index come from, tried first (one address,
                  or several with commas); then npm's own setting (@kition:registry or registry in
                  ~/.npmrc, npm_config_registry), then registry.npmjs.org, then registry.npmmirror.com
-  KITION_NPM_SCOPE  the npm scope of the kits and the index (default @kition); another scope's
-                 packages are <scope>/<kit>-<platform>, <scope>/<kit> and the index <scope>/kits
+  KITION_NPM_SCOPE  the npm scope of the kits and the index (default @kition)
   HTTPS_PROXY, HTTP_PROXY, ALL_PROXY, NO_PROXY   proxies for downloads
 ";
 
@@ -86,8 +86,10 @@ Installs each kit named: the newest version this kition can run, used from then 
 @<version>, that version, pinned (kit upgrade without a kit leaves it alone). --all installs every
 kit the index has a build of for this machine. With each kit comes its editor package, when the
 index lists one for that version (kition gateway's editor page shows it), checked against the
-size and SHA-256 the index gives like the kit itself. A kit that fails does not stop the others;
-the exit status is 1 when any failed. On a terminal, each download shows its progress on stderr;
+size and SHA-256 the index gives like the kit itself, and the fonts and other files most of its
+documents need, once for all kits (kition resources --help); one that cannot be had now is said, and
+tried again when a document needs it. A kit that fails does not stop the others; the exit status is
+1 when any failed. On a terminal, each download shows its progress on stderr;
 with --progress json, terminal or not, each update is one JSON line on stderr instead, with
 kition (progress), name, done and total (bytes).
 ";
@@ -128,8 +130,49 @@ const KIT_PACK: &str = "\
 usage: kition kit pack <kit> [--out <folder>]
 
 Writes the version of the kit in use as kition-<kit>-<version>-<platform>.tar.gz in --out (default
-the current folder): kit.json and the executable at its top, as the index's archives. kition kit
-add <file> on another machine of the same platform installs it, with no network.
+the current folder): kit.json and the executable at its top, as the index's archives, and in
+resources/ those of its fonts and other files that are here. kition kit add <file> on another machine
+of the same platform installs it, with no network. For a machine that will have none, get all of them
+first: kition resources fetch <kit>.
+";
+
+pub const RESOURCES: &str = "\
+usage: kition resources <command> [options]
+
+  list [--json]             the files the installed kits may use, and which are here
+  fetch <kit>...            get every file of these kits now, for a machine without a network later
+  fetch --all               the same for every kit installed
+  clean                     remove the files that no installed kit lists
+
+The fonts, recordings and other files the kits bring that not every document needs. They are kept
+in KITION_HOME/resources once for all kits, each named by its content, and come by themselves: with
+a kit, or when a document first needs one. The folder may be copied to another machine as it is.
+
+kition resources <command> --help for one command.
+";
+
+const RESOURCES_LIST: &str = "\
+usage: kition resources list [--json]
+
+Every file the installed kits list, with its size, whether it is here, and the kits that list it;
+then the files here that none does.
+
+  --json    the same as JSON: folder, and files (path, file, size, here, kits)
+";
+
+const RESOURCES_FETCH: &str = "\
+usage: kition resources fetch <kit>...
+       kition resources fetch --all
+
+Gets every file the installed kits named (or all of them) list and that is not here, each checked
+against the SHA-256 the kit gives. The exit status is 1 when any could not be had.
+";
+
+const RESOURCES_CLEAN: &str = "\
+usage: kition resources clean
+
+Removes the files that no installed kit lists: those of kits removed or upgraded. One that turns out
+to be needed comes again.
 ";
 
 pub const AGENT: &str = "\
@@ -266,6 +309,10 @@ pub fn of(path: &[&str]) -> Option<&'static str> {
         ["kit", "info"] => KIT_INFO,
         ["kit", "add"] => KIT_ADD,
         ["kit", "pack"] => KIT_PACK,
+        ["resources"] => RESOURCES,
+        ["resources", "list"] => RESOURCES_LIST,
+        ["resources", "fetch"] => RESOURCES_FETCH,
+        ["resources", "clean"] => RESOURCES_CLEAN,
         ["agent"] => AGENT,
         ["agent", "add"] => AGENT_ADD,
         ["agent", "remove"] => AGENT_REMOVE,
@@ -318,6 +365,7 @@ pub const COMMANDS: &[(&str, &[&str])] = &[
     ("kit", &["list", "install", "upgrade", "remove", "info", "add", "pack"]),
     ("agent", &["add", "remove", "list"]),
     ("template", &["new"]),
+    ("resources", &["list", "fetch", "clean"]),
     ("mcp", &[]),
     ("serve", &[]),
     ("gateway", &[]),

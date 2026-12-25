@@ -10,6 +10,7 @@ use kition_kits::supply::{KitSupply, SupplyError};
 use serde_json::json;
 
 use crate::index::{self, Freshness, Index, Loaded, Source};
+use crate::resources::Resources;
 use crate::store::Store;
 
 /// How old a kept index `kition mcp` starts with before it reads the index again.
@@ -50,6 +51,7 @@ fn placeholder(name: &str, kit: &index::IndexKit) -> Option<&'static KitDefiniti
 pub struct StoreSupply {
     store: Store,
     source: Source,
+    resources: Resources,
     /// Whether it installs (`--no-install` turns it off: it then says how to install instead).
     installs: bool,
     loaded: Mutex<Option<Loaded>>,
@@ -60,14 +62,14 @@ pub struct StoreSupply {
 
 impl StoreSupply {
     /// The supply for `store`, with the index from `source` (the kept copy when it is recent).
-    pub fn new(store: Store, source: Source, installs: bool) -> Self {
+    pub fn new(store: Store, source: Source, resources: Resources, installs: bool) -> Self {
         let (loaded, unreachable) = match index::load(store.home(), &source, Freshness::Within(STARTUP_FRESHNESS)) {
             Ok(loaded) => (Some(loaded), None),
             Err(error) => (None, Some(error)),
         };
         let available =
             loaded.as_ref().map(|loaded| loaded.index.kits.iter().filter_map(|(name, kit)| placeholder(name, kit)).collect()).unwrap_or_default();
-        Self { store, source, installs, loaded: Mutex::new(loaded), unreachable, available }
+        Self { store, source, resources, installs, loaded: Mutex::new(loaded), unreachable, available }
     }
 
     fn index(&self) -> Result<Loaded, String> {
@@ -156,6 +158,7 @@ impl KitSupply for StoreSupply {
             return Err(SupplyError::new("failed", format!("{} {} was installed and then not found in the store", kit.name, outcome.version())));
         };
         let installed = stored.in_use().ok_or_else(|| SupplyError::new("failed", format!("{} has no version in use", kit.name)))?;
+        self.resources.begin(&installed.folder);
         let definition =
             KitDefinition::from_manifest_in(&installed.manifest, &installed.folder).map_err(|error| SupplyError::new("failed", error))?;
         Ok((definition, Some(installed.executable.clone())))
@@ -164,9 +167,9 @@ impl KitSupply for StoreSupply {
 
 /// The store for `kition mcp`: its kits, and the supply. `None` for the supply leaves on-demand
 /// installs out entirely.
-pub fn for_mcp(store: Store, source: Source, installs: bool) -> (Vec<Found>, Option<Arc<dyn KitSupply>>) {
+pub fn for_mcp(store: Store, source: Source, resources: Resources, installs: bool) -> (Vec<Found>, Option<Arc<dyn KitSupply>>) {
     let found = installed(&store);
-    let supply: Arc<dyn KitSupply> = Arc::new(StoreSupply::new(store, source, installs));
+    let supply: Arc<dyn KitSupply> = Arc::new(StoreSupply::new(store, source, resources, installs));
     (found, Some(supply))
 }
 

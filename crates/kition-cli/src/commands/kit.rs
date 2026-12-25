@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use kition_cli::editors::Editors;
 use kition_cli::home::Home;
 use kition_cli::index::{self, Freshness, INDEX_VARIABLE, IndexKit, Loaded, Source};
+use kition_cli::registry::{self, Registries};
 use kition_cli::store::{Outcome, Store};
 use semver::Version;
 use serde_json::{Value, json};
@@ -322,6 +323,7 @@ fn install_one(store: &Store, loaded: &Loaded, name: &str, version: Option<&Vers
     }
     if let Some(in_use) = store.kit(&name).and_then(|kit| kit.in_use().cloned()) {
         println!("{name} {} is in use{}: {}", in_use.version, if version.is_some() { " (pinned)" } else { "" }, in_use.folder.display());
+        super::resources::with_kit(store, &loaded.registries, &name, &in_use.folder);
         install_editor(store, loaded, &name, &in_use.version)?;
     }
     Ok(())
@@ -376,6 +378,9 @@ fn upgrade(store: &Store, source: &Source, only: Option<&str>) -> ExitCode {
                 }
                 let removed = store.prune(&name);
                 let now = outcome.version();
+                if let Some(in_use) = store.kit(&name).and_then(|kit| kit.in_use().cloned()) {
+                    super::resources::with_kit(store, &loaded.registries, &name, &in_use.folder);
+                }
                 if let Err(message) = install_editor(store, &loaded, &name, now) {
                     eprintln!("kition: {message}");
                     failed = true;
@@ -527,6 +532,7 @@ fn info(store: &Store, source: &Source, name: &str, json: bool) -> ExitCode {
 }
 
 fn add(store: &Store, path: &Path) -> ExitCode {
+    let registries: Registries = registry::configured();
     match store.add(path) {
         Ok((name, outcome)) => {
             match outcome {
@@ -537,6 +543,7 @@ fn add(store: &Store, path: &Path) -> ExitCode {
             }
             if let Some(in_use) = store.kit(&name).and_then(|kit| kit.in_use().cloned()) {
                 println!("{name} {} is in use: {}", in_use.version, in_use.folder.display());
+                super::resources::with_kit(store, &registries, &name, &in_use.folder);
             }
             ExitCode::SUCCESS
         }

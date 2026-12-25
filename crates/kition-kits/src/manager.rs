@@ -652,8 +652,7 @@ impl KitManager {
     /// gets such files.
     fn resources_of(&self, binary: &Path) -> Result<Option<kition_kit_host::KitResources>, String> {
         let Some(fetches) = self.inner.resources.lock().unwrap_or_else(PoisonError::into_inner).clone() else { return Ok(None) };
-        let lock = binary.parent().map_or(Ok(None), kition_resources::Lock::beside)?;
-        Ok(lock.map(|lock| kition_kit_host::KitResources::new(lock, fetches)))
+        kition_kit_host::KitResources::of(binary, &fetches)
     }
 
     /// The fonts the kits are lent, if any ([`KitManager::with_fonts`]).
@@ -1053,16 +1052,14 @@ impl KitManager {
         }
         let resources = self.resources_of(binary).map_err(launch_error)?;
         if let Some(resources) = &resources {
-            services = Arc::new(kition_kit_host::WithResources::new(services, resources.clone()));
+            services = Arc::new(kition_kit_host::WithResources::new(Some(services), resources.clone()));
         }
         let mut options = LaunchOptions::new(binary);
         // Named so the kit's private folder is refused inside it (KHP A58); the kit gets its files
         // as handles from `files`, never this path.
         options.workspace = Some(workspace.to_path_buf());
         options.sandbox = self.sandboxed().then(|| crate::definitions::sandbox_for(binary));
-        if let Some(resources) = &resources {
-            resources.open_to(&mut options);
-        }
+        options.resources = resources;
         let limits = *self.inner.limits.lock().unwrap_or_else(PoisonError::into_inner);
         options.memory_limit_bytes = limits.memory_limit_bytes;
         options.ready_timeout = options.ready_timeout.min(limits.call_timeout);

@@ -15,9 +15,10 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use kition_cli::home::Home;
+use kition_cli::resources::Resources;
 use kition_cli::store::Store;
 use kition_kit_host::protocol::template::{TemplateComments, TemplateProperties};
-use kition_kit_host::{HeadlessKit, KitHome, LaunchOptions, TemplateOptions};
+use kition_kit_host::{HeadlessKit, KitHome, KitResources, LaunchOptions, TemplateOptions};
 
 use super::{Args, help};
 
@@ -183,6 +184,8 @@ fn make(executable: &Path, home: &Home, request: &Request) -> Result<String, Str
     options.private_base = Some(private);
     options.ready_timeout = KIT_TIMEOUT;
     options.initialize_timeout = KIT_TIMEOUT;
+    let resources = Resources::new(home, kition_cli::registry::configured());
+    options.resources = KitResources::of(executable, resources.fetches())?;
     let target_path = target.clone();
     let (template, target) = (relative(&workspace, &template)?, relative(&workspace, &target)?);
     let assets = assets.map(|assets| relative(&workspace, &assets)).transpose()?;

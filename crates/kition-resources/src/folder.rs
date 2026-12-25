@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::LockedFile;
+use crate::{Lock, LockedFile};
 
 /// A folder of files named by their content.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +45,27 @@ impl Folder {
     pub fn read(&self, file: &LockedFile) -> Option<Vec<u8>> {
         let bytes = std::fs::read(self.path(file)).ok()?;
         (sha256_of(&bytes) == file.sha256).then_some(bytes)
+    }
+
+    /// Copies what `lock` lists and `from` has here, each once its bytes are the lock's: a kit that
+    /// was carried to this machine with its files. Answers how many were not here before.
+    pub fn take(&self, from: &Self, lock: &Lock) -> Result<usize, String> {
+        let mut taken = 0;
+        for file in lock.files.iter().filter(|file| !self.has(file) && from.has(file)) {
+            let bytes = std::fs::read(from.path(file)).map_err(|error| format!("{}: {error}", file.path))?;
+            std::fs::create_dir_all(&self.0).map_err(|error| format!("cannot write {}: {error}", self.0.display()))?;
+            // Whole or not there: written under a name that is none of a file's, then renamed.
+            let part = self.0.join(format!(".{}-{}", std::process::id(), file.name()));
+            let written = std::fs::write(&part, bytes)
+                .map_err(|error| format!("cannot write {}: {error}", part.display()))
+                .and_then(|()| self.place(&part, file));
+            if written.is_err() {
+                let _ = std::fs::remove_file(&part);
+            }
+            written?;
+            taken += 1;
+        }
+        Ok(taken)
     }
 
     /// Moves the file at `from`, on the same disk, here as `file` once its bytes are the lock's.

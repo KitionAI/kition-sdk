@@ -3,6 +3,7 @@
 //! the folder [`RESOURCES_VARIABLE`] names, read-only; for one that is not it asks the host, which
 //! answers at once that it is on its way, and asks again a little later. A kit never downloads.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use kition_kit_process_protocol::types::{ResourceFile, ResourceStatus, ResourcesFetchParams, ResourcesFetchResult};
@@ -29,9 +30,16 @@ impl KitResources {
         Self { lock: Arc::new(lock), fetches }
     }
 
+    /// What the kit whose executable is `binary` may ask for, by the lock in its package; `None` for a
+    /// package without one.
+    pub fn of(binary: &Path, fetches: &Fetches) -> Result<Option<Self>, String> {
+        let lock = binary.parent().map_or(Ok(None), Lock::beside)?;
+        Ok(lock.map(|lock| Self::new(lock, fetches.clone())))
+    }
+
     /// Lets the kit process started with `options` read the folder: named to it, and open to it in
     /// its sandbox, which needs it to be there.
-    pub fn open_to(&self, options: &mut LaunchOptions) {
+    pub(crate) fn open_to(&self, options: &mut LaunchOptions) {
         let folder = self.fetches.folder().root();
         // One that cannot be made is said when the first file is to be written.
         let _ = std::fs::create_dir_all(folder);
@@ -53,7 +61,26 @@ impl KitResources {
     }
 }
 
-/// `inner`, serving `resources` too.
+impl std::fmt::Debug for KitResources {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "KitResources({} files, {})", self.lock.files.len(), self.fetches.folder().root().display())
+    }
+}
+
+/// No service of its own: what a kit that is served no files has besides its resources.
+struct Nothing;
+
+impl HostService for Nothing {
+    fn services(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn serve(&self, method: &str, _params: Value) -> Result<Value, RpcError> {
+        Err(RpcError::method_not_found(method))
+    }
+}
+
+/// Another host's services, and `resources` too.
 pub struct WithResources {
     inner: Arc<dyn HostService>,
     resources: KitResources,
@@ -61,8 +88,8 @@ pub struct WithResources {
 
 impl WithResources {
     #[must_use]
-    pub fn new(inner: Arc<dyn HostService>, resources: KitResources) -> Self {
-        Self { inner, resources }
+    pub fn new(inner: Option<Arc<dyn HostService>>, resources: KitResources) -> Self {
+        Self { inner: inner.unwrap_or_else(|| Arc::new(Nothing)), resources }
     }
 }
 
