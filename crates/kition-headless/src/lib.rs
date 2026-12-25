@@ -29,7 +29,7 @@ pub mod template_ready;
 #[cfg(test)]
 mod test_support;
 
-pub use folder::HostFolder;
+pub use folder::{HostFolder, give_resources};
 pub use kition_kit_server::{EmbeddedKdmState, FileIdentity};
 
 use std::collections::HashMap;

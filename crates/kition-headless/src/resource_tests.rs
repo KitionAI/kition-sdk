@@ -206,3 +206,18 @@ fn a_document_opens_and_a_preview_is_drawn_with_what_there_is() {
     kit.screenshot(&id, &shot).unwrap();
     assert_eq!(*engine(), (true, 2), "drawn again with the file, once it came");
 }
+
+#[test]
+fn a_kits_tests_take_the_files_from_its_repository() {
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let repo = scratch("sources");
+    let text = json!({"format": 1, "files": [
+        {"path": SONG, "sha256": sha256_of(BYTES), "size": BYTES.len(), "install": "use", "license": {"id": "OFL-1.1", "text": "fonts/song/OFL.txt"}},
+    ]});
+    std::fs::write(repo.join("resources.lock.json"), text.to_string()).unwrap();
+    std::fs::create_dir_all(repo.join("assets/fonts/song")).unwrap();
+    std::fs::write(repo.join("assets").join(SONG), BYTES).unwrap();
+    engine().0 = false;
+    assert_eq!(give_resources::<Lettered>(&repo), Ok(1));
+    assert!(std::mem::take(&mut engine().0));
+}

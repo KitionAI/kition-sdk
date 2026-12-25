@@ -76,3 +76,14 @@ impl HostFolder {
         &self.files
     }
 }
+
+/// Gives the engine of this process every file the lock of the kit in `repo` lists, as if a host had
+/// brought each: for a kit's tests, which have none. Answers how many it took.
+pub fn give_resources<D: kition_kit::KitDocument>(repo: &Path) -> Result<usize, String> {
+    let files = kition_resources::RepositoryFiles::of(repo)?;
+    let mut took = 0;
+    for path in files.paths() {
+        took += usize::from(D::add_package_resource(path, files.read(path)?));
+    }
+    Ok(took)
+}
