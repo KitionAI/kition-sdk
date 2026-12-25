@@ -1941,11 +1941,15 @@ dependencies = [
 name = "kition-resources"
 version = "0.2.12"
 dependencies = [
+ "flate2",
  "hex",
+ "semver",
  "serde",
  "serde_json",
  "sha2",
+ "tar",
  "tempfile",
+ "ureq",
 ]
 
 [[package]]
