@@ -17,7 +17,8 @@ jobs:
           targets: wasm32-unknown-unknown
           components: clippy, rustfmt
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
+      # Every crate is checked to the end, so one run shows every finding.
+      - run: cargo clippy --all-targets --keep-going -- -D warnings
       # Host tests launch the mock kit's executable.
       - run: cargo build -p kition-kit-mock
       # Every crate's tests run to the end, so one run shows every failure.
