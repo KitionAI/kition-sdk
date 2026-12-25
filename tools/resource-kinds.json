@@ -1,0 +1,13 @@
+{
+  "$comment": "The kinds of files kits bring (docs/standards/kit-resources.md). A kind says what the data is; the store, the lock and the hosts know none of them. Adding a kind is a row here.",
+  "fonts": {
+    "title": "Fonts",
+    "extensions": ["ttf", "otf", "ttc"],
+    "licenses": ["Apache-2.0", "MIT", "OFL-1.1"]
+  },
+  "instruments": {
+    "title": "Recordings of instruments, and the table of what each recording is",
+    "extensions": ["opus", "json"],
+    "licenses": ["Apache-2.0", "CC-BY-3.0", "CC-BY-4.0", "CC0-1.0"]
+  }
+}

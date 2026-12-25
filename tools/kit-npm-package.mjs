@@ -12,10 +12,11 @@
 //       workflow before; writes <out>/<kit>-<platform>/, the package @kition/<kit>-<platform>,
 //       with a short README.md (headlessReadme), and the kit's agent/guide.md and
 //       agent/checks.json (KHP K17) when the folder --agent names (else <folder>) has them, at the
-//       same path beside kit.json. An Agent-ready kit (`level`) without agent/checks.json is refused.
+//       same path beside kit.json, and so its resources.lock.json. An Agent-ready kit (`level`) without agent/checks.json is refused.
 //   node tools/kit-npm-package.mjs ui --from <kition-<kit>-<version>.tgz | <kit>-ui folder> --out <folder>
 //        [--commit <sha>] [--sdk-commit <sha>] [--tessera-commit <sha>] [--fonts-commit <sha>] [--repository <owner/name>]
-//       writes <out>/<kit>/, the package @kition/<kit> holding the folder <kit>-ui/; its
+//       writes <out>/<kit>/, the package @kition/<kit> holding the folder <kit>-ui/, without the
+//       files its resources.lock.json gets from packages of their own; its
 //       README (uiReadme) is package.json's `readme`, since kition and Kition take the package's
 //       top to hold only that folder.
 //   Without --repository the kit's repository is the one templates/community/repositories.json
@@ -42,6 +43,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { kitFormats, kitOf, readFamily, renderFamily } from './kition-family.mjs'
 import { checkScope, integrityOf, kitRepository, kitionField, npmScope, packageManifest, packageName, PLATFORMS, tarballPath } from './kit-npm.mjs'
+import { LOCK_FILE, nameOf } from './resources.mjs'
 
 const DEVELOPER = 'https://developer.kition.ai'
 const SDK_DOCS = 'https://github.com/KitionAI/kition-sdk/blob/main/docs/sdk'
@@ -133,8 +135,8 @@ const AGENT_READY = new Set(['agent-ready', 'agent-ready-complete'])
 
 /**
  * Writes the headless package of the build in `dir` for `platform` into `out`; answers its folder.
- * The kit's agent/guide.md and agent/checks.json (K17) come from `agent` (the kit repository),
- * else from `dir`, when there.
+ * The kit's agent/guide.md and agent/checks.json (K17) and its resources.lock.json come from `agent`
+ * (the kit repository), else from `dir`, when there.
  */
 export function writeHeadless({ dir, platform, out, commit, repository, scope = npmScope(), agent = dir }) {
   if (!PLATFORMS.includes(platform)) throw new Error(`no platform ${platform} (${PLATFORMS.join(', ')})`)
@@ -142,18 +144,19 @@ export function writeHeadless({ dir, platform, out, commit, repository, scope = 
   const executable = `${kitJson.headless?.executable ?? ''}${platform.startsWith('win32') ? '.exe' : ''}`
   if (!kitJson.headless?.executable || kitJson.headless.executable.includes('/')) throw new Error(`${dir}/kit.json names no executable (headless.executable)`)
   if (!fs.statSync(path.join(dir, executable), { throwIfNoEntry: false })?.isFile()) throw new Error(`${dir} has no ${executable}`)
-  const agentFiles = AGENT_FILES.filter((name) => fs.statSync(path.join(agent, name), { throwIfNoEntry: false })?.isFile())
-  if (AGENT_READY.has(kitJson.level) && !agentFiles.includes('agent/checks.json')) {
+  const beside = [...AGENT_FILES, LOCK_FILE].filter((name) => fs.statSync(path.join(agent, name), { throwIfNoEntry: false })?.isFile())
+  if (AGENT_READY.has(kitJson.level) && !beside.includes('agent/checks.json')) {
     throw new Error(`${agent} has no agent/checks.json, which the package of a kit at level ${kitJson.level} must contain (KHP K17)`)
   }
-  const manifest = packageManifest(kitJson, 'headless', { platform, build: { commit }, files: ['README.md', 'kit.json', executable, ...agentFiles], repository, scope })
+  if (kitJson.resources && !beside.includes(LOCK_FILE)) throw new Error(`${agent} has no ${LOCK_FILE}, and its kit.json names resources: write it (node tools/resources.mjs lock --kit <repo>)`)
+  const manifest = packageManifest(kitJson, 'headless', { platform, build: { commit }, files: ['README.md', 'kit.json', executable, ...beside], repository, scope })
   const readme = headlessReadme(kitJson, { platform, repository, scope })
   const folder = path.join(out, manifest.name.split('/')[1])
   fs.rmSync(folder, { recursive: true, force: true })
   fs.mkdirSync(folder, { recursive: true })
   fs.copyFileSync(path.join(dir, 'kit.json'), path.join(folder, 'kit.json'))
   fs.copyFileSync(path.join(dir, executable), path.join(folder, executable))
-  for (const name of agentFiles) {
+  for (const name of beside) {
     fs.mkdirSync(path.join(folder, path.dirname(name)), { recursive: true })
     fs.copyFileSync(path.join(agent, name), path.join(folder, name))
   }
@@ -161,6 +164,24 @@ export function writeHeadless({ dir, platform, out, commit, repository, scope = 
   fs.writeFileSync(path.join(folder, 'README.md'), readme)
   fs.writeFileSync(path.join(folder, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   return folder
+}
+
+/**
+ * The files of the editor folder `source` that its package leaves out: those its lock gets from a
+ * package of their own, which the host keeps once for all kits. One that is not what the lock names
+ * is a build gone wrong.
+ */
+function gotApart(source) {
+  const folder = path.join(source, 'resources')
+  const lock = path.join(source, LOCK_FILE)
+  if (!fs.existsSync(lock)) return new Set()
+  const listed = new Map(readJson(lock).files.map((file) => [nameOf(file), file]))
+  const names = fs.existsSync(folder) ? filesUnder(folder) : []
+  const stray = names.find((name) => !listed.has(name))
+  if (stray) throw new Error(`${folder}/${stray} is not listed in ${LOCK_FILE}`)
+  const kept = [...listed.values()].find((file) => !file.from && !names.includes(nameOf(file)))
+  if (kept) throw new Error(`${folder} has no ${nameOf(kept)} (${kept.path}), which only comes with the kit`)
+  return new Set(names.filter((name) => listed.get(name).from).map((name) => path.join(folder, name)))
 }
 
 /** Writes the editor package of `from` (the kit's package archive or its `<kit>-ui` folder) into `out`; answers its folder. */
@@ -183,7 +204,10 @@ export function writeUi({ from, out, commit, sdkCommit, tesseraCommit, fontsComm
     const folder = path.join(out, manifest.name.split('/')[1])
     fs.rmSync(folder, { recursive: true, force: true })
     fs.mkdirSync(folder, { recursive: true })
-    fs.cpSync(source, path.join(folder, top), { recursive: true, filter: (file) => path.basename(file) !== '.kition-package.json' })
+    const apart = gotApart(source)
+    fs.cpSync(source, path.join(folder, top), { recursive: true, filter: (file) => path.basename(file) !== '.kition-package.json' && !apart.has(file) })
+    const left = path.join(folder, top, 'resources')
+    if (apart.size && !filesUnder(left).length) fs.rmSync(left, { recursive: true })
     fs.writeFileSync(path.join(folder, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
     return folder
   } finally {

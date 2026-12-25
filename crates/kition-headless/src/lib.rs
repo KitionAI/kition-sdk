@@ -137,9 +137,18 @@ pub struct KitInfo {
     /// The size of a new document per extension (`creates[].size`), for a `file.open` with `create`
     /// whose host names none: what the host's own New gives.
     pub sizes: Vec<(String, (u32, u32))>,
+    /// The files the kit brings that are not in the executable ([`KitInfo::with_resources`]).
+    pub resources: Option<kition_resources::Lock>,
 }
 
 impl KitInfo {
+    /// The files the kit brings, as the `resources.lock.json` beside its `kit.json` lists them, whose
+    /// text the executable has in it as it has the manifest's.
+    pub fn with_resources(mut self, lock: &str) -> Result<Self, String> {
+        self.resources = Some(kition_resources::Lock::parse(lock)?);
+        Ok(self)
+    }
+
     /// The kit as its Kit Harness Protocol (KHP) manifest (`kit.json`) declares it: id, version, and
     /// formats, the `edit` formats first (the first is the native one), then those it reads.
     /// `volatile` is the engine's editor-state list; a manifest that declares
@@ -179,6 +188,7 @@ impl KitInfo {
             }
         }
         Ok(Self {
+            resources: None,
             id: text("id")?,
             version: text("version")?,
             saves: formats.iter().filter(|(_, _, edit)| *edit).map(|(id, _, _)| id.clone()).collect(),
@@ -1091,7 +1101,7 @@ fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, RpcError>
 
 impl<D: KitDocument + Send + 'static> Headless<D> {
     pub fn new(kit: KitInfo) -> Self {
-        let resources = Arc::new(PackageFiles::beside_the_executable());
+        let resources = Arc::new(PackageFiles::new(kit.resources.clone()));
         if resources.any() {
             let files = Arc::clone(&resources);
             D::read_package_resources(Arc::new(move |path| files.read(path)));
@@ -2556,6 +2566,8 @@ mod gate_tests;
 mod hosting_tests;
 #[cfg(test)]
 mod invalid_value_tests;
+#[cfg(test)]
+mod resource_tests;
 #[cfg(test)]
 mod template_ready_tests;
 #[cfg(test)]

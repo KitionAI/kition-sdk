@@ -4,8 +4,10 @@
 //! # kition-fonts' own (crates/kition-fontbook/src/kition_fonts.rs):
 //! cargo run -p kition-fontbook --example catalogue -- ../kition-fonts/fonts/manifest.txt
 //! # a kit's own files:
-//! cargo run -p kition-fontbook --example catalogue -- assets/fonts/*.ttf
+//! cargo run -p kition-fontbook --example catalogue -- assets/fonts/*/*.ttf
 //! ```
+//!
+//! A file is named by its path below the folder `fonts`: the folder of its group, and its name.
 use std::path::{Path, PathBuf};
 
 use kition_fontbook::packaged::{Description, describe};
@@ -24,6 +26,7 @@ fn files(argument: &str) -> Result<Vec<PathBuf>, String> {
 
 /// `NotoSansArabic-Variable.ttf` as a constant's name: `NOTO_SANS_ARABIC_VARIABLE`.
 fn constant(file: &str) -> String {
+    let file = file.rsplit_once('/').map_or(file, |(_, name)| name);
     let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
     let mut name = String::new();
     let mut before = ' ';
@@ -39,6 +42,16 @@ fn constant(file: &str) -> String {
         before = *c;
     }
     name
+}
+
+/// The path of a file below the folder `fonts` it is in: `inter/Inter-Variable.ttf`.
+fn name(path: &Path) -> Option<String> {
+    let parts: Vec<&str> = path.iter().map(|part| part.to_str()).collect::<Option<_>>()?;
+    let fonts = parts.iter().rposition(|part| *part == "fonts")?;
+    match parts.get(fonts + 1..)? {
+        [group, file] => Some(format!("{group}/{file}")),
+        _ => None,
+    }
 }
 
 fn print(font: &Description) {
@@ -67,8 +80,8 @@ fn main() -> Result<(), String> {
     for argument in std::env::args().skip(1) {
         for path in files(&argument)? {
             let data = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-            let file = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
-            described.push(describe(file, &data).ok_or_else(|| format!("{}: not a font with a family and outlines", path.display()))?);
+            let file = name(&path).ok_or_else(|| format!("{}: a font is fonts/<group>/<file>", path.display()))?;
+            described.push(describe(&file, &data).ok_or_else(|| format!("{}: not a font with a family and outlines", path.display()))?);
         }
     }
     println!("// Written by `cargo run -p kition-fontbook --example catalogue`; not edited by hand.\n");

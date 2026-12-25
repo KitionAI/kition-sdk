@@ -739,6 +739,7 @@ fn notes_kit() -> KitInfo {
         templates: false,
         outputs: false,
         sizes: Vec::new(),
+        resources: None,
     }
 }
 

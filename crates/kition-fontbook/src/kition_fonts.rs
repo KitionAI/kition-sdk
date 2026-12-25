@@ -1,7 +1,7 @@
 // Written by `cargo run -p kition-fontbook --example catalogue`; not edited by hand.
 
 pub static DROID_SANS_FALLBACK_FULL: PackagedFont = PackagedFont {
-    file: "DroidSansFallbackFull.ttf",
+    file: "droid-sans-fallback/DroidSansFallbackFull.ttf",
     size: 4033420,
     family: "Droid Sans Fallback",
     legacy_family: "Droid Sans Fallback",
@@ -29,7 +29,7 @@ pub static DROID_SANS_FALLBACK_FULL: PackagedFont = PackagedFont {
 };
 
 pub static INTER_VARIABLE: PackagedFont = PackagedFont {
-    file: "Inter-Variable.ttf",
+    file: "inter/Inter-Variable.ttf",
     size: 876576,
     family: "Inter",
     legacy_family: "Inter",
@@ -71,7 +71,7 @@ pub static INTER_VARIABLE: PackagedFont = PackagedFont {
 };
 
 pub static LORA_VARIABLE: PackagedFont = PackagedFont {
-    file: "Lora-Variable.ttf",
+    file: "lora/Lora-Variable.ttf",
     size: 212196,
     family: "Lora",
     legacy_family: "Lora",
@@ -99,7 +99,7 @@ pub static LORA_VARIABLE: PackagedFont = PackagedFont {
 };
 
 pub static JET_BRAINS_MONO_VARIABLE: PackagedFont = PackagedFont {
-    file: "JetBrainsMono-Variable.ttf",
+    file: "jetbrains-mono/JetBrainsMono-Variable.ttf",
     size: 187208,
     family: "JetBrains Mono",
     legacy_family: "JetBrains Mono",
@@ -130,7 +130,7 @@ pub static JET_BRAINS_MONO_VARIABLE: PackagedFont = PackagedFont {
 };
 
 pub static BRICOLAGE_GROTESQUE_VARIABLE: PackagedFont = PackagedFont {
-    file: "BricolageGrotesque-Variable.ttf",
+    file: "bricolage-grotesque/BricolageGrotesque-Variable.ttf",
     size: 408496,
     family: "Bricolage Grotesque",
     legacy_family: "Bricolage Grotesque 96pt ExtraBold",
@@ -156,7 +156,7 @@ pub static BRICOLAGE_GROTESQUE_VARIABLE: PackagedFont = PackagedFont {
 };
 
 pub static CARLITO_REGULAR: PackagedFont = PackagedFont {
-    file: "Carlito-Regular.ttf",
+    file: "carlito/Carlito-Regular.ttf",
     size: 628032,
     family: "Carlito",
     legacy_family: "Carlito",
@@ -188,7 +188,7 @@ pub static CARLITO_REGULAR: PackagedFont = PackagedFont {
 };
 
 pub static CARLITO_BOLD: PackagedFont = PackagedFont {
-    file: "Carlito-Bold.ttf",
+    file: "carlito/Carlito-Bold.ttf",
     size: 682468,
     family: "Carlito",
     legacy_family: "Carlito",
@@ -220,7 +220,7 @@ pub static CARLITO_BOLD: PackagedFont = PackagedFont {
 };
 
 pub static CARLITO_ITALIC: PackagedFont = PackagedFont {
-    file: "Carlito-Italic.ttf",
+    file: "carlito/Carlito-Italic.ttf",
     size: 615236,
     family: "Carlito",
     legacy_family: "Carlito",
@@ -252,7 +252,7 @@ pub static CARLITO_ITALIC: PackagedFont = PackagedFont {
 };
 
 pub static CARLITO_BOLD_ITALIC: PackagedFont = PackagedFont {
-    file: "Carlito-BoldItalic.ttf",
+    file: "carlito/Carlito-BoldItalic.ttf",
     size: 808508,
     family: "Carlito",
     legacy_family: "Carlito",
@@ -284,7 +284,7 @@ pub static CARLITO_BOLD_ITALIC: PackagedFont = PackagedFont {
 };
 
 pub static CALADEA_REGULAR: PackagedFont = PackagedFont {
-    file: "Caladea-Regular.ttf",
+    file: "caladea/Caladea-Regular.ttf",
     size: 81600,
     family: "Caladea",
     legacy_family: "Caladea",
@@ -308,7 +308,7 @@ pub static CALADEA_REGULAR: PackagedFont = PackagedFont {
 };
 
 pub static CALADEA_BOLD: PackagedFont = PackagedFont {
-    file: "Caladea-Bold.ttf",
+    file: "caladea/Caladea-Bold.ttf",
     size: 84492,
     family: "Caladea",
     legacy_family: "Caladea",
@@ -332,7 +332,7 @@ pub static CALADEA_BOLD: PackagedFont = PackagedFont {
 };
 
 pub static CALADEA_ITALIC: PackagedFont = PackagedFont {
-    file: "Caladea-Italic.ttf",
+    file: "caladea/Caladea-Italic.ttf",
     size: 83780,
     family: "Caladea",
     legacy_family: "Caladea",
@@ -356,7 +356,7 @@ pub static CALADEA_ITALIC: PackagedFont = PackagedFont {
 };
 
 pub static CALADEA_BOLD_ITALIC: PackagedFont = PackagedFont {
-    file: "Caladea-BoldItalic.ttf",
+    file: "caladea/Caladea-BoldItalic.ttf",
     size: 83356,
     family: "Caladea",
     legacy_family: "Caladea",
@@ -380,7 +380,7 @@ pub static CALADEA_BOLD_ITALIC: PackagedFont = PackagedFont {
 };
 
 pub static TINOS_REGULAR: PackagedFont = PackagedFont {
-    file: "Tinos-Regular.ttf",
+    file: "tinos/Tinos-Regular.ttf",
     size: 521588,
     family: "Tinos",
     legacy_family: "Tinos",
@@ -411,7 +411,7 @@ pub static TINOS_REGULAR: PackagedFont = PackagedFont {
 };
 
 pub static TINOS_BOLD: PackagedFont = PackagedFont {
-    file: "Tinos-Bold.ttf",
+    file: "tinos/Tinos-Bold.ttf",
     size: 597880,
     family: "Tinos",
     legacy_family: "Tinos",
@@ -442,7 +442,7 @@ pub static TINOS_BOLD: PackagedFont = PackagedFont {
 };
 
 pub static TINOS_ITALIC: PackagedFont = PackagedFont {
-    file: "Tinos-Italic.ttf",
+    file: "tinos/Tinos-Italic.ttf",
     size: 565016,
     family: "Tinos",
     legacy_family: "Tinos",
@@ -473,7 +473,7 @@ pub static TINOS_ITALIC: PackagedFont = PackagedFont {
 };
 
 pub static TINOS_BOLD_ITALIC: PackagedFont = PackagedFont {
-    file: "Tinos-BoldItalic.ttf",
+    file: "tinos/Tinos-BoldItalic.ttf",
     size: 578976,
     family: "Tinos",
     legacy_family: "Tinos",
@@ -504,7 +504,7 @@ pub static TINOS_BOLD_ITALIC: PackagedFont = PackagedFont {
 };
 
 pub static COUSINE_REGULAR: PackagedFont = PackagedFont {
-    file: "Cousine-Regular.ttf",
+    file: "cousine/Cousine-Regular.ttf",
     size: 296856,
     family: "Cousine",
     legacy_family: "Cousine",
@@ -537,7 +537,7 @@ pub static COUSINE_REGULAR: PackagedFont = PackagedFont {
 };
 
 pub static COUSINE_BOLD: PackagedFont = PackagedFont {
-    file: "Cousine-Bold.ttf",
+    file: "cousine/Cousine-Bold.ttf",
     size: 298048,
     family: "Cousine",
     legacy_family: "Cousine",
@@ -570,7 +570,7 @@ pub static COUSINE_BOLD: PackagedFont = PackagedFont {
 };
 
 pub static COUSINE_ITALIC: PackagedFont = PackagedFont {
-    file: "Cousine-Italic.ttf",
+    file: "cousine/Cousine-Italic.ttf",
     size: 306880,
     family: "Cousine",
     legacy_family: "Cousine",
@@ -603,7 +603,7 @@ pub static COUSINE_ITALIC: PackagedFont = PackagedFont {
 };
 
 pub static COUSINE_BOLD_ITALIC: PackagedFont = PackagedFont {
-    file: "Cousine-BoldItalic.ttf",
+    file: "cousine/Cousine-BoldItalic.ttf",
     size: 308292,
     family: "Cousine",
     legacy_family: "Cousine",
@@ -636,7 +636,7 @@ pub static COUSINE_BOLD_ITALIC: PackagedFont = PackagedFont {
 };
 
 pub static ARIMO_VARIABLE: PackagedFont = PackagedFont {
-    file: "Arimo-Variable.ttf",
+    file: "arimo/Arimo-Variable.ttf",
     size: 496268,
     family: "Arimo",
     legacy_family: "Arimo",
@@ -667,7 +667,7 @@ pub static ARIMO_VARIABLE: PackagedFont = PackagedFont {
 };
 
 pub static ARIMO_ITALIC_VARIABLE: PackagedFont = PackagedFont {
-    file: "Arimo-Italic-Variable.ttf",
+    file: "arimo/Arimo-Italic-Variable.ttf",
     size: 543196,
     family: "Arimo",
     legacy_family: "Arimo",
@@ -698,7 +698,7 @@ pub static ARIMO_ITALIC_VARIABLE: PackagedFont = PackagedFont {
 };
 
 pub static NOTO_COL_RV1: PackagedFont = PackagedFont {
-    file: "Noto-COLRv1.ttf",
+    file: "noto-color-emoji/Noto-COLRv1.ttf",
     size: 5038236,
     family: "Noto Color Emoji",
     legacy_family: "Noto Color Emoji",
@@ -734,7 +734,7 @@ pub static NOTO_COL_RV1: PackagedFont = PackagedFont {
 };
 
 pub static MA_SHAN_ZHENG_REGULAR: PackagedFont = PackagedFont {
-    file: "MaShanZheng-Regular.ttf",
+    file: "ma-shan-zheng/MaShanZheng-Regular.ttf",
     size: 5857936,
     family: "Ma Shan Zheng",
     legacy_family: "Ma Shan Zheng",
@@ -1197,7 +1197,7 @@ pub static MA_SHAN_ZHENG_REGULAR: PackagedFont = PackagedFont {
 };
 
 pub static BIZUDP_GOTHIC_REGULAR: PackagedFont = PackagedFont {
-    file: "BIZUDPGothic-Regular.ttf",
+    file: "biz-udpgothic/BIZUDPGothic-Regular.ttf",
     size: 4669688,
     family: "BIZ UDPGothic",
     legacy_family: "BIZ UDPGothic",
@@ -1871,7 +1871,7 @@ pub static BIZUDP_GOTHIC_REGULAR: PackagedFont = PackagedFont {
 };
 
 pub static BIZUD_MINCHO_REGULAR: PackagedFont = PackagedFont {
-    file: "BIZUDMincho-Regular.ttf",
+    file: "biz-udmincho/BIZUDMincho-Regular.ttf",
     size: 6153932,
     family: "BIZ UDMincho",
     legacy_family: "BIZ UDMincho",
@@ -2545,7 +2545,7 @@ pub static BIZUD_MINCHO_REGULAR: PackagedFont = PackagedFont {
 };
 
 pub static NOTO_SANS_ARABIC_VARIABLE: PackagedFont = PackagedFont {
-    file: "NotoSansArabic-Variable.ttf",
+    file: "noto-sans-arabic/NotoSansArabic-Variable.ttf",
     size: 844676,
     family: "Noto Sans Arabic",
     legacy_family: "Noto Sans Arabic",
@@ -2570,7 +2570,7 @@ pub static NOTO_SANS_ARABIC_VARIABLE: PackagedFont = PackagedFont {
 };
 
 pub static SHIPPORI_MINCHO_REGULAR: PackagedFont = PackagedFont {
-    file: "ShipporiMincho-Regular.ttf",
+    file: "shippori-mincho/ShipporiMincho-Regular.ttf",
     size: 8677284,
     family: "Shippori Mincho",
     legacy_family: "Shippori Mincho",
@@ -3145,7 +3145,7 @@ pub static SHIPPORI_MINCHO_REGULAR: PackagedFont = PackagedFont {
 };
 
 pub static NANUM_GOTHIC_REGULAR: PackagedFont = PackagedFont {
-    file: "NanumGothic-Regular.ttf",
+    file: "nanum-gothic/NanumGothic-Regular.ttf",
     size: 2054744,
     family: "NanumGothic",
     legacy_family: "NanumGothic",
@@ -3177,7 +3177,7 @@ pub static NANUM_GOTHIC_REGULAR: PackagedFont = PackagedFont {
 };
 
 pub static SMILEY_SANS_OBLIQUE: PackagedFont = PackagedFont {
-    file: "SmileySans-Oblique.otf",
+    file: "smiley-sans/SmileySans-Oblique.otf",
     size: 2003884,
     family: "Smiley Sans",
     legacy_family: "Smiley Sans Oblique",
@@ -3704,7 +3704,7 @@ pub static SMILEY_SANS_OBLIQUE: PackagedFont = PackagedFont {
 };
 
 pub static SCREEN_SANS_SC_BOLD: PackagedFont = PackagedFont {
-    file: "ScreenSansSC-Bold.otf",
+    file: "screen-sans-sc/ScreenSansSC-Bold.otf",
     size: 2297980,
     family: "Screen Sans SC",
     legacy_family: "Screen Sans SC",
@@ -4176,7 +4176,7 @@ pub static SCREEN_SANS_SC_BOLD: PackagedFont = PackagedFont {
 };
 
 pub static SCREEN_SANS_SC_REGULAR: PackagedFont = PackagedFont {
-    file: "ScreenSansSC-Regular.otf",
+    file: "screen-sans-sc/ScreenSansSC-Regular.otf",
     size: 2337704,
     family: "Screen Sans SC",
     legacy_family: "Screen Sans SC",

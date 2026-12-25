@@ -1,5 +1,5 @@
 //! `resources.lock.json`: the files a kit may ask for, beside its `kit.json`. A tool writes it
-//! (`tools/resources-lock.mjs`); the kit's package vouches for it, and it for each file.
+//! (`tools/resources.mjs`); the kit's package vouches for it, and it for each file.
 
 use std::collections::BTreeSet;
 

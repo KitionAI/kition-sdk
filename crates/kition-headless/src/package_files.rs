@@ -1,4 +1,4 @@
-//! The files a kit brings (engine contract E9c), natively: those its `resources.lock.json` lists,
+//! The files a kit brings (engine contract E9c), natively: those its lock lists ([`crate::KitInfo::with_resources`]),
 //! read from the folders of this machine that keep them by their content (`kition-resources`), and
 //! asked of the host when none has one (`resources.fetch`). The process downloads nothing itself.
 
@@ -47,20 +47,19 @@ impl Missing {
 }
 
 impl PackageFiles {
-    /// Those of the package this executable is in: the lock beside it, its own `resources/` folder,
-    /// the machine's (which a host names, and which is in the kition home without one).
-    pub(crate) fn beside_the_executable() -> Self {
+    /// The files `lock` lists, in the `resources/` folder beside this executable and in the machine's
+    /// (which a host names, and which is in the kition home without one).
+    pub(crate) fn new(lock: Option<Lock>) -> Self {
         let Some(package) = std::env::current_exe().ok().and_then(|program| program.parent().map(Path::to_path_buf)) else { return Self::default() };
         let named = std::env::var_os(kition_kit_host::RESOURCES_VARIABLE).filter(|folder| !folder.is_empty()).map(std::path::PathBuf::from);
         let home = || {
             let root = std::env::var_os("KITION_HOME").filter(|root| !root.is_empty()).map(std::path::PathBuf::from);
             root.or_else(|| std::env::home_dir().map(|home| home.join(".kition"))).map(|root| root.join("resources"))
         };
-        Self::of(&package, named.or_else(home))
+        Self::of(lock, &package, named.or_else(home))
     }
 
-    pub(crate) fn of(package: &Path, shared: Option<std::path::PathBuf>) -> Self {
-        let lock = Lock::beside(package).inspect_err(|why| eprintln!("{why}: the kit's fonts and other files cannot be read")).ok().flatten();
+    pub(crate) fn of(lock: Option<Lock>, package: &Path, shared: Option<std::path::PathBuf>) -> Self {
         let own = package.join("resources");
         let plain = if lock.is_none() { package_resources_in(own.clone()) } else { None };
         Self { lock, folders: [Some(own), shared].into_iter().flatten().map(Folder::new).collect(), plain }

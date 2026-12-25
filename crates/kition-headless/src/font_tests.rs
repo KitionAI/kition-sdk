@@ -350,7 +350,7 @@ fn what_a_kit_brings_is_read_from_the_folder_beside_it() {
 }
 
 /// An empty folder of this test process's own.
-fn scratch(name: &str) -> std::path::PathBuf {
+pub(crate) fn scratch(name: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("kition-headless-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();

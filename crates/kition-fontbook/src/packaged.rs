@@ -14,7 +14,7 @@ use crate::face::{Traits, text};
 /// One font file of a kit's package: a single face, or a variable one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PackagedFont {
-    /// Its file name in the package's `resources/fonts/` folder.
+    /// Its path among the kit's fonts: the folder of its group and its name (`inter/Inter-Variable.ttf`).
     pub file: &'static str,
     /// The file's length in bytes.
     pub size: u32,
@@ -140,7 +140,7 @@ impl PartialEq<PackagedFont> for Description {
     }
 }
 
-/// Describes the font file `file`; `None` when `data` is no font with a family name and outlines,
+/// Describes the font file whose path among a kit's fonts is `file`; `None` when `data` is no font with a family name and outlines,
 /// or a collection (a kit's package holds single fonts).
 #[must_use]
 pub fn describe(file: &str, data: &[u8]) -> Option<Description> {
