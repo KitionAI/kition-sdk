@@ -397,22 +397,35 @@ function pieceOf(bytes) {
   return bytes
 }
 
-/** The sizes of the font files compiled into `bytes`: each begins with a table directory, whose entries say how far it reaches. */
+/**
+ * The sizes of the font files compiled into `bytes`: each begins with a table directory, whose entries say how far it
+ * reaches. An engine's own code names the tables too, so a directory counts only when every entry of it is a table's
+ * (a printable tag, a place after the directory, inside `bytes`).
+ */
 function fontsIn(bytes) {
-  const sizes = []
+  const found = new Map()
   for (const outlines of ['glyf', 'CFF ', 'CFF2']) {
     for (let at = bytes.indexOf(outlines); at >= 0; at = bytes.indexOf(outlines, at + 4)) {
       for (let entry = 0; entry < 64; entry++) {
         const start = at - 12 - entry * 16
         if (start < 0) break
         const tables = bytes.readUInt16BE(start + 4)
-        if (![0x00010000, 0x4f54544f, 0x74727565].includes(bytes.readUInt32BE(start)) || tables <= entry || tables > 64 || start + 12 + tables * 16 > bytes.length) continue
-        sizes.push(Math.max(...Array.from({ length: tables }, (_, table) => bytes.readUInt32BE(start + 12 + table * 16 + 8) + bytes.readUInt32BE(start + 12 + table * 16 + 12))))
+        const directory = 12 + tables * 16
+        if (![0x00010000, 0x4f54544f, 0x74727565].includes(bytes.readUInt32BE(start)) || tables <= entry || tables > 64 || start + directory > bytes.length) continue
+        const ends = Array.from({ length: tables }, (_, table) => {
+          const head = start + 12 + table * 16
+          const offset = bytes.readUInt32BE(head + 8)
+          const end = offset + bytes.readUInt32BE(head + 12)
+          const isTable = /^[ -~]{4}$/.test(bytes.toString('latin1', head, head + 4)) && offset >= directory && start + end <= bytes.length
+          return isTable ? end : Infinity
+        })
+        if (Math.max(...ends) === Infinity) continue
+        found.set(start, Math.max(...ends))
         break
       }
     }
   }
-  return sizes
+  return [...found.values()]
 }
 
 /** The files a kit brings for its engine (docs/standards/kit-resources.md), in the folder the page is served from. */

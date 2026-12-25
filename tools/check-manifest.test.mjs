@@ -700,6 +700,17 @@ describe('check-manifest resources (kit resources RS)', () => {
     expect(result.out).not.toContain('A.ttf')
   })
 
+  it('takes no table names in the engine\'s own code for a font (RS6)', () => {
+    // A directory's first bytes and a table's name, as an engine that reads fonts has them, with no font behind them.
+    const names = Buffer.alloc(12 + 16 * 4, 0xe4)
+    names.writeUInt32BE(0x00010000, 0)
+    names.writeUInt16BE(4, 4)
+    names.write('glyf', 12 + 16)
+    const result = check(good, Buffer.concat([noise(500, 3), names, noise(500, 5)]))
+    expect(result.out).not.toContain('are compiled into')
+    expect(result.code).toBe(0)
+  })
+
   it('refuses an engine with more fonts compiled in than it needs to begin with (RS6)', () => {
     const result = check(good, Buffer.concat([font(900 * 1024, 4), noise(64, 3), font(900 * 1024, 5)]))
     expect(result.code).toBe(1)
