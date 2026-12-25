@@ -6,7 +6,8 @@ import { INVALID_PARAMS_REASON, type DraftSummary, type KitDiagnostic, type Mode
 import type { Origin, StateDiff } from '@kition/kdm'
 import { KitModelError, type KitModelSupport, type ModelErrorData } from './kitModel'
 import { READ_ONLY_REASON, ReadOnlyError } from './readOnly'
-import { COMMAND_FAILURES, KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, UNSUPPORTED_REASON, type KitParamError } from './refusal'
+import { COMMAND_FAILURES, KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, RESOURCES_REASON, UNSUPPORTED_REASON, type KitParamError } from './refusal'
+import { sharedResources } from './sharedResources'
 
 /** What the page keeps in sync about the open document after every request that can change it. */
 export type KitEngineInfo = {
@@ -103,8 +104,8 @@ export type KitEngineSchema = { reads: number; newestAuthor: number | null }
 export type KitEngineKdmState = { stored: KitModuleKdmState | null; follow: boolean; comments?: KitionComments | null }
 
 export type KitEngineRequest =
-  | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; kdmState?: KitEngineKdmState | null; readOnly?: boolean; canComment?: boolean; commentName?: string; lendsFonts?: boolean }
-  | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; readOnly?: boolean; lendsFonts?: boolean }
+  | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; kdmState?: KitEngineKdmState | null; readOnly?: boolean; canComment?: boolean; commentName?: string; lendsFonts?: boolean; resources?: string | null }
+  | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; readOnly?: boolean; lendsFonts?: boolean; resources?: string | null }
   | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null }; published?: boolean }
   | { method: 'render'; x: number; y: number; scale: number; width: number; height: number }
   | { method: 'renderArea'; x0: number; y0: number; x1: number; y1: number; width: number; height: number }
@@ -164,12 +165,14 @@ export type KitEngineResponse =
  * What the worker tells the page unasked: `lendFonts`,
  * the fonts it asks the host for (the page answers with a `KitFontsAnswer`); `resourcesCame`,
  * that the engine has something new to draw or play with, fonts the host lent (engine contract E9b) or
- * files of its package (E9c); and `background`, the files of its package being read in the background.
+ * files of its package (E9c); `background`, the files of its package being read in the background; and
+ * `missing`, those what it shows needs and that cannot be had for now, each with why.
  */
 export type KitEngineEvent =
   | { lendFonts: { id: number; list: boolean; fontFamilies: KitFontUse[] } }
   | { resourcesCame: true }
   | { background: KitBackgroundResources }
+  | { missing: KitMissingResource[] }
 
 /**
  * The files of the kit's package read while the document is in use, by their paths in its `resources/`
@@ -177,6 +180,9 @@ export type KitEngineEvent =
  * after a while.
  */
 export type KitBackgroundResources = { readonly waiting: readonly string[]; readonly failed: readonly string[] }
+
+/** A file of the kit's package that what the document shows needs and that cannot be had for now, and why. It is read again later. */
+export type KitMissingResource = { readonly path: string; readonly why: string }
 
 /** The page's answer to a `lendFonts` event: what the host lent (nothing when it lends no fonts), and whether it `failed` to answer. */
 export type KitFontsAnswer = { lentFonts: { id: number; fontFamilies?: KitFontFamilyEntry[]; faces?: KitLentFace[]; failed?: boolean } }
@@ -200,7 +206,7 @@ function engineFailure(response: Extract<KitEngineResponse, { ok: false }>): Err
   if (response.data) return new KitModelError(response.data)
   if (response.reason === READ_ONLY_REASON) return new ReadOnlyError('', response.error)
   if (response.reason === INVALID_PARAMS_REASON) return new KitParamsError(response.error, response.errors ?? [])
-  if (response.reason === UNSUPPORTED_REASON) return new KitEngineRefusal(UNSUPPORTED_REASON, response.error)
+  if (response.reason === UNSUPPORTED_REASON || response.reason === RESOURCES_REASON) return new KitEngineRefusal(response.reason, response.error)
   const failed = COMMAND_FAILURES.find((reason) => reason === response.reason)
   if (failed) return new KitCommandFailure(failed, response.error)
   return new Error(response.error)
@@ -214,6 +220,8 @@ export class KitEngine {
   private readonly resourceListeners = new Set<() => void>()
   /** The files of the kit's package being read in the background; `onResources` tells when it changes. */
   background: KitBackgroundResources = { waiting: [], failed: [] }
+  /** The files of the kit's package that what the document shows needs and that cannot be had for now; `onResources` tells when it changes. */
+  missing: readonly KitMissingResource[] = []
   /**
    * Why the stored document data given to `open` did not come in (its snapshot does not open in
    * this engine, or its comments part could not be reconciled), or `null`: the stored data may be
@@ -244,7 +252,7 @@ export class KitEngine {
     worker.onerror = (event) => engine.fail(new Error(event.message || 'the kit engine stopped'))
     try {
       const stored = kdmState?.stored
-      const answer = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, commentName, lendsFonts: fonts !== null }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo & { storedUnread?: string; partUnread?: boolean }
+      const answer = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, commentName, lendsFonts: fonts !== null, resources: sharedResources() }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo & { storedUnread?: string; partUnread?: boolean }
       const { storedUnread, partUnread, ...info } = answer
       engine.info = info
       engine.storedUnread = storedUnread ?? null
@@ -267,7 +275,7 @@ export class KitEngine {
     worker.onmessage = (event: MessageEvent<KitEngineResponse | KitEngineEvent>) => engine.settle(event.data)
     worker.onerror = (event) => engine.fail(new Error(event.message || 'the kit engine stopped'))
     try {
-      engine.info = (await engine.call({ method: 'create', manifest, name, width, height, lent, readOnly, lendsFonts: fonts !== null })) as KitEngineInfo
+      engine.info = (await engine.call({ method: 'create', manifest, name, width, height, lent, readOnly, lendsFonts: fonts !== null, resources: sharedResources() })) as KitEngineInfo
       return engine
     } catch (error) {
       engine.dispose()
@@ -295,6 +303,10 @@ export class KitEngine {
     if ('lendFonts' in response) return void this.lendFonts(response.lendFonts)
     if ('background' in response) {
       this.background = response.background
+      return this.tellResources()
+    }
+    if ('missing' in response) {
+      this.missing = response.missing
       return this.tellResources()
     }
     if ('resourcesCame' in response) {

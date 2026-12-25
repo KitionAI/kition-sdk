@@ -219,6 +219,13 @@ export type InitializeParams = {
   capabilitySets?: string[]
   /** The UI configuration (section 9); absent means none. */
   ui?: KitUiConfig
+  /**
+   * Where the host keeps the files kits bring (their fonts), once for every kit: the URL of a folder,
+   * ending in `/`, of files named by their content, `<sha256>.<extension>`. The host answers `503` with
+   * why as text while a file cannot be had, and the kit asks again later. Absent: the kit reads those of
+   * its own package.
+   */
+  resources?: string
 }
 
 export type InitializeResult = { kit: { id: string; version: string }; capabilities: string[] }

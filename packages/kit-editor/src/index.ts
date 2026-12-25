@@ -11,6 +11,7 @@ export { createHostActionsClient, isHostActionUnavailable, KitHostActionUnavaila
 export { KITION_HOST_ACTIONS, hostRequestErrorReason, type KitDigestHash, type KitDuplex, type KitionHostActionId, type KitPrinter, type KitPrinterOptions, type KitScanner, type KitScanParams } from '@kition/kit-ui-protocol'
 export { fileParams, isFileNode, outputsOf, pickFileParam, runWithFiles, type KitChosenFile, type KitFileEngine, type KitFileParam } from './fileParams'
 export { fileErrorReason, type KitFileErrorReason, type KitFileStat, type KitFilesPickParams, type KitFilesRevealParams } from '@kition/kit-ui-protocol'
+export { pageFonts, resourceAddress, type PageFont } from './pageFonts'
 export { useKitSession, type KitSessionOptions } from './useKitSession'
 export { createStrings, type Catalog } from './strings'
 export { TextSink } from './TextSink'

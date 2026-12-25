@@ -5,6 +5,7 @@
  */
 
 import type { AxisMove, KitionComments } from '@kition/kit-ui-protocol'
+import { LockedResources, nameOf, parseLock, type LockedFile } from './lockedResources'
 import { PackageResources, parseResources, type AddPackageResource } from './packageResources'
 import type { KitFontHooks } from './lentFonts'
 
@@ -60,6 +61,8 @@ export type KitModuleManifest = {
   documentClass: string
   /** `rust-wasm` when absent. */
   runtime?: KitModuleRuntime
+  /** The package has a `resources.lock.json` beside its `kit.json`: the files it brings are read by their content, not by their paths. */
+  locked?: boolean
   /**
    * Extra methods (declared `extras`) the worker calls on every document it opens or makes,
    * before the first render: an embedded editor's view options, such as one slide at a time.
@@ -319,6 +322,26 @@ function sdkURL(manifest: KitModuleManifest, file: string) {
 
 const loading = new Map<string, Promise<KitModuleExports>>()
 const packaged = new Map<string, PackageResources>()
+/** The files each kit's lock lists, by their paths. */
+const locks = new Map<string, Promise<ReadonlyMap<string, LockedFile>>>()
+/** What was read of them, by the kit and the folder they come from. */
+const locked = new Map<string, LockedResources>()
+
+/** The `resources.lock.json` beside the kit's `kit.json`, read once; null for a package without one. */
+async function kitModuleLock(manifest: KitModuleManifest): Promise<ReadonlyMap<string, LockedFile> | null> {
+  if (!manifest.locked) return null
+  let lock = locks.get(manifest.kitId)
+  if (!lock) {
+    lock = (async () => {
+      const response = await fetch(sdkURL(manifest, '../resources.lock.json'))
+      if (!response.ok) throw new Error(`the kit's resources.lock.json could not be read: HTTP ${response.status}`)
+      return parseLock(await response.text())
+    })()
+    locks.set(manifest.kitId, lock)
+    lock.catch(() => locks.delete(manifest.kitId))
+  }
+  return lock
+}
 
 /** Loads and starts a kit's SDK once per page or worker. */
 export function loadKitModule(manifest: KitModuleManifest): Promise<KitModuleExports> {
@@ -381,19 +404,47 @@ export function kitModuleFontHooks(module: KitModuleExports, manifest: KitModule
   }
 }
 
+/** How a document gets the files its kit brings (engine contract E9c). */
+export type KitModuleResources = {
+  /** Gives the engine the files at `paths`; those that failed a moment ago only when `now`. */
+  give: (paths: readonly string[], now?: boolean) => Promise<{ added: number; settled: boolean }>
+  bring: (path: string) => Promise<{ read: boolean; added: boolean }>
+  /** What the package's lock lists; null for a package without one, whose files are beside its engine. */
+  locked: LockedResources | null
+}
+
 /**
- * How a document of this kit gets its package's files (engine contract E9c): gives the engine those at
- * `paths` of the `resources/` folder, which is beside the engine's in every package. Null for an engine
- * that asks for none.
+ * The files of this kit's package: those its `resources.lock.json` lists, read by their content from
+ * `shared`, the folder the host keeps for every kit, or from the package's own `resources/`; without a
+ * lock, those of that folder by their paths. Null for an engine that asks for none.
  */
-export function kitModuleResources(module: KitModuleExports, manifest: KitModuleManifest) {
+export async function kitModuleResources(module: KitModuleExports, manifest: KitModuleManifest, shared: string | null = null): Promise<KitModuleResources | null> {
   const add = (module[manifest.documentClass] as KitModuleClass | undefined)?.addPackageResource
   if (typeof add !== 'function') return null
-  let resources = packaged.get(manifest.kitId)
-  if (!resources) packaged.set(manifest.kitId, (resources = new PackageResources(sdkURL(manifest, '../resources/'))))
-  const from = resources
   const take = (path: string, bytes: Uint8Array) => add(path, bytes)
-  return { give: (paths: readonly string[]) => from.give(paths, take), bring: (path: string) => from.bring(path, take) }
+  const own = sdkURL(manifest, '../resources/')
+  const lock = await kitModuleLock(manifest)
+  if (lock) {
+    const folder = shared ? new URL(shared, globalThis.location.href) : own
+    const key = `${manifest.kitId} ${folder.href}`
+    let resources = locked.get(key)
+    if (!resources) locked.set(key, (resources = new LockedResources(lock, folder)))
+    const from = resources
+    return { give: (paths, now) => from.give(paths, take, now), bring: (path) => from.bring(path, take), locked: from }
+  }
+  let resources = packaged.get(manifest.kitId)
+  if (!resources) packaged.set(manifest.kitId, (resources = new PackageResources(own)))
+  const from = resources
+  return { give: (paths) => from.give(paths, take), bring: (path) => from.bring(path, take), locked: null }
+}
+
+/** The address of a file the kit brings, for the page's own use; null when the package's lock does not list it. */
+export async function kitResourceAddress(manifest: KitModuleManifest, path: string, shared: string | null): Promise<string | null> {
+  const lock = await kitModuleLock(manifest)
+  const own = sdkURL(manifest, '../resources/')
+  if (!lock) return new URL(path.split('/').map(encodeURIComponent).join('/'), own).href
+  const file = lock.get(path)
+  return file ? new URL(nameOf(file), shared ? new URL(shared, globalThis.location.href) : own).href : null
 }
 
 /** The files of its package an engine measures text with while it opens `bytes` (engine contract E9c). */

@@ -351,6 +351,8 @@ export type MountOptions = {
   shortcuts: string[]
   /** The UI configuration (protocol section 9). */
   ui?: KitUiConfig
+  /** Where this host keeps the files kits bring, once for every kit (`ui/initialize` `resources`): a folder's URL the kit's page may read, ending in `/`. */
+  resources?: string
   /** The capability sets the host serves (`ui/initialize` `capabilitySets`), such as `KitCollab 1.0`. */
   capabilitySets?: string[]
   /** Offer ordered co-editing for a document with a stored KDM state. */
@@ -829,7 +831,7 @@ export function mountKit(frame: HTMLIFrameElement, given: MountOptions): Promise
     const document = { ...options.document, bytes: handed?.slice(0) }
     const initialized = peer.request(
       'ui/initialize',
-      { protocol: KIT_UI_PROTOCOL, host: options.host, document, theme: options.theme, locale: options.locale, shortcuts: options.shortcuts, capabilities, capabilitySets: options.capabilitySets ?? [], ui: options.ui },
+      { protocol: KIT_UI_PROTOCOL, host: options.host, document, theme: options.theme, locale: options.locale, shortcuts: options.shortcuts, capabilities, capabilitySets: options.capabilitySets ?? [], ui: options.ui, ...(options.resources ? { resources: options.resources } : {}) },
       { transfer: true },
     )
     // The kit's own generation purposes are known once it named itself (before that, the defined ones).

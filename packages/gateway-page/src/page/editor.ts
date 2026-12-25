@@ -154,24 +154,20 @@ export class EditorView {
     }
   }
 
-  /** The address of the package's folder for the kit's frame: signed when the page holds a session (a frame sends no header). */
-  private async packageAddress(base: string) {
-    if (!this.direct) return this.gateway.url(base)
-    const signed = await this.gateway.send<{ path: string }>('api/v1/gateway/sign', { path: `/${base}` })
-    return this.gateway.url(signed.path)
-  }
-
-  /** The workspace root kit engines read the document's linked files from (lent files). */
-  private async lendRoot() {
-    if (!this.direct) return this.gateway.url('kit-files/')
-    const signed = await this.gateway.send<{ path: string }>('api/v1/gateway/sign', { path: '/kit-files/' })
+  /**
+   * The address of one of the gateway's folders for the kit's frame and its worker: signed when the page
+   * holds a session (they send no header).
+   */
+  private async folderAddress(folder: string) {
+    if (!this.direct) return this.gateway.url(folder)
+    const signed = await this.gateway.send<{ path: string }>('api/v1/gateway/sign', { path: `/${folder}` })
     return this.gateway.url(signed.path)
   }
 
   private async mount(editor: EditorEntry, file: { bytes: ArrayBuffer; stamp: string | null }) {
     const kit = this.kit!
     this.show(panel('opening', t('loadingEditor', { kit: kit.name }), '', { busy: true }))
-    const folder = await this.packageAddress(editor.base!)
+    const folder = await this.folderAddress(editor.base!)
     const manifest = (await this.gateway
       .fetch(new URL('kit.json', folder).pathname.slice(this.gateway.root.length))
       .then((response) => (response.ok ? response.json() : null))
@@ -180,7 +176,9 @@ export class EditorView {
     const readOnly = this.readOnly
     const files = manifest?.files ? filesOption(this.gateway, kit.id, this.path, manifest.files, readOnly, (path) => path === this.path && this.dirty) : null
     if (files) this.cleanups.push(() => void files.end())
-    const lend = { root: await this.lendRoot(), folder: this.path.split('/').slice(0, -1).join('/') }
+    // `lend.root`: the workspace root kit engines read the document's linked files from.
+    const lend = { root: await this.folderAddress('kit-files/'), folder: this.path.split('/').slice(0, -1).join('/') }
+    const resources = await this.folderAddress('resources/')
     this.held.version = file.stamp
     // The document data is read again by the editor this mounts: a new session, which neither
     // holds the last one's data version nor its failed read.
@@ -208,6 +206,8 @@ export class EditorView {
         document: { path: this.path, name: nameOf(this.path), bytes: file.bytes, version: file.stamp, lend, readOnly },
         theme: kitTheme(),
         locale: kitLocale(),
+        // The files kits bring (their fonts), kept once for all of them.
+        resources,
         shortcuts: [...new Set([...HOST_SHORTCUTS, ...this.shortcuts])],
         ...(narrow ? { ui: { modes: { allowed: ['menus'] } } } : {}),
         ...(files ? { files: files.option } : {}),

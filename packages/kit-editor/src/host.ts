@@ -41,6 +41,7 @@ import {
 import { brandTokens, validBrand, type KitBrand } from './brand'
 import { validDisplay, type DisplayMode } from './frame/modes'
 import type { KitHost } from './engine/kitHost'
+import { shareResources } from './engine/sharedResources'
 import { createFilesClient, type KitFilesClient } from './files'
 import { createHostActionsClient, type KitHostActionsClient } from './hostActions'
 import { parseUiConfig } from './uiConfig'
@@ -265,6 +266,8 @@ export function connectHost(kit: { id: string; version: string; capabilities?: s
       window.removeEventListener('message', onMessage)
       const peer: KitSidePeer = new KitPeer(event.ports[0], 'k')
       peer.handle('ui/initialize', async (request) => {
+        // First: a template handed in place of a document is made with the kit's engine too.
+        shareResources(request.resources)
         // A template handed in place of a document (EM35) is instantiated first, and the kit opens its result.
         const handed = request.document.template === true ? await instantiateHanded(request) : null
         const init = handed ? handed.init : request

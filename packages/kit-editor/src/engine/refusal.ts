@@ -9,6 +9,8 @@
  * - The worker refuses a host's change (origin `system`) on an engine that cannot run commands
  *   as an origin, since it could not keep the change out of the person's undo history
  *   (`KitEngineRefusal`, reason `unsupported`).
+ * - It refuses what needs files of the kit (its fonts) that could not be downloaded, when made
+ *   without them it would stay wrong (reason `resources-unavailable`).
  */
 import { INVALID_PARAMS_REASON } from '@kition/kit-ui-protocol'
 
@@ -20,6 +22,9 @@ export const REFUSAL_SEPARATOR = '\u001e'
 
 /** The reason of a host's change refused because the engine cannot keep it out of the undo history. */
 export const UNSUPPORTED_REASON = 'unsupported'
+
+/** The reason of what was not done because files the kit brings could not be had; it may be tried again. */
+export const RESOURCES_REASON = 'resources-unavailable'
 
 /** An engine refused a call's parameters; `message` is its text, `errors` each wrong parameter. */
 export class KitParamsError extends Error {
@@ -36,7 +41,7 @@ export class KitParamsError extends Error {
 /** The worker refused a call it cannot run as asked (`reason`). */
 export class KitEngineRefusal extends Error {
   constructor(
-    readonly reason: typeof UNSUPPORTED_REASON,
+    readonly reason: typeof UNSUPPORTED_REASON | typeof RESOURCES_REASON,
     message: string,
   ) {
     super(message)

@@ -5,15 +5,16 @@
  * file is, and a failing engine cannot take the page down. Requests are
  * answered in the order they arrive.
  */
-import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleResources, kitModuleResourcesToOpen, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
+import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleResources, kitModuleResourcesToOpen, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState, type KitModuleResources } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitFontsAnswer, KitModelChanges, KitToolMethod } from './kitEngine'
 import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, type KitDiagnostic, type KitionComments } from '@kition/kit-ui-protocol'
 import { LentFonts, parseFontUses, type KitFontAsk, type KitFontHooks } from './lentFonts'
+import type { LockedResources } from './lockedResources'
 import { parseResources } from './packageResources'
 import { lendFiles, lendHandle } from './lentFiles'
 import { KitModelError, batchWrites, modelSupport } from './kitModel'
 import { READ_ONLY_RULES, ReadOnlyError, commentCommands, commentObjectsOf, commenterHistory, editsDocument } from './readOnly'
-import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, UNSUPPORTED_REASON, commandFailure, paramsRefusal } from './refusal'
+import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, RESOURCES_REASON, UNSUPPORTED_REASON, commandFailure, paramsRefusal } from './refusal'
 import type { ChangeAudit, Origin } from '@kition/kdm'
 
 declare const self: DedicatedWorkerGlobalScope
@@ -23,7 +24,7 @@ let doc: KitModuleDocument | null = null
 let fontHooks: KitFontHooks | null = null
 let lendsFonts = false
 /** Gives the engine files of its package's `resources/` folder (E9c); null for one that asks for none. */
-let resources: ReturnType<typeof kitModuleResources> = null
+let resources: KitModuleResources | null = null
 /** The page's answers to `lendFonts` events, by id. */
 const fontAnswers = new Map<number, (answer: Awaited<ReturnType<KitFontAsk>>) => void>()
 let nextFontAsk = 1
@@ -110,19 +111,53 @@ async function lendFonts(uses: (open: KitModuleDocument) => ReturnType<typeof pa
  * Gives the engine the files of its package that what it draws needs (E9c); the page hears when it
  * took any, to draw again. Answers whether the engine was told anything new.
  */
-async function readResources(): Promise<boolean> {
+async function readResources(now = false): Promise<boolean> {
   const open = doc
-  if (!resources || typeof open?.packageResources !== 'function') return false
-  let paths: string[]
-  try {
-    paths = parseResources(open.packageResources())
-  } catch {
-    return false
-  }
-  if (!paths.length) return false
-  const { added, settled } = await resources.give(paths)
+  const from = resources
+  const paths = wantedResources()
+  if (!from || !open || !paths.length) return false
+  const { added, settled } = await from.give(paths, now)
   if (settled) resourcesCame(open, added > 0)
+  if (from.locked) readAgainLater(open, from.locked)
   return settled
+}
+
+/** The files of its package that what the open document draws needs, and that the engine has not got. */
+function wantedResources(): string[] {
+  try {
+    return resources && typeof doc?.packageResources === 'function' ? parseResources(doc.packageResources()) : []
+  } catch {
+    return []
+  }
+}
+
+/** Reads again what could not be had: when its wait is over, or the connection is back. */
+let readAgain: ReturnType<typeof setTimeout> | undefined
+/** What the page was last told cannot be had. */
+let toldMissing = '[]'
+
+/**
+ * Has the files of the open document that could not be had read again after a while, for as long as it
+ * needs them, and tells the page which those are: the text is drawn with the nearest font until then.
+ */
+function readAgainLater(open: KitModuleDocument, from: LockedResources) {
+  if (doc !== open) return
+  clearTimeout(readAgain)
+  const paths = wantedResources()
+  const wait = from.again(paths)
+  if (wait !== null) readAgain = setTimeout(() => void (doc === open && settleFonts(false)), wait)
+  const missing = from.missing(paths)
+  const told = JSON.stringify(missing)
+  if (told === toldMissing) return
+  toldMissing = told
+  post({ missing })
+}
+
+if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') {
+  self.addEventListener('online', () => {
+    resources?.locked?.retry()
+    if (doc) void settleFonts(false)
+  })
 }
 
 /**
@@ -230,27 +265,50 @@ const FONTS_WAIT_MS = 3000
 /** How long any other request holds back the next one for its fonts: less than a person notices while typing. */
 const FONTS_NEXT_MS = 200
 
-/** Waits for the fonts on their way, `ms` at most. */
-async function fontsWithin(fonts: Promise<void>, ms: number) {
+/** How long what may not be made without the kit's files waits for them; kition-headless waits as long. */
+const RESOURCES_WAIT_MS = 60_000
+
+/** Waits for `work`, `ms` at most; answers whether it was done in time. */
+async function within(work: Promise<unknown>, ms: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)))
+  const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), ms)))
   try {
-    await Promise.race([fonts, late])
+    return await Promise.race([work.then(() => true), late])
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** Waits for the fonts on their way, `ms` at most. */
+async function fontsWithin(fonts: Promise<void>, ms: number) {
+  await within(fonts, ms)
+}
+
+/** The refusal of what needs files of the kit that did not come; `state` says what became of the document. */
+function resourcesRefusal(missing: readonly { path: string; why: string }[], state: string): KitEngineRefusal {
+  const which = missing.length ? missing.map(({ path, why }) => `${path} (${why})`).join(', ') : 'they are still being downloaded'
+  return new KitEngineRefusal(RESOURCES_REASON, `this needs files of the kit that are not on this machine: ${which}. Try again once they can be downloaded; ${state}`)
 }
 
 /** Reads the package's files an engine measures text with while it opens this file (E9c), before it does. */
 async function settleResourcesToOpen(sdk: Awaited<ReturnType<typeof loadKitModule>>, manifest: KitModuleManifest, name: string, bytes: Uint8Array) {
   if (!resources) return
   const paths = kitModuleResourcesToOpen(sdk, manifest, name, bytes)
-  if (paths.length) await fontsWithin(resources.give(paths).then(() => undefined), FONTS_WAIT_MS)
+  if (!paths.length) return
+  const { locked } = resources
+  if (!locked) return fontsWithin(resources.give(paths).then(() => undefined), FONTS_WAIT_MS)
+  // What it measures without them would stay in the document: it opens with them, or not at all.
+  const read = resources.give(paths, true)
+  const inTime = await within(read, RESOURCES_WAIT_MS)
+  const missing = locked.missing(paths)
+  if (!inTime || missing.length) throw resourcesRefusal(missing, 'the file was not opened')
 }
 
 /** Settles the fonts of the document just opened, before it is first laid out, so that is done once. */
 async function settleFontsOnOpen() {
   background = noBackground()
+  clearTimeout(readAgain)
+  toldMissing = '[]'
   readInBackground()
   if (typeof doc?.fontFamilies !== 'function' && typeof doc?.packageResources !== 'function') return
   opening = true
@@ -287,9 +345,62 @@ export async function beforeRequest(request: KitEngineRequest) {
   }
   if (!uses.length) return fontsWithin(settleFonts(false), FONTS_NEXT_MS)
   // The command measures or draws with these: it waits for them, also when they are on their way.
+  if (resources?.locked) {
+    // Its files may take long, or not come at all. A person's typing goes on with the nearest font and
+    // is laid out again; whatever may not be made so waits by itself (`answer`), not everyone behind it.
+    if (settling) await fontsWithin(settling, FONTS_NEXT_MS)
+    await lendFonts(() => uses)
+    return fontsWithin(settleFonts(false), FONTS_NEXT_MS)
+  }
   if (settling) await settling
   await lendFonts(() => uses)
   await settleFonts(false)
+}
+
+/** Whether an agent, a script or the host asks for this, not the person at the document. */
+function byAnother(request: KitEngineRequest): boolean {
+  if (request.method === 'execute') return request.agent !== undefined || (request.origin !== undefined && request.origin.kind !== 'person')
+  return request.method === 'modelBatch' || request.method === 'premiseRead'
+}
+
+/**
+ * Whether a request's result would stay wrong when it was made without a file it needs: a file it
+ * writes or takes in, and what an agent has it measure. A person's own typing does not wait: it is
+ * drawn with the nearest font and laid out again once the file is there.
+ */
+function needsItsFiles(request: KitEngineRequest): boolean {
+  if (!resources?.locked) return false
+  const commands = commandsOf(request)
+  if (commands.some(({ command }) => command.startsWith('file.'))) return true
+  return byAnother(request) && commands.some(({ command, params }) => measuresText(command, params))
+}
+
+/** Whether the engine measures or draws text while it runs `command`. */
+function measuresText(command: string, params: unknown): boolean {
+  try {
+    return typeof doc?.commandFonts === 'function' && parseFontUses(doc.commandFonts(command, JSON.stringify(params ?? {}))).length > 0
+  } catch {
+    return false
+  }
+}
+
+/** Reads what the open document needs, until it needs nothing more; throws when that cannot be had in time. */
+async function allResources(state: string) {
+  const open = doc
+  const until = Date.now() + RESOURCES_WAIT_MS
+  resources?.locked?.retry()
+  for (let round = 0; round < FONT_ROUNDS && wantedResources().length; round++) {
+    const inTime = await within(settleFonts(false), until - Date.now())
+    if (doc !== open) throw new Error('the document was closed')
+    const missing = resources?.locked?.missing(wantedResources()) ?? []
+    if (missing.length || !inTime) throw resourcesRefusal(missing, state)
+  }
+}
+
+/** Whether the request only writes or answers something, so it can be made again: `file.export`, not `file.place`. */
+function changesNothing(request: KitEngineRequest): boolean {
+  if (request.method !== 'execute' || !request.command.startsWith('file.') || !doc) return false
+  return kitModuleCommands(doc.commands()).some((command) => command.id === request.command && !command.mutates)
 }
 
 /**
@@ -1121,7 +1232,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       fileSha256 = await sha256Hex(opened)
       listsComments = null
       commentsHome = commentsHomeOf(request.manifest)
-      resources = kitModuleResources(sdk, request.manifest)
+      resources = await kitModuleResources(sdk, request.manifest, request.resources)
       await settleResourcesToOpen(sdk, request.manifest, request.name, opened)
       const unread: string[] = []
       const stored = request.kdmState?.stored ?? null
@@ -1156,7 +1267,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       doc = createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height)
       lendsFonts = request.lendsFonts === true
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
-      resources = kitModuleResources(sdk, request.manifest)
+      resources = await kitModuleResources(sdk, request.manifest, request.resources)
       resetLiveBlobs()
       reopenForPlan = forkKitModuleKdmState.bind(null, sdk, request.manifest, request.name)
       templateStatics = hasTemplateStatics(sdk, request.manifest)
@@ -1503,25 +1614,49 @@ self.onmessage = (event: MessageEvent<{ id: number; request: KitEngineRequest } 
     return
   }
   const { id, request } = event.data
-  queue = queue.then(async () => {
+  queue = queue.then(() => answer(id, request))
+}
+
+/** Answers one request of the page, and what follows it, before the worker takes its next one. */
+async function answer(id: number, request: KitEngineRequest, tries = 0) {
+  try {
     // The fonts the host lends for what the request's commands draw or write (E9b).
     await beforeRequest(request)
-    try {
-      const { value, transfer = [] } = await handle(request)
-      self.postMessage({ id, ok: true, value } satisfies KitEngineResponse, transfer)
-    } catch (thrown) {
-      // A premise plan's step that failed on its own is sent as that step's error and its step.
-      const step = thrown instanceof KitPlanStepError ? { step: thrown.step, command: thrown.command } : {}
-      const error = thrown instanceof KitPlanStepError ? thrown.failure : thrown
-      const reason =
-        error instanceof ReadOnlyError || error instanceof KitParamsError || error instanceof KitEngineRefusal || (step.step !== undefined && error instanceof KitCommandFailure)
-          ? error.reason
-          : undefined
-      const data = error instanceof KitModelError ? error.data : undefined
-      const errors = error instanceof KitParamsError ? error.errors : undefined
-      self.postMessage({ id, ok: false, error: error instanceof Error ? error.message : String(error), reason, data, errors, ...step } satisfies KitEngineResponse)
-    }
-    // The fonts the host lends for what the document now uses, before the next request (E9b).
-    await afterRequest(request)
-  })
+    if (lacksItsFiles(request, tries)) return void waitThenAnswer(id, request, tries + 1)
+    const { value, transfer = [] } = await handle(request)
+    // What it drew or wrote without a file it needed is not answered: it is made again with it.
+    if (lacksItsFiles(request, tries) && changesNothing(request)) return void waitThenAnswer(id, request, tries + 1)
+    self.postMessage({ id, ok: true, value } satisfies KitEngineResponse, transfer)
+  } catch (thrown) {
+    refuse(id, thrown)
+  }
+  // The fonts the host lends for what the document now uses, before the next request (E9b).
+  await afterRequest(request)
+}
+
+/** Whether a request may not be made yet for a file on its way; after so many times it is, with what there is. */
+const lacksItsFiles = (request: KitEngineRequest, tries: number) => tries < FONT_ROUNDS && needsItsFiles(request) && wantedResources().length > 0
+
+/** Answers a request once its files are there; the requests behind it do not wait, so the document stays in use. */
+async function waitThenAnswer(id: number, request: KitEngineRequest, tries: number) {
+  try {
+    await allResources('the document was not changed')
+  } catch (error) {
+    return refuse(id, error)
+  }
+  queue = queue.then(() => answer(id, request, tries))
+}
+
+/** Answers a request with why it was not done. */
+function refuse(id: number, thrown: unknown) {
+  // A premise plan's step that failed on its own is sent as that step's error and its step.
+  const step = thrown instanceof KitPlanStepError ? { step: thrown.step, command: thrown.command } : {}
+  const error = thrown instanceof KitPlanStepError ? thrown.failure : thrown
+  const reason =
+    error instanceof ReadOnlyError || error instanceof KitParamsError || error instanceof KitEngineRefusal || (step.step !== undefined && error instanceof KitCommandFailure)
+      ? error.reason
+      : undefined
+  const data = error instanceof KitModelError ? error.data : undefined
+  const errors = error instanceof KitParamsError ? error.errors : undefined
+  self.postMessage({ id, ok: false, error: error instanceof Error ? error.message : String(error), reason, data, errors, ...step } satisfies KitEngineResponse)
 }
