@@ -417,8 +417,10 @@ apply) and a sandboxed kit reaches them as it reaches nothing else:
   serves (Kit UI protocol section 7o), or none to either (KHP A26). In
   `kition-kits`, `KitManager::with_fonts` lends a `FontSource`
   (`kition_kit_host::SystemFonts`: the machine's fonts); by default it lends
-  none. Exports are then laid out with the fonts of the host's machine; a host
-  that needs exports to be the same on every machine lends none.
+  none. Kition Desktop, `kition mcp`, `kition gateway` and `kition serve` lend the
+  machine's, to their pages and their headless kits alike. Exports are then laid out
+  with the fonts of the host's machine; a host that needs exports to be the same on
+  every machine lends none (`--no-system-fonts`).
 
 ### 5.2 What a host does
 

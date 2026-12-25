@@ -3090,8 +3090,8 @@ features:
     dimension: [function, fidelity, performance]
     priority: P0
     status: has
-    paths: [crates/kition-fontbook/**, crates/kition-kit/src/fonts.rs, crates/kition-kit/src/lib.rs, crates/kition-kit-host/src/fonts.rs, crates/kition-kit-host/src/collection.rs, crates/kition-headless/src/lib.rs, crates/kition-headless/src/font_tests.rs, packages/kit-editor/src/engine/lentFonts.ts, packages/kit-editor/src/engine/kitEngine.worker.ts, docs/platform/kits/engine.md]
-    cases: [sdk.engine.lent-fonts/book, sdk.engine.lent-fonts/headless, sdk.engine.lent-fonts/host, sdk.engine.lent-fonts/page]
+    paths: [crates/kition-fontbook/**, crates/kition-kit/src/fonts.rs, crates/kition-kit/src/lib.rs, crates/kition-kit-host/src/fonts.rs, crates/kition-kit-host/src/collection.rs, crates/kition-headless/src/lib.rs, crates/kition-headless/src/font_tests.rs, crates/kition-kits-http/src/fonts.rs, crates/kition-kits/src/cli.rs, packages/kit-host/src/hostFonts.ts, packages/kit-editor/src/engine/lentFonts.ts, packages/kit-editor/src/engine/kitEngine.worker.ts, docs/platform/kits/engine.md]
+    cases: [sdk.engine.lent-fonts/book, sdk.engine.lent-fonts/gateway, sdk.engine.lent-fonts/headless, sdk.engine.lent-fonts/host, sdk.engine.lent-fonts/page]
     since: "2026-12-24"
 
   - id: sdk.engine.package-resources
@@ -3108,8 +3108,8 @@ features:
     dimension: [function, platform, performance]
     priority: P0
     status: has
-    paths: [crates/kition-resources/**, crates/kition-cli/src/resources.rs, crates/kition-cli/src/commands/resources.rs, crates/kition-kit-host/src/resources.rs, crates/kition-kits-http/src/resources.rs, crates/kition-headless/src/package_files.rs, packages/kit-editor/src/engine/packageResources.ts, packages/embed/src/mount.ts, tools/resources.mjs, tools/resource-kinds.json, docs/standards/kit-resources.md]
-    cases: [sdk.resources.shared/fetches, sdk.resources.shared/npm, sdk.resources.shared/home, sdk.resources.shared/program, sdk.resources.shared/lock]
+    paths: [crates/kition-resources/**, crates/kition-cli/src/resources.rs, crates/kition-cli/src/commands/resources.rs, crates/kition-kit-host/src/resources.rs, crates/kition-kits-http/src/resources.rs, crates/kition-headless/src/package_files.rs, packages/kit-editor/src/engine/packageResources.ts, packages/kit-editor/src/resourceNotices.ts, packages/embed/src/mount.ts, tools/resources.mjs, tools/resource-kinds.json, docs/standards/kit-resources.md]
+    cases: [sdk.resources.shared/fetches, sdk.resources.shared/npm, sdk.resources.shared/home, sdk.resources.shared/program, sdk.resources.shared/lock, sdk.resources.shared/told]
     since: "2026-12-24"
 
   - id: sdk.file.container

@@ -1,0 +1,19 @@
+format: 1
+id: sdk.engine.lent-fonts/gateway
+feature: sdk.engine.lent-fonts
+intent: >-
+  A gateway's editor pages are lent the fonts its headless kits are, from the same source: the families, the
+  faces for a family a document names, and a font file by the name a match gave it, never by a path. A host that
+  lends its kits none answers none. The page reads each file once, and fails when the server does, so the
+  editor asks again.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: a font source and a server made in the tests, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits-http, test: page_routes, filter: an_editor_page_is_lent_the_fonts_the_kits_are }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-host/src/hostFonts.test.ts]
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-24"

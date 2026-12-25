@@ -1,0 +1,18 @@
+format: 1
+id: sdk.resources.shared/told
+feature: sdk.resources.shared
+intent: >-
+  The editor of every kit tells the person about files of the kit that are not on the machine: that what they
+  asked for waits for one, once it waits long enough to be noticed; that it was not done, with the document
+  unchanged; and that some text may look different or stay blank until there is a connection. One notice at a
+  time, gone once the files are there.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: an engine made in the test, license: owned }
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/resourceNotices.test.tsx]
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-24"

@@ -19,10 +19,12 @@
  *   editor committed since is the editor's `conflict`: it reads the data again and saves once more
  *   (the page tells the person itself when the kit's editor does not say it does,
  *   `DATA_CONFLICT_CAPABILITY`); the gateway keeps no checkpoints (no capability `checkpoints`);
+ * - `host/listFonts`, `host/matchFonts`: the fonts of the gateway's machine (`/api/v1/kits/fonts`), the
+ *   same it lends the kits it runs without a page; none under `--no-system-fonts`;
  * - `host/viewStateRead`, `host/viewStateWrite`: the person's view state of the document, in the
  *   gateway's own data outside the workspace (`/api/v1/kits/view-state`).
  */
-import { KitRpcError, parseKitionComments, type KdmStateAndComments, type KitHostHandlers, type KitViewState } from '@kition/kit-host'
+import { fontsOver, KitRpcError, parseKitionComments, type KdmStateAndComments, type KitHostHandlers, type KitViewState } from '@kition/kit-host'
 import { checkStoredDocumentData, COMMENTS_PART_LIMIT, DOCUMENT_DATA_UNREADABLE, unreadableDocumentData } from '@kition/kit-ui-protocol'
 import { cleanPath, encodePath, type Gateway, GatewayError, read } from './gateway'
 
@@ -191,7 +193,7 @@ export function commentsLength(header: string | null): number | null {
  * hears each document-data commit the gateway refused as a conflict (the page tells the person
  * when the kit's editor does not).
  */
-export function hostHandlers(gateway: Gateway, kit: string, document: string, readOnly: boolean, held: Held, hooks: { dataConflict?: () => void } = {}): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'kdmStateRead' | 'kdmStateWrite' | 'viewState'> {
+export function hostHandlers(gateway: Gateway, kit: string, document: string, readOnly: boolean, held: Held, hooks: { dataConflict?: () => void } = {}): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'kdmStateRead' | 'kdmStateWrite' | 'viewState' | 'fonts'> {
   const own = (wanted: string) => {
     const path = cleanPath(wanted)
     if (path !== document) throw new Error(`${wanted} is not this editor's document`)
@@ -349,6 +351,8 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
         throw error
       }
     },
+    // The fonts of the gateway's machine, the same its headless kits are lent (`lend-fonts`, KHP A26).
+    fonts: fontsOver((path, init) => gateway.fetch(`api/v1/${path}`, init)),
     // The person's, not the document's: kept for a read-only document too (UI-S4).
     viewState: {
       read: async ({ path: wanted }) => {

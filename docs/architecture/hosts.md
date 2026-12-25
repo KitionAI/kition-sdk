@@ -152,8 +152,10 @@ Protocol's host side.
   again.
 - **Services.** On the host connection, `KitManager` lists `storage` (files by handle) and
   `history.readBlob` (blobs of the document's history, `crates/kition-kits/src/tools/history.rs`)
-  in `hostServices`, and `fonts` only for a program that lends them (`KitManager::with_fonts`; the
-  command line does not). The agent connection lists none. `storage.print` and `kdm-state` are not
+  in `hostServices`, and `fonts` only for a program that lends them (`KitManager::with_fonts`): the
+  command line lends the fonts installed on the machine, unless it was started with
+  `--no-system-fonts`, and `kition gateway` lends its editor pages the same ones
+  (`/api/v1/kits/fonts`). The agent connection lists none. `storage.print` and `kdm-state` are not
   listed. There is no `storage.pick`: a headless kit has no person to ask.
 - **Who.** One program; each change carries the origin it names (`user`, `agent`, `system`).
 

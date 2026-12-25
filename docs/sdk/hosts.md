@@ -44,7 +44,7 @@ folder per kit holding its `kit.json`; with either, the store is not used.
 
 The process ends when its standard input closes, after shutting its kits down.
 
-Both this program and `kition mcp` offer `--sandbox`, `--call-timeout-secs` (120),
+Both this program and `kition mcp` offer `--sandbox`, `--no-system-fonts`, `--call-timeout-secs` (120),
 `--idle-timeout-secs` (600), and optional `--memory-limit-mib`. Calls to one document are FIFO;
 different documents have independent workers. Idle reclaim saves dirty state first. See
 [process controls](process-control.md) for platform enforcement, recovery and MCP control gaps.

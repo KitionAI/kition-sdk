@@ -16,6 +16,9 @@
 //! - `GET`/`PUT`/`DELETE /kits/view-state?path=&kit=`: the person's view state of a document (Kit
 //!   UI protocol capability `view-state`), in the server's own data folder, never the workspace.
 //!
+//! - `GET /kits/fonts`, `POST /kits/fonts/match`, `GET /kits/fonts/<font>`: the machine's fonts, lent
+//!   to an editor page as they are to the headless kits ([`fonts`]).
+//!
 //! It keeps no checkpoints (Kit UI protocol capability `checkpoints`, section 7m): the page offers
 //! the KDM state without them.
 //!
@@ -29,6 +32,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod editors;
+pub mod fonts;
 pub mod gateway;
 pub mod kit_files;
 pub mod mcp;
@@ -66,11 +70,14 @@ pub struct KitsState {
     /// The host's own secret: a `POST /mcp/kits` message that shows it (`Kition-Host-Token`) may
     /// ask for a system write (`origin: "system"` in `Kition-Mcp-Options`); none, no message may.
     pub host_token: Option<Arc<str>>,
+    /// The machine's fonts, lent as `kits` lends them to its headless kits; none: it lends none.
+    pub fonts: Option<Arc<kition_kit_host::HostFonts>>,
 }
 
 impl KitsState {
     pub fn new(kits: KitManager) -> Self {
-        Self { kits, mcp: Arc::default(), editors: None, data: None, documents: None, host_token: None }
+        let fonts = kits.fonts().map(|source| Arc::new(kition_kit_host::HostFonts::new(source)));
+        Self { kits, mcp: Arc::default(), editors: None, data: None, documents: None, host_token: None, fonts }
     }
 
     /// Keeps the KDM states of the editors' documents in the workspace's document data, taking the
@@ -141,6 +148,7 @@ pub fn router(state: KitsState) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(8 + VIEW_STATE_JSON_LIMIT + VIEW_STATE_BYTES_LIMIT)),
         )
         .route("/mcp/kits", post(mcp::handle))
+        .merge(fonts::routes())
         .with_state(state)
 }
 

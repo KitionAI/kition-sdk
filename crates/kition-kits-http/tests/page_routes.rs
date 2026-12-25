@@ -888,3 +888,63 @@ async fn a_page_saves_a_document_whose_kit_is_offered_and_not_installed() {
     let unknown = put(api("/kits/files?path=x.unknown&document=x.unknown"), b"b".to_vec()).await;
     assert_eq!(unknown.status, StatusCode::BAD_REQUEST, "a file no kit edits");
 }
+
+/// A machine with one font, of two weights in one file.
+struct OneFont(PathBuf);
+
+impl kition_kit_host::FontSource for OneFont {
+    fn families(&self) -> Vec<kition_kit_process_protocol::types::FontFamilyEntry> {
+        vec![kition_kit_process_protocol::types::FontFamilyEntry { font_family: "Mock Serif".into(), local_name: None }]
+    }
+
+    fn faces(&self, wanted: &kition_kit_process_protocol::types::FontUse) -> Vec<kition_kit_host::fonts::FontFace> {
+        let face =
+            |weight, index| kition_kit_host::fonts::FontFace { path: self.0.clone(), font_family: "Mock Serif".into(), weight, italic: false, index };
+        if wanted.font_family == "Mock Serif" { vec![face(400, 0), face(700, 1)] } else { Vec::new() }
+    }
+}
+
+/// `POST /kits/fonts/match` for the family `family`.
+async fn match_font(app: &Router, family: &str) -> support::Answer {
+    let request = Request::builder()
+        .method("POST")
+        .uri(api("/kits/fonts/match"))
+        .header("host", HOST)
+        .header("kition-token", TOKEN)
+        .header("content-type", "application/json")
+        .body(Body::from(json!({ "fontFamilies": [{ "fontFamily": family }] }).to_string()))
+        .unwrap();
+    send_as_is(app, request).await
+}
+
+#[tokio::test]
+async fn an_editor_page_is_lent_the_fonts_the_kits_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let font = dir.path().join("serif.ttc");
+    write(&font, b"a font file");
+    let with = [("kition-token", TOKEN)];
+    let kits = KitManager::new(None, vec![(&MOCK, None)]).with_fonts(Arc::new(OneFont(font)));
+    let app = app_over(kits, None, dir.path());
+
+    assert_eq!(get(&app, &api("/kits/fonts/font1"), &with).await.status, StatusCode::NOT_FOUND, "nothing is lent before a match");
+    assert_eq!(get(&app, &api("/kits/fonts"), &with).await.data(), &json!({ "fontFamilies": [{ "fontFamily": "Mock Serif" }] }));
+    let faces = match_font(&app, "Mock Serif").await.data()["faces"].clone();
+    let face =
+        |weight, index| json!({ "font": "font1", "fontFamily": "Mock Serif", "weight": weight, "italic": false, "index": index, "byteLength": 11 });
+    assert_eq!(faces, json!([face(400, 0), face(700, 1)]), "one file, named without its path");
+    assert_eq!(match_font(&app, "Other").await.data(), &json!({ "faces": [] }));
+    let read = get(&app, &api("/kits/fonts/font1"), &with).await;
+    assert_eq!(
+        (read.status, read.header("content-type"), read.bytes.as_slice()),
+        (StatusCode::OK, Some("application/octet-stream"), &b"a font file"[..])
+    );
+    for other in ["font2", "font0", "..%2Fserif.ttc", "serif.ttc"] {
+        assert_eq!(get(&app, &api(&format!("/kits/fonts/{other}")), &with).await.status, StatusCode::NOT_FOUND, "{other}");
+    }
+    assert_eq!(get(&app, &api("/kits/fonts"), &[]).await.status, StatusCode::UNAUTHORIZED);
+
+    // A host that lends its kits none lends its pages none.
+    let none = app_over(KitManager::new(None, vec![(&MOCK, None)]), None, dir.path());
+    assert_eq!(get(&none, &api("/kits/fonts"), &with).await.data(), &json!({ "fontFamilies": [] }));
+    assert_eq!(match_font(&none, "Mock Serif").await.data(), &json!({ "faces": [] }));
+}

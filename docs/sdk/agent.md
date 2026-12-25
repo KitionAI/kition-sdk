@@ -99,6 +99,9 @@ Options for every form:
 - `--drafts` sends edits to drafts by default. A call with `draft: false` edits the file directly
   ([Drafts](#drafts)).
 - `--sandbox`: run every kit process in the operating system's sandbox.
+- `--no-system-fonts`: do not lend the kits the fonts installed on this machine. By default a document
+  that names an installed font is drawn and exported with it; a server, whose fonts are not the
+  reader's, starts with this option.
 - `--no-install`: install no kit on first use; `--index <address or file>`: another kit index
   ([cli.md](cli.md#kits-installed-on-first-use)).
 - `kition mcp --list-kits` prints the kits the server found and exits. `kition mcp --schemas`
@@ -155,7 +158,7 @@ standard error.
 Options: `--unified` (one `kit_<action>` set for every kit), `--drafts` (the agent's edits are
 drafts unless a call says `draft: false`; a kit whose `kit.json` declares no `agent.drafts`
 refuses them, see [Drafts](#drafts)), `--guard premise|epoch|off` and `--require-basis` (see
-[What others changed](#what-others-changed)), `--sandbox`, `--help`.
+[What others changed](#what-others-changed)), `--sandbox`, `--no-system-fonts`, `--help`.
 The server is free on any machine and takes no licence key.
 `kition mcp --schemas` prints every tool's argument and result JSON Schema (`input`,
 `output`; the same as Kition's `contracts/kit/mcp-tools.schema.json`). A product that ships its

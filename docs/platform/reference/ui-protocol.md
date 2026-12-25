@@ -1822,7 +1822,8 @@ them (engine contract E9b); a page reads no font of the machine itself.
   Protocol section 5.1a, `fonts.*`), or none to either, so the person and the
   agent see one layout (KHP A26).
 - `@kition/sdk/host`'s `mountKit` routes both to the handler `fonts` (`list`,
-  `match`) and checks what goes each way; `@kition/sdk/editor` passes them to
+  `match`) and checks what goes each way; its `fontsOver` makes the handler for a
+  page whose server is `kition-kits-http` (`/kits/fonts`); `@kition/sdk/editor` passes them to
   the engine through `KitHost.fonts`.
 
 ## 8. Libraries

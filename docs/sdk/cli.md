@@ -480,7 +480,7 @@ kition gateway url --workspace <folder> [<file>] [--review]
   editor built in `web/dist/` (`pnpm --dir web build`), whose `kit.json` is the repository's. It is
   served under its `kit.json`'s version with `Cache-Control: no-cache`. Repeat it for more kits.
 - The kit options of `kition mcp` (`--unified`, `--drafts`, `--guard`, `--require-basis`, `--kit`,
-  `--kits-dir`, `--sandbox`, `--index`, `--no-install`, `--call-timeout-secs`,
+  `--kits-dir`, `--sandbox`, `--no-system-fonts`, `--index`, `--no-install`, `--call-timeout-secs`,
   `--idle-timeout-secs`, `--memory-limit-mib`) choose its kits and its MCP server as they do there.
 
 On start it prints one JSON line on stdout, then serves:
@@ -515,10 +515,11 @@ in for it on the reads that cannot carry a header); a request whose `Host` is no
 | `GET /gateway` | its `protocol`, `version`, `pid`, `workspace`, `unified` and `started` |
 | `GET /kits` | the kits, the extensions each edits (`extensions`) and only views (`views`, opened read-only), and whether each is installed |
 | `GET /kits/editors` | each kit's editor package: the version a page loads, whether it is installed (`base`, where from), whether the index offers it, its download |
+| `GET /kits/fonts`, `POST /kits/fonts/match`, `GET /kits/fonts/<font>` | the fonts installed where the gateway runs, lent to its editor pages as they are to the kits it runs: the families, the faces for the families a document names, and one font file. Empty under `--no-system-fonts` |
 | `POST /kits/editors/install` | `{kit}`: installs the kit's editor package (`202`); `GET /kits/editors` follows the download |
 | `PUT /kits/files?path=[&document=][&expected=]` | an editor saves its document (only over the version `expected` names, else `409 file_conflict`) or writes a new file; answers the new `version` |
 | `GET`/`PUT /kits/kdm-state?path=&kit=` | the KDM state an editor keeps for its document and the comments part written with it in one commit (at the body's end, its length in `Kition-Comments-Length`; a write without it deletes the stored one, `400 invalid` for a part that does not check), in the workspace's document data (`.kition/data/<fileId>/state.bin` and `comments.json`); `204` when nothing is stored for this kit; `200` with the comments part alone (an empty snapshot) and `Kition-Kdm-State: none` when the stored state is another kit's or a part is stored alone, or `Kition-Kdm-State: unreadable` when the stored state does not read and its comments part does; `500 unreadable` when nothing reads; `409 read-only` while another Kition (Kition Desktop) holds the store's lock. A read answers the data's version, the store's commit generation (a decimal string, new on every commit of the state or the comments part by any writer), in `Kition-Data-Version`, absent when nothing is stored. A write names its snapshot's version in `Kition-Kdm-State-Version`, and the data version it read in `Kition-Expected-Data-Version` (`none` when nothing was stored; optional for other callers, always sent by the page); the store compares and writes in one critical section, and when that is not the stored version the write is refused, `409 conflict`, with the stored `version` in `data`, and writes nothing. A write answers `200` with `data.version`, the new generation (`null` when nothing is stored), and `warnings` when the store holds the write as committed and a step after the commit failed; a write that committed nothing is a failure, whose `data.version` is the generation still stored. On start the gateway deletes the stores this replaced, `.kition/replicas/` and `.kition/drafts/`, and says so on stderr |
-| `POST /gateway/sign` | `{path}`: a signed URL under `/kits-ui/` or `/kit-files/`, for a frame or worker that sends no header |
+| `POST /gateway/sign` | `{path}`: a signed URL under `/kits-ui/`, `/kit-files/` or `/resources/`, for a frame or worker that sends no header |
 | `GET /gateway/page-session/<nonce>` | through a signed bootstrap only, once: a page session ([gateway-page.md](gateway-page.md)) |
 | `/kits/grants/*` | file grants for an editor's kit (KitFiles); the person picks among `POST /kits/grants/choices` |
 | `GET /kits/bridge`, `POST /kits/bridge?session=` | the Kit AI bridge to an attached editor |
@@ -526,6 +527,7 @@ in for it on the reads that cannot carry a header); a request whose `Host` is no
 | `POST /mcp/kits` | the kits' MCP server (Streamable HTTP, one JSON answer per message); headers below |
 | `GET /kit-files/<path>` (no prefix) | workspace files as kits read them (`ETag` is the version stamp): no hidden file, nothing a link leads to outside |
 | `GET /kits-ui/<kit>@<version>/<file>` (no prefix) | an editor package's files, `immutable` (a development build `no-cache`), with an `ETag` and single ranges |
+| `GET /resources/<sha256>.<extension>` (no prefix) | a font or another file the kits share, by its content: from `~/.kition/resources/`, downloaded first when it is not there; `404` for one no kit lists, `503` with the reason when it cannot be had now |
 | `GET /page/`, `/page/review` (no prefix) | the editor page ([gateway-page.md](gateway-page.md)) |
 
 `/api/v1/gateway` and `POST /api/v1/mcp/kits` need the token itself; the other routes take a page

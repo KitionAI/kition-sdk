@@ -91,6 +91,7 @@ import { fileError, FILES_METHODS, filesCapabilities, openFileSession, sanitizeF
 
 export { KIT_UI_PROTOCOL, KitRpcError, LEASE_HELD_REASON }
 export { fileErrorReason, hostRequestErrorReason, isGeneratePurpose, ACTION_ERROR_REASONS, GENERATE_ERROR_REASONS, GENERATE_PURPOSES, KITION_HOST_ACTIONS } from '@kition/kit-ui-protocol'
+export { fontsOver } from './hostFonts'
 export { extensionOf, fileError, filesCapabilities, openFileSession, sanitizeFileName, unusedName, FILES_METHODS } from './files'
 export type { FilesMethod, KitFileCommitMode, KitFileEntry, KitFileGrant, KitFileGrantFlow, KitFileRef, KitFileSession, KitFileStaging, KitFilesManifest, KitFilesOptions, KitFilesStorage, KitOpenedDocument } from './files'
 export type { KitFileErrorReason, KitFileRight, KitFileStat, KitFilesOpenDocumentParams, KitFilesPickParams } from '@kition/kit-ui-protocol'
