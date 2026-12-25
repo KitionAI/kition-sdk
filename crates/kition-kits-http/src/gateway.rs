@@ -192,10 +192,18 @@ impl Activity {
     }
 }
 
+/// What a host has for its pages, once for all of them.
+#[derive(Clone, Default)]
+pub struct Stores {
+    /// The host's store of editor packages (none: the page shows that no editor can be loaded).
+    pub editors: Option<Arc<dyn EditorStore>>,
+    /// The files the editors' engines ask for (none: each brings its own).
+    pub resources: Option<Arc<dyn crate::resources::ResourceStore>>,
+}
+
 /// The gateway app over `kits` (whose workspace it serves) behind `gate`; `identity` is what
-/// `GET /api/v1/gateway` answers; `activity` hears every request but the health probe; `editors`
-/// is the host's store of editor packages (none: the page shows that no editor can be loaded);
-/// `resources` holds the files the editors' engines ask for (none: each brings its own);
+/// `GET /api/v1/gateway` answers; `activity` hears every request but the health probe; `stores`
+/// has the editors and their files;
 /// the editors' KDM states are kept in the workspace's document data (`.kition/data/`), with the
 /// store's writer lock while no other Kition holds it;
 /// `data` is the gateway's own folder for this workspace, outside it, where it keeps the person's
@@ -205,11 +213,11 @@ pub fn app(
     gate: ApiGate,
     identity: Value,
     activity: Activity,
-    editors: Option<Arc<dyn EditorStore>>,
-    resources: Option<Arc<dyn crate::resources::ResourceStore>>,
+    stores: Stores,
     data: Option<std::path::PathBuf>,
     host_token: Option<String>,
 ) -> Router {
+    let Stores { editors, resources } = stores;
     let mut state = KitsState::new(kits.clone()).with_document_store();
     if let Some(documents) = &state.documents {
         if !documents.lock.is_writer() {

@@ -265,8 +265,7 @@ async fn a_system_write_needs_the_hosts_token() {
         gate,
         identity,
         kition_kits_http::gateway::Activity::default(),
-        None,
-        None,
+        kition_kits_http::gateway::Stores::default(),
         None,
         Some(HOST_TOKEN.to_owned()),
     );

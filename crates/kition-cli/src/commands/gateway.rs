@@ -43,7 +43,7 @@ use kition_cli::gateway::{self, LOCKFILE_FORMAT, Lockfile};
 use kition_cli::home::Home;
 use kition_cli::index::Source;
 use kition_cli::resources::{GatewayResources, Resources};
-use kition_kits_http::gateway::{API_PREFIX, Activity, PROTOCOL};
+use kition_kits_http::gateway::{API_PREFIX, Activity, PROTOCOL, Stores};
 use serde_json::{Value, json};
 
 use super::help;
@@ -329,8 +329,7 @@ async fn serve(
         gate,
         identity,
         activity.clone(),
-        Some(std::sync::Arc::new(editors)),
-        Some(std::sync::Arc::new(resources)),
+        Stores { editors: Some(std::sync::Arc::new(editors)), resources: Some(std::sync::Arc::new(resources)) },
         Some(data),
         host,
     );
