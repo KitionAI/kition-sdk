@@ -5,6 +5,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A call on a large document is faster: before it, and again after a write, the host read the whole document twice
+  in a row, for the history checkpoint and for the derived values' checkpoint. The two now share one read.
 - `kition kit list` shows `-`, not `none`, under `EDITOR` for a kit that is not installed (`--json`:
   `editor.available` is `null`), and with no kit installed it says that Kition Desktop's own kits are not
   listed.

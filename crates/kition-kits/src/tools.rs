@@ -2450,8 +2450,8 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             };
             kits.inner.journals.observe_state(key, state);
             inputs::observe(kits, key, &view).await;
-            history::capture(kits, key, &view).await;
-            derived::capture(kits, key, &view).await;
+            let read = history::capture(kits, key, &view).await;
+            derived::capture(kits, key, &view, read).await;
         }
     }
     // The file's editor opened after the agent was given `basis` by the headless kit (the live
@@ -2584,8 +2584,8 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                     && let Some(path) = &path
                     && let Some(view) = kits.held(Caller::Agent, path).await
                 {
-                    history::capture(kits, key, &view).await;
-                    derived::capture(kits, key, &view).await;
+                    let read = history::capture(kits, key, &view).await;
+                    derived::capture(kits, key, &view, read).await;
                 }
                 // The agent's write is in the journal: the editor's KDM state is followed from after it.
                 if !closed
