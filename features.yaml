@@ -2645,6 +2645,17 @@ features:
       - sdk.agent.gateway-relay/live-and-fallback
       - sdk.agent.gateway-relay/other-version
     since: "2026-11-19"
+  - id: sdk.host.file-saves
+    title: A kit's document is saved whole or not at all, and on macOS and Linux keeps the file's permissions
+    dimension: [data-safety]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/src/template_store.rs
+      - crates/kition-kits-http/tests/security.rs
+    cases: [regressions/issue-save-keeps-permissions]
+    since: "2026-12-25"
   - id: sdk.gateway.security
     title: "The gateway refuses non-loopback Hosts and foreign or null Origins before routing, needs the token in Kition-Token on every route but /health (constant-time, no cookie, no wildcard CORS), keeps files, grants and drafts inside the canonical workspace (no .., absolute, hidden or linked-out path), serves workspace files with nosniff and a sandboxing CSP, signs GET URLs per path until they expire, draws bridge session ids at random, takes no path from a grant's caller, and reads a file only if it is the one it checked"
     dimension: [security, data-safety]

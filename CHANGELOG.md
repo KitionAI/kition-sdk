@@ -5,6 +5,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- On macOS and Linux a save of a kit's document keeps the file's permissions. On every system its bytes
+  are on the disk before they replace the file, so a power failure leaves the old document or the new
+  one. Two saves at the same moment no longer share a temporary file.
+
 ## 0.2.2026122601
 
 - The files a kit brings for its engine are read when a document needs them (engine contract E9c). They are in the

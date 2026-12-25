@@ -113,16 +113,40 @@ fn keep_comments(workspace: &Path, target: &Path, lock: Option<&StoreLock>, kit:
     })
 }
 
-/// Replaces the file `path` with `bytes` in one rename, so a reader sees the old bytes or the new.
-fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Whether a sync failed because the volume has none (some network and FUSE mounts; macOS's full
+/// sync), and not because the bytes could not be written.
+fn cannot_sync(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    // `ENOTTY`, and macOS's `ENOTSUP`, have no kind of their own.
+    matches!(error.kind(), ErrorKind::Unsupported | ErrorKind::InvalidInput) || (cfg!(unix) && matches!(error.raw_os_error(), Some(25 | 45)))
+}
+
+/// Replaces the file `path` with `bytes` in one rename, so a reader sees the old bytes or the new,
+/// also after a power failure: the bytes reach the disk before the rename, where the disk can say
+/// so. On macOS and Linux the file keeps its permissions.
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let folder = path.parent().ok_or_else(|| std::io::Error::other("no folder"))?;
     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let temporary = folder.join(format!(".{name}.kition-{}.part", hex::encode(rand::random::<[u8; 8]>())));
     let written = (|| {
         let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+        #[cfg(unix)]
+        if let Ok(existing) = fs::metadata(path) {
+            // A mounted volume may keep none.
+            let _ = file.set_permissions(existing.permissions());
+        }
         file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)
+        match file.sync_all() {
+            Err(error) if !cannot_sync(&error) => return Err(error),
+            _ => {}
+        }
+        fs::rename(&temporary, path)?;
+        // The rename itself is on the disk once its folder is.
+        #[cfg(unix)]
+        if let Ok(folder) = fs::File::open(folder) {
+            let _ = folder.sync_all();
+        }
+        Ok(())
     })();
     if written.is_err() {
         let _ = fs::remove_file(&temporary);
