@@ -247,8 +247,9 @@ pub fn run(args: Vec<String>, store: kition_kits::cli::mcp::Store, source: Sourc
             return ExitCode::FAILURE;
         }
     };
+    let stores = Stores { editors: Some(std::sync::Arc::new(editors)), resources: Some(std::sync::Arc::new(resources)) };
     let data = gateway::data_dir(&home, &canonical);
-    let code = runtime.block_on(serve(prepared, options, canonical, path, editors, resources, data, host));
+    let code = runtime.block_on(serve(prepared, options, canonical, path, stores, data, host));
     runtime.shutdown_timeout(Duration::from_secs(1));
     code
 }
@@ -258,8 +259,7 @@ async fn serve(
     options: Options,
     canonical: PathBuf,
     path: PathBuf,
-    editors: GatewayEditors,
-    resources: GatewayResources,
+    stores: Stores,
     data: PathBuf,
     host: Option<String>,
 ) -> ExitCode {
@@ -324,15 +324,7 @@ async fn serve(
     });
     let activity = Activity::default();
     let kits = prepared.kits.clone();
-    let app = kition_kits_http::gateway::app(
-        kits.clone(),
-        gate,
-        identity,
-        activity.clone(),
-        Stores { editors: Some(std::sync::Arc::new(editors)), resources: Some(std::sync::Arc::new(resources)) },
-        Some(data),
-        host,
-    );
+    let app = kition_kits_http::gateway::app(kits.clone(), gate, identity, activity.clone(), stores, Some(data), host);
     println!("{}", announcement("gateway-ready", &lock, &path));
     let _ = std::io::Write::flush(&mut std::io::stdout());
     eprintln!("kition gateway: serving {} at {} (pid {})", lock.workspace, lock.url, lock.pid);
