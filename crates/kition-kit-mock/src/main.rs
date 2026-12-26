@@ -61,7 +61,7 @@
 //! and `KITION_KIT_MOCK_DESCRIBE_FAILS` (`after-undo`, `after-save`, `hang-after-save`) make its undo,
 //! its change sets and its reads misbehave, so a host's rollback and save reports can be tested.
 //! `KITION_KIT_MOCK_FAILS_AT=<file>`, while the file is there, fails the request it names after as many
-//! as it says (`model.changes 1`), once. `KITION_KIT_MOCK_SAME_VERSION` answers one `model.version`
+//! as it says (`command.list 1`), once. `KITION_KIT_MOCK_SAME_VERSION` answers one `model.version`
 //! whatever happens to a document, as one read again from a file that keeps its KDM state has.
 //! `KITION_KIT_MOCK_FAULTS` and `KITION_KIT_MOCK_FAULT_CODES` give every document so many diagnostics, of
 //! so many codes.

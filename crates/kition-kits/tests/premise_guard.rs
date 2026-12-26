@@ -3392,8 +3392,8 @@ async fn own_connection_a_write_whose_changes_are_not_known_hides_no_known_one()
     let Some((f, _dir, fails)) = failing_deck("gdown5") else { return };
     let basis = f.revision(ME).await;
     f.ok(ME, "run", json!({ "steps": [text_of("shape:1", "First")] })).await;
-    // A call asks what changed before it, then what it changed itself: the second fails.
-    std::fs::write(&fails, "model.changes 1").unwrap_or_else(|err| panic!("{err}"));
+    // The call asks what it changed, once it ran: that fails.
+    std::fs::write(&fails, "model.changes 0").unwrap_or_else(|err| panic!("{err}"));
     let ran = f.ok(ME, "run", json!({ "steps": [text_of("shape:4", "Not said")] })).await;
     assert!(ran["changesUnavailable"].is_string() && !fails.exists(), "{ran}");
     let unsaid = f.refused(OTHER, "run", json!({ "basis": basis, "steps": [text_of("shape:3", "Theirs")] })).await;
@@ -3418,7 +3418,7 @@ async fn own_connection_a_check_that_could_not_be_made_runs_nothing() {
     let before = f.read();
     let mut failed = 0;
     loop {
-        std::fs::write(&fails, format!("commands.list {failed}")).unwrap_or_else(|err| panic!("{err}"));
+        std::fs::write(&fails, format!("command.list {failed}")).unwrap_or_else(|err| panic!("{err}"));
         let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:1", "Stale")] })).await;
         assert_eq!(f.read(), before, "nothing ran when request {failed} failed: {refused}");
         if fails.exists() {
