@@ -1989,6 +1989,7 @@ features:
       - tools/check-steps.test.mjs
     cases:
       - sdk.quality.steps/references
+      - regressions/issue-case-runs-a-moved-test
     since: "2026-11-30"
   - id: sdk.quality.kit-template
     title: The kits' shared configuration files (rustfmt, clippy, .nvmrc, the .gitignore blocks) are generated from one template, and each kit's layout, docs names and xtask alias are checked against it

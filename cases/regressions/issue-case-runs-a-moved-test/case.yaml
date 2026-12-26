@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-case-runs-a-moved-test
+feature: sdk.quality.steps
+intent: >-
+  Every case of this repository names a test that exists. The tests of the registries moved to
+  another crate and their case's step kept the old one: it matched no test, which passes. The
+  repository's own checks resolve the steps of its own cases now, so the move of a test fails until
+  its case names the new place.
+layer: gate
+source: { kind: probe, from: "tools/check-steps.mjs run on this repository", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/check-steps.test.mjs, -t, "resolves every reference of this repository"] }
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60

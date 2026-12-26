@@ -176,6 +176,11 @@ describe('check-steps', () => {
     ])
   })
 
+  it('resolves every reference of this repository, so a test that moves takes its case along', () => {
+    const own = path.resolve(path.dirname(tool), '..')
+    expect(checkSteps(own).findings).toEqual([])
+  }, 60_000)
+
   it('collects Rust test paths through modules, #[path], macros and nested inline modules', () => {
     const dir = repo(crate)
     expect(rustTests(dir, 'eng').tests.sort()).toEqual(
