@@ -37,6 +37,9 @@ const MAX_PAIRS: usize = 40_000;
 /// and as often what the file and the kit's writing have together.
 const MAX_COPIES: (usize, usize) = (1 << 20, 4);
 
+/// What is among the words and no letter is this and more.
+const SIGN: u32 = 0x8000_0000;
+
 /// The attribute with the prefixes of namespaces a reader may pass over, as the kits write it.
 const IGNORABLE: &str = "mc:Ignorable";
 
@@ -147,6 +150,8 @@ struct Says {
     words: Words,
     /// A sign stands before what is in it, with the value of this attribute where it names one.
     sign: Option<&'static str>,
+    /// It is the sign of the element of this name.
+    like: Option<&'static str>,
     /// A sign stands after what is in it.
     ends: bool,
     /// There is one of it at most among its siblings.
@@ -239,6 +244,10 @@ impl Grammar {
     pub fn signs(self, names: &'static str) -> Self {
         self.each(names, |says| says.sign = Some(""))
     }
+    /// Signs the kit reads as another and writes as that: a tab that says where it goes itself.
+    pub fn signs_like(self, names: &'static str, other: &'static str) -> Self {
+        self.each(names, |says| (says.sign, says.like) = (Some(""), Some(other)))
+    }
     /// Signs that differ by an attribute (the beginning and the end of a field).
     pub fn signs_by(self, names: &'static str, attribute: &'static str) -> Self {
         self.each(names, |says| says.sign = Some(attribute))
@@ -269,8 +278,9 @@ impl Grammar {
     pub fn identity(self, names: &'static str, child: &'static str, attribute: &'static str) -> Self {
         self.each(names, |says| says.identity = Some((child, attribute)))
     }
-    /// Elements the kit reads through and writes without where they stand around one `held`: a content
-    /// control around a cell. One stays around it, unless there are others beside it now.
+    /// Elements the kit reads through and writes without where they stand around one `held`, one in the
+    /// other: a content control around a cell, and in it what has the cell. They stay around it, unless
+    /// there are others beside it now.
     pub fn around(self, names: &'static str, held: &'static str) -> Self {
         self.each(names, |says| says.around = Some(held))
     }
@@ -403,10 +413,15 @@ pub fn merge(file: &str, base: &str, now: &str, leads: [&Leads; 3], grammar: &Gr
     if !named(&merged.text) {
         return Err(Odd::Names);
     }
-    // Where the file and the kit's reading of it have the same words, the new ones are the kit's.
+    // Where the file and the kit's reading of it have the same words, the new ones are the kit's; where
+    // they have as many, there are as many as the kit has.
     let words = |text| Side { text, grammar, leads: None, seen: Rc::default() }.all_words();
-    if words(&merged.text) != words(now) && words(file) == words(base) {
-        return Err(Odd::Words);
+    let (out, wanted) = (words(&merged.text), words(now));
+    if out != wanted {
+        let (theirs, was) = (words(file), words(base));
+        if theirs == was || (theirs.1 == was.1 && out.1 != wanted.1) {
+            return Err(Odd::Words);
+        }
     }
     Ok(merged)
 }
@@ -905,7 +920,7 @@ impl<'a> Side<'a> {
         let sign = |name: &str, more: &str| {
             let mut hash = Quick::default();
             (name, more).hash(&mut hash);
-            0x8000_0000 | (hash.finish() as u32 >> 1)
+            SIGN | (hash.finish() as u32 >> 1)
         };
         let mut open: Vec<(&str, Option<&Says>)> = Vec::new();
         let in_text = |open: &[(&str, Option<&Says>)]| open.last().is_some_and(|(_, says)| says.is_some_and(|says| says.words == Words::Text));
@@ -932,6 +947,7 @@ impl<'a> Side<'a> {
                         Words::Text | Words::Inside => {}
                     }
                     if let Some(by) = says.and_then(|says| says.sign) {
+                        let name = says.and_then(|says| says.like).unwrap_or(name);
                         take(sign(name, Attributes(attributes).find(|one| one.name == by).map_or("", |one| one.value)));
                     }
                     if !empty {
@@ -968,8 +984,20 @@ impl<'a> Side<'a> {
         hash.finish()
     }
 
-    fn all_words(&self) -> u64 {
-        self.sum(0, self.text.len())
+    /// The words of the whole part in one number, and how many there are.
+    fn all_words(&self) -> (u64, usize) {
+        let (mut hash, mut count) = (Quick::default(), 0);
+        self.words(0, self.text.len(), &mut |word| {
+            hash.write_u32(word);
+            count += 1;
+        });
+        (hash.finish(), count)
+    }
+
+    /// All text in an element, that of what counts as one sign too.
+    fn spelled(&self, tag: &Tag<'a>) -> String {
+        let pieces = Scan { text: self.text, at: tag.start, to: tag.end };
+        pieces.filter_map(|(_, piece)| if let Piece::Text(text) | Piece::Verbatim(text) = piece { Some(text) } else { None }).collect()
     }
 }
 
@@ -1514,7 +1542,7 @@ impl<'a> Merge<'a> {
                     before.any(|(_, piece)| matches!(piece, Piece::Open { attributes, .. } if Attributes(attributes).any(|one| declares(one.name))));
                 return (!own).then_some(one);
             }
-            self.grammar.of(one.name).filter(|says| says.kind == Kind::List)?;
+            self.grammar.of(one.name).filter(|says| says.around == Some(held))?;
             at = one;
         }
         None
@@ -1523,7 +1551,7 @@ impl<'a> Merge<'a> {
     /// An element of the file's around `held`, which the kit had as `base` and has as `now`.
     fn through(&mut self, file: &Tag<'a>, held: &Tag<'a>, base: &Tag<'a>, now: &Tag<'a>, out: &mut String) {
         let text = self.file.text;
-        let filled = self.base.sum(base.start, base.end) != self.now.sum(now.start, now.end);
+        let filled = self.base.sum(base.start, base.end) != self.now.sum(now.start, now.end) || self.base.spelled(base) != self.now.spelled(now);
         let mut done = file.lead;
         for (at, piece) in (Scan { text, at: file.start, to: held.start }) {
             let Piece::Open { name, .. } = piece else { continue };
@@ -1546,11 +1574,7 @@ impl<'a> Merge<'a> {
             let words = if self.single(tag.name) { 0 } else { side.sum(tag.start, tag.end) };
             (tag.name, words, told.contains(tag.name).then(|| side.identity(tag)).flatten())
         };
-        let mut a: Vec<_> = theirs.iter().map(|tag| key(&self.file, tag)).collect();
-        // One around an element of the kit's stands for that.
-        for (key, tag) in a.iter_mut().zip(theirs) {
-            key.0 = self.held(tag).map_or(key.0, |held| held.name);
-        }
+        let a: Vec<_> = theirs.iter().map(|tag| key(&self.file, tag)).collect();
         let b: Vec<_> = was.iter().map(|tag| key(&self.base, tag)).collect();
         let mut out = Vec::new();
         let (mut i, mut j) = (0, 0);
@@ -1727,20 +1751,25 @@ impl<'a> Merge<'a> {
     }
 
     /// An element of `now` that is a piece of what the file has as `theirs`, or was put together
-    /// from those: with the properties the file gives them that the kit does not know.
-    fn derived(&mut self, theirs: &[Tag<'a>], base: &Tag<'a>, now: &Tag<'a>, out: &mut String) {
+    /// from those: with the properties the file gives them that the kit does not know. `new`: it may be
+    /// none of theirs, and is none where the words are others.
+    fn derived(&mut self, theirs: &[Tag<'a>], base: &Tag<'a>, now: &Tag<'a>, new: bool, out: &mut String) {
         let head = self.grammar.of(now.name).and_then(|says| says.head);
         let of = |side: &Side<'a>, tag: &Tag<'a>| side.children(tag).into_iter().find(|child| Some(child.name) == head);
-        let letters = self.now.letters(now);
+        // The end of a paragraph is no word of a piece of it.
+        let words = |side: &Side<'a>, tag: &Tag<'a>| side.letters(tag).into_iter().filter(|word| !new || *word < SIGN).collect::<Vec<_>>();
+        let letters = words(&self.now, now);
         let holds = |a: &[u32], b: &[u32]| b.is_empty() || a.windows(b.len()).any(|there| there == b);
         // One with namespaces of its own keeps what is in it.
         let mut from = theirs.iter().filter(|tag| tag.name == now.name && !Attributes(tag.attributes).any(|one| declares(one.name)));
         let first = from.clone().next();
         let near = from.find(|tag| {
-            let own = self.file.letters(tag);
+            let own = words(&self.file, tag);
             !own.is_empty() && (holds(&own, &letters) || holds(&letters, &own))
         });
-        let Some((source, own)) = near.or(first).and_then(|tag| Some((tag, of(&self.file, tag)?))) else { return self.take_all(now, out) };
+        let Some((source, own)) = near.or(first.filter(|_| !new)).and_then(|tag| Some((tag, of(&self.file, tag)?))) else {
+            return self.take_all(now, out);
+        };
         if own.attributes.is_empty() && self.file.children(&own).is_empty() {
             return self.take_all(now, out);
         }
@@ -1860,7 +1889,7 @@ impl<'a> Merge<'a> {
                     let beside = [y.checked_sub(1), Some(y + 1)].into_iter().flatten().filter_map(|y| fate.from.get(y).copied().flatten());
                     let near = beside.filter(|x| !fate.same[*x] && was[*x].name == tag.name).find_map(|x| Some((x, of[x]?)));
                     match near {
-                        Some((x, chunk)) => self.derived(&theirs[chunk.file.clone()], &was[x], tag, out),
+                        Some((x, chunk)) => self.derived(&theirs[chunk.file.clone()], &was[x], tag, true, out),
                         None => self.take_all(tag, out),
                     }
                 }
@@ -1889,7 +1918,7 @@ impl<'a> Merge<'a> {
                             None => self.element(&theirs[i], &was[x], tag, out),
                         }
                     } else {
-                        self.derived(&theirs[chunk.file.clone()], &was[x], tag, out);
+                        self.derived(&theirs[chunk.file.clone()], &was[x], tag, false, out);
                     }
                 }
             }

@@ -4,12 +4,13 @@ use super::*;
 fn grammar() -> Grammar {
     Grammar::new()
         .lists("w:document w:body w:p w:r w:tbl w:tr w:tc w:sdt w:sdtContent")
-        .around("w:sdt", "w:tc")
+        .around("w:sdt w:sdtContent", "w:tc")
         .spent("w:hint")
         .last("w:ext")
         .props("w:styles w:style w:pPr w:rPr w:sectPr")
         .text("w:t")
         .signs("w:tab")
+        .signs_like("w:ptab", "w:tab")
         .objects("w:drawing")
         .ends("w:p w:tr w:tc")
         .silent("w:pPr w:rPr w:sdtPr")
@@ -639,6 +640,11 @@ fn nothing_is_put_around_a_cell_that_did_not_stand_in_it() {
     assert!(!out.contains("w:sdt") && out.contains("A9") && out.contains(&own_cell("C3")), "{out}");
     // The cell stands elsewhere, with what is around it.
     assert_eq!(merged(&file, &base, &kit(&["B2", "C3", "A1"])), row(&[own_cell("B2"), own_cell("C3"), control("", &own_cell("A1"))]));
+    // One around a row is none around the cell in it.
+    let rows = |cells: &[&str]| format!("<w:tbl>{}</w:tbl>", cells.iter().map(|text| format!("<w:tr>{}</w:tr>", cell(text))).collect::<String>());
+    let own = rows(&["A", "A"]).replacen("<w:tr>", "<w:sdt><w:sdtContent><w:tr>", 1).replacen("</w:tr>", "</w:tr></w:sdtContent></w:sdt>", 1);
+    let bold = |text: &str| text.replacen("<w:t>", "<w:rPr><w:b/></w:rPr><w:t>", 1);
+    assert_eq!(merged(&own, &own, &bold(&own)), bold(&own));
     // It is around two cells, or brings a namespace.
     let two = row(&[control("", &(own_cell("A1") + &own_cell("B2"))), own_cell("C3")]);
     let other = file.replace("<w:sdtPr>", "<w:sdtPr xmlns:q=\"W\">");
@@ -646,4 +652,39 @@ fn nothing_is_put_around_a_cell_that_did_not_stand_in_it() {
         let out = merged(&file, &base, &kit(&["A9", "B2", "C3"]));
         assert_eq!((out.contains("w:sdt"), out.matches("<w:tc").count(), out.contains("A9")), (false, 3, true), "{out}");
     }
+}
+
+#[test]
+fn a_sign_the_kit_writes_as_another_is_written_once() {
+    let run = |inside: &str| format!("<w:r>{inside}</w:r>");
+    let (left, middle) = ("<w:t>Left</w:t>", "<w:rPr><w:i/></w:rPr><w:t>Middle</w:t>");
+    let file = format!("<w:p>{}{}{}</w:p>", run(left), run("<w:ptab w:to=\"margin\"/>"), run(middle));
+    let base = format!("<w:p>{}{}</w:p>", run(&format!("{left}<w:tab/>")), run(middle));
+    assert_eq!(merged(&file, &base, &base.replace("Middle", "Right")), file.replace("Middle", "Right"));
+    // Bold parts the run in two: there is one tab still.
+    let bold = "<w:rPr><w:b/></w:rPr>";
+    let now = format!("<w:p>{}{}{}</w:p>", run(&format!("{bold}{left}")), run("<w:tab/>"), run(middle));
+    let out = merged(&file, &base, &now);
+    assert_eq!(out.matches("tab").count(), 1, "{out}");
+    assert!(out.contains(&run(&format!("{bold}{left}"))), "{out}");
+}
+
+#[test]
+fn a_part_with_more_words_than_the_kit_has_is_left_to_it() {
+    // The grammar does not know the file's sign for the kit's: they are as many, and not the same.
+    let grammar = grammar().signs("w:cr w:br");
+    let part = |runs: &str| document(&format!("<w:p>{runs}</w:p>"));
+    let file = part("<w:r><w:t>Cost</w:t></w:r><w:r><w:cr/></w:r>");
+    let base = part("<w:r><w:t>Cost</w:t><w:br/></w:r>");
+    let now = part("<w:r><w:rPr><w:b/></w:rPr><w:t>Cost</w:t></w:r><w:r><w:br/></w:r>");
+    let none = Leads::new();
+    assert_eq!(merge(&file, &base, &now, [&none, &none, &none], &grammar), Err(Odd::Words));
+}
+
+#[test]
+fn what_is_new_beside_a_changed_one_has_nothing_of_it() {
+    let now = BASE.replace("<w:p><w:pPr><w:jc", "<w:p><w:r><w:t>Harbour</w:t></w:r></w:p><w:p><w:pPr><w:jc").replace("Two", "Twice");
+    let out = merged(FILE, BASE, &now);
+    assert!(out.contains("<w:p><w:r><w:t>Harbour</w:t></w:r></w:p>"), "{out}");
+    assert_eq!(out.matches("<w:own/>").count(), 1, "{out}");
 }
