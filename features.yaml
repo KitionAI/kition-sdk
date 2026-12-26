@@ -1964,6 +1964,7 @@ features:
       - regressions/issue-ci-binary-layout
       - regressions/issue-expected-folder-rename
       - regressions/issue-failed-run-loses-agent-undo
+      - regressions/issue-host-change-in-person-undo
     since: "2026-11-16"
   - id: sdk.quality.sync
     title: The quality reference, CODEOWNERS block and Stop hook are generated into every repository from templates, with each repository's pre-finish check, where its full checks run, its owner and (where the community data does not give it) its name kept in one table, so the sync needs no flag, names an AGENTS.md or CLAUDE.md left behind, and warns about the repository's own text that contradicts the rules

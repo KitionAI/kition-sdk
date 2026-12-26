@@ -2093,8 +2093,8 @@ impl Kit {
             }
             _ => None,
         };
-        // A host's change (origin system) is no undo step; this kit keeps whole texts as its undo
-        // steps, so the earlier steps go too, rather than an undo taking the host's change back.
+        // A host's change (origin system) is no undo step. This kit keeps whole texts as its undo
+        // steps, so the change is made in each of them too: an undo of the person's then keeps it.
         let system = params.origin == kition_kit_process_protocol::types::Origin::System;
         let state = self.with_document(&params.document_id, |document| {
             if document.read_only {
@@ -2152,7 +2152,18 @@ impl Kit {
                 _ => return Err(RpcError::kit(ErrorReason::CommandDisabled)),
             }
             if system {
-                document.history.clear();
+                document.history.pop();
+                let (at, text) = (params.params.get("at").and_then(Value::as_u64), appended.as_deref().unwrap_or_default());
+                for kept in &mut document.history {
+                    match (params.command.as_str(), at.and_then(|at| usize::try_from(at).ok())) {
+                        ("text.clear", _) => kept.clear(),
+                        ("text.insert", Some(at)) => {
+                            let byte = kept.char_indices().nth(at).map_or(kept.len(), |(byte, _)| byte);
+                            kept.insert_str(byte, text);
+                        }
+                        _ => kept.push_str(text),
+                    }
+                }
             }
             // An undo back to the text the file holds leaves the document clean.
             document.dirty = params.command != "edit.undo" || document.saved.as_deref() != Some(document.text.as_str());

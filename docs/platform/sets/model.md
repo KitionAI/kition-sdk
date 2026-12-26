@@ -564,6 +564,9 @@ format page.
   later writes to the same register, and an undo of an agent's step keeps
   the person's later typing. Undo groups (M12) span both scopes, so the
   steps of one agent run made inside a group undo as one agent step.
+  A change of no scope leaves every scope's undo and redo steps as they are.
+  A kit MUST NOT count one as the person's: after a host's change (`system`)
+  the person's Undo takes back the person's own last step.
 - **M12b** *(1.1) Undo groups across imported changes.* A person's undo
   group stays one undo step when imported changes arrive while it is open,
   also when they touch what the group changed: one Undo takes back all of

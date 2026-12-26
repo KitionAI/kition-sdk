@@ -54,6 +54,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   save has no unsaved changes, and each command is an undo step of its own, so after a failed `<prefix>_run` the
   agent's `edit.undo` still takes back the call before it. A kit that compares revisions instead of what it saved
   lost those steps with every failed call and fails the check now.
+- The same phase checks that a host's change (origin `system`) is no undo step: the person's Undo and Redo offer what
+  they offered before it, and nobody's undo takes it back. Kits that counted it as the person's fail the check now.
 
 ## 0.2.2026122615
 
