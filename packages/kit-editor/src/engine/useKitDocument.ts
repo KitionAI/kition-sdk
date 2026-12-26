@@ -977,15 +977,17 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    * Writes the document back to its workspace file, with what is held (`hold`). A save nobody asked
    * for (`auto`) leaves that as it is. Answers whether the document data is kept too: false while a
    * commit did not keep it (`dataUnkept`), which the next save tries again. Of a commenter's
-   * document, which is not saved, it writes the comments a write did not keep.
+   * document, which is not saved, it writes the comments a write did not keep. `always` writes also
+   * when a save under way leaves nothing to write: the host's `document/save`, which may have
+   * another place for the bytes (its Save As).
    */
-  const save = useCallback(async ({ auto = false }: { auto?: boolean } = {}): Promise<boolean> => {
+  const save = useCallback(async ({ auto = false, always = false }: { auto?: boolean; always?: boolean } = {}): Promise<boolean> => {
     if (keepsComments && unkeptNow.current) {
       await commentsWritten.current()
       return !unkeptNow.current
     }
     if (!auto) await Promise.all([...holds.current].map((finish) => finish().catch((error: unknown) => console.warn('[kit] what was held is not in the document', error))))
-    await saveWith()
+    await saveWith(undefined, always)
     return !unkeptNow.current
   }, [keepsComments, saveWith])
   /**

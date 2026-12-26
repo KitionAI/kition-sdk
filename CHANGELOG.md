@@ -176,6 +176,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   read as saved until the write was answered, and closing it left the edit in the file.
 - A save that waited for another one asks for the file before it says that nothing is left to write: a file another
   program replaced meanwhile is a changed file. It answered that the document was saved.
+- The host's `document/save` always sends a `host/write`, also when an autosave under way leaves nothing to write: a
+  host's Save As gives those bytes another place.
 - In a document a person may only comment on, their agent's `comment.add` takes `on`, `part` and the agent's own
   selection. They were dropped, and the comment had no place or the person's.
 - What a person types while an agent's step only reads stays theirs: the step answered `changed: true`, and the

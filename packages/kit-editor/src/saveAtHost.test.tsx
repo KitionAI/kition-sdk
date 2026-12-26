@@ -226,4 +226,16 @@ describe('a save that waited for another one', () => {
     expect(disk.content).toBe('of another program')
     expect(kit().conflict).toBe(true)
   })
+
+  // regressions/issue-host-save-always-writes
+  it("writes when the host asked for it: the host may have another place for the bytes (Save As)", async () => {
+    const { disk, hostPeer, first, release } = await writing()
+    await act(async () => {
+      const second = hostPeer.request('document/save', {})
+      release()
+      await first
+      expect(await second).toMatchObject({ saved: true })
+    })
+    expect(disk.writes).toEqual(['edit.one', 'edit.one'])
+  })
 })

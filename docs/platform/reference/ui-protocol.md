@@ -199,8 +199,10 @@ Answers `{ "dirty": bool, "revision": number, "title": string }`.
 
 The kit saves as its own Save does (through `host/write`) and answers
 `{ "saved": bool, "version": string | null }`. Hosts send it when the person
-closes a tab with unsaved work and chooses Save. A read-only document refuses
-it (`-32000`, `error.data.reason` `read-only`).
+closes a tab with unsaved work and chooses Save, and for a Save As of its own,
+which gives the bytes another place. So the kit always sends a `host/write` for
+it, also when another save under way has just put the same bytes in the file. A
+read-only document refuses it (`-32000`, `error.data.reason` `read-only`).
 
 ### `document/fileChanged` (notification)
 
