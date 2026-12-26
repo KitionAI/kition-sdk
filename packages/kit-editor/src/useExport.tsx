@@ -16,7 +16,8 @@
  *   `{ finished, progress?, phrase?, result?, error? }`, `progress` from 0 to 1, `result` the
  *   answer a short export gives); Stop calls `exportCancel(job)`. A kit whose export does not fit
  *   passes `run`, which gets the same progress callback and an `AbortSignal`.
- * - The last values are kept per kit and offered next time (CM-F10).
+ * - The last values are kept per kit and offered next time (CM-F10), each number within the limits
+ *   its field has now (`withinLimits`): the values shown are those exported.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FileOutputIcon } from '@kition/tessera/icons/react'
@@ -68,8 +69,9 @@ export type ExportOptions = {
   /** Buttons beside Export (a render queue's "Add to Queue"), given the format, the scope and the values. */
   extraActions?: ExportDialogProps['extraActions']
   /**
-   * Values per format, applied when the person picks that format for the parameters it has no
-   * value for; and a choice value the new format's field does not offer goes back to its default.
+   * Values per format, applied when the dialog opens on that format or the person picks it, for the
+   * parameters it has no value for (the person's last values go first); and a choice value the
+   * format's field does not offer goes back to its default.
    */
   formatDefaults?: ExportDialogProps['formatDefaults']
   /** Named sizes for the combined width and height control. */
@@ -240,6 +242,54 @@ export function exportParams(value: ExportValue, options: { fields: readonly Exp
   return params
 }
 
+/** `entry` within a field's limits (the dialog's own where the field names none); `undefined` for a field that holds no number. */
+function limited(field: ExportField, entry: number): number | undefined {
+  const within = (min: number, max: number, number = entry) => Math.min(max, Math.max(min, number))
+  switch (field.kind) {
+    case 'number': return within(field.min ?? -Infinity, field.max ?? Infinity)
+    case 'scale': return within(field.min ?? 0.01, field.max ?? 32)
+    case 'size': return within(field.min ?? 1, field.max ?? 100000, Math.round(entry))
+    case 'slider': {
+      const [min, max, step] = [field.min ?? 0, field.max ?? 100, field.step && field.step > 0 ? field.step : 1]
+      return within(min, max, Number((min + Math.round((entry - min) / step) * step).toFixed(10)))
+    }
+    default: return undefined
+  }
+}
+
+/**
+ * `value` with every number inside its field's limits: one kept from another document's export, or
+ * typed before the limit fell, comes to the limit, and what is no number leaves its field to the
+ * default. The dialog would go on showing such a value and export the default in its place. A size
+ * over the limit keeps its proportions. `fieldsFor` is asked again after a change, since a kit's
+ * fields may depend on the values. Answers `value` itself when nothing is outside.
+ */
+export function withinLimits(value: ExportValue, fieldsFor: (value: ExportValue) => readonly ExportField[]): ExportValue {
+  let held = value
+  // Not without end, should a kit's limits chase each other.
+  for (let round = 0; round < 8; round += 1) {
+    const fields = fieldsFor(held)
+    const next: ExportValue = { ...held }
+    for (const field of fields) {
+      if (field.formats && !field.formats.includes(held.format)) continue
+      const names = field.kind === 'size' ? [field.widthName ?? 'width', field.heightName ?? 'height'] : [field.name]
+      const sides = names.map((name) => held[name])
+      const over = field.kind === 'size' && field.linked !== false && sides.every((side) => typeof side === 'number' && side > 0) ? Math.min(1, (field.max ?? 100000) / Math.max(...(sides as number[]))) : 1
+      names.forEach((name, index) => {
+        const entry = sides[index]
+        if (entry === undefined || entry === null || entry === '') return
+        const kept = limited(field, typeof entry === 'number' && Number.isFinite(entry) ? entry * over : NaN)
+        if (kept === undefined || kept === entry) return
+        if (Number.isNaN(kept)) delete next[name]
+        else next[name] = kept
+      })
+    }
+    if (Object.keys(held).every((name) => Object.is(next[name], held[name]))) return held
+    held = next
+  }
+  return held
+}
+
 function fromBase64(text: string) {
   const binary = atob(text)
   const bytes = new Uint8Array(binary.length)
@@ -398,8 +448,10 @@ export function useExport(options: ExportOptions = {}): ExportController {
 
   const allScopes = options.scopes ?? []
   const [isOpen, setOpen] = useState(false)
-  const [value, setValue] = useState<ExportValue>({ format: '' })
+  const [entered, setValue] = useState<ExportValue>({ format: '' })
   const [scope, setScope] = useState<string | undefined>(undefined)
+  // Drawn, previewed and exported alike, also when a limit falls while the dialog is open.
+  const value = useMemo(() => (isOpen ? withinLimits(entered, (next) => fieldsFor(next, scope)) : entered), [entered, fieldsFor, isOpen, scope])
   const [status, setStatus] = useState<ExportState>({ status: 'idle' })
   /** The scopes offered for a format: those without `formats`, and those that name it. */
   const scopesFor = (format: string) => allScopes.filter((item) => !item.formats || item.formats.includes(format))
@@ -425,17 +477,26 @@ export function useExport(options: ExportOptions = {}): ExportController {
     const stored = readStored(kit)
     const known = (id: string | undefined) => (id && formats.some((item) => item.id === id) ? id : undefined)
     const format = known(start.format) ?? known(stored?.value.format) ?? formats[0].id
-    setValue({ ...(stored?.value ?? {}), ...(latest.current.formatDefaults?.[format] ?? {}), ...(start.values ?? {}), format })
     const scopes = (latest.current.scopes ?? []).filter((item) => !item.formats || item.formats.includes(format))
     const kitDefault = latest.current.defaultScope
     const wanted = start.scope ?? stored?.scope ?? (typeof kitDefault === 'function' ? kitDefault() : kitDefault)
-    setScope(scopes.find((item) => item.id === wanted && !item.disabled)?.id ?? scopes.find((item) => !item.disabled)?.id)
+    const scope = scopes.find((item) => item.id === wanted && !item.disabled)?.id ?? scopes.find((item) => !item.disabled)?.id
+    // As on a change of format: the person's last values first, then the format's defaults for what they
+    // have none for, and for a choice that is not offered (any more).
+    const defaults = latest.current.formatDefaults?.[format] ?? {}
+    const values: ExportValue = { ...defaults, ...(stored?.value ?? {}), ...(start.values ?? {}), format }
+    for (const field of fieldsFor(values, scope)) {
+      const offers = (entry: unknown) => field.kind === 'choice' && field.options.some((option) => option.value === String(entry))
+      if (field.kind === 'choice' && !offers(values[field.name]) && offers(defaults[field.name])) values[field.name] = defaults[field.name]
+    }
+    setValue(values)
+    setScope(scope)
     setStatus({ status: 'idle' })
     clearedChoices.current.clear()
     editedStem.current = undefined
     setDestination(null)
     setOpen(true)
-  }, [denied, formats, kit])
+  }, [denied, fieldsFor, formats, kit])
   const close = useCallback(() => {
     running.current?.abort()
     running.current = null
@@ -447,7 +508,7 @@ export function useExport(options: ExportOptions = {}): ExportController {
 
   const canChoose = isOpen && available && host.kitFiles?.canPick
   const chosen = scopes.find(item => item.id === scope)
-  const needsFolder = unexpectedBatch?.value === value && unexpectedBatch.scope === scope
+  const needsFolder = unexpectedBatch?.value === entered && unexpectedBatch.scope === scope
   // Keep a choice the dialog cleared empty when resolving the picker and the engine parameters.
   const paramsFor = (submitted: ExportValue) => {
     const fields = fieldsFor(value, scope).filter(field => {
@@ -506,7 +567,7 @@ export function useExport(options: ExportOptions = {}): ExportController {
       if (controller.signal.aborted) throw abortError()
       if (!files.length) throw new Error('the export made no file')
       if (destination?.kind === 'file' && files.length > 1) {
-        setUnexpectedBatch({ value, scope })
+        setUnexpectedBatch({ value: entered, scope })
         throw new Error(t('commonExportChooseFolder'))
       }
       const named = files.map(file => {

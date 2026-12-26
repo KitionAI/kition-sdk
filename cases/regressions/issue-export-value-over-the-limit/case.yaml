@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-export-value-over-the-limit
+feature: sdk.editor.export
+intent: >-
+  The export dialog keeps the last values. Where a number is over the limit of the document that is
+  open now, or a limit falls while the dialog is open, it showed the old number and exported the
+  default. The number comes to the limit now, and what it shows is what it exports. A format's own
+  defaults no longer go over the person's last values.
+layer: gate
+source: { kind: issue, from: "the movie export of Kition HTML", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useExport.test.tsx, -t, "over the limit|its limit falls|last values before"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60

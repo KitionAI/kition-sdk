@@ -208,7 +208,8 @@ shared editor without reading its source:
   The shortcut is Mod+Shift+E. The top bar has no export button, and a kit
   does not place export buttons of its own.
 - **CM-F10** The dialog keeps the person's last values per kit and offers
-  them next time.
+  them next time. A number over the limit its option has now comes to that
+  limit, also while the dialog is open: what the dialog shows is what it exports.
 - **CM-F11** The destination is the document's folder unless the person
   chooses another through the host picker (CM-H1). Choose… asks for a file for a single
   output and a folder for several. The kit declares multi-file scopes and sequences from the

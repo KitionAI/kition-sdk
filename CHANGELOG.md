@@ -15,6 +15,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A kit sets how many undo steps are kept, 100 until it does: `KdmState::set_undo_limit` (`KitSession::set_undo_limit`).
 - An editor has its command list with the document (`KitEngine.commandList`): the command bar, the menus and the
   shortcuts were empty for a moment after opening.
+- The export dialog brings a number that is over its limit to the limit, one it kept from another document too, and
+  exports what it shows; it showed such a number and exported the default. `formatDefaults` no longer goes over the
+  person's last values.
+- A command's parameter notation with a second object that is no form of the parameters (`{…} + {…}`), or with brackets
+  that do not close, is a problem of the command (`testing::check_commands`); the object was dropped and nothing said so.
+  A note between two forms (`{…} (bisect) | {…}`) no longer hides the forms after it.
 - `kition agent add` run by a `kition` that Kition Desktop put in the Kition home (`desktop/bin/<version>/`) registers
   the path beside the versions, `desktop/bin/kition`, so the agent still starts `kition` when Kition Desktop brings
   another one.

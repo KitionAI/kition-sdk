@@ -530,8 +530,9 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     'kit'` keeps the panel as it is when a marker is pressed: `markerProps(id, { rects })` then
     carries `renderThread`, the thread beside the marker. The comment box sends on Mod+Enter.
   - Export: `exportOptions.defaultScope` may be a function (of the selection),
-    `extraActions` draws buttons beside Export, `formatDefaults` gives each format's own values (a
-    valid choice survives a format change, and an invalid one uses a valid format default or clears); `useExport().open({ format,
+    `extraActions` draws buttons beside Export, `formatDefaults` gives each format's own values, for what the
+    person's last values do not say (a valid choice survives a format change, and an invalid one uses
+    a valid format default or clears); `useExport().open({ format,
     scope, values })` starts the dialog there. A schema's `width` and `height` are one `size`
     field; a numeric `enum` is a choice whose value goes back as a number; a number with no default
     may be cleared. A running export stops, and writes nothing, when the host hides or denies

@@ -38,7 +38,8 @@ pub struct Conversion {
     /// marks required. In the notation's order.
     pub required: Vec<String>,
     /// The top-level entries the notation gives no key the parser can read (`id?/ids?`, where
-    /// `id?, ids?` was meant), each as written: the schema has no parameter for them, so
+    /// `id?, ids?` was meant), and an object after the first that `|` does not join (`+ {…}`), each
+    /// as written: the schema has no parameter for them, so
     /// [`refuse_unknown`] refuses a call that passes one. [`crate::testing::check_commands`] names
     /// each as a problem of its command.
     pub unreadable: Vec<String>,
@@ -64,7 +65,7 @@ impl Conversion {
 /// not an object of parameters at all (prose, or unbalanced brackets); such a command stays off
 /// the agent's tool list.
 pub fn from_kit_params(text: &str) -> Result<Conversion, String> {
-    let forms = alternative_objects(text.trim())?;
+    let (forms, dropped) = alternative_objects(text.trim())?;
     let mut schema = Map::new();
     let mut precise = 0;
     let mut required = Vec::new();
@@ -72,22 +73,44 @@ pub fn from_kit_params(text: &str) -> Result<Conversion, String> {
     for body in &forms {
         precise += convert_object(body, forms.len() > 1, &mut schema, &mut required, &mut unreadable);
     }
+    unreadable.extend(dropped.map(str::to_owned));
     let properties = schema.len();
     Ok(Conversion { schema: Value::Object(schema), properties, precise: precise.min(properties), required, unreadable })
 }
 
 /// `{"hidden":[label]}|{"color":label}`: a command that takes one of several whole forms. Every
 /// form's keys are parameters (none required, since each belongs to one form), so a call in any
-/// form passes `refuse_unknown`. Text after the last form (`=description`) is ignored, as before.
-fn alternative_objects(text: &str) -> Result<Vec<&str>, String> {
+/// form passes `refuse_unknown`. A form may have a note after it (`{start, end} (bisect) | {id}`),
+/// and text after the last one (`=description`, `→ {index}`) is ignored. An object that follows with
+/// another sign or none (`{…} + {…}`) is no form: it is answered apart, as written, for
+/// [`Conversion::unreadable`].
+fn alternative_objects(text: &str) -> Result<(Vec<&str>, Option<&str>), String> {
     let mut forms = vec![leading_object(text)?];
     let mut rest = text;
-    while let Some(after) = rest.strip_prefix('{').and_then(|_| object_end(rest)).map(|end| rest[end..].trim_start()) {
-        let Some(next) = after.strip_prefix('|').map(str::trim_start).filter(|next| next.starts_with('{')) else { break };
+    while let Some(end) = rest.strip_prefix('{').and_then(|_| object_end(rest)) {
+        let after = after_notes(&rest[end..]);
+        let next = after.strip_prefix(['|', '+', '&', ',', ';']).unwrap_or(after).trim_start();
+        if !next.starts_with('{') {
+            break;
+        }
+        if !after.starts_with('|') {
+            let before = after.len() - next.len();
+            return Ok((forms, Some(&after[..before + object_end(next).unwrap_or(next.len())])));
+        }
         forms.push(leading_object(next)?);
         rest = next;
     }
-    Ok(forms)
+    Ok((forms, None))
+}
+
+/// `text` after the notes in parentheses it starts with.
+fn after_notes(text: &str) -> &str {
+    let mut rest = text.trim_start();
+    while rest.starts_with('(') {
+        let Some(end) = object_end(rest) else { break };
+        rest = rest[end..].trim_start();
+    }
+    rest
 }
 
 /// The byte index just past the `}` closing the object `text` starts with.
@@ -1565,6 +1588,28 @@ mod tests {
             "",
         ] {
             assert_eq!(from_kit_params(readable).unwrap().unreadable, Vec::<String>::new(), "{readable}");
+        }
+    }
+
+    // regressions/issue-second-object-in-param-notes: an object after the first that is no form of
+    // the parameters is listed, not dropped; a note between two forms does not end them.
+    #[test]
+    fn a_second_object_is_a_form_or_is_listed_as_written() {
+        let keys = |converted: &Conversion| converted.schema.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        for (text, listed) in [
+            (r#"{"x":bool} + {"opacity":0..1=1,"name":str?}"#, r#"+ {"opacity":0..1=1,"name":str?}"#),
+            (r#"{"x":bool} {"name":str?} (the layer's)"#, r#"{"name":str?}"#),
+            (r#"{"x":bool} (as move), {"name":str?} → {id}"#, r#", {"name":str?}"#),
+        ] {
+            let converted = from_kit_params(text).unwrap();
+            assert_eq!((keys(&converted), converted.unreadable), (vec!["x".to_owned()], vec![listed.to_owned()]), "{text}");
+        }
+        let forms = from_kit_params("{vertex, start, end} (bisect) | {id, distance, side} | {id, through} (offset)").unwrap();
+        assert_eq!(keys(&forms), ["distance", "end", "id", "side", "start", "through", "vertex"]);
+        assert!(forms.unreadable.is_empty() && forms.required.is_empty(), "{forms:?}");
+        for described in ["{a, b} → {index}", "{a, b}=the size", "{a, b} ({a} alone measures)", "{a, b} answers {count}, or {}"] {
+            let converted = from_kit_params(described).unwrap();
+            assert_eq!((keys(&converted), converted.unreadable), (vec!["a".to_owned(), "b".to_owned()], Vec::new()), "{described}");
         }
     }
 

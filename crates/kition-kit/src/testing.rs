@@ -382,8 +382,11 @@ const MIN_DESCRIPTION_WORDS: usize = 4;
 ///   ([`crate::schema::check_targets`]);
 /// - a command whose schema comes from its `params` notation ([`crate::KitCommand::with_kit_schema`])
 ///   has no entry there without a key the notation reads ([`crate::schema::Conversion::unreadable`]):
-///   such an entry (`id?/ids?` for `id?, ids?`, `deviceFrame? bool` for `deviceFrame?: bool`) gives
-///   the schema no parameter, so [`crate::schema::refuse_unknown`] refuses the call that passes it.
+///   such an entry (`id?/ids?` for `id?, ids?`, `deviceFrame? bool` for `deviceFrame?: bool`, all of
+///   the second object of `{…} + {…}`) gives the schema no parameter, so
+///   [`crate::schema::refuse_unknown`] refuses the call that passes it;
+/// - a notation in braces converts: one whose brackets do not close gives the command no schema, and
+///   no agent would be offered it.
 ///
 /// Returns every problem, one line each. A kit runs it from its own tests:
 ///
@@ -446,7 +449,15 @@ pub fn check_commands(commands: &[crate::KitCommand], no_output: &[(&str, &str)]
 /// The problem of a command whose schema comes from its `params` notation and whose notation has
 /// entries with no key the parser reads ([`check_commands`]), naming the command and each entry.
 fn unreadable_notes(command: &crate::KitCommand) -> Option<String> {
-    let converted = crate::schema::from_kit_params(command.params.as_deref()?).ok()?;
+    let text = command.params.as_deref()?;
+    let converted = match crate::schema::from_kit_params(text) {
+        Ok(converted) => converted,
+        Err(why) if command.schema.is_none() && text.trim_start().starts_with('{') => {
+            return Some(format!("{}: the parameter notation does not convert, so no agent is offered the command: {why}", command.id));
+        }
+        // Prose for people: the command is kept off agents' lists on purpose.
+        Err(_) => return None,
+    };
     let schema = command.schema.as_ref()?;
     if converted.unreadable.is_empty() || (*schema != converted.schema && *schema != converted.required_schema()) {
         return None;
@@ -1044,6 +1055,14 @@ mod command_tests {
                     .to_owned()
             ]
         );
+        // regressions/issue-second-object-in-param-notes: neither is a second object, nor a notation
+        // that does not convert at all.
+        let noted = |params: &str| KitCommand { schema: None, params: Some(params.into()), ..copy.clone() }.with_kit_schema();
+        let problems = check_commands(&[noted("{ids?} + {name?: str}")], &[]).unwrap_err();
+        assert!(problems.len() == 1 && problems[0].starts_with("fill.copy: ") && problems[0].contains("`+ {name?: str}`"), "{problems:?}");
+        let problems = check_commands(&[noted("{ids?, name?: [str}")], &[]).unwrap_err();
+        assert!(problems.len() == 1 && problems[0].contains("does not convert") && problems[0].contains("unbalanced brackets"), "{problems:?}");
+        assert_eq!(check_commands(&[noted("opens a dialog")], &[]), Ok(()), "prose is no notation");
         // Opted in to required parameters, the schema still comes from the notation.
         let mut required = KitCommand { schema: None, notation_required: true, ..copy.clone() }.with_kit_schema();
         assert_eq!(check_commands(std::slice::from_ref(&required), &[]).unwrap_err().len(), 1);

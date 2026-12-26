@@ -2,7 +2,7 @@
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { toast } from '@kition/tessera/ui'
+import { toast, writeKitStore, type ExportField, type ExportValue } from '@kition/tessera/ui'
 import { KIT_UI_PROTOCOL, KitPeer, type HostPeer } from '@kition/kit-ui-protocol'
 import { KIT_UI_CATALOGS, KitEditorProvider, useKitEditorState, type KitEditor, type KitSession } from './editor'
 import { EditorFrame } from './frame/EditorFrame'
@@ -11,7 +11,7 @@ import { EMPTY_UI_CONFIG } from './uiConfig'
 import { createUiStore } from './uiStore'
 import { connectHost, type HostConnection } from './host'
 import type { KitCommand } from './engine/kitModule'
-import { exportFields, exportParams, exportedFiles, parameterFormats, useExport as useExportHook, type ExportOptions } from './useExport'
+import { exportFields, exportParams, exportedFiles, parameterFormats, useExport as useExportHook, withinLimits, type ExportOptions } from './useExport'
 import { fileMenu, fileTab } from './fileMenu'
 import type { FrameTab } from './frame/menus'
 
@@ -891,6 +891,69 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
     click(byTestId('k-export-dialog-choose'))
     await flush()
     expect(pick).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'save', suggestedName: 'Plan.pdf' }))
+  })
+
+  /** The number the field shows, and the parameters an export then sends. */
+  const shownAndSent = async (fake: ReturnType<typeof fakeEditor>, field: string) => {
+    const shown = (byTestId(`k-export-dialog-field-${field}-input`) as HTMLInputElement).value
+    fake.run.mockClear()
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    const [, params] = fake.run.mock.calls[0]! as unknown as [string, Record<string, unknown>]
+    return [Number(shown), params[field]]
+  }
+  const remember = (value: Record<string, unknown>) => writeKitStore('kit.test', 'export', { value })
+
+  // regressions/issue-export-value-over-the-limit
+  it('exports the number it shows when the one kept from last time is over the limit here', async () => {
+    const movie = command('file.export', { duration: { type: 'integer', minimum: 1, maximum: 5000, default: 1000 }, quality: { type: 'integer', default: 90 } })
+    const fake = fakeEditor({ commands: [movie] })
+    remember({ format: 'png', duration: 30_000, quality: 250 })
+    render(frame(fake.editor))
+    openExport()
+    expect(await shownAndSent(fake, 'duration')).toEqual([5000, 5000])
+    remember({ format: 'png', duration: 30_000, quality: 250 })
+    openExport()
+    expect(await shownAndSent(fake, 'quality')).toEqual([100, 100])
+  })
+
+  it('brings a number down when its limit falls while the dialog is open', async () => {
+    const movie = command('file.export', { duration: { type: 'integer', minimum: 1, maximum: 5000, default: 1000 }, rate: { type: 'string', enum: ['low', 'high'], default: 'low' } })
+    const fake = fakeEditor({ commands: [movie] })
+    remember({ format: 'png', duration: 4000 })
+    // This kit takes a shorter time at the high rate.
+    render(frame(fake.editor, { fields: (value, _scope, fields) => fields.map((field) => (field.kind === 'number' && value.rate === 'high' ? { ...field, max: 1500 } : field)) }))
+    openExport()
+    expect((byTestId('k-export-dialog-field-duration-input') as HTMLInputElement).value).toBe('4000')
+    const rate = byTestId('k-export-dialog-field-rate') as HTMLSelectElement
+    act(() => { rate.value = 'high'; rate.dispatchEvent(new Event('change', { bubbles: true })) })
+    expect(await shownAndSent(fake, 'duration')).toEqual([1500, 1500])
+  })
+
+  it('keeps the proportions of a size over the limit, and asks again for limits that depend on the values', () => {
+    const size: ExportField = { name: 'size', label: 'Size', kind: 'size', max: 4000 }
+    expect(withinLimits({ format: 'png', width: 8000, height: 2000 }, () => [size])).toEqual({ format: 'png', width: 4000, height: 1000 })
+    expect(withinLimits({ format: 'png', width: 8000, height: 2000 }, () => [{ ...size, linked: false }])).toEqual({ format: 'png', width: 4000, height: 2000 })
+    const inside: ExportValue = { format: 'png', width: 800, height: 200 }
+    expect(withinLimits(inside, () => [size])).toBe(inside)
+    // No more than 100 pictures: a lower rate leaves room for a longer time.
+    const pictures = (value: ExportValue): ExportField[] => [
+      { name: 'fps', label: 'Rate', kind: 'number', max: 50 },
+      { name: 'seconds', label: 'Time', kind: 'number', max: Math.floor(100 / Number(value.fps)) },
+    ]
+    expect(withinLimits({ format: 'gif', fps: 100, seconds: 9 }, pictures)).toEqual({ format: 'gif', fps: 50, seconds: 1 })
+    expect(withinLimits({ format: 'gif', fps: 'fast', seconds: 1 }, () => pictures({ format: 'gif', fps: 10 }))).toEqual({ format: 'gif', seconds: 1 })
+  })
+
+  it("offers the person's last values before the format's own, and the format's for a choice not offered any more", async () => {
+    const poster = command('file.export', { copies: { type: 'integer', default: 1 }, marks: { type: 'string', enum: ['none', 'crop'] }, paper: { type: 'string' } })
+    const fake = fakeEditor({ commands: [poster] })
+    remember({ format: 'png', copies: 3, marks: 'registration' })
+    render(frame(fake.editor, { formatDefaults: { png: { copies: 2, marks: 'crop', paper: 'A4' } } }))
+    openExport()
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(fake.run.mock.calls.at(-1)).toEqual(['file.export', { format: 'png', copies: 3, marks: 'crop', paper: 'A4' }])
   })
 
   const raster = { type: 'integer', description: 'Formats: png.' }
