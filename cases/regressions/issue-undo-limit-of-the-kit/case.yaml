@@ -1,0 +1,14 @@
+format: 1
+id: regressions/issue-undo-limit-of-the-kit
+feature: sdk.model.plain-store
+intent: >-
+  The KDM state kept the last 100 undo steps whatever the kit. A kit that keeps a longer list of its
+  own had steps the KDM state no longer held. The kit sets the number now; 100 stays without it.
+layer: gate
+source: { kind: issue, from: "a review of Kition Slide, Vector and Design", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: undo_and_imports, filter: a_kit_sets_how_many_undo_steps_are_kept }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"

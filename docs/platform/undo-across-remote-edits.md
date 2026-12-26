@@ -24,7 +24,8 @@ object and its tree places; [data model](data-model.md)). An import, a
 `system` change and the other scope's transactions are no part of any step
 of the scope, so a group stays one step when they arrive while it is open,
 also when they touch what the group changed (M12b). A scope keeps its last
-100 steps; a new step clears the scope's redo stack.
+100 steps, or as many as the kit sets (`KdmState::set_undo_limit`); a new step
+clears the scope's redo stack.
 
 An edit made of several transactions, one of which is refused, takes the open
 group back with `cancel_undo_group` instead of ending it and undoing it: the

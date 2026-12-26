@@ -24,8 +24,9 @@ mod touched;
 pub use invalid::{InvalidValue, InvalidValues};
 use live::Live;
 
-/// The undo steps a scope keeps; the oldest beyond go.
-const MAX_STEPS: usize = 100;
+/// The undo steps a scope keeps unless the kit says otherwise ([`KdmState::set_undo_limit`]); the
+/// oldest beyond go.
+const UNDO_LIMIT: usize = 100;
 
 /// The changes a KDM state keeps in its log (plan 2026-11-24, section 1.7), and the bytes they may
 /// hold: the oldest go first beyond either.
@@ -1394,7 +1395,8 @@ impl KdmState {
             let seq = self.commit(&origin, ops.clone(), self.schema.schema_version, cancelled);
             vec![Part { seq, ops, step }]
         };
-        self.undo.of(scope).push_replayed(undo, Step { parts, touches });
+        let limit = self.undo.limit;
+        self.undo.of(scope).push_replayed(undo, Step { parts, touches }, limit);
         Ok(outcome)
     }
 
@@ -1519,6 +1521,17 @@ impl KdmState {
     /// after each command, batch, merge, undo and redo.
     pub fn undo_depth(&self, scope: UndoScope) -> usize {
         self.undo.get(scope).undo.len()
+    }
+
+    /// Keeps `steps` undo steps in each scope (at least one) from now on, in place of 100; the
+    /// oldest beyond go. For a kit whose own list is longer or shorter: set it when the document
+    /// opens. A step goes earlier when the change log no longer reaches it.
+    pub fn set_undo_limit(&mut self, steps: usize) {
+        self.undo.limit = steps.max(1);
+        for history in [&mut self.undo.person, &mut self.undo.agent] {
+            let over = history.undo.len().saturating_sub(self.undo.limit);
+            history.undo.drain(..over);
+        }
     }
 
     /// How many redo steps `scope` holds, like [`KdmState::undo_depth`].
@@ -2292,12 +2305,20 @@ fn applying_failed(error: KdmError) -> KdmError {
 
 /// A KDM state's undo histories, one per undo scope (M12a). Each treats the other's transactions
 /// as it treats imported changes: they are not its steps, and its undo keeps them.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Histories {
     person: History,
     agent: History,
     /// How many steps were ever made: the number of the last one ([`KdmState::undo_step`]).
     made: u64,
+    /// The undo steps each scope keeps ([`KdmState::set_undo_limit`]).
+    limit: usize,
+}
+
+impl Default for Histories {
+    fn default() -> Self {
+        Self { person: History::default(), agent: History::default(), made: 0, limit: UNDO_LIMIT }
+    }
 }
 
 /// The undo and redo steps of one scope, last on top.
@@ -2359,7 +2380,7 @@ fn footprint(parts: &[Part]) -> Vec<UndoTouch> {
 impl Histories {
     /// Forgets every step of both scopes; the numbers go on, so none is given twice.
     fn clear(&mut self) {
-        *self = Self { made: self.made, ..Self::default() };
+        *self = Self { made: self.made, limit: self.limit, ..Self::default() };
     }
 
     /// The number of the step being made.
@@ -2415,6 +2436,7 @@ impl Histories {
     /// step of the scope when `grouping`. Clears the scope's redo steps.
     fn record(&mut self, scope: UndoScope, seq: u64, ops: Ops, touches: Vec<UndoTouch>, grouping: bool) {
         let made = self.next_number();
+        let limit = self.limit;
         let history = self.of(scope);
         let redo = mem::take(&mut history.redo);
         if grouping && history.before.is_none() {
@@ -2430,15 +2452,15 @@ impl Histories {
             return;
         }
         history.grouped = grouping;
-        history.push(Step { parts: vec![Part { seq, ops, step: made }], touches });
+        history.push(Step { parts: vec![Part { seq, ops, step: made }], touches }, limit);
     }
 }
 
 impl History {
-    /// Pushes an undo step, dropping the oldest beyond [`MAX_STEPS`].
-    fn push(&mut self, step: Step) {
+    /// Pushes an undo step, dropping the oldest beyond `limit`.
+    fn push(&mut self, step: Step, limit: usize) {
         self.undo.push(step);
-        if self.undo.len() > MAX_STEPS {
+        if self.undo.len() > limit {
             let oldest = self.undo.remove(0);
             if let Some(before) = &mut self.before {
                 before.oldest = Some(oldest);
@@ -2472,11 +2494,11 @@ impl History {
     }
 
     /// Pushes the step an undo (`undo`) or a redo made onto the other stack.
-    fn push_replayed(&mut self, undo: bool, step: Step) {
+    fn push_replayed(&mut self, undo: bool, step: Step, limit: usize) {
         if undo {
             self.redo.push(step);
         } else {
-            self.push(step);
+            self.push(step, limit);
         }
     }
 }

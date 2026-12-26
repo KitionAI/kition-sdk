@@ -555,7 +555,8 @@ format page.
   in the same call, as they pass over a step whose changes others took
   back. Until an undo passes over it, `can_undo` still counts it; an undo
   that finds nothing to take back changes nothing and answers false. A
-  scope keeps at most 100 steps. Transactions with origin `system`
+  scope keeps at most 100 steps, or as many as the kit sets when it opens the
+  document (`KdmState::set_undo_limit`). Transactions with origin `system`
   (migrations) or `import` (a file changed elsewhere, written over the
   document) are not undo steps: undo skips them like imported changes, and
   they survive the undo of earlier transactions.

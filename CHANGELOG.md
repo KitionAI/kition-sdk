@@ -12,6 +12,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `KitDocument::save_dropped` (`saveDropped` in the page) tells a kit once that the bytes of its last `save` did not
   reach the document's file: the write failed, or they were for a copy (a template, a draft, `model.save`). It does
   nothing unless the kit has it. `KitEngine.save()` is such a copy; what is written to the file comes from `serialize`.
+- A kit sets how many undo steps are kept, 100 until it does: `KdmState::set_undo_limit` (`KitSession::set_undo_limit`).
 - `kition agent add` run by a `kition` that Kition Desktop put in the Kition home (`desktop/bin/<version>/`) registers
   the path beside the versions, `desktop/bin/kition`, so the agent still starts `kition` when Kition Desktop brings
   another one.
