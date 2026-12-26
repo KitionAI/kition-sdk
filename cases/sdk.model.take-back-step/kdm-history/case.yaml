@@ -9,9 +9,11 @@ intent: >-
   under it or the server agrees to several steps in one batch; no number is given twice. Taking a
   step back there keeps a value, a cell or a mark another editor wrote, whether the server agreed
   to it before the step or after it, and also when it comes while the taking back is pending. It
-  moves no bookkeeping time back, lists no object deleted since again, keeps an object made under an
-  id both used, and leaves what others put under a node as a root; a later undo still finds what the
-  making or deletion before the step did.
+  moves no bookkeeping time back, lists no object deleted since again (one only made and taken back
+  since was not deleted), leaves the object others made under the id of a making still pending, and
+  leaves what others put under a node as a root; a later undo still finds what the making or deletion
+  before the step did. However many changes others make, the step it names stays in the log, and the
+  author's changes after it are where they were made when others did what the step did too.
 layer: gate
 source: { kind: synthetic, from: crates/kition-kdm/tests/take_back_step.rs, license: owned }
 input: []
