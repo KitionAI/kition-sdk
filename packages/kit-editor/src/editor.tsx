@@ -63,6 +63,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     retryRender: 'Retry',
     unsaved: 'Unsaved changes',
     fileChanged: 'This file changed outside the editor, and you have unsaved edits.',
+    fileGone: 'This file was moved or deleted, and you have unsaved edits. Keep them to write the file again here.',
     engineStopped: 'The editor stopped on an error in this document. Open it again to go on from the last save; later changes are lost.',
     openAgain: 'Open again',
     documentDataChanged: "This document's comments or history changed elsewhere since you opened it.",
@@ -424,6 +425,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     retryRender: '重试',
     unsaved: '有未保存的更改',
     fileChanged: '此文件在编辑器外被修改，而你有未保存的更改。',
+    fileGone: '此文件已被移动或删除，而你有未保存的更改。选择保留，会在原位置重新写入此文件。',
     engineStopped: '编辑器处理此文档时出错，已停止。请重新打开，从上次保存的内容继续；之后的更改不会保留。',
     openAgain: '重新打开',
     documentDataChanged: '自你打开以来，此文档的批注或历史已在别处被修改。',
@@ -2098,13 +2100,15 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
           </div>
         ) : fileChangedBar && session.conflict && session.doc ? (
           <div className="kui-file-changed" role="alert" data-testid={`${testId}-file-changed`}>
-            <span>{t(session.dataChanged ? 'documentDataChanged' : 'fileChanged')}</span>
+            <span>{t(session.dataChanged ? 'documentDataChanged' : session.fileGone ? 'fileGone' : 'fileChanged')}</span>
             <Button variant="ghost" size="sm" onClick={() => void session.keepMine().catch((error: unknown) => reportFailure(editor, t('saveFailed'), error))} data-testid={`${testId}-keep-mine`}>
               {t('keepMine')}
             </Button>
-            <Button variant="primary" size="sm" onClick={() => session.reopen()} data-testid={`${testId}-reload`}>
-              {t('reloadFile')}
-            </Button>
+            {session.fileGone ? null : (
+              <Button variant="primary" size="sm" onClick={() => session.reopen()} data-testid={`${testId}-reload`}>
+                {t('reloadFile')}
+              </Button>
+            )}
           </div>
         ) : null}
         {children}

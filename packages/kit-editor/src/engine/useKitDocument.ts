@@ -222,11 +222,11 @@ export type KitDocumentOptions = {
 /**
  * A save refused because the file changed on disk since the document read or wrote it: writing
  * would replace that change. The document raises `conflict`; the person merges the change or keeps
- * theirs (`keepMine`), and saves again.
+ * theirs (`keepMine`), and saves again. With `gone` the file is not there any more (`fileGone`).
  */
 export class FileChangedError extends Error {
-  constructor(path: string) {
-    super(`${path} changed on disk since it was opened; merge the change or keep yours before saving`)
+  constructor(path: string, gone = false) {
+    super(gone ? `${path} was moved or deleted since it was opened; keep your edits to write it again, or save it elsewhere` : `${path} changed on disk since it was opened; merge the change or keep yours before saving`)
     this.name = 'FileChangedError'
   }
 }
@@ -319,7 +319,10 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const [failure, setFailure] = useState<string | null>(null)
   const [openMs, setOpenMs] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
-  const [conflict, setConflict] = useState(false)
+  /** `gone`: a save was refused because the file is not where it was (moved or deleted). */
+  const [conflict, setConflict] = useState<boolean | 'gone'>(false)
+  /** The person kept the edits of a document whose file is gone (`keepMine`): the next save makes it anew. */
+  const anew = useRef(false)
   const [attempt, setAttempt] = useState(0)
   const [dataProblem, setDataProblem] = useState<KitDataProblem | null>(null)
   /**
@@ -625,6 +628,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       const previous = docRef.current
       docRef.current = next
       stampRef.current = stamp
+      anew.current = false
       setDoc(next)
       setConflict(false)
       // A fresh opening completed: what the document held before is gone by the person's choice
@@ -668,7 +672,12 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (!open || busyRef.current || !stampRef.current) return
       try {
         const stamp = await host.stamp(path)
-        if (!isCurrent() || !stamp || stamp === stampRef.current || busyRef.current || docRef.current !== open) return
+        if (!isCurrent() || !stamp || busyRef.current || docRef.current !== open) return
+        if (stamp === stampRef.current) {
+          // Back in its place as it was: nothing to ask any more.
+          setConflict((now) => now !== 'gone' && now)
+          return
+        }
         // An edit already sent may not have marked the document dirty yet: wait for it, or the
         // reload below would throw it away.
         await settled()
@@ -831,7 +840,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       // A file changed on disk since it was read or written is never replaced unseen (an autosave
       // could otherwise run before the check that follows the file): the person decides first.
       const known = stampRef.current
-      const now = known ? await host.stamp(path).catch(() => null) : null
+      const now = known ? await host.stamp(path).catch(() => undefined) : undefined
       if (known && now && now !== known) {
         setConflict(true)
         throw new FileChangedError(path)
@@ -852,7 +861,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       // after the file is written, so the person chooses (reload, or keep theirs and commit again).
       let dataRefused = false
       const view = viewStateRef.current?.()
-      stampRef.current = await writeWithKdmState(host, path, bytes, kdmState && !partRead.current ? withoutUnreadPart(kdmState) : kdmState, known, {
+      stampRef.current = await writeWithKdmState(host, path, bytes, kdmState && !partRead.current ? withoutUnreadPart(kdmState) : kdmState, anew.current && now === null ? null : known, {
         ...(checkpoint ? { checkpoint, recorded: (answer: KitCheckpoint | null) => void (recorded = answer) } : {}),
         ...(view !== undefined ? { viewState: view } : {}),
         unkept: () => notKept(),
@@ -863,7 +872,15 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
           dataRefused = true
           dataConflict()
         },
+      }).catch(async (error: unknown) => {
+        // Refused over the version the document holds: when no file is there, it was moved or deleted.
+        if (!known || !isDataConflict(error)) throw error
+        const there = await host.stamp(path).catch(() => known)
+        if (there === known) throw error
+        setConflict(there ? true : 'gone')
+        throw new FileChangedError(path, !there)
       })
+      anew.current = false
       // Only a file that reached the disk counts as saved, and only if nothing changed since the
       // bytes were taken: the engine compares `revision` in order with the edits sent before.
       if (docRef.current === open) await open.markSaved(revision)
@@ -1132,7 +1149,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
 
   /**
    * Keeps the unsaved edits. For a file changed on disk, the next save (once this settles) replaces
-   * the newer file. For stored data that changed elsewhere (`dataChanged`), the data is read again
+   * the newer file; for one moved or deleted (`fileGone`), it makes the file anew and replaces none.
+   * For stored data that changed elsewhere (`dataChanged`), the data is read again
    * first and checked as on opening (`openStored`, on a scratch engine): data that does not read is
    * held and the person told, and nothing is committed; otherwise the host commits over the version
    * read, never over data unseen, and the document saves once more (a commenter's session writes
@@ -1142,8 +1160,9 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const keepMine = useCallback(async () => {
     const now = await host.stamp(path).catch(() => null)
     if (permission.current !== 'conflict') {
-      setConflict(false)
       if (now) stampRef.current = now
+      else if (conflict === 'gone') anew.current = true
+      setConflict(false)
       // A commenter's comments that waited for this choice are written now.
       if (readOnly && dataPending.current) keepComments()
       return
@@ -1174,7 +1193,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     if (!readable || fileChanged) return
     if (readOnly) keepComments()
     else await saveWith()
-  }, [dataResolved, host, keepComments, openStored, ordered, path, readFailed, readOnly, saveWith])
+  }, [conflict, dataResolved, host, keepComments, openStored, ordered, path, readFailed, readOnly, saveWith])
 
   const repaintView: KitRepaints = useMemo(() => {
     const view = { get: repaints.get, subscribe: repaints.subscribe }
@@ -1185,5 +1204,5 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /** Whether commands or tool calls sent to the engine are still waiting for its answer. */
   const pending = useCallback(() => inflight.current.size > 0, [])
 
-  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict, dataChanged, dataProblem, dataUnkept, run, tool, commands, disabledCommands, inOrder, pending, held, hold, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
+  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict: conflict !== false, fileGone: conflict === 'gone', dataChanged, dataProblem, dataUnkept, run, tool, commands, disabledCommands, inOrder, pending, held, hold, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
 }

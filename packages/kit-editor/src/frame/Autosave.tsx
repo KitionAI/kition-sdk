@@ -2,7 +2,8 @@
  * Saving on its own (`EditorFrame`'s `autosave`): a moment after the last change, and when the page
  * goes away. Not a read-only document, not while the host denies or disabled Save (UI-C2), and not
  * while the kit says it waits for the person (a file changed on disk). A file changed on disk is
- * refused by the save itself; the person is asked instead, so that refusal is not reported here.
+ * refused by the save itself; the person is asked instead, so that refusal is not reported here. One
+ * that was moved or deleted (`fileGone`) waits for their answer, with no save meanwhile.
  * An engine that stopped has nothing to save; the frame's bar says it.
  * While an agent's run edits the document it waits, and saves once the run ended or was taken back
  * (`useKitSession`'s `save`), or after two minutes when the run hangs. The page going away does not wait: the person's own edits would go too.
@@ -49,13 +50,13 @@ export function Autosave({ delayMs = AUTOSAVE_MS, waiting = false }: AutosaveOpt
   const save = ui.state('action:save')
   const allowed = !host.readOnly && !save.denied && !save.hostDisabled
   const off = useRef(switchedOff(host.kit?.id ?? 'kit'))
-  const { dirty, saving, stopped } = session
+  const { dirty, fileGone, saving, stopped } = session
   const revision = session.change?.revision
   const latest = useRef({ editor, allowed, waiting })
   latest.current = { editor, allowed, waiting }
 
   useEffect(() => {
-    if (off.current || !dirty || saving || !allowed || waiting || stopped) return undefined
+    if (off.current || !dirty || saving || !allowed || waiting || stopped || fileGone) return undefined
     const timer = window.setTimeout(() => {
       const now = latest.current
       if (!now.allowed || now.waiting || now.editor.session.stopped || !now.editor.session.dirty) return
@@ -64,7 +65,7 @@ export function Autosave({ delayMs = AUTOSAVE_MS, waiting = false }: AutosaveOpt
       })
     }, delayMs)
     return () => window.clearTimeout(timer)
-  }, [allowed, delayMs, dirty, revision, saving, stopped, t, waiting])
+  }, [allowed, delayMs, dirty, fileGone, revision, saving, stopped, t, waiting])
 
   // The page goes away (its tab closed, the app quit): save what is unsaved, as far as there is time.
   useEffect(() => {

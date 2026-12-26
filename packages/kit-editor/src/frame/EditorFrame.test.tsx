@@ -805,6 +805,27 @@ describe('EditorFrame autosave', () => {
     }
   })
 
+  it('waits for the person while the file is gone, and says so with no new version to load', () => {
+    vi.useFakeTimers()
+    try {
+      const editor = dirtyEditor()
+      const quiet = (editor.session as unknown as { save: ReturnType<typeof vi.fn> }).save
+      Object.assign(editor.session, { conflict: true, fileGone: true, keepMine: vi.fn(async () => undefined) })
+      render(frame(editor, FILE_ONLY, { autosave: true }))
+      act(() => void vi.advanceTimersByTime(10_000))
+      expect(quiet).not.toHaveBeenCalled()
+      expect(byTestId('k-file-changed')?.textContent).toContain('fileGone')
+      expect(byTestId('k-keep-mine')).not.toBeNull()
+      expect(byTestId('k-reload')).toBeNull()
+      // Their choice made: it saves again.
+      act(() => roots.at(-1)!.render(frame({ ...editor, session: { ...editor.session, conflict: false, fileGone: false } } as KitEditor, FILE_ONLY, { autosave: true })))
+      act(() => void vi.advanceTimersByTime(1000))
+      expect(quiet).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('does not save a read-only document, without autosave, or with the switch off', () => {
     vi.useFakeTimers()
     try {

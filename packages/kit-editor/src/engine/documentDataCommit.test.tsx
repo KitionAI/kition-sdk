@@ -168,6 +168,87 @@ async function openDocument(host: KitHost, options: { readOnly?: boolean; canCom
   return current
 }
 
+describe('a save whose file was moved or deleted meanwhile', () => {
+  /** A host whose saves go over the version the editor holds only, and make a file where there is none only when told to. */
+  function placedHost() {
+    const store = storeHost()
+    const file = { stamp: 'v1' as string | null, writes: [] as Array<string | null | undefined> }
+    store.host.stamp = async () => file.stamp
+    store.host.write = async (_path, _bytes, expected) => {
+      file.writes.push(expected)
+      if ((expected ?? null) !== file.stamp) throw new KitRpcError(-32000, 'it changed since it was opened', { reason: 'conflict' })
+      return (file.stamp = `saved ${file.writes.length}`)
+    }
+    return { host: store.host, file }
+  }
+  const saved = async (current: Awaited<ReturnType<typeof openDocument>>) => {
+    let refused: unknown = null
+    await act(async () => void (refused = await current.session.save().then(() => null, (error: unknown) => error)))
+    return refused
+  }
+
+  it('is refused and asks the person, and keeping the edits makes the file anew', async () => {
+    engine()
+    const { host, file } = placedHost()
+    const current = await openDocument(host)
+    await act(async () => void (await current.session.run('text.insert', {})))
+    file.stamp = null
+    const refused = await saved(current)
+    expect(isFileChangedError(refused)).toBe(true)
+    expect((refused as Error).message).toContain('moved or deleted')
+    expect(current.session).toMatchObject({ conflict: true, fileGone: true, dirty: true })
+    await act(async () => void (await current.session.keepMine()))
+    expect(current.session).toMatchObject({ conflict: false, fileGone: false })
+    expect(await saved(current)).toBeNull()
+    // Over no version: a file somebody makes there meanwhile is not replaced.
+    expect(file.writes).toEqual(['v1', null])
+    expect(current.session).toMatchObject({ conflict: false, dirty: false })
+    await act(async () => void (await current.session.run('text.insert', {})))
+    expect(await saved(current)).toBeNull()
+    expect(file.writes.at(-1)).toBe('saved 2')
+  })
+
+  it('asks again when another file came to its place after the choice', async () => {
+    engine()
+    const { host, file } = placedHost()
+    const current = await openDocument(host)
+    await act(async () => void (await current.session.run('text.insert', {})))
+    file.stamp = null
+    await saved(current)
+    await act(async () => void (await current.session.keepMine()))
+    file.stamp = 'made by another program'
+    expect(isFileChangedError(await saved(current))).toBe(true)
+    expect(file.writes).toEqual(['v1'])
+    expect(current.session).toMatchObject({ conflict: true, fileGone: false })
+  })
+
+  it('goes on by itself once the file is back in its place', async () => {
+    engine()
+    const { host, file } = placedHost()
+    const current = await openDocument(host)
+    await act(async () => void (await current.session.run('text.insert', {})))
+    file.stamp = null
+    await saved(current)
+    file.stamp = 'v1'
+    await act(async () => void (await current.session.checkFile()))
+    expect(current.session).toMatchObject({ conflict: false, fileGone: false, dirty: true })
+    expect(await saved(current)).toBeNull()
+  })
+
+  it('is no moved file when the host cannot tell', async () => {
+    engine()
+    const { host, file } = placedHost()
+    const current = await openDocument(host)
+    await act(async () => void (await current.session.run('text.insert', {})))
+    file.stamp = null
+    host.stamp = async () => {
+      throw new Error('no answer')
+    }
+    expect(await saved(current)).toMatchObject({ data: { reason: 'conflict' } })
+    expect(current.session).toMatchObject({ conflict: false, fileGone: false })
+  })
+})
+
 describe("an edit-mode save whose document data changed elsewhere (D18)", () => {
   it('shows the conflict after the file saved, and keeping the edits commits over the data read again', async () => {
     engine()

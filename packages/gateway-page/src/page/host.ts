@@ -239,11 +239,14 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
         if (readOnly) throw new Error(`${document} is open read-only`)
         const path = own(wanted)
         try {
-          const version = await writeFile(gateway, path, bytes, { document: path, expected: expected ?? held.version })
+          // Over no version, with no file there: the person kept the edits of a file that was moved or
+          // deleted (`keepMine`). It is made anew, and replaces none that came there meanwhile.
+          const anew = expected === null && (await stampFile(gateway, path)) === null
+          const version = await writeFile(gateway, path, bytes, anew ? null : { document: path, expected: expected ?? held.version })
           held.version = version
           return { path, version }
         } catch (error) {
-          if (error instanceof GatewayError && error.reason === 'file_conflict') throw new Error(`${path} changed since it was opened: reload it, or save it under another name`)
+          if (error instanceof GatewayError && error.reason === 'file_conflict') throw new KitRpcError(-32000, `${path} changed since it was opened: reload it, or save it under another name`, { reason: 'conflict' })
           throw error
         }
       }

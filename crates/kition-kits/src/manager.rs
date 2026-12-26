@@ -2224,7 +2224,9 @@ impl KitManager {
             // note's attachments folder); a save writes over its document where it is.
             match write {
                 FileWrite::New => self.make_folders(path, parent)?,
-                FileWrite::Save { .. } => return Err(missing()),
+                FileWrite::Save { expected: None, .. } => return Err(missing()),
+                // Moved or deleted with its folder: told below, as one gone from it is.
+                FileWrite::Save { .. } => {}
             }
         }
         let new = matches!(write, FileWrite::New);

@@ -203,3 +203,21 @@ async fn a_change_while_the_save_is_written_is_not_replaced() {
     assert!(refused.to_string().contains("changed since the editor read it"), "{refused}");
     assert!(!note.exists());
 }
+
+#[test]
+fn a_save_of_a_document_that_went_with_its_folder_is_refused_as_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let note = dir.path().join("notes/plan.mocktext");
+    write(&note, b"as read");
+    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(&MOCK, None)]);
+    let stamp = kition_document_store::file_stamp(&std::fs::metadata(&note).unwrap());
+    std::fs::rename(dir.path().join("notes"), dir.path().join("archive")).unwrap();
+    let expected = Some(ExpectedVersion { stamp: &stamp, of: kition_document_store::file_stamp });
+    let save = |write| kits.write_file("notes/plan.mocktext", b"mine", write);
+    let refused = save(FileWrite::Save { document: "notes/plan.mocktext", expected }).unwrap_err();
+    assert!(refused.to_string().contains("changed since the editor read it"), "{refused}");
+    assert!(!dir.path().join("notes").exists());
+    // The person kept the edits: a new file, its folder made again.
+    save(FileWrite::New).unwrap();
+    assert_eq!(std::fs::read(&note).unwrap(), b"mine");
+}

@@ -2293,6 +2293,7 @@ features:
       - regressions/issue-original-file-kept
       - regressions/issue-change-while-saving
       - regressions/issue-save-beside-another-program
+      - regressions/issue-open-file-moved-or-deleted
       - regressions/issue-space-around-name
     since: "2026-12-25"
   - id: sdk.host.document-text

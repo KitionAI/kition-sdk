@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { GATEWAY_PAGE_PROTOCOL, gatewayPageAddress, isGatewayPageMessage } from '../src/index'
 import { answer, backoff, events, failure, type BridgeEditor } from '../src/page/bridge'
-import { cleanPath, encodePath, gatewayRoot } from '../src/page/gateway'
+import { cleanPath, encodePath, GatewayError, gatewayRoot } from '../src/page/gateway'
 import { type Held, hostHandlers, packKdmState, packViewState, readable, unpackKdmState, unpackViewState } from '../src/page/host'
 import type { Gateway } from '../src/page/gateway'
 import { agentInspect } from '../src/page/inspect'
@@ -290,6 +290,33 @@ describe('the gateway page commits the document data over the version it read (d
     expect(sent.at(-1)?.headers.get('Kition-Expected-Data-Version')).toBe('AQ==')
     expect(stored).toBe('Ag==')
     await expect(write(first, 3)).rejects.toMatchObject({ data: { reason: 'conflict' } })
+  })
+})
+
+describe('the gateway page saves over a file that was moved or deleted', () => {
+  it('answers the refusal as a conflict, and makes the file anew only for a save over no version', async () => {
+    let stamp: string | null = null
+    const puts: URLSearchParams[] = []
+    const gateway = {
+      fetch: async () => new Response(null, stamp ? { status: 200, headers: { etag: stamp } } : { status: 404 }),
+      json: async (path: string) => {
+        const query = new URLSearchParams(path.split('?')[1])
+        puts.push(query)
+        if (query.has('document') && query.get('expected') !== stamp) throw new GatewayError('`notes/a.md` changed since the editor read it', 409, 'file_conflict')
+        if (!query.has('document') && stamp) throw new GatewayError('`notes/a.md` exists already', 400, null)
+        return { version: (stamp = `"${puts.length}"`) }
+      },
+    } as unknown as Gateway
+    const host = hostHandlers(gateway, 'kit.note', 'notes/a.md', false, { version: '"0"' })
+    const save = (expected: string | null) => Promise.resolve(host.write!({ path: 'notes/a.md', bytes: new ArrayBuffer(1), mode: 'save', expected }))
+    await expect(save('"0"')).rejects.toMatchObject({ code: -32000, data: { reason: 'conflict' } })
+    expect(stamp).toBeNull()
+    // The person kept the edits: a new file, which replaces none.
+    expect(await save(null)).toEqual({ path: 'notes/a.md', version: '"2"' })
+    expect(puts.at(-1)!.has('document')).toBe(false)
+    // Over no version while a file is there: the version this page holds of it, as ever.
+    await save(null)
+    expect(Object.fromEntries(puts.at(-1)!)).toEqual({ path: 'notes/a.md', document: 'notes/a.md', expected: '"2"' })
   })
 })
 
