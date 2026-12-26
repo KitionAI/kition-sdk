@@ -776,6 +776,19 @@ forked from: the merge writes the draft as the file when the file is unchanged s
 it is still the file the check read). Kition's own agent keeps drafts in the person's open editor
 instead.
 
+## Encrypted files
+
+A call on a file that opens only with a password answers `password-required`, and
+`password-incorrect` when the password the server has does not open it. No call takes a password, so
+none is in a conversation, a call's log or a receipt. The person puts it in the environment variable
+`KITION_DOCUMENT_PASSWORD` of the server that runs the kits (`kition mcp`, or `kition gateway` when it
+serves the workspace) and starts it again, or opens the file in an editor attached to the gateway and
+types it there. In an `mcpServers` file that is the server's `env`.
+
+The kits read and save the file as any other, encrypted as it was. Nothing that holds its content is
+kept beside it in `.kition/`, so it has no version history and a call with `draft: true` is refused as
+`unsupported`: the agent edits the file itself.
+
 ## Open embed (`agentPort`)
 
 When the person has the file open in your page (`@kition/sdk/embed`), your agent can work in that

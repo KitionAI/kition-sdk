@@ -53,6 +53,7 @@ fn state() -> DocumentState {
         can_undo: true,
         can_redo: false,
         conflict: false,
+        encrypted: false,
     }
 }
 
@@ -121,14 +122,22 @@ fn document_shapes_match_the_schema() {
     round_trip("documentState", &state());
     round_trip("documentState", &DocumentState { read_only: true, dirty: false, ..state() });
     round_trip("documentState", &DocumentState { conflict: true, ..state() });
+    round_trip("documentState", &DocumentState { encrypted: true, ..state() });
     round_trip(
         "documentOpenParams",
         &DocumentOpenParams {
             file: HANDLE.into(),
             read_only: Some(false),
             create: Some(CreateDocument { format: "psd".into(), options: Some(Map::from_iter([("width".into(), json!(1920))])) }),
+            password: None,
         },
     );
+    let with_password = DocumentOpenParams { file: HANDLE.into(), read_only: None, create: None, password: Some(Password::new("tiger")) };
+    round_trip("documentOpenParams", &with_password);
+    assert_eq!(serde_json::to_value(&with_password).unwrap(), json!({ "file": HANDLE, "password": "tiger" }));
+    assert!(!format!("{with_password:?}").contains("tiger"), "a password is never printed");
+    let wrong = serde_json::from_value::<DocumentOpenParams>(json!({ "file": HANDLE, "password": 1234 })).unwrap_err();
+    assert!(!wrong.to_string().contains("1234"), "{wrong}");
     round_trip("documentListResult", &DocumentListResult { documents: vec![state()] });
     round_trip("documentRefParams", &DocumentRef { document_id: "d1".into() });
     round_trip("documentSaveAsParams", &DocumentSaveAsParams { document_id: "d1".into(), file: HANDLE.into(), format: Some("psd".into()) });

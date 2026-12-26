@@ -141,6 +141,9 @@ pub struct DocumentInfo {
     pub can_redo: bool,
     /// The file changed since the kit read it while the document has unsaved edits.
     pub conflict: bool,
+    /// The file the next save writes opens only with a password
+    /// ([`KitBackend::open_with_password`]).
+    pub encrypted: bool,
 }
 
 pub struct OpenRequest<'a> {
@@ -246,6 +249,12 @@ pub trait KitBackend: Send + 'static {
     fn set_preferences(&mut self, _locale: Option<&str>, _appearance: Option<Appearance>) {}
 
     fn open(&mut self, request: OpenRequest<'_>) -> Result<DocumentInfo, RpcError>;
+    /// [`KitBackend::open`] with the password `file.open` carries, `None` when it carries none. An
+    /// encrypted file fails `password_required` without one and `password_incorrect` with a wrong
+    /// one (section 10). By default no file is encrypted: `open`.
+    fn open_with_password(&mut self, request: OpenRequest<'_>, _password: Option<&str>) -> Result<DocumentInfo, RpcError> {
+        self.open(request)
+    }
     fn document(&mut self, id: &str) -> Result<DocumentInfo, RpcError>;
     fn documents(&mut self) -> Vec<DocumentInfo>;
     fn activate(&mut self, id: &str) -> Result<(), RpcError>;

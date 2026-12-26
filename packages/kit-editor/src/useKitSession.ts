@@ -5,8 +5,9 @@
  * from the live engine, so an agent's edits repaint here and join the undo history.
  */
 import { withheldCommand } from './display'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DATA_CONFLICT_CAPABILITY, isArrayBuffer, HOST_ORIGIN_LABEL, INVALID_PARAMS_REASON, KitRpcError, LEASE_HELD_REASON, ORIGIN_LABEL, OUTPUT_CHUNK_BYTES, type AiRunParams, type DocumentChangeBy, type KitLease, type ModelBatchResult } from '@kition/kit-ui-protocol'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { markEncrypted } from './assets'
+import { DATA_CONFLICT_CAPABILITY, isArrayBuffer, HOST_ORIGIN_LABEL, INVALID_PARAMS_REASON, KitRpcError, LEASE_HELD_REASON, ORIGIN_LABEL, OUTPUT_CHUNK_BYTES, PASSWORD_REQUIRED_REASON, type AiRunParams, type DocumentChangeBy, type KitLease, type ModelBatchResult } from '@kition/kit-ui-protocol'
 import type { Origin } from '@kition/kdm'
 import type { HostConnection } from './host'
 import { type KitAgentState, type KitCallContext, KitEngine, type KitEngineInfo, type KitModelChanges } from './engine/kitEngine'
@@ -357,9 +358,11 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   const canComment = readOnly && host.init.document.comments?.canComment === true
   const commentList = manifest.commentCommands
   const declaredComments = useMemo(() => commentCommands(commentList, true), [commentList])
-  const comments = useMemo(() => canComment ? declaredComments : new Set<string>(), [canComment, declaredComments])
   const session = useKitDocument(host.files, manifest, path, true, describe, { readOnly, canComment, commentName: host.init.document.comments?.name, followFile: options.followFile, viewState: options.viewState, quietGestures: options.quietGestures, remoteAxisMoves: options.remoteAxisMoves })
-  const { doc, failure } = session
+  const { doc, failure, passwordAsked } = session
+  // A commenter's comments are kept beside the file, and nothing is beside an encrypted one (document data D21).
+  const commenting = canComment && doc?.info.encrypted !== true
+  const comments = useMemo(() => commenting ? declaredComments : new Set<string>(), [commenting, declaredComments])
   // The host hears of the engine's changes, keyed on its revision and saved state, not on the
   // editor's own refreshes (a view-only command refreshes the editor without changing the document).
   const revision = doc?.info.revision ?? null
@@ -553,23 +556,43 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     return () => draft.dispose()
   }, [])
 
+  // The host waits for the person as the kit does: it shows the frame, which asks for the password.
+  useEffect(() => {
+    if (passwordAsked && !answered.current) host.peer.notify('document/passwordRequired', {})
+  }, [host, passwordAsked])
+  const encrypted = doc?.info.encrypted === true
+  useLayoutEffect(() => markEncrypted(host, encrypted), [encrypted, host])
+  /** The person gives no password: a document that is not open yet closes, where the host can close it. */
+  const cancelPassword = useCallback((why: string) => {
+    if (!latest.current.doc) {
+      if (host.hasService('editor.close')) void host.service('editor.close', {}).catch(() => undefined)
+      if (!answered.current) {
+        answered.current = true
+        host.failed(new KitRpcError(-32000, why, { reason: PASSWORD_REQUIRED_REASON }))
+      }
+    }
+    latest.current.cancelPassword(why)
+  }, [host])
+
   // The host's `ui/initialize` is answered when the document is open, or fails with why not.
   useEffect(() => {
     if (answered.current) return
     if (doc) {
       answered.current = true
+      // Of an encrypted document nothing leaves for the host to keep: no draft, no live editing (document data D21).
+      const kept = host.kdmState && !doc.info.encrypted
       // The kit answers the object model when its engine can (`engine/kitModel.ts`).
       // `draft-model`: object-model batches also run on the agent's draft (section 7d).
       // `check`: `document/check` answers the engine's diagnostics (none from an engine without them).
       // `context`: agent steps run in an editor state of the agent's own, with their call context.
       // `changes`: the KDM state's version and what changed since one (`ai/version`, `ai/changes`).
       host.opened([
-        ...(host.kdmState && doc.info.touchedObjects ? ['touched-objects'] : []),
+        ...(kept && doc.info.touchedObjects ? ['touched-objects'] : []),
         // `data-conflict`: a refused document-data commit is told and resolved here
         // (`useKitDocument`'s `dataChanged`, the editor's conflict notice), so the host adds none.
         ...(host.kdmState ? [DATA_CONFLICT_CAPABILITY] : []),
-        ...(host.kdmState && host.init.capabilities.includes('live-editing') && doc.info.liveEditing ? ['live-editing'] : []),
-        ...(doc.info.model ? ['model', 'draft', 'draft-model', 'check'] : ['check']),
+        ...(kept && host.init.capabilities.includes('live-editing') && doc.info.liveEditing ? ['live-editing'] : []),
+        ...(doc.info.model ? ['model', ...(doc.info.encrypted ? [] : ['draft', 'draft-model']), 'check'] : ['check']),
         ...(doc.info.context ? ['context'] : []),
         ...(doc.info.changes ? ['changes'] : []),
         ...(doc.info.premises ? ['premises'] : []),
@@ -614,7 +637,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   // The KDM state's version after every edit that moved it (capability `kdm-state`); a document just
   // opened starts from the version it opened with.
   useEffect(() => {
-    if (!host.kdmState || !doc) return
+    if (!host.kdmState || !doc || doc.info.encrypted) return
     const bytes = doc.info.kdmState ?? null
     const version = bytes ? bytes.join(',') : null
     const heard = heardVersion.current
@@ -1353,5 +1376,5 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
 
   /** The comment commands this session runs (a commenter's; empty otherwise), for the editor's menus. */
   // The comment commands' form (`useComments`): the shared one, one id per object, when the kit declares it.
-  return { ...session, run: personRun, save, stopped, editedBy, comments, sharedComments: manifest.sharedComments === true }
+  return { ...session, cancelPassword, run: personRun, save, stopped, editedBy, comments, sharedComments: manifest.sharedComments === true }
 }

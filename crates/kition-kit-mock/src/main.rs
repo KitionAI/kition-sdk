@@ -57,6 +57,8 @@
 //! (`fail-list:<file>` while that file exists), and with `0` it has none and no `comment.list`. `KITION_KIT_MOCK_MEDIA=1` adds the commands a motion kit
 //! reads a media file with, their times in ticks (`media.rs`). `KITION_KIT_MOCK_LATE=<file>`: the start that
 //! finds the file takes it away and never reports ready, so a launch that passes the host's limit can be tested.
+//! A file whose first line is `LOCKED <password>` is encrypted: it opens with that password only, and
+//! a save writes the line again.
 //! `KITION_KIT_MOCK_UNDO` (`leave`, `grouped`), `KITION_KIT_MOCK_CHANGES` (`unavailable`, `malformed`)
 //! and `KITION_KIT_MOCK_DESCRIBE_FAILS` (`after-undo`, `after-save`, `hang-after-save`) make its undo,
 //! its change sets and its reads misbehave, so a host's rollback and save reports can be tested.

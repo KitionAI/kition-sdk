@@ -38,6 +38,10 @@ pub enum ErrorCode {
     /// Others changed what the write acts on since its `basis`: nothing ran; look at
     /// `others` and `conflicts`, and decide again from the `revision` the refusal gives.
     Conflict,
+    /// The file is encrypted, and this host was given no password for it, or one that does not open
+    /// it. The message says where the person gives one: never in a call.
+    PasswordRequired,
+    PasswordIncorrect,
     /// Anything else.
     Failed,
 }
@@ -48,7 +52,7 @@ impl ErrorCode {
     pub const NOT_FOUND: Self = Self::Batch(BatchErrorCode::NotFound);
 
     /// Every code, as the tools answer them.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::Batch(BatchErrorCode::InvalidOp),
         Self::Batch(BatchErrorCode::NotFound),
         Self::Batch(BatchErrorCode::InvalidValue),
@@ -65,6 +69,8 @@ impl ErrorCode {
         Self::MemoryLimit,
         Self::Cancelled,
         Self::Conflict,
+        Self::PasswordRequired,
+        Self::PasswordIncorrect,
         Self::Failed,
     ];
 
@@ -82,6 +88,8 @@ impl ErrorCode {
             Self::MemoryLimit => "memory-limit",
             Self::Cancelled => "cancelled",
             Self::Conflict => "conflict",
+            Self::PasswordRequired => "password-required",
+            Self::PasswordIncorrect => "password-incorrect",
             Self::Failed => "failed",
         }
     }
@@ -242,7 +250,19 @@ impl From<KitError> for KitToolError {
             let failure = Self::from(*inner);
             return Self { message, retryable: false, ..failure };
         }
-        let message = error.to_string();
+        let mut message = error.to_string();
+        if let KitError::Kit { reason: Some(reason @ (ErrorReason::PasswordRequired | ErrorReason::PasswordIncorrect)), .. } = &error {
+            let variable = crate::manager::PASSWORD_VARIABLE;
+            message = if *reason == ErrorReason::PasswordRequired {
+                format!(
+                    "the file is encrypted and opens with its password. Ask the person to put it in the environment variable {variable} of the program that runs these tools and to start that program again, or, where the file can be open in an editor, to open it there with the password. Never ask for the password itself: no call takes one"
+                )
+            } else {
+                format!(
+                    "the file is encrypted, and the password this program was given does not open it. Ask the person to correct it in the environment variable {variable} and to start the program again. Never ask for the password itself: no call takes one"
+                )
+            };
+        }
         let (code, index) = match &error {
             KitError::UnknownKit(_) | KitError::InvalidPath(_) => (ErrorCode::InvalidParams, None),
             KitError::NotAllowed(_) => (ErrorCode::NotAllowed, None),
@@ -265,6 +285,8 @@ impl From<KitError> for KitToolError {
                     Some(ErrorReason::InvalidParams | ErrorReason::TemplateInvalid) => ErrorCode::InvalidParams,
                     Some(ErrorReason::FileNotGranted | ErrorReason::FileNotAllowed | ErrorReason::RoleForbidden) => ErrorCode::NotAllowed,
                     Some(ErrorReason::UnsupportedFormat | ErrorReason::TemplateUnsupported) => ErrorCode::Unsupported,
+                    Some(ErrorReason::PasswordRequired) => ErrorCode::PasswordRequired,
+                    Some(ErrorReason::PasswordIncorrect) => ErrorCode::PasswordIncorrect,
                     Some(ErrorReason::RequestCancelled) => ErrorCode::Unavailable,
                     Some(_) | None => ErrorCode::Failed,
                 },

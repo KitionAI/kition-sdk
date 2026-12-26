@@ -117,6 +117,8 @@ export interface KitModuleDocument {
   /** Moves with every change. */
   readonly revision: bigint
   readonly dirty: boolean
+  /** The file the next save writes opens only with a password (engine contract E25); engines before it: no file does. */
+  readonly encrypted?: boolean
   /** RGBA8 of the area at (`x`, `y`) document pixels shown at `scale` screen pixels per pixel. */
   render(x: number, y: number, scale: number, width: number, height: number): Uint8Array
   /** RGBA8 of the document area (`x0`, `y0`)–(`x1`, `y1`), averaged down to exactly `width` × `height`. */
@@ -377,6 +379,8 @@ export function loadKitModule(manifest: KitModuleManifest): Promise<KitModuleExp
 
 type KitModuleClass = {
   open?: (name: string, bytes: Uint8Array) => KitModuleDocument
+  /** `open` for a file that may be encrypted; throws `password-required` or `password-incorrect` (engine contract E25). */
+  openWithPassword?: (name: string, bytes: Uint8Array, password?: string) => KitModuleDocument
   /**
    * Opens a file with the KDM state stored for it (a file format that cannot hold one, like PSD).
    * `fileUnchanged`: the file has not changed since the KDM state was stored, so the engine keeps
@@ -452,14 +456,16 @@ export function kitModuleResourcesToOpen(module: KitModuleExports, manifest: Kit
  * Opens file bytes with a loaded SDK's document class, with their stored KDM state when given. An
  * SDK without `openWithKdmState` cannot take a stored KDM state in: given one, it throws, so the
  * caller opens the file plainly and holds the stored state as data it could not read (it may hold
- * the document's only comments and history), never as data that is absent.
+ * the document's only comments and history), never as data that is absent. `password` is what the
+ * person gave for an encrypted file, which opens without a stored KDM state (document data D21).
  */
-export function openKitModuleDocument(module: KitModuleExports, manifest: KitModuleManifest, name: string, bytes: Uint8Array, kdmState: KitModuleKdmState | null = null) {
+export function openKitModuleDocument(module: KitModuleExports, manifest: KitModuleManifest, name: string, bytes: Uint8Array, kdmState: KitModuleKdmState | null = null, password: string | null = null) {
   const documentClass = documentClassOf(module, manifest)
   if (kdmState) {
     if (typeof documentClass.openWithKdmState !== 'function') throw new Error(`${manifest.module} has no ${manifest.documentClass}.openWithKdmState to open the stored KDM state with`)
     return documentClass.openWithKdmState(name, bytes, new Uint8Array(kdmState.snapshot), new Uint8Array(kdmState.blobs), kdmState.fileUnchanged === true)
   }
+  if (typeof documentClass.openWithPassword === 'function') return documentClass.openWithPassword(name, bytes, password ?? undefined)
   return documentClass.open!(name, bytes)
 }
 

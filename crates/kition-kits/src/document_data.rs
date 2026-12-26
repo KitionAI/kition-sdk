@@ -20,7 +20,7 @@
 //! write and lets it go. While another app (Kition Desktop) holds it the part is not kept. Every
 //! reason the part is not kept comes back in the save's result (`DocumentView::warnings`), and is
 //! logged.
-//! A kit that serves neither method keeps none.
+//! A kit that serves neither method keeps none, and nothing is kept for an encrypted document (D21).
 //!
 //! A save commits over the data the document read when it opened, and over nothing else: opening
 //! records the store's commit generation of the data it brought in, and the save's write names it,
@@ -59,7 +59,7 @@ use kition_document_store::{
 };
 use kition_kdm::comments_part::{self, CommentsRole, KitionComments};
 use kition_kit_host::ClientError;
-use kition_kit_process_protocol::{CommandsExecuteParams, ErrorReason, Origin, RpcError, base64};
+use kition_kit_process_protocol::{CommandsExecuteParams, Empty, ErrorReason, Origin, RpcError, base64, methods};
 use serde_json::{Map, Value, json};
 
 use crate::definitions::KitDefinition;
@@ -106,6 +106,8 @@ struct Taken {
     /// What that document read of the stored data: they are stored over it.
     read: Read,
     threads: Vec<Value>,
+    /// The document is encrypted: they are not stored beside its file (D21).
+    encrypted: bool,
 }
 
 /// The threads of `first`, and those of `second` it does not have.
@@ -140,13 +142,13 @@ impl Held {
 
     /// Holds the comments `threads` of the file `path`, listed from its document `document_id`, whose
     /// session goes with what the kit reads again. What was held of the file before stays with them.
-    fn take(&self, path: &str, document_id: &str, read: Read, threads: Vec<Value>) {
+    fn take(&self, path: &str, document_id: &str, read: Read, threads: Vec<Value>, encrypted: bool) {
         let mut taken = self.taken();
-        let (read, threads) = match taken.remove(path) {
-            Some(earlier) => (earlier.read, joined(threads, &earlier.threads)),
-            None => (read, threads),
+        let (read, threads, encrypted) = match taken.remove(path) {
+            Some(earlier) => (earlier.read, joined(threads, &earlier.threads), encrypted || earlier.encrypted),
+            None => (read, threads, encrypted),
         };
-        taken.insert(path.to_owned(), Taken { document_id: document_id.to_owned(), read, threads });
+        taken.insert(path.to_owned(), Taken { document_id: document_id.to_owned(), read, threads, encrypted });
     }
 
     /// Whether comments of the file `path` are held apart from its document.
@@ -288,6 +290,10 @@ pub(crate) async fn bring_in(kits: &KitManager, kit: &KitDefinition, running: &R
 
 async fn reconciled(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str, refresh: bool) -> Read {
     let Some(store) = kits.document_store() else { return Read::At(Generation::NONE) };
+    // What was kept before the file had a password is not brought in, and not written over (D21).
+    if stored_generation(kits, path) != Some(Generation::NONE) && is_encrypted(running, document_id).await.unwrap_or(false) {
+        return Read::Unread;
+    }
     let unread = |why: String| {
         eprintln!("[kition] {}: {why}; they are not written over while this document is open", kit.id);
         Read::Unread
@@ -342,6 +348,13 @@ pub(crate) fn stored_generation(kits: &KitManager, path: &str) -> Option<Generat
         None => Some(Generation::NONE),
         Some(file_id) => store.named_generation(&file_id).ok(),
     }
+}
+
+/// Whether the open document `document_id` is encrypted: nothing that holds its content is kept beside
+/// its file, where anybody could read it (document data D21).
+async fn is_encrypted(running: &RunningKit, document_id: &str) -> Result<bool, ClientError> {
+    let list = running.call::<methods::DocumentList>(Caller::User, &Empty {}).await?;
+    Ok(list.documents.iter().any(|document| document.document_id == document_id && document.encrypted))
 }
 
 /// Whether the kit lists the comments of the open document `document_id` (`comment.list` is one of
@@ -415,7 +428,8 @@ pub(crate) async fn take_out(kits: &KitManager, kit: &KitDefinition, running: &R
     match before_reread(kit, running, path, document_id, root).await {
         Unkept::Nothing => Ok(()),
         Unkept::Part(part) => {
-            held.take(path, document_id, recorded.read, threads_of(&part));
+            let encrypted = is_encrypted(running, document_id).await.map_err(|error| error.to_string())?;
+            held.take(path, document_id, recorded.read, threads_of(&part), encrypted);
             Ok(())
         }
         Unkept::Unlisted(why) => Err(why),
@@ -458,6 +472,10 @@ pub(crate) async fn bring_back(kits: &KitManager, kit: &KitDefinition, running: 
         return Ok(());
     };
     eprintln!("[kition] {}: the comments of {path} that a save had not kept could not be brought into the document read again: {error}", kit.id);
+    let of_encrypted = held.taken().get(path).is_some_and(|taken| taken.encrypted);
+    if of_encrypted || is_encrypted(running, document_id).await.unwrap_or(true) {
+        return Err(not_back(path, &format!("{error}; {ENCRYPTED}")));
+    }
     if let Some(why) = store_list(kits, kit, path, (document_id, &incarnation), &list) {
         return Err(not_back(path, &format!("{error}; {why}")));
     }
@@ -465,6 +483,9 @@ pub(crate) async fn bring_back(kits: &KitManager, kit: &KitDefinition, running: 
     bring_in(kits, kit, running, path, document_id, false).await;
     Ok(())
 }
+
+/// Why the comments of an encrypted document are not stored beside its file (D21).
+const ENCRYPTED: &str = "it opens with a password, and beside the file anybody could read them";
 
 fn not_back(path: &str, why: &str) -> String {
     format!(
@@ -484,9 +505,15 @@ fn store_list(kits: &KitManager, kit: &KitDefinition, path: &str, session: (&str
 /// line for each file whose comments could not be stored: they are lost.
 pub(crate) fn store_taken(kits: &KitManager) -> Vec<String> {
     let held = kits.held_data();
-    let taken: Vec<(String, String)> = held.taken().iter().map(|(path, taken)| (path.clone(), taken.document_id.clone())).collect();
+    let taken: Vec<(String, String, bool)> =
+        held.taken().iter().map(|(path, taken)| (path.clone(), taken.document_id.clone(), taken.encrypted)).collect();
     let mut lost = Vec::new();
-    for (path, document_id) in taken {
+    for (path, document_id, encrypted) in taken {
+        if encrypted {
+            held.settled(&path);
+            lost.push(format!("the comments of `{path}` were not kept: {ENCRYPTED}"));
+            continue;
+        }
         // No document has them: its kit stopped, or did not take them.
         let gone = Incarnation { namespace: String::new(), wire: String::new() };
         let Some(threads) = held.hand_over(&document_id, &path, &gone) else { continue };
@@ -539,6 +566,18 @@ pub(crate) async fn keep_outcome(kits: &KitManager, kit: &KitDefinition, running
             // Stored at once, as the document does not take them.
             return Keeping::Kept;
         }
+    }
+    match is_encrypted(running, document_id).await {
+        // Its comments are in the file, where the format holds them.
+        Ok(true) if role_of(kit, path) == CommentsRole::Mirror => {
+            kits.held_data().kept(document_id, path, &incarnation, None);
+            return Keeping::Unlisted;
+        }
+        Ok(true) => {
+            return warn(format!("the comments of {path} were not kept, as its format holds none: {ENCRYPTED}"));
+        }
+        Ok(false) => {}
+        Err(error) => return warn(format!("the comments of {path} were not kept beside it: {error}")),
     }
     // Listed first, also for a session that did not read the stored data: a kit that confirms it
     // lists no comments has none to keep (the stored data stays as it is), so nothing stays pending.

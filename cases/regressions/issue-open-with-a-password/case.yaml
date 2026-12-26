@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-open-with-a-password
+feature: sdk.host.encrypted-files
+intent: >-
+  A file with a password could not be opened: the engine said no more than that it does not read. The
+  engine tells a password that is needed from a wrong one and from a damaged file, the editor asks for
+  it and asks again, an agent is told where it is given, and it is in no message, log, error or
+  receipt. Nothing that holds the document's content is kept beside such a file.
+layer: gate
+source: { kind: issue, from: "password-protected documents of Kition Doc and Kition PDF", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/filePassword.test.tsx, packages/kit-host/src/index.test.ts, packages/script/test/headless.test.ts, -t, "password|encrypted"] }
+  - cargo-test: { package: kition-kit, filter: an_encrypted_file_asks_for_its_password }
+  - cargo-test: { package: kition-headless, filter: an_encrypted_file_opens_with_its_password_only }
+  - cargo-test: { package: kition-kits, test: password }
+  - cargo-test: { package: kition-kits, test: serve, filter: a_host_gives_the_password_of_an_encrypted_file }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 900

@@ -67,7 +67,13 @@ struct Service {
 
 impl Service {
     fn start(workspace: &Path, kits: &Path) -> Self {
+        Self::start_with(workspace, kits, &[])
+    }
+
+    /// [`Self::start`] with `env` set for the service.
+    fn start_with(workspace: &Path, kits: &Path, env: &[(&str, &str)]) -> Self {
         let mut child = tokio::process::Command::new(SERVE)
+            .envs(env.iter().copied())
             .args(["serve", "--workspace"])
             .arg(workspace)
             .arg("--kits-dir")
@@ -464,4 +470,49 @@ fn a_fonts_folder_that_is_not_there_is_refused_at_the_start() {
     assert!(String::from_utf8_lossy(&refused.stderr).contains("--fonts must name a folder"), "{refused:?}");
     let served = serve(dir.path());
     assert_eq!(served.status.code(), Some(0), "{served:?}");
+}
+
+/// `regressions/issue-open-with-a-password`: a host gives an encrypted file's password with
+/// `documents.open`, on standard input, or for every file in the service's environment. The refusals
+/// tell a missing password, a wrong one and a damaged file apart, and hold none.
+#[tokio::test]
+async fn a_host_gives_the_password_of_an_encrypted_file() {
+    let Some(mock) = mock_binary() else {
+        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::write(workspace.join("a.example"), "LOCKED tiger\nthe plan").unwrap();
+    std::fs::write(workspace.join("torn.example"), "LOCKED tiger\nTORN").unwrap();
+    let kits = kits_dir(dir.path(), &mock);
+    let mut service = Service::start(&workspace, &kits);
+    for (path, password, code, reason) in [
+        ("a.example", None, -32024, "password_required"),
+        ("a.example", Some("lion"), -32025, "password_incorrect"),
+        ("torn.example", Some("tiger"), -32012, "unsupported_format"),
+        // Not remembered: what does not open the file is asked for again.
+        ("a.example", None, -32024, "password_required"),
+    ] {
+        let mut params = json!({ "path": path });
+        if let Some(password) = password {
+            params["password"] = json!(password);
+        }
+        check("openParams", &params);
+        let refused = service.call("documents.open", params).await.unwrap_err();
+        check("error", &refused);
+        assert_eq!((refused["code"].as_i64(), refused["data"]["reason"].as_str()), (Some(code), Some(reason)), "{refused}");
+        assert!(!refused.to_string().contains("tiger") && !refused.to_string().contains("lion"), "{refused}");
+    }
+    let malformed = service.call("documents.open", json!({ "path": "a.example", "password": 1234 })).await.unwrap_err();
+    assert!(!malformed.to_string().contains("1234"), "{malformed}");
+    let opened = service.call("documents.open", json!({ "path": "a.example", "password": "tiger" })).await.unwrap();
+    check("document", &opened);
+    assert_eq!(opened["encrypted"], true, "{opened}");
+    assert!(!opened.to_string().contains("tiger"), "{opened}");
+
+    let mut service = Service::start_with(&workspace, &kits, &[("KITION_DOCUMENT_PASSWORD", "tiger")]);
+    let opened = service.call("documents.open", json!({ "path": "a.example" })).await.unwrap();
+    assert_eq!(opened["encrypted"], true, "{opened}");
 }

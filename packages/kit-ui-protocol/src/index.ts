@@ -396,6 +396,12 @@ export const HOST_ORIGIN_LABEL = 'host'
  */
 export const INVALID_PARAMS_REASON = 'invalid-params'
 
+/**
+ * `error.data.reason` of a `ui/initialize` that failed because the file is encrypted and the person
+ * gave no password for it (section 5, UI-K12).
+ */
+export const PASSWORD_REQUIRED_REASON = 'password-required'
+
 /** Who made a change `document/changed` reports: the person, the agent, or (2.7) the host, with its `originLabel`. */
 export type DocumentChangeBy = { by: 'person' | 'agent' } | { by: 'system'; originLabel: string }
 
@@ -1726,6 +1732,8 @@ export type KitNotifications = {
   'ui/action': { id: string; document: { path: string; dirty: boolean; revision: number } }
   /** A newer kit edited the document (section 7f): the host shows a notice that never blocks. */
   'document/schema': KitSchemaReport
+  /** The file is encrypted, and the kit asks the person for its password before `ui/initialize` is answered (UI-K12). */
+  'document/passwordRequired': Record<string, never>
   /** The agent's draft opened, changed, became ready or open again, or closed (capability `draft`). */
   'draft/changed': DraftInfo
   /** What this session shares with the other people in the document changed (capability `presence`, section 7e). */

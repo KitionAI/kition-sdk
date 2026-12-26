@@ -13,7 +13,7 @@ import { parseResources, type PackageResources } from './packageResources'
 import { lendFiles, lendHandle } from './lentFiles'
 import { KitModelError, batchWrites, modelSupport } from './kitModel'
 import { READ_ONLY_RULES, ReadOnlyError, commentCommands, commentObjectsOf, commenterHistory, editsDocument } from './readOnly'
-import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, RESOURCES_REASON, REVISION_REASON, UNSUPPORTED_REASON, commandFailure, paramsRefusal } from './refusal'
+import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, RESOURCES_REASON, REVISION_REASON, UNSUPPORTED_REASON, KitPasswordError, commandFailure, paramsRefusal, passwordRefusal } from './refusal'
 import type { ChangeAudit, Origin } from '@kition/kdm'
 import { watched } from './engineStopped'
 
@@ -804,6 +804,7 @@ function infoKey(open: KitModuleDocument) {
     open.pinnedLeft ?? 0,
     open.pinnedTop ?? 0,
     unsaved(open),
+    open.encrypted === true,
     kdmState ? kdmState.join(',') : '',
     JSON.stringify(schema ?? null),
   ].join('|')
@@ -839,6 +840,7 @@ function inspectedInfo(open: KitModuleDocument): KitEngineInfo {
   return {
     ...(typeof open.exportChanges === 'function' && typeof open.touchedObjects === 'function' ? { touchedObjects: true } : {}),
     ...(supportsLive(open) ? { liveEditing: true } : {}),
+    ...(open.encrypted === true ? { encrypted: true } : {}),
     kdmState: kdmStateVersion(open),
     width: open.width,
     height: open.height,
@@ -1276,13 +1278,20 @@ function finishClosed(open: KitModuleDocument, result: unknown) {
 /**
  * Opens file bytes with their stored KDM state when given. A snapshot the engine cannot read opens
  * the file plainly (UI-R1) and is told (`unread`): it may be the only copy of the document's
- * comments and history, so the editor does not write over it in this session (#1).
+ * comments and history, so the editor does not write over it in this session (#1). An encrypted
+ * file opens with its `password` alone, whatever is stored (document data D21).
  */
-function openWithStored(sdk: Awaited<ReturnType<typeof loadKitModule>>, manifest: KitModuleManifest, name: string, bytes: Uint8Array, stored: KitModuleKdmState | null, unread: (why: string) => void) {
-  if (!stored) return openKitModuleDocument(sdk, manifest, name, bytes)
+function openWithStored(sdk: Awaited<ReturnType<typeof loadKitModule>>, manifest: KitModuleManifest, name: string, bytes: Uint8Array, stored: KitModuleKdmState | null, password: string | null, unread: (why: string) => void) {
+  if (password !== null || !stored) {
+    const open = openKitModuleDocument(sdk, manifest, name, bytes, null, password)
+    if (!stored || open.encrypted === true) return open
+    // Not encrypted any more (saved without its password meanwhile): with what is stored, as any file.
+    open.free()
+  }
   try {
     return openKitModuleDocument(sdk, manifest, name, bytes, stored)
   } catch (error) {
+    if (passwordRefusal(error)) throw error
     console.warn('[kit] the stored KDM state does not open; the file opens without it', error)
     unread(`the stored KDM state does not open: ${error instanceof Error ? error.message : String(error)}`)
     return openKitModuleDocument(sdk, manifest, name, bytes)
@@ -1306,10 +1315,16 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       await settleResourcesToOpen(sdk, request.manifest, request.name, opened)
       const unread: string[] = []
       const stored = request.kdmState?.stored ?? null
-      doc = watched(openWithStored(sdk, request.manifest, request.name, opened, stored, (why) => unread.push(why)), trapped)
+      try {
+        doc = watched(openWithStored(sdk, request.manifest, request.name, opened, stored, request.password ?? null, (why) => unread.push(why)), trapped)
+      } catch (error) {
+        doc = null
+        throw passwordRefusal(error) ?? error
+      }
+      const encrypted = doc.encrypted === true
       // The part stored with the KDM state, or alone (no KDM state of this kit is stored, #7).
       let partUnread = false
-      reconcileStoredComments(doc, stored ? stored.comments : request.kdmState?.comments, (why) => unread.push(why), () => void (partUnread = true))
+      if (!encrypted) reconcileStoredComments(doc, stored ? stored.comments : request.kdmState?.comments, (why) => unread.push(why), () => void (partUnread = true))
       lendsFonts = request.lendsFonts === true
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
       resetLiveBlobs()
@@ -1320,7 +1335,8 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       infoMade = null
       infoSent = null
       setup(doc, request.manifest)
-      start(request.readOnly === true, request.canComment === true, request.manifest, request.commentName ?? '')
+      // A commenter's comments are kept beside the file, which an encrypted one has nothing of.
+      start(request.readOnly === true, request.canComment === true && !encrypted, request.manifest, request.commentName ?? '')
       await settleFontsOnOpen()
       const value = { ...sent(info(doc)), commandList: kitModuleCommands(doc.commands()) }
       return { value: unread.length || partUnread ? { ...value, ...(unread.length ? { storedUnread: unread.join('; ') } : {}), ...(partUnread ? { partUnread } : {}) } : value }
@@ -1763,7 +1779,7 @@ function refuse(id: number, thrown: unknown) {
   const step = thrown instanceof KitPlanStepError ? { step: thrown.step, command: thrown.command } : {}
   const error = thrown instanceof KitPlanStepError ? thrown.failure : thrown
   const reason =
-    error instanceof ReadOnlyError || error instanceof KitParamsError || error instanceof KitEngineRefusal || (step.step !== undefined && error instanceof KitCommandFailure)
+    error instanceof ReadOnlyError || error instanceof KitParamsError || error instanceof KitEngineRefusal || error instanceof KitPasswordError || (step.step !== undefined && error instanceof KitCommandFailure)
       ? error.reason
       : undefined
   const data = error instanceof KitModelError ? error.data : undefined

@@ -210,6 +210,12 @@ export type KitHostHandlers = {
    * checked. The host tells the person and offers the update, without blocking editing.
    */
   schema?: (params: KitNotifications['document/schema']) => void
+  /**
+   * `document/passwordRequired`: the file is encrypted, and the kit asks the person for its password
+   * in the frame (UI-K12). A host that covers a frame while it opens uncovers it now; `mountKit`
+   * waits for the person, past `timeoutMs`.
+   */
+  passwordRequired?: () => void
   /** `draft/changed`: the agent's draft opened, changed, became ready, or closed (section 7d). */
   draftChanged?: (params: KitNotifications['draft/changed']) => void
   /**
@@ -365,7 +371,7 @@ export type MountOptions = {
    * the frame loads gets its own grant table, ended with it.
    */
   files?: KitFilesOptions
-  /** How long the kit may take to open the document. */
+  /** How long the kit may take to open the document, not counting the wait for a person to give its password. */
   timeoutMs?: number
   /** Abandons the mount (the frame went away first): stops listening and rejects. */
   signal?: AbortSignal
@@ -882,6 +888,11 @@ export function mountKit(frame: HTMLIFrameElement, given: MountOptions): Promise
       stop(current)
       const { peer, files, initialized } = attempt(event.source as Window, event.data.id)
       current = { peer, files, id: event.data.id }
+      peer.on('document/passwordRequired', () => {
+        if (current?.peer !== peer) return
+        clearTimeout(timer)
+        handlers.passwordRequired?.()
+      })
       initialized.then(
         (info) => {
           if (current?.peer !== peer) return

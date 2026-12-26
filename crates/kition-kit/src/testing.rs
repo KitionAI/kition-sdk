@@ -10,8 +10,8 @@
 //! }
 //! ```
 
-use crate::KitDocument;
 use crate::outputs::OutputInfo;
+use crate::{KitDocument, OpenError};
 
 mod nested;
 pub use nested::{Dispatcher, check_nested_dispatch_is_gated, step_list};
@@ -103,6 +103,58 @@ pub fn check_contract<D: KitDocument>(fixture: &[u8], name: &str, edit: impl FnO
         return Err("the saved bytes reopened to different pixels".into());
     }
     Ok(())
+}
+
+/// Checks how a kit opens a file that is encrypted ([`KitDocument::open_with_password`], engine
+/// contract E25), with `encrypted`, a file `password` opens:
+///
+/// - without a password the answer is [`OpenError::PasswordRequired`], with another one
+///   [`OpenError::PasswordIncorrect`]; `open` refuses it, and no message holds a password;
+/// - with its password it opens, says so (`encrypted`), and has no unsaved changes;
+/// - what `save` writes opens only with the same password, to the same size;
+/// - the file cut short is not taken for a wrong password when the right one is given.
+pub fn check_password<D: KitDocument>(name: &str, encrypted: &[u8], password: &str) -> Result<(), String> {
+    let wrong = format!("not {password}");
+    let refused = |bytes: &[u8], given: Option<&str>| match D::open_with_password(name, bytes, given) {
+        Ok(_) => Ok(()),
+        Err(refusal) if refusal.to_string().contains(password) => Err(format!("a refusal holds the password: {refusal:?}")),
+        Err(refusal) => Err(format!("{refusal:?}")),
+    };
+    let asks = |bytes: &[u8], what: &str| {
+        for (given, expected) in [(None, OpenError::PasswordRequired), (Some(wrong.as_str()), OpenError::PasswordIncorrect)] {
+            let given_as = if given.is_none() { "without a password" } else { "with a wrong password" };
+            match D::open_with_password(name, bytes, given) {
+                Err(refusal) if refusal == expected => {}
+                Err(refusal) => return Err(format!("{what} opened {given_as} answers {refusal:?}, not {expected:?}")),
+                Ok(_) => return Err(format!("{what} opens {given_as}")),
+            }
+        }
+        Ok(())
+    };
+    asks(encrypted, "the file")?;
+    if D::open(name, encrypted).is_ok() {
+        return Err("open took an encrypted file without its password".into());
+    }
+    let doc = D::open_with_password(name, encrypted, Some(password)).map_err(|refusal| format!("its password does not open the file: {refusal}"))?;
+    if !doc.encrypted() {
+        return Err("a document opened with a password is not `encrypted`".into());
+    }
+    if doc.dirty() {
+        return Err("a document just opened with a password has unsaved changes".into());
+    }
+    let saved = doc.save(None)?;
+    asks(&saved, "what it saves")?;
+    let again =
+        D::open_with_password(name, &saved, Some(password)).map_err(|refusal| format!("what it saves does not open with its password: {refusal}"))?;
+    if (again.width(), again.height()) != (doc.width(), doc.height()) {
+        return Err("what it saves opens at another size".into());
+    }
+    let cut = encrypted.get(..encrypted.len() / 2).unwrap_or_default();
+    match refused(cut, Some(password)) {
+        Err(why) if why == format!("{:?}", OpenError::PasswordIncorrect) => Err("a damaged file is answered as a wrong password".into()),
+        Err(why) if why.starts_with("a refusal holds") => Err(why),
+        _ => Ok(()),
+    }
 }
 
 /// Runs `command`, which produces files (engine contract E16), and checks its outputs as a host takes them:
@@ -1923,15 +1975,17 @@ mod id_params_tests {
 
 #[cfg(test)]
 mod contract_tests {
-    use super::check_contract;
-    use crate::{KitCommand, KitDocument};
+    use super::{check_contract, check_password};
+    use crate::{KitCommand, KitDocument, OpenError};
     use serde_json::{Value, json};
 
-    /// A 4 × 4 swatch of one grey, saved as `swatch:<grey>`.
+    /// A 4 × 4 swatch of one grey, saved as `swatch:<grey>`; with a password, as
+    /// `locked:<password>:swatch:<grey>`.
     struct Swatch {
         grey: u8,
         revision: u64,
         dirty: bool,
+        password: Option<String>,
     }
 
     impl KitDocument for Swatch {
@@ -1941,10 +1995,26 @@ mod contract_tests {
                 .and_then(|text| text.strip_prefix("swatch:"))
                 .and_then(|grey| grey.parse().ok())
                 .ok_or("not a swatch")?;
-            Ok(Self { grey, revision: 0, dirty: false })
+            Ok(Self { grey, revision: 0, dirty: false, password: None })
+        }
+        fn open_with_password(name: &str, bytes: &[u8], password: Option<&str>) -> Result<Self, OpenError> {
+            let Some((held, file)) = std::str::from_utf8(bytes).ok().and_then(|text| text.strip_prefix("locked:")?.split_once(':')) else {
+                return Self::open(name, bytes).map_err(OpenError::Unreadable);
+            };
+            match password {
+                None => Err(OpenError::PasswordRequired),
+                Some(given) if given != held => Err(OpenError::PasswordIncorrect),
+                Some(given) => {
+                    let read = Self::open(name, file.as_bytes()).map_err(OpenError::Unreadable)?;
+                    Ok(Self { password: Some(given.to_owned()), ..read })
+                }
+            }
+        }
+        fn encrypted(&self) -> bool {
+            self.password.is_some()
         }
         fn create(_: &str, _: u32, _: u32) -> Result<Self, String> {
-            Ok(Self { grey: 0, revision: 0, dirty: false })
+            Ok(Self { grey: 0, revision: 0, dirty: false, password: None })
         }
         fn width(&self) -> u32 {
             4
@@ -1986,7 +2056,8 @@ mod contract_tests {
                 .collect()
         }
         fn save(&self, _: Option<&str>) -> Result<Vec<u8>, String> {
-            Ok(format!("swatch:{}", self.grey).into_bytes())
+            let lock = self.password.as_ref().map(|password| format!("locked:{password}:")).unwrap_or_default();
+            Ok(format!("{lock}swatch:{}", self.grey).into_bytes())
         }
         fn mark_saved(&mut self) {
             self.dirty = false;
@@ -1996,5 +2067,69 @@ mod contract_tests {
     #[test]
     fn a_kit_keeps_the_contract() {
         check_contract::<Swatch>(b"swatch:10", "fixture.swatch", |doc| doc.execute("fill.set", json!({ "grey": 200 })).map(|_| ())).unwrap();
+    }
+
+    /// A swatch whose engine takes the wrong password for a damaged file.
+    struct Muddled(Swatch);
+
+    impl KitDocument for Muddled {
+        fn open(name: &str, bytes: &[u8]) -> Result<Self, String> {
+            Swatch::open(name, bytes).map(Self)
+        }
+        fn open_with_password(name: &str, bytes: &[u8], password: Option<&str>) -> Result<Self, OpenError> {
+            Swatch::open_with_password(name, bytes, password).map(Self).map_err(|refusal| match refusal {
+                OpenError::PasswordIncorrect => OpenError::Unreadable("damaged".into()),
+                other => other,
+            })
+        }
+        fn create(name: &str, width: u32, height: u32) -> Result<Self, String> {
+            Swatch::create(name, width, height).map(Self)
+        }
+        fn width(&self) -> u32 {
+            self.0.width()
+        }
+        fn height(&self) -> u32 {
+            self.0.height()
+        }
+        fn revision(&self) -> u64 {
+            self.0.revision()
+        }
+        fn dirty(&self) -> bool {
+            self.0.dirty()
+        }
+        fn render(&self, x: f64, y: f64, scale: f64, width: u32, height: u32) -> Result<Vec<u8>, String> {
+            self.0.render(x, y, scale, width, height)
+        }
+        fn render_area(&self, x0: i32, y0: i32, x1: i32, y1: i32, width: u32, height: u32) -> Result<Vec<u8>, String> {
+            self.0.render_area(x0, y0, x1, y1, width, height)
+        }
+        fn execute(&mut self, command: &str, params: Value) -> Result<Value, String> {
+            self.0.execute(command, params)
+        }
+        fn inspect(&self) -> Result<Value, String> {
+            self.0.inspect()
+        }
+        fn commands(&self) -> Vec<KitCommand> {
+            self.0.commands()
+        }
+        fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String> {
+            self.0.save(name)
+        }
+        fn mark_saved(&mut self) {
+            self.0.mark_saved();
+        }
+    }
+
+    #[test]
+    fn an_encrypted_file_asks_for_its_password() {
+        check_password::<Swatch>("fixture.swatch", b"locked:tiger:swatch:10", "tiger").unwrap();
+        let muddled = check_password::<Muddled>("fixture.swatch", b"locked:tiger:swatch:10", "tiger").unwrap_err();
+        assert_eq!(muddled, "the file opened with a wrong password answers Unreadable(\"damaged\"), not PasswordIncorrect");
+        // A kit whose format is never encrypted keeps the default: a password nobody needs changes nothing.
+        let plain = Swatch::open_with_password("fixture.swatch", b"swatch:10", Some("tiger"));
+        assert!(plain.is_ok_and(|doc| !doc.encrypted()));
+        assert_eq!(Swatch::open_with_password("a", b"torn", None).err(), Some(OpenError::Unreadable("not a swatch".into())));
+        assert_eq!(OpenError::PasswordRequired.thrown(), "password-required");
+        assert_eq!(OpenError::PasswordIncorrect.thrown(), "password-incorrect");
     }
 }

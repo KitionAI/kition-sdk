@@ -2466,6 +2466,22 @@ features:
       - regressions/issue-serve-tool-calls-at-once
       - regressions/issue-serve-unread-answers
     since: "2026-11-16"
+  - id: sdk.host.encrypted-files
+    title: A file that opens only with a password is opened with it, in the editor and by an agent, and nothing of it is kept in the clear
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-kit/src/lib.rs
+      - crates/kition-headless/src/password_tests.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kits/tests/password.rs
+      - packages/kit-editor/src/PasswordDialog.tsx
+      - packages/kit-editor/src/filePassword.test.tsx
+      - packages/kit-editor/src/engine/useKitDocument.ts
+    cases:
+      - regressions/issue-open-with-a-password
+    since: "2026-12-26"
   - id: sdk.host.lent-files
     title: Engines read the files a document refers to through the host, and tell a missing file (file_not_found) from a refused one
     dimension: [function, security]

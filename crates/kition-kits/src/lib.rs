@@ -39,5 +39,5 @@ pub fn end(runtime: tokio::runtime::Runtime) {
 }
 pub use manager::{
     Caller, DocumentView, ExecuteView, ExpectedVersion, FileWrite, KitAgent, KitDefinition, KitError, KitExport, KitManager, KitSources,
-    PreviewRequest, SavedFile, TemplateRequest,
+    PASSWORD_VARIABLE, PreviewRequest, SavedFile, TemplateRequest,
 };

@@ -221,6 +221,8 @@ export class EditorView {
             this.bridge.changed(this.path, state.revision, by)
             this.report('open')
           },
+          // The editor asks for the password of an encrypted file: it is not covered then.
+          passwordRequired: () => this.show(null),
           notify: (notice) => {
             const level = notice.level === 'error' || notice.level === 'success' || notice.level === 'warning' ? notice.level : 'info'
             toast(notice.title, level, notice.description, notice.color)

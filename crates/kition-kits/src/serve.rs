@@ -11,7 +11,7 @@
 //! host still reads the answers.
 
 use kition_kit_process_protocol::framing::{self, read_frame_async};
-use kition_kit_process_protocol::types::Origin;
+use kition_kit_process_protocol::types::{Origin, Password};
 use kition_kit_process_protocol::{ErrorReason, Message, Response, RpcError};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -109,6 +109,14 @@ struct PathParams {
     options: Map<String, Value>,
 }
 
+/// `documents.open`: `password` for an encrypted file, kept in memory only.
+#[derive(Deserialize)]
+struct OpenParams {
+    path: String,
+    #[serde(default)]
+    password: Option<Password>,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DocumentParams {
@@ -202,8 +210,12 @@ async fn handle_inner(kits: &KitManager, method: &str, request: Value) -> Result
         "kits.list" => Ok(kits_list(kits)),
         "kits.ping" => Ok(json!({})),
         "documents.open" => {
-            let open: PathParams = params(request)?;
-            to_value(kits.open(Caller::User, &open.path).await.map_err(failed)?)
+            let open: OpenParams = params(request)?;
+            let opened = match &open.password {
+                Some(password) => kits.open_with_password(Caller::User, &open.path, password.reveal()).await,
+                None => kits.open(Caller::User, &open.path).await,
+            };
+            to_value(opened.map_err(failed)?)
         }
         "documents.create" => {
             let create: PathParams = params(request)?;

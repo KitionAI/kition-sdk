@@ -342,7 +342,7 @@ client passes for that agent's run (A29), and they expire when the run ends.
 
 | Method | Direction | Parameters | Result |
 | --- | --- | --- | --- |
-| `file.open` | request | `file` (a handle: `read`, plus `write` unless `readOnly`), optional `readOnly`, optional `create: { format }` (a handle on a file that does not exist yet, with `read`, `create` and `write`) | `DocumentState` |
+| `file.open` | request | `file` (a handle: `read`, plus `write` unless `readOnly`), optional `readOnly`, optional `create: { format }` (a handle on a file that does not exist yet, with `read`, `create` and `write`), optional `password` (an encrypted file, below) | `DocumentState` |
 | `file.list` | request | none | `{ documents: DocumentState[] }` |
 | `file.activate` | request, host | `documentId` | `{}`; selects the active document |
 | `file.save` | request | `documentId` | `{ name, version }` |
@@ -354,8 +354,18 @@ client passes for that agent's run (A29), and they expire when the run ends.
 | `file.didChangeState` | notification, kit to all clients | `DocumentState` | Sent on dirty, title, undo, or redo changes |
 | `file.didSave` | notification, kit to all clients | `documentId`, `name`, `version` | |
 
-`DocumentState` is `{ documentId, name, title, format, readOnly, dirty, canUndo, canRedo, conflict }`;
-`name` is the file's display name (a last segment, FA3).
+`DocumentState` is `{ documentId, name, title, format, readOnly, dirty, canUndo, canRedo, conflict, encrypted? }`;
+`name` is the file's display name (a last segment, FA3). `encrypted` is `true` for a document whose
+next save writes a file that opens only with a password, and left out otherwise.
+
+**Encrypted files.** A host opens a file without `password` first. A kit whose engine reads encrypted
+files ([engine contract](../kits/engine.md) E25) fails such a one `-32024 password_required`; the host
+asks the person, or takes the password it was given in advance, and sends `file.open` again with it.
+A wrong password fails `-32025 password_incorrect`, a damaged file `-32012 unsupported_format`. The
+kit holds the password in memory while the document is open, for its saves and for reading the file
+again (`file.reload`, `file.didChangeOnDisk`). A password is a credential: neither side logs it,
+writes it to a file or puts it in an error, and a host sends it only for a file that asked for it. The
+host keeps nothing beside such a file that holds its content ([document data](../../sdk/document-data.md#opening-a-document) D21).
 
 **Conflicts.** A document is in conflict when its file changed since the kit
 read it while the document has unsaved edits. On `file.didChangeOnDisk`
@@ -1019,6 +1029,8 @@ keep their meaning. Kit errors carry a stable string `data.reason`:
 | -32021 | `command_disabled` | Command not enabled in the current state |
 | -32022 | `invalid_params` | Command parameters failed schema validation; `data.errors` lists them, one `{ path, message, expected? }` for each wrong parameter: `path` a JSON Pointer into the params (`/fields/0/type`), `expected` what the command takes there in words; `path` is `""` when the kit does not say which parameter; `data.detail` repeats the first `message`. A command that failed for a reason no other code names answers this code too, without `data.errors`; a client reports that as a failed command, not as wrong parameters |
 | -32023 | `file_not_found` | A file the kit asked for by path (`storage.resolve`) that passes every check of the host's confinement and does not exist; never answered for a path that fails one (below) |
+| -32024 | `password_required` | `file.open` of an encrypted file without `password` (section 5) |
+| -32025 | `password_incorrect` | The `password` of `file.open` does not open the encrypted file, or no longer does when the kit reads it again. A damaged file is `unsupported_format` |
 | -32040 | `link_not_found` | No such link target, or one the person may not see ([`KitLinks 1.0`](../sets/links.md) LR2, PV7) |
 | -32041 | `link_not_linked` | The target is not in the document's link set (LR1) |
 | -32042 | `link_no_kit` | No kit draws the target |

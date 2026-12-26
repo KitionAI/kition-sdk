@@ -112,6 +112,8 @@ export type HeadlessDocumentState = {
   title: string
   format: string
   readOnly: boolean
+  /** The file opens only with a password: nothing is kept beside it (no history, no draft); absent: anybody opens it. */
+  encrypted?: boolean
   dirty: boolean
   canUndo: boolean
   canRedo: boolean
@@ -154,6 +156,8 @@ export type LaunchOptions = {
 export type HeadlessOpenOptions = {
   /** For a file that does not exist yet: options for the kit's new document (`width`, …). */
   create?: { options?: Record<string, unknown> }
+  /** For an encrypted file: its password, which the service keeps in memory while it runs. */
+  password?: string
 }
 
 /** The options of `KitsService.templateNew` (`KitTemplates 1.0` TI5). */
@@ -233,9 +237,12 @@ export class KitsService {
     return relative(this.workspace, resolve(this.workspace, path)).split(sep).join('/')
   }
 
-  /** Opens the workspace file `path` in the kit that handles its extension. */
-  async open(path: string): Promise<HeadlessDocument> {
-    const state = await this.connection.request<HeadlessDocumentState>('documents.open', { path: this.relative(path) })
+  /**
+   * Opens the workspace file `path` in the kit that handles its extension. An encrypted file needs
+   * its `password`: without it the code is `password_required`, with a wrong one `password_incorrect`.
+   */
+  async open(path: string, options: Pick<HeadlessOpenOptions, 'password'> = {}): Promise<HeadlessDocument> {
+    const state = await this.connection.request<HeadlessDocumentState>('documents.open', { path: this.relative(path), ...(options.password === undefined ? {} : { password: options.password }) })
     return new HeadlessDocument(this, state)
   }
 
@@ -444,7 +451,7 @@ export async function openHeadless(binary: string, file: string, options: OpenHe
   const path = resolve(file)
   const service = await KitsService.launch({ ...options, kits: [binary], workspace: options.workspace ?? dirname(path) })
   try {
-    const document = existsSync(path) ? await service.open(path) : await service.create(path, options.create)
+    const document = existsSync(path) ? await service.open(path, options) : await service.create(path, options.create)
     return Object.assign(document, { shutdown: () => service.shutdown() })
   } catch (error) {
     await service.shutdown()

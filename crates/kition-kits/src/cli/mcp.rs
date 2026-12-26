@@ -105,6 +105,8 @@ server options:
   --idle-timeout-secs <n> save and stop a process with no calls for this long (default 600)
   --memory-limit-mib <n>  optional per-process memory ceiling (Linux/macOS); unsupported platforms
                          refuse it. All three values must be positive integers
+  KITION_DOCUMENT_PASSWORD  in the environment: the password of encrypted files. No option, call or
+                         file takes one; a file that needs it is refused as `password-required`
 
 drafts commands (print JSON; an error is `{ \"error\": { code, message } }` and exit status 1):
   list                       the drafts in the workspace, with `state` and `stale`

@@ -230,6 +230,12 @@ The kit always opens the file first. The file is the record of the document's co
    only in it (a commenter's, on a file with comments) are not made again, and the next commit
    writes a part without them.
 
+**An encrypted file** (one that opens only with a password, which the editor asks the person for)
+opens from its bytes alone. The kit reads none of its document data into it and commits none, as
+what you keep would hold its content in the clear. The person has the comments the file's format
+holds, and no version history, live editing or agent's draft. What you kept before the file had a
+password is not read, replaced or deleted; delete it when the person asks for that.
+
 ## When the data does not read
 
 The document data holds things a person wrote and that exist nowhere else. So a failure to read it

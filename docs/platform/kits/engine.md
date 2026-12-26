@@ -339,6 +339,21 @@ The engine contract is specified member by member in
     and `SOURCE_DATE_EPOCH`, when set, is now
     ([kit process protocol](../reference/kit-process-protocol.md)).
   - An engine MUST NOT answer a made-up date where it finds no clock.
+- **E25** *Encrypted files.* A host opens every file through `openWithPassword`
+  (`KitDocument::open_with_password`), without a password first. A kit whose
+  formats can be encrypted MUST tell four answers apart: the document, "needs
+  a password" (`OpenError::PasswordRequired`), "wrong password"
+  (`OpenError::PasswordIncorrect`) and "does not read"
+  (`OpenError::Unreadable`: damaged, or encrypted in a way it does not know).
+  In the page the second and third are thrown with the messages
+  `password-required` and `password-incorrect`.
+  - A file whose password only restricts printing or copying opens without one.
+  - `encrypted` says whether the next save writes a file that opens only with
+    a password; the engine keeps the password in memory for that save, and
+    never saves the file open to anybody unless a command took the password
+    away.
+  - No message, `inspect` answer, command result or log line holds a password.
+  - A kit without encrypted formats implements neither: every file is `open`'s.
 
 
 ## Engine contract 2

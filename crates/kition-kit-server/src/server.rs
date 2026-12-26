@@ -537,7 +537,8 @@ async fn request<B: KitBackend>(
             let open: p::DocumentOpenParams = reply::params(params)?;
             let info = with_backend(shared, move |b| {
                 let create = open.create.as_ref().map(|create| (create.format.as_str(), create.options.as_ref()));
-                b.open(OpenRequest { file: &open.file, read_only: open.read_only == Some(true), create })
+                let request = OpenRequest { file: &open.file, read_only: open.read_only == Some(true), create };
+                b.open_with_password(request, open.password.as_ref().map(p::Password::reveal))
             })
             .await?;
             after.notifications.push(state_notification(&info));
@@ -1038,7 +1039,7 @@ fn saved(info: &DocumentInfo, written: &Written, after: &mut After) -> Value {
 }
 
 fn state(info: &DocumentInfo) -> Value {
-    json!({
+    let mut state = json!({
         "documentId": info.id,
         "name": info.name,
         "title": info.title,
@@ -1048,7 +1049,11 @@ fn state(info: &DocumentInfo) -> Value {
         "canUndo": info.can_undo,
         "canRedo": info.can_redo,
         "conflict": info.conflict,
-    })
+    });
+    if info.encrypted {
+        state["encrypted"] = json!(true);
+    }
+    state
 }
 
 fn state_notification(info: &DocumentInfo) -> Value {

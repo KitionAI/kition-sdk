@@ -21,7 +21,7 @@ import type { useKitSession } from './useKitSession'
 import type { KitCommand } from './engine/kitModule'
 import { commandForShortcut, type CtrlShortcuts } from './engine/kitShortcuts'
 import { KitCanvas, type KitCanvasHandle, type KitCanvasView, type KitEdgeScroll, type KitWheelPan } from './engine/KitCanvas'
-import { repaintTaken, type KitRunOptions } from './engine/useKitDocument'
+import { repaintTaken, type KitPasswordQuestion, type KitRunOptions } from './engine/useKitDocument'
 import type { RasterDecoration, RasterRect, RasterView, RasterViewportStats } from './engine/rasterViewport'
 import { HAND_TOOL, type KitTool } from './engine/kitTools'
 import { stackDecorations } from './engine/decorations'
@@ -33,6 +33,7 @@ import { buildCatalog, declaredIds, readOnlyElements } from './uiCatalog'
 import { UiContext, UiProvider, useUi, warnUndeclared, type UiContextValue } from './uiContext'
 import { HostButtons } from './HostButtons'
 import { CustomizeDialog } from './CustomizeDialog'
+import { PasswordDialog } from './PasswordDialog'
 import { RenderFailure } from './RenderFailure'
 import { KitEngineRefusal, RESOURCES_REASON } from './engine/refusal'
 
@@ -381,6 +382,12 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     documentDataUnreadable: 'Could not read the data kept with this document. Its comments and history are not shown, and they will not be overwritten. Comments you add now may not be kept',
     documentDataNotKept: 'Could not keep the data of this document. Comments the file cannot hold may not be kept',
     commentPlaceHint: 'Click where the comment goes. Esc cancels',
+    filePasswordTitle: 'Password required',
+    filePasswordHint: '{name} is encrypted. Enter its password to open it.',
+    filePasswordLabel: 'Password',
+    filePasswordIncorrect: 'This password does not open the file. Try again.',
+    filePasswordOpen: 'Open',
+    filePasswordNotGiven: 'The file is encrypted, and it opens only with its password.',
     factName: 'Name',
     factTitle: 'Title',
     factPages: 'Pages',
@@ -752,6 +759,12 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     factModified: '修改时间',
     factObjects: '对象数',
     factLayers: '图层数',
+    filePasswordTitle: '需要密码',
+    filePasswordHint: '{name} 已加密，请输入密码打开。',
+    filePasswordLabel: '密码',
+    filePasswordIncorrect: '密码不正确，请重试。',
+    filePasswordOpen: '打开',
+    filePasswordNotGiven: '文件已加密，只有输入密码才能打开。',
     factSlides: '幻灯片数',
     factSheets: '工作表数',
     factAuthor: '作者',
@@ -771,7 +784,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
  * fails the kit).
  */
 export const SHARED_STRING_KEYS: readonly string[] = Object.keys(KIT_UI_CATALOGS['en-US']).filter(
-  (key) => key.startsWith('common') || key.startsWith('fact') || key.startsWith('microphone') || ['exported', 'exportedMany', 'exportShow', 'exportDocumentFolder', 'commandPalette', 'commandPaletteHint', 'commandPaletteNone', 'commandUnavailable', 'keyboardShortcuts', 'keyboardShortcutsTitle', 'keyboardShortcutsFrame', 'keyCeded', 'findNext', 'findPrevious', 'printRun', 'printFailed', 'propertiesFailed', 'commentNeedsPlace', 'commentsNotKept', 'documentDataUnreadable', 'documentDataNotKept', 'commentPlaceHint'].includes(key),
+  (key) => key.startsWith('common') || key.startsWith('fact') || key.startsWith('microphone') || key.startsWith('filePassword') || ['exported', 'exportedMany', 'exportShow', 'exportDocumentFolder', 'commandPalette', 'commandPaletteHint', 'commandPaletteNone', 'commandUnavailable', 'keyboardShortcuts', 'keyboardShortcutsTitle', 'keyboardShortcutsFrame', 'keyCeded', 'findNext', 'findPrevious', 'printRun', 'printFailed', 'propertiesFailed', 'commentNeedsPlace', 'commentsNotKept', 'documentDataUnreadable', 'documentDataNotKept', 'commentPlaceHint'].includes(key),
 )
 
 /** A kit's strings over the shell's, for `locale` (fallbacks as in `createStrings`); a kit key that would shadow a shared one is left out. */
@@ -1220,8 +1233,21 @@ export function KitEditorProvider({ editor, tools = null, children }: { editor: 
     <KitEditorContext.Provider value={value}>
       <StringsProvider strings={editor.t} locale={host.init?.locale}>
         <UiProvider value={ui}>{children}</UiProvider>
+        {session.passwordAsked ? <FilePassword session={session} asked={session.passwordAsked} name={host.init.document.name} t={editor.t} /> : null}
       </StringsProvider>
     </KitEditorContext.Provider>
+  )
+}
+
+/** The question for the password of an encrypted file, over whatever the kit shows while it opens. */
+function FilePassword({ session, asked, name, t }: { session: Pick<KitEditor['session'], 'givePassword' | 'cancelPassword'>; asked: KitPasswordQuestion; name: string; t: Strings }) {
+  return (
+    <PasswordDialog
+      asked={asked}
+      labels={{ title: t('filePasswordTitle'), hint: t('filePasswordHint', { name }), password: t('filePasswordLabel'), incorrect: t('filePasswordIncorrect'), cancel: t('cancel'), open: t('filePasswordOpen') }}
+      onOpen={session.givePassword}
+      onCancel={() => session.cancelPassword(t('filePasswordNotGiven'))}
+    />
   )
 }
 

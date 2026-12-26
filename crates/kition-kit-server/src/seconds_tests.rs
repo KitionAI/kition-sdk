@@ -44,6 +44,7 @@ fn info() -> DocumentInfo {
         can_undo: false,
         can_redo: false,
         conflict: false,
+        encrypted: false,
     }
 }
 

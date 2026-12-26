@@ -1065,6 +1065,24 @@ describe('mountKit', () => {
     expect(handedTo).toEqual([])
   })
 
+  it('waits for the person who is asked for the password of an encrypted file, and tells the host', async () => {
+    let kit!: KitSidePeer
+    let open!: () => void
+    const frame = fakeFrame((port) => {
+      kit = new KitPeer(port, 'k')
+      kit.handle('ui/initialize', () => new Promise((resolve) => (open = () => resolve({ kit: { id: 'kit.doc', version: '1' }, capabilities: [] }))))
+      kit.notify('document/passwordRequired', {})
+    })
+    const passwordRequired = vi.fn()
+    const mounting = mountKit(frame, { origin: '*', timeoutMs: 50, host: { name: 't', version: '1' }, document: { path: 'a', name: 'a' }, theme, locale: 'en-US', shortcuts: [], handlers: handlers({ passwordRequired }) })
+    await vi.waitFor(() => expect(passwordRequired).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    open()
+    const connection = await mounting
+    expect(connection.kit.id).toBe('kit.doc')
+    connection.close()
+  })
+
   it('reports a kit that cannot open the document', async () => {
     const frame = fakeFrame((port) => {
       const kit = new KitPeer(port, 'k') as KitSidePeer

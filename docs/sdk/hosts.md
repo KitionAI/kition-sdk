@@ -111,7 +111,20 @@ An error has a `code` and a stable `data.reason`; `data.detail` is a message for
 | `memory_limit` | -32052 | The resident monitor stopped the worker for exceeding its memory ceiling |
 | `document_not_found` | -32010 | No such open document |
 | `command_not_found`, `command_disabled`, `invalid_params` | -32020, -32021, -32022 | The command is unknown, not enabled now, or its parameters are wrong |
-| `unsupported_format` | -32012 | The kit cannot open, save or export this format |
+| `unsupported_format` | -32012 | The kit cannot open, save or export this format, or the file is damaged |
+| `password_required` | -32024 | The file is encrypted: ask the person for its password and send `documents.open` again with `password` |
+| `password_incorrect` | -32025 | The password does not open the file |
+
+## Encrypted files
+
+Give the password of a file as `password` in `documents.open`, once the service answered
+`password_required`: `{ "path": "Plan.docx", "password": "…" }`. The request goes over standard input,
+so the password is in no command line. The service keeps it in memory for as long as it runs, to open
+the file again when a kit's process starts again, and writes it nowhere; no answer or error holds it.
+`KITION_DOCUMENT_PASSWORD` in the service's environment is used for the encrypted files you give no
+password for. The document's `encrypted` is then `true`, and nothing that holds its content is kept in
+the workspace's `.kition/` folder: no version history, no comments beside the file, no agent's draft
+([document data](document-data.md#opening-a-document), D21).
 
 ## Hosts that serve files themselves
 

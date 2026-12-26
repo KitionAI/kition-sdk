@@ -45,11 +45,11 @@ use kition_kit::kdm::live_port::LiveRequest;
 use kition_kit::schema::{params_schema, value_schema};
 use kition_kit::session::KitSessionDocument;
 use kition_kit::session::model::{self, Exchange, KdmStatePort, ModelError, ModelErrorCode};
-use kition_kit::{KitCommand, KitDocument};
+use kition_kit::{KitCommand, KitDocument, OpenError};
 use kition_kit_server::protocol::methods::{FilesResolve, FontsList, FontsMatch, FontsRead};
 use kition_kit_server::protocol::{
     Empty, ErrorData, FILE_CHUNK, FileKind, FilesResolveParams, FontsMatchParams, FontsReadParams, HOST_SERVICE_FONTS, InstantiateFormatParams,
-    InstantiatedFormat, Origin, base64,
+    InstantiatedFormat, Origin, Password, base64,
 };
 use kition_kit_server::{
     CommandSummary, Describe, DocumentInfo, ErrorReason, Executed, Host, KitBackend, LaunchConfig, OpenRequest, RpcError, Screenshot,
@@ -311,6 +311,8 @@ struct Open<D> {
     /// room) has none until it is saved to a target: it is never found by a file's handle, and
     /// never writes one, so it can never stand in for the file (KHP A12).
     file: Option<String>,
+    /// What an encrypted file was opened with, to read it again when it changed on disk.
+    password: Option<Password>,
     read_only: bool,
     /// Created by `file.open` with `create` and not saved yet.
     unsaved: bool,
@@ -1448,17 +1450,22 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             can_undo: inspected["canUndo"] == true,
             can_redo: inspected["canRedo"] == true,
             conflict: open.conflict,
+            encrypted: open.doc.encrypted(),
         })
     }
 
     /// The document in the file of handle `file`, read through the host, and the version read.
-    fn read(&self, file: &str, name: &str) -> Result<(D, String), RpcError> {
+    fn read(&self, file: &str, name: &str, password: Option<&str>) -> Result<(D, String), RpcError> {
         let read = self.host()?.read(file)?;
         self.lend_for(Some(file));
         // What the engine measures text with while it reads the file is there before it does.
         let first = D::package_resources_to_open(name, &read.bytes);
         self.resources.give::<D>(self.host.as_ref(), &first, RESOURCES_WAIT).map_err(|missing| missing.error("the file was not opened"))?;
-        let doc = D::open(name, &read.bytes).map(hosted).map_err(|message| RpcError::kit_detail(ErrorReason::UnsupportedFormat, message))?;
+        let doc = D::open_with_password(name, &read.bytes, password).map(hosted).map_err(|refusal| match refusal {
+            OpenError::PasswordRequired => RpcError::kit(ErrorReason::PasswordRequired),
+            OpenError::PasswordIncorrect => RpcError::kit(ErrorReason::PasswordIncorrect),
+            OpenError::Unreadable(message) => RpcError::kit_detail(ErrorReason::UnsupportedFormat, message),
+        })?;
         Ok((doc, read.version))
     }
 
@@ -1494,6 +1501,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             doc,
             name: name.to_owned(),
             file: None,
+            password: None,
             read_only,
             unsaved: true,
             version: None,
@@ -1849,6 +1857,10 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
     }
 
     fn open(&mut self, request: OpenRequest<'_>) -> Result<DocumentInfo, RpcError> {
+        self.open_with_password(request, None)
+    }
+
+    fn open_with_password(&mut self, request: OpenRequest<'_>, password: Option<&str>) -> Result<DocumentInfo, RpcError> {
         let host = self.host()?;
         let stat = host.stat(request.file)?;
         let previous = if let Some(index) = self.docs.iter().position(|open| open.file.as_deref() == Some(request.file)) {
@@ -1867,6 +1879,8 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         if self.format_of(&stat.name).is_none() {
             return Err(RpcError::kit(ErrorReason::UnsupportedFormat));
         }
+        let held = previous.and_then(|index| self.docs.get(index)?.password.clone());
+        let password = password.map(Password::new).or(held);
         let (mut doc, unsaved, version) = match request.create {
             // A new document in a file its first save makes (H3).
             Some((_, options)) if stat.version.is_none() => {
@@ -1879,7 +1893,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                 (doc, true, None)
             }
             _ => {
-                let (doc, version) = self.read(request.file, &stat.name)?;
+                let (doc, version) = self.read(request.file, &stat.name, password.as_ref().map(Password::reveal))?;
                 (doc, false, Some(version))
             }
         };
@@ -1894,6 +1908,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
             doc,
             name: stat.name,
             file: Some(request.file.to_owned()),
+            password,
             read_only: request.read_only,
             unsaved,
             version,
@@ -2507,7 +2522,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
             .ok_or_else(|| RpcError::kit_detail(ErrorReason::IoError, "this document was opened from a KDM state and has no file"))?;
         let name = open.name.clone();
         let previous_version = open.version.clone();
-        let (mut doc, version) = self.read(&file, &name)?;
+        let (mut doc, version) = self.read(&file, &name, open.password.as_ref().map(Password::reveal))?;
         self.preserve_reread(index, &mut doc, previous_version.as_ref() != Some(&version))?;
         if let Some(open) = self.docs.get_mut(index) {
             open.doc = doc;
@@ -2619,6 +2634,8 @@ mod gate_tests;
 mod hosting_tests;
 #[cfg(test)]
 mod invalid_value_tests;
+#[cfg(test)]
+mod password_tests;
 #[cfg(test)]
 mod resource_tests;
 #[cfg(test)]

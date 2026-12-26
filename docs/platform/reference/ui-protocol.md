@@ -572,6 +572,13 @@ agent (A8 `kit.changed`). `by: "system"` is the host's own change
 under; `originLabel` is present only then. Kits SHOULD send at most one per
 frame while dragging.
 
+### `document/passwordRequired` (notification)
+
+`{}`: the file is encrypted, and the kit asks the person for its password in
+the frame before it answers `ui/initialize` (UI-K12). The host waits, without
+its limit on how long opening may take, and shows a frame it covered until the
+kit answered.
+
 ### `host/shortcut` (notification)
 
 `{ "key", "code", "meta", "ctrl", "shift", "alt" }`: a key press inside the
@@ -696,6 +703,20 @@ for the host's locales; it falls back to `en-US`.
   refuses clipboard writes. Native editing in shell fields still works. Screenshots remain
   possible, and the host's agent port retains its document access. When the host hides every
   panel, the frame allocates no space for the panel slots.
+
+- **UI-K12** A file that opens only with a password ([engine contract](../kits/engine.md)
+  E25): the kit asks the person for it in its own dialog, and again when the one
+  given does not open the file. It sends `document/passwordRequired` when it asks
+  before `ui/initialize` is answered. When the person gives none, it asks the host
+  to close the document (`editor.close`, section 7k, where offered) and fails
+  `ui/initialize` with `error.data` `{ reason: "password-required" }`. The password
+  goes to the kit's engine and nowhere else: not to the host, a log or an error.
+  Nothing of such a document is kept beside its file
+  ([document data](../../sdk/document-data.md#opening-a-document) D21): the kit sends no
+  `host/kdmStateWrite`, `kdmState/changed` or `asset.put` for it, refuses
+  `kdmState/export` and the live messages, lists no `live-editing`,
+  `touched-objects`, `draft` or `draft-model`, and lets a commenter only read.
+  `@kition/sdk/editor` does all of this.
 
 ## 6. Host obligations
 

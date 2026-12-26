@@ -151,6 +151,22 @@ fn foreign_refusal() -> RpcError {
     RpcError::kit_detail(ErrorReason::IoError, "another program made this file, and it is not written over")
 }
 
+/// The first line of an encrypted file: this and its password (the mock's stand-in for encryption).
+/// The file asks for the password, and a save writes the line again.
+const LOCKED: &str = "LOCKED ";
+
+/// The text of a file, whose password `password` must be when it has one ([`LOCKED`]), and the
+/// password it was opened with. One that starts with `TORN` under its lock is damaged.
+fn unlocked(text: String, password: Option<&str>) -> Result<(String, Option<String>), RpcError> {
+    let Some((held, body)) = text.strip_prefix(LOCKED).and_then(|rest| rest.split_once('\n')) else { return Ok((text, None)) };
+    match password {
+        None => Err(RpcError::kit(ErrorReason::PasswordRequired)),
+        Some(given) if given != held => Err(RpcError::kit(ErrorReason::PasswordIncorrect)),
+        Some(_) if body.starts_with("TORN") => Err(RpcError::kit_detail(ErrorReason::UnsupportedFormat, "the file is damaged")),
+        Some(given) => Ok((body.to_owned(), Some(given.to_owned()))),
+    }
+}
+
 /// `KITION_KIT_MOCK_TEMPLATES=1`: the kit serves `template.instantiate` (feature
 /// `template.instantiate`, `KitTemplates 1.0`) with code of its own, as a second kit side beside
 /// `kition-kit-server`'s. Its template format is `.mocktpl` (`mock.template`), written as the kit's
@@ -518,6 +534,8 @@ struct Document {
     id: String,
     /// The handle of the document's file (section 5).
     file: String,
+    /// What the file opens with, when it is encrypted ([`LOCKED`]).
+    password: Option<String>,
     /// The file's display name.
     name: String,
     /// The version last read or written: a save replaces only it.
@@ -844,6 +862,7 @@ impl Document {
             can_undo: !self.history.is_empty(),
             can_redo: false,
             conflict: self.conflict,
+            encrypted: self.password.is_some(),
         }
     }
 }
@@ -1179,7 +1198,7 @@ impl Kit {
             }
             methods::DocumentReload::NAME => {
                 let params: DocumentRef = parse(params)?;
-                let state = self.read_again(&params.document_id)?;
+                let state = self.read_again(&params.document_id, None)?;
                 self.broadcast::<methods::DocumentDidChangeState>(&state, step);
                 to_value(state)
             }
@@ -1360,6 +1379,7 @@ impl Kit {
                 let document = Document {
                     id: format!("doc-{}", state.next_document),
                     file: String::new(),
+                    password: None,
                     name: params["name"].as_str().unwrap_or("Draft").to_owned(),
                     version: None,
                     conflict: false,
@@ -1705,7 +1725,7 @@ impl Kit {
         let stat = self.ask::<methods::FilesStat>(&FileRef { handle: params.file.clone() })?;
         if let Some((id, dirty, version)) = open {
             if !dirty && version.is_some() && version != stat.version {
-                let state = self.read_again(&id)?;
+                let state = self.read_again(&id, params.password.as_ref().map(Password::reveal))?;
                 self.broadcast::<methods::DocumentDidChangeState>(&state, step);
                 return to_value(state);
             }
@@ -1722,6 +1742,7 @@ impl Kit {
         let created = params.create.is_some() && stat.version.is_none();
         let (text, version) =
             if created { (String::new(), None) } else { self.read_file(&params.file).map(|(text, version)| (text, Some(version)))? };
+        let (text, password) = unlocked(text, params.password.as_ref().map(Password::reveal))?;
         let foreign = is_foreign(&text);
         let (text, embedded) = split_file(text)?;
         let (text, current) = editor_line(text);
@@ -1730,6 +1751,7 @@ impl Kit {
         let document = Document {
             id: format!("doc-{}", state.next_document),
             file: params.file,
+            password,
             name: stat.name,
             version,
             conflict: false,
@@ -1841,7 +1863,7 @@ impl Kit {
     fn save(&self, document_id: &str, target: Option<String>, step: &mut Step) -> Handled {
         // A failed save of the document's own file is a conflict (saving elsewhere is not).
         let own_file = target.is_none();
-        let (text, current, handle, name, expected, kdm_state) = self.with_document(document_id, |document| {
+        let (text, current, handle, name, expected, kdm_state, password) = self.with_document(document_id, |document| {
             if document.read_only && target.is_none() {
                 return Err(RpcError::kit_detail(ErrorReason::IoError, "the document is read-only"));
             }
@@ -1853,7 +1875,8 @@ impl Kit {
             } else {
                 None
             };
-            Ok((document.text.clone(), document.current, document.file.clone(), document.name.clone(), document.version.clone(), kdm_state))
+            let (name, version, password) = (document.name.clone(), document.version.clone(), document.password.clone());
+            Ok((document.text.clone(), document.current, document.file.clone(), name, version, kdm_state, password))
         })?;
         let (handle, name, expected) = match target {
             Some(target) => {
@@ -1865,6 +1888,9 @@ impl Kit {
         let mut contents = file_text(&text, current);
         if let Some(snapshot) = &kdm_state {
             contents = format!("{contents}{KDM_STATE_MARK}{}", base64::encode(snapshot));
+        }
+        if let Some(password) = password {
+            contents = format!("{LOCKED}{password}\n{contents}");
         }
         let version = match self.write_file(&handle, &contents, expected) {
             Ok(version) => version,
@@ -1920,18 +1946,21 @@ impl Kit {
             }
             return;
         }
-        if let Ok(state) = self.read_again(document_id) {
+        if let Ok(state) = self.read_again(document_id, None) {
             self.broadcast::<methods::DocumentDidChangeState>(&state, step);
         }
     }
 
-    /// `file.reload`: the file's text again, its unsaved edits dropped.
-    fn read_again(&self, document_id: &str) -> Result<DocumentState, RpcError> {
-        let file = self.with_document(document_id, |document| Ok(document.file.clone()))?;
+    /// `file.reload`: the file's text again, its unsaved edits dropped, with `password` or the one it
+    /// was opened with.
+    fn read_again(&self, document_id: &str, password: Option<&str>) -> Result<DocumentState, RpcError> {
+        let (file, held) = self.with_document(document_id, |document| Ok((document.file.clone(), document.password.clone())))?;
         let (text, version) = self.read_file(&file)?;
+        let (text, password) = unlocked(text, password.or(held.as_deref()))?;
         let (text, embedded) = split_file(text)?;
         let (text, current) = editor_line(text);
         self.with_document(document_id, |document| {
+            document.password = password;
             if *DECK && !*deck::NESTED && std::env::var_os("KITION_KIT_MOCK_RETAIN_SESSION").is_some() {
                 if let Some(kdm_state) = document.model.as_mut() {
                     deck::reread(kdm_state, &text).map_err(RpcError::internal)?;
@@ -2784,6 +2813,7 @@ impl Kit {
                             Document {
                                 id: String::new(),
                                 file: source.file.clone(),
+                                password: source.password.clone(),
                                 name: source.name.clone(),
                                 version: source.version.clone(),
                                 conflict: false,

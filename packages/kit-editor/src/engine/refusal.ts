@@ -13,8 +13,9 @@
  *   without them it would stay wrong (reason `resources-unavailable`).
  * - It refuses a command meant for one revision of the document (`KitRunOptions.revision`) once the
  *   document is another (reason `revision-moved`).
+ * - An engine refuses an encrypted file without its password (`KitPasswordError`).
  */
-import { INVALID_PARAMS_REASON } from '@kition/kit-ui-protocol'
+import { INVALID_PARAMS_REASON, PASSWORD_REQUIRED_REASON } from '@kition/kit-ui-protocol'
 
 /** One parameter a call got wrong: a JSON Pointer into the params, what is wrong, and what the command takes there. */
 export type KitParamError = { path: string; message: string; expected?: string }
@@ -30,6 +31,9 @@ export const RESOURCES_REASON = 'resources-unavailable'
 
 /** The reason of a command meant for one revision that found the document at another. */
 export const REVISION_REASON = 'revision-moved'
+
+/** The reason of an encrypted file that the password given does not open. */
+export const PASSWORD_INCORRECT_REASON = 'password-incorrect'
 
 /** An engine refused a call's parameters; `message` is its text, `errors` each wrong parameter. */
 export class KitParamsError extends Error {
@@ -52,6 +56,23 @@ export class KitEngineRefusal extends Error {
     super(message)
     this.name = 'KitEngineRefusal'
   }
+}
+
+/**
+ * The file is encrypted (engine contract E25): no password was given (`password-required`), or the
+ * one given does not open it (`password-incorrect`). It holds nothing of the password.
+ */
+export class KitPasswordError extends Error {
+  constructor(readonly reason: typeof PASSWORD_REQUIRED_REASON | typeof PASSWORD_INCORRECT_REASON) {
+    super(reason === PASSWORD_REQUIRED_REASON ? 'the file is encrypted: it opens with its password' : 'the password does not open the file')
+    this.name = 'KitPasswordError'
+  }
+}
+
+/** What an engine threw for a file, as the question for its password when that is why it did not open. */
+export function passwordRefusal(error: unknown): KitPasswordError | null {
+  const message = error instanceof Error ? error.message : String(error)
+  return message === PASSWORD_REQUIRED_REASON || message === PASSWORD_INCORRECT_REASON ? new KitPasswordError(message) : null
 }
 
 function paramError(value: unknown): KitParamError | null {

@@ -807,6 +807,7 @@ registries it uses. Proxies come from `HTTPS_PROXY` and the others below; no tok
 | `KITION_NPM_SCOPE` | The npm scope of the kits and the kit index, instead of `@kition`; its packages are named as `@kition`'s, `<scope>/<kit>-<platform>`, `<scope>/<kit>` and `<scope>/kits` (the index), and only its packages are accepted |
 | `npm_config_registry`, `npm_config_userconfig` | npm's own settings, read as npm reads them ([the registries](#the-registries)) |
 | `KITION_KIT_<KIT>_BINARY` | A kit executable to use instead of the store's (development builds) |
+| `KITION_DOCUMENT_PASSWORD` | The password `kition mcp` and `kition gateway` open encrypted files with ([in agents](agent.md)): no option, call or file takes one |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` | Proxies for reading the index and downloading kits and editors (lowercase forms too). `ALL_PROXY` comes first, and may name a SOCKS proxy (`socks5://127.0.0.1:1080`; `socks5h://` has the proxy look names up) |
 
 Downloads use HTTPS (rustls) and trust the certificates the system trusts, among them a company's own

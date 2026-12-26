@@ -8623,6 +8623,7 @@ mod tests {
             can_undo: true,
             can_redo: false,
             conflict: false,
+            encrypted: false,
             version: 1,
             summary: summary.to_owned(),
             details: Map::new(),

@@ -133,6 +133,13 @@ async function fakeService() {
 }
 
 describe('@kition/script/node headless kits (kition-kits serve)', () => {
+  it('opens an encrypted file with the password it is given', async () => {
+    const fake = await fakeService()
+    const service = await fake.open()
+    await service.open(join(fake.dir, 'pages', 'locked.test'), { password: 'correct horse' })
+    expect(fake.calls.at(-1)).toEqual({ method: 'documents.open', params: { path: 'pages/locked.test', password: 'correct horse' } })
+  })
+
   it('scripts a document through the kit’s own model.describe and model.batch', async () => {
     const fake = await fakeService()
     const service = await fake.open()

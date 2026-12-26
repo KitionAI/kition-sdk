@@ -6,7 +6,8 @@
  * only `asset.get` (a read-only host may offer it alone, UI-V4); keeping new bytes needs both
  * services, so the reference can be read back. Without the services it needs, a call answers
  * `null` and stores or reads nothing; a kit that gets `null` from `putAsset` refuses the insert and
- * says why, and never writes the bytes into the document instead (kit-assets K4).
+ * says why, and never writes the bytes into the document instead (kit-assets K4). Nothing is kept
+ * for an encrypted document, whose attachment anybody could read there (document data D21).
  */
 import { assetRefOf, type AssetRef } from '@kition/kdm'
 import { assetHashOf, assetRef } from '@kition/kit-ui-protocol'
@@ -16,9 +17,18 @@ export { ASSET_REF_PREFIX, assetHashOf, assetRef } from '@kition/kit-ui-protocol
 
 type Assets = Pick<HostConnection, 'hasService' | 'service'>
 
+/** The hosts whose open document is encrypted. */
+const encrypted = new WeakSet<object>()
+
+/** Says whether the document open in `host` is encrypted (`useKitSession`). */
+export function markEncrypted(host: object, is: boolean) {
+  if (is) encrypted.add(host)
+  else encrypted.delete(host)
+}
+
 /** Whether the host keeps attachments for the kit: it takes new ones and gives them back. */
 export function hostKeepsAssets(host: Assets) {
-  return Boolean(host.hasService?.('asset.put') && host.hasService?.('asset.get'))
+  return Boolean(!encrypted.has(host) && host.hasService?.('asset.put') && host.hasService?.('asset.get'))
 }
 
 /**

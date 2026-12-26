@@ -2,11 +2,11 @@ import type { KitCommand, KitModuleCreation, KitModuleManifest, KitModuleKdmStat
 import type { KitFontFamilyEntry, KitFontUse, KitionComments, KitLentFace, LiveExport } from '@kition/kit-ui-protocol'
 import type { LentFiles } from './lentFiles'
 import type { RasterPins } from './rasterViewport'
-import { INVALID_PARAMS_REASON, type DraftSummary, type KitDiagnostic, type ModelBatchResult, type RestoreOrigin } from '@kition/kit-ui-protocol'
+import { INVALID_PARAMS_REASON, PASSWORD_REQUIRED_REASON, type DraftSummary, type KitDiagnostic, type ModelBatchResult, type RestoreOrigin } from '@kition/kit-ui-protocol'
 import type { Origin, StateDiff } from '@kition/kdm'
 import { KitModelError, type KitModelSupport, type ModelErrorData } from './kitModel'
 import { READ_ONLY_REASON, ReadOnlyError } from './readOnly'
-import { COMMAND_FAILURES, KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, RESOURCES_REASON, REVISION_REASON, UNSUPPORTED_REASON, type KitParamError } from './refusal'
+import { COMMAND_FAILURES, KitCommandFailure, KitEngineRefusal, KitParamsError, KitPasswordError, KitPlanStepError, PASSWORD_INCORRECT_REASON, RESOURCES_REASON, REVISION_REASON, UNSUPPORTED_REASON, type KitParamError } from './refusal'
 import { sharedResources } from './sharedResources'
 import { KitEngineStopped } from './engineStopped'
 
@@ -66,6 +66,8 @@ export type KitEngineInfo = {
   templates?: boolean
   touchedObjects?: boolean
   liveEditing?: boolean
+  /** The file opens only with a password (engine contract E25): nothing of the document is kept beside it (document data D21); absent: anybody opens it. */
+  encrypted?: boolean
   /**
    * The schema version the engine's KDM state reads and the newest one its changes were written
    * under (KitModel rule M5a), read when the document opens and after imports; absent or
@@ -123,7 +125,7 @@ export type KitEngineSchema = { reads: number; newestAuthor: number | null }
 export type KitEngineKdmState = { stored: KitModuleKdmState | null; follow: boolean; comments?: KitionComments | null }
 
 export type KitEngineRequest =
-  | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; kdmState?: KitEngineKdmState | null; readOnly?: boolean; canComment?: boolean; commentName?: string; lendsFonts?: boolean; resources?: string | null }
+  | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; kdmState?: KitEngineKdmState | null; readOnly?: boolean; canComment?: boolean; commentName?: string; lendsFonts?: boolean; resources?: string | null; password?: string | null }
   | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; readOnly?: boolean; lendsFonts?: boolean; resources?: string | null; creation?: KitModuleCreation }
   | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null }; published?: boolean; revision?: number; replaces?: { step: number | null } }
   | { method: 'takeBack'; step: number }
@@ -232,6 +234,7 @@ function engineFailure(response: Extract<KitEngineResponse, { ok: false }>): Err
   if (response.reason === READ_ONLY_REASON) return new ReadOnlyError('', response.error)
   if (response.reason === INVALID_PARAMS_REASON) return new KitParamsError(response.error, response.errors ?? [])
   if (response.reason === UNSUPPORTED_REASON || response.reason === RESOURCES_REASON || response.reason === REVISION_REASON) return new KitEngineRefusal(response.reason, response.error)
+  if (response.reason === PASSWORD_REQUIRED_REASON || response.reason === PASSWORD_INCORRECT_REASON) return new KitPasswordError(response.reason)
   const failed = COMMAND_FAILURES.find((reason) => reason === response.reason)
   if (failed) return new KitCommandFailure(failed, response.error)
   return new Error(response.error)
@@ -279,8 +282,10 @@ export class KitEngine {
    * with `canComment` (a commenter), it still runs the manifest's `commentCommands`, as long as
    * they change only comment objects. `commentName` is the person's display name
    * (`document.comments.name`), by which a comment whose author is only a name is theirs (CM-C12).
+   * An encrypted file opens with its `password` (else `KitPasswordError`), which the engine alone
+   * keeps, and without what `kdmState` holds (document data D21).
    */
-  static async open(manifest: KitModuleManifest, name: string, bytes: ArrayBuffer, lent: LentFiles | null = null, kdmState: KitEngineKdmState | null = null, readOnly = false, canComment = false, fonts: KitFonts | null = null, commentName = '') {
+  static async open(manifest: KitModuleManifest, name: string, bytes: ArrayBuffer, lent: LentFiles | null = null, kdmState: KitEngineKdmState | null = null, readOnly = false, canComment = false, fonts: KitFonts | null = null, commentName = '', password: string | null = null) {
     const worker = new Worker(new URL('./kitEngine.worker.ts', import.meta.url), { type: 'module' })
     const engine = new KitEngine(worker, CLOSED_INFO)
     engine.fonts = fonts
@@ -288,7 +293,7 @@ export class KitEngine {
     worker.onerror = (event) => engine.stop(event.message || 'the worker failed')
     try {
       const stored = kdmState?.stored
-      const answer = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, commentName, lendsFonts: fonts !== null, resources: sharedResources() }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo & { commandList: KitCommand[]; storedUnread?: string; partUnread?: boolean }
+      const answer = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, commentName, lendsFonts: fonts !== null, resources: sharedResources(), ...(password === null ? {} : { password }) }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo & { commandList: KitCommand[]; storedUnread?: string; partUnread?: boolean }
       const { commandList, storedUnread, partUnread, ...info } = answer
       engine.info = info
       engine.commandList = commandList

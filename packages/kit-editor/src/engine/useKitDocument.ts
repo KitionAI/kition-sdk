@@ -7,6 +7,7 @@ import { NOTHING, owedDamage } from './owedDamage'
 import type { RasterRect } from './rasterViewport'
 import { isDataConflict, kdmStateToOpen, writeWithKdmState } from './kdmState'
 import { ReadOnlyError } from './readOnly'
+import { KitEngineRefusal, KitPasswordError, UNSUPPORTED_REASON } from './refusal'
 import type { Origin } from '@kition/kdm'
 import type { AxisMove, RestoreOrigin } from '@kition/kit-ui-protocol'
 
@@ -270,6 +271,15 @@ export type KitDataProblem = 'unreadable' | 'unkept'
  */
 type DataPermission = 'none' | 'reading' | 'consumed' | 'conflict'
 
+/**
+ * The file is encrypted and the person is asked for its password (engine contract E25): `required`,
+ * or `incorrect` when the one they gave does not open it.
+ */
+export type KitPasswordQuestion = 'required' | 'incorrect'
+
+/** What is not done with an encrypted document, as its content would leave the file's encryption (document data D21). */
+const encryptedRefusal = (what: string) => new KitEngineRefusal(UNSUPPORTED_REASON, `${what}: the document is encrypted, and nothing of its content is kept beside its file`)
+
 /** How many saves in a row the engine may fail to give the document data before it counts as unsaved work no more. */
 export const READ_OUT_TRIES = 3
 
@@ -307,6 +317,9 @@ function errorText(error: unknown) {
  * `options.canComment` (a commenter) lets the manifest's `commentCommands` through all the same.
  * `dataProblem` says the host's KDM state could not be read or kept (`KitDataProblem`): the editor
  * tells the person; it moves only to a problem not told yet in the session (the path).
+ * `passwordAsked` is the question for the password of an encrypted file (`KitPasswordQuestion`),
+ * answered with `givePassword` or `cancelPassword`; such a document reads and writes no document
+ * data (D21), and its password stays in this hook's and the engine's memory.
  * `dataUnkept` says the document holds document data a commit did not keep and a save can: unsaved work, though
  * the file is saved and `dirty` (the engine's) is false; Save tries again.
  * See `KitDocumentOptions` for the rest.
@@ -328,6 +341,11 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const [change, setChange] = useState<KitChange>({ revision: 0, damage: null })
   const [dirty, setDirty] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  /** The password the person gave for the file, in memory only: a file opened again after it changed is not asked for twice. */
+  const password = useRef<{ value: string; tried: boolean } | null>(null)
+  const [passwordAsked, setPasswordAsked] = useState<KitPasswordQuestion | null>(null)
+  /** The version of the file on disk that opens with no password the person gave yet (`checkFile`): not tried again by itself. */
+  const locked = useRef<string | null>(null)
   const [openMs, setOpenMs] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
   /** `gone`: a save was refused because the file is not where it was (moved or deleted). */
@@ -508,7 +526,19 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     const name = path.split('/').filter(Boolean).pop() || path
     const next = scratch && (!found || unreadable)
       ? null
-      : await KitEngine.open(manifest, name, await bytes(), host.lend?.(path) ?? null, host.kdmStateWrite ? { stored, follow: true, ...(comments ? { comments } : {}) } : null, scratch || readOnly, !scratch && canComment, host.fonts ?? null, commentName)
+      : await KitEngine.open(manifest, name, await bytes(), host.lend?.(path) ?? null, host.kdmStateWrite ? { stored, follow: true, ...(comments ? { comments } : {}) } : null, scratch || readOnly, !scratch && canComment, host.fonts ?? null, commentName, password.current?.value ?? null)
+    if (next?.info.encrypted) {
+      // Nothing is kept beside an encrypted file (D21). What was kept before it was encrypted did
+      // not come in, so it is not written over either, should its password be taken off here.
+      const nothing = !found && !unreadable
+      const settle = () => {
+        if (nothing) permission.current = 'consumed'
+        else forbid()
+        partRead.current = Boolean(host.kdmStateRead) && nothing
+        return true
+      }
+      return { next, settle, readable: true }
+    }
     /** Whether the stored data came in, or nothing is stored. */
     const readable = !unreadable && !next?.storedUnread
     /** Answers `readable`, and gives or withholds the permission to commit. */
@@ -535,6 +565,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    * completes, and the person is told.
    */
   const readFailed = useCallback((error?: unknown) => {
+    // The person is asked for the password; nothing failed.
+    if (error instanceof KitPasswordError) return forbid()
     if (error !== undefined) console.warn('[kit] reading the stored document data failed; it is not overwritten in this session', error)
     forbid()
     setDataProblem('unreadable')
@@ -602,6 +634,15 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         opening = await openStored(async () => bytes, stamp, latest)
       } catch (error) {
         if (latest() || (follows && openings.current === mine)) readFailed(error)
+        if (follows && error instanceof KitPasswordError) {
+          // The file on disk now opens with a password the person did not give: they decide, and
+          // are asked for it when they load the file.
+          if (openings.current !== mine) return
+          locked.current = stamp
+          if (docRef.current && !docRef.current.info.encrypted) setDataProblem('unreadable')
+          setConflict(true)
+          return
+        }
         throw error
       }
       const { next: opened, settle, readable } = opening
@@ -640,6 +681,9 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       docRef.current = next
       stampRef.current = stamp
       anew.current = false
+      locked.current = null
+      password.current = next.info.encrypted && password.current ? { ...password.current, tried: true } : null
+      setPasswordAsked(null)
       setDoc(next)
       setConflict(false)
       // A fresh opening completed: what the document held before is gone by the person's choice
@@ -657,7 +701,12 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   useEffect(() => {
     let current = true
     load(() => current).catch((error) => {
-      if (current) setFailure(errorText(error))
+      if (!current) return
+      if (!(error instanceof KitPasswordError)) return setFailure(errorText(error))
+      // One that opened the file before and does not now is no mistake of the person's.
+      const wrong = password.current !== null && !password.current.tried
+      password.current = null
+      setPasswordAsked(wrong ? 'incorrect' : 'required')
     })
     return () => {
       current = false
@@ -668,9 +717,26 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     docRef.current?.dispose()
     docRef.current = null
     permission.current = 'none'
+    password.current = null
+    locked.current = null
+    setPasswordAsked(null)
     pendData(false)
     setDataProblem(null)
   }, [path, pendData])
+
+  /** The person's answer to `passwordAsked`: the file is opened with it, or the question comes back (`incorrect`). */
+  const givePassword = useCallback((value: string) => {
+    password.current = { value, tried: false }
+    setPasswordAsked(null)
+    setAttempt((count) => count + 1)
+  }, [])
+  /** The person gives none: the file does not open, and `why` says so. A document that was open stays. */
+  const cancelPassword = useCallback((why: string) => {
+    setPasswordAsked(null)
+    const open = docRef.current
+    if (!open) setFailure(why)
+    else if (!open.info.encrypted) setDataProblem('unreadable')
+  }, [])
 
   /**
    * Whether the file changed on disk since the document read or wrote it: a document without
@@ -689,6 +755,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
           setConflict((now) => now !== 'gone' && now)
           return
         }
+        // Asked for already, with the conflict it raised.
+        if (stamp === locked.current) return
         // An edit already sent may not have marked the document dirty yet: wait for it, or the
         // reload below would throw it away.
         await settled()
@@ -897,7 +965,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       // resolved is not written over; the file alone saves. Work a conflict left unkept stays so.
       const keepsKdmState = Boolean(host.kdmStateWrite) && permission.current === 'consumed'
       if (host.kdmStateWrite && permission.current === 'conflict') pendData(true)
-      const saved = await ordered(async () => (keepsKdmState ? open.saveWithKdmState() : { ...(await open.serialize()), kdmState: null }))
+      // Nor with an encrypted file, whose content it would hold in the clear (D21).
+      const saved = await ordered(async () => (keepsKdmState && !open.info.encrypted ? open.saveWithKdmState() : { ...(await open.serialize()), kdmState: null }))
       const { bytes, kdmState, revision } = saved
       outgoing.current = { doc: open, revision }
       prepared = true
@@ -935,6 +1004,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (!stays()) return { recorded, written: null }
       stampRef.current = left
       anew.current = false
+      // An encrypted document has no document data left to keep (D21).
+      if (open.info.encrypted) pendData(false)
       // Only a file that reached the disk counts as saved, and only if nothing changed since the
       // bytes were taken: the engine compares `revision` in order with the edits sent before.
       await open.markSaved(revision)
@@ -1032,7 +1103,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const writing = useRef<{ running: Promise<void> | null; again: boolean }>({ running: null, again: false })
   const keepComments = useCallback(() => {
     const open = docRef.current
-    if (!open || !host.kdmStateWrite || live.current || permission.current !== 'consumed') return
+    if (!open || !host.kdmStateWrite || live.current || permission.current !== 'consumed' || open.info.encrypted) return
     const held = writing.current
     if (held.running) {
       held.again = true
@@ -1099,11 +1170,17 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (!docRef.current) throw new Error('the document is still opening')
       return docRef.current
     }
+    /** The document, for what hands its content to the host to keep or to pass on (D21). */
+    const shared = (what: string) => {
+      const open = opened()
+      if (open.info.encrypted) throw encryptedRefusal(what)
+      return open
+    }
     return {
       touchedObjects: (batches: ArrayBuffer[]) => ordered(() => opened().touchedObjects(batches), true),
-      liveExport: () => ordered(() => opened().liveExport(), true),
+      liveExport: () => ordered(async () => shared('it is not edited with others live').liveExport(), true),
       liveUpdate: (request: Parameters<KitEngine['liveUpdate']>[0]) => ordered(async () => {
-        const open = opened()
+        const open = shared('it is not edited with others live')
         // The host keeps this KDM state live: it has a commenter's comments, which are not written here.
         live.current = true
         const damage = await open.liveUpdate(request)
@@ -1117,7 +1194,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         return damage
       }, true),
       version: () => opened().kdmStateVersion(),
-      exportChanges: (since: ArrayBuffer) => opened().kdmStateExport(since),
+      exportChanges: async (since: ArrayBuffer) => shared('its state is not given out').kdmStateExport(since),
       importChanges: async (changes: ArrayBuffer, blobs: ArrayBuffer) => {
         const open = opened()
         const damage = await track(open.kdmStateImport(changes, blobs))
@@ -1179,6 +1256,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     }
     /** A second engine on the document as it is now, from its file and KDM state. */
     const fork = async (open: KitEngine) => {
+      if (open.info.encrypted) throw encryptedRefusal('no draft is made of it')
       const { bytes, kdmState } = await open.saveWithKdmState(true)
       if (!kdmState) throw new Error("the kit's engine keeps no KDM state to draft on")
       const name = path.split('/').filter(Boolean).pop() || path
@@ -1304,5 +1382,5 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /** Whether commands or tool calls sent to the engine are still waiting for its answer. */
   const pending = useCallback(() => inflight.current.size > 0, [])
 
-  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty: dirty || overtaken(), overtaken, failure, openMs, saving, conflict: conflict !== false, fileGone: conflict === 'gone', dataChanged, dataProblem, dataUnkept, run, takeBack, tool, commands, disabledCommands, inOrder, pending, held, hold, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
+  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty: dirty || overtaken(), overtaken, failure, passwordAsked, givePassword, cancelPassword, openMs, saving, conflict: conflict !== false, fileGone: conflict === 'gone', dataChanged, dataProblem, dataUnkept, run, takeBack, tool, commands, disabledCommands, inOrder, pending, held, hold, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
 }

@@ -480,7 +480,16 @@ async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder
     // changed: a draft of it would say it was made of the newer file, and its merge would replace that
     // file with the older content. The kit is told to look, and says whether the file is another one:
     // asked as the host, on the connection the notice went over, so it is answered after the notice.
-    if kits.open(Caller::Agent, path).await?.dirty {
+    let opened = kits.open(Caller::Agent, path).await?;
+    if opened.encrypted {
+        return Err(KitToolError::new(
+            ErrorCode::Unsupported,
+            format!(
+                "`{path}` opens with a password, and its draft would be kept beside it where anybody could read it: edit the file itself, without `draft`"
+            ),
+        ));
+    }
+    if opened.dirty {
         kits.changed_on_disk(path).await;
         if kits.open(Caller::User, path).await?.conflict {
             return Err(KitToolError::new(
@@ -1268,6 +1277,14 @@ async fn merge_inner(
         return Err(refused(format!(
             "`{path}` changed since the draft forked from it: merging would drop those edits. Discard the draft, or merge with overwrite to replace them."
         )));
+    }
+    if stale.file && kits.is_encrypted(path).await {
+        return Err(DraftError::new(
+            "failed",
+            format!(
+                "`{path}` opens with a password since the draft forked from it, and merging would replace it with a file anybody opens: discard the draft"
+            ),
+        ));
     }
     let Some(file_now) = stale.versions.file.clone() else {
         return Err(DraftError::new("failed", format!("`{path}` does not read")));

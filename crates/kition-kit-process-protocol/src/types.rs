@@ -148,6 +148,41 @@ pub struct DocumentState {
     /// `file.save` fails `file_conflict` (section 5). `file.reload`, `saveAs` or a close
     /// without saving resolves it.
     pub conflict: bool,
+    /// The file the next save writes opens only with a password ([`DocumentOpenParams::password`]):
+    /// a host keeps nothing beside it that holds its content (document data D21). Left out when
+    /// `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub encrypted: bool,
+}
+
+/// The password of an encrypted file. It is a credential: `Debug` does not show it, no error,
+/// receipt or log line holds it, and nobody writes it to a file (sections 5 and 9).
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct Password(String);
+
+/// By hand, because the usual error repeats the value it refuses.
+impl<'de> Deserialize<'de> for Password {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(Self).map_err(|_| serde::de::Error::custom("a password is a string"))
+    }
+}
+
+impl Password {
+    pub fn new(password: impl Into<String>) -> Self {
+        Self(password.into())
+    }
+
+    /// The password itself, for the engine that opens the file with it.
+    pub fn reveal(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Password {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Password(..)")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -167,6 +202,10 @@ pub struct DocumentOpenParams {
     pub read_only: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub create: Option<CreateDocument>,
+    /// The password of an encrypted file. A host opens a file without one first; the kit answers
+    /// `password_required`, and the host opens it again with what the person gave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<Password>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
