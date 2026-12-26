@@ -1190,6 +1190,7 @@ features:
     cases:
       - regressions/issue-create-kind-from
       - regressions/issue-files-by-workspace-path
+      - regressions/issue-file-name-with-a-space
       - regressions/issue-new-document-size
       - regressions/issue-outside-change-stale-document
       - regressions/issue-photo-source-placement

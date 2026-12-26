@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-file-name-with-a-space
+feature: sdk.agent.headless-runs
+intent: >-
+  A file parameter's workspace path is given to the kit as the document names files, but a name alone with a space in it
+  was not taken for a path: for `decks/plan.pptx`, `team photo.png` stayed as it was, so the kit looked beside the
+  document, found no file, or took another of that name. It is now `../team photo.png`, as a name without a space is, in
+  a run, a run on a draft and a batch.
+layer: gate
+dimension: function
+source: { kind: issue, from: a review of the Desktop draft 0.2.2026122611, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: "tools::context::tests::a_file_name_with_a_space_is_a_path" }
+  - cargo-test: { package: kition-kits, test: live_editor, filter: files_reach_the_editor }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600
