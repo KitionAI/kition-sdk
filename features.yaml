@@ -3621,12 +3621,12 @@ features:
     since: "2026-12-23"
 
   - id: sdk.agent.comment-author
-    title: An agent's comment is written as its caller, when it is written; its author and time are closed to agents in every kit
+    title: An agent's comment is written as its caller, when it is written; its author, name and time are closed to agents in every kit
     dimension: [ai, collab]
     priority: P1
     status: has
     paths: [crates/kition-kits/src/definitions.rs, crates/kition-kits/src/tools.rs, schemas/kit.schema.json, tools/check-manifest.mjs]
-    cases: [sdk.agent.comment-author/closed-params]
+    cases: [sdk.agent.comment-author/closed-params, sdk.agent.comment-author/closed-name]
     since: "2026-12-11"
 
   - id: sdk.kit.comments
@@ -3634,8 +3634,8 @@ features:
     dimension: [function, ai, collab]
     priority: P1
     status: partial
-    paths: [crates/kition-kit/src/comments.rs, docs/platform/sets/common.md, tools/check-common.mjs]
-    cases: [sdk.kit.comments/one-way, regressions/issue-comment-navigation]
+    paths: [crates/kition-kit/src/comments.rs, crates/kition-kit/src/testing/comments.rs, crates/kition-headless/src/comments_ready.rs, crates/kition-kit-mock/src/comments/shared.rs, docs/platform/sets/common.md, tools/check-common.mjs]
+    cases: [sdk.kit.comments/one-way, sdk.kit.comments/contract, regressions/issue-comment-navigation]
     since: "2026-12-11"
 
   - id: sdk.kit.comment-quote

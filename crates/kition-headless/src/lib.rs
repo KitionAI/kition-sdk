@@ -22,6 +22,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 pub mod agent_ready;
+pub mod comments_ready;
 mod folder;
 mod package_files;
 pub mod template_ready;

@@ -205,13 +205,13 @@ fn read_json(path: &Path) -> Result<Value, String> {
 const EXPECTED: &str = "expected";
 
 /// A temporary copy of `conformance/`, removed when the phase ends, and its host.
-struct Workspace {
-    root: PathBuf,
-    folder: HostFolder,
+pub(crate) struct Workspace {
+    pub(crate) root: PathBuf,
+    pub(crate) folder: HostFolder,
 }
 
 impl Workspace {
-    fn new(repo: &Path, phase: &str) -> Result<Self, Vec<String>> {
+    pub(crate) fn new(repo: &Path, phase: &str) -> Result<Self, Vec<String>> {
         // The clock alone may give two checks running at once the same folder (macOS counts
         // microseconds), and one's cleanup would take the other's files.
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -248,7 +248,7 @@ impl Drop for Workspace {
 }
 
 /// Opens the workspace file `name` through a handle the host grants.
-fn open<B: KitBackend>(kit: &mut B, workspace: &Workspace, name: &str) -> Result<String, Vec<String>> {
+pub(crate) fn open<B: KitBackend>(kit: &mut B, workspace: &Workspace, name: &str) -> Result<String, Vec<String>> {
     let file = workspace.folder.file(name).map_err(|e| vec![format!("cannot grant {name}: {}", e.message)])?;
     kit.open(OpenRequest { file: &file, read_only: false, create: None })
         .map(|info| info.id)

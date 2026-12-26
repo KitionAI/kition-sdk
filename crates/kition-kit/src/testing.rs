@@ -13,7 +13,11 @@
 use crate::outputs::OutputInfo;
 use crate::{KitDocument, OpenError};
 
+#[cfg(feature = "session")]
+mod comments;
 mod nested;
+#[cfg(feature = "session")]
+pub use comments::{CommentCaller, CommentKit, CommentPlaces, Orphan, check_comments};
 pub use nested::{Dispatcher, check_nested_dispatch_is_gated, step_list};
 
 /// Checks what Kition relies on, with a real file and one edit that changes pixels:
