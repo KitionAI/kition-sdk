@@ -1996,17 +1996,18 @@ async fn historical_blob_chunks_survive_boundary_reads() {
     const CHUNK: usize = 1024 * 1024;
     let file = |pixels: &[u8]| json!({"pixels":pixels,"hash":hex::encode(Sha256::digest(pixels)),"name":"Tile"}).to_string();
     for changed in [false, true] {
-        let mut pixels = vec![0_u8; CHUNK + 9];
-        pixels[CHUNK - 1] = 1;
-        pixels[CHUNK] = 1;
-        let f = Fixture::new("mchunks", "KITION_KIT_MOCK_ORDER=raster", &file(&pixels)).expect("build mock");
-        let basis = f.revision(ME).await;
-        pixels[CHUNK + 8] = 1;
-        if changed {
-            pixels[CHUNK] = 0;
-        }
-        f.write_outside(&file(&pixels));
+        // Each write on a file of its own: a second one with the same basis would rename what the first renamed.
         for at in [CHUNK - 1, CHUNK] {
+            let mut pixels = vec![0_u8; CHUNK + 9];
+            pixels[CHUNK - 1] = 1;
+            pixels[CHUNK] = 1;
+            let f = Fixture::new("mchunks", "KITION_KIT_MOCK_ORDER=raster", &file(&pixels)).expect("build mock");
+            let basis = f.revision(ME).await;
+            pixels[CHUNK + 8] = 1;
+            if changed {
+                pixels[CHUNK] = 0;
+            }
+            f.write_outside(&file(&pixels));
             let before = f.read();
             let answer =
                 f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"raster.rename","params":{"pick":[at,0],"name":"Agent"}}]})).await;
@@ -2017,8 +2018,8 @@ async fn historical_blob_chunks_survive_boundary_reads() {
             } else {
                 assert!(answer.is_ok(), "boundary {at}: {answer:?}");
             }
+            f.shutdown().await;
         }
-        f.shutdown().await;
     }
 }
 
@@ -3227,15 +3228,44 @@ async fn precision_the_epoch_guard_refuses_the_same_write_and_the_guard_off_refu
     f.shutdown().await;
 }
 
+/// My own earlier writes count like another's where they touched what I act on: a connection cannot
+/// tell which of the agents that share it wrote before.
 #[tokio::test]
-async fn precision_my_own_earlier_writes_never_refuse_me_even_when_they_moved_things() {
+async fn precision_my_own_earlier_write_on_the_same_object_refuses_me() {
     let Some(f) = Fixture::deck("gdown") else { return };
     let basis = f.revision(ME).await;
+    f.ok(ME, "run", json!({ "steps": [text_of("shape:2", "Mine")] })).await;
+    let before = f.read();
+    let set = json!({ "basis": basis, "ops": [{ "op": "set", "target": "shape:2", "field": "text", "value": "Again" }] });
+    let refused = f.refused(ME, "batch", set).await;
+    assert_own_conflict(&refused);
+    assert_eq!(conflict(&refused, "shape:2")["reason"], "changed", "{refused}");
+    assert_eq!(f.read(), before, "nothing ran");
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn precision_my_own_inserted_slide_refuses_a_slide_named_by_its_number() {
+    let Some(f) = Fixture::deck("gdowninsert") else { return };
+    let basis = f.revision(ME).await;
     f.ok(ME, "run", json!({ "steps": [{ "command": "slide.insert", "params": { "index": 0 } }] })).await;
-    f.ok(ME, "run", json!({ "steps": [{ "command": "shape.delete", "on": ["shape:1"] }, text_of("shape:2", "Mine")] })).await;
+    let before = f.read();
+    let refused = f.refused(ME, "run", json!({ "basis": basis, "target": { "slide": 1 }, "steps": [text_of("shape:1", "Mine")] })).await;
+    assert_own_conflict(&refused);
+    assert_eq!(conflict(&refused, "slide:1")["reason"], "relocated", "{refused}");
+    assert_eq!(f.read(), before, "nothing ran");
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn precision_my_own_earlier_writes_elsewhere_never_refuse_me_even_when_they_moved_things() {
+    let Some(f) = Fixture::deck("gdownelsewhere") else { return };
+    let basis = f.revision(ME).await;
+    f.ok(ME, "run", json!({ "steps": [{ "command": "slide.insert", "params": { "index": 0 } }] })).await;
+    f.ok(ME, "run", json!({ "steps": [text_of("shape:2", "Mine")] })).await;
     let ran = f.ok(ME, "run", json!({ "basis": basis, "target": { "slideId": 1 }, "steps": [text_of("shape:3", "Mine too")] })).await;
     assert!(ran.get("others").is_none(), "nothing by others: {ran}");
-    let set = f.ok(ME, "batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": "shape:2", "field": "text", "value": "Again" }] })).await;
+    let set = f.ok(ME, "batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": "shape:5", "field": "text", "value": "Again" }] })).await;
     assert!(set.get("others").is_none(), "{set}");
     f.shutdown().await;
 }
@@ -4210,6 +4240,11 @@ async fn reread_the_same_shape_number_edited_on_another_part_refuses_nothing() {
     let basis = f.revision(ME).await;
     f.colleague(|text| replaced(text, "Body 19", "Theirs"));
     f.ok(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:12/2", "Mine")] })).await;
+    f.shutdown().await;
+    // On a file of its own: with the same basis it would act on what the write above changed.
+    let Some(f) = Fixture::talk("rre") else { return };
+    let basis = f.revision(ME).await;
+    f.colleague(|text| replaced(text, "Body 19", "Theirs"));
     let ran = f.ok(ME, "run", json!({ "basis": basis, "target": { "slide": 2 }, "steps": [text_of("shape:12/2", "Mine again")] })).await;
     assert_eq!(ids(&ran["others"]["changed"]), ["shape:19/2"], "{ran}");
     assert!(f.read().contains("2=Mine again") && f.read().contains("2=Theirs"), "{}", f.read());
