@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `kition agent add` run by a `kition` that Kition Desktop put in the Kition home (`desktop/bin/<version>/`) registers
+  the path beside the versions, `desktop/bin/kition`, so the agent still starts `kition` when Kition Desktop brings
+  another one.
 - A failed `<prefix>_run` tells every later step that is wrong too (`alsoWrong`), so one more call corrects them
   all. A step whose `on` or part the document does not take is named with the kit's own reason; the answer was
   "Premise plan unavailable" with advice to split the call.

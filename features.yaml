@@ -2603,7 +2603,7 @@ features:
       - sdk.cli.shelf/shared-files
     since: "2026-12-25"
   - id: sdk.cli.agents
-    title: "kition agent add/remove/list registers kition mcp, by the running kition's absolute path (installed with npm: npm's kition command, or npx -y @kition/cli), as the MCP server kition with Claude Code and Codex through their own commands and with Cursor by merging its mcp.json through a temporary file and a rename, printing what it ran or wrote"
+    title: "kition agent add/remove/list registers kition mcp, by the running kition's absolute path (installed with npm: npm's kition command, or npx -y @kition/cli; put in the Kition home by Kition Desktop: the path there that stays when the version changes), as the MCP server kition with Claude Code and Codex through their own commands and with Cursor by merging its mcp.json through a temporary file and a rename, printing what it ran or wrote"
     dimension: [ai, platform]
     priority: P1
     status: has
@@ -2613,6 +2613,7 @@ features:
       - docs/sdk/cli.md
     cases:
       - sdk.cli.agents/register
+      - sdk.cli.agents/desktop-command
     since: "2026-11-18"
   - id: sdk.cli.doctor
     title: "kition doctor checks the home, the PATH, the kit index (or its kept copy's age), each installed kit started and asked kit.initialize, and the agents' registrations, ends each failed check with the command that fixes it, and exits 1 when any failed"

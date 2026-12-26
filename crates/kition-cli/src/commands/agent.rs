@@ -11,6 +11,7 @@ use std::process::{Command, ExitCode, Output};
 
 use serde_json::{Map, Value, json};
 
+use kition_cli::index::short_name;
 use kition_cli::launcher::Started;
 
 use super::{Args, help, shell_quote};
@@ -105,7 +106,11 @@ pub fn run(args: &[String]) -> ExitCode {
     if super::asks_help(rest) {
         return help::print(&path);
     }
-    let valued: &[&'static str] = if command == "list" { &["--workspace"] } else { &["--workspace", "--scope"] };
+    let valued: &[&'static str] = match command {
+        "list" => &["--workspace"],
+        "add" => &["--workspace", "--scope", "--app"],
+        _ => &["--workspace", "--scope"],
+    };
     let args = match Args::parse(rest, &[], valued) {
         Ok(args) => args,
         Err(message) => return help::mistake(&path, message),
@@ -116,6 +121,10 @@ pub fn run(args: &[String]) -> ExitCode {
         Some("project") => Some(Scope::Project),
         Some(other) => return help::mistake(&path, format!("--scope is user or project, not {other}")),
     };
+    let app = args.value("--app");
+    if let Some(app) = app.filter(|app| !short_name(app)) {
+        return help::mistake(&path, format!("--app is lowercase letters and digits, a letter first, not {app}"));
+    }
     let workspace = match args.value("--workspace").map(folder).transpose() {
         Ok(workspace) => workspace,
         Err(message) => return help::mistake(&path, message),
@@ -145,7 +154,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let outcome = match command {
         "add" => {
             let scope = scope.unwrap_or(if agent == Agent::Codex { Scope::User } else { Scope::Project });
-            add(agent, scope, workspace.as_deref(), &here)
+            add(agent, scope, workspace.as_deref(), app, &here)
         }
         _ => remove(agent, scope, workspace.as_deref().unwrap_or(&here)),
     };
@@ -177,9 +186,13 @@ fn this_kition() -> Result<(String, Vec<String>), String> {
     Ok(Started::detect()?.command(cfg!(windows)))
 }
 
-/// What the agent runs: `kition mcp`, with `--workspace` when one is fixed.
-fn server_args(workspace: Option<&str>) -> Vec<String> {
+/// What the agent runs: `kition mcp`, with `--app` when the registration names the app it is for,
+/// and `--workspace` when one is fixed.
+fn server_args(app: Option<&str>, workspace: Option<&str>) -> Vec<String> {
     let mut args = vec!["mcp".to_owned()];
+    if let Some(app) = app {
+        args.extend(["--app".to_owned(), app.to_owned()]);
+    }
     if let Some(workspace) = workspace {
         args.extend(["--workspace".to_owned(), workspace.to_owned()]);
     }
@@ -206,8 +219,9 @@ fn program_of(agent: Agent) -> Result<PathBuf, String> {
     })
 }
 
-/// Registers this kition with `agent`. `Ok(false)` when the agent's command refused.
-fn add(agent: Agent, scope: Scope, workspace: Option<&Path>, here: &Path) -> Result<bool, String> {
+/// Registers this kition with `agent`, as the app `app` when one is named. `Ok(false)` when the
+/// agent's command refused.
+fn add(agent: Agent, scope: Scope, workspace: Option<&Path>, app: Option<&str>, here: &Path) -> Result<bool, String> {
     let (kition, mut start) = this_kition()?;
     let project = workspace.unwrap_or(here);
     // A project registration serves its folder; a user one the folder the agent works in, unless
@@ -223,7 +237,7 @@ fn add(agent: Agent, scope: Scope, workspace: Option<&Path>, here: &Path) -> Res
             let scope_name = if scope == Scope::Project { "local" } else { "user" };
             let mut args: Vec<String> = ["mcp", "add", "-s", scope_name, SERVER, "--", &kition].map(str::to_owned).to_vec();
             args.extend(start);
-            args.extend(server_args(fixed.as_deref()));
+            args.extend(server_args(app, fixed.as_deref()));
             let mut output = run_tool(&program, &args, project)?;
             let said = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
             if !output.status.success() && said.contains("already exists") {
@@ -239,14 +253,14 @@ fn add(agent: Agent, scope: Scope, workspace: Option<&Path>, here: &Path) -> Res
             let program = program_of(agent)?;
             let mut args: Vec<String> = ["mcp", "add", SERVER, "--", &kition].map(str::to_owned).to_vec();
             args.extend(start);
-            args.extend(server_args(fixed.as_deref()));
+            args.extend(server_args(app, fixed.as_deref()));
             Ok(run_tool(&program, &args, project)?.status.success())
         }
         Agent::Cursor => {
             let file = cursor_file(scope, project)?;
             // Cursor fills in ${workspaceFolder} with the folder open in it.
             let workspace = fixed.unwrap_or_else(|| "${workspaceFolder}".to_owned());
-            start.extend(server_args(Some(&workspace)));
+            start.extend(server_args(app, Some(&workspace)));
             let entry = json!({ "command": kition, "args": start });
             let mut config = read_cursor(&file)?;
             let servers = servers_of(&mut config, &file)?;

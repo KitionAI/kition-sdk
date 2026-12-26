@@ -2,9 +2,11 @@
 //! registers with an agent and what `kition doctor` looks for on the PATH.
 //!
 //! Run directly (installed by `install.sh`, or a build), that command is this executable's own
-//! path. Started by the npm package `@kition/cli`, a Node launcher, the executable lives inside
-//! `node_modules`, and for `npx` inside npm's cache, which npm may clear. The launcher says how it
-//! was started in `KITION_LAUNCHER`, a JSON object (packages/kition/src/resolve.ts):
+//! path. Kition Desktop puts it in a folder of its version, which goes when another version comes: the
+//! command is then the path beside those folders, which starts whichever version is there. Started
+//! by the npm package `@kition/cli`, a Node launcher, the executable lives inside `node_modules`,
+//! and for `npx` inside npm's cache, which npm may clear. The launcher says how it was started in
+//! `KITION_LAUNCHER`, a JSON object (packages/kition/src/resolve.ts):
 //!
 //! ```json
 //! { "via": "npx", "command": ["npx", "-y", "@kition/cli"], "executable": "/…/@kition/cli-darwin-arm64/bin/kition" }
@@ -21,13 +23,16 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+use crate::home::{Home, executable_name};
+
 /// The environment variable the npm launcher sets (sdk.json `binaries.cli.launcher`).
 pub const LAUNCHER_VARIABLE: &str = "KITION_LAUNCHER";
 
 /// How this kition was started.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Started {
-    /// Directly, from its own path.
+    /// Directly, from its own path, or from the one that stays when Kition Desktop brings another
+    /// version.
     Itself(PathBuf),
     /// Through npx, from npm's cache: `command` is `npx -y @kition/cli`.
     Npx { command: Vec<String> },
@@ -62,7 +67,9 @@ impl Started {
     /// the launcher's JSON, or that names another executable, is not taken: `exe` was started
     /// itself.
     pub fn from_launcher(value: Option<&str>, exe: &Path) -> Self {
-        let itself = || Self::Itself(exe.to_path_buf());
+        let itself = || {
+            Self::Itself(Home::of_desktop_command(exe).map_or_else(|| exe.to_path_buf(), |home| home.desktop_bin().join(executable_name("kition"))))
+        };
         let Some(launcher) = value.and_then(|value| serde_json::from_str::<Launcher>(value).ok()) else { return itself() };
         if !same_file(&launcher.executable, exe) || launcher.command.iter().any(String::is_empty) {
             return itself();
@@ -128,6 +135,33 @@ mod tests {
         assert_eq!(Started::from_launcher(Some(&npm), &exe), Started::Npm { command: shim.clone() });
         assert_eq!(Started::from_launcher(Some(&launcher("npm", &["kition"], &exe)), &exe), Started::Itself(exe.clone()), "a relative command");
         assert_eq!(Started::from_launcher(Some(&launcher("yarn", &["yarn", "kition"], &exe)), &exe), Started::Itself(exe.clone()));
+    }
+
+    #[test]
+    fn a_command_the_desktop_app_put_there_is_started_from_the_path_that_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path());
+        let bin = home.desktop_bin();
+        let program = |version: &str| bin.join(version).join(executable_name("kition"));
+        for version in ["1.0.0", "notes"] {
+            std::fs::create_dir_all(bin.join(version)).unwrap();
+            std::fs::write(program(version), "").unwrap();
+        }
+        let itself = Started::Itself;
+        let entry = bin.join(executable_name("kition"));
+        assert_eq!(Started::from_launcher(None, &program("1.0.0")), itself(program("1.0.0")), "nothing says which version to run");
+        std::fs::write(bin.join("current"), "1.0.0\n").unwrap();
+        assert_eq!(Started::from_launcher(None, &program("1.0.0")), itself(entry.clone()));
+        assert_eq!(Started::from_launcher(None, &program("notes")), itself(program("notes")), "not a version's folder");
+        let elsewhere = dir.path().join("bin/1.0.0").join(executable_name("kition"));
+        assert_eq!(Started::from_launcher(None, &elsewhere), itself(elsewhere.clone()));
+        #[cfg(unix)]
+        {
+            // macOS names the link a program was started through.
+            std::os::unix::fs::symlink(program("1.0.0"), &entry).unwrap();
+            let real = Home::at(std::fs::canonicalize(dir.path()).unwrap()).desktop_bin().join("kition");
+            assert_eq!(Started::from_launcher(None, &entry), itself(real));
+        }
     }
 
     #[test]

@@ -8,7 +8,7 @@ mod support;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use support::{kition, run};
+use support::{isolate, kition, run};
 
 /// A stand-in for an agent's command: it logs `<folder>|<arguments>` to `$STUB_LOG`, keeps
 /// `kition` registered between `mcp add` and `mcp remove`, and answers `mcp get` as Codex does.
@@ -58,12 +58,17 @@ impl Scene {
 
     /// The same, as the npm launcher starts kition: with `KITION_LAUNCHER` set to `launcher`.
     fn agent_launched(&self, args: &[&str], with_agents: bool, launcher: Option<&Value>) -> (bool, String, String) {
-        let path = if with_agents { format!("{}:/usr/bin:/bin", self.stubs.display()) } else { "/usr/bin:/bin".to_owned() };
         let mut command = kition(&self.root.join("home"));
-        command.arg("agent").args(args).current_dir(&self.project).env("PATH", path).env("HOME", &self.person).env("STUB_LOG", &self.log);
         if let Some(launcher) = launcher {
             command.env("KITION_LAUNCHER", launcher.to_string());
         }
+        self.agent_of(command, args, with_agents)
+    }
+
+    /// The same, of the kition `command` starts.
+    fn agent_of(&self, mut command: std::process::Command, args: &[&str], with_agents: bool) -> (bool, String, String) {
+        let path = if with_agents { format!("{}:/usr/bin:/bin", self.stubs.display()) } else { "/usr/bin:/bin".to_owned() };
+        command.arg("agent").args(args).current_dir(&self.project).env("PATH", path).env("HOME", &self.person).env("STUB_LOG", &self.log);
         run(&mut command)
     }
 
@@ -205,4 +210,57 @@ fn registers_the_npm_command_that_started_it() {
     let (ok, out, err) = scene.agent_launched(&["add", "cursor", "--scope", "project"], false, Some(&other));
     assert!(ok, "{out}{err}");
     assert_eq!(read(&file)["mcpServers"]["kition"]["command"], json!(kition));
+}
+
+/// A registration can say which app it is for, before anything else the server is given: Kition Desktop
+/// writes such a line for each app a person has.
+#[test]
+fn a_registration_names_the_app_it_is_for() {
+    let scene = Scene::new();
+    let project = scene.project.display().to_string();
+    let kition = kition_path();
+
+    for (agent, starts) in [("claude", "mcp add -s user kition"), ("codex", "mcp add kition")] {
+        let (ok, out, err) = scene.agent(&["add", agent, "--scope", "user", "--app", agent], true);
+        assert!(ok, "{out}{err}");
+        assert_eq!(scene.logged().last().unwrap(), &format!("{project}|{starts} -- {kition} mcp --app {agent}"));
+        assert!(out.contains(&format!("ran: {agent} {starts} -- {kition} mcp --app {agent}")), "{out}");
+    }
+    let (ok, out, err) = scene.agent(&["add", "cursor", "--scope", "user", "--app", "cursor"], false);
+    assert!(ok, "{out}{err}");
+    let user = read(&scene.person.join(".cursor/mcp.json"));
+    assert_eq!(user["mcpServers"]["kition"], json!({ "command": kition, "args": ["mcp", "--app", "cursor", "--workspace", "${workspaceFolder}"] }));
+
+    for app in ["../cursor", "Cursor", "a b", "--scope"] {
+        let (ok, _, err) = scene.agent(&["add", "cursor", "--app", app], false);
+        assert!(!ok && err.contains("--app is lowercase letters and digits"), "{app}: {err}");
+    }
+    let (ok, _, err) = scene.agent(&["remove", "cursor", "--app", "cursor"], false);
+    assert!(!ok && err.contains("unknown option --app"), "{err}");
+}
+
+/// The kition that Kition Desktop put in the home is in a folder of its version, which goes when another version
+/// comes: an agent is given the path beside those folders, which starts whichever is there.
+#[test]
+fn registers_the_path_that_outlives_the_version_the_desktop_app_brought() {
+    let scene = Scene::new();
+    let bin = scene.root.join("home/desktop/bin");
+    let program = bin.join("1.0.0/kition");
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    let built = env!("CARGO_BIN_EXE_kition");
+    std::fs::hard_link(built, &program).or_else(|_| std::fs::copy(built, &program).map(|_| ())).unwrap();
+    std::fs::write(bin.join("current"), "1.0.0").unwrap();
+    let entry = bin.join("kition");
+    std::os::unix::fs::symlink("1.0.0/kition", &entry).unwrap();
+    let file = scene.person.join(".cursor/mcp.json");
+
+    for started in [&program, &entry] {
+        let _ = std::fs::remove_file(&file);
+        let mut command = std::process::Command::new(started);
+        command.env("KITION_HOME", scene.root.join("home")).env_remove("KITION_LAUNCHER");
+        isolate(&mut command, &scene.root.join("home"));
+        let (ok, out, err) = scene.agent_of(command, &["add", "cursor", "--scope", "user"], false);
+        assert!(ok, "{out}{err}");
+        assert_eq!(read(&file)["mcpServers"]["kition"]["command"], json!(entry), "started as {}", started.display());
+    }
 }

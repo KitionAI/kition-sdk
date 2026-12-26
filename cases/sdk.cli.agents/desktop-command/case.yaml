@@ -1,0 +1,26 @@
+format: 1
+id: sdk.cli.agents/desktop-command
+feature: sdk.cli.agents
+intent: >-
+  The kition that Kition Desktop put in the Kition home is in desktop/bin/<version>/, a folder that
+  goes when another version comes. Run from there, or through the link beside it, kition agent add
+  gives the agent desktop/bin/kition, the path that starts whichever version is there; a program
+  elsewhere, or where nothing names the version to run, is still given by its own path. A
+  registration can name the app it is for (--app cursor): the agent then runs kition mcp --app
+  cursor, and without it what is run and printed is as before.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/agent.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: agent }
+  - cargo-test: { package: kition-cli, filter: "launcher::tests::" }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

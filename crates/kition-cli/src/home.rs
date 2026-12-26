@@ -3,6 +3,8 @@
 //! ```text
 //! ~/.kition/
 //!   bin/                      kition itself, when an installer put it there
+//!   desktop/bin/              the kition that Kition Desktop brought: <version>/kition, `current` naming the
+//!                             version to run, and kition, which starts that one
 //!   kits/<kit>/<version>/     an installed kit version: kit.json and kition-<kit> (.exe on Windows)
 //!   kits/<kit>/pinned         optional: the version to use instead of the newest
 //!   resources/                the files the kits bring that not every document needs, once for all of them
@@ -38,6 +40,19 @@ impl Home {
         }
     }
 
+    /// The home that Kition Desktop put this `kition` in: `executable` is in `desktop/bin/<version>/`
+    /// there, and `desktop/bin/current` is there. A link to such a program is the program.
+    pub fn of_desktop_command(executable: &Path) -> Option<Self> {
+        let above = |executable: &Path| {
+            let folder = executable.parent()?;
+            semver::Version::parse(folder.file_name()?.to_str()?).ok()?;
+            let bin = folder.parent()?;
+            let home = Self::at(bin.parent()?.parent()?);
+            (home.desktop_bin() == bin && bin.join("current").is_file()).then_some(home)
+        };
+        above(executable).or_else(|| above(&written(std::fs::canonicalize(executable).ok()?)))
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -45,6 +60,11 @@ impl Home {
     /// `bin/`: where an installer puts `kition`.
     pub fn bin(&self) -> PathBuf {
         self.root.join("bin")
+    }
+
+    /// `desktop/bin/`: where Kition Desktop puts the `kition` it brings.
+    pub fn desktop_bin(&self) -> PathBuf {
+        self.root.join("desktop").join("bin")
     }
 
     /// `kits/`: one folder per kit, one folder per installed version in it.
@@ -72,6 +92,15 @@ impl Home {
     /// into place with one rename.
     pub fn tmp(&self) -> PathBuf {
         self.root.join("tmp")
+    }
+}
+
+/// A canonical path as a person writes it, and as every program takes it: on Windows without the
+/// `\\?\` before the drive.
+fn written(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")).filter(|rest| rest.as_bytes().get(1) == Some(&b':')) {
+        Some(rest) => PathBuf::from(rest),
+        None => path,
     }
 }
 
