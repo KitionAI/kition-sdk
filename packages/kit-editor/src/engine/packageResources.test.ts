@@ -275,6 +275,76 @@ describe('a worker with an engine that asks for files of its package', () => {
     expect(files.given, 'the agent read the document with it').toHaveLength(2)
   })
 
+  describe('what changes the document after a change that waits', () => {
+    const SONG_FILE = `fonts/${sha256(SONG)}.ttf`
+    const place = (text: string, params: Record<string, unknown> = {}) => ask({ method: 'execute', command: 'file.place', params: { text, ...params } })
+    const written = async () => ((await ask({ method: 'info' })) as { value: { inspected: { title: string } } }).value.inspected.title
+    /** Has the font take until `arrive`. */
+    function slowly() {
+      let arrive = () => {}
+      host.set(SONG_FILE, SONG)
+      slow.set(SONG_FILE, new Promise((resolve) => (arrive = resolve)))
+      return () => arrive()
+    }
+
+    it('comes after it: a file placed with a text to measure, then what is typed', async () => {
+      const { files } = await opened('kit.packagedTurns', 'Report ')
+      const arrive = slowly()
+      const placed = place('中', { measured: true })
+      const typed = [insert('b'), insert('c')]
+      expect((await ask({ method: 'info' })).ok, 'what is drawn and read goes on').toBe(true)
+      expect((await ask({ method: 'save' })).ok).toBe(true)
+      expect(files.atCommand, 'nothing ran yet').toBeUndefined()
+      arrive()
+      expect((await Promise.all([placed, ...typed])).every(({ ok }) => ok)).toBe(true)
+      expect(await written()).toBe('Report 中bc')
+    })
+
+    it('comes after it: a file command that waits for the fonts of the text before it', async () => {
+      await opened('kit.packagedTurnsFonts', 'Report ')
+      const arrive = slowly()
+      await insert('中')
+      const all = [place('a'), insert('b'), ask({ method: 'execute', command: 'file.place', params: { text: 'c' } }), insert('d')]
+      await ask({ method: 'info' })
+      arrive()
+      expect((await Promise.all(all)).every(({ ok }) => ok)).toBe(true)
+      expect(await written()).toBe('Report 中abcd')
+    })
+
+    it("comes after it among an agent's, while the person's goes on", async () => {
+      await opened('kit.packagedTurnsAgent', 'Report ')
+      const arrive = slowly()
+      const first = insert('中', AGENT, { measured: true })
+      const second = insert('b', AGENT)
+      expect((await insert('Q4 ')).ok).toBe(true)
+      expect(await written(), "only the person's").toBe('Report Q4 ')
+      arrive()
+      await Promise.all([first, second])
+      expect(await written()).toBe('Report Q4 中b')
+    })
+
+    it('goes on when it is refused', async () => {
+      await opened('kit.packagedTurnsRefused', 'Report ')
+      const refused = place('中', { measured: true })
+      const typed = insert('b')
+      expect(await refused).toMatchObject({ ok: false, reason: 'resources-unavailable' })
+      expect((await typed).ok).toBe(true)
+      expect(await written()).toBe('Report b')
+    })
+
+    it('is refused with it when the document closed, and holds nothing of the next one', async () => {
+      const { manifest } = await opened('kit.packagedTurnsClosed', 'Report ')
+      const arrive = slowly()
+      const waiting = [place('中', { measured: true }), insert('c')]
+      await ask({ method: 'info' })
+      await ask({ method: 'open', manifest, name: 'b.notes', bytes: new TextEncoder().encode('Other').buffer as ArrayBuffer, lent: null, resources: SHARED })
+      expect((await insert(' text')).ok, 'the next document does not wait for it').toBe(true)
+      arrive()
+      expect((await Promise.all(waiting)).map(({ ok }) => ok)).toEqual([false, false])
+      expect(await written()).toBe('Other text')
+    }, 15_000)
+  })
+
   it('does not open an import it cannot measure', async () => {
     const { files, answer } = await opened('kit.packagedImport', '中文', 'a.svg')
     expect(answer).toMatchObject({ ok: false, reason: 'resources-unavailable' })

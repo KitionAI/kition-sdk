@@ -1726,18 +1726,68 @@ self.onmessage = (event: MessageEvent<{ id: number; request: KitEngineRequest } 
   queue = queue.then(() => answer(id, request))
 }
 
+/** Whether a request acts on the document in its turn: a command, a tool's call, another state of it. What draws, reads or saves it does not. */
+function takesTurns(request: KitEngineRequest): boolean {
+  switch (request.method) {
+    case 'execute':
+    case 'takeBack':
+    case 'tool':
+    case 'kdmStateMerge':
+    case 'kdmStateRestore':
+      return true
+    case 'modelBatch':
+      return batchWrites(request.request)
+    default:
+      return false
+  }
+}
+
+/**
+ * The changes that wait for fonts or files, and the requests that wait behind them (`go`, how each
+ * goes on), by their number: a later one does not run before an earlier one, or the text typed after
+ * a file was placed would stand before it. Only a person's work goes on while an agent's waits.
+ */
+const turns = new Map<number, { open: KitModuleDocument | null; another: boolean; go: (() => void) | null }>()
+
+/** Whether a change of the open document that came before this request still waits. */
+function isBehind(id: number, another: boolean): boolean {
+  return [...turns].some(([earlier, turn]) => earlier < id && turn.open === doc && (another || !turn.another))
+}
+
+/** The request no longer holds up what came after it: that goes on, in its order. */
+function turnOver(id: number) {
+  if (!turns.delete(id)) return
+  for (const [later, turn] of [...turns].sort(([one], [other]) => one - other)) {
+    if (!turn.go || isBehind(later, turn.another)) continue
+    const { go } = turn
+    turn.go = null
+    go()
+  }
+}
+
+/** Has the request wait by itself for fonts or files; the changes behind it wait too when it is one. */
+function waits(id: number, request: KitEngineRequest) {
+  if (takesTurns(request) && !changesNothing(request)) turns.set(id, { open: doc, another: byAnother(request), go: null })
+  else turnOver(id)
+}
+
 /** Answers one request of the page, and what follows it, before the worker takes its next one. */
 async function answer(id: number, request: KitEngineRequest, tries = 0, waited = false) {
   // The page answered what waits itself when it heard that the engine stopped.
   if (stopped) return
   const open = doc
+  const again = (withFonts: boolean) => () => {
+    if (doc !== open) return refuse(id, new Error('the document was closed'))
+    queue = queue.then(() => answer(id, request, tries, withFonts))
+  }
+  if (takesTurns(request) && isBehind(id, byAnother(request))) {
+    return void turns.set(id, { open, another: byAnother(request), go: again(waited) })
+  }
   const fonts = waited || tries > 0 ? null : waitsForFonts(request)
   // It waits by itself: an agent that reads the document must not hold up who goes on typing.
   if (fonts) {
-    return void fonts.then(() => {
-      if (doc !== open) return refuse(id, new Error('the document was closed'))
-      queue = queue.then(() => answer(id, request, tries, true))
-    })
+    waits(id, request)
+    return void fonts.then(again(true))
   }
   try {
     // The fonts the host lends for what the request's commands draw or write (E9b).
@@ -1747,6 +1797,7 @@ async function answer(id: number, request: KitEngineRequest, tries = 0, waited =
     // What it drew or wrote without a file it needed is not answered: it is made again with it.
     if (lacksItsFiles(request, tries) && changesNothing(request)) return void waitThenAnswer(id, request, tries + 1)
     self.postMessage({ id, ok: true, value } satisfies KitEngineResponse, transfer)
+    turnOver(id)
   } catch (thrown) {
     refuse(id, thrown)
   }
@@ -1760,8 +1811,9 @@ const lacksItsFiles = (request: KitEngineRequest, tries: number) => tries < FONT
 /** How many requests wait for files of the package now. */
 let held = 0
 
-/** Answers a request once its files are there; the requests behind it do not wait, so the document stays in use. */
+/** Answers a request once its files are there; what draws, reads or saves the document goes on meanwhile. */
 async function waitThenAnswer(id: number, request: KitEngineRequest, tries: number) {
+  waits(id, request)
   post({ held: ++held })
   try {
     await allResources('the document was not changed')
@@ -1785,4 +1837,5 @@ function refuse(id: number, thrown: unknown) {
   const data = error instanceof KitModelError ? error.data : undefined
   const errors = error instanceof KitParamsError ? error.errors : undefined
   self.postMessage({ id, ok: false, error: error instanceof Error ? error.message : String(error), reason, data, errors, ...step } satisfies KitEngineResponse)
+  turnOver(id)
 }

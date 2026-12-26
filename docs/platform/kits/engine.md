@@ -219,7 +219,10 @@ The engine contract is specified member by member in
   the host has, no stand-in is read. It settles both before the document is
   first shown, and waits three seconds at most, as it does before a save, an
   export and an agent's call; any other request holds back the next one a fifth
-  of a second at most. What comes later is drawn with then. The files of
+  of a second at most. What comes later is drawn with then. A command that waits
+  and changes the document keeps its place: the commands and tool calls after it
+  wait behind it, while the page goes on drawing, reading and saving; only a
+  person's work does not wait for an agent's. The files of
   `background_resources()` it reads without holding anything back, and tells the
   page which are on their way and which could not be read
   (`KitEngine.background`). Those it reads again after a while, for as long as
