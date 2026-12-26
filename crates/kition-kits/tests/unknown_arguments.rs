@@ -61,7 +61,7 @@ const TAKEN: &[(&str, &[&str])] = &[
     ("run", &["basis", "changes", "check", "draft", "preview", "save", "steps", "target", "view"]),
     ("query", &["basis", "describe", "draft", "fields", "follow", "limit", "objects"]),
     ("batch", &["basis", "changes", "check", "draft", "load", "ops", "save"]),
-    ("check", &["basis", "draft"]),
+    ("check", &["basis", "code", "cursor", "draft"]),
     ("export", &["draft", "format", "options", "to"]),
     ("create", &["from", "kind", "size"]),
     ("draft_ready", &[]),
