@@ -245,8 +245,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   over the change. A change someone else makes while a call that saves nothing runs is told to the agent's next write,
   which is refused once; it was taken for one the agent knew of.
 - `kition` trusts the certificates the system trusts for its downloads, so kits install behind a company's proxy that
-  signs HTTPS itself; a Linux system without any still has the ones built in
-  (`regressions/issue-company-certificates`).
+  signs HTTPS itself; a Linux system that has no store of them still has the ones built in, and one whose store does
+  not load gets an error that says so (`regressions/issue-company-certificates`).
 - The list of a workspace's drafts reads nothing outside the workspace, whatever links or paths the drafts folder
   holds (`regressions/issue-draft-list-links`). It answered the hash of a file outside. A pipe in the place of one of
   its files no longer holds the list up.

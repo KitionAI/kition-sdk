@@ -4,7 +4,7 @@ feature: sdk.cli.kit-commands
 intent: >-
   A company's proxy signs HTTPS with a certificate of the company's own, which the system trusts:
   kition reads the kit index and installs a kit over it, without a setting of its own; a certificate
-  the system does not trust is refused.
+  the system does not trust is refused, and one whose store does not load gets no other in its place.
 layer: gate
 dimension: platform
 source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }

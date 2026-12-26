@@ -273,21 +273,25 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// Whom a download trusts: the certificates the system trusts, among them a company's own that its
-/// proxy signs with. A Linux system without any (a small container image) has the Mozilla ones built
-/// in here.
+/// proxy signs with. A Linux system with no store of them at all (a small container image) has the
+/// Mozilla ones built in here.
 pub fn tls() -> ureq::tls::TlsConfig {
-    static SYSTEM: LazyLock<bool> = LazyLock::new(has_certificates);
+    static SYSTEM: LazyLock<bool> = LazyLock::new(has_store);
     let roots = if *SYSTEM { ureq::tls::RootCerts::PlatformVerifier } else { ureq::tls::RootCerts::WebPki };
     ureq::tls::TlsConfig::builder().root_certs(roots).build()
 }
 
+/// Whether the system says whom to trust. A store that was named, or is there and does not load, says so
+/// too: a download then fails and names the reason, and trusts nobody the system may not.
 #[cfg(all(unix, not(target_vendor = "apple")))]
-fn has_certificates() -> bool {
-    !rustls_native_certs::load_native_certs().certs.is_empty()
+fn has_store() -> bool {
+    let named = ["SSL_CERT_FILE", "SSL_CERT_DIR"].iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()));
+    let found = rustls_native_certs::load_native_certs();
+    named || !found.certs.is_empty() || !found.errors.is_empty()
 }
 
 #[cfg(not(all(unix, not(target_vendor = "apple"))))]
-fn has_certificates() -> bool {
+fn has_store() -> bool {
     true
 }
 

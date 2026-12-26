@@ -90,4 +90,10 @@ fn downloads_trust_the_certificates_the_system_trusts() {
     // A certificate the system does not trust is refused as before.
     let (ok, _, err) = run(install("other").env_remove("SSL_CERT_FILE").env_remove("SSL_CERT_DIR"));
     assert!(!ok && err.contains("cannot reach"), "{err}");
+    // The system names certificates that do not load, or none: the built-in ones do not stand in for them.
+    std::fs::write(dir.path().join("none.pem"), "").unwrap();
+    for file in ["missing.pem", "none.pem"] {
+        let (ok, _, err) = run(install("unread").env("SSL_CERT_FILE", dir.path().join(file)));
+        assert!(!ok && err.contains("No CA certificates were loaded from the system"), "{file}: {err}");
+    }
 }

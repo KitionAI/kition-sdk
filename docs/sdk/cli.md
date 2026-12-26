@@ -788,8 +788,10 @@ registries it uses. Proxies come from `HTTPS_PROXY` and the others below; no tok
 
 Downloads use HTTPS (rustls) and trust the certificates the system trusts, among them a company's own
 that its proxy signs with: on macOS the keychain, on Windows the certificate store, on Linux the
-system's certificate files, or the ones `SSL_CERT_FILE` and `SSL_CERT_DIR` name. A Linux system
-without any, as a small container image, gets the Mozilla ones built into `kition`.
+system's certificate files, or the ones `SSL_CERT_FILE` and `SSL_CERT_DIR` name. A Linux system with
+no store of them at all, as a small container image, gets the Mozilla ones built into `kition`. Those
+do not stand in for a store that is there, or that a variable names, and does not load: the download
+fails and says so.
 
 ## Building it
 
