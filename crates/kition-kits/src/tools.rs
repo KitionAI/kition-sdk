@@ -7554,8 +7554,10 @@ mod tests {
         for (command, param, says) in [
             ("comment.add", "author", "comment.add without it: a comment is written as you"),
             ("comment.add", "created", "comment.add without it: a comment is dated when it is written"),
+            ("comment.add", "name", "comment.add without it: a comment carries your own name"),
             ("comment.reply", "author", "comment.reply without it: a comment is written as you"),
             ("comment.reply", "created", "comment.reply without it: a comment is dated when it is written"),
+            ("comment.reply", "name", "comment.reply without it: a comment carries your own name"),
             ("comment.edit", "author", "comment.edit without it: a comment is changed as you, and only by its author"),
             ("comment.move", "author", "comment.move without it: a thread is moved as you"),
             ("comment.delete", "author", "comment.delete without it: a comment is deleted as you"),
@@ -7579,7 +7581,11 @@ mod tests {
         let worded = KitDefinition::from_manifest(&worded).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(
             editor_only_params(worded, "comment.add"),
-            [("author", "leave it out"), ("created", "comment.add without it: a comment is dated when it is written")]
+            [
+                ("author", "leave it out"),
+                ("created", "comment.add without it: a comment is dated when it is written"),
+                ("name", "comment.add without it: a comment carries your own name")
+            ]
         );
         assert!(editor_only_params(worded, "comment.reply").iter().all(|(param, _)| *param != "created"));
     }

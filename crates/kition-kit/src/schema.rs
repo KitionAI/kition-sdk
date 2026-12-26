@@ -1737,7 +1737,7 @@ mod tests {
         // The kit's own form, and the comment members Kition closes in every kit.
         let comment = json!({ "anchor": { "type": "json", "required": true }, "body": { "type": "string", "required": true }, "author": { "type": "string" }, "created": { "type": "string" } });
         let (withheld, form) = agent_withheld(&agent, "comment.add");
-        assert_eq!(withheld, ["author", "created"]);
+        assert_eq!(withheld, ["author", "created", "name"]);
         let withheld: Vec<&str> = withheld.iter().map(String::as_str).collect();
         let error = refuse_unoffered("comment.add", &comment, &json!({ "body": "b", "quote": "x" }), &withheld, form.as_deref()).unwrap_err();
         assert_eq!(
@@ -1753,7 +1753,7 @@ mod tests {
         );
         // A kit that opens a closed member offers it again.
         let opened = json!({ "editorOnly": { "comment.add#created": false } });
-        assert_eq!(agent_withheld(&opened, "comment.add").0, ["author"]);
+        assert_eq!(agent_withheld(&opened, "comment.add").0, ["author", "name"]);
     }
 
     #[test]
