@@ -1087,7 +1087,9 @@ pub trait KitDocument: Sized {
     /// The derived values `names` (every one its type declares when empty) of the objects `ids`
     /// (every object of a type that declares derived values when empty), by the ids the inspect
     /// lists (Kit Process Protocol `model.derived`): computed from the document as it is
-    /// now, small (a count, a hash, a bounds pair), never stored. An object without a tool id (the
+    /// now, small (a count, a hash, a bounds pair), never stored. Every asked name is answered for every
+    /// asked object that is there, `null` where it has none: a host takes an answer that leaves one out as a
+    /// failed read (`kition_headless::agent_ready::check` finds it). An object without a tool id (the
     /// root: a photo's `Image`) is asked and answered by its object id, as a load answers its `id`
     /// and change sets name it; give the root the same object id on every read of the
     /// file (`Tx::create_with_id`), so that a change made in the file names it too. The default

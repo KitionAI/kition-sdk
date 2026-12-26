@@ -18,7 +18,8 @@
 //! and surviving a save and a reopen, unknown commands refused, failed calls leaving the file as it
 //! was (A18); undo putting the document back so that a failed run leaves nothing behind (A53), and
 //! taking back the person's own step beside a host's change (M12), with a second edit that is `edit.json`'s
-//! `other` steps or its `steps` with another text or number; a check
+//! `other` steps or its `steps` with another text or number; every value the object model declares
+//! (`derived`) answered for every object of its type; a check
 //! that changes nothing, is clean on `basic` and yields each fixture's code (A21, A22, A38); a real
 //! preview (A39); and every `creates` entry and every `exports` extension (through `agent.export`, as
 //! `<prefix>_export` writes it) working, with handles the host never granted refused (A29, A41); and
@@ -40,6 +41,7 @@ use kition_kit_server::{ErrorReason, KitBackend, OpenRequest, RpcError, Screensh
 use crate::HostFolder;
 use serde_json::{Map, Value, json};
 
+mod derived;
 mod examples;
 mod undo;
 mod workspace_only;
@@ -55,10 +57,11 @@ pub fn check<B: KitBackend>(manifest: &str, repo: &Path, kit: impl Fn() -> B) ->
     let (package, errors) = Package::read(&manifest, repo);
     let mut failures: Vec<String> = errors.into_iter().map(|e| format!("package: {e}")).collect();
     type Phase<B> = fn(&Package, &mut B, &Workspace) -> Result<(), Vec<String>>;
-    let phases: [(&str, Phase<B>); 7] = [
+    let phases: [(&str, Phase<B>); 8] = [
         ("schemas", schemas::<B>),
         ("act", act::<B>),
         ("undo", undo::undo::<B>),
+        ("derived", derived::derived::<B>),
         ("verify", verify::<B>),
         ("preview", preview::<B>),
         ("files", files::<B>),

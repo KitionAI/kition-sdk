@@ -4,11 +4,14 @@ use std::path::{Path, PathBuf};
 use grid_kit::GridDocument;
 use kition_kit::diagnostics::{Diagnostic, Severity};
 use kition_kit::{KitCommand, KitDocument};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::test_support::lent_turn;
 use crate::{Headless, KitInfo};
-use kition_kit_server::protocol::base64;
+use kition_kit_server::protocol::{Origin, base64};
+use kition_kit_server::{
+    CommandSummary, Describe, DocumentInfo, Executed, Host, KitBackend, OpenRequest, RpcError, Screenshot, ScreenshotRequest, Written,
+};
 
 thread_local! {
     /// The severity of `probe.blank`, which a blank grid (every new one) yields.
@@ -437,5 +440,124 @@ fn a_command_an_example_shows_is_one_an_agent_may_run() {
                 .to_owned(),
         ])
     );
+    let _ = std::fs::remove_dir_all(repo);
+}
+
+/// The grid kit with an object model of a sheet and its cells, whose `derived` values `answer` gives.
+struct Modelled {
+    grid: Headless<Probe>,
+    answer: fn(&mut Headless<Probe>, &str) -> Result<Value, RpcError>,
+}
+
+impl KitBackend for Modelled {
+    fn kit_id(&self) -> &str {
+        self.grid.kit_id()
+    }
+    fn kit_version(&self) -> &str {
+        self.grid.kit_version()
+    }
+    fn capabilities(&self) -> Value {
+        self.grid.capabilities()
+    }
+    fn set_host(&mut self, host: Host) {
+        self.grid.set_host(host);
+    }
+    fn open(&mut self, request: OpenRequest<'_>) -> Result<DocumentInfo, RpcError> {
+        self.grid.open(request)
+    }
+    fn document(&mut self, id: &str) -> Result<DocumentInfo, RpcError> {
+        self.grid.document(id)
+    }
+    fn documents(&mut self) -> Vec<DocumentInfo> {
+        self.grid.documents()
+    }
+    fn activate(&mut self, id: &str) -> Result<(), RpcError> {
+        self.grid.activate(id)
+    }
+    fn save(&mut self, id: &str, target: Option<&str>, format: Option<&str>) -> Result<(DocumentInfo, Written), RpcError> {
+        self.grid.save(id, target, format)
+    }
+    fn export(&mut self, id: &str, target: &str, format: &str, options: Option<&Map<String, Value>>) -> Result<Written, RpcError> {
+        self.grid.export(id, target, format, options)
+    }
+    fn close(&mut self, id: &str, discard_changes: bool) -> Result<(), RpcError> {
+        self.grid.close(id, discard_changes)
+    }
+    fn commands(&mut self, id: Option<&str>) -> Result<Vec<CommandSummary>, RpcError> {
+        self.grid.commands(id)
+    }
+    fn execute(&mut self, id: &str, command: &str, params: Map<String, Value>, origin: Origin) -> Result<Executed, RpcError> {
+        self.grid.execute(id, command, params, origin)
+    }
+    fn execute_system(&mut self, id: &str, command: &str, params: Map<String, Value>, label: &str) -> Result<Executed, RpcError> {
+        self.grid.execute_system(id, command, params, label)
+    }
+    fn screenshot(&mut self, id: &str, request: &ScreenshotRequest) -> Result<Screenshot, RpcError> {
+        self.grid.screenshot(id, request)
+    }
+    fn describe(&mut self, id: &str) -> Result<Describe, RpcError> {
+        self.grid.describe(id)
+    }
+    fn check(&mut self, id: &str) -> Result<Value, RpcError> {
+        self.grid.check(id)
+    }
+    fn model(&mut self, method: &str, params: Value) -> Result<Value, RpcError> {
+        let id = params["documentId"].as_str().unwrap_or_default().to_owned();
+        match method {
+            "model.describe" => Ok(json!({ "types": {
+                "Sheet": { "fields": {} },
+                "Cell": { "fields": {}, "derived": { "grey": {}, "mark": {}, "histogram": { "onDemand": true } } },
+            } })),
+            "model.batch" => Ok(json!({ "objects": [
+                { "id": "root", "type": "Sheet" }, { "id": "cell:1", "type": "Cell" }, { "id": "cell:2", "type": "Cell" },
+            ] })),
+            "model.derived" => {
+                assert_eq!(params["names"], json!(["grey", "mark"]), "one that is computed on demand is not asked for");
+                (self.answer)(&mut self.grid, &id)
+            }
+            _ => Err(RpcError::new(RpcError::METHOD_NOT_FOUND, "method not found")),
+        }
+    }
+}
+
+// regressions/issue-derived-value-left-out: a kit answered a declared value only for the objects that have one.
+// Each answer was right, and a host kept no read of the document.
+#[test]
+fn a_declared_value_left_out_for_an_object_is_told() {
+    fn cells(first: Value, second: Value) -> Value {
+        json!({ "objects": [{ "id": "cell:1", "values": first }, { "id": "cell:2", "values": second }] })
+    }
+    let _turn = lent_turn();
+    BLANK.set(Severity::Info);
+    let repo = repo("derived");
+    let manifest = manifest();
+    let check = |answer: fn(&mut Headless<Probe>, &str) -> Result<Value, RpcError>| {
+        super::check(&manifest, &repo, || Modelled { grid: Headless::new(KitInfo::from_manifest(&manifest, &[], &[]).unwrap()), answer })
+    };
+    assert_eq!(check(|_, _| Ok(cells(json!({ "grey": 0, "mark": "A" }), json!({ "grey": 255, "mark": null })))), Ok(()), "null is an answer");
+
+    let rule = "a declared value is answered for every object of its type, null where it has none, or declared `onDemand`";
+    assert_eq!(
+        check(|_, _| Ok(cells(json!({ "grey": 0, "mark": "A" }), json!({ "grey": 255 })))),
+        Err(vec![format!("derived: model.derived leaves `mark` out for 1 of 2 `Cell` objects (cell:2): {rule}")])
+    );
+    assert_eq!(
+        check(|_, _| Ok(json!({ "objects": [] }))),
+        Err(vec![
+            format!("derived: model.derived leaves `grey` out for 2 of 2 `Cell` objects (cell:1, cell:2): {rule}"),
+            format!("derived: model.derived leaves `mark` out for 2 of 2 `Cell` objects (cell:1, cell:2): {rule}"),
+        ]),
+        "an object it does not name has none of them"
+    );
+    assert_eq!(
+        check(|_, _| Err(RpcError::invalid_params("no such name: mark"))),
+        Err(vec!["derived: model.derived failed: no such name: mark".to_owned()])
+    );
+    // Only the document the steps of edit.json make shows it.
+    let after_the_steps = check(|grid, id| {
+        let edited = grid.describe(id)?.state["greys"][0] == 77;
+        Ok(cells(json!({ "grey": 0, "mark": "A" }), if edited { json!({ "mark": null }) } else { json!({ "grey": 1, "mark": null }) }))
+    });
+    assert_eq!(after_the_steps, Err(vec![format!("derived: model.derived leaves `grey` out for 1 of 2 `Cell` objects (cell:2): {rule}")]));
     let _ = std::fs::remove_dir_all(repo);
 }

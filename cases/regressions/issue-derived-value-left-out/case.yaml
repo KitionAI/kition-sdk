@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-derived-value-left-out
+feature: sdk.testing.agent-ready
+intent: >-
+  A kit whose model.derived leaves out a value its object model declares, for the objects that have
+  none, fails its own Agent-ready test, which names the value and the objects. Each answer looked
+  right, and a host keeps no read of such a document, so every call of an agent read all of it
+  again. A value declared onDemand is not asked for, and null is an answer.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "a review of the values kits derive", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: agent_ready::tests::a_declared_value_left_out_for_an_object_is_told }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

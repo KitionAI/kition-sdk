@@ -148,6 +148,9 @@ and `edit.json` (`steps`: a command and params that change the document).
 undo takes back. It tries `steps` with one text or number another. A kit where
 that writes over the first edit, or changes nothing, gives `other` in
 `edit.json`: steps that write something else than `steps` do.
+The same check asks `model.derived` of the document, as it is and after the
+steps, and fails when a value the object model declares is left out for an
+object of its type (`null` says that it has none).
 
 | Phase | Checks | Passes when |
 | --- | --- | --- |
