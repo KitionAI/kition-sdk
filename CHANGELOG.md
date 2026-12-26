@@ -39,6 +39,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `phrase('Black', 'fontWeight')` the one of that context. The last line of a word stood for all its meanings.
 - Save during an autosave (the person's, or the host's `document/save`) waits for it and writes what is left. It
   said that the file had changed on the disk.
+- In a document a person may only comment on, their agent's `comment.add` takes `on`, `part` and the agent's own
+  selection. They were dropped, and the comment had no place or the person's.
 
 ## 0.2.2026122615
 

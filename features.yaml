@@ -996,6 +996,7 @@ features:
       - regressions/issue-commenter-agent-comment
       - regressions/issue-commenter-comments-lost
       - regressions/issue-commenter-comments-reopened
+      - regressions/issue-commenter-agent-on
     since: "2026-11-25"
   - id: sdk.editor.file-follow
     title: An editor follows its file changed on disk without losing edits still being sent to the engine
