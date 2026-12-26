@@ -103,12 +103,18 @@ no unsaved edits follows the new file; one with edits raises `conflict`, and the
 
 **In a page.** The person's Save, the editor's autosave, or the host's `document/save` request, runs
 `useKitDocument`'s `saveWith`. One save runs at a time: one asked for while another writes starts
-after it. It has nothing to write when that one put the document on the disk as it still is; after a
-write that failed, for an edit made or undone meanwhile, for document data that one did not keep, for
-a checkpoint, and for the person's choice after a conflict, it writes. An autosave first waits for an
-agent's run under way, two minutes at most; the person's Save does not. A write that ends after the document moved on leaves it unsaved,
-also when the engine is back at the state it last called saved. A save whose document was opened
-again meanwhile fails.
+after it. It has nothing to write when that one put the document on the disk as it still is and the
+file is still that one's (its stamp is asked for again); after a write that failed, for an edit made
+or undone meanwhile, for document data that one did not keep, for a checkpoint, for the person's
+choice after a conflict, and for the host's `document/save`, which may be its Save As, it writes. An
+autosave first waits for an agent's run under way, two minutes at most; the person's Save does not.
+A document that is no longer what the write under way gives the file is unsaved from then on, also
+when the engine is back at the state it last called saved.
+
+When the document is opened again, a save that still waits for another one fails: what it was to
+write is gone. One that already writes ends as it would have, and tells the new document nothing:
+that one keeps the version it was read at, so a file written after that is a change on the disk like
+any other.
 
 1. **Stamp check.** When the editor knows the version it read, it asks `host/stamp`. If the host
    answers another version, the save stops with `FileChangedError` and the editor shows the

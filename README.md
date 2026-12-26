@@ -235,7 +235,7 @@ npm install @kition/sdk
 ```
 
 The Note kit's editor and its engine are the npm package `@kition/note`; the fonts the kits use
-are packages of their own. `kition kit export` writes both as folders your kit origin serves:
+are packages of their own. `kition kit export` writes the folders your kit origin serves:
 
 ```sh
 npx -y @kition/cli kit export note --out public/kits
@@ -243,8 +243,8 @@ npx -y @kition/cli kit export note --out public/kits
 # public/kits/resources/   the fonts, once for every kit you export
 ```
 
-Upload the two folders side by side: the editor reads its fonts from `resources/` beside its own
-folder.
+Upload what it wrote as it is: the editor reads its fonts from `resources/` beside its own folder. A
+kit that brings no fonts or other files of the kind has no `resources/`.
 
 Run kits on a server, from any language (JSON lines on stdin and stdout,
 [hosts](docs/sdk/hosts.md)):

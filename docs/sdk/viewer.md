@@ -48,7 +48,8 @@ try {
 ```
 
 - `npx -y @kition/cli kit export doc sheet slide pdf note --out kition` writes the kit folders above
-  and `resources/`, the fonts they share: host what it wrote as it is on the kits' origin
+  and `resources/`, the fonts they share, when one of them brings any: host what it wrote as it is on
+  the kits' origin
   ([embed.md](embed.md)).
 - The storage needs only `read` and `stamp`. The viewer writes nothing: the kit's saves are
   refused, it is given no way to make new files, and it keeps no KDM state.
@@ -173,7 +174,8 @@ only those a document needs. It downloads a package the first time a file of tha
 keeps it in its cache after, per the cache headers your kit origin sends: files whose names carry a
 content hash (under `assets/` and `resources/`) can be cached for long, the rest should be
 revalidated. Opening a second file of the same kind downloads the file and any font that no file
-before it needed; what has no content hash is checked for changes, not downloaded again.
+before it needed; what has no content hash is checked for changes and downloaded again when it
+changed. What the browser has dropped from its cache since, it downloads again too.
 
 ## Without code in your page: URL embedding
 

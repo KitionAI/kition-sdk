@@ -216,10 +216,12 @@ the engine's own.
   `damage` given before the run.
 - **A value under the hand is one step.** A dialog's preview or a drag shows each value by running
   its command in place of the last one: `run(command, params, null, { replaces: live })`, with one
-  `live: KitLiveStep = { step: null }` for the whole gesture. The engine takes back the step the
+  `live: KitLiveStep = { step: null }` for the whole gesture. Wait for each value's `run` before you
+  send the next: it is the answer that sets `live.step`. The engine takes back the step the
   last value made and runs the command in one turn, so no scroll or panel draws the document
-  without either. Only that step is taken back, by the number the engine gave it: a step the person
-  made since stays, and a view change, a co-editor's change or an agent's step neither goes nor
+  without either. Only that step is taken back, by the number the engine gave it, and only while it
+  is the person's last: a step the person made since stays, and so does the value before it, under
+  the next one. A view change, a co-editor's change or an agent's step neither goes nor
   stands in the way. `takeBack(live)` gives the value up (Cancel, Escape). Neither leaves anything
   to Redo. The kit's engine answers `undoStep()` and `takeBackStep(step)` for it (engine contract
   E14b); without them `replaces` is refused.

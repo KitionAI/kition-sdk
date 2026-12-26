@@ -23,8 +23,9 @@ const editor = await KitionEmbed.mount(element, {
 
 - **Kit packages** are static folders. `npx -y @kition/cli kit export note --out kition`
   ([cli.md](cli.md#kits-for-a-web-server-of-your-own)) writes `kition/note-ui/`, the kit's editor,
-  and `kition/resources/`, the fonts and other files the kits bring, once for every kit you export.
-  Host the two side by side on their own origin with the policy in
+  and `kition/resources/`, the fonts and other files the kits bring, once for every kit you export
+  (none is written for a kit that brings no such files).
+  Host that folder as it is on an origin of its own with the policy in
   [the embed reference](../platform/reference/embed.md) section 3. The npm package `@kition/<kit>`
   ([distribution.md](distribution.md#kit-packages-and-the-kit-index)) holds the editor alone, without
   `resources/`.

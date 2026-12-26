@@ -454,10 +454,11 @@ arguments, results (`content`, `structuredContent`, `isError`, image previews), 
 
 A kit package is the kit's editor and its engine (WebAssembly and its
 JavaScript), the folder `<kit>-ui/`. The fonts and other files the kits bring
-lie beside it in `resources/`, once for every kit hosted there.
+lie beside it in `resources/`, once for every kit hosted there; a package
+without a `resources.lock.json` brings none, and needs no such folder.
 `npx -y @kition/cli kit export note --out kition`
 ([command line](../../sdk/cli.md#kits-for-a-web-server-of-your-own)) writes
-both:
+the package, and `resources/` when the kit brings files for it:
 
 ```text
 kition/
