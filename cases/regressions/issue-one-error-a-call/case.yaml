@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-one-error-a-call
+feature: sdk.agent.headless-runs
+intent: >-
+  A failed run tells every later step that is wrong too (`alsoWrong`: index and message, at
+  most 8), so one more call corrects them all; an agent met them one call at a time. A later
+  step on an object the failing one was to change is not judged. A step whose `on` or part
+  the document does not take is named with its own reason: a premise plan answered it
+  without one, and the run was refused as "Premise plan unavailable" with advice to split
+  it.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, premise_guard, a_failed_run_tells_the_later_steps_that_are_wrong_too] }
+  - cargo-test: { package: kition-headless, filter: a_plan_s_step_with_a_wrong_context_is_named_with_its_reason }
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-25"

@@ -2273,7 +2273,10 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     if let Some(context) = step.get("context") {
                         let context =
                             serde_json::from_value(context.clone()).map_err(|error| RpcError::invalid_params(format!("step context: {error}")))?;
-                        plan.doc.set_context(&context).map_err(RpcError::invalid_params)?;
+                        // What the step acts on is the step's: it fails as setting it for the run would.
+                        plan.doc
+                            .set_context(&context)
+                            .map_err(|error| RpcError::kit_detail(ErrorReason::InvalidParams, error).at_step(first_step + at))?;
                     }
                     // The step runs as `command.execute` runs it for the agent, and fails as it
                     // would: its own error, which names the step (`data.step`).

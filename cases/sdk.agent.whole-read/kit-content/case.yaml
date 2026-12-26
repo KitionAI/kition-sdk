@@ -1,0 +1,18 @@
+format: 1
+id: sdk.agent.whole-read/kit-content
+feature: sdk.agent.whole-read
+intent: >-
+  A kit whose `file.inspect` answers its own `content` has it passed on by
+  `<prefix>_inspect`, with the formats it names, in place of the list of blocks in
+  `details`; cut where it is long, saying so and how to read the rest, and one table or
+  paragraph alone when the target names it.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_kit_s_own_content_is_listed_with_its_formats_and_cut_where_it_is_long }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

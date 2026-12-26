@@ -2171,6 +2171,28 @@ fn premise_plans_advance_with_cumulative_changes_and_batch_references() {
     }
 }
 
+/// regressions/issue-one-error-a-call: a step whose context the document does not take is that
+/// step's own mistake. The plan's error names the step and is `invalid_params`, as the run's is;
+/// without the reason the guard took it for a plan that could not be made.
+#[test]
+fn a_plan_s_step_with_a_wrong_context_is_named_with_its_reason() {
+    let _turn = lent_turn();
+    let root = workspace("plan-context");
+    std::fs::write(root.join("context.notes"), b"").unwrap();
+    let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
+    let folder = serve(&mut kit, &root);
+    let info = open(&mut kit, &folder, "context.notes");
+    let params = json!({"action":"begin","steps":[
+        {"command":"projection.rename","params":{"text":"Planned"}},
+        {"command":"projection.rename","params":{"text":"Planned again"},"context":{"time":-1.0}}
+    ],"step":1});
+    let error = kit.context_plan(&info.id, params.as_object().unwrap()).unwrap_err();
+    let data = error.data.clone().unwrap_or_default();
+    assert_eq!(data["reason"], "invalid_params", "{error:?}");
+    assert_eq!(data["step"], 1, "{error:?}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// regressions/issue-premise-plan-earlier-steps: a plan begun with steps (and no batch) answers
 /// the changes of those steps, so a later step's premises are checked against them. Its KDM state
 /// was loaded only after the steps ran, from a snapshot, which carries no history: the receipt

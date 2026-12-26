@@ -1179,6 +1179,7 @@ features:
     status: has
     paths:
       - crates/kition-kits/src/tools.rs
+      - crates/kition-kits/src/tools/later.rs
       - crates/kition-kits/src/tools/files.rs
       - crates/kition-kits/src/tools/outside.rs
       - crates/kition-kits/src/tools/journal.rs
@@ -1208,6 +1209,7 @@ features:
       - regressions/issue-cut-page-skips-items
       - regressions/issue-refused-params-code
       - regressions/issue-failed-step-code
+      - regressions/issue-one-error-a-call
     since: "2026-11-16"
   - id: sdk.agent.call-context
     title: Every run step says what it acts on (`on`) and where (`at`, the run's `target`); the server sets the kit's editor state for the call and puts it back, so no call leaves hidden state behind
@@ -1530,6 +1532,7 @@ features:
       - regressions/issue-private-created-receipts
       - regressions/issue-invalid-step-on-first
       - regressions/issue-invalid-raw-value-first
+      - regressions/issue-create-basis-others
     since: "2026-11-16"
   - id: sdk.agent.live-editor
     title: A document open in its editor gets the headless path's agent guarantees through the Kit AI bridge, without moving the person's selection, part or playhead
@@ -2474,6 +2477,7 @@ features:
     cases:
       - sdk.kpp.time-seconds/opt-in
       - sdk.kpp.time-seconds/lists
+      - regressions/issue-time-fields-each-call
     since: "2026-12-15"
   - id: sdk.cli.kit-store
     title: "kition installs kits from a kit index into a store under ~/.kition (each kit's npm package, its size, integrity, package.json and kit.json checked, atomic, no links, safe when two processes install at once), lists them offline, upgrades and removes them, and kition mcp installs a kit when the agent first names a file of it"
@@ -3292,6 +3296,22 @@ features:
     cases: [sdk.agent.closed-reads/defaults]
     since: "2026-12-11"
 
+  - id: sdk.agent.whole-read
+    title: "One `<prefix>_inspect` gives an agent all it needs to write: a kit's own `content` (every object with its id, the formatting in effect, the named fields) is passed on in place of the list of blocks, cut where it is long with how to read the rest"
+    dimension: [ai]
+    priority: P1
+    status: has
+    paths: [crates/kition-kits/src/tools.rs]
+    cases: [sdk.agent.whole-read/kit-content]
+    since: "2026-12-25"
+  - id: sdk.agent.command-search
+    title: "One query of `<prefix>_commands` asks for several commands: several ids are each answered in full, phrases between commas are each a search of their own"
+    dimension: [ai]
+    priority: P1
+    status: has
+    paths: [crates/kition-kits/src/manager.rs, crates/kition-kits/src/tools.rs]
+    cases: [regressions/issue-commands-one-at-a-time]
+    since: "2026-12-25"
   - id: sdk.agent.person-commands
     title: What a kit keeps for a person (`agent.editorOnly`) is refused with what an agent uses instead, or that there is nothing, and a search that finds only such commands names them
     dimension: [ai]

@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-time-fields-each-call
+feature: sdk.kpp.time-seconds
+intent: >-
+  The fields of a kit's object model that hold times are worked out once for a model
+  description, and again when the kit describes another. Every call worked them out twice,
+  about 150 ms of each call on a kit with a large model.
+layer: gate
+dimension: performance
+source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_descriptions_time_fields_are_worked_out_once }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

@@ -5,6 +5,18 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A failed `<prefix>_run` tells every later step that is wrong too (`alsoWrong`), so one more call corrects them
+  all. A step whose `on` or part the document does not take is named with the kit's own reason; the answer was
+  "Premise plan unavailable" with advice to split the call.
+- `<prefix>_inspect` passes on the `content` a kit's `file.inspect` answers (every object with its id, the formatting
+  in effect, the named fields) in place of `details.blocks`, and cuts it where it is long.
+- One query of `<prefix>_commands` asks for several commands: ids are each answered in full, phrases between commas
+  are each a search of their own. A file that is not there yet is no error.
+- The revision `<prefix>_create` answers is the one the next call starts from. The next call said that others had
+  changed the document just made.
+- The time fields of a kit's object model are worked out once for a description. Every call worked them out twice,
+  about 150 ms of each call on Doc.
+
 ## 0.2.2026122615
 
 - `kition_cli::shelf`: a program with editors of its own lists, downloads, updates and removes the kits' programs in
