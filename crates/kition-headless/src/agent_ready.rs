@@ -16,12 +16,13 @@
 //! `conformance/basic.<ext>`, `edit.json`, `expected/tolerance.json`); a schema for every listed
 //! command and `{}` answered without a crash or a change (A5, A36); `edit.json` changing the document
 //! and surviving a save and a reopen, unknown commands refused, failed calls leaving the file as it
-//! was (A18); a check that changes nothing, is clean on `basic` and yields each fixture's code (A21,
-//! A22, A38); a real preview (A39); and every `creates` entry and every `exports` extension (through
-//! `agent.export`, as `<prefix>_export` writes it) working, with handles
-//! the host never granted refused (A29, A41); and every command the fenced examples of `README.md` and
-//! `agent/guide.md` show being one an agent may run in the kit (K17a). The backend reads and writes the
-//! workspace through the host's `storage.*` ([`crate::HostFolder`]), as it does in a host.
+//! was (A18); undo putting the document back so that a failed run leaves nothing behind (A53); a check
+//! that changes nothing, is clean on `basic` and yields each fixture's code (A21, A22, A38); a real
+//! preview (A39); and every `creates` entry and every `exports` extension (through `agent.export`, as
+//! `<prefix>_export` writes it) working, with handles the host never granted refused (A29, A41); and
+//! every command the fenced examples of `README.md` and `agent/guide.md` show being one an agent may
+//! run in the kit (K17a). The backend reads and writes the workspace through the host's `storage.*`
+//! ([`crate::HostFolder`]), as it does in a host.
 //!
 //! A kit adds its own tests for what only it can say (framing to its content, a target's size). The
 //! same phases over MCP are `khp check`; this is the in-process form, so a kit sees a failure before
@@ -38,6 +39,7 @@ use crate::HostFolder;
 use serde_json::{Map, Value, json};
 
 mod examples;
+mod undo;
 mod workspace_only;
 pub use workspace_only::{WorkspaceOnly, workspace_only};
 
@@ -51,9 +53,10 @@ pub fn check<B: KitBackend>(manifest: &str, repo: &Path, kit: impl Fn() -> B) ->
     let (package, errors) = Package::read(&manifest, repo);
     let mut failures: Vec<String> = errors.into_iter().map(|e| format!("package: {e}")).collect();
     type Phase<B> = fn(&Package, &mut B, &Workspace) -> Result<(), Vec<String>>;
-    let phases: [(&str, Phase<B>); 6] = [
+    let phases: [(&str, Phase<B>); 7] = [
         ("schemas", schemas::<B>),
         ("act", act::<B>),
+        ("undo", undo::undo::<B>),
         ("verify", verify::<B>),
         ("preview", preview::<B>),
         ("files", files::<B>),
