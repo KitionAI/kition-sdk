@@ -115,9 +115,10 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
       const params = final && options.expected !== undefined ? { handle, bytes: chunk, offset, final, expected: options.expected } : { handle, bytes: chunk, offset, final }
       const answer = await peer.request('files/write', params, { transfer: true })
       if (final) {
-        const version = answer.version ?? ''
-        if (picked.has(handle)) picked.set(handle, version)
-        return version
+        // Of a host that answers no version, what this wrote is not known: the file's own then counts.
+        if (!answer.version) picked.delete(handle)
+        else if (picked.has(handle)) picked.set(handle, answer.version)
+        return answer.version ?? ''
       }
       offset = end
     }
@@ -131,7 +132,7 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
     pick: async (params) => {
       if (params.mode === 'save') requireExport()
       const { files } = await peer.request('files/pick', params)
-      if (params.mode === 'save') for (const file of files) if (file.version !== null) picked.set(file.handle, file.version)
+      if (params.mode === 'save') for (const file of files) if (file.version) picked.set(file.handle, file.version)
       return files
     },
     create: async (suggestedName, options = {}) => {
