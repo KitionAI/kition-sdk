@@ -41,6 +41,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   said that the file had changed on the disk.
 - In a document a person may only comment on, their agent's `comment.add` takes `on`, `part` and the agent's own
   selection. They were dropped, and the comment had no place or the person's.
+- An editor opens at a network address without HTTPS, where the browser has no Web Crypto: `sha256Hex` of
+  `@kition/sdk/protocol` computes it, for attachments, comments, templates and an embed's blob store alike.
 
 ## 0.2.2026122615
 

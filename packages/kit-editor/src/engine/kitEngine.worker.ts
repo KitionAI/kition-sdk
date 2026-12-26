@@ -7,7 +7,7 @@
  */
 import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleResources, kitModuleResourcesToOpen, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitFontsAnswer, KitModelChanges, KitToolMethod } from './kitEngine'
-import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, type KitDiagnostic, type KitionComments } from '@kition/kit-ui-protocol'
+import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, sha256Hex, type KitDiagnostic, type KitionComments } from '@kition/kit-ui-protocol'
 import { LentFonts, parseFontUses, type KitFontAsk, type KitFontHooks } from './lentFonts'
 import { parseResources, type PackageResources } from './packageResources'
 import { lendFiles, lendHandle } from './lentFiles'
@@ -681,12 +681,6 @@ function member<K extends 'version' | 'exportChanges' | 'importChanges' | 'snaps
 let listsComments: boolean | null = null
 let commentsHome: readonly string[] = []
 let fileSha256: string | null = null
-
-/** Takes the view itself: the browser copies what it hashes, and a copy of our own is the file once more. */
-async function sha256Hex(bytes: Uint8Array) {
-  const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
 
 /**
  * The comments part to store with the KDM state, taken now: the engine's `comment.list` answer

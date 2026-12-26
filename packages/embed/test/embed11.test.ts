@@ -212,6 +212,13 @@ describe('KitEmbed 1.1', () => {
     blobs.set(hash, new TextEncoder().encode('tampered'))
     const fresh = kdmStatesOf(blobBackedDocumentData(data, store))
     expect(section((await fresh.read('f1'))!.blobs)).toEqual([])
+    // On a page without HTTPS too, which has no Web Crypto to check with.
+    vi.stubGlobal('crypto', {})
+    try {
+      expect(section((await kdmStatesOf(blobBackedDocumentData(data, store)).read('f1'))!.blobs)).toEqual([])
+    } finally {
+      vi.unstubAllGlobals()
+    }
     // A KDM state stored before the blob store (its blobs inside) reads as it was.
     await kdmStates.write('f2', kdmState)
     expect(await fresh.read('f2')).toEqual(kdmState)

@@ -6,7 +6,7 @@
  * opaque payloads to it.
  */
 import { Decoder, Outgoing, readBin } from '../src/framing'
-import { sha256Hex } from '../src/hash'
+import { sha256Hex } from '@kition/kit-ui-protocol'
 import { initialSaveState, saveTransition, type SaveEvent, type SaveState } from '../src/saveMachine'
 import type { Role, OpenScope } from '../src/protocol'
 import type { SyncTransport, TransportFactory } from '../src/transport'

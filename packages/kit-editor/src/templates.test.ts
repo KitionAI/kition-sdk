@@ -4,7 +4,7 @@
 // with asset.put (TA1 to TA4), the result opened as a new, unsaved document (TH5, FA19), and a
 // document saved as a template packed with its attachments (TA9, TH7).
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { KitRpcError, type KitHostService } from '@kition/kit-ui-protocol'
+import { KitRpcError, sha256Hex, type KitHostService } from '@kition/kit-ui-protocol'
 import {
   documentAssetHashes,
   heldAssetHashes,
@@ -17,7 +17,6 @@ import {
   relinkTextAssets,
   saveAsTemplate,
   templateAssetStore,
-  sha256Hex,
   templateGestureAllowed,
   unpackTemplatePackage,
   type KitManifestFormat,

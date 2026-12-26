@@ -1860,6 +1860,23 @@ features:
     cases:
       - sdk.ui.fetch-image/checked
     since: "2026-11-16"
+  - id: sdk.ui.page-without-https
+    title: A host's page and a kit's editor work at a network address without HTTPS, where the browser has no Web Crypto; attachments, comments and templates are named by the same SHA-256 (sha256Hex)
+    dimension: [function]
+    priority: P2
+    status: has
+    paths:
+      - packages/kit-ui-protocol/src/sha256.ts
+      - packages/kit-ui-protocol/src/sha256.test.ts
+      - packages/kit-editor/src/templates.ts
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+      - packages/kit-editor/src/engine/kitEngine.storedData.test.ts
+      - packages/embed/src/blobs.ts
+      - packages/sync/src/client.ts
+      - packages/kit-dev-host/src/index.ts
+    cases:
+      - regressions/issue-page-without-https
+    since: "2026-12-26"
   - id: sdk.ui.describe-file
     title: Kits ask the host whether a workspace file exists and which kit opens it (host/describe, capability describe-file), to show a linked file as a card with its kit's icon and title without reading it (Kit UI protocol section 7i)
     dimension: [function]

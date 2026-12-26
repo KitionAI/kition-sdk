@@ -9,7 +9,7 @@
  * The page writes nothing to the host's file storage and keeps no document data: the new document
  * becomes a file when the person first saves it (TH5, TH8).
  */
-import { ASSET_HASH, ASSET_REF_PREFIX, KitRpcError, parseKitionComments, parseTemplate, parseTemplateList, type KitionComments, type KitHostService, type KitHostServices, type KitTemplateEntry, type KitTemplateErrorReason } from '@kition/kit-ui-protocol'
+import { ASSET_HASH, ASSET_REF_PREFIX, KitRpcError, parseKitionComments, parseTemplate, parseTemplateList, sha256Hex, type KitionComments, type KitHostService, type KitHostServices, type KitTemplateEntry, type KitTemplateErrorReason } from '@kition/kit-ui-protocol'
 import { entryBytes, looksLikeZip, openZip, writeZip, ZIP_MAX_ENTRIES } from './zip'
 
 /** A format entry of the kit's manifest (`kit.json` `formats`, TF1): a template format has `instantiatesAs`. */
@@ -74,12 +74,6 @@ const COMMENTS_LIMIT = 16 * 1024 * 1024
 /** The time of instantiation as `params.now` takes it: ISO 8601 in UTC to the second. */
 export function templateNow(date = new Date()) {
   return date.toISOString().replace(/\.\d{3}Z$/, 'Z')
-}
-
-/** The lowercase hex SHA-256 of `bytes`. */
-export async function sha256Hex(bytes: Uint8Array) {
-  const digest = await crypto.subtle.digest('SHA-256', bytes as BufferSource)
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 const isFileName = (name: string) => name.length > 0 && name !== '.' && name !== '..' && !/[/\\:]/.test(name) && !/\p{Cc}/u.test(name)
