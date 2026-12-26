@@ -614,6 +614,55 @@ fn an_object_whose_making_was_taken_back_was_not_deleted() {
     }
 }
 
+/// Values of mine delete what a peer deletes too, each is given up, and I edit on, with nothing agreed
+/// to yet: what I did after them is where I did it. A value may be more than one change.
+#[test]
+fn what_follows_a_taking_back_is_carried_over_the_same_deletion_of_another_editor() {
+    let (mut line, page, shape) = document();
+    let listed = line
+        .transact(&person(), |tx| {
+            tx.text_insert(&shape, "label", 0, "abc")?;
+            let mut listed = Vec::new();
+            for at in 0..3 {
+                let one = tx.create("Shape", fields(json!({ "kind": "rect", "x": at, "y": 0 })))?;
+                tx.list_insert(&page, "shapes", at, &one)?;
+                listed.push(one);
+            }
+            Ok(listed)
+        })
+        .unwrap();
+    let added = ObjectId::from_string("added");
+    let unlabel = |tx: &mut kition_kdm::Tx<'_>, at: usize| tx.text_delete(&shape, "label", at, 1);
+    let unlist = |tx: &mut kition_kdm::Tx<'_>| tx.list_remove(&page, "shapes", 0);
+    for changes in [1, 2] {
+        let mut two = Two::on(&line);
+        for _ in 0..2 {
+            two.mine.begin_undo_group().unwrap();
+            if changes == 1 {
+                two.mine.transact(&person(), |tx| unlabel(tx, 0).and_then(|()| unlist(tx))).unwrap();
+            } else {
+                two.mine.transact(&person(), |tx| unlabel(tx, 0)).unwrap();
+                two.mine.transact(&person(), unlist).unwrap();
+            }
+            two.mine.end_undo_group();
+            let step = two.mine.undo_step(PERSON);
+            two.take_back(step);
+        }
+        assert_eq!((two.mine.text(&shape, "label").unwrap(), two.mine.can_undo()), ("abc".to_owned(), false));
+        let after = |tx: &mut kition_kdm::Tx<'_>| {
+            unlabel(tx, 1)?;
+            tx.create_with_id("Shape", &added, fields(json!({ "kind": "rect", "x": 0, "y": 0 })))?;
+            tx.list_insert(&page, "shapes", 1, &added)
+        };
+        two.mine.transact(&person(), after).unwrap();
+        two.peer.transact(&person(), |tx| unlabel(tx, 0).and_then(|()| unlist(tx))).unwrap();
+        two.agree(false);
+        assert_eq!(two.mine.text(&shape, "label").unwrap(), "c", "{changes}");
+        assert_eq!(two.mine.list(&page, "shapes").unwrap(), [added.clone(), listed[1].clone(), listed[2].clone()], "{changes}");
+        two.converge("all agreed");
+    }
+}
+
 /// A preview's object listed before it is made, under one id for every value of the preview.
 #[test]
 fn an_object_listed_before_it_is_made_stays_listed_after_a_taking_back() {

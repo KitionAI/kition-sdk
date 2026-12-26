@@ -196,6 +196,15 @@ impl KdmState {
                 ObjectStep::Placed(_) => continue,
             };
         }
+        // The first change of a pending step whose taking back follows it at once. The two leave the
+        // author's document as it was, so what comes after them is carried over what others did as
+        // that was `before` the step: what the step did too (the same deletion) is theirs alone now.
+        let given_up_at_once = |entry: &Entry| {
+            let first = entry.cancels.first().copied().filter(|first| entry.taken_back && *first > live.agreed)?;
+            entry.cancels.iter().copied().eq(first..entry.seq).then_some(first)
+        };
+        let given_up: HashSet<u64> = pending.iter().filter_map(|entry| given_up_at_once(entry)).collect();
+        let mut before: Vec<Op> = Vec::new();
         for entry in pending {
             // The items the author put in a list while there was no such object: one made later, or
             // none at all, which a list may name (rule M4a).
@@ -217,6 +226,9 @@ impl KdmState {
             }
             let authored = personal.get(&entry.seq).copied();
             let local = authored.unwrap_or(&entry.ops).forward_placed();
+            if given_up.contains(&entry.seq) {
+                before.clone_from(&remote);
+            }
             let (ops, shifted) = live_pair(local, remote);
             remote = shifted;
             // An object this undo would give back, and others deleted: what it put in a list goes too.
@@ -244,7 +256,12 @@ impl KdmState {
                 // over it, so the step stays rather than their values go, and the positions after it
                 // are carried over its return.
                 match next.logged(entry.cancels.iter().filter_map(|seq| new_seq(*seq, live.agreed, &rewritten))) {
-                    Some(own) => applied = next.take_out_of_state(&own).0,
+                    Some(own) => {
+                        applied = next.take_out_of_state(&own).0;
+                        if given_up_at_once(entry).is_some() {
+                            remote = mem::take(&mut before);
+                        }
+                    }
                     None => remote.extend(inverse_with_places(ops.iter())),
                 }
                 Vec::new()
