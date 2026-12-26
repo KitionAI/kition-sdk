@@ -44,12 +44,13 @@ it('patches only the area a caret changed, even with pinned bands', async () => 
 })
 
 it.each([
-  ['WebKit on Linux', 'Linux x86_64', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', false, { willReadFrequently: true }],
-  ['WebKit on Linux that calls itself Safari on a Mac', 'MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15', false, { willReadFrequently: true }],
-  ['Safari', 'MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15', true, undefined],
-  ['Chromium on Linux', 'Linux x86_64', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36', false, undefined],
-])('keeps the picture it writes strokes into in memory only where a canvas on the card loses it: %s', async (_browser, platform, userAgent, applesOwn, settings) => {
-  if (applesOwn) vi.stubGlobal('GestureEvent', class {})
+  ['WebKit on Linux', 'Linux x86_64', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', undefined, { willReadFrequently: true }],
+  ['WebKit on Linux that calls itself Safari on a Mac', 'MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15', undefined, { willReadFrequently: true }],
+  ['the same with an empty function for GestureEvent, as Playwright gives it', 'MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15', function GestureEvent() {}, { willReadFrequently: true }],
+  ['Safari', 'MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15', class GestureEvent extends UIEvent {}, undefined],
+  ['Chromium on Linux', 'Linux x86_64', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36', undefined, undefined],
+])('keeps the picture it writes strokes into in memory only where a canvas on the card loses it: %s', async (_browser, platform, userAgent, gestureEvent, settings) => {
+  if (gestureEvent) vi.stubGlobal('GestureEvent', gestureEvent)
   vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform)
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
   const { viewport } = setup()

@@ -168,14 +168,16 @@ function imageData(rgba: Uint8Array, width: number, height: number) {
  * part of it is written after it was drawn into another: all but that part of the picture went
  * transparent after a stroke. There the bitmap stays in memory; elsewhere the browser chooses, as a
  * bitmap in memory goes to the card again with each scroll and zoom. The browser's own name does not
- * tell the two apart: a WebKit on Linux may call itself Safari on a Mac, platform and all (the one
- * Playwright runs does). `GestureEvent` does: Safari and Apple's web views have it, and a WebKit built
- * without Apple's own parts has not.
+ * tell the two apart: a WebKit on Linux may call itself Safari on a Mac, platform and all. The events
+ * of a trackpad's gestures do: Safari and Apple's web views have `GestureEvent`, and a WebKit built
+ * without Apple's own parts has not. It must be an event: Playwright, whose WebKit does both, puts an
+ * empty function of that name into every page.
  */
 function bitmapSettings(): CanvasRenderingContext2DSettings | undefined {
   const { userAgent } = navigator
   const webkit = /AppleWebKit/.test(userAgent) && !/Chrom(e|ium)/.test(userAgent)
-  return webkit && !('GestureEvent' in globalThis) ? { willReadFrequently: true } : undefined
+  const { GestureEvent: gesture } = globalThis as { GestureEvent?: { prototype: unknown } }
+  return webkit && !(gesture?.prototype instanceof Event) ? { willReadFrequently: true } : undefined
 }
 
 function clamp(value: number, min: number, max: number) {
