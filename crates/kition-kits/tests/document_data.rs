@@ -437,6 +437,45 @@ async fn comments_a_save_did_not_keep_survive_a_change_on_disk() {
     assert_eq!(f.stored(), ["Added", "Stored"]);
 }
 
+/// The same document read again because an agent's call, an open or a reload found its file changed:
+/// the comments nothing has stored stay in it, and are stored once they can be.
+#[tokio::test]
+async fn comments_a_save_did_not_keep_survive_every_way_a_file_is_read_again() {
+    for way in ["call", "open", "reload"] {
+        let f = Fixture::new();
+        f.commit(&["Stored"]);
+        let inspect = json!({ "path": FILE });
+        let answer = kition_kits::tools::call(&f.kits, "example_inspect", &inspect).await.expect("a kit tool");
+        answer.unwrap_or_else(|error| panic!("{way}: {}", error.structured()));
+        let id = f.open().await;
+        f.comment(&id, "Added").await;
+        let holder = kition_document_store::StoreLock::open(&f.root());
+        assert!(holder.is_writer());
+        assert!(f.save(&id).await.iter().any(|warning| warning.contains("another app")), "{way}");
+        std::fs::write(f.root().join(FILE), "plan, changed elsewhere").unwrap();
+        match way {
+            "call" => {
+                let answer = kition_kits::tools::call(&f.kits, "example_inspect", &inspect).await.expect("a kit tool");
+                answer.unwrap_or_else(|error| panic!("{}", error.structured()));
+            }
+            "open" => {
+                f.open().await;
+            }
+            _ => {
+                f.kits.reload("kit.example", &id).await.unwrap_or_else(|error| panic!("{error}"));
+            }
+        }
+        holder.release();
+        let id = f.open().await;
+        assert_eq!(f.held(&id).await, ["Added", "Stored"], "{way}: the comments not kept stay in the document read again");
+        f.append(&id, "!").await;
+        assert!(f.save(&id).await.is_empty(), "{way}");
+        assert_eq!(f.stored(), ["Added", "Stored"], "{way}");
+        assert_eq!(std::fs::read_to_string(f.root().join(FILE)).unwrap(), "plan, changed elsewhere!", "{way}: the file as it is now");
+        f.kits.shutdown().await;
+    }
+}
+
 /// A document whose comments a save could not keep (another app held the store) is not clean: a run
 /// that fails on it is taken back by undo alone, and where the undo leaves an edit behind the
 /// document is not reopened from its file, which would drop the comments nothing has stored.

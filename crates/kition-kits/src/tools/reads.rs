@@ -86,6 +86,12 @@ impl Reads {
         self.forget(document);
     }
 
+    /// Whether `stamp` is the file `document` was last read from or saved to.
+    pub(crate) fn is_of(&self, document: &str, stamp: Option<&str>) -> bool {
+        let sources = self.sources.lock().unwrap_or_else(PoisonError::into_inner);
+        stamp.is_some() && sources.get(document).and_then(|source| source.stamp.as_deref()) == stamp
+    }
+
     /// The kit answered an open of `document`, whose file had the stamps `before` and `after` it. A
     /// kit reads a clean document (`dirty` false) again there when its file changed, and does not say
     /// so: it may have, unless the file is the one it last read or saved.

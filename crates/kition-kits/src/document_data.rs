@@ -42,9 +42,10 @@
 //! The data a save has not kept yet (its comments, after the file was written) is marked pending
 //! on the session until [`keep`] keeps it, apart from the file's dirtiness: a document with
 //! pending data is not reconciled over, and its process is not reclaimed while it cannot be kept.
-//! When the file of a clean document with pending comments changes on disk, the comments are listed
-//! before the kit reads the file again and brought back into the document read again
-//! ([`before_reread`], [`carry_across`]); a kit that confirms it lists no comments has none pending.
+//! When the kit is to read the file of a document with pending comments again (it changed on disk, an
+//! open or an agent's call found it changed, or the document is reloaded), the comments are listed
+//! first and brought back into the document read again ([`before_reread`], [`carry_across`]); a kit
+//! that confirms it lists no comments has none pending.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -170,6 +171,11 @@ impl Held {
     /// Whether the session of `document_id` has data a save did not keep.
     pub(crate) fn pending(&self, document_id: &str) -> bool {
         self.sessions().get(document_id).is_some_and(|session| session.pending)
+    }
+
+    /// The document of the workspace file `path` that has data a save did not keep.
+    pub(crate) fn pending_at(&self, path: &str) -> Option<String> {
+        self.sessions().iter().find(|(_, session)| session.pending && session.path == path).map(|(id, _)| id.clone())
     }
 
     /// The document closed, or the kit dropped it: its record goes.
@@ -305,8 +311,7 @@ pub(crate) enum Unkept {
     Unlisted(String),
 }
 
-/// Before the kit reads the file `path` again for a clean document with data a save did not keep
-/// (a change on disk): the comments the reread would drop, which only the document data holds (a
+/// Before the kit reads the file `path` again for a document with data a save did not keep: the comments the reread would drop, which only the document data holds (a
 /// `home` part), listed now so they are carried across it ([`carry_across`]). A draft that is a copy
 /// of its file keeps the same beside the copy (`drafts.rs`).
 pub(crate) async fn before_reread(kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str, root: &Path) -> Unkept {
@@ -340,7 +345,7 @@ pub(crate) async fn carry_across(kits: &KitManager, kit: &KitDefinition, running
     let answer = running.request(Caller::User, "model.reconcileComments", json!({ "documentId": document_id, "part": part })).await;
     if let Err(error) = answer {
         eprintln!(
-            "[kition] {}: {path} changed on disk and was read again; the comments a save had not kept beside it could not be brought back in ({error}), so they are lost from the document, and the stored ones are left as they are",
+            "[kition] {}: {path} was read again from the file; the comments a save had not kept beside it could not be brought back in ({error}), so they are lost from the document, and the stored ones are left as they are",
             kit.id
         );
         let incarnation = running.incarnation(document_id);

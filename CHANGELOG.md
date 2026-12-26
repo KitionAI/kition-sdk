@@ -214,6 +214,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   embed do not co-edit; KHP is how an agent uses a kit.
 - The pages on hosting a kit say how to get its fonts: `kition kit export` writes the editor and, beside it, the
   `resources/` the kits share. They told an integrator to unpack the npm package, which has none.
+- Comments a save could not keep beside a file (another app held the document data) stay in the document when an
+  agent's call, an open or a reload finds the file changed and reads it again. They were dropped, and the next save
+  then deleted the stored ones too. A document whose comments cannot be listed is not read again, and says why.
 
 ## 0.2.2026122615
 

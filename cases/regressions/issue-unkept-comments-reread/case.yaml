@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-unkept-comments-reread
+feature: sdk.host.comments-part
+intent: >-
+  The comments of a document that a save could not keep beside its file (another app held the store)
+  stay in the document however the kit comes to read the changed file again, by an agent's call, by
+  an open or by a reload, and the next save keeps them.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: document_data, filter: comments_a_save_did_not_keep_survive }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

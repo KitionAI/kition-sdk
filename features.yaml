@@ -2806,6 +2806,7 @@ features:
       - regressions/issue-document-data-counted-saved
       - regressions/issue-unkept-data-asks-for-ever
       - regressions/issue-new-document-data-refused-for-good
+      - regressions/issue-unkept-comments-reread
     since: "2026-12-18"
   - id: sdk.editor.comment-rights
     title: "One comment permission rule by the person's role (edit, comment, view), applied by the shared comment commands and offered alike by the panel, and mentions taken, checked and kept by comment.add, comment.reply and comment.edit (KitCommon CM-C12, CM-C13)"

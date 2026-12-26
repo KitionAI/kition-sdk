@@ -1340,6 +1340,9 @@ impl KitManager {
         let kit = self.kit_for_path(path).ok_or_else(|| KitError::InvalidPath(format!("no kit opens `{path}`")))?;
         let running = self.running_at(kit, Some(path)).await?;
         let handle = self.document_grant(&running, path, own, true)?.handle;
+        if !own {
+            self.reread_with_unkept(kit, &running, path).await?;
+        }
         let before = crate::document_data::stamp_of(self, path);
         let (running, state) = self.open_handle(kit, caller, running, handle, None).await?;
         self.inner.reads.opened(&state.document_id, state.dirty, before, crate::document_data::stamp_of(self, path));
@@ -2165,17 +2168,64 @@ impl KitManager {
     }
 
     async fn reload_inner(&self, kit_id: &str, document_id: &str) -> Result<DocumentView, KitError> {
+        use crate::document_data::{Unkept, before_reread, bring_in, carry_across, stamp_of};
         let kit = self.definition(kit_id)?;
-        // The document is replaced: what it read does not hold for the one read again.
-        self.replaced(document_id);
-        let stamp = |running: &RunningKit| running.path_of(document_id).and_then(|path| crate::document_data::stamp_of(self, &path));
-        let before = self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await.ok().and_then(|running| stamp(&running));
+        let stamp = |running: &RunningKit| running.path_of(document_id).and_then(|path| stamp_of(self, &path));
+        let file = |running: &RunningKit| running.path_of(document_id).filter(|path| !path.starts_with(".kition/"));
+        let held = self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await.ok();
+        // The comments a save did not keep beside the file are in this document alone: they are
+        // listed first and carried across the reread, and one that cannot list them is not read again.
+        let unkept = match (&held, held.as_deref().and_then(file), self.workspace_dir()) {
+            (Some(running), Some(path), Some(root)) if self.held_data().pending(document_id) => {
+                before_reread(kit, running, &path, document_id, root).await
+            }
+            _ => Unkept::Nothing,
+        };
+        let part = match unkept {
+            Unkept::Nothing => {
+                // The document is replaced: what it read does not hold for the one read again.
+                self.replaced(document_id);
+                None
+            }
+            Unkept::Part(part) => {
+                self.inner.reads.read_again(document_id, None);
+                Some(part)
+            }
+            Unkept::Unlisted(why) => {
+                return Err(KitError::Unavailable(format!(
+                    "the document is not read again from its file, as that would drop the comments a save did not keep beside it ({why}); save it, or close it to let them go"
+                )));
+            }
+        };
+        let before = held.as_deref().and_then(stamp);
         let (running, state) = self.call::<methods::DocumentReload>(kit, Caller::User, &DocumentRef { document_id: document_id.to_owned() }).await?;
         self.inner.reads.opened(document_id, state.dirty, before, stamp(&running));
-        if let Some(path) = running.path_of(document_id).filter(|path| !path.starts_with(".kition/")) {
-            crate::document_data::bring_in(self, kit, &running, &path, document_id, false).await;
+        if let Some(path) = file(&running) {
+            match part {
+                Some(part) => carry_across(self, kit, &running, &path, document_id, part).await,
+                None => {
+                    bring_in(self, kit, &running, &path, document_id, false).await;
+                }
+            }
         }
         self.view(kit, &running, Caller::User, state).await
+    }
+
+    /// Before `file.open` of the workspace file `path`: a kit reads a clean document of it again
+    /// there when the file changed, and the comments a save did not keep beside the file would go
+    /// with the old text. Such a document is read again here first, its comments carried across, so
+    /// the open finds it as the file is.
+    async fn reread_with_unkept(&self, kit: &'static KitDefinition, running: &RunningKit, path: &str) -> Result<(), KitError> {
+        let Some(id) = self.held_data().pending_at(path) else { return Ok(()) };
+        let current = self.held_data().recorded(&id, path, &running.incarnation(&id)).is_some();
+        if !current || self.inner.reads.is_of(&id, crate::document_data::stamp_of(self, path).as_deref()) {
+            return Ok(());
+        }
+        let list = running.call::<methods::DocumentList>(Caller::User, &Empty {}).await.map_err(|error| KitError::from_client(kit, error))?;
+        if list.documents.iter().any(|document| document.document_id == id && !document.dirty) {
+            self.reload_inner(kit.id, &id).await?;
+        }
+        Ok(())
     }
 
     /// Tells the kits that hold the workspace file `path` open that it changed on disk: a clean
