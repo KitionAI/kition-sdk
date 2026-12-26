@@ -3023,6 +3023,14 @@ async fn served_as(kits: &KitManager, kit_id: &str, document_id: &str) -> Option
     Some(outside::Served { document: document_id.to_owned(), state: reads::State::of(kits, kit_id, document_id).await? })
 }
 
+/// Whether the document `view`, whose file was just read again, still holds the changes since the state
+/// last served, and with them the undo history: a kit that read the file anew has no such state.
+async fn history_goes_on(kits: &KitManager, view: &DocumentView, last: Option<&outside::Served>) -> bool {
+    let Some(last) = last.filter(|last| last.document == view.document_id) else { return false };
+    let since = Map::from_iter([("since".into(), json!(last.state.version))]);
+    kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.changes", since).await.is_ok_and(|found| found["changes"].is_object())
+}
+
 /// Whether the file `file` (the agent's `path`), whose version is `now`, is no longer as it was when the
 /// agent's last call on it ended. A kit gives a file that changed with its time and size kept a version
 /// that names its content; the kit's process after that one knows of no change and gives it the version
@@ -3120,7 +3128,14 @@ async fn outside_change(
                 snapshot
             };
             match kits.reload(view.kit_id, &view.document_id).await {
-                Ok(read) => (Some(read), before),
+                Ok(read) => {
+                    if let Some(key) = key
+                        && !history_goes_on(kits, &read, last.as_ref()).await
+                    {
+                        kits.inner.journals.undo_lost(key);
+                    }
+                    (Some(read), before)
+                }
                 Err(_) => (Some(view), None),
             }
         }
@@ -3175,9 +3190,8 @@ async fn outside_change(
     outside::served(file, served(kits, path).await);
     if let Some(key) = key {
         // Whose each step of the agents' undo history is stays noted: a kit that reconciles its session
-        // with the file keeps that history (`KitDocument::reconcile_reread`). Nothing tells of one that
-        // ended it, whose steps noted here then lie below every later one: they let nobody take back
-        // another agent's.
+        // with the file keeps that history (`KitDocument::reconcile_reread`). The steps of one that ended
+        // it lie below every later one: they let nobody take back another agent's.
         if changes.as_ref().is_some_and(guard::is_nothing) {
             return Ok(());
         }

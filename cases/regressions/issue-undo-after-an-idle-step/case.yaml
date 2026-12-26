@@ -14,6 +14,7 @@ steps:
   - cargo-test: { package: kition-kits, test: premise_guard, filter: principals_an_undo_after_a_step, env: { KITION_TEST_READER: editor } }
   - cargo-test: { package: kition-kits, test: premise_guard, filter: principals_a_batch_undoes_nothing, env: { KITION_TEST_READER: editor } }
   - cargo-test: { package: kition-kits, filter: a_call_of_an_unknown_number_of_steps }
+  - cargo-test: { package: kition-kits, filter: every_step_a_call_may_have_made }
 expected:
   - { actual: "out:cargo-test", compare: exit, value: 0 }
 timeout_s: 900

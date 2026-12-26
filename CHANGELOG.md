@@ -224,7 +224,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   it is refused as it is reached, and the run is taken back. For a file open in its editor, give the undo in a call of
   its own. `<prefix>_batch` takes no `edit.undo` or `edit.redo`.
 - After another program changed a file that kits like Sheet read again with their undo history, an agent's `edit.undo`
-  no longer takes back another agent's edit: whose steps they are is kept with them.
+  no longer takes back another agent's edit: whose steps they are is kept with them. When the kit read the file anew,
+  without that history, `canUndo` and `canRedo` are false.
 - A cancelled call no longer loses the unsaved work of earlier calls: the kit's process was stopped, and every change
   made with `save: false` went with it. The call now ends before its next step or its save, and its own steps, or its
   batch, are taken back; one that had saved already, or could not take all of it back, answers that and not that it

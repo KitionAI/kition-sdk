@@ -97,8 +97,11 @@ impl Own<'_> {
 struct Turn {
     author: String,
     /// How many steps the kit made of the call this one is of is not known (a batch that ran commands
-    /// among its operations): the history may hold one more or fewer than this list.
+    /// among its operations): the history may hold fewer than this list.
     unsure: bool,
+    /// The kit read the file again since and did not show that its history went on. The step stays noted,
+    /// as nobody may take it back for another agent's, but no agent is told that it can be undone.
+    lost: bool,
 }
 
 /// The agents' undo history of a document: who made each step of it, oldest first, and the steps they
@@ -119,10 +122,9 @@ pub(crate) struct NotOwn {
 impl Turns {
     /// `author` made an edit, which the kit made into at most `steps` steps.
     pub(crate) fn edited(&mut self, author: &str, steps: usize) {
-        if steps > 1 {
-            self.undo.push(Turn { author: author.to_owned(), unsure: true });
-        }
-        self.undo.push(Turn { author: author.to_owned(), unsure: false });
+        let turn = |unsure| Turn { author: author.to_owned(), unsure, lost: false };
+        self.undo.extend((1..steps).map(|_| turn(true)));
+        self.undo.push(turn(false));
         self.undone.clear();
     }
 
@@ -378,12 +380,17 @@ impl Journals {
         });
     }
 
+    /// The kit read the document's file again, and nothing shows that its undo history went on.
+    pub(crate) fn undo_lost(&self, document: &str) {
+        self.with(document, |journal| journal.turns.undo.iter_mut().chain(&mut journal.turns.undone).for_each(|turn| turn.lost = true));
+    }
+
     /// Whether the agents' last undo step (`redo`: the last undone one) is `author`'s: whether its
     /// `edit.undo` (`edit.redo`) takes a step back (does it again), which another agent's may not.
     pub fn may_undo(&self, document: &str, author: &str, redo: bool) -> bool {
         let mut turns = self.turns(document);
-        let any = if redo { !turns.undone.is_empty() } else { !turns.undo.is_empty() };
-        any && turns.take(author, redo, 1).is_ok()
+        let last = if redo { turns.undone.last() } else { turns.undo.last() };
+        last.is_some_and(|turn| !turn.lost) && turns.take(author, redo, 1).is_ok()
     }
 
     /// Whose the steps of the agents' undo history are now.
@@ -436,6 +443,19 @@ mod tests {
         assert_eq!(journals.turns("e").take("a", false, 1), Err(NotOwn { author: "b".to_owned(), taken: 0 }), "it may be b's");
         assert_eq!(journals.turns("e").take("b", false, 1), Err(NotOwn { author: "a".to_owned(), taken: 0 }), "it may be a's");
         assert!(journals.may_undo("e", "a", true), "the step taken back is the call's");
+    }
+
+    /// regressions/issue-undo-after-an-idle-step: the first of a batch's three steps is not another agent's
+    /// once the two after it are taken back.
+    #[test]
+    fn every_step_a_call_may_have_made_is_its_own_until_it_is_taken_back() {
+        let journals = Journals::default();
+        journals.note_step("d", "a", None, 3);
+        journals.note_step("d", "a", Some(true), 2);
+        assert_eq!(journals.turns("d").take("b", false, 1), Err(NotOwn { author: "a".to_owned(), taken: 0 }));
+        assert!(journals.may_undo("d", "a", false));
+        journals.note_step("d", "a", Some(true), 1);
+        assert!(journals.turns("d").take("b", false, 1).is_ok(), "nothing is left to take");
     }
 
     #[test]

@@ -4,7 +4,8 @@ feature: sdk.agent.reread-session
 intent: >-
   Whose the steps of the agents' undo history are is kept with a history that survives a reread of
   the changed file, so another agent's undo is refused after it as before it; after a kit that read
-  the file anew, nobody's undo changes anything, and an agent takes back its own later step only.
+  the file anew, nobody's undo changes anything or is told as one that would, and an agent takes back
+  its own later step only.
 layer: gate
 dimension: collab
 source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }

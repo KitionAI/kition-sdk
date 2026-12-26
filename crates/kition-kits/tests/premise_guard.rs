@@ -3988,6 +3988,8 @@ async fn reread_session_keeps_whose_steps_the_kept_history_holds() {
     let f = Fixture::new("endedwho", "KITION_KIT_MOCK_PARTS=deck KITION_KIT_MOCK_THREADS=0", DECK).expect("build mock");
     f.ok(OTHER, "run", json!({ "steps": [text_of("shape:1", "Theirs")] })).await;
     f.write_outside("1:1=Theirs|2=Body|3=Outside\n2:4=Second|5=More");
+    let seen = f.ok(OTHER, "inspect", json!({})).await;
+    assert_eq!(seen["canUndo"], false, "their step is no longer to be undone: {seen}");
     for agent in [ME, OTHER] {
         let seen = f.revision(agent).await;
         f.refused(agent, "run", undo(&seen)).await;
