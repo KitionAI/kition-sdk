@@ -35,9 +35,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A draft merges after a person changed another field of the same object, where the kit stamps the object's last
   change (`updatedAt`): the later time stays. The two times refused the whole draft. While several people edit, a
   slow clock or an undo no longer takes such a time back, and `Tx::stamp` writes one unless the object holds a later.
-- A kit's file that carries its recordings, pictures or meshes itself can be saved without compressing them again:
-  `kition-container`'s `Format::write_over` takes the packed bytes from the file as it is now. A song with 104 MB of
-  recordings took over four seconds for each change. A file written on Windows is the same bytes as elsewhere.
+- A kit's file that carries its recordings, pictures or meshes itself can be saved again without compressing them
+  again while its document is open: `kition-container`'s `Format::write_over` takes the packed bytes of the assets that
+  did not change from what the last save wrote. The first save after an open compresses all of them, as every save did
+  (over four seconds for a song with 104 MB of recordings). `Format::write` gives the same bytes on Windows as
+  elsewhere.
 - The beats of music (Film's beats and remix, the `beats` of `kition media dsp`) are on the kick where the notes
   between two beats have more overtones; they were half a beat off. A held tone or chord has no beat; it had one of
   about 70 to 130 beats a minute.

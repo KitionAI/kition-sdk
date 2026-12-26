@@ -16,5 +16,6 @@ crc32fast = "1.5"
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-# The same version and features as the kits' copies used, so a file keeps its bytes.
-zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+# The features of the kits' copies, so a file keeps its bytes. `index_for_name_raw` came with 9.2.0,
+# and from 9.6.0 on a raw copy keeps everything of an entry as it is stored.
+zip = { version = "9.6.0", default-features = false, features = ["deflate"] }

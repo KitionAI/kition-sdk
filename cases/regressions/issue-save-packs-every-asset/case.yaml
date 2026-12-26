@@ -2,18 +2,20 @@ format: 1
 id: regressions/issue-save-packs-every-asset
 feature: sdk.file.container
 intent: >-
-  A document that carries its recordings itself is saved again after a small change: the recordings its file holds
-  are copied as they are packed there, and none is compressed again. Each save compressed all of them, four seconds
-  for a song with 104 MB of recordings. The file is the same bytes as one written new, and a damaged copy in the
-  file is not carried over.
+  A document that carries its recordings itself is saved again after a small change while it is open: the recordings
+  the last save wrote are copied as they were packed, and none is compressed again. Each save compressed all of them,
+  four seconds for a song with 104 MB of recordings. The file is the same bytes as one written new, whatever file the
+  document came from, and a packed byte damaged on disk is not in the next file: nothing is copied from a file that
+  was read.
 layer: gate
 dimension: data-safety
 source: { kind: probe, from: "a song with 30 recordings, one part added to it", license: owned }
 input: []
 steps:
-  - cargo-test: { package: kition-container, filter: an_asset_the_file_holds_is_not_compressed_again }
-  - cargo-test: { package: kition-container, filter: a_held_asset_is_carried_over_as_it_is_packed }
-  - cargo-test: { package: kition-container, filter: a_previous_file_that_holds_something_else_carries_nothing_over }
+  - cargo-test: { package: kition-container, filter: an_asset_the_last_save_wrote_is_not_compressed_again }
+  - cargo-test: { package: kition-container, filter: a_document_is_the_same_bytes_whatever_file_it_came_from }
+  - cargo-test: { package: kition-container, filter: a_damaged_packed_byte_is_not_carried_into_the_next_file }
+  - cargo-test: { package: kition-container, filter: another_content_under_an_assets_name_is_packed_anew }
 expected:
   - { actual: "out:exit", compare: exit, value: 0 }
 since: "2026-12-26"
