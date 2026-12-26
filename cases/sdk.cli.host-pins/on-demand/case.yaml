@@ -1,0 +1,26 @@
+format: 1
+id: sdk.cli.host-pins/on-demand
+feature: sdk.cli.host-pins
+intent: >-
+  Kition Desktop leaves kits/host.json in the Kition home: each of its kits with the version it wants and
+  the npm package that has it. An agent that names a file of a kit that is not installed gets that
+  version, not the kit index's newest, also when the index cannot be read. A file that is damaged,
+  of another format, names a package that is not the kit's, asks for a kit this kition cannot run,
+  or whose app is gone leaves the newest version, as without the file. A version that is in the
+  store, or comes there while the server runs, is used and nothing is downloaded.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/host_pins.rs
+  license: owned
+input:
+  - repo:crates/kition-cli/tests/fixtures/host-pins/host.json
+steps:
+  - cargo-test: { package: kition-cli, test: host_pins }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

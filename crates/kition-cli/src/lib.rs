@@ -17,6 +17,7 @@ pub mod fetch;
 #[cfg(feature = "program")]
 pub mod gateway;
 pub mod home;
+pub mod host_pins;
 pub mod index;
 #[cfg(feature = "program")]
 pub mod launcher;

@@ -7,6 +7,7 @@
 //!                             version to run, and kition, which starts that one
 //!   kits/<kit>/<version>/     an installed kit version: kit.json and kition-<kit> (.exe on Windows)
 //!   kits/<kit>/pinned         optional: the version to use instead of the newest
+//!   kits/host.json            optional: the kits' versions Kition Desktop wants (`host_pins.rs`)
 //!   resources/                the files the kits bring that not every document needs, once for all of them
 //!   cache/                    the last kit index read from each address
 //!   tmp/                      downloads and unpacking in progress; never read as kits

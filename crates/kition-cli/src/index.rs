@@ -120,7 +120,8 @@ impl Index {
         Ok(index)
     }
 
-    fn check(&self, scope: &Scope) -> Result<(), String> {
+    /// Whether every kit, version and package is well formed and named as `scope` names it.
+    pub(crate) fn check(&self, scope: &Scope) -> Result<(), String> {
         for (name, kit) in &self.kits {
             let bad = |what: String| Err(format!("the kit index is malformed: kit `{name}`: {what}"));
             if !short_name(name) {

@@ -8,6 +8,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `kition agent add` run by a `kition` that Kition Desktop put in the Kition home (`desktop/bin/<version>/`) registers
   the path beside the versions, `desktop/bin/kition`, so the agent still starts `kition` when Kition Desktop brings
   another one.
+- `kition mcp` and `kition gateway` install a kit that is not there at the version Kition Desktop uses, when Kition Desktop has
+  left a list of its kits in the Kition home (`kits/host.json`, `kition_cli::host_pins`), and do so without the kit
+  index. They took the index's newest, so the two could edit one file with two versions of a kit.
 - A failed `<prefix>_run` tells every later step that is wrong too (`alsoWrong`), so one more call corrects them
   all. A step whose `on` or part the document does not take is named with the kit's own reason; the answer was
   "Premise plan unavailable" with advice to split the call.

@@ -1,5 +1,6 @@
 //! The store's kits for `kition mcp`, and the supply that installs the others when the agent
-//! first names a file of theirs (`kition_kits::supply`).
+//! first names a file of theirs (`kition_kits::supply`): at the version the desktop app of this home wants
+//! (`host_pins.rs`), else the newest of the kit index.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -9,7 +10,8 @@ use kition_kits::definitions::Found;
 use kition_kits::supply::{KitSupply, SupplyError};
 use serde_json::json;
 
-use crate::index::{self, Freshness, Index, Loaded, Source};
+use crate::host_pins::HostPins;
+use crate::index::{self, Freshness, Index, IndexKit, Loaded, Source};
 use crate::resources::Resources;
 use crate::store::Store;
 
@@ -36,7 +38,7 @@ pub fn installed(store: &Store) -> Vec<Found> {
 }
 
 /// A definition worded from what the index says of a kit, for the tools that install it: never run.
-fn placeholder(name: &str, kit: &index::IndexKit) -> Option<&'static KitDefinition> {
+fn placeholder(name: &str, kit: &IndexKit) -> Option<&'static KitDefinition> {
     let manifest = json!({
         "id": kit.id,
         "name": kit.name,
@@ -47,7 +49,13 @@ fn placeholder(name: &str, kit: &index::IndexKit) -> Option<&'static KitDefiniti
     KitDefinition::from_manifest(&manifest).ok()
 }
 
-/// Installs kits from the index into the store while `kition mcp` serves.
+/// Whether some version of `kit` runs here: it speaks this program's protocol and is built for this
+/// machine.
+fn runs(name: &str, kit: &IndexKit) -> bool {
+    Store::choose(name, kit, None, &crate::home::platform()).is_ok()
+}
+
+/// Installs kits into the store while `kition mcp` serves.
 pub struct StoreSupply {
     store: Store,
     source: Source,
@@ -67,9 +75,20 @@ impl StoreSupply {
             Ok(loaded) => (Some(loaded), None),
             Err(error) => (None, Some(error)),
         };
-        let available =
-            loaded.as_ref().map(|loaded| loaded.index.kits.iter().filter_map(|(name, kit)| placeholder(name, kit)).collect()).unwrap_or_default();
+        let mut kits = loaded.as_ref().map(|loaded| loaded.index.kits.clone()).unwrap_or_default();
+        if let Some(pins) = HostPins::read(store.home()) {
+            kits.extend(pins.index.kits.into_iter().filter(|(name, kit)| runs(name, kit)));
+        }
+        let available = kits.iter().filter_map(|(name, kit)| placeholder(name, kit)).collect();
         Self { store, source, resources, installs, loaded: Mutex::new(loaded), unreachable, available }
+    }
+
+    /// The desktop app's pins, when they have a kit for `extension` that this program can run: no index is
+    /// read then. They are read now, since the app may have come or gone while this server runs.
+    fn pinned(&self, extension: &str) -> Option<Loaded> {
+        let pins = HostPins::read(self.store.home())?;
+        pins.index.for_extension(extension).filter(|(name, kit)| runs(name, kit))?;
+        Some(pins.loaded())
     }
 
     fn index(&self) -> Result<Loaded, String> {
@@ -115,7 +134,9 @@ impl KitSupply for StoreSupply {
     }
 
     fn install(&self, extension: &str) -> Result<Found, SupplyError> {
-        let loaded = self.index().map_err(|error| {
+        let pinned = self.pinned(extension);
+        let held = pinned.is_some();
+        let loaded = pinned.map_or_else(|| self.index(), Ok).map_err(|error| {
             if let Some(hint) = local_kit_hint(extension) {
                 return SupplyError::new("unavailable", format!("{hint} The kit index could not be read: {error}"));
             }
@@ -148,14 +169,17 @@ impl KitSupply for StoreSupply {
             let reason = if kit.versions.values().any(|entry| entry.protocol == ours) { "failed" } else { "protocol" };
             return Err(SupplyError::new(reason, format!("{} (for .{extension} files) cannot be installed: {why}. Tell the person.", kit.name)));
         }
-        let (name, outcome) = self.store.install(&loaded, name, None).map_err(|why| {
-            SupplyError::new(
-                "unavailable",
-                format!("Installing {} (for .{extension} files) failed: {why}. Try again; if it keeps failing, tell the person.", kit.name),
-            )
-        })?;
-        let Some(stored) = self.store.kit(&name) else {
-            return Err(SupplyError::new("failed", format!("{} {} was installed and then not found in the store", kit.name, outcome.version())));
+        // The app's kit may have come since this server started, at whichever version the app has in use.
+        if !(held && self.store.kit(name).is_some()) {
+            self.store.install(&loaded, name, None).map_err(|why| {
+                SupplyError::new(
+                    "unavailable",
+                    format!("Installing {} (for .{extension} files) failed: {why}. Try again; if it keeps failing, tell the person.", kit.name),
+                )
+            })?;
+        }
+        let Some(stored) = self.store.kit(name) else {
+            return Err(SupplyError::new("failed", format!("{} was installed and then not found in the store", kit.name)));
         };
         let installed = stored.in_use().ok_or_else(|| SupplyError::new("failed", format!("{} has no version in use", kit.name)))?;
         self.resources.begin(&installed.folder);

@@ -2602,6 +2602,19 @@ features:
       - sdk.cli.shelf/programs
       - sdk.cli.shelf/shared-files
     since: "2026-12-25"
+  - id: sdk.cli.host-pins
+    title: "A kit that is not installed is installed at the version the desktop app of this Kition home wants (kits/host.json: each kit's version, protocol, extensions and npm package for this machine), with or without the kit index, so the app and kition have one version and download it once; a file that is damaged, of another format or whose app is gone counts for nothing, and the index's newest version is installed"
+    dimension: [platform, ai]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-cli/src/host_pins.rs
+      - crates/kition-cli/src/supply.rs
+      - crates/kition-cli/tests/host_pins.rs
+      - crates/kition-cli/tests/fixtures/host-pins/**
+    cases:
+      - sdk.cli.host-pins/on-demand
+    since: "2026-12-26"
   - id: sdk.cli.agents
     title: "kition agent add/remove/list registers kition mcp, by the running kition's absolute path (installed with npm: npm's kition command, or npx -y @kition/cli; put in the Kition home by Kition Desktop: the path there that stays when the version changes), as the MCP server kition with Claude Code and Codex through their own commands and with Cursor by merging its mcp.json through a temporary file and a rename, printing what it ran or wrote"
     dimension: [ai, platform]
