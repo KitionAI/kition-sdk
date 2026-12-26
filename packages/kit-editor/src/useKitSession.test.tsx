@@ -580,6 +580,8 @@ describe('useKitSession', () => {
     const listed = (times?: 'seconds') => hostPeer.request('ai/commands', { query: 'clip.trim', ...(times ? { times } : {}) }) as Promise<Array<{ schema: { properties: { duration: unknown } } }>>
     expect((await listed('seconds'))[0]).toMatchObject({ schema: { properties: { duration: { type: 'number', unit: 's' } } } })
     expect((await listed())[0].schema.properties.duration).toEqual(tick)
+    // Nor is the host's own list.
+    expect((await hostPeer.request('ai/commands', { query: 'clip.trim', origin: 'system', times: 'seconds' }))[0]).toMatchObject({ schema: { properties: { duration: tick } } })
 
     const set = (value: unknown) => ({ op: 'set', target: 'clip:1', field: 'start', value })
     const ops = (start: unknown, duration: unknown) => [set(start), { op: 'command', id: 'clip.trim', params: { duration } }]
@@ -597,6 +599,31 @@ describe('useKitSession', () => {
     const refused = await hostPeer.request('model/batch', { ops: [set(1), set('2')], times: 'seconds' }).catch((error: unknown) => error)
     expect((refused as KitRpcError).data).toMatchObject({ code: 'invalid-value', index: 1 })
     expect(batch.mock.calls.length).toBe(calls)
+  })
+
+  it('converts a set of the object model by the type of its object, and refuses one of an object nobody knows', async () => {
+    const SECOND = 254_016_000_000
+    const { hostPeer, session, pending, doc } = await mount(undefined, true)
+    await act(async () => {
+      for (const waiting of pending.splice(0)) waiting.resolve(COMMANDS)
+    })
+    doc.commands.mockImplementation(async () => COMMANDS)
+    const types: Record<string, string> = { 'clip:1': 'Clip', 'paragraph:1': 'Paragraph' }
+    const written: unknown[] = []
+    const batch = vi.fn(async ({ ops, load = [] }: { ops: unknown[]; load?: Array<{ target: string }> }) => {
+      if (load.some(({ target }) => !types[target])) throw new Error('not found')
+      written.push(...ops)
+      return { refs: {}, results: ops.map(() => null), loaded: load.map(({ target }) => ({ id: target, type: types[target], fields: {} })), version: null }
+    })
+    Object.assign(doc.info, { model: { schema: null } })
+    Object.assign(session, { model: { describe: vi.fn(async () => ({ root: 'Clip', types: { Clip: { fields: { start: { kind: 'integer', unit: 'tick' } } }, Paragraph: { fields: { start: { kind: 'integer' } } } } })), batch } })
+
+    const set = (target: string, value: number) => ({ op: 'set', target, field: 'start', value })
+    await hostPeer.request('model/batch', { ops: [set('clip:1', 2), set('paragraph:1', 2)], times: 'seconds' })
+    expect(written).toEqual([set('clip:1', 2 * SECOND), set('paragraph:1', 2)])
+    const refused = await hostPeer.request('model/batch', { ops: [set('clip:1', 3), set('gone:1', 3)], times: 'seconds' }).catch((error: unknown) => error)
+    expect((refused as KitRpcError).data).toMatchObject({ code: 'invalid-value', index: 1 })
+    expect(written, 'nothing of it was run').toHaveLength(2)
   })
 
   it('runs an ai/run step whose command only reads (mutates: false) as a read, so a read that changes nothing refreshes nothing (Stage S of PDF usable by hand)', async () => {

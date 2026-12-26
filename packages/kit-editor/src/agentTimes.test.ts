@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { MUSIC_SHARED_TYPES, TIMED_SHARED_TYPES, asSeconds, beatsFromQuarters, diagnosticsOut, holdsTime, objectsOut, opInTicks, paramsInTicks, quartersFromBeats, secondsFromTicks, secondsOut, ticksFromSeconds, timedFields } from './agentTimes'
+import { MUSIC_SHARED_TYPES, TIMED_SHARED_TYPES, asSeconds, beatsFromQuarters, diagnosticsOut, holdsTime, objectsOut, opInTicks, paramsInTicks, quartersFromBeats, secondsFromTicks, secondsOut, ticksFromSeconds, timedFields, typesSet } from './agentTimes'
 
 const SECOND = 254_016_000_000
 
@@ -169,5 +169,23 @@ describe('times at the open editor’s agent boundary (as kition-kits tools::tim
     expect(() => ticks({ op: 'set', target: 'clip:1', field: 'start', value: '2' })).toThrow('`start` is a time')
     expect(objectsOut([{ id: 'clip:1', type: 'Clip', fields: { start: 1.5 * SECOND, name: 'A', props: { frameHold: SECOND } } }, { id: 'track:1', type: 'Track', fields: { name: 'V1' } }], fields))
       .toEqual([{ id: 'clip:1', type: 'Clip', fields: { start: 1.5, name: 'A', props: { frameHold: 1 } } }, { id: 'track:1', type: 'Track', fields: { name: 'V1' } }])
+  })
+
+  it('converts a set by the type of the object it writes to, where types differ in what a field of that name holds', async () => {
+    const start = { kind: 'integer', unit: 'tick' }
+    const fields = timedFields({ types: { Clip: { fields: { start, end: { ...start, description: 'Out.' } } }, Marker: { fields: { end: start } }, Paragraph: { fields: { start: { kind: 'integer' } } } } })
+    expect([...fields.alike]).toEqual(['end'])
+    const set = (target: string, field = 'start') => ({ op: 'set', target, field, value: 2 })
+    const ops = [set('clip:1'), set('paragraph:1'), { op: 'create', type: 'Paragraph', ref: '$made', fields: { start: 2 } }, set('$made'), { op: 'create', type: 'Clip', id: 'clip:9' }, set('clip:9'), set('none'), set('none', 'end'), set('none', 'name')]
+    const asked: string[] = []
+    const types = await typesSet(ops, fields, async (target) => {
+      asked.push(target)
+      return { 'clip:1': 'Clip', 'paragraph:1': 'Paragraph' }[target]
+    })
+    expect(asked, 'only where the field does not say it, and no operation before made the object').toEqual(['clip:1', 'paragraph:1', 'none'])
+    const ticks = (index: number) => opInTicks(ops[index], fields, () => null, types[index])
+    expect([0, 1, 3, 5, 7, 8].map((index) => ticks(index).value)).toEqual([2 * SECOND, 2, 2, 2 * SECOND, 2 * SECOND, 2])
+    expect(ticks(2)).toEqual(ops[2])
+    expect(() => ticks(6)).toThrow('the type of `none` is not known')
   })
 })

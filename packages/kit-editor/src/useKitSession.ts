@@ -26,7 +26,7 @@ import { KIT_UI_CATALOGS } from './editor'
 import { createStrings } from './strings'
 import { refusedParam } from './editorOnly'
 import { withKeptAttachments, type ReadAgentAttachments } from './agentAttachments'
-import { asSeconds, diagnosticsOut, holdsTime, objectsOut, opInTicks, paramsInTicks, secondsOut, timedFields, type TimedFields } from './agentTimes'
+import { asSeconds, diagnosticsOut, holdsTime, objectsOut, opInTicks, paramsInTicks, secondsOut, timedFields, typesSet, type TimedFields } from './agentTimes'
 import { answersId, BoundNames, StepNameError, STEP_NAMES_CAPABILITY, stepNames, topCreated } from './stepNames'
 
 /** Each command's menu path, by command id. */
@@ -701,7 +701,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // A read-only document lists its editing commands as not enabled.
       const found = matching(readOnly ? listed.map((command) => (refusedReadOnly(command, comments) ? { ...command, enabled: false } : command)) : listed, params.query, hostRead)
       // An agent that speaks seconds (`times: "seconds"`) is shown each time as it writes and reads it.
-      return params.times === 'seconds' ? found.map((command) => ({ ...command, schema: asSeconds(command.schema) })) : found
+      return !hostRead && params.times === 'seconds' ? found.map((command) => ({ ...command, schema: asSeconds(command.schema) })) : found
     })
     /** The outputs (E16) the agent's last run on an engine answered: the next run drops them. */
     const untaken = new WeakMap<KitEngine, string[]>()
@@ -1253,9 +1253,16 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         const byAgent = (request.origin as Origin | undefined)?.kind !== 'system'
         // An agent that speaks seconds (`times: "seconds"`) has them converted here, as for `ai/run`.
         const inTime = byAgent && times === 'seconds' ? { fields: await timedModel(opened(), () => latest.current.model.describe()), commands: await timedCommands(opened(), personCatalogue) } : null
+        // The type of an object the document has, or the draft for a write on it.
+        const typeOf = async (target: string) => {
+          const read = { ops: [], load: [{ target, fields: [] }] }
+          const engine = onDraft === true ? await draftEngine(false).catch(() => null) : null
+          return (await (engine ? engine.modelBatch(read) : latest.current.model.batch(read)).catch(() => null))?.loaded[0]?.type
+        }
+        const types = inTime ? await typesSet(given, inTime.fields, typeOf) : []
         const ops = !inTime ? given : given.map((op, index) => {
           try {
-            return opInTicks(op, inTime.fields, (command) => inTime.commands.get(command)?.paramsSchema)
+            return opInTicks(op, inTime.fields, (command) => inTime.commands.get(command)?.paramsSchema, types[index])
           } catch (error) {
             throw new KitModelError({ code: 'invalid-value', index, message: `operation ${index}: ${errorText(error)}. Nothing was run.` })
           }
