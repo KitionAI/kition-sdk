@@ -1830,6 +1830,7 @@ features:
       - sdk.collab.file-rooms/reference-server
       - regressions/issue-catch-up-broken-off
       - regressions/issue-catch-up-without-seq
+      - regressions/issue-catch-up-notes-every-change
     since: "2026-11-16"
   - id: sdk.collab.saves
     title: Co-edited rooms save through one state machine, one version per save with its authors
@@ -2656,11 +2657,13 @@ features:
       - packages/kit-editor/src/engine/useKitDocument.ts
       - packages/kit-editor/src/engine/documentDataCommit.test.tsx
       - packages/kit-editor/src/unkeptData.test.tsx
+      - packages/embed/test/embed111.test.ts
     cases:
       - sdk.host.comments-part/commit
       - regressions/issue-unreadable-kdm-state
       - regressions/issue-document-data-counted-saved
       - regressions/issue-unkept-data-asks-for-ever
+      - regressions/issue-new-document-data-refused-for-good
     since: "2026-12-18"
   - id: sdk.editor.comment-rights
     title: "One comment permission rule by the person's role (edit, comment, view), applied by the shared comment commands and offered alike by the panel, and mentions taken, checked and kept by comment.add, comment.reply and comment.edit (KitCommon CM-C12, CM-C13)"
@@ -2969,6 +2972,7 @@ features:
       - regressions/issue-host-export-reveal
       - regressions/issue-picked-file-replaced
       - regressions/issue-picked-file-no-version
+      - regressions/issue-refused-save-starts-again-in-a-page
     since: "2026-11-28"
   - id: sdk.editor.pdf-everything-by-hand
     title: "The editor keeps up with a hand on long paged documents: a click count goes on to a quadruple and a quintuple click and takes the system's own count; a scroll into pages not drawn yet moves at once over a placeholder; a command names what it changed after it ran; a context menu's submenu holds a colour grid"
@@ -3568,7 +3572,7 @@ features:
       - packages/embed/test/embed111.test.ts
       - packages/kit-host/src/index.ts
       - packages/kit-dev-host/src/index.ts
-    cases: [sdk.template.embed/new-document, regressions/issue-template-first-save-mode, regressions/issue-template-first-save-comments, regressions/issue-template-gallery-embed, regressions/issue-new-document-edits-lost-at-first-save, regressions/issue-new-document-editor-stays-inert]
+    cases: [sdk.template.embed/new-document, regressions/issue-template-first-save-mode, regressions/issue-template-first-save-comments, regressions/issue-template-gallery-embed, regressions/issue-new-document-edits-lost-at-first-save, regressions/issue-new-document-editor-stays-inert, regressions/issue-new-document-written-without-the-right, regressions/issue-new-document-holds-part-of-a-run]
     since: "2026-12-19"
 
   - id: sdk.template.dev-host

@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-new-document-written-without-the-right
+feature: sdk.template.embed
+intent: >-
+  After a new document's first save the page answered that the person may only view or comment, or
+  did not answer, and the editor stayed open over an unsaved edit: it went on as an editor, for the
+  agent too, and the page itself saved the edit. The stricter answer holds at once: nothing more is
+  written, and what is unsaved stays there to be copied.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, 'is written no more once the person may not change the document, and stays to be copied'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

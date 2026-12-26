@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-new-document-data-refused-for-good
+feature: sdk.host.comments-part
+intent: >-
+  When the store did not answer the first time a new file's document data was asked for, every later
+  save of its comments and history was refused without asking again, and a new document opened in
+  the editor inherited the failed read of the one before it. The next save asks again, and still
+  writes nothing over data the editor did not read.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, 'goes to the new file with a later save when the store did not answer the first time'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, 'keeps the document data of a new document though that of the one before it could not be read'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

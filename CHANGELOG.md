@@ -38,7 +38,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A save reaches the disk before it takes the document's name, keeps the file's permissions and never mixes with
   another; exports made at once to one name each get a file.
 - `kition gateway --drafts`, `--guard` and `--require-basis` hold for the agents of the gateway.
-- A save through a file handle that is refused at its last chunk drops the chunks before it, and can be sent again.
+- A save through a file handle that is refused at its last chunk drops the chunks before it, which count no more toward
+  the host's caps, and can be sent again.
 - Kits start in a workspace that is the person's home folder on Windows.
 - An editor that is busy keeps its document: an agent waits for it, and edits it did not answer are not made twice.
 - A person's file is kept as it was before Kition first writes over it, and before it writes over another program's
@@ -68,12 +69,21 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   commenter's too, and the page is told (`document/state`, `document/changed`).
 - The editor of a new document closes after its first save only when nothing is in it alone, and a script's document
   (`editor.document()`) stays the one it was opened for.
+- When the page answers after that save that the person may not edit the new file, nothing more of it is written, at
+  once, and what is unsaved stays in the editor to be copied. The page's own save after it holds no part of an agent's
+  run. Comments and history the store did not take go to the file with a later save.
 - A co-editing client whose catch-up broke off asks for it again whole, and hears changes in order. A server that does
   not answer the catch-up holds back no live change for longer than ten seconds.
 - A command writes over the file a person picked only while it holds what they picked. An export whose name was changed
   makes a new file, and one of a range of pages left blank asks for the pages where another choice is the whole
   document.
 - `@kition/kdm` puts a tree's nodes back in their order when an import is refused.
+
+## 0.2.2026122615
+
+- `kition_cli::shelf`: a program with editors of its own lists, downloads, updates and removes the kits' programs in
+  the store `kition` uses, each at its editor's version ([cli.md](docs/sdk/cli.md#the-store-in-another-program)).
+  `kition-cli` builds as that library alone without its feature `program`.
 
 ## 0.2.2026122601
 

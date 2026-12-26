@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-refused-save-starts-again-in-a-page
+feature: sdk.editor.files-by-hand
+intent: >-
+  On a browser host a save of more than one chunk that was refused at its last one (unsaved edits, a
+  conflict, a disk that failed) left the chunks before it staged, so the same save from its
+  beginning was refused for good. They are dropped, and count no more toward the caps.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-host/src/files.test.ts, -t, 'a save refused at its last chunk is taken when it is sent again from the start'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

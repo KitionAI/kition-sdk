@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-new-document-holds-part-of-a-run
+feature: sdk.template.embed
+intent: >-
+  The save the page asks for by itself after a new document's first save could fall into an agent's
+  run, so the file kept a step of a run that was taken back. It waits for the agent's calls, two
+  minutes at most, they wait for it, and the editor closes for the saved file only after them.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, 'while an agent''s run is under way'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120
