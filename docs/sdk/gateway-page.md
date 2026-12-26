@@ -109,6 +109,12 @@ http://127.0.0.1:<port>/_signed/<expires>.<length>.<signature>/page/?path=<file>
   sub-resource is then under the signed folder. These signed URLs are the same for every request in
   a six-hour window, so the browser's cache keeps the package between page loads.
 
+**The kit's editor is trusted as the page is.** Its frame is on the page's own origin, so its scripts
+reach whatever the page reaches: the page session, or through a proxy every route the proxy forwards.
+The gateway serves only the editor packages of installed kits (checked against the
+[kit index](cli.md#the-kit-index) when downloaded) and those the person names with `--kit-ui`. Install a
+kit, or name a folder, only from someone you would let open your workspace.
+
 ## Caching
 
 `/kits-ui/<kit>@<version>/…` is `Cache-Control: public, max-age=31536000, immutable` with an `ETag`

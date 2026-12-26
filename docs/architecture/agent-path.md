@@ -61,7 +61,6 @@ answers the kit's `storage.*` and `history.readBlob` requests from the workspace
 which the agent's calls run and which offers the kit no host services, so the kit itself knows the
 caller is an agent. The kit never sees a path: the manager gives it a handle for each file.
 `--sandbox` runs each kit process under the platform's sandbox and refuses to start without one.
-
 An MCP connection is one agent, named by `mcp::Session` on `initialize` from `clientInfo.name`
 and a suffix; that name is the author of its writes in the revision journal.
 
@@ -96,12 +95,11 @@ to change anything. The main checks, in the order the code meets them:
 | A step names a command the kit keeps for a person (`agent.editorOnly`) | `refuse_editor_only`, then `context::refusal_before` | `unknown-command` with the call to use instead ([agent interface](../standards/agent-interface.md#rules) R4); an earlier step's own refusal, or the same step's invalid fields, is answered instead |
 | Arguments a model filled in but left empty (`basis: ""`, `target: {}`) | `given::arguments` | read as not given |
 | `draft: true`, or `--drafts` without `draft: false`, on a kit without `agent.drafts` | `call_as_inner` | `unsupported`, nothing changed |
-| A host's system write (`origin: "system"`) as a draft, a batch, or with `edit.undo`/`edit.redo` | `refuse_system` | refused |
+| A host's system write (`origin: "system"`) as a draft, a batch, or with `edit.undo`/`edit.redo`; an agent's `edit.undo` or `edit.redo` in a batch | `refuse_system`, `refuse_undo_in_batch` | refused |
 | `<prefix>_batch` on a kit without `agent.batch` (over MCP the tool is not offered: `-32602` first) | `call_as_inner` | `unsupported` ([agent interface](../standards/agent-interface.md#rules) R8) |
 | `target` part and `basis` shape | `check_target_part`, `call_as_inner` | `invalid-params` |
 | A write without `basis` under `--require-basis`, when the document has a journal (below) | `call_as_inner` | `invalid-params` |
 | The file changed outside the server since the agent last read it, and the write has no `basis` (not with `--guard off` or a system write) | `outside::take_refusal` | `failed`, retryable, `changedOutside` |
-| `edit.undo` or `edit.redo` as an operation of `<prefix>_batch` | `refuse_undo_in_batch` | `invalid-params`: a step of `<prefix>_run` |
 | The write's premises, and an undo or redo that would take back another agent's step | `guarded`, `undo_refusal`; `takes_own` before the step itself, once the steps before it ran | `conflict`, retryable (below) |
 | Someone else changes the document between these checks and the write | `call_checked`; `file_as_checked` (the file's version, once the kit opened it for the write), `editor_as_checked` (the editor's KDM state version, for a write with `basis`) | the call starts again on the document as it is then; `failed`, retryable, after three times. A person's edit while the write is on its way to the open editor is not seen |
 | `path` is a file of this kit | `kit_path` | `invalid-params`, naming the kit that opens the extension when one is known |
