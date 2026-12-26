@@ -98,7 +98,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A font kept on the machine is read once after a program starts, before it is given out, and got again when its bytes
   are not its own; only its length was looked at. `Fetches::give` hands a host the bytes of a font its program was
   installed with when the machine's folder cannot be written, and `kition gateway` serves them
-  (`kition_kits_http::resources::Resource::Bytes`). `Fetches::here` takes a file's own name and no other path.
+  (`kition_kits_http::resources::Resource::Bytes`). `Fetches::here` takes a file's own name and no other path. A link
+  in the folder is not followed, a file that changed since is looked through again, and what is served is the file
+  that was (`kition_resources::Sound`).
 - `kition kit upgrade` removes a kit's older version only when the newer program and its editor are both there; if
   either does not come, the version in use stays with both of its parts. A failed download of the editor left the kit
   with none. A kit whose editor is installed does not move to a version without one, and programs that change one kit

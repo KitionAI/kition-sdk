@@ -282,7 +282,86 @@ fn only_a_files_own_name_is_looked_for_and_only_in_the_folder() {
         std::fs::create_dir_all(fetches.folder().path(linked).parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(beside.path(linked), fetches.folder().path(linked)).unwrap();
         assert_eq!(fetches.here(&linked.name()), None, "a link leads out of the folder");
+        // Nor by the ways that get one: the link is as a file that is not there, and gives way to it.
+        assert!(!fetches.folder().has(linked) && fetches.folder().read(linked).is_none());
+        machine.source.offline.store(true, Ordering::Relaxed);
+        assert_eq!(fetches.give(&lock, &linked.name(), LIMIT), Err(State::Unavailable("cannot reach it".into())));
+        machine.source.offline.store(false, Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(2100));
+        assert_eq!(fetches.give(&lock, &linked.name(), LIMIT), Ok(Given::File(fetches.folder().path(linked))));
+        assert!(std::fs::symlink_metadata(fetches.folder().path(linked)).unwrap().is_file(), "the file itself");
     }
+}
+
+/// The folder of a kind that is a link to another place: nothing there is read, and nothing is put there.
+#[cfg(unix)]
+#[test]
+fn a_kinds_folder_that_is_a_link_is_not_followed() {
+    let machine = Machine::new();
+    let (fetches, lock) = (machine.fetches(), lock());
+    let (a, b) = (&lock.files[0], &lock.files[1]);
+    let beside = Folder::new(machine.root.path().join("beside"));
+    std::fs::create_dir_all(beside.path(a).parent().unwrap()).unwrap();
+    std::fs::write(beside.path(a), b"face a").unwrap();
+    std::fs::create_dir_all(fetches.folder().root()).unwrap();
+    std::os::unix::fs::symlink(beside.root().join("fonts"), fetches.folder().root().join("fonts")).unwrap();
+    assert_eq!(fetches.here(&a.name()), None);
+    for file in [a, b] {
+        let Err(State::Unavailable(why)) = fetches.give(&lock, &file.name(), LIMIT) else { panic!("{} was given", file.path) };
+        assert!(why.contains("a link to another folder"), "{why}");
+    }
+    assert_eq!(beside.files().len(), 1, "nothing was put there");
+}
+
+/// A file is looked through again once it is another: one written over, or put in its place, while the
+/// program runs.
+#[test]
+fn a_file_that_changed_since_it_was_given_is_looked_through_again() {
+    let machine = Machine::new();
+    let (fetches, lock) = (machine.fetches(), lock());
+    let (a, b) = (&lock.files[0], &lock.files[1]);
+    assert_eq!(fetches.wait(&lock, a, LIMIT), State::Here);
+    machine.source.offline.store(true, Ordering::Relaxed);
+    let at = |file: &LockedFile| fetches.folder().path(file);
+    let later = |path: &Path| {
+        let written = std::fs::File::options().write(true).open(path).unwrap();
+        written.set_modified(std::time::SystemTime::now() + Duration::from_secs(60)).unwrap();
+    };
+    std::fs::write(at(a), b"face x").unwrap();
+    later(&at(a));
+    let other = machine.root.path().join("other");
+    std::fs::write(&other, b"face y").unwrap();
+    later(&other);
+    std::fs::rename(&other, at(b)).unwrap();
+    for file in [a, b] {
+        assert_eq!(fetches.here(&file.name()), None, "{}", file.path);
+        assert_eq!(fetches.give(&lock, &file.name(), LIMIT), Err(State::Unavailable("cannot reach it".into())), "{}", file.path);
+    }
+}
+
+/// What a kit brought is read when it is a file as long as its lock says: a pipe under its name holds up
+/// nobody.
+#[test]
+fn only_a_file_as_long_as_the_lock_says_is_read() {
+    let machine = Machine::new();
+    let lock = lock();
+    let (a, b) = (&lock.files[0], &lock.files[1]);
+    let brought = Folder::new(machine.root.path().join("brought"));
+    std::fs::create_dir_all(brought.path(a).parent().unwrap()).unwrap();
+    std::fs::write(brought.path(a), b"face a and more").unwrap();
+    assert_eq!(brought.read(a), None);
+    std::fs::write(brought.path(a), b"face a").unwrap();
+    assert_eq!(brought.read(a).as_deref(), Some(&b"face a"[..]));
+    #[cfg(unix)]
+    {
+        assert!(Command::new("mkfifo").arg(brought.path(b)).status().unwrap().success());
+        let (ended, waits) = std::sync::mpsc::channel();
+        let (brought, b) = (brought.clone(), b.clone());
+        std::thread::spawn(move || ended.send(brought.read(&b)));
+        assert_eq!(waits.recv_timeout(LIMIT), Ok(None), "it waits for whoever writes to the pipe");
+    }
+    #[cfg(not(unix))]
+    let _ = b;
 }
 
 /// A home nobody may write, or a full disk: what the program was installed with is given from there.

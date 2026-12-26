@@ -4,14 +4,13 @@
 //!
 //! A file that cannot be had is so for now only: asked for again a little later, it is tried again.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::lock::is_name;
-use crate::{Folder, Lock, LockedFile, sha256_of};
+use crate::{Folder, Lock, LockedFile, Sound, sha256_of};
 
 /// Where the packages come from.
 pub trait Source: Send + Sync + 'static {
@@ -90,8 +89,8 @@ struct Inner {
     source: Box<dyn Source>,
     packages: Mutex<HashMap<String, Package>>,
     changed: Condvar,
-    /// The names of the files whose bytes this program has seen to be right.
-    sound: Mutex<HashSet<String>>,
+    /// The files whose bytes this program has seen to be right.
+    sound: Sound,
 }
 
 enum Package {
@@ -102,7 +101,7 @@ enum Package {
 impl Fetches {
     pub fn new(folder: Folder, tmp: impl Into<PathBuf>, source: impl Source) -> Self {
         let (tmp, source) = (tmp.into(), Box::new(source));
-        Self(Arc::new(Inner { folder, tmp, source, packages: Mutex::default(), changed: Condvar::new(), sound: Mutex::default() }))
+        Self(Arc::new(Inner { folder, tmp, source, packages: Mutex::default(), changed: Condvar::new(), sound: Sound::default() }))
     }
 
     #[must_use]
@@ -111,8 +110,9 @@ impl Fetches {
     }
 
     /// Where `file` of `lock` stands, at once; one that is not here is on its way from now on. The
-    /// bytes of one that is here are read the first time this program gives it: one that was damaged
-    /// or changed on the disk is got again in its place.
+    /// bytes of one that is here are read the first time this program gives it, and again once it is
+    /// another file: one that was damaged or changed on the disk is got again in its place, and so is a
+    /// link.
     pub fn ask(&self, lock: &Lock, file: &LockedFile) -> State {
         if self.0.here(file) {
             return State::Here;
@@ -204,10 +204,7 @@ impl Fetches {
     /// folder is read, by a link either.
     #[must_use]
     pub fn here(&self, name: &str) -> Option<PathBuf> {
-        let path = is_name(name).then(|| self.0.folder.root().join(name))?;
-        let root = std::fs::canonicalize(self.0.folder.root()).ok()?;
-        let inside = std::fs::canonicalize(&path).is_ok_and(|at| at.starts_with(&root) && at.is_file());
-        (inside && self.0.sound(name)).then_some(path)
+        self.0.sound(name)
     }
 }
 
@@ -218,23 +215,16 @@ impl Inner {
 
     /// Whether `file` is in the folder with the bytes the lock names.
     fn here(&self, file: &LockedFile) -> bool {
-        self.folder.has(file) && self.sound(&file.name())
+        self.folder.has(file) && self.sound(&file.name()).is_some()
     }
 
-    /// Whether the file named `name` in the folder has the bytes its name says: read once, the first
-    /// time this program asks. A name with its length says that it was placed whole, not that the disk
-    /// kept it.
-    fn sound(&self, name: &str) -> bool {
-        let known = || self.sound.lock().unwrap_or_else(PoisonError::into_inner);
-        if known().contains(name) {
-            return true;
-        }
+    /// Where the file named `name` is, when it is itself in the folder and has the bytes its name says:
+    /// read once as it is ([`Sound`]). A name with its length says that it was placed whole, not that the
+    /// disk kept it.
+    fn sound(&self, name: &str) -> Option<PathBuf> {
+        let path = self.folder.itself(name)?;
         let hash = name.rsplit('/').next().and_then(|file| file.split('.').next()).unwrap_or_default();
-        let sound = std::fs::read(self.folder.root().join(name)).is_ok_and(|bytes| sha256_of(&bytes) == hash);
-        if sound {
-            known().insert(name.to_owned());
-        }
-        sound
+        self.sound.open(&path, hash).map(|_| path)
     }
 
     /// Brings `files` of the package `from` into the folder, unless another program did meanwhile.

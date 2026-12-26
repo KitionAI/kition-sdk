@@ -293,6 +293,30 @@ mod tests {
         assert_eq!(std::fs::read(home.resources().join(&name)).unwrap(), b"a face");
     }
 
+    /// A link under a file's name, whose bytes are even the right ones, is as a file that is not there:
+    /// the page gets the file itself, or why it cannot be had.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_the_home_is_not_served() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path().join("home"));
+        let (online, build, beside) = (dir.path().join("online"), dir.path().join("build"), dir.path().join("beside"));
+        std::fs::create_dir_all(&build).unwrap();
+        std::fs::write(build.join(kition_resources::FILE_NAME), face_lock()).unwrap();
+        std::fs::write(&beside, b"a face").unwrap();
+        let name = format!("fonts/{}.ttf", sha256_of(b"a face"));
+        let kept = home.resources().join(&name);
+        std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&beside, &kept).unwrap();
+        let resources = Resources::over(Fetches::new(Folder::new(home.resources()), home.tmp(), Fake(online.clone())));
+        let gateway = GatewayResources::new(home, vec![build], resources);
+        assert!(matches!(gateway.get(&name), Resource::Unavailable(why) if why.contains("no connection")));
+        std::fs::write(&online, "").unwrap();
+        std::thread::sleep(Duration::from_millis(2100));
+        assert_eq!(gateway.get(&name), Resource::Here(kept.clone()));
+        assert!(std::fs::symlink_metadata(&kept).unwrap().is_file());
+    }
+
     /// A home nobody may write: the page gets what the program was installed with.
     #[test]
     fn what_the_home_cannot_keep_is_served_from_the_installation() {
