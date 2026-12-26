@@ -539,7 +539,7 @@ bridge stream a signed URL.
 | Header | What |
 | --- | --- |
 | `Kition-Mcp-Connection` | the client's connection: 16 to 128 letters, digits, `-` or `_`, drawn at random once per connection and sent with every message (anything else is `400`). Its requests in flight and cancellations are its own, and it is its own agent, named from its `initialize`'s `clientInfo.name`. Without it, each message is a connection of its own |
-| `Kition-Mcp-Options` | a JSON object: `draft` (`--drafts`), `guard` (`premise`, `epoch` or `off`, as `--guard`), `requireBasis` (`--require-basis`), and for the host only `origin` (`system`) and `originLabel` (1 to 64 letters, digits, `-`, `_` or `.`; `host` when absent). Any other key or value is `400` |
+| `Kition-Mcp-Options` | a JSON object: `draft` (`--drafts`), `guard` (`premise`, `epoch` or `off`, as `--guard`), `requireBasis` (`--require-basis`), and for the host only `origin` (`system`) and `originLabel` (1 to 64 letters, digits, `-`, `_` or `.`; `host` when absent). Any other key or value is `400`. What a message leaves out is as the gateway was started (`kition gateway --drafts`, `--guard`, `--require-basis`); a system write takes none of the gateway's |
 | `Kition-Host-Token` | the host's own token, which `origin: "system"` needs (`403` without it) |
 
 A host that starts the gateway for itself may set `KITION_GATEWAY_HOST_TOKEN` in its environment

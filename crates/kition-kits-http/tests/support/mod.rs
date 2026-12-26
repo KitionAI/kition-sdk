@@ -26,8 +26,7 @@ pub fn app(kits: &KitManager) -> Router {
         identity,
         kition_kits_http::gateway::Activity::default(),
         kition_kits_http::gateway::Stores::default(),
-        None,
-        None,
+        kition_kits_http::gateway::Served::default(),
     )
 }
 

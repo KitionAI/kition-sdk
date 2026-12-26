@@ -324,7 +324,8 @@ async fn serve(
     });
     let activity = Activity::default();
     let kits = prepared.kits.clone();
-    let app = kition_kits_http::gateway::app(kits.clone(), gate, identity, activity.clone(), stores, Some(data), host);
+    let served = kition_kits_http::gateway::Served { data: Some(data), host_token: host, call: prepared.call };
+    let app = kition_kits_http::gateway::app(kits.clone(), gate, identity, activity.clone(), stores, served);
     println!("{}", announcement("gateway-ready", &lock, &path));
     let _ = std::io::Write::flush(&mut std::io::stdout());
     eprintln!("kition gateway: serving {} at {} (pid {})", lock.workspace, lock.url, lock.pid);

@@ -201,23 +201,26 @@ pub struct Stores {
     pub resources: Option<Arc<dyn crate::resources::ResourceStore>>,
 }
 
+/// How a gateway serves its workspace, as it was started.
+#[derive(Clone, Default)]
+pub struct Served {
+    /// The gateway's own folder for this workspace, outside it, where it keeps the person's view
+    /// state (none: it keeps none).
+    pub data: Option<std::path::PathBuf>,
+    /// The host's own secret, which a system write shows (none: no message may ask for one).
+    pub host_token: Option<String>,
+    /// The agents' call options, for the ones their messages do not name.
+    pub call: kition_kits::tools::CallOptions,
+}
+
 /// The gateway app over `kits` (whose workspace it serves) behind `gate`; `identity` is what
 /// `GET /api/v1/gateway` answers; `activity` hears every request but the health probe; `stores`
 /// has the editors and their files;
 /// the editors' KDM states are kept in the workspace's document data (`.kition/data/`), with the
-/// store's writer lock while no other Kition holds it;
-/// `data` is the gateway's own folder for this workspace, outside it, where it keeps the person's
-/// view state (none: it keeps none).
-pub fn app(
-    kits: KitManager,
-    gate: ApiGate,
-    identity: Value,
-    activity: Activity,
-    stores: Stores,
-    data: Option<std::path::PathBuf>,
-    host_token: Option<String>,
-) -> Router {
+/// store's writer lock while no other Kition holds it.
+pub fn app(kits: KitManager, gate: ApiGate, identity: Value, activity: Activity, stores: Stores, served: Served) -> Router {
     let Stores { editors, resources } = stores;
+    let Served { data, host_token, call } = served;
     let mut state = KitsState::new(kits.clone()).with_document_store();
     if let Some(documents) = &state.documents {
         if !documents.lock.is_writer() {
@@ -234,6 +237,7 @@ pub fn app(
             eprintln!("kition gateway: cannot keep the document store's lock: {error}");
         }
     }
+    state.call = call;
     if let Some(token) = host_token {
         state = state.with_host_token(token);
     }

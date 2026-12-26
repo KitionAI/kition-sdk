@@ -70,6 +70,9 @@ pub struct KitsState {
     /// The host's own secret: a `POST /mcp/kits` message that shows it (`Kition-Host-Token`) may
     /// ask for a system write (`origin: "system"` in `Kition-Mcp-Options`); none, no message may.
     pub host_token: Option<Arc<str>>,
+    /// How the agents' calls run (`--drafts`, `--guard`, `--require-basis`) when their message names
+    /// no option of its own in `Kition-Mcp-Options`.
+    pub call: kition_kits::tools::CallOptions,
     /// The machine's fonts, lent as `kits` lends them to its headless kits; none: it lends none.
     pub fonts: Option<Arc<kition_kit_host::HostFonts>>,
 }
@@ -77,7 +80,16 @@ pub struct KitsState {
 impl KitsState {
     pub fn new(kits: KitManager) -> Self {
         let fonts = kits.fonts().map(|source| Arc::new(kition_kit_host::HostFonts::new(source)));
-        Self { kits, mcp: Arc::default(), editors: None, data: None, documents: None, host_token: None, fonts }
+        Self {
+            kits,
+            mcp: Arc::default(),
+            editors: None,
+            data: None,
+            documents: None,
+            host_token: None,
+            call: kition_kits::tools::CallOptions::default(),
+            fonts,
+        }
     }
 
     /// Keeps the KDM states of the editors' documents in the workspace's document data, taking the
