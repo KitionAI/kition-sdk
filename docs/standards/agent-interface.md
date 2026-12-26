@@ -54,7 +54,7 @@ lists is exactly what is accepted; a refusal names the one right form, written s
 | T4 | **Closed commands are refused.** Every command and parameter that `agent.editorOnly` closes is refused, and the refusal names the kept call or says there is none. | review (each kit's `closed_to_agents.rs`, or its `one_way.rs`) |
 | T5 | **Several steps with `basis`.** A two-step call with `basis` is not refused on any file of the kit's corpus that the kit can edit. | review (each kit's one-way test) |
 | T6 | **Saving unchanged changes nothing.** A corpus file, including files other programs made where the kit reads their format, opened and saved with no edit, gains no parts and loses no ids. | review (each kit's one-way test) |
-| T7 | **The write guard holds.** For each kept write command, through the real tools with `basis`: a change by others to a member the write read refuses it as a conflict, leaves the file as it was, and names the object by its typed id; a change by others to an unrelated object lets the write through with both changes kept. Commands that share one handler and the same premises may share one test. | review (each kit's guarded-write tests) |
+| T7 | **The write guard holds.** For each kept write command, through the real tools with `basis`: a change by others to a member the write read refuses it as a conflict, leaves the file as it was, and names the object by its typed id; a change by others to an unrelated object lets the write through with both changes kept. An earlier write of the same connection after `basis` refuses in the same way (its answer has no `others`). Commands that share one handler and the same premises may share one test. | review (each kit's guarded-write tests) |
 | T8 | **The kit's allow-list.** Each engine command is in exactly one class: offered to agents, a listed shared command, or `agent.editorOnly`. Any other is refused, so a new engine command is closed to agents until it is offered. | review (each kit's allow-list test) |
 
 Shared parts (value types, parsing, the refusal gate, type descriptions) live in kition-sdk; when a
@@ -138,3 +138,4 @@ editor's and naming `drawing.insert {kind: "shape", frame}`; nothing runs. A clo
 | 2026-12-22 | Departures: PDF's start section is within the limit, and a test checks it (R12). |
 | 2026-12-24 | R16 names the function a kit asks, `kition_kit::dispatch::takes_listed_form`. |
 | 2026-12-23 | R15 (a page fits what an agent is given) and R16 (one form for every caller of the tools), with their departures. |
+| 2026-12-26 | T7: an earlier write of the same connection refuses as others' do. |
