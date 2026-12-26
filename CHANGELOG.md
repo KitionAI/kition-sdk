@@ -299,6 +299,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `author` and `created` are. A comment carries the agent's own name; with a `name` it could pass for a person's.
 - `kition_kit::testing::check_comments` is the contract of the seven commands as a test, from an agent's side, and
   `kition_headless::comments_ready::check` runs it on a kit's headless executable.
+- `tools/check-common.mjs` compares the comment commands an agent is offered with their one form (CM-C2a), in a kit's
+  repository and, with `--published`, in the packages kition-sdk registers.
 - Documentation: the object model of an embedded editor needs no option (there is no `model: true`); a merged draft
   is an undo step of the person who merged it; `kition kit upgrade` leaves pinned kits; the embed server and the
   embed do not co-edit; KHP is how an agent uses a kit.
