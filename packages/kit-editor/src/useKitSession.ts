@@ -772,6 +772,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       /** The agent's undo or redo; of an engine without its own undo scope, only while nobody edited after `revision`. */
       const taking = (command: string) => (step: number, revision: number) =>
         leasedStep(open, command, AGENT_UNDO, step, async () => {
+          running.current = by
           await run(command, AGENT_UNDO, null, { ...options(null), ...(open.info.origins === true ? {} : { revision }) })
           return open.info.revision
         }, by)
@@ -792,6 +793,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         for (const [index, given] of steps.entries()) {
           let before = open.info.revision
           let left = before
+          let reads = false
           let result: string | null
           // `$name` becomes the id an earlier step's name stands for; one that stands for none fails the step.
           let step = given
@@ -816,7 +818,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
               // A read (the catalog's `mutates: false`; Undo and Redo always count as edits) that
               // changed nothing refreshes nothing: the person's selection and find matches, kept
               // per change, stay as they are.
-              const reads = !UNDO_OR_REDO.has(step.command) && menus.current.commands?.get(step.command)?.mutates === false
+              reads = !UNDO_OR_REDO.has(step.command) && menus.current.commands?.get(step.command)?.mutates === false
+              // What changes while it reads is somebody else's: the person's, a co-editor's.
+              running.current = reads ? null : by
               const answered = await run(step.command, step.params ?? {}, null, { ...options(step.context ?? null), ...(reads ? { reads: true } : {}) })
               // Before the step's lease is given back: what changes meanwhile is not the step's either.
               left = open.info.revision
@@ -845,7 +849,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           }
           noteOutputs(open, parsed)
           track.last = left
-          const changed = left !== before
+          const changed = left !== before && !reads
+          if (changed) lastEdit.current = { edit: by, revision: left }
+          else if (left !== before) track.meanwhile = true
           bound.bind(index, step.command, name, parsed, await namedCreated(open, since, parsed))
           completed.push(namedEntry({ command: step.command, changed, result: parsed }, name, bound))
           if (parsed !== null && typeof parsed === 'object' && 'closed' in parsed && parsed.closed === true) {
@@ -855,7 +861,8 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       } finally {
         running.current = null
       }
-      if (completed.some((step) => step.changed)) edited(by, open.info.revision)
+      // The run's own, unless the person edited after its last change.
+      if (lastEdit.current?.edit === by && lastEdit.current.revision === open.info.revision) setEditedBy(by)
       const saveAllowed = !readOnly && !uiState(host.ui.get(), 'action:save').denied
       let kept = latest.current.dataUnkept !== true
       if (save && saveAllowed && open.info.dirty) {

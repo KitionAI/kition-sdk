@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-person-edit-during-agent-read
+feature: sdk.agent.live-editor
+intent: >-
+  An agent's ai/run step took the person's change for its own when the person typed while the step
+  only read: the step answered changed true, the editor and document/changed named the agent, and
+  a rollback counted one step too many. A step whose command the catalogue marks mutates false
+  never changed anything; what changes meanwhile stays the person's, and the run's own edit before
+  it stays the run's.
+layer: gate
+source: { kind: synthetic, from: packages/kit-editor/src/useKitSession.test.tsx, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, "the person's edit during an agent's step"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60

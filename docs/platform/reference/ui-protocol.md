@@ -459,6 +459,11 @@ before any step runs, with the same `data`, rather than ignore it; its
 agent steps run in the person's editor state. The agent's
 draft (section 7d) takes no `context` yet.
 
+**What a step changed.** `changed` says whether the step changed the document.
+A step whose command the catalogue marks `mutates: false` never did (Undo and
+Redo count as edits whatever it says): what changes while it runs is somebody
+else's, the person's or a co-editor's, and `document/changed` names them.
+
 **A failed run is atomic.** When a step of an agent's `ai/run` on the
 live document fails, the kit takes back the steps before it that changed the
 document, as the headless kit does (Kit Process Protocol A53): it runs

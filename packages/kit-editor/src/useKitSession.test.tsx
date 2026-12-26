@@ -578,6 +578,67 @@ describe('useKitSession', () => {
     expect(session.run).toHaveBeenNthCalledWith(3, 'edit.undo', {}, null, { origin })
   })
 
+  describe("the person's edit during an agent's step that only reads (mutates: false)", () => {
+    /** An `ai/run` whose `comment.list` waits, as a read does behind keys pressed before it, until the person's key has landed. */
+    async function reading(steps: string[]) {
+      const mounted = await mount(undefined, true)
+      await act(async () => {
+        for (const waiting of mounted.pending.splice(0)) waiting.resolve([...COMMANDS, { ...command('comment.list', ['Comment']), mutates: false }])
+      })
+      const heard: Array<{ revision: number; by?: string }> = []
+      mounted.hostPeer.on('document/changed', ({ revision, by }) => heard.push({ revision, by }))
+      const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+      let release: () => void = () => undefined
+      const held = new Promise<void>((resolve) => (release = resolve))
+      mounted.session.run.mockImplementation(async (id: string) => {
+        mounted.ran.push(id)
+        if (id === 'comment.list') await held
+        else if (id === 'image.crop') throw new Error('broken')
+        else mounted.doc.info.revision += 1
+        return null
+      })
+      let answer: Promise<unknown> = Promise.resolve()
+      await act(async () => {
+        answer = mounted.hostPeer.request('ai/run', { steps: steps.map((id) => ({ command: id })), save: false }).catch((error: unknown) => error)
+        await vi.waitFor(() => expect(mounted.ran).toContain('comment.list'))
+      })
+      // What the run did so far is on the screen, then the person's key.
+      await mounted.rerender()
+      mounted.doc.info.revision += 1
+      await mounted.rerender()
+      await settle()
+      const during = { heard: [...heard], editedBy: mounted.kit().editedBy }
+      release()
+      await act(async () => void (await answer))
+      await mounted.rerender()
+      await settle()
+      return { ...mounted, heard, during, answer: await answer }
+    }
+
+    it("is no change of the step, and stays the person's", async () => {
+      const { answer, heard, kit } = await reading(['comment.list'])
+      expect(answer).toEqual({ completed: [{ command: 'comment.list', changed: false, result: null }], saved: false })
+      expect(heard).toEqual([{ revision: 1, by: 'person' }])
+      expect(kit().editedBy).toBeNull()
+    })
+
+    it("does not make the run's own edit before it the person's, nor the person's the run's", async () => {
+      const { answer, heard, during, kit } = await reading(['layer.new', 'comment.list'])
+      expect(answer).toMatchObject({ completed: [{ command: 'layer.new', changed: true }, { command: 'comment.list', changed: false }] })
+      expect(during.heard).toEqual([{ revision: 1, by: 'agent' }, { revision: 2, by: 'person' }])
+      expect(heard).toEqual(during.heard)
+      expect([during.editedBy, kit().editedBy]).toEqual([null, null])
+    })
+
+    it('is not rolled back with the run, whose edits alone are counted', async () => {
+      const { answer, ran, doc } = await reading(['layer.new', 'comment.list', 'image.crop'])
+      // This engine cannot take back the agent's steps alone, so nothing is undone and the answer says why.
+      expect((answer as KitRpcError).data).toMatchObject({ editedMeanwhile: true, completed: [{ command: 'layer.new', changed: true }, { command: 'comment.list', changed: false }] })
+      expect(ran).toEqual(['layer.new', 'comment.list', 'image.crop'])
+      expect(doc.info.revision).toBe(2)
+    })
+  })
+
   it("a kit that opts in (agentSkipsUnchangedPaint) runs each ai/run step so that one which changes neither the revision nor inspect() does not repaint", async () => {
     const { hostPeer, session } = await mount(undefined, false, false, { agentSkipsUnchangedPaint: true })
     await act(async () => {
