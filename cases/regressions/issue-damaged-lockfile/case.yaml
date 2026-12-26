@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-damaged-lockfile
+feature: sdk.cli.gateway
+intent: >-
+  A gateway's lockfile that a crash or a full disk left empty or damaged held its workspace for good:
+  every start said that another gateway was starting, until the person deleted the file by hand. It
+  is now removed at the start; one of a later version, whose gateway may be running, stays.
+layer: gate
+dimension: function
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-cli, filter: a_damaged_lockfile_does_not_hold_its_workspace }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 300

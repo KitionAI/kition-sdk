@@ -123,6 +123,16 @@ pub fn remove_if_ours(path: &Path, lock: &Lockfile) {
     }
 }
 
+/// Removes a lockfile that no version of kition wrote as it is (empty after a crash of the disk,
+/// damaged): a lockfile is placed whole ([`write_new`]), so it is no gateway's that is starting,
+/// and it would hold the workspace until a person deletes it.
+pub fn remove_damaged(path: &Path) {
+    let damaged = std::fs::read(path).is_ok_and(|bytes| serde_json::from_slice::<Value>(&bytes).ok().is_none_or(|lock| !lock["format"].is_u64()));
+    if damaged {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// An HTTP agent for the gateway on loopback: no proxy, no connection kept for reuse (so a
 /// refused connection always means nothing was sent), statuses as answers.
 pub fn agent(timeout: Option<Duration>) -> ureq::Agent {
@@ -199,6 +209,24 @@ mod tests {
         assert!(path.exists(), "another gateway's lockfile stays");
         remove_if_ours(&path, &lock(1));
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_damaged_lockfile_does_not_hold_its_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = lockfile_path(&Home::at(dir.path()), Path::new("/some/workspace"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for damaged in ["", "\0\0\0\0", r#"{"format":1,"protocol":"#, "[]"] {
+            std::fs::write(&path, damaged).unwrap();
+            remove_damaged(&path);
+            assert!(!path.exists(), "{damaged:?}");
+        }
+        // One of a later version of kition may be a running gateway's.
+        for whole in [r#"{"format":99}"#.to_owned(), serde_json::to_string(&lock(1)).unwrap()] {
+            std::fs::write(&path, &whole).unwrap();
+            remove_damaged(&path);
+            assert!(path.exists(), "{whole}");
+        }
     }
 
     #[test]

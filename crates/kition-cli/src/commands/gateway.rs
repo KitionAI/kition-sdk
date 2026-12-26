@@ -234,6 +234,7 @@ pub fn run(args: Vec<String>, store: kition_kits::cli::mcp::Store, source: Sourc
         // Its gateway is gone: the lockfile is stale.
         gateway::remove_if_ours(&path, &lock);
     }
+    gateway::remove_damaged(&path);
     let mut rest = options.rest.clone();
     rest.extend(["--workspace".to_owned(), canonical.display().to_string()]);
     let prepared = match kition_kits::cli::mcp::prepare("kition gateway", rest.into_iter(), Some(store)) {
