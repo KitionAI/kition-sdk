@@ -1614,6 +1614,8 @@ features:
       - regressions/issue-silent-window
       - regressions/issue-autosave-inside-agent-run
       - regressions/issue-draft-run-not-atomic
+      - regressions/issue-rollback-takes-an-earlier-step
+      - regressions/issue-autosave-held-by-a-hung-run
     since: "2026-11-16"
   - id: sdk.agent.required-params
     title: A kit that opts in publishes as required the parameters its notation leaves without a default and not optional; the gate refuses a call missing one with invalid-params naming it and where a value comes from; testing proves the opt-in both ways
@@ -1827,6 +1829,7 @@ features:
       - regressions/issue-embed-types-open-token
       - sdk.collab.file-rooms/reference-server
       - regressions/issue-catch-up-broken-off
+      - regressions/issue-catch-up-without-seq
     since: "2026-11-16"
   - id: sdk.collab.saves
     title: Co-edited rooms save through one state machine, one version per save with its authors
@@ -2657,6 +2660,7 @@ features:
       - sdk.host.comments-part/commit
       - regressions/issue-unreadable-kdm-state
       - regressions/issue-document-data-counted-saved
+      - regressions/issue-unkept-data-asks-for-ever
     since: "2026-12-18"
   - id: sdk.editor.comment-rights
     title: "One comment permission rule by the person's role (edit, comment, view), applied by the shared comment commands and offered alike by the panel, and mentions taken, checked and kept by comment.add, comment.reply and comment.edit (KitCommon CM-C12, CM-C13)"
@@ -2964,6 +2968,7 @@ features:
       - sdk.editor.files-by-hand/bytes-through-host
       - regressions/issue-host-export-reveal
       - regressions/issue-picked-file-replaced
+      - regressions/issue-picked-file-no-version
     since: "2026-11-28"
   - id: sdk.editor.pdf-everything-by-hand
     title: "The editor keeps up with a hand on long paged documents: a click count goes on to a quadruple and a quintuple click and takes the system's own count; a scroll into pages not drawn yet moves at once over a placeholder; a command names what it changed after it ran; a context menu's submenu holds a colour grid"
@@ -3105,7 +3110,7 @@ features:
     priority: P1
     status: has
     paths: [packages/kit-editor/src/useExport.tsx, packages/kit-editor/src/host.ts, packages/kit-editor/src/fileMenu.ts, packages/kit-editor/src/frame/FileMenu.tsx, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/files.ts, packages/kit-ui-protocol/src/index.ts, packages/kit-editor/src/useExport.test.tsx]
-    cases: [sdk.editor.export/dialog-and-notice, regressions/issue-empty-export-destination, sdk.editor.export/named-output-and-size, regressions/issue-export-format-fields, regressions/issue-export-scope-folder, regressions/issue-export-stopped-notice, regressions/issue-export-rows-one-icon, regressions/issue-export-over-the-old-pick, regressions/issue-export-range-left-blank]
+    cases: [sdk.editor.export/dialog-and-notice, regressions/issue-empty-export-destination, sdk.editor.export/named-output-and-size, regressions/issue-export-format-fields, regressions/issue-export-scope-folder, regressions/issue-export-stopped-notice, regressions/issue-export-rows-one-icon, regressions/issue-export-over-the-old-pick, regressions/issue-export-range-left-blank, regressions/issue-export-blank-range-is-all]
     since: "2026-12-01"
   - id: sdk.editor.comments
     title: "One comment anchor in the protocol and KDM, and the shared comments panel, threads and markers in every kit editor (KitCommon CM-C)"
@@ -3326,7 +3331,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kition-kits/src/tools.rs, crates/kition-kits/tests/unknown_arguments.rs, packages/embed/src/agent.ts, schemas/mcp-tools.schema.json, docs/platform/sets/agent.md, packages/embed/src/agentStep.ts, packages/embed/src/agentArgs.ts, packages/embed/test/agent.test.ts]
-    cases: [sdk.agent.unknown-arguments/refused, sdk.agent.unknown-arguments/embed, regressions/issue-malformed-arguments, regressions/issue-agent-step-loses-its-target, regressions/issue-agent-argument-values]
+    cases: [sdk.agent.unknown-arguments/refused, sdk.agent.unknown-arguments/embed, regressions/issue-malformed-arguments, regressions/issue-agent-step-loses-its-target, regressions/issue-agent-argument-values, regressions/issue-agent-step-null-members]
     since: "2026-12-22"
 
   - id: sdk.agent.late-launch
@@ -3563,7 +3568,7 @@ features:
       - packages/embed/test/embed111.test.ts
       - packages/kit-host/src/index.ts
       - packages/kit-dev-host/src/index.ts
-    cases: [sdk.template.embed/new-document, regressions/issue-template-first-save-mode, regressions/issue-template-first-save-comments, regressions/issue-template-gallery-embed, regressions/issue-new-document-edits-lost-at-first-save]
+    cases: [sdk.template.embed/new-document, regressions/issue-template-first-save-mode, regressions/issue-template-first-save-comments, regressions/issue-template-gallery-embed, regressions/issue-new-document-edits-lost-at-first-save, regressions/issue-new-document-editor-stays-inert]
     since: "2026-12-19"
 
   - id: sdk.template.dev-host

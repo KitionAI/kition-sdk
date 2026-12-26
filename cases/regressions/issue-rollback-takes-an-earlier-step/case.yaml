@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-rollback-takes-an-earlier-step
+feature: sdk.agent.live-editor
+intent: >-
+  A failed run was taken back with one undo for each step that had changed the document. A kit that
+  joins two steps in one undo entry then lost the last step of an earlier run, and the answer said
+  the document was as before. The undos stop where the document is as it was before the run; where
+  they cannot bring it there they are taken back, and the answer says that the steps stay, or that
+  it is not known.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'takes back no step of an earlier run when the kit undoes'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'never says the draft is as it was when the kit undoes its first step together with'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'does not say the draft is as it was on an engine that cannot say what changed'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

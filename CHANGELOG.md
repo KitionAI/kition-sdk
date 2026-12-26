@@ -60,15 +60,19 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A photo stands as its camera was held (EXIF orientation), alone and in a numbered sequence.
 - The embed's agent port refuses an argument whose value its tool's schema does not take (`draft: "true"`), and hands on
   a step with its `on`, `at` and `as` (`editor.agentPort()`).
-- Autosave writes no part of an agent's run, and a run on the agent's draft in an open editor that fails is taken back
-  whole.
-- Document data a save did not keep is unsaved work: the editor offers Save until a save keeps it, and the page is told
-  (`document/state`, `document/changed`).
+- Autosave waits for an agent's run to end, two minutes at most. A run on the agent's draft in an open editor that
+  fails is taken back whole.
+- With an engine that says what changed, a failed run takes back its own steps alone. Where the kit undoes one together
+  with an earlier run's, the steps stay and the answer says so.
+- Document data a save did not keep is unsaved work while a save can still keep it: the editor offers Save, a
+  commenter's too, and the page is told (`document/state`, `document/changed`).
 - The editor of a new document closes after its first save only when nothing is in it alone, and a script's document
   (`editor.document()`) stays the one it was opened for.
-- A co-editing client whose catch-up broke off asks for it again whole, and hears changes in order.
+- A co-editing client whose catch-up broke off asks for it again whole, and hears changes in order. A server that does
+  not answer the catch-up holds back no live change for longer than ten seconds.
 - A command writes over the file a person picked only while it holds what they picked. An export whose name was changed
-  makes a new file, and one of a range of pages left blank asks for the pages.
+  makes a new file, and one of a range of pages left blank asks for the pages where another choice is the whole
+  document.
 - `@kition/kdm` puts a tree's nodes back in their order when an import is refused.
 
 ## 0.2.2026122601
