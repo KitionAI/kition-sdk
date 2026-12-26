@@ -303,6 +303,45 @@ describe('KitEmbed 1.11: a new document from a template (EM35)', () => {
       expect(kit.editors).toHaveLength(2)
     })
 
+    describe('takes an answer that comes late, when nothing was edited since it was asked for', () => {
+      /** Every answer of the kit takes longer than the editor waits for one. */
+      const slow = (kit: Awaited<ReturnType<typeof saving>>['kit']) => {
+        const { connection } = kit.last()
+        const state = connection.state.bind(connection)
+        return vi.spyOn(connection, 'state').mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(state()), HANDOVER_ANSWER_MS + 200)))
+      }
+
+      it('the saved file opens, once', async () => {
+        const { kit, files, saved, release } = await saving()
+        const asked = slow(kit)
+        release()
+        await saved
+        await passes(HANDOVER_ANSWER_MS * 6)
+        expect(kit.editors).toHaveLength(2)
+        expect(kit.editors[0]!.closed).toBe(true)
+        expect(kit.last().text()).toBe('One.')
+        await passes(60_000)
+        expect(kit.editors).toHaveLength(2)
+        expect(asked.mock.calls.length).toBeLessThan(5)
+        expect(files.text('new-1')).toBe('One.')
+      })
+
+      it('what was edited meanwhile is saved first, once', async () => {
+        const { kit, files, saved, release } = await saving()
+        slow(kit)
+        const save = vi.spyOn(kit.last().connection, 'save')
+        release()
+        await saved
+        await passes(HANDOVER_ANSWER_MS / 2)
+        kit.editors[0]!.edit(' Two.')
+        await passes(60_000)
+        expect(save).toHaveBeenCalledTimes(1)
+        expect(files.text('new-1')).toBe('One. Two.')
+        expect(kit.editors).toHaveLength(2)
+        expect(kit.last().text()).toBe('One. Two.')
+      })
+    })
+
     describe('is written no more once the person may not change the document, and stays to be copied', () => {
       it.each([
         { answer: 'view', permissions: async () => ({ mode: 'view' as const }), mode: 'view', says: /may no longer change it/ },

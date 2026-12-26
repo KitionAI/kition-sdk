@@ -4,13 +4,16 @@ feature: sdk.template.embed
 intent: >-
   After the first save of a new document the page took the input off its editor and asked the kit
   whether anything was unsaved. When the kit did not answer, the editor took no input again. It does
-  after a second, stays open, and gives way to the saved file once the kit has answered.
+  after a second, stays open, and gives way to the saved file once the kit has answered. An answer
+  that comes late holds as long as nothing was edited since it was asked for, so a kit that is always
+  slower than that second gives way too, and what was edited meanwhile is saved first.
 layer: gate
 dimension: function
 source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
 input: []
 steps:
   - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, 'takes input again when the kit does not say in time'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, 'takes an answer that comes late, when nothing was edited since it was asked for'] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 since: "2026-12-26"

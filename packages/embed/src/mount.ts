@@ -233,8 +233,9 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   // How many other documents the editor opened (`files/openDocument`); a first save makes none. An
   // object-model port belongs to the document it was made for.
   let others = 0
-  // Whether the open document has edits not saved yet, as the kit last reported.
+  // Whether the open document has edits not saved yet, as the kit last reported, and how often it reported.
   let dirty = false
+  let reports = 0
   // Whether the kit's document data went to the file a new document's first save made: null until
   // its commit settled, false while one was refused.
   let dataKept: boolean | null = null
@@ -356,6 +357,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
           // a scroll moving its revision) is no change of the document.
           onChanged: (change) => {
             dirty = change.dirty
+            reports += 1
             stirred()
             if (openMode !== 'view') emit('changed', change)
           },
@@ -515,12 +517,17 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     }
     /** The kit's answer that did not come in time: until it does, nothing more is asked. */
     let late = null as Promise<unknown> | null
+    /** What that answer was: it holds, for a kit that is late again, as long as the kit reported no change since it was asked. */
+    let known = null as { dirty: boolean; at: number } | null
     // A kit that refuses to answer is taken at its last report, and one that says nothing in time as having edits.
     const unsavedEdits = async () => {
+      const at = reports
       const asked = from.state().catch(() => ({ dirty }))
       const state = await within(asked, HANDOVER_ANSWER_MS)
-      if (!state) late = asked
-      return state?.dirty ?? true
+      if (state) return state.dirty
+      if (known?.at === reports) return known.dirty
+      late = asked.then((answer) => void (known = { dirty: answer.dirty, at }))
+      return true
     }
     /** Closes that editor and opens the saved file, unless an edit still on its way arrived: then it goes on. */
     const handOver = async () => {
@@ -582,6 +589,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         const saved = from.save().catch(() => null)
         saving = within(saved, HANDOVER_HOLD_MS)
         const answer = await saved
+        known = null
         // Edits made meanwhile, or a save the storage refused: the kit's next report says when to look again.
         if (!answer?.saved) await until(() => gone() || stirs !== before, answer && again ? HANDOVER_RESAVE_MS : undefined)
         again = false
