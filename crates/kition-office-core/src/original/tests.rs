@@ -1020,7 +1020,10 @@ fn with_diagram(mut parts: Parts, slides: &[(&str, &str, &str, &str)], said: &st
     put(
         &mut parts,
         "diagrams/data1.xml",
-        &format!("<d:dataModel{more}><d:extLst><a:ext><x:dataModelExt relId=\"{said}\"/></a:ext></d:extLst></d:dataModel>"),
+        &format!(
+            "<d:dataModel{more}><d:extLst><a:ext uri=\"urn:other\"><v:dataModelExt relId=\"other7\"/></a:ext>\
+             <a:ext uri=\"{DIAGRAM}\"><x:dataModelExt relId=\"{said}\"/></a:ext></d:extLst></d:dataModel>"
+        ),
     );
     put(&mut parts, "diagrams/drawing1.xml", "<drawing/>");
     parts
@@ -1049,6 +1052,28 @@ fn the_data_of_a_diagram_names_its_drawing_as_the_slide_around_it_does() {
     assert_eq!(diagram_of(&whole.parts, first), ("diagrams/data1.xml".to_owned(), true));
     // The data is the file's but for that word.
     assert_eq!(text(&whole.parts, "diagrams/data1.xml"), text(&old, "diagrams/data1.xml").replace("rId6", "drawing1"));
+    assert_eq!(whole.own.get("diagrams/data1.xml"), Some(&Why::Relationships));
+}
+
+#[test]
+fn a_file_with_a_diagram_that_does_not_go_with_the_kits_parts_is_left_to_the_kit() {
+    // The file has a part of the name of a folder the kit has a part in now.
+    let slides = [("slides/slide1.xml", "One", "rId2", "rId6")];
+    let mut old = with_diagram(file(), &slides, "rId6", "");
+    put(&mut old, "docProps", "<notes/>");
+    put(&mut old, "_rels/.rels", &rels(&[("rId1", "officeDocument", "deck.xml"), ("rId2", "notes", "docProps")]));
+    let typed = |parts: &Parts, more: &str| text(parts, CONTENT_TYPES).replace("</Types>", &format!("{more}</Types>"));
+    let types = typed(&old, "<Override PartName=\"/docProps\" ContentType=\"app/notes+xml\"/>");
+    put(&mut old, CONTENT_TYPES, &types);
+    let ours = |words| with_diagram(written(), &[("slides/slide1.xml", words, "rId1", "drawing1")], "drawing1", "");
+    let mut now = ours("Two");
+    put(&mut now, "docProps/core.xml", &core("<dc:title>New</dc:title>"));
+    put(&mut now, "_rels/.rels", &rels(&[("rId1", "officeDocument", "deck.xml"), ("rId2", "core-properties", "docProps/core.xml")]));
+    let types = typed(&now, "<Override PartName=\"/docProps/core.xml\" ContentType=\"app/core+xml\"/>");
+    put(&mut now, CONTENT_TYPES, &types);
+    for out in [restored(&old, &ours("One"), &now), merging(&old, &ours("One"), &now)] {
+        assert!(out.parts.alike(&now) && out.own.values().all(|why| *why == Why::Dangling), "{:?}", out.own);
+    }
 }
 
 #[test]

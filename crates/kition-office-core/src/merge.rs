@@ -195,6 +195,8 @@ pub struct Grammar {
     ranges: bool,
     /// Some elements point at others.
     refers: bool,
+    /// Some signs are read as others.
+    likes: bool,
 }
 
 impl Grammar {
@@ -245,7 +247,8 @@ impl Grammar {
         self.each(names, |says| says.sign = Some(""))
     }
     /// Signs the kit reads as another and writes as that: a tab that says where it goes itself.
-    pub fn signs_like(self, names: &'static str, other: &'static str) -> Self {
+    pub fn signs_like(mut self, names: &'static str, other: &'static str) -> Self {
+        self.likes = true;
         self.each(names, |says| (says.sign, says.like) = (Some(""), Some(other)))
     }
     /// Signs that differ by an attribute (the beginning and the end of a field).
@@ -279,8 +282,8 @@ impl Grammar {
         self.each(names, |says| says.identity = Some((child, attribute)))
     }
     /// Elements the kit reads through and writes without where they stand around one `held`, one in the
-    /// other: a content control around a cell, and in it what has the cell. They stay around it, unless
-    /// there are others beside it now.
+    /// other: a content control around a cell, and in it what has the cell. They stay around it while
+    /// there are as many cells beside it, each in its place.
     pub fn around(self, names: &'static str, held: &'static str) -> Self {
         self.each(names, |says| says.around = Some(held))
     }
@@ -812,6 +815,17 @@ fn plain(value: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// What one of the words of a part is.
+#[derive(Clone, Copy, Debug)]
+enum Among {
+    /// A letter, or a thing that is none.
+    Word,
+    /// An element that is a sign, which begins here.
+    Sign(usize),
+    /// The end of what is parted from the rest: a paragraph.
+    End,
+}
+
 /// One of the three writings.
 struct Side<'a> {
     text: &'a str,
@@ -916,6 +930,11 @@ impl<'a> Side<'a> {
     /// Gives the words of the elements between two places to `take`, a letter at a time, with one
     /// sign for each thing that is no text.
     fn words(&self, from: usize, to: usize, take: &mut impl FnMut(u32)) {
+        self.each(from, to, &mut |word, _| take(word));
+    }
+
+    /// The same, each with what it is.
+    fn each(&self, from: usize, to: usize, take: &mut impl FnMut(u32, Among)) {
         // Beyond what a letter can be.
         let sign = |name: &str, more: &str| {
             let mut hash = Quick::default();
@@ -926,7 +945,7 @@ impl<'a> Side<'a> {
         let in_text = |open: &[(&str, Option<&Says>)]| open.last().is_some_and(|(_, says)| says.is_some_and(|says| says.words == Words::Text));
         // How many of the open elements are in one that counts by itself or not at all.
         let mut deaf = 0;
-        for (_, piece) in (Scan { text: self.text, at: from, to }) {
+        for (at, piece) in (Scan { text: self.text, at: from, to }) {
             match piece {
                 Piece::Open { name, attributes, empty } => {
                     if deaf > 0 {
@@ -940,7 +959,7 @@ impl<'a> Side<'a> {
                             continue;
                         }
                         Words::Object => {
-                            take(sign("", ""));
+                            take(sign("", ""), Among::Word);
                             deaf = usize::from(!empty);
                             continue;
                         }
@@ -948,12 +967,12 @@ impl<'a> Side<'a> {
                     }
                     if let Some(by) = says.and_then(|says| says.sign) {
                         let name = says.and_then(|says| says.like).unwrap_or(name);
-                        take(sign(name, Attributes(attributes).find(|one| one.name == by).map_or("", |one| one.value)));
+                        take(sign(name, Attributes(attributes).find(|one| one.name == by).map_or("", |one| one.value)), Among::Sign(at.start));
                     }
                     if !empty {
                         open.push((name, says));
                     } else if says.is_some_and(|says| says.ends) {
-                        take(sign(name, "/"));
+                        take(sign(name, "/"), Among::End);
                     }
                 }
                 Piece::Close if deaf > 0 => deaf -= 1,
@@ -961,11 +980,11 @@ impl<'a> Side<'a> {
                     if let Some((name, Some(says))) = open.pop()
                         && says.ends
                     {
-                        take(sign(name, "/"));
+                        take(sign(name, "/"), Among::End);
                     }
                 }
-                Piece::Text(text) if deaf == 0 && in_text(&open) => letters(text, take),
-                Piece::Verbatim(text) if deaf == 0 && in_text(&open) => text.chars().for_each(|c| take(c as u32)),
+                Piece::Text(text) if deaf == 0 && in_text(&open) => letters(text, &mut |letter| take(letter, Among::Word)),
+                Piece::Verbatim(text) if deaf == 0 && in_text(&open) => text.chars().for_each(|c| take(c as u32, Among::Word)),
                 _ => {}
             }
         }
@@ -994,10 +1013,14 @@ impl<'a> Side<'a> {
         (hash.finish(), count)
     }
 
-    /// All text in an element, that of what counts as one sign too.
+    /// All text in an element, that of what counts as one sign too, and the signs as they are written.
     fn spelled(&self, tag: &Tag<'a>) -> String {
-        let pieces = Scan { text: self.text, at: tag.start, to: tag.end };
-        pieces.filter_map(|(_, piece)| if let Piece::Text(text) | Piece::Verbatim(text) = piece { Some(text) } else { None }).collect()
+        let spelled = |(at, piece): (Range<usize>, Piece<'a>)| match piece {
+            Piece::Text(text) | Piece::Verbatim(text) => Some(text),
+            Piece::Open { name, .. } if self.grammar.of(name).is_some_and(|says| says.sign.is_some()) => Some(&self.text[at]),
+            _ => None,
+        };
+        (Scan { text: self.text, at: tag.start, to: tag.end }).filter_map(spelled).collect()
     }
 }
 
@@ -1351,6 +1374,7 @@ impl<'a> Merge<'a> {
         if kind == Kind::Whole {
             return self.take_all(now, out);
         }
+        let begins = out.len();
         out.push_str(&self.file.text[file.lead..file.start]);
         self.start_tag(file, base, now, out);
         let mut inside = String::new();
@@ -1359,6 +1383,12 @@ impl<'a> Merge<'a> {
         } else {
             self.children(file, base, now, kind, &mut inside);
         }
+        // A paragraph is looked at by itself.
+        let ends = kind == Kind::List && self.grammar.of(file.name).is_some_and(|says| says.ends);
+        if ends && !self.settled(file, base, now, &mut inside) {
+            out.truncate(begins);
+            return self.take_all(now, out);
+        }
         if inside.is_empty() && file.empty() {
             out.push_str("/>");
             return;
@@ -1366,6 +1396,64 @@ impl<'a> Merge<'a> {
         out.push('>');
         out.push_str(&inside);
         self.end_tag(file, out);
+    }
+
+    /// Whether what is `inside` a paragraph now has the words of `now`: all of them where the file and
+    /// the kit's reading of it have the same, else no more or fewer than those two are apart by. A sign
+    /// that the kit wrote as another, and that is as it was, is the file's again. What has paragraphs in
+    /// it was looked at in each.
+    fn settled(&self, file: &Tag<'a>, base: &Tag<'a>, now: &Tag<'a>, inside: &mut String) -> bool {
+        /// The words, and where the signs among them begin. `None` where one of them is an end.
+        fn words(side: &Side<'_>, from: usize, to: usize) -> Option<(Vec<u32>, HashMap<usize, usize>)> {
+            let (mut words, mut signs, mut parted) = (Vec::new(), HashMap::new(), false);
+            side.each(from, to, &mut |word, among| {
+                match among {
+                    Among::Word => {}
+                    Among::Sign(at) => {
+                        signs.insert(words.len(), at);
+                    }
+                    Among::End => parted = true,
+                }
+                words.push(word);
+            });
+            (!parted).then_some((words, signs))
+        }
+        let of = |side: &Side<'a>, tag: &Tag<'a>| words(side, tag.open, tag.close);
+        let merged = words(&Side { text: inside, grammar: self.grammar, leads: None, seen: Rc::default() }, 0, inside.len());
+        let (Some((theirs, there)), Some((was, before)), Some((is, after)), Some((out, own))) =
+            (of(&self.file, file), of(&self.base, base), of(&self.now, now), merged)
+        else {
+            return true;
+        };
+        if out != is {
+            let (apart, more) = (theirs.len() as isize - was.len() as isize, out.len() as isize - is.len() as isize);
+            return theirs != was && (apart.min(0)..=apart.max(0)).contains(&more);
+        }
+        let like = |text: &str, at: usize| {
+            let name = text[at + 1..].split(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>')).next();
+            name.and_then(|name| self.grammar.of(name)).is_some_and(|says| says.like.is_some())
+        };
+        if !self.grammar.likes || !there.values().any(|at| like(self.file.text, *at)) {
+            return true;
+        }
+        let whole = |side: &Side<'a>, at: usize, tag: &Tag<'a>| &side.text[at..end_of(side.text, at, tag.close)];
+        let was_at: HashMap<usize, usize> = common(&was, &is).into_iter().map(|(x, y)| (y, x)).collect();
+        let theirs_at: HashMap<usize, usize> = common(&theirs, &was).into_iter().map(|(i, x)| (x, i)).collect();
+        // The file's sign for the one of `now` that is the word `y`.
+        let sign = |y: &usize| {
+            let x = was_at.get(y)?;
+            let (theirs, was, is) = (*there.get(theirs_at.get(x)?)?, *before.get(x)?, *after.get(y)?);
+            let same = whole(&self.base, was, base) == whole(&self.now, is, now);
+            (same && like(self.file.text, theirs)).then(|| whole(&self.file, theirs, file))
+        };
+        let mut back: Vec<(usize, &str)> = own.iter().filter(|(_, at)| !like(inside, **at)).filter_map(|(y, at)| Some((*at, sign(y)?))).collect();
+        // From the last on, so that the places of the others hold.
+        back.sort_unstable();
+        for (at, sign) in back.into_iter().rev() {
+            let end = end_of(inside, at, inside.len());
+            inside.replace_range(at..end, sign);
+        }
+        true
     }
 
     /// What is left of properties the kit has none of any more: those only the file knows. Nothing
@@ -1548,6 +1636,42 @@ impl<'a> Merge<'a> {
         None
     }
 
+    /// The elements some of the file's children stand around, and those that stand beside them bare:
+    /// each with its place among the children of the three. `None` where none is stood around, or it
+    /// is not certain that each is where it was: they are not as many everywhere, one has other words in
+    /// the file than the kit reads, or what one of them was is in the place of another now.
+    fn placed(&self, lists: &Lists<'a>) -> Option<Vec<Placed<'a>>> {
+        let name = lists.file.iter().find_map(|tag| self.held(tag))?.name;
+        let mut theirs = Vec::new();
+        for (i, tag) in lists.file.iter().enumerate() {
+            let held = if tag.name == name { Some(*tag) } else { self.held(tag) };
+            match held {
+                Some(held) => theirs.push((i, held)),
+                // Two in one, or one in something the grammar does not know.
+                None => {
+                    let mut inside = Scan { text: self.file.text, at: tag.start, to: tag.end };
+                    if inside.any(|(_, piece)| matches!(piece, Piece::Open { name: own, .. } if own == name)) {
+                        return None;
+                    }
+                }
+            }
+        }
+        let of = |list: &[Tag<'a>]| (0..list.len()).filter(|i| list[*i].name == name).collect::<Vec<_>>();
+        let (was, is) = (of(&lists.base), of(&lists.now));
+        if theirs.len() != was.len() || was.len() != is.len() {
+            return None;
+        }
+        let out = theirs.into_iter().zip(was.into_iter().zip(is)).map(|((file, held), (base, now))| Placed { file, held, base, now });
+        let out: Vec<Placed<'a>> = out.collect();
+        if out.iter().any(|one| self.file.letters(&one.held).len() != self.base.letters(&lists.base[one.base]).len()) {
+            return None;
+        }
+        let said = out.iter().map(|one| (self.base.said(&lists.base[one.base]), self.now.said(&lists.now[one.now])));
+        let changed: Vec<(u64, u64)> = said.filter(|(was, is)| was != is).collect();
+        let moved = changed.iter().any(|(was, _)| changed.iter().any(|(_, is)| was == is));
+        (!moved).then_some(out)
+    }
+
     /// An element of the file's around `held`, which the kit had as `base` and has as `now`.
     fn through(&mut self, file: &Tag<'a>, held: &Tag<'a>, base: &Tag<'a>, now: &Tag<'a>, out: &mut String) {
         let text = self.file.text;
@@ -1566,7 +1690,7 @@ impl<'a> Merge<'a> {
     }
 
     /// Which of the file's children stand for which of `base`'s, in order.
-    fn align(&self, lists: &Lists<'a>) -> Vec<Chunk> {
+    fn align(&self, lists: &Lists<'a>, placed: Option<&[Placed<'a>]>) -> Vec<Chunk> {
         let (theirs, was) = (&lists.file, &lists.base);
         // A file that does not tell its paragraphs apart has them told apart by the kit alone.
         let told: HashSet<&str> = theirs.iter().filter(|tag| self.file.identity(tag).is_some()).map(|tag| tag.name).collect();
@@ -1578,7 +1702,8 @@ impl<'a> Merge<'a> {
         let b: Vec<_> = was.iter().map(|tag| key(&self.base, tag)).collect();
         let mut out = Vec::new();
         let (mut i, mut j) = (0, 0);
-        for (x, y) in common(&a, &b) {
+        let sure = placed.map_or_else(|| common(&a, &b), |placed| placed.iter().map(|one| (one.file, one.base)).collect());
+        for (x, y) in sure {
             self.align_by_words(lists, i..x, j..y, &mut out);
             out.push(Chunk { file: x..x + 1, base: y..y + 1 });
             (i, j) = (x + 1, y + 1);
@@ -1813,7 +1938,7 @@ impl<'a> Merge<'a> {
     }
 
     /// What became of each child of `base` in `now`.
-    fn fate(&self, lists: &Lists<'a>) -> Fate {
+    fn fate(&self, lists: &Lists<'a>, placed: Option<&[Placed<'a>]>) -> Fate {
         // Those before and after all that changed are written the same: a number each will do.
         let same = |(was, is): &(&Tag<'a>, &Tag<'a>)| self.literal && self.base.raw(was) == self.now.raw(is);
         let start = lists.base.iter().zip(&lists.now).take_while(same).count();
@@ -1827,16 +1952,17 @@ impl<'a> Merge<'a> {
             Fate { to: vec![None; was.len()], from: vec![None; is.len()], same: vec![false; was.len()], moved: HashMap::new(), is: Vec::new() };
         let mut pairs = Vec::new();
         let (mut i, mut j) = (0, 0);
-        for (x, y) in common(&was, &is) {
+        let sure = placed.map_or_else(|| common(&was, &is), |placed| placed.iter().map(|one| (one.base, one.now)).collect());
+        for (x, y) in sure {
             self.pair(lists, i..x, j..y, &mut pairs);
             pairs.push((x, y));
-            out.same[x] = true;
             (i, j) = (x + 1, y + 1);
         }
         self.pair(lists, i..was.len(), j..is.len(), &mut pairs);
         for (x, y) in pairs {
             out.to[x] = Some(y);
             out.from[y] = Some(x);
+            out.same[x] = was[x] == is[y];
         }
         out.moved = was.into_iter().enumerate().filter(|(x, _)| out.to[*x].is_none()).map(|(x, said)| (said, x)).collect();
         out.is = is;
@@ -1846,8 +1972,9 @@ impl<'a> Merge<'a> {
     /// Children that follow one another.
     fn list(&mut self, lists: &Lists<'a>, out: &mut String) {
         let (theirs, was, is) = (&lists.file, &lists.base, &lists.now);
-        let mut fate = self.fate(lists);
-        let chunks = self.align(lists);
+        let placed = self.placed(lists);
+        let mut fate = self.fate(lists, placed.as_deref());
+        let chunks = self.align(lists, placed.as_deref());
         // Where the file has each child of `base`, and what it alone has before each and at the end.
         let mut of: Vec<Option<&Chunk>> = vec![None; was.len()];
         let mut alone: Vec<Vec<usize>> = vec![Vec::new(); was.len() + 1];
@@ -1913,8 +2040,8 @@ impl<'a> Merge<'a> {
                         written = Some(chunk.base.start);
                         self.keep(&theirs[chunk.file.clone()], out);
                     } else if let Some(i) = one(x) {
-                        match self.held(&theirs[i]).filter(|held| held.name == tag.name && in_place(held.name, was, x, is, y)) {
-                            Some(held) => self.through(&theirs[i], &held, &was[x], tag, out),
+                        match placed.iter().flatten().find(|one| one.file == i).filter(|one| one.held.start != theirs[i].start) {
+                            Some(one) => self.through(&theirs[i], &one.held, &was[x], tag, out),
                             None => self.element(&theirs[i], &was[x], tag, out),
                         }
                     } else {
@@ -1948,11 +2075,14 @@ impl<'a> Merge<'a> {
     }
 }
 
-/// Whether there are as many called `name` in both lists, and the one at `x` is the same of them as
-/// the one at `y`: none came, went or moved.
-fn in_place(name: &str, was: &[Tag<'_>], x: usize, is: &[Tag<'_>], y: usize) -> bool {
-    let count = |list: &[Tag<'_>]| list.iter().filter(|tag| tag.name == name).count();
-    was[x].name == name && count(was) == count(is) && count(&was[..x]) == count(&is[..y])
+/// One of several elements that are each where they were, some of them in another of the file's.
+struct Placed<'a> {
+    /// Which child of the file's it is, or is in.
+    file: usize,
+    held: Tag<'a>,
+    /// Which child it is of the kit's two writings.
+    base: usize,
+    now: usize,
 }
 
 /// What became of the children of `base` in `now`.

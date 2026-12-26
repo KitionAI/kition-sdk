@@ -40,7 +40,7 @@ use std::io::{Cursor, Write as _};
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::merge::{Grammar, Leads, elements_in, merge, said_ids};
+use crate::merge::{Grammar, Leads, Tag, elements_in, merge, said_ids};
 use crate::xml::{self, Element, Node};
 
 const CONTENT_TYPES: &str = "[Content_Types].xml";
@@ -534,7 +534,7 @@ impl Restored {
                 let Some(others) = others else {
                     self.parts.put(&data, bytes);
                     if self.kept.remove(&data) {
-                        self.merged.insert(data);
+                        self.own.insert(data, Why::Relationships);
                     }
                     continue;
                 };
@@ -1402,12 +1402,16 @@ impl Package<'_> {
     }
 }
 
+/// What the extension with it is called.
+const DIAGRAM: &str = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+
 /// Where the data of a diagram names the drawing kept with it (`dsp:dataModelExt`, `relId`).
 fn drawing_said(data: &str) -> Option<Range<usize>> {
     let mut found = elements_in(data, 0..data.len());
     for name in ["extLst", "ext", "dataModelExt"] {
         let inside = found.iter().flat_map(|one| elements_in(data, one.inside()));
-        found = inside.filter(|one| one.name.rsplit(':').next() == Some(name)).collect();
+        let known = |one: &Tag<'_>| name != "ext" || one.attribute("uri") == Some(DIAGRAM);
+        found = inside.filter(|one| one.name.rsplit(':').next() == Some(name) && known(one)).collect();
     }
     let said = found.first()?.attribute("relId")?;
     let start = said.as_ptr() as usize - data.as_ptr() as usize;

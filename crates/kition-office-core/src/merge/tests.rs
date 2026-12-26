@@ -645,6 +645,10 @@ fn nothing_is_put_around_a_cell_that_did_not_stand_in_it() {
     let own = rows(&["A", "A"]).replacen("<w:tr>", "<w:sdt><w:sdtContent><w:tr>", 1).replacen("</w:tr>", "</w:tr></w:sdtContent></w:sdt>", 1);
     let bold = |text: &str| text.replacen("<w:t>", "<w:rPr><w:b/></w:rPr><w:t>", 1);
     assert_eq!(merged(&own, &own, &bold(&own)), bold(&own));
+    // The file has one more, which the kit joined with the first: which is which is not certain.
+    let joined = row(&[own_cell("A1"), control("", &own_cell("")), control("", &own_cell(""))]);
+    let out = merged(&joined, &kit(&["A1", ""]), &kit(&["A1", "1200"]));
+    assert!(!out.contains(&control("", &own_cell("1200"))) && out.contains(&cell("1200")), "{out}");
     // It is around two cells, or brings a namespace.
     let two = row(&[control("", &(own_cell("A1") + &own_cell("B2"))), own_cell("C3")]);
     let other = file.replace("<w:sdtPr>", "<w:sdtPr xmlns:q=\"W\">");
@@ -670,15 +674,63 @@ fn a_sign_the_kit_writes_as_another_is_written_once() {
 }
 
 #[test]
+fn a_cell_among_others_like_it_is_told_by_its_place() {
+    let kit = |texts: [&str; 3]| row(&texts.map(cell));
+    // The kit reads the file's tab as its own, so the second cell alone is written the same.
+    let tab = |cell: String, name: &str| cell.replace("<w:t>", &format!("<w:{name}/><w:t>"));
+    let own = |text| tab(own_cell(text), "ptab");
+    let file = row(&[control("", &own("A")), own("A"), control("<w:hint/>", &own("A"))]);
+    let (base, now) = (tab(kit(["A", "A", "A"]), "tab"), tab(kit(["A", "A", "B"]), "tab"));
+    assert_eq!(merged(&file, &base, &now), row(&[control("", &own("A")), own("A"), control("", &own("B"))]));
+    // Another sign of one kind in the place of a hint fills it in.
+    let sign = |cell: String, name: &str| cell.replace("<w:t></w:t>", &format!("<w:{name}/>"));
+    let file = row(&[control("<w:hint/>", &sign(own_cell(""), "tab")), own_cell("End")]);
+    let kit = |name: &str| row(&[sign(cell(""), name), cell("End")]);
+    let filled = row(&[control("", &sign(own_cell(""), "tab w:to=\"9\"")), own_cell("End")]);
+    assert_eq!(merged(&file, &kit("tab"), &kit("tab w:to=\"9\"")), filled);
+}
+
+#[test]
+fn a_sign_of_the_files_own_stays_beside_words_that_changed() {
+    let run = |inside: &str| format!("<w:r>{inside}</w:r>");
+    let middle = run("<w:rPr><w:i/></w:rPr><w:t>Middle</w:t>");
+    let own = "<w:ptab w:to=\"margin\"/>";
+    let file = |words: &str| format!("<w:p>{}{}{middle}</w:p>", run(&format!("<w:t>{words}</w:t>")), run(own));
+    let kit = |words: &str, tab: &str| format!("<w:p>{}{middle}</w:p>", run(&format!("<w:t>{words}</w:t>{tab}")));
+    let base = kit("Left", "<w:tab/>");
+    assert_eq!(merged(&file("Left"), &base, &kit("Other", "<w:tab/>")), kit("Other", own));
+    // One more beside it is the kit's.
+    assert_eq!(merged(&file("Left"), &base, &kit("Other", "<w:tab/><w:tab/>")).matches(own).count(), 1);
+    // One that says something else now is no more the file's.
+    assert_eq!(merged(&file("Left"), &base, &kit("Other", "<w:tab w:to=\"9\"/>")), kit("Other", "<w:tab w:to=\"9\"/>"));
+}
+
+#[test]
+fn a_paragraph_with_a_word_twice_is_left_to_the_kit() {
+    // The kit reads a sign of the file's as a letter, and a sign elsewhere as several words, so the
+    // parts do not have as many words.
+    let elsewhere = |words: &str| format!("<w:p><w:r>{words}</w:r></w:p>");
+    let price = |text: &str, more: &str| format!("<w:p><w:r><w:t>{text}</w:t>{more}</w:r></w:p>");
+    let one = "<w:p w:rsid=\"1\"><w:r><w:t>One</w:t></w:r></w:p>";
+    let file = price("Cost", "<w:drawing/>") + &elsewhere("<w:tab/>") + one;
+    let kit = |text: &str| price(text, "") + &elsewhere("<w:t>page</w:t>") + "<w:p><w:r><w:t>One</w:t></w:r></w:p>";
+    assert_eq!(merged(&file, &kit("Cost$"), &kit("Price$")), price("Price$", "") + &elsewhere("<w:tab/>") + one);
+}
+
+#[test]
 fn a_part_with_more_words_than_the_kit_has_is_left_to_it() {
     // The grammar does not know the file's sign for the kit's: they are as many, and not the same.
-    let grammar = grammar().signs("w:cr w:br");
     let part = |runs: &str| document(&format!("<w:p>{runs}</w:p>"));
     let file = part("<w:r><w:t>Cost</w:t></w:r><w:r><w:cr/></w:r>");
     let base = part("<w:r><w:t>Cost</w:t><w:br/></w:r>");
     let now = part("<w:r><w:rPr><w:b/></w:rPr><w:t>Cost</w:t></w:r><w:r><w:br/></w:r>");
     let none = Leads::new();
-    assert_eq!(merge(&file, &base, &now, [&none, &none, &none], &grammar), Err(Odd::Words));
+    let merge = |grammar: &Grammar| merge(&file, &base, &now, [&none, &none, &none], grammar);
+    // The paragraph alone is the kit's.
+    assert_eq!(merge(&grammar().signs("w:cr w:br")).map(|out| out.text), Ok(now.clone()));
+    // Where nothing parts one from the next, the whole part is.
+    let plain = Grammar::new().lists("w:document w:body w:p w:r").text("w:t").signs("w:cr w:br").props("w:rPr").silent("w:rPr").single("w:rPr");
+    assert_eq!(merge(&plain.head("w:r", "w:rPr")), Err(Odd::Words));
 }
 
 #[test]
