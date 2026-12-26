@@ -60,7 +60,7 @@ path, with another for calls that name no path. Each process has two connections
 answers the kit's `storage.*` and `history.readBlob` requests from the workspace, and `agent`, on
 which the agent's calls run and which offers the kit no host services, so the kit itself knows the
 caller is an agent. The kit never sees a path: the manager gives it a handle for each file.
-`--sandbox` runs each kit process under the platform's sandbox, and none where there is no sandbox.
+`--sandbox` runs each kit process under the platform's sandbox and refuses to start without one.
 
 An MCP connection is one agent, named by `mcp::Session` on `initialize` from `clientInfo.name`
 and a suffix; that name is the author of its writes in the revision journal.
