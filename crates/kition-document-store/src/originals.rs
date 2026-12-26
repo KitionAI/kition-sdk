@@ -26,8 +26,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::hashes::file_hash;
 use crate::lock::FileLock;
-use crate::recognize::hash_file;
 use crate::safety::{assert_safe, invalid, read_confined, sync_directory, write_atomically};
 use crate::{damaged, file_stamp, now_ms};
 
@@ -114,7 +114,7 @@ impl Originals {
         let taken = folder.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
         let kept = (|| {
             take(file, &taken)?;
-            let (sha256, size) = hash_file(&taken)?;
+            let (sha256, size) = file_hash(&taken)?;
             if list.written.as_ref().is_some_and(|written| written.sha256 == sha256) || list.kept.iter().any(|kept| kept.sha256 == sha256) {
                 return Ok(());
             }
@@ -140,7 +140,7 @@ impl Originals {
     /// Records `file` as Kition's own, just after a save wrote it.
     pub fn written(&self, file: &Path) -> io::Result<()> {
         let stamp = file_stamp(&fs::metadata(file)?);
-        let (sha256, size) = hash_file(file)?;
+        let (sha256, size) = file_hash(file)?;
         // Another program wrote it since: not ours.
         if file_stamp(&fs::metadata(file)?) != stamp {
             return Ok(());
@@ -164,7 +164,7 @@ impl Originals {
         }
         let kept = assert_safe(&self.root, &self.folder()?.join(sha256), false)?;
         let mut file = fs::OpenOptions::new().write(true).create_new(true).open(target)?;
-        let copied = io::copy(&mut fs::File::open(&kept)?, &mut file).and_then(|_| crate::safety::sync_file(&file)).and_then(|()| hash_file(target));
+        let copied = io::copy(&mut fs::File::open(&kept)?, &mut file).and_then(|_| crate::safety::sync_file(&file)).and_then(|()| file_hash(target));
         drop(file);
         match copied {
             Ok((copy, _)) if copy == sha256 => Ok(()),

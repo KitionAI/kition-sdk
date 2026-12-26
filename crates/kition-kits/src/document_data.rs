@@ -58,7 +58,6 @@ use kition_kdm::comments_part::{self, CommentsRole, KitionComments};
 use kition_kit_host::ClientError;
 use kition_kit_process_protocol::{CommandsExecuteParams, ErrorReason, Origin, RpcError, base64};
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
 use crate::definitions::KitDefinition;
 use crate::manager::{Caller, KitManager, RunningKit};
@@ -563,14 +562,14 @@ fn write(
 }
 
 fn file_sha256(path: &Path) -> Option<String> {
-    let bytes = std::fs::read(path).ok()?;
-    Some(hex::encode(Sha256::digest(&bytes)))
+    kition_document_store::file_hash(path).ok().map(|(sha256, _)| sha256)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use kition_document_store::Entry;
+    use sha2::{Digest, Sha256};
 
     fn ok<T>(result: std::io::Result<T>) -> T {
         result.unwrap_or_else(|error| panic!("{error}"))

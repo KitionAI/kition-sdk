@@ -2397,6 +2397,7 @@ features:
     status: has
     paths:
       - crates/kition-document-store/src/originals.rs
+      - crates/kition-document-store/src/hashes.rs
       - crates/kition-kits/src/originals.rs
       - crates/kition-kits/src/manager.rs
       - crates/kition-kit-host/src/files.rs
@@ -2408,6 +2409,7 @@ features:
       - regressions/issue-save-beside-another-program
       - regressions/issue-open-file-moved-or-deleted
       - regressions/issue-space-around-name
+      - regressions/issue-file-hashed-once
     since: "2026-12-25"
   - id: sdk.host.document-text
     title: Kits answer file.text with their words in reading order within a limit, so hosts index words outside the object model (KitText 1.0)

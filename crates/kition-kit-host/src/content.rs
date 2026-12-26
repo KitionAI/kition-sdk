@@ -59,7 +59,7 @@ impl Passed {
         self.size += bytes.len() as u64;
     }
 
-    fn content(&self) -> Content {
+    pub(crate) fn content(&self) -> Content {
         Content { sha256: hex::encode(self.hash.clone().finalize()), size: self.size }
     }
 }

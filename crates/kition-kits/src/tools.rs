@@ -5366,8 +5366,7 @@ async fn create(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -
         None => kits.create_at(Caller::Agent, &path, options).await?,
     };
     let written = view.path.clone().unwrap_or(path);
-    let mut output =
-        json!({ "files": [{ "path": written, "version": file_sha256(kits, &written), "created": true }], "document": document_summary_json(&view) });
+    let mut output = json!({ "files": [{ "path": written, "version": kits.file_sha256(&written).await, "created": true }], "document": document_summary_json(&view) });
     // The first edit can use the newly created file as its basis. Track the actual name chosen
     // by create_at, including a collision suffix, so the editor can take over this journal.
     let file = kits.resolve(&written)?;
@@ -5999,7 +5998,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         dirty: unkept,
         version: if unkept { document_version(kits, &view).await } else { None },
         // Only a clean document is put back by its file: one with unsaved edits never uses it.
-        file: if unkept { None } else { file_sha256(kits, &path) },
+        file: if unkept { None } else { kits.file_sha256(&path).await },
         incarnation: kits.current_incarnation(&view.document_id).await,
     };
     // The kit's selection and current part before the call, put back after it.
@@ -6099,7 +6098,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     if save && view.dirty {
         // The file as the call began on it when that was read (a clean document): read once. A file
         // that changed since reads as changed after a failed save, which is reported as not known.
-        let before_save = if was.dirty { file_sha256(kits, &path) } else { was.file.clone() };
+        let before_save = if was.dirty { kits.file_sha256(&path).await } else { was.file.clone() };
         match kits.save_checked(Caller::Agent, view.kit_id, &view.document_id).await {
             Ok(saved_view) if was.is_still(kits, &saved_view).await => view = saved_view,
             // The kit stopped around the save, and the document that answers now is the file opened
@@ -6120,7 +6119,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
             // read): the write may have happened. Nothing is rolled back (the steps may be in the
             // file), whether it was saved is not known, and the call is not to be retried (the steps
             // would run twice).
-            Err(SaveFailure::NotSaved(error)) if before_save.is_none() || file_sha256(kits, &path) != before_save => {
+            Err(SaveFailure::NotSaved(error)) if before_save.is_none() || kits.file_sha256(&path).await != before_save => {
                 let ran = done.len();
                 let mut failure = KitToolError::from(error).context(&format!(
                     "saving `{path}` failed, and whether its file was written with the {ran} step(s) is not known (the file is not as it was before the save): "
@@ -6613,11 +6612,6 @@ impl Was {
     }
 }
 
-/// The SHA-256 of the workspace file `path` now; `None` when it does not read.
-fn file_sha256(kits: &KitManager, path: &str) -> Option<String> {
-    std::fs::read(kits.resolve(path).ok()?).ok().map(|bytes| drafts::sha256(&bytes))
-}
-
 /// The document's version (`model.version`), when the kit can say it.
 async fn document_version(kits: &KitManager, view: &DocumentView) -> Option<String> {
     let answer = kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.version", Map::new()).await.ok()?;
@@ -6748,8 +6742,8 @@ fn no_undo_outcome(stopped: Option<String>, now: DocumentView, same_document: bo
 
 /// A document that was clean is back when it is clean again and its file is the one the call began
 /// on; when the file changed (or does not read), whether the steps are gone is not known.
-fn clean_back(kits: &KitManager, path: &str, was: &Was, latest: DocumentView) -> Restored {
-    if was.file.is_some() && file_sha256(kits, path) == was.file {
+async fn clean_back(kits: &KitManager, path: &str, was: &Was, latest: DocumentView) -> Restored {
+    if was.file.is_some() && kits.file_sha256(path).await == was.file {
         Restored::Back(latest)
     } else {
         Restored::Unknown(format!("`{path}` is not the file the call began on"), latest)
@@ -6772,7 +6766,7 @@ async fn restore(kits: &KitManager, path: &str, view: &DocumentView, was: &Was, 
     };
     let changed = done.iter().filter(|step| step.get("changed") != Some(&Value::Bool(false))).count();
     if !was.dirty && !now.dirty && changed == 0 {
-        return clean_back(kits, path, was, now);
+        return clean_back(kits, path, was, now).await;
     }
     // A host's system steps are in no undo history: a document that was clean is read again from
     // its file; one with unsaved edits keeps the steps (undoing the agents' scope would take
@@ -6797,7 +6791,7 @@ async fn restore(kits: &KitManager, path: &str, view: &DocumentView, was: &Was, 
             None => kits.document(Caller::Agent, view.kit_id, &view.document_id).await.ok(),
         };
         if let Some(latest) = latest.filter(|latest| !latest.dirty) {
-            return clean_back(kits, path, was, latest);
+            return clean_back(kits, path, was, latest).await;
         }
     }
     if let Err(error) = kits.close(view.kit_id, &view.document_id, true).await {
@@ -6808,7 +6802,7 @@ async fn restore(kits: &KitManager, path: &str, view: &DocumentView, was: &Was, 
         return Restored::Unknown(format!("{} of the {changed} undo(s) were made, then closing the document failed: {error}", undone.made), latest);
     }
     match kits.open(Caller::Agent, path).await {
-        Ok(now) => clean_back(kits, path, was, now),
+        Ok(now) => clean_back(kits, path, was, now).await,
         Err(error) => Restored::Discarded(error.to_string()),
     }
 }

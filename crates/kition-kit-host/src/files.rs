@@ -481,10 +481,18 @@ impl Session {
 pub trait Commits: Send + Sync {
     /// The kit is about to replace `file`, which is still as it was.
     fn replacing(&self, file: &Path);
-    /// The kit replaced `file`.
-    fn replaced(&self, file: &Path);
-    /// The kit made the new file `file`.
-    fn made(&self, file: &Path);
+    /// The kit replaced `file` with what it `wrote`.
+    fn replaced(&self, file: &Path, wrote: &Wrote);
+    /// The kit made the new file `file` of what it `wrote`.
+    fn made(&self, file: &Path, wrote: &Wrote);
+}
+
+/// What a save wrote, so nothing is read again to know it.
+pub struct Wrote {
+    /// The file before it was moved into place: another program may have saved over it since.
+    pub file: std::fs::Metadata,
+    /// The SHA-256 of its bytes, lower-case hex.
+    pub sha256: String,
 }
 
 /// The grant table of one workspace. Its sessions end with the runtime.
@@ -1556,10 +1564,11 @@ fn commit(
             as_read()?;
         }
         std::fs::rename(&staged, &real).map_err(io)?;
+        let sha256 = passed.content().sha256;
         let version = finish(grant, &real, &written, passed);
         real.parent().into_iter().for_each(sync_folder);
         if let Some(commits) = commits {
-            commits.replaced(&real);
+            commits.replaced(&real, &Wrote { file: written, sha256 });
         }
         return Ok(version);
     }
@@ -1567,9 +1576,10 @@ fn commit(
         match place_new(staged.as_ref(), &grant.path) {
             Ok(()) => {
                 let made = grant.path.clone();
+                let sha256 = passed.content().sha256;
                 let version = finish(grant, &made, &written, passed);
                 if let Some(commits) = commits {
-                    commits.made(&grant.path);
+                    commits.made(&grant.path, &Wrote { file: written, sha256 });
                 }
                 return Ok(version);
             }
@@ -1713,8 +1723,8 @@ mod tests {
             fn replacing(&self, file: &Path) {
                 std::fs::write(file, b"saved by another program").unwrap();
             }
-            fn replaced(&self, _: &Path) {}
-            fn made(&self, _: &Path) {}
+            fn replaced(&self, _: &Path, _: &Wrote) {}
+            fn made(&self, _: &Path, _: &Wrote) {}
         }
         let dir = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(dir.path()).unwrap();
@@ -1737,11 +1747,11 @@ mod tests {
         struct After;
         impl Commits for After {
             fn replacing(&self, _: &Path) {}
-            fn replaced(&self, file: &Path) {
+            fn replaced(&self, file: &Path, _: &Wrote) {
                 std::fs::write(file, b"saved by another program").unwrap();
             }
-            fn made(&self, file: &Path) {
-                self.replaced(file);
+            fn made(&self, file: &Path, wrote: &Wrote) {
+                self.replaced(file, wrote);
             }
         }
         let dir = tempfile::tempdir().unwrap();
