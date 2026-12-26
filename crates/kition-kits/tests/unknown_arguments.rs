@@ -125,6 +125,14 @@ async fn a_misspelt_argument_changes_and_reads_nothing() {
             assert_eq!(refused["code"], "invalid-params", "{refused}");
         }
     }
+    // And one that leads out of the workspace is not a wrong word but a file no one may have (KHP A29).
+    for path in ["../a.ukmiss", "sub/../../a.ukmiss", "./../missing.ukmiss"] {
+        for tool in ["ukmiss_run", "ukmiss_inspect", "kit_run"] {
+            let steps = if tool == "ukmiss_inspect" { json!({ "path": path }) } else { json!({ "path": path, "steps": [step] }) };
+            let refused = f.call(tool, steps).await.unwrap_err();
+            assert_eq!(refused["code"], "not-allowed", "{tool} {path}: {refused}");
+        }
+    }
     assert_eq!(std::fs::read_to_string(f.file("a.ukmiss")).unwrap(), "hello");
 
     // `ids` is no argument of a query, which answered the whole root object for it.

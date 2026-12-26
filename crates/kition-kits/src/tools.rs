@@ -5893,12 +5893,30 @@ fn refuse_unknown_arguments(kit: &'static KitDefinition, name: &str, action: Act
     Err(KitToolError::invalid(format!("{}. Nothing was run.", kition_kit::schema::unoffered_member(name, unknown, &taken, None))))
 }
 
+/// Whether the `..` parts of `path`, a path from the workspace folder, lead above that folder.
+fn leads_out(path: &str) -> bool {
+    let mut depth = 0_usize;
+    path.split(['/', '\\']).any(|part| {
+        match part {
+            "" | "." => {}
+            ".." if depth == 0 => return true,
+            ".." => depth -= 1,
+            _ => depth += 1,
+        }
+        false
+    })
+}
+
 /// Refuses, before anything runs, a value the call would read as left out or as another document:
 /// a yes or no that is neither (`"draft": "true"` edited the file itself, `"save": "false"` saved it),
 /// and a path with a `.` or `..` part, which the open editor's document was found by though the
 /// document's queue, its required `basis` and its undo owners are kept by its workspace path.
 fn refuse_malformed_arguments(kit: &'static KitDefinition, action: Action, input: &Value) -> Result<(), KitToolError> {
     let path = text_field(input, "path");
+    // One that leads out of the workspace is refused as every file outside it is (KHP A29).
+    if leads_out(&path) {
+        return Err(KitError::NotAllowed(format!("`{path}` is outside the workspace")).into());
+    }
     if path.split(['/', '\\']).any(|part| matches!(part, "." | "..")) {
         return Err(KitToolError::invalid(format!(
             "`path` is the file's path from the workspace folder, with no `.` or `..` part, not `{path}`. Nothing was run."
