@@ -156,13 +156,9 @@ fn broadcast_wav_time_reference() {
     assert_eq!(src.info().container, "Broadcast WAV");
     assert_eq!(src.info().start_timecode, Some(86_400));
     // ffprobe agrees on the time reference
-    if let Some(fp) = kition_media_testkit::ffprobe() {
-        let o = std::process::Command::new(fp)
-            .args(["-v", "error", "-show_entries", "format_tags=time_reference", "-of", "csv=p=0"])
-            .arg(&f)
-            .output()
-            .unwrap();
-        assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), tr);
+    let args = ["-show_entries", "format_tags=time_reference", "-of", "csv=p=0"];
+    if let Some(said) = kition_media_testkit::ffprobe_says("Broadcast WAV time reference", &args, &f) {
+        assert_eq!(said, tr);
     }
     // samples are exact
     let want = ffmpeg_audio_f32(&ff, &f, &[]);

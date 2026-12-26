@@ -149,17 +149,13 @@ pub const TOL_MAX: u8 = 4;
 pub const MIN_PSNR: f64 = 58.0;
 pub const MAX_DIFFERING: f64 = 0.03;
 
-/// Per displayed frame: (pict_type, interlaced_frame, top_field_first) from ffprobe.
+/// Per displayed frame: (pict_type, interlaced_frame, top_field_first) from ffprobe; `None` after
+/// printing `SKIPPED` when there is no ffprobe.
 fn ffprobe_frames(file: &std::path::Path) -> Option<Vec<(String, bool, bool)>> {
-    let fp = kition_media_testkit::ffprobe()?;
-    let o = std::process::Command::new(fp)
-        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "frame=pict_type,interlaced_frame,top_field_first", "-of", "csv=p=0"])
-        .arg(file)
-        .output()
-        .ok()?;
+    let args = ["-select_streams", "v:0", "-show_entries", "frame=pict_type,interlaced_frame,top_field_first", "-of", "csv=p=0"];
+    let said = kition_media_testkit::ffprobe_says("mpeg2v display order", &args, file)?;
     Some(
-        String::from_utf8_lossy(&o.stdout)
-            .lines()
+        said.lines()
             .filter(|l| !l.is_empty())
             .map(|l| {
                 let v: Vec<&str> = l.split(',').collect();

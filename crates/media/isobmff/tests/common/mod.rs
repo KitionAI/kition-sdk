@@ -6,15 +6,6 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Find a tool silently (see `kition_media_testkit::oracle`).
-pub fn tool(name: &str) -> Option<PathBuf> {
-    match name {
-        "ffmpeg" => kition_media_testkit::ffmpeg(),
-        "ffprobe" => kition_media_testkit::ffprobe(),
-        _ => kition_media_testkit::oracle::find_tool(name),
-    }
-}
-
 /// ffmpeg, or `None` after printing `SKIPPED` (a failure with `KITION_MEDIA_REQUIRE_ORACLES=1`).
 pub fn ffmpeg() -> Option<PathBuf> {
     kition_media_testkit::ffmpeg_or_skip("isobmff oracle")
@@ -213,11 +204,11 @@ pub fn all_fixture_names() -> Vec<&'static str> {
     v
 }
 
-/// What ffprobe says of a file; None when there is no ffprobe. A file it cannot read is a failure.
+/// What ffprobe says of a file; `None` after printing `SKIPPED` when there is no ffprobe. A file it
+/// cannot read is a failure.
 pub fn probe_json(path: &Path, what: &[&str]) -> Option<Value> {
-    let run = Command::new(tool("ffprobe")?).args(["-v", "error", "-of", "json"]).args(what).arg(path).output().expect("run ffprobe");
-    assert!(run.status.success(), "ffprobe {}: {}", path.display(), String::from_utf8_lossy(&run.stderr));
-    Some(serde_json::from_slice(&run.stdout).expect("ffprobe writes JSON"))
+    let said = kition_media_testkit::ffprobe_says("isobmff oracle", &[["-of", "json"].as_slice(), what].concat(), path)?;
+    Some(serde_json::from_str(&said).expect("ffprobe writes JSON"))
 }
 
 pub fn packets(path: &Path) -> Vec<Value> {
@@ -246,7 +237,7 @@ pub fn int(v: &Value) -> Option<i64> {
 
 /// Decode a file with ffmpeg to the null muxer; returns stderr (empty on success).
 pub fn ffmpeg_decode_errors(path: &Path) -> Option<String> {
-    let ff = tool("ffmpeg")?;
+    let ff = ffmpeg()?;
     let o = Command::new(ff).args(["-v", "error", "-nostdin", "-i"]).arg(path).args(["-f", "null", "-"]).output().ok()?;
     let mut s = String::from_utf8_lossy(&o.stderr).into_owned();
     if !o.status.success() {
