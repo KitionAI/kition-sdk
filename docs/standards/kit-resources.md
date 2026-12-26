@@ -115,10 +115,7 @@ fn add_package_resource(path: &str, bytes: Vec<u8>) -> bool {
 
 ## Departures today
 
-- **Photo's Type tool** (RS9): the page itself reads the families it offers beside the engine's own
-  (`web/src/fonts`, families its lock lists) and gives them to the engine
-  with a call of its own, so a document that uses one is drawn in it only where the page has read
-  it. The engine should know these families and name their files.
+None.
 
 ## Changes
 
