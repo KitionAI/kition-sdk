@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-aac-edit-of-whole-frames
+feature: sdk.media.codecs
+intent: >-
+  AAC sound is written into an MP4 with the edit list it was asked for: past the priming to the end of the media,
+  padding included, or as long as the sound itself. The comparison with ffmpeg failed from ffmpeg 9.1 on, whose own
+  files keep the last AAC frame whole and cut its padding in the edit list alone, and CI had no ffmpeg to say so.
+layer: gate
+dimension: conversion
+source: { kind: probe, from: "two seconds of a tone written by ffmpeg 9.0 and 9.1", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-isobmff, test: roundtrip, filter: an_edit_is_as_long_as_the_sound_it_was_asked_for }
+  - cargo-test: { package: kition-media-isobmff, test: oracle_mux, filter: aac_priming_edit }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 600

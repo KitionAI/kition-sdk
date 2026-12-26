@@ -23,6 +23,16 @@ jobs:
       - run: cargo build -p kition-kit-mock
       # Every crate's tests run to the end, so one run shows every failure.
       - run: cargo test --no-fail-fast
+      # The runner has no ffmpeg, and without it the tests that compare with it print SKIPPED and
+      # pass. The MP4 reader and writer are compared here, and a skip is a failure.
+      - name: Compare MP4 files with ffmpeg
+        env:
+          KITION_MEDIA_REQUIRE_ORACLES: '1'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -1
+          cargo test -p kition-media-isobmff --test oracle_demux --test oracle_mux
       # A kit without its own wasm-bindgen must build: the export macro brings it.
       - run: cargo build -p grid-kit --target wasm32-unknown-unknown
       # The KDM runs inside kits' WebAssembly engines in the browser.

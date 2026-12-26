@@ -221,3 +221,23 @@ fn all_empty_samples_roundtrip() {
         assert!(f.tracks[0].samples.iter().all(|s| s.size == 0));
     }
 }
+
+/// An AAC encoder starts with a frame that is no sound (1024 samples of priming) and fills the last
+/// one up: two seconds are 95 whole frames, 256 samples more than the sound. The edit list says what
+/// is played. `media_start` skips the priming and plays all that follows; an edit of the sound's own
+/// length leaves the padding out too. Durations are in the movie's milliseconds, rounded down.
+#[test]
+fn an_edit_is_as_long_as_the_sound_it_was_asked_for() {
+    let written = |edits: Vec<Edit>, media_start: Option<i64>| {
+        let mut w = Mp4Writer::new(Cursor::new(Vec::new()), WriterOptions::new(Brand::Mp4)).unwrap();
+        let t = w.add_track(TrackConfig { edits, media_start, ..TrackConfig::new(entry(2), 48_000) }).unwrap();
+        for i in 0..95 {
+            w.write_sample(t, WriteSample { data: &payload(0, i, 200), duration: 1024, composition_offset: 0, is_sync: true }).unwrap();
+        }
+        let f = open(w.finish().unwrap().into_inner().as_slice()).unwrap();
+        (f.duration, f.tracks[0].duration, f.tracks[0].edits.clone(), f.tracks[0].edit_offset)
+    };
+    let edit = |segment_duration| Edit { segment_duration, media_time: 1024, media_rate: 0x10000 };
+    assert_eq!(written(Vec::new(), Some(1024)), (2005, 97_280, vec![edit(2005)], -1024), "to the end of the media, 96,256 samples");
+    assert_eq!(written(vec![edit(2000)], None), (2000, 97_280, vec![edit(2000)], -1024), "the 96,000 samples of the sound");
+}
