@@ -226,6 +226,23 @@ fn aac_priming_edit() {
     decode_clean(&out);
     let pk = packets(&out);
     assert_eq!(int(&pk[0]["pts"]), Some(-1024));
+    // `media_start` plays the media to its end, in the movie's milliseconds. The source may play less:
+    // from ffmpeg 9.1 on, its last frame keeps its whole length and the edit list alone cuts the padding.
+    let rest = t.samples.iter().map(|s| i64::from(s.duration)).sum::<i64>() - 1024;
+    let millisecond = i64::from(t.timescale) / 1000;
+    assert_eq!(int(&streams(&out)[0]["duration_ts"]), Some(rest / millisecond * millisecond));
+
+    // With the source's own edit list the file is as long as the source.
+    let options = WriterOptions { movie_timescale: f.timescale, ..WriterOptions::new(Brand::Mp4) };
+    let mut w = Mp4Writer::new(Cursor::new(Vec::new()), options).unwrap();
+    let k = w.add_track(track_config(&f, t, true)).unwrap();
+    for (i, s) in t.samples.iter().enumerate() {
+        let d = f.read_sample(data.as_slice(), 0, i).unwrap();
+        w.write_sample(k, WriteSample { data: &d, duration: s.duration, composition_offset: 0, is_sync: true }).unwrap();
+    }
+    let out = out_dir().join("aac_edits.mp4");
+    std::fs::write(&out, w.finish().unwrap().into_inner()).unwrap();
+    decode_clean(&out);
     assert_eq!(int(&streams(&out)[0]["duration_ts"]), int(&streams(&src)[0]["duration_ts"]));
 }
 
