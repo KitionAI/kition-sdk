@@ -12,7 +12,7 @@
 //! for when no Kition is running; it uses the headless kits).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use base64::Engine as _;
 use kition_kit_host::client::RequestControl;
@@ -27,6 +27,15 @@ use crate::tools;
 
 /// MCP revisions this server speaks, newest first.
 const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// What [`on_tool_call`] registered.
+static ON_TOOL_CALL: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// Calls `heard` whenever a client of this process's servers calls a tool, before the tool runs.
+/// The first registration stands.
+pub fn on_tool_call(heard: impl Fn() + Send + Sync + 'static) {
+    let _ = ON_TOOL_CALL.set(Box::new(heard));
+}
 
 /// The version `serverInfo` reports (KHP A34: a kit's server reports its manifest's version):
 /// the kit's when the server serves one kit, this server's own when it serves several or none,
@@ -466,6 +475,9 @@ async fn handle_inner(kits: &KitManager, session: &Session, message: &Value, opt
         "ping" => response(id, json!({})),
         "tools/list" => response(id, tool_list(kits)),
         "tools/call" => {
+            if let Some(heard) = ON_TOOL_CALL.get() {
+                heard();
+            }
             let Some(name) = params.get("name").and_then(Value::as_str) else {
                 return Some(error(id, -32602, "tools/call needs a `name`"));
             };

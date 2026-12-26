@@ -1,0 +1,26 @@
+format: 1
+id: sdk.cli.agents/last-use
+feature: sdk.cli.agents
+intent: >-
+  An app registered with a name (kition agent add --app studio) has used kition once it calls a tool:
+  apps/studio.seen in the Kition home then has the time and kition's version, whether kition mcp serves
+  the call itself, with --no-relay, or passes it to a gateway. Starting the server and listing its
+  tools writes nothing, nor does a server without a name; the note is written once an hour, and one
+  that cannot be written costs the call nothing.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/cli.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: cli, filter: the_time_an_app_calls_a_tool_is_kept }
+  - cargo-test: { package: kition-cli, test: gateway, filter: the_app_whose_calls_are_relayed_is_noted }
+  - cargo-test: { package: kition-cli, filter: "app_use::tests::" }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

@@ -12,6 +12,8 @@
 //! Without the feature `program` the library is the kit store alone, for a host that shows a person
 //! the kits kept on the machine and manages them there (`shelf.rs`).
 
+#[cfg(feature = "program")]
+pub mod app_use;
 pub mod editors;
 pub mod fetch;
 #[cfg(feature = "program")]

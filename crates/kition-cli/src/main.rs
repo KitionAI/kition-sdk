@@ -4,8 +4,11 @@
 mod commands;
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use commands::{agent, doctor, gateway, help, kit, template};
+use kition_cli::app_use::AppUse;
+use kition_cli::home::Home;
 use kition_cli::index::{self, Source};
 use kition_cli::{VERSION, relay, supply};
 
@@ -28,7 +31,9 @@ the gateway (kition mcp only):
 
 the app that starts it (kition mcp only):
   --app <name>           which app this server is for, lowercase letters and digits, as
-                         `kition agent add --app <name>` registers it
+                         `kition agent add --app <name>` registers it. When the app calls a tool,
+                         KITION_HOME/apps/<name>.seen has the time (written once an hour), which
+                         Kition Desktop shows; it stays on this machine
 ";
 
 fn main() -> ExitCode {
@@ -116,11 +121,15 @@ fn store_for(command: &'static str, index: Option<String>, installs: bool) -> ki
 }
 
 fn mcp(args: Vec<String>) -> ExitCode {
-    let taken = take_app(args).and_then(|(rest, _)| take_store_flags(rest));
-    let (rest, index, installs) = match taken {
+    let taken = take_app(args).and_then(|(rest, app)| Ok((app, take_store_flags(rest)?)));
+    let (app, (rest, index, installs)) = match taken {
         Ok(taken) => taken,
         Err(message) => return help::mistake(&["mcp"], message),
     };
+    let used = app.zip(Home::from_env().ok()).map(|(app, home)| Arc::new(AppUse::new(&home, &app)));
+    if let Some(used) = used.clone() {
+        kition_kits::mcp::on_tool_call(move || used.note());
+    }
     let relays = !rest.iter().any(|arg| arg == "--no-relay");
     let rest: Vec<String> = rest.into_iter().filter(|arg| arg != "--no-relay").collect();
     let mut own: Vec<&str> = Vec::new();
@@ -132,7 +141,7 @@ fn mcp(args: Vec<String>) -> ExitCode {
     }
     let store = store_for("mcp", index, installs);
     if relays && let Some(plan) = relay::Plan::read(&rest, &own) {
-        return relay::run(plan, rest, store);
+        return relay::run(plan, rest, store, used);
     }
     kition_kits::cli::mcp::main("kition mcp", rest.into_iter(), Some(store))
 }
