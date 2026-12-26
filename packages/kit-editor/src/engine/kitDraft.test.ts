@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { DraftInfo } from '@kition/kit-ui-protocol'
-import { KitDraft, type KitDraftHost } from './kitDraft'
+import { KitDraft, previewPng, type KitDraftHost } from './kitDraft'
 import type { KitEngine } from './kitEngine'
 
 const summary = { created: [{ id: 's', type: 'Slide', fields: ['shapes'] }], changed: [], deleted: [], texts: [] }
@@ -130,6 +130,14 @@ describe('KitDraft', () => {
     expect(host.compare).toHaveBeenCalledTimes(1)
     await expect(draft.merge({ kind: 'agent', principal: 'agent:test' })).resolves.toEqual({ merged: true, summary })
     expect(merged).toHaveLength(1)
+  })
+
+  it('draws a preview at 4096 pixels at most, whatever size is asked', async () => {
+    const engine = Object.assign(fakeEngine(), { width: 100_000, height: 50_000 })
+    await previewPng(engine as unknown as KitEngine, 1_000_000).catch(() => undefined)
+    expect(engine.render).toHaveBeenLastCalledWith(0, 0, 0.04096, 4096, 2048)
+    await previewPng(engine as unknown as KitEngine, 1000).catch(() => undefined)
+    expect(engine.render).toHaveBeenLastCalledWith(0, 0, 0.01, 1000, 500)
   })
 
   it('merges its changes since the fork once, then is gone', async () => {

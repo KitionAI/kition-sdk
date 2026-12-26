@@ -30,9 +30,12 @@ export type KitDraftHost = {
   changed: (info: DraftInfo) => void
 }
 
-/** The whole document as a PNG, at most `maxSize` pixels on its longer side, as base64. */
+/** The most pixels on a preview's longer side, as for every other picture of a document (KHP A39). */
+export const PREVIEW_LIMIT = 4096
+
+/** The whole document as a PNG, at most `maxSize` pixels (up to `PREVIEW_LIMIT`) on its longer side, as base64. */
 export async function previewPng(engine: KitEngine, maxSize: number) {
-  const scale = Math.min(1, maxSize / Math.max(1, engine.width, engine.height))
+  const scale = Math.min(1, Math.min(maxSize, PREVIEW_LIMIT) / Math.max(1, engine.width, engine.height))
   const width = Math.max(1, Math.round(engine.width * scale))
   const height = Math.max(1, Math.round(engine.height * scale))
   const rgba = await engine.render(0, 0, scale, width, height)
