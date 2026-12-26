@@ -578,7 +578,8 @@ pub fn restore(original: &Parts, base: &Parts, now: &Parts, rules: &Rules<'_>) -
     }
     let settled = theirs.iter().filter(|one| one.properties()).map(|one| one.target.as_str()).collect();
     let never = &never(original, rules) | &never(now, rules);
-    let package = Package { original, base, now, was: &was, is: &is, rules, properties: settled, never };
+    let known = Types::read(base);
+    let package = Package { original, base, now, was: &was, known: known.as_ref(), is: &is, rules, properties: settled, never };
     let mut out = Restored { parts: now.clone(), kept: BTreeSet::new(), merged: BTreeSet::new(), own: BTreeMap::new() };
     // The types of the parts taken from the file.
     let mut types: BTreeMap<String, String> = BTreeMap::new();
@@ -1058,6 +1059,8 @@ struct Package<'a> {
     base: &'a Parts,
     now: &'a Parts,
     was: &'a Types,
+    /// The types in `base`.
+    known: Option<&'a Types>,
     is: &'a Types,
     rules: &'a Rules<'a>,
     /// The file's parts with properties: they are settled one by one, whatever leads to them.
@@ -1080,7 +1083,9 @@ impl Package<'_> {
             return Err(Why::Changed);
         }
         let changes = self.changes(name)?;
-        if !self.was.of(name).is_some_and(|content_type| self.is.is(name, content_type)) {
+        // A picture of a kind the kit has another word for, or none, is what the file says it is.
+        let unknown = || !self.xml(name) && self.known.and_then(|known| known.of(name)).is_some_and(|own| self.is.is(name, own));
+        if !self.was.of(name).is_some_and(|content_type| self.is.is(name, content_type) || unknown()) {
             return Err(Why::ContentType);
         }
         // Where the kit leads the part to one the file's does not lead to (a picture under a name
