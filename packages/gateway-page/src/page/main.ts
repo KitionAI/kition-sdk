@@ -11,7 +11,7 @@
 import './page.css'
 import { EditorView } from './editor'
 import { Bridge } from './bridge'
-import { Gateway, gatewayRoot, read, SESSION_KEY, cleanPath } from './gateway'
+import { bootstrapPath, Gateway, gatewayRoot, read, SESSION_KEY, cleanPath } from './gateway'
 import { localeFrom, setLocale, t } from './i18n'
 import { listen, post } from './parent'
 import { mountReview } from './review'
@@ -29,9 +29,9 @@ const path = cleanPath(params.get('path') ?? '')
 /** The page session: traded from the address's bootstrap, or kept in the tab from before. */
 async function credential(gateway: Gateway) {
   const fragment = new URLSearchParams(location.hash.slice(1))
-  const bootstrap = fragment.get('bootstrap')
+  const bootstrap = bootstrapPath(fragment.get('bootstrap') ?? '')
+  if (fragment.has('bootstrap')) history.replaceState(history.state, '', `${location.pathname}${location.search}`)
   if (bootstrap) {
-    history.replaceState(history.state, '', `${location.pathname}${location.search}`)
     const response = await fetch(gateway.url(bootstrap), { cache: 'no-store', credentials: 'omit' })
     const answer = await read<{ session: string; expires: number }>(response)
     sessionStorage.setItem(SESSION_KEY, answer.session)

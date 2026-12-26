@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-page-bootstrap-elsewhere
+feature: sdk.gateway.security
+intent: >-
+  The gateway's page trades the bootstrap in its address for a session only when it is one its own
+  gateway signs: an address that names another site or another route is not asked.
+layer: gate
+dimension: security
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/gateway-page/test/page.test.ts, -t, 'trades only a bootstrap its own gateway signed'] }
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { GATEWAY_PAGE_PROTOCOL, gatewayPageAddress, isGatewayPageMessage } from '../src/index'
 import { answer, backoff, events, failure, type BridgeEditor } from '../src/page/bridge'
-import { cleanPath, encodePath, GatewayError, gatewayRoot } from '../src/page/gateway'
+import { bootstrapPath, cleanPath, encodePath, GatewayError, gatewayRoot } from '../src/page/gateway'
 import { type Held, hostHandlers, packKdmState, packViewState, readable, unpackKdmState, unpackViewState } from '../src/page/host'
 import type { Gateway } from '../src/page/gateway'
 import { agentInspect } from '../src/page/inspect'
@@ -15,6 +15,15 @@ describe('the gateway page: addresses and the kit a file opens in', () => {
     expect(gatewayRoot('/a/b/page/review')).toBe('/a/b/')
     expect(gatewayRoot('/_signed/4102444800.6.abcdef/page/')).toBe('/')
     expect(gatewayRoot('/proxy/_signed/1.6.ab/page/review')).toBe('/proxy/')
+  })
+
+  it('trades only a bootstrap its own gateway signed, never an address from elsewhere', () => {
+    const nonce = 'ab'.repeat(32)
+    const signed = `/_signed/4102444800.${32 + nonce.length}.${'0f'.repeat(32)}/api/v1/gateway/page-session/${nonce}`
+    expect(bootstrapPath(signed)).toBe(signed.slice(1))
+    for (const elsewhere of ['', '//evil.example/x', `//evil.example${signed}`, `https://evil.example${signed}`, `/\\evil.example${signed}`, `${signed}/../../kits`, `${signed}?x`, '/api/v1/kits', signed.replace('page-session', 'sign')]) {
+      expect(bootstrapPath(elsewhere), elsewhere).toBeNull()
+    }
   })
 
   it('names workspace files relatively, refusing ways out', () => {

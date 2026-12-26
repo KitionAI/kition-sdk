@@ -2899,6 +2899,7 @@ features:
       - regressions/issue-refused-save-starts-again
       - regressions/issue-save-whole
       - regressions/issue-save-where-a-disk-cannot
+      - regressions/issue-page-bootstrap-elsewhere
     since: "2026-11-19"
   - id: sdk.gateway.editor-packages
     title: "A kit's editor package reaches the kit store and the gateway serves it: the kit index lists each version's npm package @kition/<kit> (ui: package, size, integrity) gathered from the registry; kition kit install and upgrade install it from the npm registries beside the headless kit (kits/<kit>/ui/<version>/), refused on any size, integrity or identity difference; kit list, kit info and doctor show it; the gateway installs it on a page's first use and serves it at /kits-ui/<kit>@<version>/ (types, immutable caching with an ETag, single ranges, no compression, nothing out of the package, the token, a page session or a signed URL), or a development build named with --kit-ui"

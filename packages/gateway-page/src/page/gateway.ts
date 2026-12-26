@@ -40,6 +40,15 @@ export function cleanPath(path: string) {
   return parts.join('/')
 }
 
+/**
+ * The path `bootstrap` names when it is one the gateway signs for a page (`open_url` of
+ * kition-kits-http), relative to the gateway's root; `null` for any other: the address may come from
+ * anywhere, and the answer becomes the page's session.
+ */
+export function bootstrapPath(bootstrap: string) {
+  return /^\/_signed\/[0-9]+\.[0-9]+\.[0-9a-f]+\/api\/v1\/gateway\/page-session\/[0-9a-f]+$/.test(bootstrap) ? bootstrap.slice(1) : null
+}
+
 /** Where the page keeps its session in its tab (never a cookie). */
 export const SESSION_KEY = 'kition-gateway-session'
 
