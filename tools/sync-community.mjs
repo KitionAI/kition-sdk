@@ -67,6 +67,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { checkFormats, prose } from './check-readme-formats.mjs'
 import { FAMILY_TITLE, familyBlock, findBlocks, kitFormats, readFamily, withoutFamily } from './kition-family.mjs'
 import { caseValues, fullCheckValues, qualityRepository, validCommand } from './quality-repositories.mjs'
 import { oldNamesIn, sdkSpecifier } from './sdk-package.mjs'
@@ -338,36 +339,6 @@ export function readmeSkeleton(info, manifest) {
   return fill(template(info.kit ? 'README.kit.md' : 'README.project.md'), values, 'README skeleton')
 }
 
-/** The text's lines as a reader sees them: fenced code blocks (and their fences) and HTML comments blanked. */
-function prose(text) {
-  let fence = null
-  let comment = false
-  return text.split('\n').map((line) => {
-    if (!comment) {
-      const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line)
-      if (marker) {
-        if (fence === null) fence = marker[1][0]
-        else if (marker[1][0] === fence) fence = null
-        return ''
-      }
-      if (fence !== null) return ''
-    }
-    let shown = ''
-    let rest = line
-    while (rest) {
-      const at = rest.indexOf(comment ? '-->' : '<!--')
-      if (at < 0) {
-        if (!comment) shown += rest
-        break
-      }
-      if (!comment) shown += rest.slice(0, at)
-      rest = rest.slice(at + (comment ? 3 : 4))
-      comment = !comment
-    }
-    return shown
-  })
-}
-
 /** The README's H1 and H2 headings with their sections, outside fenced code blocks and HTML comments. */
 function outline(text) {
   let h1 = null
@@ -408,35 +379,6 @@ export function readmePictures(text) {
 function onLines(text, pattern) {
   const lines = text.split('\n').flatMap((line, index) => (pattern.test(line) ? [index + 1] : []))
   return lines.length === 0 ? null : `line${lines.length > 1 ? 's' : ''} ${lines.join(', ')}`
-}
-
-/** What kit.json says of each column of the README's formats table: the field, and its extensions. */
-const FORMAT_COLUMNS = {
-  Opens: ['formats', (manifest) => (manifest.formats ?? []).flatMap((format) => format.extensions ?? [])],
-  Creates: ['creates', (manifest) => (manifest.creates ?? []).map((created) => created.extension)],
-  Exports: ['exports', (manifest) => (manifest.exports ?? []).map((exported) => exported.extension)],
-}
-
-/** Findings about the README's formats table: each column names the extensions kit.json gives it, as `.md`, and no other. */
-function checkFormats(readme, manifest) {
-  const lines = prose(readme)
-  const heading = lines.findIndex((line) => /^###\s+Formats\s*$/.test(line))
-  const next = lines.findIndex((line, index) => index > heading && /^#{1,3}\s/.test(line))
-  const names = Object.keys(FORMAT_COLUMNS)
-  const head = heading < 0 ? -1 : lines.slice(0, next < 0 ? undefined : next).findIndex((line, index) => index > heading && line.trim() === `| ${names.join(' | ')} |`)
-  if (head < 0) return [`no table "| ${names.join(' | ')} |" under "### Formats"`]
-  const cells = (lines[head + 2] ?? '').split('|').slice(1, -1)
-  return names.flatMap((name, column) => {
-    const [field, extensions] = FORMAT_COLUMNS[name]
-    const wanted = new Set(extensions(manifest).map((extension) => `.${extension.toLowerCase()}`))
-    const said = new Set([...(cells[column] ?? '').matchAll(/`(\.[A-Za-z0-9]+)`/g)].map((match) => match[1].toLowerCase()))
-    const list = (set, other) => [...set].filter((extension) => !other.has(extension)).sort().join(', ')
-    const [missing, extra] = [list(wanted, said), list(said, wanted)]
-    return [
-      ...(missing ? [`the formats table's ${name} column lacks ${missing} (kit.json's ${field})`] : []),
-      ...(extra ? [`the formats table's ${name} column names ${extra}, which kit.json's ${field} does not have`] : []),
-    ]
-  })
 }
 
 /**

@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-readme-formats-checked
+feature: sdk.community.sync
+intent: >-
+  Five kits' READMEs named formats their kit.json did not list, or left some out, and nothing said
+  so. tools/check-readme-formats.mjs compares the README's formats table with kit.json, every row of
+  it, and asks for each extension to be written as code; sync-community reports the same findings,
+  and Kition's kit CI runs the tool for every kit, for a change of text alone too.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: tools/check-readme-formats.test.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/check-readme-formats.test.mjs, tools/sync-community.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 120

@@ -66,7 +66,8 @@ sync-quality, `--check` for the others) a tool writes nothing and exits 1 on a d
   level of its `kit.json`; the repository layout and the build commands go in the kit's
   `docs/development.md`, which also describes the `KITION_LINK=1` opt-in of `web/`. A kit takes
   its pictures with `tools/readme-shots/shots.mjs` (see its README).
-  `sync-community.mjs <repo> --print-readme` prints the README skeleton filled from the
+  `node tools/check-readme-formats.mjs --repo <repo>` checks the formats table alone, and every
+  kit's CI runs it. `sync-community.mjs <repo> --print-readme` prints the README skeleton filled from the
   repository's data and `kit.json`.
 - `node tools/sync-kit.mjs <repo>` writes a kit's `.rustfmt.toml` and `.nvmrc` whole, and the
   shared blocks of `.clippy.toml`, `.gitignore` and `web/.gitignore` (between `kition-kit` markers;
