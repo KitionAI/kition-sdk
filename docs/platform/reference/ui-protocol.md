@@ -259,7 +259,7 @@ so an agent edits the live document the person sees:
 | Method | Params | Result |
 | --- | --- | --- |
 | `ai/inspect` | `{ draft?, context?, part?, origin?, times? }` | `{ path, kit, dirty, revision, summary, details, diagnostics? }`; `diagnostics`, for an agent and only when there are any, the stored values the schema does not allow (A21a) |
-| `ai/commands` | `{ query, origin? }` | `[{ id, title, description, enabled, mutates, schema, shortcut?, moreShortcuts? }]` |
+| `ai/commands` | `{ query, origin?, times? }` | `[{ id, title, description, enabled, mutates, schema, shortcut?, moreShortcuts? }]` |
 | `ai/run` | `{ steps: [{ command, params, context?, as? }], save, draft?, origin?, originLabel?, form?, times? }` | `{ completed: [{ command, changed, result, as?, id? }], saved }` |
 | `ai/preview` | `{ maxSize, draft? }` | `{ png: <base64> }`, at most `maxSize` pixels on the longer side, up to 4096 |
 | `ai/takeOutput` | `{ output, max?, draft? }` | (capability `outputs`) `{ bytes }`, an ArrayBuffer: the next chunk of a file a run answered |
@@ -328,19 +328,22 @@ second). Kition's agent tools convert before a call reaches the editor and
 after its answer, so a host that forwards them sends the kit's ticks as they
 are. A host that forwards an agent of its own (an embedding page's agent, a
 test acting as the agent through the development host) sends `times:
-"seconds"` on `ai/run`, `ai/inspect` and `document/check`, and kit-editor
-converts as Kition's tools do (kition-kits `tools::time`): a step's
-parameters marked as times in the command's parameter schema (`"unit":
-"tick"`, `"x-khp-type": "kdm.Tick"`, or a shared type holding times,
-`kdm.TimeRange`, `kdm.Keys`) are read from seconds as the nearest tick, any
-other form refused at that step with `invalid-params` before anything runs;
-a step's result is written back in seconds by the command's output schema,
-`details` by `kit.json` `agent.details`, and a diagnostic's `target.time`
-and its fix's parameters likewise; live and on the draft alike. The host's
-own calls (`origin: "system"`) are never converted. A kit provides nothing
-but its declarations: the `unit`/`x-khp-type` marks in its command schemas
-and `agent.details`, and it passes its `kit.json` `agent` (with `details`) to
-`connectHost`.
+"seconds"` on `ai/run`, `ai/inspect`, `ai/commands`, `document/check` and
+`model/batch`, and kit-editor converts as Kition's tools do (kition-kits
+`tools::time`): a step's parameters marked as times in the command's parameter
+schema (`"unit": "tick"`, `"x-khp-type": "kdm.Tick"`, or a shared type holding
+times, `kdm.TimeRange`, `kdm.Keys`) are read from seconds as the nearest tick,
+any other form refused at that step with `invalid-params` before anything
+runs; a step's result is written back in seconds by the command's output
+schema, `details` by `kit.json` `agent.details`, and a diagnostic's
+`target.time` and its fix's parameters likewise; `ai/commands` lists such a
+parameter as a number of seconds (`"unit": "s"`); a `model/batch`'s operations
+and the objects it loads convert by the description of the model (`unit:
+tick`, `type: kdm.Tick`), a wrong form refused at its operation with
+`invalid-value`; live and on the draft alike. The host's own calls (`origin:
+"system"`) are never converted. A kit provides nothing but its declarations:
+the `unit`/`x-khp-type` marks in its command schemas and `agent.details`, and
+it passes its `kit.json` `agent` (with `details`) to `connectHost`.
 
 With `draft: true` (capability `draft`, section 7d) they work on the agent's
 draft instead of the live document. `ai/selection`,
@@ -918,7 +921,7 @@ A kit that answers the object model itself ([`KitObjectModel 1.0`](../sets/objec
 | Method | Direction | Params | Result |
 | --- | --- | --- | --- |
 | `model/describe` | host to kit | `{ schema? }` | `{ capability, kit, schemaVersion, root, rootId, types, commands }` |
-| `model/batch` | host to kit | `{ origin?, ops, load?, schema? }` | `{ refs, results, loaded, version? }`, or an error whose `data` is `{ code, index, message }` |
+| `model/batch` | host to kit | `{ origin?, ops, load?, schema?, draft?, times? }` | `{ refs, results, loaded, version? }`, or an error whose `data` is `{ code, index, message }` |
 | `model/changed` | kit to host (notification) | `{ version }` | |
 
 A batch is then one undo step of the kit's own history. `schema` is the kit's

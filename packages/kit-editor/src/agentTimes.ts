@@ -9,7 +9,9 @@
  *   `kdm.Keys`, a `kdm.CommentAnchor`'s `time`) is read from the agent's seconds as the nearest tick; any other form is refused;
  * - what a command answers, by its output schema, and the document's details (`ai/inspect`), by
  *   `kit.json` `agent.details`, are written back as the shortest decimal of seconds that reads back
- *   as the same tick; so is a diagnostic's `target.time` and its fix's parameters.
+ *   as the same tick; so is a diagnostic's `target.time` and its fix's parameters;
+ * - the object model's operations and the objects it reads (`model/batch`) by the model's own
+ *   description, and the command list (`ai/commands`) shows each such number as one of seconds.
  *
  * A position in music (`"unit": "beat"`, `kdm.Beat`, and `kdm.MusicMap`, which holds them) passes the
  * same way at the same places: the agent's number is quarter notes, the kit's is beat units, 10,080 a
@@ -17,7 +19,8 @@
  *
  * Kition's own tools convert before they reach the editor; an agent that reaches the editor
  * directly (an embedding page's agent, a test through the development host) says it speaks seconds
- * with `times: "seconds"` on `ai/run`, `ai/inspect` and `document/check`, and this module converts.
+ * with `times: "seconds"` on `ai/run`, `ai/inspect`, `ai/commands`, `document/check` and `model/batch`,
+ * and this module converts.
  */
 
 /** Ticks in a second (`kition_kdm::tick::TICKS_PER_SECOND`). */
@@ -254,5 +257,87 @@ export function diagnosticsOut<T>(diagnostics: T[], paramsSchema: (command: stri
       if (schema) out = { ...out, fix: { ...out.fix, params: secondsOut(schema, out.fix.params) } }
     }
     return out as T
+  })
+}
+
+/** A command's JSON Schema as an agent that speaks seconds is shown it: each time a number of seconds, each position in music one of quarter notes, without the stored range. */
+export function asSeconds(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(asSeconds)
+  if (!isObject(schema)) return schema
+  const node = listOfTimes(schema) ?? schema
+  const clock = clockOf(node)
+  if (clock) {
+    const { minimum: _minimum, maximum: _maximum, $ref: _ref, 'x-khp-type': _type, ...rest } = node
+    const [unit, form] = clock === 'seconds'
+      ? ['s', "In seconds, on the composition's or sequence's time (a JSON number, `1.5`)."]
+      : ['quarter', 'In quarter notes (a JSON number, `1.5`; write a third with four decimals, `0.3333`).']
+    return { ...rest, type: 'number', unit, description: typeof node.description === 'string' ? `${node.description} ${form}` : form }
+  }
+  return Object.fromEntries(Object.entries(node).map(([key, inner]) => [key, key === 'description' ? inner : asSeconds(inner)]))
+}
+
+/** The fields of an object model's types that hold times: by type, then by field, each field's description. */
+export type TimedFields = Map<string, Map<string, Node>>
+
+/** Whether a field's description holds a time anywhere. */
+function defHoldsTime(def: unknown, depth = 0): boolean {
+  if (depth > 32) return false
+  if (Array.isArray(def)) return def.some((item) => defHoldsTime(item, depth + 1))
+  if (!isObject(def)) return false
+  return clockOfDef(def) !== null || sharedOf(def.type) !== null || Object.entries(def).some(([key, inner]) => key !== 'description' && defHoldsTime(inner, depth + 1))
+}
+
+/** `def` with each `type` that names one of the schema's own `definitions` written out in place, a few deep: a definition may name itself. */
+function writtenOut(def: unknown, definitions: Node, depth: number): unknown {
+  if (Array.isArray(def)) return def.map((item) => writtenOut(item, definitions, depth))
+  if (!isObject(def)) return def
+  const named = typeof def.type === 'string' && isObject(definitions[def.type]) ? (definitions[def.type] as Node) : null
+  const inside = named && depth < 4 ? Object.fromEntries(Object.entries(named).filter(([key]) => key !== 'description').map(([key, inner]) => [key, writtenOut(inner, definitions, depth + 1)])) : {}
+  const own = Object.entries(def).filter(([key]) => !(key === 'type' && named) && !(key in inside))
+  return { ...inside, ...Object.fromEntries(own.map(([key, inner]) => [key, key === 'description' ? inner : writtenOut(inner, definitions, depth)])) }
+}
+
+/** The fields that hold times in what `model/describe` answers. */
+export function timedFields(described: Record<string, unknown>): TimedFields {
+  const definitions = isObject(described.definitions) ? described.definitions : {}
+  const out: TimedFields = new Map()
+  for (const [type, def] of Object.entries(isObject(described.types) ? described.types : {})) {
+    const fields = isObject(def) && isObject(def.fields) ? Object.entries(def.fields) : []
+    const timed = fields.map(([name, field]) => [name, writtenOut(field, definitions, 0)] as const).filter(([, field]) => defHoldsTime(field))
+    if (timed.length) out.set(type, new Map(timed as Array<[string, Node]>))
+  }
+  return out
+}
+
+/**
+ * A batch's operation with the agent's seconds as ticks: a command's parameters by its schema, a
+ * `create`'s fields by its type, a `set`'s value by its field, which holds a time alike in every type
+ * that has it. A wrong form throws, naming it.
+ */
+export function opInTicks(op: Record<string, unknown>, fields: TimedFields, paramsSchema: (command: string) => unknown): Record<string, unknown> {
+  const stored = (def: Node, value: Json, name: string) => walkDef(def, value, name, (time, at, clock) => (reference(time) ? time : clock === 'seconds' ? ticksFromSeconds(time, at) : beatsFromQuarters(time, at)))
+  if (op.op === 'command') {
+    const schema = typeof op.id === 'string' ? paramsSchema(op.id) : null
+    return schema && isObject(op.params) ? { ...op, params: paramsInTicks(schema, op.params) } : op
+  }
+  if (op.op === 'create' && isObject(op.fields)) {
+    const timed = fields.get(String(op.type))
+    return timed ? { ...op, fields: Object.fromEntries(Object.entries(op.fields).map(([name, value]) => [name, timed.has(name) ? stored(timed.get(name)!, value, name) : value])) } : op
+  }
+  if (op.op === 'set' && typeof op.field === 'string') {
+    const field = op.field
+    const timed = [...fields.values()].map((of) => of.get(field)).find((def) => def !== undefined)
+    return timed ? { ...op, value: stored(timed, op.value, field) } : op
+  }
+  return op
+}
+
+/** The objects a batch loaded, their times in seconds. */
+export function objectsOut<T extends { type: string; fields: Record<string, unknown> }>(objects: T[], fields: TimedFields): T[] {
+  return objects.map((object) => {
+    const timed = fields.get(object.type)
+    if (!timed || !isObject(object.fields)) return object
+    const seconds: Convert = (value, _, clock) => (clock === 'seconds' ? secondsFromTicks(value) : quartersFromBeats(value))
+    return { ...object, fields: Object.fromEntries(Object.entries(object.fields).map(([name, value]) => [name, timed.has(name) ? walkDef(timed.get(name)!, value, name, seconds) : value])) }
   })
 }

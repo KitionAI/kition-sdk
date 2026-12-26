@@ -6,7 +6,7 @@
  */
 import { withheldCommand } from './display'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DATA_CONFLICT_CAPABILITY, isArrayBuffer, HOST_ORIGIN_LABEL, INVALID_PARAMS_REASON, KitRpcError, LEASE_HELD_REASON, ORIGIN_LABEL, OUTPUT_CHUNK_BYTES, type AiRunParams, type DocumentChangeBy, type KitLease } from '@kition/kit-ui-protocol'
+import { DATA_CONFLICT_CAPABILITY, isArrayBuffer, HOST_ORIGIN_LABEL, INVALID_PARAMS_REASON, KitRpcError, LEASE_HELD_REASON, ORIGIN_LABEL, OUTPUT_CHUNK_BYTES, type AiRunParams, type DocumentChangeBy, type KitLease, type ModelBatchResult } from '@kition/kit-ui-protocol'
 import type { Origin } from '@kition/kdm'
 import type { HostConnection } from './host'
 import { type KitAgentState, type KitCallContext, KitEngine, type KitEngineInfo, type KitModelChanges } from './engine/kitEngine'
@@ -26,7 +26,7 @@ import { KIT_UI_CATALOGS } from './editor'
 import { createStrings } from './strings'
 import { refusedParam } from './editorOnly'
 import { withKeptAttachments, type ReadAgentAttachments } from './agentAttachments'
-import { diagnosticsOut, holdsTime, paramsInTicks, secondsOut } from './agentTimes'
+import { asSeconds, diagnosticsOut, holdsTime, objectsOut, opInTicks, paramsInTicks, secondsOut, timedFields, type TimedFields } from './agentTimes'
 import { answersId, BoundNames, StepNameError, STEP_NAMES_CAPABILITY, stepNames, topCreated } from './stepNames'
 
 /** Each command's menu path, by command id. */
@@ -82,6 +82,19 @@ function timedCommands(open: KitEngine, catalogue: () => Promise<KitCommand[]>):
       // An engine that cannot list its commands has no times to convert.
       .catch(() => new Map<string, KitCommand>())
     timedCatalogues.set(open, known)
+  }
+  return known
+}
+
+/** The fields of `open`'s object model that hold times (`model/describe`), read once. */
+const timedModels = new WeakMap<KitEngine, Promise<TimedFields>>()
+function timedModel(open: KitEngine, describe: () => Promise<Record<string, unknown>>): Promise<TimedFields> {
+  let known = timedModels.get(open)
+  if (!known) {
+    known = describe().then(timedFields)
+    // One that could not be read is read again by the next call.
+    known.catch(() => timedModels.delete(open))
+    timedModels.set(open, known)
   }
   return known
 }
@@ -686,7 +699,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const open = opened()
       const listed = agentCommands(host.ui.get(), !hostRead && open.info.agentFace === true ? await open.agentCommands() : await open.commands())
       // A read-only document lists its editing commands as not enabled.
-      return matching(readOnly ? listed.map((command) => (refusedReadOnly(command, comments) ? { ...command, enabled: false } : command)) : listed, params.query, hostRead)
+      const found = matching(readOnly ? listed.map((command) => (refusedReadOnly(command, comments) ? { ...command, enabled: false } : command)) : listed, params.query, hostRead)
+      // An agent that speaks seconds (`times: "seconds"`) is shown each time as it writes and reads it.
+      return params.times === 'seconds' ? found.map((command) => ({ ...command, schema: asSeconds(command.schema) })) : found
     })
     /** The outputs (E16) the agent's last run on an engine answered: the next run drops them. */
     const untaken = new WeakMap<KitEngine, string[]>()
@@ -1232,8 +1247,32 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     peer.handle('model/batch', (params) =>
       modelCall(async () => {
         // The engine describes its own schema: a host's `schema` is not passed on.
-        const { schema: _schema, draft: onDraft, ...request } = params ?? {}
-        const ops = Array.isArray(request.ops) ? request.ops : []
+        const { schema: _schema, draft: onDraft, times, ...request } = params ?? {}
+        const given = Array.isArray(request.ops) ? request.ops : []
+        // A batch is the agent's unless a host sends it as its own change.
+        const byAgent = (request.origin as Origin | undefined)?.kind !== 'system'
+        // An agent that speaks seconds (`times: "seconds"`) has them converted here, as for `ai/run`.
+        const inTime = byAgent && times === 'seconds' ? { fields: await timedModel(opened(), () => latest.current.model.describe()), commands: await timedCommands(opened(), personCatalogue) } : null
+        const ops = !inTime ? given : given.map((op, index) => {
+          try {
+            return opInTicks(op, inTime.fields, (command) => inTime.commands.get(command)?.paramsSchema)
+          } catch (error) {
+            throw new KitModelError({ code: 'invalid-value', index, message: `operation ${index}: ${errorText(error)}. Nothing was run.` })
+          }
+        })
+        if (inTime && ops.length) request.ops = ops
+        const inSeconds = async (answer: Promise<ModelBatchResult>): Promise<ModelBatchResult> => {
+          const said = await answer
+          if (!inTime) return said
+          return {
+            ...said,
+            results: said.results.map((result, index) => {
+              const command = ops[index]?.op === 'command' ? inTime.commands.get(String(ops[index].id)) : undefined
+              return command?.outputSchema ? secondsOut(command.outputSchema, result) : result
+            }),
+            loaded: objectsOut(said.loaded, inTime.fields),
+          }
+        }
         if (readOnly && ops.length) throw new KitModelError({ code: READ_ONLY_REASON, index: null, message: 'the document is read-only' })
         const map = await menusFor(opened())
         ops.forEach((op, index) => {
@@ -1241,8 +1280,6 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
             throw new KitModelError({ code: 'command-failed', index, message: notAllowed(op.id).message })
           }
         })
-        // A batch is the agent's unless a host sends it as its own change.
-        const byAgent = (request.origin as Origin | undefined)?.kind !== 'system'
         if (byAgent) {
           // A parameter the kit keeps for a person, as an `ai/run` step is refused for one.
           for (const [index, op] of ops.entries()) {
@@ -1251,17 +1288,17 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           }
         }
         if (onDraft !== true) {
-          if (!ops.length) return latest.current.model.batch(request)
+          if (!ops.length) return inSeconds(latest.current.model.batch(request))
           // One agent write at a time: a failed run's rollback never meets a batch.
           return oneAgentRun(async () => {
             const kept = byAgent ? { ...request, ops: await keptOps(ops, opened()) } : request
-            return leasedBatch(opened(), kept.ops as Array<Record<string, unknown>>, () => latest.current.model.batch(kept), byAgent)
+            return inSeconds(leasedBatch(opened(), kept.ops as Array<Record<string, unknown>>, () => latest.current.model.batch(kept), byAgent))
           })
         }
         // On the agent's draft (capability `draft-model`): the document, its undo history, and its
         // file are left alone. Only writes open a draft; a read answers from the one there is.
         return onDraftEngine(ops.length > 0, async (engine) => {
-          const answer = await engine.modelBatch(ops.length && byAgent ? { ...request, ops: await keptOps(ops, engine) } : request)
+          const answer = await inSeconds(engine.modelBatch(ops.length && byAgent ? { ...request, ops: await keptOps(ops, engine) } : request))
           if (ops.length) draft.edited()
           return answer
         })

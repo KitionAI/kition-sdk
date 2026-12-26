@@ -2640,6 +2640,7 @@ features:
       - sdk.kpp.time-seconds/opt-in
       - sdk.kpp.time-seconds/lists
       - regressions/issue-time-fields-each-call
+      - regressions/issue-model-times-in-seconds
     since: "2026-12-15"
   - id: sdk.cli.kit-store
     title: "kition installs kits from a kit index into a store under ~/.kition (each kit's npm package, its size, integrity, package.json and kit.json checked, atomic, no links, safe when two processes install at once), lists them offline, upgrades and removes them, and kition mcp installs a kit when the agent first names a file of it"

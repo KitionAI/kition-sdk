@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { MUSIC_SHARED_TYPES, TIMED_SHARED_TYPES, beatsFromQuarters, diagnosticsOut, holdsTime, paramsInTicks, quartersFromBeats, secondsFromTicks, secondsOut, ticksFromSeconds } from './agentTimes'
+import { MUSIC_SHARED_TYPES, TIMED_SHARED_TYPES, asSeconds, beatsFromQuarters, diagnosticsOut, holdsTime, objectsOut, opInTicks, paramsInTicks, quartersFromBeats, secondsFromTicks, secondsOut, ticksFromSeconds, timedFields } from './agentTimes'
 
 const SECOND = 254_016_000_000
 
@@ -132,5 +132,42 @@ describe('times at the open editor’s agent boundary (as kition-kits tools::tim
     const musical = Object.keys(shared).filter((name) => beats(shared[name]).length > 0)
     expect(musical.sort()).toEqual(Object.keys(MUSIC_SHARED_TYPES).sort())
     for (const name of musical) expect(beats(MUSIC_SHARED_TYPES[name]).sort(), name).toEqual(beats(shared[name]).sort())
+  })
+
+  it('shows a command schema in seconds and quarter notes, as the agent tools show it', () => {
+    const shown = asSeconds({ type: 'object', properties: {
+      time: { type: 'integer', unit: 'tick', minimum: -9_007_199_254_740_992, description: 'Where.' },
+      beats: { type: 'array', unit: 'tick', items: { type: 'integer' } },
+      start: { 'x-khp-type': 'kdm.Beat' },
+      size: { type: 'array', unit: 'px', items: { type: 'integer' } },
+    } }) as { properties: Record<string, unknown> }
+    expect(shown.properties.time).toEqual({ type: 'number', unit: 's', description: "Where. In seconds, on the composition's or sequence's time (a JSON number, `1.5`)." })
+    expect(shown.properties.beats).toMatchObject({ type: 'array', items: { type: 'number', unit: 's' } })
+    expect(shown.properties.beats).not.toHaveProperty('unit')
+    expect(shown.properties.start).toMatchObject({ type: 'number', unit: 'quarter' })
+    expect(shown.properties.size).toEqual({ type: 'array', unit: 'px', items: { type: 'integer' } })
+    expect(asSeconds(null)).toBeNull()
+  })
+
+  it("converts the object model's operations and objects by its description", () => {
+    const fields = timedFields({
+      types: {
+        Clip: { fields: { start: { kind: 'integer', unit: 'tick' }, range: { kind: 'json', type: 'kdm.TimeRange' }, props: { kind: 'json', type: 'ClipProps' }, name: { kind: 'string' } } },
+        Track: { fields: { name: { kind: 'string' } } },
+      },
+      definitions: { ClipProps: { members: { name: { kind: 'string' }, frameHold: { type: 'kdm.Tick', optional: true } } } },
+    })
+    expect([...fields.keys()]).toEqual(['Clip'])
+    expect([...fields.get('Clip')!.keys()]).toEqual(['start', 'range', 'props'])
+    const schema = (command: string) => (command === 'clip.trim' ? { type: 'object', properties: { duration: { type: 'integer', unit: 'tick' } } } : null)
+    const ticks = (op: Record<string, unknown>) => opInTicks(op, fields, schema)
+    expect(ticks({ op: 'create', type: 'Clip', fields: { start: 1.5, name: 'A', range: { start: 0, duration: 2 }, props: { frameHold: 0.25 } } }))
+      .toEqual({ op: 'create', type: 'Clip', fields: { start: 1.5 * SECOND, name: 'A', range: { start: 0, duration: 2 * SECOND }, props: { frameHold: SECOND / 4 } } })
+    expect(ticks({ op: 'set', target: 'clip:1', field: 'start', value: 2 })).toEqual({ op: 'set', target: 'clip:1', field: 'start', value: 2 * SECOND })
+    expect(ticks({ op: 'command', id: 'clip.trim', params: { duration: 3 } })).toEqual({ op: 'command', id: 'clip.trim', params: { duration: 3 * SECOND } })
+    for (const same of [{ op: 'set', target: 'clip:1', field: 'name', value: '2' }, { op: 'create', type: 'Track', fields: { name: '1' } }, { op: 'delete', target: 'clip:1' }, { op: 'command', id: 'clip.cut' }]) expect(ticks(same)).toEqual(same)
+    expect(() => ticks({ op: 'set', target: 'clip:1', field: 'start', value: '2' })).toThrow('`start` is a time')
+    expect(objectsOut([{ id: 'clip:1', type: 'Clip', fields: { start: 1.5 * SECOND, name: 'A', props: { frameHold: SECOND } } }, { id: 'track:1', type: 'Track', fields: { name: 'V1' } }], fields))
+      .toEqual([{ id: 'clip:1', type: 'Clip', fields: { start: 1.5, name: 'A', props: { frameHold: 1 } } }, { id: 'track:1', type: 'Track', fields: { name: 'V1' } }])
   })
 })

@@ -563,6 +563,42 @@ describe('useKitSession', () => {
     expect((await hostPeer.request('document/check', {})).diagnostics[0].target).toEqual({ time: SECOND / 2 })
   })
 
+  it("tells the command list and the object model in seconds to an agent that speaks them, and in the kit's ticks otherwise", async () => {
+    const SECOND = 254_016_000_000
+    const { hostPeer, session, pending, doc } = await mount(undefined, true)
+    const tick = { type: 'integer', unit: 'tick' }
+    const trim = { ...command('clip.trim', ['Clip']), paramsSchema: { type: 'object', properties: { duration: tick } }, outputSchema: { type: 'object', properties: { end: tick } } }
+    await act(async () => {
+      for (const waiting of pending.splice(0)) waiting.resolve([...COMMANDS, trim])
+    })
+    doc.commands.mockImplementation(async () => [...COMMANDS, trim])
+    const clip = { id: 'clip:1', type: 'Clip', fields: { start: 3 * SECOND } }
+    const batch = vi.fn(async (request: { ops?: Array<Record<string, unknown>> }) => ({ refs: {}, results: (request.ops ?? []).map((op) => (op.op === 'command' ? { end: 5 * SECOND } : null)), loaded: [clip], version: null }))
+    Object.assign(doc.info, { model: { schema: null } })
+    Object.assign(session, { model: { describe: vi.fn(async () => ({ root: 'Clip', types: { Clip: { fields: { start: { kind: 'integer', unit: 'tick' } } } } })), batch } })
+
+    const listed = (times?: 'seconds') => hostPeer.request('ai/commands', { query: 'clip.trim', ...(times ? { times } : {}) }) as Promise<Array<{ schema: { properties: { duration: unknown } } }>>
+    expect((await listed('seconds'))[0]).toMatchObject({ schema: { properties: { duration: { type: 'number', unit: 's' } } } })
+    expect((await listed())[0].schema.properties.duration).toEqual(tick)
+
+    const set = (value: unknown) => ({ op: 'set', target: 'clip:1', field: 'start', value })
+    const ops = (start: unknown, duration: unknown) => [set(start), { op: 'command', id: 'clip.trim', params: { duration } }]
+    const load = [{ target: 'clip:1' }]
+    expect(await hostPeer.request('model/batch', { ops: ops(1.5, 2), load, times: 'seconds' })).toMatchObject({ results: [null, { end: 5 }], loaded: [{ fields: { start: 3 } }] })
+    expect(batch).toHaveBeenLastCalledWith({ ops: ops(1.5 * SECOND, 2 * SECOND), load })
+    // Kition's tools convert before: without `times`, the kit's ticks pass as they are.
+    expect(await hostPeer.request('model/batch', { ops: ops(SECOND, SECOND), load })).toMatchObject({ results: [null, { end: 5 * SECOND }], loaded: [clip] })
+    expect(batch).toHaveBeenLastCalledWith({ ops: ops(SECOND, SECOND), load })
+    expect(await hostPeer.request('model/batch', { ops: [], load, times: 'seconds' })).toMatchObject({ loaded: [{ fields: { start: 3 } }] })
+    // The host's own change is never converted.
+    expect(await hostPeer.request('model/batch', { origin: { kind: 'system' }, ops: [], load, times: 'seconds' })).toMatchObject({ loaded: [clip] })
+    // A time in another form is refused before anything runs, naming its operation.
+    const calls = batch.mock.calls.length
+    const refused = await hostPeer.request('model/batch', { ops: [set(1), set('2')], times: 'seconds' }).catch((error: unknown) => error)
+    expect((refused as KitRpcError).data).toMatchObject({ code: 'invalid-value', index: 1 })
+    expect(batch.mock.calls.length).toBe(calls)
+  })
+
   it('runs an ai/run step whose command only reads (mutates: false) as a read, so a read that changes nothing refreshes nothing (Stage S of PDF usable by hand)', async () => {
     const { hostPeer, session, pending } = await mount(undefined, true)
     await act(async () => {

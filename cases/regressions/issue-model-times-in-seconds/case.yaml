@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-model-times-in-seconds
+feature: sdk.kpp.time-seconds
+intent: >-
+  An agent that reaches the open editor itself and speaks seconds (times: seconds) reads and writes
+  the object model's times in seconds as it does a command's (model/batch), and is listed its
+  commands' times in seconds (ai/commands); a wrong form is refused at its operation before anything
+  runs, and Kition's own tools, which convert before, and the host's own calls pass ticks as they
+  are.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'tells the command list and the object model in seconds to an agent that speaks them'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/agentTimes.test.ts, -t, 'converts the object model''s operations and objects by its description'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/agentTimes.test.ts, -t, 'shows a command schema in seconds and quarter notes'] }
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

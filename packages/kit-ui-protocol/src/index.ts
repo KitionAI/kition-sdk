@@ -405,8 +405,12 @@ export type DocumentChangeBy = { by: 'person' | 'agent' } | { by: 'system'; orig
  * describe its own schema runs the batch with it. A refused batch answers an error whose `data`
  * is `ModelErrorData`.
  */
-/** `draft: true` runs the batch on the agent's draft (capability `draft-model`, section 7d). */
-export type ModelBatchParams = { origin?: unknown; ops?: Array<Record<string, unknown>>; load?: Array<Record<string, unknown>>; schema?: object; draft?: boolean }
+/**
+ * `draft: true` runs the batch on the agent's draft (capability `draft-model`, section 7d). `times`:
+ * the operations and the objects read tell times in the agent's seconds, by the model's description
+ * (`AiTimes`).
+ */
+export type ModelBatchParams = { origin?: unknown; ops?: Array<Record<string, unknown>>; load?: Array<Record<string, unknown>>; schema?: object; draft?: boolean; times?: AiTimes }
 /** `version` is the kit's KDM state version after the batch, when it has one. */
 export type ModelBatchResult = { refs: Record<string, string>; results: unknown[]; loaded: Array<{ id: string; type: string; fields: Record<string, unknown> }>; version?: ArrayBuffer | null }
 export type ModelErrorData = { code: 'invalid-op' | 'not-found' | 'invalid-value' | 'read-only' | 'command-failed'; index: number | null; message: string }
@@ -1518,7 +1522,7 @@ export type HostToKit = {
    */
   'ai/inspect': [{ draft?: boolean; context?: AiStep['context']; part?: number; origin?: 'system'; times?: AiTimes }, Record<string, unknown>]
   /** `origin: 'system'` is the host's own read: the person's commands, each with the keys that run it (`shortcut`, `moreShortcuts`), rather than those the kit offers an agent. */
-  'ai/commands': [{ query: string; origin?: 'system' }, Array<Record<string, unknown>>]
+  'ai/commands': [{ query: string; origin?: 'system'; times?: AiTimes }, Array<Record<string, unknown>>]
   'ai/run': [AiRunParams, AiRunResult]
   /** (2.9, capability `changes`) The KDM state's version, base64, as Kit Process Protocol's `model.version`. */
   'ai/version': [Record<string, never>, { version: string }]

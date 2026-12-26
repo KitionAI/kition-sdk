@@ -424,7 +424,7 @@ export type KitConnection = {
   ai: {
     inspect: (options?: { draft?: boolean; context?: AiStep['context']; part?: number; origin?: 'system'; times?: AiTimes }) => Promise<Record<string, unknown>>
     /** With `origin: 'system'`, the person's commands, each with the keys that run it (`shortcut`, `moreShortcuts`); an agent is never given them. */
-    commands: (query: string, options?: { origin?: 'system' }) => Promise<Array<Record<string, unknown>>>
+    commands: (query: string, options?: { origin?: 'system'; times?: AiTimes }) => Promise<Array<Record<string, unknown>>>
     run: (steps: AiStep[], save: boolean, options?: Pick<AiRunParams, 'draft' | 'origin' | 'originLabel' | 'form' | 'times'>) => Promise<AiRunResult>
     preview: (maxSize: number, options?: { draft?: boolean }) => Promise<{ png: string }>
     /**
