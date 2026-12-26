@@ -937,7 +937,9 @@ impl GrantStore {
                 // Part of the chunk may be in the file already (a full disk): drop it all, so the
                 // kit's next write, from 0, goes to a new file and never after that part.
                 grant.staging = None;
-                grant.staged = 0;
+                let dropped = std::mem::take(&mut grant.staged);
+                grant.written -= dropped;
+                session.written -= dropped;
                 return Err(io(error));
             }
             grant.staged += size;
@@ -950,11 +952,17 @@ impl GrantStore {
                 return Err(FileError::Io);
             };
             let staging = grant.staging.take();
-            grant.staged = 0;
-            let Some(staging) = staging else {
-                return Err(FileError::Io);
+            let staged = std::mem::take(&mut grant.staged);
+            let committed =
+                staging.ok_or(FileError::Io).and_then(|staging| commit(&workspace, grant, staging, expected.as_deref(), self.commits.as_deref()));
+            let version = match committed {
+                Ok(version) => version,
+                Err(refused) => {
+                    grant.written -= staged;
+                    session.written -= staged;
+                    return Err(refused);
+                }
             };
-            let version = commit(&workspace, grant, staging, expected.as_deref(), self.commits.as_deref())?;
             if creating {
                 grant.committed = true;
             }
@@ -1612,7 +1620,7 @@ mod tests {
         };
         // A cap the save fits under once: the chunks that were dropped count no more.
         store.set_limits(GrantLimits { per_grant: 5, per_session: 5, ..GrantLimits::default() });
-        for (expected, unsaved) in [(Some(version.as_str()), true), (None, false)] {
+        for (expected, unsaved) in [(Some(version.as_str()), true), (None, false), (Some("another version"), false)] {
             write(b"wh", 0, None, false).unwrap();
             assert!(matches!(write(b"ole", 2, expected, unsaved), Err(FileError::UnsavedEdits | FileError::Conflict(_))));
             assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1, "nothing staged is left");
