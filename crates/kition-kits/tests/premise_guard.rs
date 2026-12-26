@@ -3262,7 +3262,7 @@ async fn precision_my_own_earlier_writes_elsewhere_never_refuse_me_even_when_the
     let Some(f) = Fixture::deck("gdownelsewhere") else { return };
     let basis = f.revision(ME).await;
     f.ok(ME, "run", json!({ "steps": [{ "command": "slide.insert", "params": { "index": 0 } }] })).await;
-    f.ok(ME, "run", json!({ "steps": [text_of("shape:2", "Mine")] })).await;
+    f.ok(ME, "run", json!({ "steps": [{ "command": "shape.delete", "on": ["shape:1"] }, text_of("shape:2", "Mine")] })).await;
     let ran = f.ok(ME, "run", json!({ "basis": basis, "target": { "slideId": 1 }, "steps": [text_of("shape:3", "Mine too")] })).await;
     assert!(ran.get("others").is_none(), "nothing by others: {ran}");
     let set = f.ok(ME, "batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": "shape:5", "field": "text", "value": "Again" }] })).await;
