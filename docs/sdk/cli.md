@@ -528,7 +528,7 @@ in for it on the reads that cannot carry a header); a request whose `Host` is no
 | `POST /mcp/kits` | the kits' MCP server (Streamable HTTP, one JSON answer per message); headers below |
 | `GET /kit-files/<path>` (no prefix) | workspace files as kits read them (`ETag` is the version stamp): no hidden file, nothing a link leads to outside |
 | `GET /kits-ui/<kit>@<version>/<file>` (no prefix) | an editor package's files, `immutable` (a development build `no-cache`), with an `ETag` and single ranges |
-| `GET /resources/<sha256>.<extension>` (no prefix) | a font or another file the kits share, by its content: from `~/.kition/resources/`, downloaded first when it is not there; `404` for one no kit lists, `503` with the reason when it cannot be had now |
+| `GET /resources/<sha256>.<extension>` (no prefix) | a font or another file the kits share, by its content: from `~/.kition/resources/`, downloaded first when it is not there or was damaged there; `404` for one no kit lists, `503` with the reason when it cannot be had now |
 | `GET /page/`, `/page/review` (no prefix) | the editor page ([gateway-page.md](gateway-page.md)) |
 
 `/api/v1/gateway` and `POST /api/v1/mcp/kits` need the token itself; the other routes take a page

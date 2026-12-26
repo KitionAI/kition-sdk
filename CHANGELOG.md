@@ -38,6 +38,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A kit's answer longer than a message of the Kit Process Protocol (64 MiB) arrives, in parts, at a client that asks
   for `answer.parts`, as Kition's host does. A movie of more than 48 MB could not be exported from Scene, Slide,
   Photo, Html and Design, which answer it in `data`; those kits need only this SDK.
+- A font kept on the machine is read once after a program starts, before it is given out, and got again when its bytes
+  are not its own; only its length was looked at. `Fetches::give` hands a host the bytes of a font its program was
+  installed with when the machine's folder cannot be written.
 - `kition kit upgrade` removes a kit's older version only when the newer program and its editor are both there; if
   either does not come, the version in use stays with both of its parts. A failed download of the editor left the kit
   with none.
