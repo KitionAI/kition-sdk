@@ -148,19 +148,25 @@ html   HTML   -          -          0.2.0   .html .htm
 ```
 
 It lists the kits of [this store](#the-store), not those inside Kition Desktop. A `-` under
-`INSTALLED` is a kit the store does not hold yet; with none installed, `kit list` says so on stderr.
+`INSTALLED` is a kit the store does not hold yet, and `unavailable` one of which no version runs on
+this machine with this `kition`; with none installed, `kit list` says so on stderr.
 
 `(upgrade)` after a version means a newer one is in the index; `(pinned)` means the version was
 asked for by number; `(newer than the index)` means the index offers only older versions (see
 [the kit index](#the-kit-index)). When the index cannot be read, `kit list` says so on stderr and still lists
 the installed kits. `--json` prints the same as JSON: `home`, `platform`, `index`
-(`location`, `read`, `stale` or `error`) and `kits`, each with `name`, `id`, `displayName`,
-`extensions`, `installed` (every version present), `inUse`, `pinned`, `latest`, `upgrade`,
-`inIndex` and the `executable` in use.
+(`location`, `read`, `stale` or `error`), `host` and `kits`, each with `name`, `id`, `displayName`,
+`extensions`, `state`, `wanted`, `installed` (every version present), `inUse`, `pinned`, `latest`,
+`upgrade`, `inIndex` and the `executable` in use. `state` is `downloaded` (a version of it is in use),
+`available` (an install brings one) or `unavailable` (no version of it runs here). `host` is the `name` and
+`version` of a desktop app that keeps its kits in this home, or `null`, and `wanted` the version of the
+kit that app uses, or `null`. With `--index` the app is left out: that index alone says what there is.
+An address in `location` is shown without the password and the query it may have.
 
 `kit install <kit>` installs the newest version this `kition` can run and uses it from then on.
 `kit install <kit>@<version>` installs that version and pins it: it stays in use when newer ones
-are installed, and `kit upgrade` without a kit leaves it alone. `kit install` takes several kits
+are installed, and `kit upgrade` without a kit leaves it alone, until `kit install <kit>` without a
+version. `kit install` takes several kits
 (`kition kit install note table html`), and `kit install --all` installs every kit the index has a
 build of for this machine, naming on stderr the ones it skips and why. A kit that fails does not
 stop the others; the exit status is 1 when any failed. While a kit downloads, stderr shows its
@@ -397,8 +403,10 @@ kition agent remove cursor
 ```
 
 `agent add` registers this `kition` as the MCP server named `kition`, running `kition mcp`. It
-prints exactly what it ran or wrote; running it again replaces the registration. The command it
-registers is the one that will still start this `kition` later:
+prints exactly what it ran or wrote. Running it again renews the registration: the command that
+starts `kition`, and the folder and the app when `--workspace` and `--app` name them; without them
+those of the registration stay. The command it registers is the one that will still start this
+`kition` later:
 
 | How `kition` runs | `<kition>` in the registration |
 | --- | --- |
@@ -426,12 +434,27 @@ The project folder is `--workspace`, else the current folder; it is also the fol
 edits. A user registration edits the folder the agent works in, unless `--workspace` fixes one.
 Claude Code's `local` scope is the one for a folder that is private to you; its `project` scope
 writes a `.mcp.json` meant to be shared, which an absolute path to your `kition` does not suit.
-Claude Code and Codex are asked through their own commands, found on the PATH; when one is not
-there, `agent add` says so. Cursor's file is merged: every other server and setting in it stays
-(keys come back in sorted order), and it is written to a temporary file beside it and renamed
-into place. A file that is not JSON is left alone, with an error. `agent remove <agent>` removes
-the server named `kition` (Claude Code: from whichever scope has it, unless `--scope`; Cursor:
-from the project file and the user file, unless `--scope`).
+
+What is registered already is read from the file each agent keeps: `~/.claude.json` and
+`~/.codex/config.toml`, or where `CLAUDE_CONFIG_DIR` and `CODEX_HOME` put them, and Cursor's `mcp.json`. A
+file that cannot be read is left alone, with an error.
+
+- Claude Code and Codex write a registration whole, through their own commands, found on the PATH;
+  when one is not there, `agent add` says so. A registration that you added to (a variable in `env`,
+  a time limit, another option of `kition mcp`) would lose that, so it stays as it is, and `agent
+  add` prints the command and arguments to set in it by hand. When Claude Code does not take the new
+  one, the old one comes back.
+- In Cursor's file `agent add` changes the command and arguments of the server `kition` and nothing
+  else: what you added to it stays, as do every other server and setting, the order of the keys and
+  the file's permissions. It is written to a temporary file beside it and renamed into place; when the
+  file is a link, the one it leads to is changed.
+- A server named `kition` that starts anything but `kition mcp` is not one of `agent add`: it stays
+  as it is, and the error says where it is.
+
+`agent remove <agent>` removes the server named `kition`, with what you added to it. Without `--scope`
+it looks in both: Claude Code's local scope for the folder and its user scope, Cursor's project file
+and user file. A server that is not one of `agent add`, or that is another folder's, stays and is named.
+`agent list` and `kition doctor` name what you added (`env TOKEN`) and never print its value.
 
 By hand, the same registration is:
 
