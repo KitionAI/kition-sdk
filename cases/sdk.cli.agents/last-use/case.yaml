@@ -5,7 +5,7 @@ intent: >-
   An app registered with a name (kition agent add --app studio) has used kition once it calls a tool:
   apps/studio.seen in the Kition home then has the time and kition's version, whether kition mcp serves
   the call itself, with --no-relay, or passes it to a gateway. Starting the server and listing its
-  tools writes nothing, nor does a server without a name; the note is written once an hour, and one
+  tools writes nothing, nor does a message that asks for no answer, nor a server without a name; the note is written once an hour, and one
   that cannot be written costs the call nothing.
 layer: gate
 dimension: platform

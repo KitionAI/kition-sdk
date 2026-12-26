@@ -452,10 +452,7 @@ fn kition_mcp_relays_to_the_gateway_and_serves_alone_when_it_is_gone() {
 /// itself, which serves every agent of the workspace, notes none.
 #[test]
 fn the_app_whose_calls_are_relayed_is_noted() {
-    let Some(setup) = setup() else {
-        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
-        return;
-    };
+    let setup = setup().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
     let gateway = Gateway::start(&setup, &[]);
     let mut unnamed = Client::start(&setup, &[]);
     assert_eq!(unnamed.run()["result"]["isError"], false);
@@ -463,6 +460,9 @@ fn the_app_whose_calls_are_relayed_is_noted() {
 
     let mut client = Client::start(&setup, &["--app", "studio"]);
     let note = setup.home.join("apps").join("studio.seen");
+    // One that asks for no answer is no call.
+    writeln!(client.stdin, "{}", json!({ "jsonrpc": "2.0", "method": "tools/call", "params": { "name": "kit_inspect", "arguments": {} } })).unwrap();
+    client.request("ping", json!({}));
     assert!(!note.exists());
     assert_eq!(client.run()["result"]["isError"], false);
     let written: Value = serde_json::from_str(&std::fs::read_to_string(&note).unwrap()).unwrap();

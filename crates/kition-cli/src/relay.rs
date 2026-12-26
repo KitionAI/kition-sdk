@@ -390,7 +390,7 @@ impl Relay {
             match &mut mode {
                 Mode::Local(local) => send_local(local, &message).await,
                 Mode::Gateway(lock) => {
-                    if let Some(used) = self.used.as_ref().filter(|_| message["method"] == "tools/call") {
+                    if let Some(used) = self.used.as_ref().filter(|_| message["method"] == "tools/call" && is_request(&message)) {
                         used.note();
                     }
                     let (lock, connection, options, stdout, retry) =
