@@ -6,7 +6,7 @@ mod support;
 
 use axum::body::Body;
 use http::{Request, StatusCode};
-use kition_kits::{KitAgent, KitDefinition, KitManager};
+use kition_kits::{ExpectedVersion, FileWrite, KitAgent, KitDefinition, KitManager};
 use support::{api, send, write};
 
 static MOCK: KitDefinition = KitDefinition {
@@ -171,4 +171,34 @@ async fn a_save_goes_on_when_the_original_cannot_be_kept() {
     let saved = Request::builder().method("PUT").uri(api("/kits/files?path=note.mocktext&document=note.mocktext")).body(Body::from("saved")).unwrap();
     assert_eq!(send(&support::app(&kits), saved).await.status, StatusCode::OK);
     assert_eq!(std::fs::read_to_string(dir.path().join("note.mocktext")).unwrap(), "saved");
+}
+
+/// Writing a large file to the disk takes a while: a change another program makes meanwhile is
+/// found before the save takes the file's place, and the save loses nothing of it. A file moved away
+/// is written again.
+#[tokio::test]
+async fn a_change_while_the_save_is_written_is_not_replaced() {
+    static NOTE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    /// The file's version; the first time it is asked, another program changes the file just after.
+    fn stamp_then_change(metadata: &std::fs::Metadata) -> String {
+        static CHANGED: std::sync::Once = std::sync::Once::new();
+        let stamp = kition_document_store::file_stamp(metadata);
+        CHANGED.call_once(|| std::fs::write(NOTE.get().unwrap(), b"the agent's work").unwrap());
+        stamp
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let note = NOTE.get_or_init(|| dir.path().join("note.mocktext"));
+    write(note, b"as read");
+    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(&MOCK, None)]);
+    let stamp = kition_document_store::file_stamp(&std::fs::metadata(note).unwrap());
+    let save = |of| {
+        let expected = Some(ExpectedVersion { stamp: &stamp, of });
+        kits.write_file("note.mocktext", b"mine", FileWrite::Save { document: "note.mocktext", expected })
+    };
+    let refused = save(stamp_then_change).unwrap_err();
+    assert!(refused.to_string().contains("changed since the editor read it"), "{refused}");
+    assert_eq!(std::fs::read(note).unwrap(), b"the agent's work");
+    std::fs::remove_file(note).unwrap();
+    save(kition_document_store::file_stamp).unwrap();
+    assert_eq!(std::fs::read(note).unwrap(), b"mine");
 }

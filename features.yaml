@@ -2278,7 +2278,7 @@ features:
       - crates/kition-kit-host/src/files.rs
       - crates/kition-kits-http/tests/files.rs
       - docs/standards/document-data.md
-    cases: [regressions/issue-original-file-kept]
+    cases: [regressions/issue-original-file-kept, regressions/issue-change-while-saving]
     since: "2026-12-25"
   - id: sdk.host.document-text
     title: Kits answer file.text with their words in reading order within a limit, so hosts index words outside the object model (KitText 1.0)

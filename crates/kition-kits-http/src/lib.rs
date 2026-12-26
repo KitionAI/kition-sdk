@@ -52,7 +52,7 @@ use kition_kit_process_protocol::ErrorReason;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use kition_kits::{FileWrite, KitError, KitManager};
+use kition_kits::{ExpectedVersion, FileWrite, KitError, KitManager};
 
 /// What the routes serve: the workspace's kits, the MCP connections that told themselves apart,
 /// and the kits' editor packages when the host has a store of them.
@@ -349,16 +349,13 @@ async fn write_file(
     body: axum::body::Bytes,
 ) -> ApiResult<Response> {
     let path = workspace_path(&query.path)?;
+    let expected = query.expected.as_deref().filter(|expected| !expected.is_empty());
     let write = match query.document.as_deref() {
-        Some(document) => FileWrite::Save { document: workspace_path(document)? },
+        Some(document) => {
+            FileWrite::Save { document: workspace_path(document)?, expected: expected.map(|stamp| ExpectedVersion { stamp, of: kit_files::stamp }) }
+        }
         None => FileWrite::New,
     };
-    if let Some(expected) = query.expected.as_deref().filter(|expected| !expected.is_empty())
-        && current_stamp(&state.kits, path).as_deref() != Some(expected)
-    {
-        return Err(ApiError::new(409, 40906, format!("`{path}` changed since the editor read it: reload it, or save elsewhere"))
-            .with_data(json!({ "reason": ErrorReason::FileConflict })));
-    }
     state.kits.write_file(path, &body, write).map_err(app_error)?;
     Ok(ok(json!({ "path": query.path, "bytes": body.len(), "version": current_stamp(&state.kits, path) })))
 }
