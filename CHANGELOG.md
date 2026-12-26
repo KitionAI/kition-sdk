@@ -48,6 +48,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A draft is merged or discarded only as it was compared (`version` of `POST /kits/drafts/merge` and
   `/kits/drafts/discard`), is not made of a document whose file changed under unsaved edits, and is never replaced
   because it does not read.
+- Messages show a registry's address without a name, password or query.
 - A kit tool refuses `draft` or `save` that is not `true` or `false`, and a path with a `.` or `..` part.
 
 ## 0.2.2026122601
