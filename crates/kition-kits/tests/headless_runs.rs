@@ -777,6 +777,109 @@ async fn a_check_of_many_codes_with_long_messages_keeps_to_its_size_and_names_ea
     }
 }
 
+/// The check of `arguments` as an agent is sent it: its text, no longer than it may be, and its output.
+async fn sent_check(f: &Fixture, kit: &str, arguments: Value) -> (String, Value) {
+    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": format!("{kit}_check"), "arguments": arguments } });
+    let answer = kition_kits::mcp::handle(&f.kits, &request).await.expect("a request is answered")["result"].clone();
+    assert_eq!(answer["isError"], false, "{answer}");
+    let text = answer["content"][0]["text"].as_str().unwrap_or_default().to_owned();
+    assert!(text.chars().count() <= 6_000, "{} characters: {text}", text.chars().count());
+    (text, answer["structuredContent"].clone())
+}
+
+/// The codes `checked` names, listed or counted.
+fn named_codes(checked: &Value) -> std::collections::BTreeSet<String> {
+    let listed = checked["diagnostics"].as_array().into_iter().flatten().filter_map(|found| found["code"].as_str());
+    listed.chain(checked["truncated"].as_object().into_iter().flatten().map(|(code, _)| code.as_str())).map(str::to_owned).collect()
+}
+
+/// More codes than an answer can name are named a page at a time, each on one page; a code nobody found
+/// is answered as shortly.
+/// regressions/issue-check-lists-every-old-fault
+#[tokio::test]
+async fn a_check_of_more_codes_than_an_answer_names_is_read_page_by_page() {
+    let env = "KITION_KIT_MOCK_FAULTS=1000 KITION_KIT_MOCK_FAULT_CODES=500";
+    let Some(f) = Fixture::new("pagedcodes", env, &[("a.pagedcodes", "hello")]) else { return };
+    let mut named = std::collections::BTreeSet::new();
+    let (mut cursor, mut pages) = (Value::Null, 0);
+    loop {
+        let (text, page) = sent_check(&f, "pagedcodes", json!({ "path": "a.pagedcodes", "cursor": cursor })).await;
+        assert!(page["diagnostics"].as_array().is_some_and(|listed| !listed.is_empty()), "{page}");
+        let here = named_codes(&page);
+        assert!(!here.is_empty() && here.is_disjoint(&named), "each code is on one page: {page}");
+        named.extend(here);
+        pages += 1;
+        cursor = page["next"].clone();
+        if cursor.is_null() {
+            break;
+        }
+        assert!(text.contains(&format!("`cursor: {cursor}`")), "{text}");
+    }
+    assert_eq!(named.len(), 500);
+    assert!(pages > 1);
+
+    let (text, none) = sent_check(&f, "pagedcodes", json!({ "path": "a.pagedcodes", "code": "mock.other".repeat(1_000) })).await;
+    assert_eq!((&none["diagnostics"], &none["total"]), (&json!([]), &json!(0)));
+    assert!(text.contains("`mock.fault-1` (2)") && text.contains("more codes"), "{text}");
+    f.shutdown().await;
+}
+
+/// A diagnostic that is longer than an answer is shortened with the others, and read in parts, whole,
+/// when its code is named.
+/// regressions/issue-check-lists-every-old-fault
+#[tokio::test]
+async fn a_diagnostic_longer_than_an_answer_is_read_in_parts() {
+    let env = "KITION_KIT_MOCK_FAULTS=2 KITION_KIT_MOCK_FAULT_CODES=1 KITION_KIT_MOCK_FAULT_WORDS=1500";
+    let Some(f) = Fixture::new("longfault", env, &[("a.longfault", "hello")]) else { return };
+    let (_, checked) = sent_check(&f, "longfault", json!({ "path": "a.longfault" })).await;
+    assert_eq!((checked["diagnostics"].as_array().map(Vec::len), &checked["truncated"]), (Some(1), &json!({ "mock.fault-1": 1 })), "{checked}");
+    let (mut parts, mut whole, mut cursor) = (String::new(), Vec::new(), Value::Null);
+    loop {
+        let (_, page) = sent_check(&f, "longfault", json!({ "path": "a.longfault", "code": "mock.fault-1", "cursor": cursor })).await;
+        assert_eq!(page["total"], 2, "{page}");
+        parts.push_str(page["part"].as_str().unwrap_or_else(|| panic!("a part: {page}")));
+        cursor = page["next"].clone();
+        if cursor.as_str().is_none_or(|next| !next.contains('.')) {
+            whole.push(serde_json::from_str::<Value>(&parts).unwrap_or_else(|err| panic!("{err}: {parts}")));
+            parts.clear();
+        }
+        if cursor.is_null() {
+            break;
+        }
+    }
+    let view = f.kits.open(Caller::User, "a.longfault").await.expect("opens");
+    let mut kits = f.kits.check(Caller::User, view.kit_id, &view.document_id).await.expect("checks").expect("answers")["diagnostics"].clone();
+    for found in kits.as_array_mut().expect("a list") {
+        assert!(found["target"]["time"].is_i64(), "{found}");
+        found["target"]["time"] = json!(1.5);
+    }
+    assert_eq!(json!(whole), kits, "both are read as the kit found them, their times in seconds");
+    f.shutdown().await;
+}
+
+/// What the call adds, the changes of others since `basis`, is in the same size: when they are long they
+/// are counted, and the next call with the `basis` lists them.
+/// regressions/issue-check-lists-every-old-fault
+#[tokio::test]
+async fn a_check_that_tells_what_others_changed_keeps_to_its_size() {
+    let env = "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_FAULTS=120 KITION_KIT_MOCK_FAULT_CODES=120";
+    let path = "a.checkothers";
+    let items = |name: &str| -> Value {
+        let item = |at: usize| json!({ "key": format!("item-{at}"), "name": format!("{name} {at}"), "data": {}, "extra": 0 });
+        json!({ "items": (0..60).map(item).collect::<Vec<_>>(), "other": [] })
+    };
+    let Some(f) = Fixture::new("checkothers", env, &[(path, &items("Before").to_string())]) else { return };
+    let basis = f.ok("checkothers_inspect", json!({ "path": path })).await["revision"].clone();
+    f.write_outside(path, &items(&"After ".repeat(40)).to_string(), earlier(&f, path));
+    let (_, checked) = sent_check(&f, "checkothers", json!({ "path": path, "basis": basis })).await;
+    assert_eq!(checked["others"]["truncated"]["changed"], 60, "{checked}");
+    assert_eq!(checked["others"]["by"], json!(["outside"]), "{checked}");
+    assert_eq!(named_codes(&checked).iter().filter(|code| code.starts_with("mock.fault-")).count(), 120, "{checked}");
+    let told = f.ok("checkothers_inspect", json!({ "path": path, "basis": basis })).await;
+    assert_eq!(told["others"]["changed"].as_array().map(Vec::len), Some(50), "{told}");
+    f.shutdown().await;
+}
+
 // ---- One version of a document is read whole once ----
 
 /// regressions/issue-run-reads-document-three-times

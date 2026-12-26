@@ -606,7 +606,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                     "path": path_property(kit),
                     "basis": basis_property(),
                     "code": { "type": "string", "description": "List every diagnostic of this code alone, a page at a time." },
-                    "cursor": { "type": "string", "description": "With `code`: the `next` of the previous page." },
+                    "cursor": { "type": "string", "description": "The `next` of the previous page, with the same `code`, if one was given." },
                     "draft": draft_property()
                 },
                 "required": ["path"]
@@ -2718,7 +2718,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     } else {
         input
     };
-    let told = match (others.is_empty(), &path) {
+    let mut told = match (others.is_empty(), &path) {
         (false, Some(path)) => Some(told(kits, kit, path, draft, followed, &others, input).await),
         _ => None,
     };
@@ -2764,6 +2764,15 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             return Some(Err(refused.with_output(output)));
         }
     }
+    // A check's answer keeps to its size with what the call adds to it.
+    let mut room = None;
+    if action == Action::Check && !environment {
+        told = told.map(found::others);
+        notice = notice.map(found::outside);
+        let of_others = told.as_ref().map_or(0, |told| others_summary(told).chars().count() + time::to_string(told).chars().count());
+        let of_outside = notice.as_ref().map_or(0, |found| found.summary.chars().count() + time::to_string(&found.detail).chars().count());
+        room = Some(found::ANSWER_CHARS.saturating_sub(of_others + of_outside));
+    }
     let call = std::sync::Arc::new(CallContext {
         agent: agent.to_owned(),
         system: options.system,
@@ -2781,7 +2790,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 Action::DraftReady | Action::DraftReopen => draft_state(kits, kit, input, action).await,
                 Action::Query => Box::pin(model::query(kits, kit, input, draft)).await,
                 Action::Batch => Box::pin(model::batch(kits, kit, input, draft)).await,
-                Action::Check => check(kits, kit, input, draft, environment).await,
+                Action::Check => check(kits, kit, input, draft, room).await,
                 Action::Export => export::export(kits, kit, input, draft).await,
                 Action::Create => create(kits, kit, input).await,
             }
@@ -4469,14 +4478,18 @@ fn edit_example(kit: &KitDefinition) -> Option<&'static str> {
 
 /// `<prefix>_check` (standard 2.0 A22): the diagnostics of the agent's draft, of the open editor's
 /// document, or of the file through the headless kit, as `<prefix>_inspect` chooses among them.
-/// Cut for an agent ([`found`]) unless `whole`, what an environment that scores a file compares.
-async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, draft: bool, whole: bool) -> KitToolResult {
+/// Cut for an agent to an answer of `room` characters ([`found`]); without a `room` it is all there, what
+/// an environment that scores a file compares.
+async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, draft: bool, room: Option<usize>) -> KitToolResult {
     let path = kit_path(input, kit)?;
     let code = text_field(input, "code");
-    let start = Page::from_input(input)?.start;
-    if code.is_empty() && start > 0 {
-        return Err(KitToolError::invalid("`cursor` goes on with the list of one `code`: pass the `code` too"));
-    }
+    let place = match input.get("cursor") {
+        None | Some(Value::Null) => found::Place::default(),
+        Some(Value::String(cursor)) if cursor.is_empty() => found::Place::default(),
+        Some(Value::String(cursor)) => found::Place::of(cursor)
+            .ok_or_else(|| KitToolError::invalid(format!("`cursor` `{}` is not a `next` this tool gave", found::short(cursor, 80))))?,
+        Some(_) => return Err(KitToolError::invalid("`cursor` must be the string `next` gave")),
+    };
     let explicit = input.get("draft").and_then(Value::as_bool) == Some(true);
     let headless_draft = reads_headless_draft(kits, kit, &path, draft, explicit).await;
     let open = live(kits, kit, &path).await;
@@ -4517,26 +4530,46 @@ async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, dr
         })?;
         (answer, format!("`{path}`"))
     };
-    let diagnostics = answer["diagnostics"].as_array().cloned().unwrap_or_default();
-    Ok(if code.is_empty() { checked(&what, diagnostics, whole, state) } else { checked_code(&what, &diagnostics, &code, start, state) })
+    let diagnostics = answer["diagnostics"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let what = found::short(&what, 500);
+    let found = found::Found::new(diagnostics);
+    if !code.is_empty() {
+        let commands = timed_commands(kits, kit, input).await?;
+        // The text of a part says its times as every diagnostic of the answer does.
+        let text = |diagnostic: &Value| {
+            let mut diagnostic = diagnostic.clone();
+            time::diagnostics_out(&mut diagnostic, &commands);
+            time::to_string(&diagnostic)
+        };
+        return Ok(checked_code(&what, &found, &code, place, room.unwrap_or(usize::MAX), state.as_ref(), text));
+    }
+    let Some(room) = room else {
+        let mut output = json!({ "diagnostics": diagnostics });
+        say_draft(&mut output, state);
+        return Ok(KitToolOutput::new(diagnostics_summary(&what, diagnostics), output));
+    };
+    if place.from > 0 || (place.at > 0 && place.at >= found.codes()) {
+        return Err(KitToolError::invalid(format!(
+            "`cursor` `{place}` names no code: the kit found {} of them. To go on with the list of one `code`, pass the `code` too",
+            found.codes()
+        )));
+    }
+    Ok(checked(&what, &found, place.at, room, state.as_ref()))
 }
 
-/// What a check found: the first of each code and how many more there are, as much as an answer holds
-/// as it is sent, or all of it (`whole`).
-fn checked(what: &str, diagnostics: Vec<Value>, whole: bool, draft: Option<Value>) -> KitToolOutput {
-    let counted = diagnostics_summary(what, &diagnostics);
-    let answer = |summary: String, mut output: Value| {
-        say_draft(&mut output, draft.clone());
-        KitToolOutput::new(summary, output)
-    };
-    if whole {
-        return answer(counted, json!({ "diagnostics": diagnostics }));
-    }
-    let listing = |cut: found::Cut| {
-        let listed = found::first_of_each(&diagnostics, cut);
-        let more = diagnostics.len() - listed.diagnostics.len();
+/// What a check found, from the `start`th code on: the first of each code and how many more there are,
+/// as much as an answer of `room` characters holds as it is sent. Codes it does not name are read from
+/// `next` on.
+fn checked(what: &str, found: &found::Found, start: usize, room: usize, draft: Option<&Value>) -> KitToolOutput {
+    let counted = diagnostics_summary(what, found.all);
+    let answer = |listed: found::Listed| {
+        let more: u64 = listed.left_out.values().filter_map(Value::as_u64).sum();
         let mut summary = counted.clone();
         let mut output = json!({ "diagnostics": listed.diagnostics });
+        if start > 0 || listed.next.is_some() {
+            let end = listed.next.unwrap_or(found.codes());
+            summary.push_str(&format!(" Codes {} to {end} of {}.", start + 1, found.codes()));
+        }
         if more > 0 {
             output["truncated"] = Value::Object(listed.left_out);
             summary.push_str(&format!(" {more} more are only counted (`truncated`, by code): pass a `code` to list all of it."));
@@ -4544,37 +4577,76 @@ fn checked(what: &str, diagnostics: Vec<Value>, whole: bool, draft: Option<Value
         if listed.shortened {
             summary.push_str(" Some are shortened (`\u{2026}`): pass the `code` of one to read it whole, with its `fix`.");
         }
-        answer(summary, output)
+        if let Some(next) = listed.next {
+            output["next"] = json!(next.to_string());
+            summary.push_str(&format!(" Pass `cursor: \"{next}\"` for the next codes."));
+        }
+        say_draft(&mut output, draft.cloned());
+        KitToolOutput::new(summary, output)
     };
-    let fits = |answer: &KitToolOutput| answer.text().chars().count() <= found::ANSWER_CHARS;
-    found::cuts(&diagnostics).map(listing).find(fits).unwrap_or_else(|| listing(found::Cut::COUNTS))
+    found.fitting(start, answer, |answer| answer.text().chars().count() <= room)
 }
 
-/// What a check found of one `code`, whole: a page of it from the `start`th on, as many as an answer
-/// holds as it is sent and one at least.
-fn checked_code(what: &str, diagnostics: &[Value], code: &str, start: usize, draft: Option<Value>) -> KitToolOutput {
-    let (mut page, total) = found::of_code(diagnostics, code, start);
-    loop {
-        let end = start.saturating_add(page.len());
-        let mut summary = match (total, page.len()) {
-            (0, _) if diagnostics.is_empty() => format!("Checked {what}: the kit found nothing wrong."),
-            (0, _) => format!("Checked {what}: no `{code}`; the kit found {}.", found::codes(diagnostics)),
-            (_, 0) => format!("Checked {what}: no `{code}` after the first {total}."),
-            _ => format!("Checked {what}: `{code}` {} to {end} of {total}.", start + 1),
+/// What a check found of one `code`, whole: a page of it from `place` on, as many as an answer of `room`
+/// characters holds as it is sent. One longer than that is read in parts, as the `text` of its JSON.
+fn checked_code(
+    what: &str,
+    found: &found::Found,
+    code: &str,
+    place: found::Place,
+    room: usize,
+    draft: Option<&Value>,
+    text: impl Fn(&Value) -> String,
+) -> KitToolOutput {
+    let all = found.of(code);
+    let total = all.len();
+    let rest = all.get(place.at..).unwrap_or_default();
+    let name = found::short(code, 200);
+    let answer = |mut summary: String, mut output: Value, next: Option<found::Place>| {
+        output["total"] = json!(total);
+        if let Some(next) = next {
+            output["next"] = json!(next.to_string());
+            summary.push_str(&format!(" Pass `cursor: \"{next}\"` for the next page."));
+        }
+        say_draft(&mut output, draft.cloned());
+        KitToolOutput::new(summary, output)
+    };
+    let fits = |answer: &KitToolOutput| answer.text().chars().count() <= room;
+    if rest.is_empty() {
+        let none = |named: usize| {
+            let summary = match total {
+                0 if found.all.is_empty() => format!("Checked {what}: the kit found nothing wrong."),
+                0 => format!("Checked {what}: no `{name}`; the kit found {}.", found.names(named)),
+                _ => format!("Checked {what}: no `{name}` after the first {total}."),
+            };
+            answer(summary, json!({ "diagnostics": [] }), None)
         };
-        let more = !page.is_empty() && end < total;
-        let mut output = json!({ "diagnostics": page, "total": total });
-        if more {
-            output["next"] = json!(end.to_string());
-            summary.push_str(&format!(" Pass `cursor: \"{end}\"` for the next page."));
-        }
-        say_draft(&mut output, draft.clone());
-        let answer = KitToolOutput::new(summary, output);
-        if page.len() <= 1 || answer.text().chars().count() <= found::ANSWER_CHARS {
-            return answer;
-        }
-        page.pop();
+        return none(found::most(found.codes(), |named| fits(&none(named))));
     }
+    let after = |at: usize| Some(found::Place { at, from: 0 }).filter(|_| at < total);
+    let page = |count: usize| {
+        let end = place.at + count;
+        let summary = format!("Checked {what}: `{name}` {} to {end} of {total}.", place.at + 1);
+        answer(summary, json!({ "diagnostics": &rest[..count] }), after(end))
+    };
+    let whole = if place.from > 0 { 0 } else { found::most(found::first_page(rest, room), |count| fits(&page(count))) };
+    if whole > 0 {
+        return page(whole);
+    }
+    let text: Vec<char> = text(rest[0]).chars().collect();
+    let from = place.from.min(text.len());
+    let part = |count: usize| {
+        let (nth, end) = (place.at + 1, from + count);
+        let next = if end < text.len() { Some(found::Place { at: place.at, from: end }) } else { after(nth) };
+        let summary = format!(
+            "Checked {what}: `{name}` {nth} of {total} is longer than an answer; `part` is the text of its JSON, characters {} to {end} of {}.",
+            from + 1,
+            text.len()
+        );
+        answer(summary, json!({ "diagnostics": [], "part": text[from..end].iter().collect::<String>() }), next)
+    };
+    let left = text.len() - from;
+    part(found::most(left, |count| fits(&part(count))).max(left.min(1)))
 }
 
 /// `Checked `a.pptx`: 1 error, 2 warnings, no notes.`
