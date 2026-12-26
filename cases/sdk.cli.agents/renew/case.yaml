@@ -1,0 +1,29 @@
+format: 1
+id: sdk.cli.agents/renew
+feature: sdk.cli.agents
+intent: >-
+  kition agent add where a server named kition is registered already: an entry that starts kition mcp, in
+  any form kition registers it in, gets the command, app and folder of now and keeps what the person put
+  there (its env, other options of kition mcp, other settings); what was kept is said by name, without
+  values that may be secret. Claude Code takes no name twice, so its entry goes first, and comes back
+  when the new one is not taken. Codex would drop settings its command has no words for: the entry stays
+  and the two lines to change by hand are said. An entry that starts anything else, or that cannot be
+  read, is neither replaced nor removed, and the error says how to take it away. Stand-ins for claude
+  and codex and a home of the test's own.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/agent.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: agent, filter: a_registration_that_is_renewed_keeps_what_the_person_set }
+  - cargo-test: { package: kition-cli, test: agent, filter: a_server_that_is_not_kitions_stays_as_it_is }
+  - cargo-test: { package: kition-cli, filter: "commands::entry::tests::" }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

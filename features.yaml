@@ -2724,12 +2724,13 @@ features:
       - sdk.cli.desktop-command/starts
     since: "2026-12-26"
   - id: sdk.cli.agents
-    title: "kition agent add/remove/list registers kition mcp, by the running kition's absolute path (installed with npm: npm's kition command, or npx -y @kition/cli; put in the Kition home by Kition Desktop: the path there that stays when the version changes), as the MCP server kition with Claude Code and Codex through their own commands and with Cursor by merging its mcp.json through a temporary file and a rename, printing what it ran or wrote"
+    title: "kition agent add/remove/list registers kition mcp, by the running kition's absolute path (installed with npm: npm's kition command, or npx -y @kition/cli; put in the Kition home by Kition Desktop: the path there that stays when the version changes), as the MCP server kition with Claude Code and Codex through their own commands and with Cursor by merging its mcp.json through a temporary file and a rename, printing what it ran or wrote; an entry of its own that is there keeps what the person put in it, and one that is not stays as it is"
     dimension: [ai, platform]
     priority: P1
     status: has
     paths:
       - crates/kition-cli/src/commands/agent.rs
+      - crates/kition-cli/src/commands/entry.rs
       - crates/kition-cli/src/app_use.rs
       - crates/kition-cli/tests/agent.rs
       - docs/sdk/cli.md
@@ -2737,6 +2738,7 @@ features:
       - sdk.cli.agents/register
       - sdk.cli.agents/desktop-command
       - sdk.cli.agents/last-use
+      - sdk.cli.agents/renew
     since: "2026-11-18"
   - id: sdk.cli.doctor
     title: "kition doctor checks the home, the PATH, the kit index (or its kept copy's age), each installed kit started and asked kit.initialize, and the agents' registrations, ends each failed check with the command that fixes it, and exits 1 when any failed"

@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod doctor;
+mod entry;
 pub mod gateway;
 pub mod help;
 pub mod kit;

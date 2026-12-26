@@ -69,6 +69,8 @@ impl Scene {
     fn agent_of(&self, mut command: std::process::Command, args: &[&str], with_agents: bool) -> (bool, String, String) {
         let path = if with_agents { format!("{}:/usr/bin:/bin", self.stubs.display()) } else { "/usr/bin:/bin".to_owned() };
         command.arg("agent").args(args).current_dir(&self.project).env("PATH", path).env("HOME", &self.person).env("STUB_LOG", &self.log);
+        // Where a person has Claude Code and Codex keep their files instead.
+        command.env_remove("CLAUDE_CONFIG_DIR").env_remove("CODEX_HOME");
         run(&mut command)
     }
 
@@ -284,4 +286,121 @@ fn registers_the_path_that_outlives_the_version_the_desktop_app_brought() {
         assert!(ok, "{out}{err}");
         assert_eq!(read(&file)["mcpServers"]["kition"]["command"], json!(entry), "started as {}", started.display());
     }
+}
+
+/// Claude Code as far as a registration goes: `mcp add` takes no name that is there, and its next one after
+/// the file `refuses` was made takes none at all.
+const CLAUDE: &str = r#"#!/bin/sh
+echo "$*" >> "$STUB_LOG"
+here="$(dirname "$0")"
+case "$1 $2" in
+  "mcp add"|"mcp add-json")
+    if [ -f "$here/has" ]; then echo "MCP server kition already exists in this config" >&2; exit 1; fi
+    if [ -f "$here/refuses" ]; then rm "$here/refuses"; echo "not now" >&2; exit 1; fi
+    touch "$here/has" ;;
+  "mcp remove") rm "$here/has" ;;
+esac
+"#;
+
+/// Codex: `mcp get` answers what is in `codex.json` beside it.
+const CODEX: &str = r#"#!/bin/sh
+echo "$*" >> "$STUB_LOG"
+if [ "$1 $2" = "mcp get" ]; then cat "$(dirname "$0")/codex.json"; fi
+"#;
+
+/// The entry of an older `kition`, as the person changed it.
+fn changed(scene: &Scene) -> Value {
+    let args = json!(["mcp", "--app", "studio", "--workspace", scene.project, "--guard", "epoch"]);
+    json!({ "type": "stdio", "command": "/old/bin/kition", "args": args, "env": { "TOKEN": "s3cret" } })
+}
+
+#[test]
+fn a_registration_that_is_renewed_keeps_what_the_person_set() {
+    let scene = Scene::new();
+    let (project, kition) = (scene.project.display().to_string(), kition_path());
+    let renewed = json!(["mcp", "--app", "studio", "--workspace", project, "--guard", "epoch"]);
+    let kept = "kept what you had set there: env TOKEN; --guard epoch";
+
+    let file = scene.project.join(".cursor/mcp.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, json!({ "mcpServers": { "kition": changed(&scene) } }).to_string()).unwrap();
+    let (ok, out, err) = scene.agent(&["add", "cursor"], false);
+    assert!(ok && out.contains(kept) && !out.contains("s3cret"), "{out}{err}");
+    let entry = json!({ "type": "stdio", "command": kition, "args": renewed, "env": { "TOKEN": "s3cret" } });
+    assert_eq!(read(&file)["mcpServers"]["kition"], entry);
+
+    std::fs::write(scene.stubs.join("claude"), CLAUDE).unwrap();
+    std::fs::write(scene.stubs.join("has"), "").unwrap();
+    let servers = json!({ "mcpServers": { "kition": changed(&scene) } });
+    // Claude Code has it under the folder of the repository.
+    std::fs::write(scene.person.join(".claude.json"), json!({ "projects": { (scene.root.display().to_string()): servers } }).to_string()).unwrap();
+    let (ok, out, err) = scene.agent(&["add", "claude"], true);
+    assert!(ok && out.contains(kept) && !out.contains("s3cret"), "{out}{err}");
+    let added = |kition: &str| format!("mcp add --env TOKEN=s3cret -s local kition -- {kition} mcp --app studio --workspace {project} --guard epoch");
+    let first = [format!("mcp add -s local kition -- {kition} mcp --workspace {project}"), "mcp remove -s local kition".to_owned()];
+    assert_eq!(scene.logged(), [&first[..], &[added(&kition)]].concat());
+
+    // The new one is not taken: the old one is back.
+    std::fs::remove_file(&scene.log).unwrap();
+    std::fs::write(scene.stubs.join("refuses"), "").unwrap();
+    let (ok, out, err) = scene.agent(&["add", "claude"], true);
+    assert!(!ok && err.contains("did not take the new registration. The one that was there is back"), "{out}{err}");
+    assert!(!format!("{out}{err}").contains("s3cret"), "{out}{err}");
+    assert_eq!(scene.logged(), [&first[..], &[added(&kition), added("/old/bin/kition")]].concat());
+    assert!(scene.stubs.join("has").is_file());
+
+    std::fs::remove_file(&scene.log).unwrap();
+    std::fs::write(scene.stubs.join("codex"), CODEX).unwrap();
+    std::fs::create_dir_all(scene.person.join(".codex")).unwrap();
+    std::fs::write(scene.person.join(".codex/config.toml"), "[mcp_servers.kition]\ncommand = \"/old/bin/kition\"\n").unwrap();
+    let codex = |more: Value| {
+        let mut got = json!({ "name": "kition", "enabled": true, "disabled_reason": null, "transport": changed(&scene), "enabled_tools": null });
+        got.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        std::fs::write(scene.stubs.join("codex.json"), got.to_string()).unwrap();
+        scene.agent(&["add", "codex", "--app", "codex"], true)
+    };
+    let (ok, out, err) = codex(json!({}));
+    assert!(ok && out.contains(kept) && !out.contains("s3cret"), "{out}{err}");
+    let added = format!("mcp add --env TOKEN=s3cret kition -- {kition} mcp --app codex --workspace {project} --guard epoch");
+    assert_eq!(scene.logged(), ["mcp get kition --json", &added]);
+
+    // `codex mcp add` has no words for a time limit.
+    let (ok, out, err) = codex(json!({ "startup_timeout_sec": 30.0 }));
+    assert!(!ok && err.contains("would drop (startup_timeout_sec)") && err.contains(&format!("command = \"{kition}\"")), "{out}{err}");
+    assert_eq!(scene.logged().len(), 3, "asked, and nothing written: {:?}", scene.logged());
+}
+
+/// A server that the person named `kition` and that is not `kition mcp`, and one that cannot be read, is
+/// neither replaced nor taken away.
+#[test]
+fn a_server_that_is_not_kitions_stays_as_it_is() {
+    let scene = Scene::new();
+    let theirs = json!({ "command": "/bin/sh", "args": ["-c", "exec kition mcp"], "env": { "TOKEN": "s3cret" } });
+    let refused = |(ok, out, err): (bool, String, String), remove: &str| {
+        assert!(!ok && err.contains("It stays as it is") && err.contains("/bin/sh -c 'exec kition mcp', with env TOKEN"), "{out}{err}");
+        assert!(err.contains(remove) && !format!("{out}{err}").contains("s3cret"), "{out}{err}");
+    };
+
+    let file = scene.person.join(".cursor/mcp.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let text = json!({ "mcpServers": { "kition": theirs } }).to_string();
+    std::fs::write(&file, &text).unwrap();
+    refused(scene.agent(&["add", "cursor", "--scope", "user"], false), "mcpServers.kition from");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+
+    std::fs::write(scene.stubs.join("claude"), CLAUDE).unwrap();
+    std::fs::write(scene.stubs.join("has"), "").unwrap();
+    let (ok, out, err) = scene.agent(&["add", "claude", "--scope", "user"], true);
+    assert!(!ok && err.contains("could not be read") && err.contains("`claude mcp remove -s user kition`"), "{out}{err}");
+    std::fs::write(scene.person.join(".claude.json"), &text).unwrap();
+    refused(scene.agent(&["add", "claude", "--scope", "user"], true), "`claude mcp remove -s user kition`");
+    assert!(scene.logged().iter().all(|line| line.starts_with("mcp add -s user kition")), "{:?}", scene.logged());
+
+    std::fs::remove_file(&scene.log).unwrap();
+    std::fs::write(scene.stubs.join("codex"), CODEX).unwrap();
+    std::fs::write(scene.stubs.join("codex.json"), json!({ "name": "kition", "transport": theirs }).to_string()).unwrap();
+    std::fs::create_dir_all(scene.person.join(".codex")).unwrap();
+    std::fs::write(scene.person.join(".codex/config.toml"), "[mcp_servers.kition]\n").unwrap();
+    refused(scene.agent(&["add", "codex"], true), "`codex mcp remove kition`");
+    assert_eq!(scene.logged(), ["mcp get kition --json"]);
 }

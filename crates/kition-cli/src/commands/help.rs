@@ -212,7 +212,8 @@ usage: kition agent add <claude|codex|cursor> [--workspace <folder>] [--scope us
                         [--app <name>]
 
 Registers this kition as the MCP server named kition, and prints what it ran or wrote. Running it
-again replaces the registration. The agent runs this kition by its absolute path, so it finds it
+again renews the registration, and keeps what you set in it: variables, other options of kition mcp.
+A server named kition that is not one of kition agent add stays as it is. The agent runs this kition by its absolute path, so it finds it
 off the PATH; installed with npm, by npm's kition command (npm install -g @kition/cli), or as
 npx -y @kition/cli (run through npx), which outlive npm's cache and upgrades.
 

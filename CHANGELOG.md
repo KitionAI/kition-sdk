@@ -33,6 +33,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   does not end in its time (`kition_cli::run`).
 - Where a kit is pinned to another version than Kition Desktop wants, the command that `kition` names puts the wanted one
   in use also when a newer one is installed, and when the kit index does not have it or cannot be read.
+- `kition agent add` keeps what a person put in the entry that is there (its `env`, other options of `kition mcp`), and
+  leaves a server named `kition` that is not one of its own as it is. When Claude Code does not take the new entry, the
+  old one comes back. On Windows the folder of `--workspace` is written as it is given, without `\\?\`.
 - A failed `<prefix>_run` tells every later step that is wrong too (`alsoWrong`), so one more call corrects them
   all. A step whose `on` or part the document does not take is named with the kit's own reason; the answer was
   "Premise plan unavailable" with advice to split the call.
