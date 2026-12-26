@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-entry-named-like-a-folder
+feature: sdk.file.container
+intent: >-
+  A Kition document file with an entry another program wrote under a name that ends in a slash is
+  opened and saved: the entry and its content are in the saved file. The reader took it for a folder
+  and left it out, so a save lost it.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: "a review of the container and the live replay", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-container, filter: an_entry_named_like_a_folder_is_written_back }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

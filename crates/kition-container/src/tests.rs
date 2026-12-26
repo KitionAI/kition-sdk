@@ -309,6 +309,26 @@ fn unknown_entries_are_written_back_byte_for_byte() {
     }
 }
 
+/// An entry whose name ends in a slash is an entry like any other: its content is not lost because
+/// the name reads as a folder's, and a folder without content is written back too (M25).
+#[test]
+fn an_entry_named_like_a_folder_is_written_back() {
+    for f in FORMATS {
+        let bytes = zip_of(&[
+            ("mimetype", f.media_type.as_bytes(), false),
+            ("meta.json", &meta_json(&f), true),
+            ("content.json", b"content", true),
+            ("later/", b"", false),
+            ("later/notes/", b"what another program wrote", true),
+        ]);
+        let back = f.read(&bytes).unwrap();
+        assert_eq!(back.extra, [("later/".to_owned(), Vec::new()), ("later/notes/".to_owned(), b"what another program wrote".to_vec())]);
+        let saved = f.write(&back).unwrap();
+        assert_eq!(f.read(&saved).unwrap(), back);
+        assert_eq!(f.write(&back).unwrap(), saved);
+    }
+}
+
 /// A file with two entries of one name is ambiguous and is not read: a reader that kept the last
 /// one would lose the other at the next save.
 #[test]

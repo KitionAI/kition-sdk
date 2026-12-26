@@ -251,9 +251,6 @@ impl Format {
             if total > MAX_TOTAL_BYTES {
                 return Err(damaged("the archive is too large"));
             }
-            if file.is_dir() {
-                continue;
-            }
             drop(file);
             let mut file = zip.by_index(index).map_err(|error| damaged(format!("{name}: {error}")))?;
             let mut data = Vec::with_capacity(usize::try_from(size).unwrap_or(0).min(1 << 24));
