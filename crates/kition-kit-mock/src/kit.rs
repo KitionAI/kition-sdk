@@ -203,15 +203,50 @@ static SAVE_FAILS: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT
 const TODO: &str = "TODO";
 const TODO_CODE: &str = "mock.todo";
 
-/// Where a character that goes to `at` in the text `after` a step goes in the text `before` it. A step
-/// changes one run of characters: what comes behind the run stays as far from the end, and what is put
-/// into the run goes where it begins.
-fn carried_back(at: usize, before: &[char], after: &[char]) -> usize {
-    let same_start = before.iter().zip(after).take_while(|(before, after)| before == after).count();
-    let rest = before.len().min(after.len()) - same_start;
-    let same_end = before.iter().rev().zip(after.iter().rev()).take(rest).take_while(|(before, after)| before == after).count();
-    let from_end = after.len() - at.min(after.len());
-    if from_end <= same_end { before.len() - from_end } else { at.min(same_start) }
+/// An undo step: the whole text before it, and the run of characters it changed. `put` characters from
+/// `at` came in the place of `taken`.
+#[derive(Default)]
+struct UndoStep {
+    text: String,
+    at: usize,
+    taken: usize,
+    put: usize,
+}
+
+impl UndoStep {
+    /// The step that put `put` characters at `at` into `text`.
+    fn insert(text: &str, at: usize, put: &str) -> Self {
+        Self { text: text.to_owned(), at, taken: 0, put: put.chars().count() }
+    }
+
+    /// The step that made `after` of `text`: all between what both begin and what both end with.
+    fn between(text: String, after: &str) -> Self {
+        let at = text.chars().zip(after.chars()).take_while(|(before, after)| before == after).count();
+        let (before, now) = (text.chars().count() - at, after.chars().count() - at);
+        let same_end = text.chars().rev().zip(after.chars().rev()).take(before.min(now)).take_while(|(before, after)| before == after).count();
+        Self { text, at, taken: before - same_end, put: now - same_end }
+    }
+
+    /// Takes what a host put at `at` in the text after this step into the text before it, and answers where
+    /// it is there: behind the step's run it stays behind it, and in the run it goes where that begins. The
+    /// place is known by the run alone, not by which characters are alike.
+    fn take_in(&mut self, at: usize, text: &str) -> usize {
+        let more = text.chars().count();
+        let goes = if at >= self.at + self.put {
+            at - self.put + self.taken
+        } else if at <= self.at {
+            self.at += more;
+            at
+        } else {
+            // It lies in the run now, and at its beginning in the text before.
+            self.put += more;
+            self.taken += more;
+            self.at
+        };
+        let byte = self.text.char_indices().nth(goes).map_or(self.text.len(), |(byte, _)| byte);
+        self.text.insert_str(byte, text);
+        goes
+    }
 }
 
 /// The faults every document has (`KITION_KIT_MOCK_FAULTS=<how many>`), as a file made from a template
@@ -455,7 +490,7 @@ struct Document {
     /// The file changed since `version` while the text has unsaved edits.
     conflict: bool,
     text: String,
-    history: Vec<String>,
+    history: Vec<UndoStep>,
     dirty: bool,
     /// The text the file holds as last read or written: an undo back to it leaves the document
     /// clean, as a kit that compares with its saved state does. `None` for a document no file
@@ -741,7 +776,7 @@ impl Document {
             let text = text_of(kdm_state);
             let writes = text != written;
             if writes {
-                self.history.push(before);
+                self.history.push(UndoStep::between(before, &text));
                 self.text = text;
                 self.dirty = true;
             }
@@ -753,7 +788,7 @@ impl Document {
         // object model says (KitObjectModel OM4): only a successful one is sure to change.
         let writes = if answer.is_ok() { request["ops"].as_array().is_some_and(|ops| !ops.is_empty()) } else { text != before };
         if writes {
-            self.history.push(before);
+            self.history.push(UndoStep::between(before, &text));
             self.text = text;
             self.dirty = true;
         }
@@ -2145,7 +2180,7 @@ impl Kit {
             _ => None,
         };
         // A host's change (origin system) is no undo step. This kit keeps whole texts as its undo
-        // steps, so the change is made in each of them too, where it belongs there ([`carried_back`]): an
+        // steps, so the change is made in each of them too, where it belongs there ([`UndoStep::take_in`]): an
         // undo of the person's then keeps it.
         let system = params.origin == kition_kit_process_protocol::types::Origin::System;
         let state = self.with_document(&params.document_id, |document| {
@@ -2170,27 +2205,30 @@ impl Kit {
                         .chain([document.text.len()])
                         .nth(at)
                         .ok_or_else(|| RpcError::invalid_params("at is past the text"))?;
-                    document.history.push(document.text.clone());
-                    document.text.insert_str(byte, appended.as_deref().unwrap_or_default());
+                    let text = appended.as_deref().unwrap_or_default();
+                    document.history.push(UndoStep::insert(&document.text, at, text));
+                    document.text.insert_str(byte, text);
                 }
                 "text.append" | "text.appendFile" => {
-                    document.history.push(document.text.clone());
-                    document.text.push_str(appended.as_deref().unwrap_or_default());
+                    let text = appended.as_deref().unwrap_or_default();
+                    document.history.push(UndoStep::insert(&document.text, document.text.chars().count(), text));
+                    document.text.push_str(text);
                     if DESCRIBE_FAILS.as_str() == "after-append" {
                         DESCRIBE_FAILS_NEXT.store(true, Ordering::SeqCst);
                     }
                 }
                 "text.clear" if !document.text.is_empty() => {
-                    document.history.push(std::mem::take(&mut document.text));
+                    let before = std::mem::take(&mut document.text);
+                    document.history.push(UndoStep::between(before, ""));
                 }
                 "edit.undo" => match document.history.pop() {
                     Some(previous) => {
-                        document.text = previous;
+                        document.text = previous.text;
                         match UNDO.as_str() {
                             "leave" => document.text.push('~'),
                             "grouped" => {
                                 if let Some(earlier) = document.history.pop() {
-                                    document.text = earlier;
+                                    document.text = earlier.text;
                                 }
                             }
                             _ => {}
@@ -2204,20 +2242,14 @@ impl Kit {
                 _ => return Err(RpcError::kit(ErrorReason::CommandDisabled)),
             }
             if system {
-                // Its own record goes again: it is the text the person's last step left.
-                let mut after: Vec<char> = document.history.pop().unwrap_or_default().chars().collect();
-                let at = params.params.get("at").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok());
-                let (mut at, text) = (at.unwrap_or(after.len()), appended.as_deref().unwrap_or_default());
+                // Its own record goes again: it says where in the text of the person's last step it went.
+                let mut at = document.history.pop().unwrap_or_default().at;
                 for kept in document.history.iter_mut().rev() {
                     if params.command == "text.clear" {
-                        kept.clear();
-                        continue;
+                        *kept = UndoStep::default();
+                    } else {
+                        at = kept.take_in(at, appended.as_deref().unwrap_or_default());
                     }
-                    let before: Vec<char> = kept.chars().collect();
-                    at = carried_back(at, &before, &after);
-                    let byte = kept.char_indices().nth(at).map_or(kept.len(), |(byte, _)| byte);
-                    kept.insert_str(byte, text);
-                    after = before;
                 }
             }
             // An undo back to the text the file holds leaves the document clean.
@@ -2312,7 +2344,8 @@ impl Kit {
                             _ => format!("*{object}*"),
                         };
                     }
-                    document.history.push(std::mem::replace(&mut document.text, slides_text(&slides)));
+                    let before = std::mem::replace(&mut document.text, slides_text(&slides));
+                    document.history.push(UndoStep::between(before, &document.text));
                     document.dirty = true;
                     Ok((true, None, Some(document.state())))
                 }
@@ -2369,7 +2402,8 @@ impl Kit {
                     }
                     let result = deck::edit(kdm_state, command, given, &origin).map_err(|message| invalid("", message))?;
                     let text = deck::text_of(kdm_state);
-                    document.history.push(std::mem::replace(&mut document.text, text));
+                    let before = std::mem::replace(&mut document.text, text);
+                    document.history.push(UndoStep::between(before, &document.text));
                     document.current = document.current.min(deck::count(kdm_state).saturating_sub(1));
                     document.dirty = true;
                     Ok((true, result, Some(document.state())))
@@ -2416,7 +2450,8 @@ impl Kit {
                 return Ok((false, edited.result, None));
             }
             let text = tracks::text_of(kdm_state);
-            document.history.push(std::mem::replace(&mut document.text, text));
+            let before = std::mem::replace(&mut document.text, text);
+            document.history.push(UndoStep::between(before, &document.text));
             document.dirty = true;
             Ok((true, edited.result, Some(document.state())))
         })?;
@@ -2440,7 +2475,8 @@ impl Kit {
             if let Some(last) = sequences[open].last_mut() {
                 last.push_str(text);
             }
-            document.history.push(std::mem::replace(&mut document.text, slides_text(&sequences)));
+            let before = std::mem::replace(&mut document.text, slides_text(&sequences));
+            document.history.push(UndoStep::between(before, &document.text));
             document.dirty = true;
             Ok(document.state())
         })?;

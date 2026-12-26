@@ -1157,12 +1157,15 @@ async fn system_a_hosts_text_stays_at_its_place_when_the_person_takes_theirs_bac
     let id = f.kits.open(Caller::User, path).await.unwrap_or_else(|err| panic!("{err}")).document_id;
     let insert = |at: usize, text: &str| Map::from_iter([("at".to_owned(), json!(at)), ("text".to_owned(), json!(text))]);
     let whole = || Map::from_iter([("text".to_owned(), json!("abc"))]);
-    let cases: [Case; 5] = [
+    let cases: [Case; 7] = [
         (&[(0, "X")], 2, "a!bc"),
         (&[(3, "X")], 1, "a!bc"),
         (&[(1, "XYZ")], 2, "a!bc"),
         (&[(0, "X"), (3, "YZ")], 5, "ab!c"),
         (&[(3, "X")], 4, "abc!"),
+        // Behind the person's `a`, which is like the one that was there.
+        (&[(0, "a")], 1, "!abc"),
+        (&[(3, "c"), (1, "aa")], 3, "a!bc"),
     ];
     for (persons, at, left) in cases {
         for (at, text) in persons {
