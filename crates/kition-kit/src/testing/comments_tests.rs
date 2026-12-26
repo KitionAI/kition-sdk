@@ -163,7 +163,7 @@ impl CommentKit for List {
             Fault::IgnoresTheRole => by.role = Role::Edit,
             Fault::FirstTakesTheThread if command == "comment.delete" => {
                 let listed = comments::list(&self.doc, &json!({})).unwrap();
-                let whole = listed["threads"].as_array().unwrap().iter().find(|thread| thread["comments"][0]["id"] == fields["id"]);
+                let whole = listed["threads"].as_array().unwrap().iter().find(|thread| fields.get("id") == Some(&thread["comments"][0]["id"]));
                 if let Some(thread) = whole {
                     fields.insert("id".into(), thread["id"].clone());
                 }
