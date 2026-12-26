@@ -3,7 +3,7 @@
 //! does, through `kition-kit-host`), and which agents have `kition` registered.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::ExitCode;
 use std::time::Duration;
 
 use kition_cli::home::{Home, executable_name};
@@ -245,13 +245,14 @@ fn check_desktop(home: &Home) -> Vec<Check> {
     }];
     checks.push(match agent::find_program("kition") {
         None => Check::new("desktop terminal", Status::Info, "no kition is on the PATH: a terminal starts Kition Desktop's by its path", None),
-        Some(found) if Home::of_desktop_command(&found).is_some() || found == entry => {
+        Some(found) if Home::of_desktop_command(&found).is_some() || launcher::same_file(&found, &entry) => {
             Check::new("desktop terminal", Status::Ok, format!("a terminal starts Kition Desktop's kition ({})", found.display()), None)
         }
         Some(found) => {
-            let said = Command::new(&found).arg("--version").stdin(Stdio::null()).output().ok();
-            let said = said.map(|said| String::from_utf8_lossy(&said.stdout).lines().next().unwrap_or_default().to_owned());
-            let what = said.filter(|said| said.starts_with("kition ")).unwrap_or_else(|| "a kition of unknown version".to_owned());
+            // Told by where it is: another's program is not started to ask it.
+            let this = std::env::current_exe().is_ok_and(|exe| launcher::same_file(&found, &exe));
+            let version = if this { Some(kition_cli::VERSION.to_owned()) } else { launcher::found_version(&found) };
+            let what = version.map_or_else(|| "its version is not known".to_owned(), |version| format!("kition {version}"));
             let detail = format!("a terminal starts another kition, not Kition Desktop's: {} ({what})", found.display());
             Check::new("desktop terminal", Status::Info, detail, None)
         }

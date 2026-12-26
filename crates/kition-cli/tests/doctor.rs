@@ -148,8 +148,8 @@ fn doctor_checks_the_npm_command_on_the_path() {
     assert!(local["detail"].as_str().unwrap().contains("a project's node_modules"), "{local}");
 }
 
-/// Where Kition Desktop is: the kition it brings, the one a terminal starts, an old one here, and a kit
-/// pinned to another version than it wants. None of it fails the doctor.
+/// Where Kition Desktop is: the kition it brings, the one a terminal starts, another's here that is not
+/// started to ask it, and a kit pinned to another version than it wants. None of it fails the doctor.
 #[cfg(unix)]
 #[test]
 fn doctor_names_the_kition_a_terminal_starts_beside_kition_desktop() {
@@ -160,12 +160,9 @@ fn doctor_names_the_kition_a_terminal_starts_beside_kition_desktop() {
     let (home, person) = (dir.path().join("home"), dir.path().join("person"));
     std::fs::create_dir_all(&person).unwrap();
     let index = support::IndexBuilder::new().write(dir.path()).display().to_string();
-    let old = support::kit_folder(
-        dir.path(),
-        "old",
-        &serde_json::json!({ "headless": { "executable": "kition" } }),
-        b"#!/bin/sh\necho 'kition 0.1.0 old'\n",
-    );
+    let started = dir.path().join("started");
+    let script = format!("#!/bin/sh\necho started >> '{}'\necho 'kition 0.1.0 old'\n", started.display());
+    let old = support::kit_folder(dir.path(), "old", &serde_json::json!({ "headless": { "executable": "kition" } }), script.as_bytes());
     let own = Path::new(env!("CARGO_BIN_EXE_kition")).parent().unwrap();
     let path = std::env::join_paths([old.as_path(), own, Path::new("/usr/bin"), Path::new("/bin")]).unwrap().into_string().unwrap();
     let (_, report, _) = doctor(&home, &person, &path, &index);
@@ -220,8 +217,24 @@ fn doctor_names_the_kition_a_terminal_starts_beside_kition_desktop() {
     let terminal = check(&report, "desktop terminal");
     assert_eq!(terminal["status"], "info", "{terminal}");
     let detail = terminal["detail"].as_str().unwrap();
-    assert!(detail.contains(&old.join("kition").display().to_string()) && detail.contains("kition 0.1.0 old"), "{terminal}");
+    assert!(detail.contains(&old.join("kition").display().to_string()) && detail.contains("its version is not known"), "{terminal}");
     let pinned = check(&report, "desktop mock");
     assert_eq!(pinned["status"], "warn", "{pinned}");
     assert_eq!(pinned["fix"], "kition kit install mock", "{pinned}");
+
+    // npm's says its version where it is.
+    let package = old.join("node_modules/@kition/cli");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::write(package.join("package.json"), r#"{ "name": "@kition/cli", "version": "0.1.0" }"#).unwrap();
+    let (_, report, _) = doctor(&home, &person, &path, &index);
+    let terminal = check(&report, "desktop terminal");
+    assert!(terminal["detail"].as_str().unwrap().contains("(kition 0.1.0)"), "{terminal}");
+    // Kition Desktop's by another path.
+    let link = dir.path().join("links");
+    std::fs::create_dir_all(&link).unwrap();
+    std::os::unix::fs::symlink(&entry, link.join("kition")).unwrap();
+    let path = std::env::join_paths([link.as_path(), Path::new("/usr/bin"), Path::new("/bin")]).unwrap().into_string().unwrap();
+    let (_, report, _) = doctor(&home, &person, &path, &index);
+    assert_eq!(check(&report, "desktop terminal")["status"], "ok", "{report}");
+    assert!(!started.exists(), "a program that was only found on the PATH was started");
 }

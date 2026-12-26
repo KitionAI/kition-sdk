@@ -54,7 +54,7 @@ struct Launcher {
 }
 
 /// Whether two paths name the same file.
-fn same_file(a: &Path, b: &Path) -> bool {
+pub fn same_file(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,
@@ -116,6 +116,24 @@ fn stated_version(path: &Path, within: Duration) -> Option<Version> {
         return None;
     }
     Version::parse(line.strip_prefix("kition ")?.split_whitespace().next()?).ok()
+}
+
+/// The version of the `kition` at `path`, told by where it is: a version's folder of Kition Desktop, or the
+/// package npm put it in. `None` when that does not say. The program is not started: it is a stranger's.
+pub fn found_version(path: &Path) -> Option<String> {
+    let real = std::fs::canonicalize(path).ok()?;
+    let folder = real.parent()?;
+    let desktop = || {
+        let name = folder.file_name()?.to_str()?;
+        (folder.parent()?.ends_with("desktop/bin") && Version::parse(name).is_ok()).then(|| name.to_owned())
+    };
+    let package = |folder: &Path| -> Option<String> {
+        let package: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join("package.json")).ok()?).ok()?;
+        (package["name"] == "@kition/cli").then(|| package["version"].as_str().map(str::to_owned))?
+    };
+    // npm's is a link into the package, or on Windows a script beside `node_modules`.
+    let npm = || real.ancestors().skip(1).take(4).find_map(package).or_else(|| package(&path.parent()?.join("node_modules/@kition/cli")));
+    desktop().or_else(npm)
 }
 
 impl Started {
@@ -270,6 +288,27 @@ mod tests {
             std::fs::write(bin.join("current"), current).unwrap();
             assert_eq!(named_version(bin, "kition.exe"), there.then(|| Version::new(1, 0, 0)), "{current:?}");
         }
+    }
+
+    #[test]
+    fn a_kition_found_somewhere_is_known_by_where_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let put = |name: &str, text: &str| {
+            let file = dir.path().join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, text).unwrap();
+            file
+        };
+        assert_eq!(found_version(&put("home/desktop/bin/1.2.3/kition", "")).as_deref(), Some("1.2.3"));
+        assert_eq!(found_version(&put("some/bin/1.2.3/kition", "")), None);
+        assert_eq!(found_version(&put("tools/kition", "")), None);
+        // npm's on Windows, then elsewhere, and a package of another name.
+        put("npm/node_modules/@kition/cli/package.json", r#"{ "name": "@kition/cli", "version": "0.1.0" }"#);
+        assert_eq!(found_version(&put("npm/kition.cmd", "")).as_deref(), Some("0.1.0"));
+        assert_eq!(found_version(&put("npm/node_modules/@kition/cli/bin/kition.js", "")).as_deref(), Some("0.1.0"));
+        put("other/package.json", r#"{ "name": "kition", "version": "3.0.0" }"#);
+        assert_eq!(found_version(&put("other/bin/kition", "")), None);
+        assert_eq!(found_version(&dir.path().join("nothing")), None);
     }
 
     #[test]

@@ -3,7 +3,8 @@ id: sdk.cli.doctor/desktop
 feature: sdk.cli.doctor
 intent: >-
   Where Kition Desktop is, kition doctor says whether the kition it brings is there and of which version,
-  which kition a terminal starts, an older one with its path and version, and each kit pinned to
+  which kition a terminal starts, another's with its path and the version that its place tells, for it is not
+  started, and each kit pinned to
   another version than Kition Desktop wants with the command that goes back. None of it fails. Kition
   Desktop's own kition is not told to go on the PATH, and without Kition Desktop nothing is added.
 layer: gate
