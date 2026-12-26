@@ -309,6 +309,11 @@ impl PackageIds {
     }
 }
 
+/// The number of what the writer writes, a file's product version where the caller names none. It
+/// goes up by one in the commit that changes the bytes written for the same configuration and
+/// essence, and for nothing else: a file never holds the package's version.
+pub const OUTPUT_REVISION: u32 = 1;
+
 /// Everything the writer needs up front.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WriterConfig {
@@ -325,6 +330,7 @@ pub struct WriterConfig {
     pub first_track_id: u32,
     pub company: String,
     pub product: String,
+    /// The product's version; [`OUTPUT_REVISION`] where the caller names none.
     pub version: String,
     pub modified: Timestamp,
 }
@@ -341,7 +347,7 @@ impl WriterConfig {
             first_track_id: 2,
             company: "Kition Film".into(),
             product: "Kition Film".into(),
-            version: env!("CARGO_PKG_VERSION").into(),
+            version: OUTPUT_REVISION.to_string(),
             modified: Timestamp::default(),
         }
     }
