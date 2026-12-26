@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-silent-window
+feature: sdk.agent.live-editor
+intent: >-
+  An editor busy for three seconds counted as having nothing open, so the agent edited the file
+  under the open editor; and edits it did not answer in time were answered as ones to make again,
+  so an agent made them twice. A window that is silent keeps the documents it listed last until it
+  closes, and edits it got and never answered are not to be made again before the document is
+  inspected.
+layer: gate
+dimension: ai
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_silent_window_keeps_its_documents_and_its_edits_are_not_retried }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600

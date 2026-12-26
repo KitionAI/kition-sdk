@@ -1593,6 +1593,7 @@ features:
       - regressions/issue-listed-form-callers
       - regressions/issue-host-steps-check
       - regressions/issue-open-summary-is-the-kits
+      - regressions/issue-silent-window
     since: "2026-11-16"
   - id: sdk.agent.required-params
     title: A kit that opts in publishes as required the parameters its notation leaves without a default and not optional; the gate refuses a call missing one with invalid-params naming it and where a value comes from; testing proves the opt-in both ways
@@ -2376,6 +2377,7 @@ features:
     cases:
       - regressions/issue-kit-launch-environment
       - regressions/issue-kit-runtime-folder
+      - regressions/issue-home-folder-workspace
     since: "2026-11-16"
   - id: sdk.security.kit-sandbox
     title: With --sandbox a kit process runs under the platform's sandbox, reaching its package, its private folder and no network
@@ -2646,6 +2648,7 @@ features:
       - docs/sdk/cli.md
     cases:
       - sdk.cli.gateway/lifecycle
+      - regressions/issue-gateway-call-options
     since: "2026-11-19"
   - id: sdk.agent.gateway-relay
     title: "kition mcp relays every message to a live gateway for the same canonical workspace, so an agent's call on a file open in an editor attached to the gateway runs in that editor; with no gateway it serves in its own process, takes over when the gateway stops and hands over when one starts; each relaying process is its own MCP connection and agent; a gateway of another kition version or gateway protocol is passed over, saying so; --no-relay turns it off"
@@ -2688,6 +2691,8 @@ features:
       - regressions/issue-grant-caller-path
       - regressions/issue-link-swap-read
       - regressions/issue-hidden-link-write
+      - regressions/issue-save-after-full-disk
+      - regressions/issue-save-whole
     since: "2026-11-19"
   - id: sdk.gateway.editor-packages
     title: "A kit's editor package reaches the kit store and the gateway serves it: the kit index lists each version's npm package @kition/<kit> (ui: package, size, integrity) gathered from the registry; kition kit install and upgrade install it from the npm registries beside the headless kit (kits/<kit>/ui/<version>/), refused on any size, integrity or identity difference; kit list, kit info and doctor show it; the gateway installs it on a page's first use and serves it at /kits-ui/<kit>@<version>/ (types, immutable caching with an ETag, single ranges, no compression, nothing out of the package, the token, a page session or a signed URL), or a development build named with --kit-ui"
@@ -3267,7 +3272,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kition-kits/src/tools.rs, crates/kition-kits/tests/unknown_arguments.rs, packages/embed/src/agent.ts, schemas/mcp-tools.schema.json, docs/platform/sets/agent.md]
-    cases: [sdk.agent.unknown-arguments/refused, sdk.agent.unknown-arguments/embed]
+    cases: [sdk.agent.unknown-arguments/refused, sdk.agent.unknown-arguments/embed, regressions/issue-malformed-arguments]
     since: "2026-12-22"
 
   - id: sdk.agent.late-launch

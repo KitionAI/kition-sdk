@@ -35,6 +35,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `kition_cli::shelf`: a program with editors of its own lists, downloads, updates and removes the kits' programs in
   the store `kition` uses, each at its editor's version ([cli.md](docs/sdk/cli.md#the-store-in-another-program)).
   `kition-cli` builds as that library alone without its feature `program`.
+- A save reaches the disk before it takes the document's name, keeps the file's permissions and never mixes with
+  another; exports made at once to one name each get a file.
+- `kition gateway --drafts`, `--guard` and `--require-basis` hold for the agents of the gateway.
+- Kits start in a workspace that is the person's home folder on Windows.
+- An editor that is busy keeps its document: an agent waits for it, and edits it did not answer are not made twice.
+- A kit tool refuses `draft` or `save` that is not `true` or `false`, and a path with a `.` or `..` part.
 
 ## 0.2.2026122601
 
