@@ -386,6 +386,51 @@ describe('SyncClient against a fake server', () => {
     expect(server.calls.filter((call) => call.method === 'sync/hello').map((call) => call.params.token)).toEqual(['fresh-1', 'fresh-2'])
   })
 
+  it('tries again, with a new token, after a server refused its hello and kept the connection open', async () => {
+    const server = new FakeServer()
+    const timer = manualTimer()
+    const tokens = ['good-1', 'expired', 'good-2']
+    for (const token of tokens) server.identify(token, identityA)
+    server.refusedTokens.add('expired')
+    const { factory, sockets } = fakeTransport(server)
+    const a = new SyncClient({ createTransport: factory, setTimeout: timer.setTimeout, clearTimeout: timer.clearTimeout })
+    await a.connect('ws://test', () => tokens.shift()!)
+    await a.createRoom('doc1', new Uint8Array(), 'Sheet', 'kit.sheet')
+    await a.join('doc1', null)
+    sockets[0].close()
+    await vi.waitFor(() => expect(a.state).toBe('offline'))
+    const pushed = a.push('doc1', new Uint8Array([1]))
+    timer.run()
+    await vi.waitFor(() => expect(timer.pending, 'another attempt is scheduled').toBe(1))
+    expect(a.state).toBe('offline')
+    timer.run()
+    expect((await pushed).seq).toBe(1)
+    expect(a.state).toBe('online')
+
+    // Refused the first time, the caller hears why.
+    server.refusedTokens.add('never')
+    const { factory: other } = fakeTransport(server)
+    await expect(new SyncClient({ createTransport: other, setTimeout: timer.setTimeout, clearTimeout: timer.clearTimeout }).connect('ws://test', 'never')).rejects.toMatchObject({ data: { code: 'unauthorized' } })
+  })
+
+  it('fails a call whose answer does not read, instead of waiting for ever', async () => {
+    const server = new FakeServer()
+    const { client: a, sockets } = connectClient(server, 'tokenA', identityA)
+    await a.connect('ws://test', 'tokenA')
+    await a.createRoom('doc1', new Uint8Array([1]), 'Sheet', 'kit.sheet')
+    await a.join('doc1', null)
+    // The answers arrive without the binary frames they name, or without a result.
+    const heard = sockets[0].onmessage!
+    sockets[0].onmessage = ({ data }) => {
+      if (typeof data !== 'string') return
+      const { bins: _bins, ...message } = JSON.parse(data) as Record<string, unknown>
+      heard({ data: JSON.stringify('id' in message && (message.result as { seq?: unknown } | undefined)?.seq === 1 ? { ...message, result: null } : message) })
+    }
+    await expect(a.historyAt('doc1', 0)).rejects.toThrow(/does not read/)
+    await expect(a.push('doc1', new Uint8Array([2]))).rejects.toThrow(/does not read/)
+    expect(a.state).toBe('online')
+  })
+
   it('administers members: lists them and the links, changes a role, removes one, and revokes a link (protocol 1.6)', async () => {
     const server = new FakeServer()
     const { client: a } = connectClient(server, 'tokenA', identityA)

@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-sync-refused-hello
+feature: sdk.collab.file-rooms
+intent: >-
+  A sync client whose hello the server refused while keeping the connection open, or whose call is
+  answered with something that does not read, goes on: the connection is tried again with a new
+  token, and the call fails.
+layer: gate
+dimension: collab
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/sync/test/client.test.ts, -t, 'after a server refused its hello'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/sync/test/client.test.ts, -t, 'fails a call whose answer does not read'] }
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

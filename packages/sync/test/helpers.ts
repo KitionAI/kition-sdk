@@ -103,6 +103,8 @@ export class FakeServer {
   readonly calls: { method: string; params: Record<string, unknown> }[] = []
   /** Holds a request back until its promise settles (a connection that drops meanwhile never hears the answer). */
   hold: ((method: string, params: Record<string, unknown>) => Promise<void> | undefined) | undefined
+  /** The tokens `sync/hello` refuses, leaving the connection open. */
+  readonly refusedTokens = new Set<string>()
   /** Loses a notification on its way to `principalId`. */
   loses: ((method: string, params: Record<string, unknown>, principalId: string) => boolean) | undefined
   /** The messages (`room/join`'s answers, `changes/pull`) sent without their `seq`. */
@@ -272,6 +274,7 @@ export class FakeServer {
         return this.reply(conn, id, { docId: null, claimed, save: null })
       }
       case 'sync/hello': {
+        if (this.refusedTokens.has(params.token as string)) return this.fail(conn, id, 'unauthorized', 'the token expired')
         this.nextConn += 1
         const identity = this.identities.get(params.token as string) ?? { id: `p${this.nextConn}`, name: `Guest ${this.nextConn}`, color: '#888888' }
         conn.principalId = identity.id

@@ -574,7 +574,12 @@ export class SyncClient {
     this.transport = transport
     return new Promise<HelloResult>((resolve, reject) => {
       transport.onopen = () => {
-        this.sendHello().then(resolve, reject)
+        this.sendHello().then(resolve, (error: unknown) => {
+          reject(error)
+          // No token now, or one the server refused (it may keep the socket open): nothing more comes
+          // of this attempt. It is dropped, so the next one, with backoff, asks for a token again.
+          if (this.transport === transport) transport.close()
+        })
       }
       transport.onerror = () => {
         /* onclose follows; nothing else to do here */
@@ -591,14 +596,7 @@ export class SyncClient {
 
   private async sendHello(): Promise<HelloResult> {
     const transport = this.transport
-    let token: string
-    try {
-      token = typeof this.token === 'function' ? await this.token() : this.token
-    } catch (error) {
-      // No token now: drop this attempt, so the next one (with backoff) asks again.
-      if (this.transport === transport) transport?.close()
-      throw error
-    }
+    const token = typeof this.token === 'function' ? await this.token() : this.token
     if (this.transport !== transport) throw disconnected()
     const result = await this.request<HelloResult>(
       'sync/hello',
@@ -773,8 +771,13 @@ export class SyncClient {
       const entry = this.pending.get(String(message.id))
       if (!entry) return
       this.pending.delete(String(message.id))
-      if (message.error) entry.reject(toRpcError(message.error as { code: number; message: string; data?: unknown }))
-      else entry.resolve(message.result, bins)
+      if (message.error) return entry.reject(toRpcError(message.error as { code: number; message: string; data?: unknown }))
+      try {
+        entry.resolve(message.result, bins)
+      } catch (error) {
+        // An answer that lacks what its method answers (a binary frame it names): the call fails, it does not wait for ever.
+        entry.reject(new SyncRpcError(-32603, `the server's answer does not read: ${error instanceof Error ? error.message : String(error)}`))
+      }
     }
   }
 

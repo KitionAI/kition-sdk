@@ -1885,6 +1885,7 @@ features:
       - regressions/issue-catch-up-broken-off
       - regressions/issue-catch-up-without-seq
       - regressions/issue-catch-up-notes-every-change
+      - regressions/issue-sync-refused-hello
     since: "2026-11-16"
   - id: sdk.collab.saves
     title: Co-edited rooms save through one state machine, one version per save with its authors
