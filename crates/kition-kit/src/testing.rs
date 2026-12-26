@@ -277,7 +277,8 @@ fn check_box_mean<D: KitDocument>(doc: &D, full: &[u8]) -> Result<(), String> {
 /// the same members, and ids of the same types. `run` runs one step with its names filled in, so a
 /// kit sets the step's `on` first where it has one.
 ///
-/// Answers the document the host's steps made, for the kit's own checks.
+/// Answers the document the host's steps made, for the kit's own checks. That they are no undo step of
+/// the person or the agent (KitModel M12a) is checked by `kition_headless::agent_ready::check`.
 ///
 /// ```ignore
 /// #[test]
