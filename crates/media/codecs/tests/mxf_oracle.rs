@@ -165,15 +165,12 @@ fn open(p: &Path) -> MxfSource {
     MxfSource::open(p.file_name().unwrap().to_str().unwrap(), bytes(p)).unwrap()
 }
 
-/// Number of video packets ffprobe lists.
+/// Number of video packets ffprobe lists; `None` after printing `SKIPPED` when there is no ffprobe.
 fn ffprobe_video_packets(file: &Path) -> Option<usize> {
-    let fp = kition_media_testkit::ffprobe()?;
-    let o = std::process::Command::new(fp)
-        .args(["-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0"])
-        .arg(file)
-        .output()
-        .ok()?;
-    String::from_utf8_lossy(&o.stdout).trim().parse().ok()
+    // One value on its line: the csv form ends it with a comma when the stream has side data.
+    let args = ["-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "default=nw=1:nk=1"];
+    let said = kition_media_testkit::ffprobe_says("mxf packet count", &args, file)?;
+    Some(said.parse().unwrap_or_else(|_| panic!("{}: ffprobe gives no packet count: {said:?}", file.display())))
 }
 
 /// Every frame in order, then `seeks` random frames, against ffmpeg's decode (within `tol`).

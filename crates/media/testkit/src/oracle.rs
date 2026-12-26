@@ -11,6 +11,7 @@
 //! `KITION_MEDIA_REQUIRE_ORACLES=1` is set (CI), which turns every skip into a failure.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::OnceLock;
 
 /// Environment variable that makes missing oracles a hard failure.
@@ -126,10 +127,36 @@ pub fn ffprobe_or_skip(context: &str) -> Option<PathBuf> {
     tool_or_skip("ffprobe", ffprobe(), context)
 }
 
+/// What ffprobe writes about `file` with `args`, or `None` after reporting a skip (see [`skip`]).
+/// An ffprobe that does not start or that cannot read the file is a failure, never a skip.
+pub fn ffprobe_says(context: &str, args: &[&str], file: &Path) -> Option<String> {
+    Some(said(&ffprobe_or_skip(context)?, args, file))
+}
+
+fn said(ffprobe: &Path, args: &[&str], file: &Path) -> String {
+    let run = Command::new(ffprobe).args(["-v", "error"]).args(args).arg(file).output();
+    let run = run.unwrap_or_else(|error| panic!("{} does not start: {error}", ffprobe.display()));
+    assert!(run.status.success(), "ffprobe {}: {}: {}", file.display(), run.status, String::from_utf8_lossy(&run.stderr).trim());
+    String::from_utf8_lossy(&run.stdout).trim().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::ffi::OsString;
+
+    #[test]
+    #[should_panic(expected = "does not start")]
+    fn an_ffprobe_that_does_not_start_is_a_failure() {
+        said(Path::new("no-such-folder/ffprobe"), &[], Path::new("a.mxf"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    #[should_panic(expected = "ffprobe a.mxf: exit status: 1")]
+    fn an_ffprobe_that_cannot_read_the_file_is_a_failure() {
+        said(Path::new("/usr/bin/false"), &[], Path::new("a.mxf"));
+    }
 
     fn tmpdir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("kition-media-testkit-{tag}-{}", std::process::id()));

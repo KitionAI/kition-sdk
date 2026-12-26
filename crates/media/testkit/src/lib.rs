@@ -13,7 +13,7 @@ pub mod oracle;
 pub mod wav;
 
 pub use fixtures::{fixtures_dir, temp_path, workspace_root};
-pub use oracle::{ffmpeg, ffmpeg_or_skip, ffprobe, ffprobe_or_skip, oracles_required, skip};
+pub use oracle::{ffmpeg, ffmpeg_or_skip, ffprobe, ffprobe_or_skip, ffprobe_says, oracles_required, skip};
 
 /// `let ff = require_ffmpeg!();` — the ffmpeg path, or return from the test after printing
 /// `SKIPPED: … ffmpeg not found` (a hard failure with `KITION_MEDIA_REQUIRE_ORACLES=1`).
