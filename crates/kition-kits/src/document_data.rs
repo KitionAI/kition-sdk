@@ -422,6 +422,20 @@ pub(crate) async fn take_out(kits: &KitManager, kit: &KitDefinition, running: &R
     }
 }
 
+/// Whether the document `document_id` of the file `path` has comments that no save kept and that are
+/// nowhere else, or no longer has some that are stored: not when the file holds them (a `mirror`), nor
+/// when they are held apart from it ([`take_out`]).
+pub(crate) async fn only_there(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str) -> bool {
+    let held = kits.held_data();
+    let Some(root) = kits.workspace_dir().filter(|_| held.pending(document_id) && !held.has_taken(path)) else { return false };
+    let read = held.recorded(document_id, path, &running.incarnation(document_id)).map(|recorded| recorded.read);
+    match before_reread(kit, running, path, document_id, root).await {
+        Unkept::Nothing => false,
+        Unkept::Part(part) => !threads_of(&part).is_empty() || read != Some(Read::At(Generation::NONE)),
+        Unkept::Unlisted(_) => true,
+    }
+}
+
 /// Brings the comments held for the file `path` ([`take_out`]) into its document `document_id`, the one
 /// the kit has now, beside those it has meanwhile. Its record stays the one of the document they were
 /// listed from (what it read, and that its data is pending), so a later save stores them. A document that

@@ -117,6 +117,12 @@ cannot take anything back.
 Over HTTP a client that goes away before the answer cancels its call in the same way
 (`mcp::handle_detached`).
 
+A host that stops (`KitManager::shutdown`) takes the turn of each open document first, so it saves
+what a call left and not what one is doing; it waits 5 seconds for all of them together. It saves
+every document that has unsaved work. Work the file cannot take, as another program changed it, goes
+to a new file beside it, `<name> (unsaved changes).<extension>`, or the next name no file has. The
+answer names what is kept nowhere, comments that a file has no place for included.
+
 The remaining control gaps are explicit:
 
 - `kition-kit-server` checks cancellation before starting queued work. `KitBackend` has no

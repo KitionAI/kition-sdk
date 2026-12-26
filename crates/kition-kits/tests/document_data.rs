@@ -605,6 +605,28 @@ async fn comments_a_kit_does_not_take_back_are_stored_or_told_when_the_host_stop
     }
 }
 
+/// A host stops with edits and a comment in a document whose file another program changed: the edits go to
+/// a new file beside it. The comment goes with them, or the host says that it is lost.
+#[tokio::test]
+async fn the_comments_of_work_a_host_saves_beside_a_file_are_kept_or_told() {
+    for stores in [true, false] {
+        let f = Fixture::new();
+        let id = f.open().await;
+        f.comment(&id, "Added").await;
+        f.append(&id, ", mine").await;
+        std::fs::write(f.root().join(FILE), "plan, changed elsewhere").unwrap();
+        let holder = kition_document_store::StoreLock::open(&f.root());
+        if stores {
+            holder.release();
+        }
+        let lost = f.kits.shutdown().await;
+        let copy = "Plan (unsaved changes).example";
+        assert_eq!(std::fs::read_to_string(f.root().join(copy)).unwrap(), "plan, mine");
+        assert_eq!((lost.is_empty(), f.stored_at(copy) == ["Added"]), (stores, stores), "{lost:?}");
+        assert!(stores || (lost.len() == 1 && lost[0].contains("the comments of `Plan.example`") && lost[0].contains(copy)), "{lost:?}");
+    }
+}
+
 /// The comments a save did not keep are all the kit's process holds, and a call is cancelled while its
 /// first question to the kit is out: the process goes on, as it does for edits no file holds.
 #[tokio::test]

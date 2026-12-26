@@ -1441,6 +1441,59 @@ async fn a_host_that_stops_says_what_it_could_keep_nowhere() {
     assert_eq!(f.read("a.stoploses"), "theirs");
 }
 
+/// The host stops while a cancelled run is still taking its steps back: it waits for that, so the file
+/// gets the work from before the run and nothing of the run.
+#[tokio::test]
+async fn a_host_that_stops_saves_no_part_of_a_run_that_goes_on() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let Some(f) = Fixture::new("stopwaits", &format!("KITION_KIT_MOCK_WAITS='{}'", told.display()), &[("a.stopwaits", "hello")]) else { return };
+    let run = |steps: &[&str]| json!({ "path": "a.stopwaits", "steps": steps.iter().map(|text| append(text)).collect::<Vec<_>>(), "save": false });
+    f.ok("stopwaits_run", run(&[" one"])).await;
+
+    let session = kition_kits::mcp::Session::single_message();
+    let options = tools::CallOptions::default();
+    std::fs::write(&told, "").unwrap_or_else(|err| panic!("{err}"));
+    let cancelled = tool_call(7, "stopwaits_run", &run(&[" two", " three"]));
+    let call = kition_kits::mcp::handle_in(&f.kits, &session, &cancelled, options);
+    let stop = async {
+        holds(&told).await;
+        let notice = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 7 } });
+        assert!(kition_kits::mcp::handle_in(&f.kits, &session, &notice, options).await.is_none());
+        let end = async {
+            // The host is asked to stop while the step is under way.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            std::fs::remove_file(&told).unwrap_or_else(|err| panic!("{err}"));
+        };
+        tokio::join!(f.kits.shutdown(), end).0
+    };
+    let (_, lost) = tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(call, stop) }).await.unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(lost, Vec::<String>::new());
+    assert_eq!(f.read("a.stopwaits"), "hello one");
+}
+
+/// Another program makes the file of the name the work is about to get: it is left as it is, and the work
+/// gets the next name.
+#[tokio::test]
+async fn a_host_that_stops_replaces_no_file_with_the_work_it_keeps() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let env = format!("KITION_KIT_MOCK_WAITS='{}'", told.display());
+    let Some(f) = Fixture::new("stopbeside", &env, &[("a.stopbeside", "hello")]) else { return };
+    f.ok("stopbeside_run", json!({ "path": "a.stopbeside", "steps": [append(" mine")], "save": false })).await;
+    f.write_outside("a.stopbeside", "theirs", SystemTime::now() + Duration::from_secs(5));
+    std::fs::write(&told, "file.saveAs").unwrap_or_else(|err| panic!("{err}"));
+    let other = async {
+        holds(&told).await;
+        std::fs::write(f.file("a (unsaved changes).stopbeside"), "another host's").unwrap_or_else(|err| panic!("{err}"));
+        std::fs::remove_file(&told).unwrap_or_else(|err| panic!("{err}"));
+    };
+    let (lost, ()) = tokio::join!(f.kits.shutdown(), other);
+    assert_eq!(lost, Vec::<String>::new());
+    assert_eq!(f.read("a (unsaved changes).stopbeside"), "another host's");
+    assert_eq!(f.read("a (unsaved changes 2).stopbeside"), "hello mine");
+}
+
 /// regressions/issue-same-size-and-time: another program puts content of the same size in the file and
 /// sets its old time again. The next write is refused once and then runs on what the file holds; it
 /// ran on, and saved, what the kit had read before.

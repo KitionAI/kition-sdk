@@ -228,8 +228,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A cancelled call no longer loses the unsaved work of earlier calls: the kit's process was stopped, and every change
   made with `save: false` went with it. The call now ends before its next step and its own steps are taken back. An
   HTTP client that goes away before the answer cancels its call the same way. A host that stops saves the unsaved
-  changes of a document whose file another program changed as `<name> (unsaved changes)` beside it, and `kition mcp`,
-  `kition gateway` and `kition serve` end as failed when work could be kept nowhere.
+  changes of a document whose file another program changed as `<name> (unsaved changes)` beside it, with its comments,
+  and never over another file; it waits 5 seconds at most for the calls that still run. `kition mcp`, `kition gateway`
+  and `kition serve` end as failed when work could be kept nowhere, comments included.
 - `tools.call` of `kition serve` answers a call on a document, and runs calls on several documents at once. A call
   waited for ever for its own turn on the document, and the next one was refused with `request id is already in
   flight`.

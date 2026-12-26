@@ -249,11 +249,14 @@ async fn drafts_command(kits: &KitManager, command: &[String], options: &Options
             return ExitCode::from(2);
         }
     };
-    kits.shutdown().await;
+    let ended = crate::control::ended(&kits.shutdown().await);
+    if let Err(error) = &ended {
+        eprintln!("{error}");
+    }
     match answer {
         Ok(answer) => {
             print(&answer);
-            ExitCode::SUCCESS
+            if ended.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
         }
         Err(error) => {
             print(&error.to_json());
