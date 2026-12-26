@@ -331,7 +331,7 @@ mod tests {
 
     impl FontSource for OneFile {
         fn families(&self) -> Vec<FontFamilyEntry> {
-            vec![FontFamilyEntry { font_family: "Test Song".into(), local_name: Some("测试宋体".into()) }]
+            vec![FontFamilyEntry { font_family: "Test Song".into(), local_names: vec!["测试宋体".into()] }]
         }
         fn faces(&self, wanted: &FontUse) -> Vec<FontFace> {
             if wanted.font_family.eq_ignore_ascii_case("test song") {
@@ -351,7 +351,7 @@ mod tests {
         let call = |method: &str, params: Value| fonts.serve(method, params).unwrap_or_else(|| panic!("{method} is a fonts method"));
 
         let list = call("fonts.list", serde_json::json!({})).unwrap_or_else(|error| panic!("{error:?}"));
-        assert_eq!(list, serde_json::json!({ "fontFamilies": [{ "fontFamily": "Test Song", "localName": "测试宋体" }] }));
+        assert_eq!(list, serde_json::json!({ "fontFamilies": [{ "fontFamily": "Test Song", "localNames": ["测试宋体"] }] }));
 
         assert_eq!(
             call("fonts.read", serde_json::json!({ "font": "font1", "offset": 0, "length": 4 })).map_err(|error| error.code).err(),

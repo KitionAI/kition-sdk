@@ -342,8 +342,8 @@ fn font_service_shapes_match_the_schema() {
         "fontsListResult",
         &FontsListResult {
             font_families: vec![
-                FontFamilyEntry { font_family: "SimSun".into(), local_name: Some("宋体".into()) },
-                FontFamilyEntry { font_family: "Inter".into(), local_name: None },
+                FontFamilyEntry { font_family: "SimSun".into(), local_names: vec!["宋体".into()] },
+                FontFamilyEntry { font_family: "Inter".into(), local_names: Vec::new() },
             ],
         },
     );

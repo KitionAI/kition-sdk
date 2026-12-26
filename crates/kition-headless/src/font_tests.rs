@@ -103,8 +103,8 @@ struct TwoFonts(std::path::PathBuf);
 impl FontSource for TwoFonts {
     fn families(&self) -> Vec<FontFamilyEntry> {
         vec![
-            FontFamilyEntry { font_family: "Late Serif".into(), local_name: None },
-            FontFamilyEntry { font_family: "Test Song".into(), local_name: Some("测试宋体".into()) },
+            FontFamilyEntry { font_family: "Late Serif".into(), local_names: Vec::new() },
+            FontFamilyEntry { font_family: "Test Song".into(), local_names: vec!["测试宋体".into()] },
         ]
     }
     fn faces(&self, wanted: &FontUse) -> Vec<FontFace> {

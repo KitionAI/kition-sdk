@@ -893,7 +893,7 @@ struct OneFont(PathBuf);
 
 impl kition_kit_host::FontSource for OneFont {
     fn families(&self) -> Vec<kition_kit_process_protocol::types::FontFamilyEntry> {
-        vec![kition_kit_process_protocol::types::FontFamilyEntry { font_family: "Mock Serif".into(), local_name: None }]
+        vec![kition_kit_process_protocol::types::FontFamilyEntry { font_family: "Mock Serif".into(), local_names: Vec::new() }]
     }
 
     fn faces(&self, wanted: &kition_kit_process_protocol::types::FontUse) -> Vec<kition_kit_host::fonts::FontFace> {
