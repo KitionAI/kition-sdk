@@ -239,6 +239,25 @@ fn a_registration_names_the_app_it_is_for() {
     assert!(!ok && err.contains("unknown option --app"), "{err}");
 }
 
+/// The name is the one given and not the agent's, for each agent, and the command each is told to run
+/// is one that `kition` takes: it serves until its input ends.
+#[test]
+fn every_agent_is_told_the_app_that_was_named_and_can_start_it() {
+    let scene = Scene::new();
+    for (agent, scope) in [("claude", "user"), ("codex", "user"), ("claude", "project")] {
+        let (ok, out, err) = scene.agent(&["add", agent, "--scope", scope, "--app", "studio"], true);
+        assert!(ok, "{out}{err}");
+        let line = scene.logged().last().unwrap().clone();
+        let words: Vec<&str> = line.split_once(" -- ").unwrap().1.split(' ').collect();
+        assert_eq!(words[..4], [kition_path().as_str(), "mcp", "--app", "studio"], "{agent}: {line}");
+        let mut command = std::process::Command::new(words[0]);
+        command.args(&words[1..]).current_dir(&scene.project).env("KITION_HOME", scene.root.join("home"));
+        isolate(&mut command, &scene.root.join("home"));
+        let (ok, out, err) = run(command.env("KITION_INDEX", scene.root.join("no-index.json")));
+        assert!(ok, "{agent}: {out}{err}");
+    }
+}
+
 /// The kition that Kition Desktop put in the home is in a folder of its version, which goes when another version
 /// comes: an agent is given the path beside those folders, which starts whichever is there.
 #[test]

@@ -203,6 +203,41 @@ fn initialize(client: &mut Client) -> Value {
     init["result"].clone()
 }
 
+/// What `kition agent add --app` writes starts a server, on every system: Cursor's `mcp.json` is
+/// written by `kition` itself, so the test starts what an app would start.
+#[test]
+fn a_registration_for_an_app_starts_a_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, person, workspace) = (dir.path().join("home"), dir.path().join("Ana Li"), dir.path().join("work space"));
+    for folder in [&person, &workspace] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let mut add = kition(&home);
+    add.args(["agent", "add", "cursor", "--scope", "user", "--app", "studio"]).env("HOME", &person).env("USERPROFILE", &person);
+    let (ok, out, err) = run(&mut add);
+    assert!(ok, "{out}{err}");
+    let config: Value = serde_json::from_str(&std::fs::read_to_string(person.join(".cursor").join("mcp.json")).unwrap()).unwrap();
+    let entry = &config["mcpServers"]["kition"];
+    assert_eq!(entry["args"], json!(["mcp", "--app", "studio", "--workspace", "${workspaceFolder}"]));
+
+    let mut command = Command::new(entry["command"].as_str().unwrap());
+    command.env("KITION_HOME", &home).env("KITION_INDEX", dir.path().join("no-index.json"));
+    for word in entry["args"].as_array().unwrap() {
+        command.arg(word.as_str().unwrap().replace("${workspaceFolder}", workspace.to_str().unwrap()));
+    }
+    let mut client = Client::start(command);
+    assert_eq!(initialize(&mut client)["serverInfo"]["name"], "kition-kits");
+    client.close();
+
+    for (words, said) in
+        [(&["--app"][..], "--app needs a name"), (&["--app", "../x"][..], "--app is lowercase letters and digits"), (&["--app=A"][..], "not A")]
+    {
+        let output = kition(&home).arg("mcp").args(words).stdin(Stdio::null()).output().unwrap();
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.code() == Some(2) && err.contains(said), "{words:?}: {err}");
+    }
+}
+
 #[test]
 fn mcp_installs_a_kit_when_the_agent_first_names_its_file() {
     let Some(mock) = workspace_binary("kition-kit-mock") else {

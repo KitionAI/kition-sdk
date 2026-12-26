@@ -7,7 +7,8 @@ intent: >-
   gives the agent desktop/bin/kition, the path that starts whichever version is there; a program
   elsewhere, or where nothing names the version to run, is still given by its own path. A
   registration can name the app it is for (--app cursor): the agent then runs kition mcp --app
-  cursor, and without it what is run and printed is as before.
+  cursor, which starts a server on every system, and without it what is run and printed is as
+  before.
 layer: gate
 dimension: platform
 source:
@@ -17,6 +18,7 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-cli, test: agent }
+  - cargo-test: { package: kition-cli, test: cli, filter: a_registration_for_an_app_starts_a_server }
   - cargo-test: { package: kition-cli, filter: "launcher::tests::" }
 expected:
   - actual: out:exit

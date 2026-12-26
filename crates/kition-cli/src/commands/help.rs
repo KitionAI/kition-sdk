@@ -202,6 +202,7 @@ kition agent <command> --help for one command.
 
 const AGENT_ADD: &str = "\
 usage: kition agent add <claude|codex|cursor> [--workspace <folder>] [--scope user|project]
+                        [--app <name>]
 
 Registers this kition as the MCP server named kition, and prints what it ran or wrote. Running it
 again replaces the registration. The agent runs this kition by its absolute path, so it finds it
@@ -215,6 +216,8 @@ npx -y @kition/cli (run through npx), which outlive npm's cache and upgrades.
                     codex mcp add; Cursor: ~/.cursor/mcp.json. Without --workspace the server
                     edits the folder the agent works in
   --workspace       the folder the server edits, always
+  --app             the name of the app the registration is for, lowercase letters and digits: the
+                    app then starts kition mcp --app <name>
 ";
 
 const AGENT_REMOVE: &str = "\

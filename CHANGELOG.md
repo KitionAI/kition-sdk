@@ -8,6 +8,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `kition agent add` run by a `kition` that Kition Desktop put in the Kition home (`desktop/bin/<version>/`) registers
   the path beside the versions, `desktop/bin/kition`, so the agent still starts `kition` when Kition Desktop brings
   another one.
+- `kition agent add --app <name>` says which app a registration is for, and the app then starts `kition mcp --app
+  <name>`, which takes the name and serves as without it.
 - `kition mcp` and `kition gateway` install a kit that is not there at the version Kition Desktop uses, when Kition Desktop has
   left a list of its kits in the Kition home (`kits/host.json`, `kition_cli::host_pins`), and do so without the kit
   index. They took the index's newest, so the two could edit one file with two versions of a kit.

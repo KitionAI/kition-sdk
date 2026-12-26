@@ -25,6 +25,10 @@ the gateway (kition mcp only):
   it is edited live; the kit options above are then the gateway's. Without one, or when it stops,
   the kits run in this process, which hands over to a gateway that starts later
   --no-relay             never relay: always serve in this process
+
+the app that starts it (kition mcp only):
+  --app <name>           which app this server is for, lowercase letters and digits, as
+                         `kition agent add --app <name>` registers it
 ";
 
 fn main() -> ExitCode {
@@ -53,25 +57,41 @@ fn main() -> ExitCode {
     }
 }
 
-/// `--index <value>` taken out of `kition mcp`'s arguments, and whether `--no-install` was given;
-/// the rest are `kition-kits-mcp`'s.
-fn take_store_flags(args: Vec<String>) -> Result<(Vec<String>, Option<String>, bool), String> {
+/// `<name> <value>` and `<name>=<value>` taken out of `args`: the rest, and the last value. `what`
+/// says what the value is.
+fn take_value(args: Vec<String>, name: &str, what: &str) -> Result<(Vec<String>, Option<String>), String> {
     let mut rest = Vec::new();
-    let mut index = None;
-    let mut installs = true;
+    let mut value = None;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
-        if arg == "--index" {
-            index = Some(args.next().filter(|value| !value.is_empty()).ok_or("--index needs an address or a file")?);
-        } else if let Some(value) = arg.strip_prefix("--index=") {
-            index = Some(value.to_owned());
-        } else if arg == "--no-install" {
-            installs = false;
+        if arg == name {
+            value = Some(args.next().filter(|value| !value.is_empty()).ok_or_else(|| format!("{name} needs {what}"))?);
+        } else if let Some(given) = arg.strip_prefix(name).and_then(|rest| rest.strip_prefix('=')) {
+            value = Some(given.to_owned());
         } else {
             rest.push(arg);
         }
     }
+    Ok((rest, value))
+}
+
+/// `--index <value>` taken out of `kition mcp`'s arguments, and whether `--no-install` was given;
+/// the rest are `kition-kits-mcp`'s.
+fn take_store_flags(args: Vec<String>) -> Result<(Vec<String>, Option<String>, bool), String> {
+    let (mut rest, index) = take_value(args, "--index", "an address or a file")?;
+    let given = rest.len();
+    rest.retain(|arg| arg != "--no-install");
+    let installs = rest.len() == given;
     Ok((rest, index, installs))
+}
+
+/// `--app <name>` taken out of `kition mcp`'s arguments: the app this server is for.
+fn take_app(args: Vec<String>) -> Result<(Vec<String>, Option<String>), String> {
+    let (rest, app) = take_value(args, "--app", "a name")?;
+    match app {
+        Some(app) if !index::short_name(&app) => Err(format!("--app is lowercase letters and digits, a letter first, not {app}")),
+        app => Ok((rest, app)),
+    }
 }
 
 /// The kit store `kition mcp` and `kition gateway` serve from, with the index and install flags.
@@ -94,7 +114,8 @@ fn store_for(command: &'static str, index: Option<String>, installs: bool) -> ki
 }
 
 fn mcp(args: Vec<String>) -> ExitCode {
-    let (rest, index, installs) = match take_store_flags(args) {
+    let taken = take_app(args).and_then(|(rest, _)| take_store_flags(rest));
+    let (rest, index, installs) = match taken {
         Ok(taken) => taken,
         Err(message) => return help::mistake(&["mcp"], message),
     };
