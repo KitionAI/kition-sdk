@@ -149,7 +149,7 @@ pub struct KitExport {
 }
 
 // The commands and parameters (`<command>#<parameter>`) Kition closes to agents for every kit
-// (the reads the tools already do, a comment's author and time, the undo scope), shared with the
+// (the reads the tools already do, a comment's author, name and time, the undo scope), shared with the
 // kits' own gate: they are in every kit's `KitAgent::editor_only`, worded by `closed_by_default`
 // unless the kit words one itself; a kit whose agents need one declares it `false` in
 // `agent.editorOnly`. Kition's tools still run the commands for the agent.
@@ -169,6 +169,7 @@ fn closed_by_default(command: &str, prefix: &str, exports: bool) -> String {
         "edit.redo#scope" => "edit.redo without it: an agent's redo brings back its own steps".to_owned(),
         _ => match command.split_once('#') {
             Some((owner, "author")) => format!("{owner} without it: a comment is written as you"),
+            Some((owner, "name")) => format!("{owner} without it: a comment carries your own name"),
             Some((owner, _)) => format!("{owner} without it: a comment is dated when it is written"),
             None => format!("the {prefix}_inspect tool"),
         },

@@ -1093,8 +1093,8 @@ pub fn refuse_unknown(command: &str, schema: &Value, params: &Value) -> Result<(
 
 /// The commands and parameters (`<command>#<parameter>`) Kition closes to agents in every kit:
 /// the reads the agent tools already do (`<prefix>_inspect`, its preview, `<prefix>_export`; not
-/// `file.properties`, which also writes a document's title and metadata), the author and time of
-/// a comment, which the kit writes for its caller (and the author `comment.move` and
+/// `file.properties`, which also writes a document's title and metadata), the author, name and time
+/// of a comment, which the kit writes for its caller (and the author `comment.move` and
 /// `comment.delete` act as: an agent moves and deletes as its caller), and the undo scope of `edit.undo` and
 /// `edit.redo`, which Kition's tools set to the agent's own. A kit opens one for its agents with
 /// `false` in `agent.editorOnly`; Kition's tools still run them for the agent.
@@ -1104,8 +1104,10 @@ pub const AGENT_CLOSED: &[&str] = &[
     "file.export",
     "comment.add#author",
     "comment.add#created",
+    "comment.add#name",
     "comment.reply#author",
     "comment.reply#created",
+    "comment.reply#name",
     "comment.edit#author",
     "comment.move#author",
     "comment.delete#author",

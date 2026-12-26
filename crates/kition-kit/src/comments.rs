@@ -13,9 +13,12 @@
 //! - One parameter names the object a command acts on, `id`: a thread for `comment.reply`,
 //!   `comment.resolve` and `comment.move`, a comment for `comment.edit`, and either for
 //!   `comment.delete` (a comment, or the whole thread).
-//! - A comment is written as its caller and dated now ([`Caller`]). `author` and `created` are for
-//!   the host's own person (an import, the editor naming its person); any other caller that names
-//!   another author is refused, and Kition's agent tools close both to agents.
+//! - `comment.add` and `comment.move` name their place in `anchor`. An agent's without one is refused:
+//!   the selection is a person's, and only the kit's own editor leaves `anchor` out to mean it.
+//! - A comment is written as its caller and dated now ([`Caller`]). `author`, `name` and `created`
+//!   are for the host's own person (an import, the editor naming its person); any other caller that
+//!   gives another author or name, or a time, is refused, and Kition's agent tools close the three to
+//!   agents.
 //! - One permission rule, by the caller's [`Role`] (the host's permission for the person: `edit`,
 //!   `comment` or `view`; plan 2026-12-18-document-data 04 section 5): both who may edit and who may
 //!   comment write, reply, resolve and reopen; each changes the text of their own comments only; one
@@ -76,7 +79,9 @@ pub trait Anchors {
     fn notation(&self) -> String;
     /// The anchor `value` names in the document, as it is stored; refused (`invalid-params`, or
     /// `not-found` for an object or page the document does not have) with the one form the kit
-    /// takes, which a caller can copy.
+    /// takes, which a caller can copy. `Null` is a person's `comment.add` without an anchor: the
+    /// selection of the kit's own editor, or refused where the kit's editor always gives one. An
+    /// agent's without one is refused before it comes here.
     fn check(&self, tx: &Tx<'_>, value: &Value) -> Result<CommentAnchor>;
     /// Experimental ([`quote`]): the document's text in document order, one [`quote::Segment`] for
     /// each run of text an anchor's `range` can lie in (a paragraph, a cell, a shape's text), so
@@ -96,9 +101,13 @@ pub trait Anchors {
 }
 
 /// The anchor of `comment.add` and `comment.move`: one named by the text it quotes resolved
-/// through [`Anchors::segments`] (experimental, [`quote`]), then checked by the kit.
-fn anchor_of(tx: &Tx<'_>, params: &Value, anchors: &dyn Anchors) -> Result<CommentAnchor> {
+/// through [`Anchors::segments`] (experimental, [`quote`]), then checked by the kit. Only a person's
+/// may be missing (the kit's editor means the selection by it); an agent names the place.
+fn anchor_of(tx: &Tx<'_>, command: &str, params: &Value, caller: &Caller, anchors: &dyn Anchors) -> Result<CommentAnchor> {
     let value = params.get("anchor").unwrap_or(&Value::Null);
+    if value.is_null() && !caller.person {
+        return Err(invalid(format!("{command} needs `anchor`, the place of the thread: {}. The selection is not used", anchors.notation())));
+    }
     if !quote::is_quoted(value) {
         // Refuses `prefix`, `suffix` or `occurrence` beside a `range`.
         quote::parse(value)?;
@@ -396,16 +405,30 @@ fn text<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>> {
     }
 }
 
-/// Refuses a parameter `command` does not take, naming the ones it does.
-fn only(command: &str, params: &Value, takes: &[&str]) -> Result<()> {
+/// The parameters of a command that only the host's own person gives: who a comment is by, and when.
+const PERSONS: [&str; 3] = ["name", "author", "created"];
+
+/// The object `id` names in `command`, as its refusals say it.
+fn id_of(command: &str) -> &'static str {
+    match command {
+        "comment.edit" => "the comment's, `comment:…`",
+        "comment.delete" => "a comment's, `comment:…`, or a whole thread's, `thread:…`",
+        _ => "the thread's, `thread:…`",
+    }
+}
+
+/// Refuses a parameter `command` does not take, naming the ones it does: to a caller who is not a
+/// person, without those only a person gives ([`PERSONS`]).
+fn only(command: &str, params: &Value, takes: &[&str], person: bool) -> Result<()> {
+    let named = || {
+        let said = |take: &&str| if *take == "id" { format!("`id` ({})", id_of(command)) } else { format!("`{take}`") };
+        takes.iter().filter(|take| person || !PERSONS.contains(take)).map(said).collect::<Vec<_>>().join(", ")
+    };
     let Some(fields) = params.as_object() else {
-        return Err(invalid(format!("{command} takes an object of parameters ({})", takes.join(", "))));
+        return Err(invalid(format!("{command} takes an object of parameters ({})", named())));
     };
     if let Some(key) = fields.keys().find(|key| !takes.contains(&key.as_str())) {
-        return Err(invalid(format!(
-            "{command} takes no `{key}`; it takes {}",
-            takes.iter().map(|take| format!("`{take}`")).collect::<Vec<_>>().join(", ")
-        )));
+        return Err(invalid(format!("{command} takes no `{key}`; it takes {}", named())));
     }
     Ok(())
 }
@@ -520,6 +543,9 @@ fn new_comment(params: &Value, caller: &Caller) -> Result<NewComment> {
     let body = body(params)?;
     let author = author(params, caller)?;
     let name = match text(params, "name")? {
+        Some(name) if !caller.person && caller.name.as_deref() != Some(name) => {
+            return Err(invalid(format!("`name` is {name:?}, not the caller's: leave it out, a comment carries its writer's own name")));
+        }
         Some(name) if name.chars().count() > MAX_NAME => return Err(invalid(format!("`name` is longer than {MAX_NAME} characters"))),
         Some(name) if !name.trim().is_empty() => Some(name.to_owned()),
         _ => caller.name.clone(),
@@ -551,8 +577,8 @@ pub fn write(tx: &mut Tx<'_>, command: &str, params: &Value, caller: &Caller, an
     }
     match command {
         "comment.add" => {
-            only(command, params, &["anchor", "body", "name", "author", "created", "mentions"])?;
-            let anchor = anchor_of(tx, params, anchors)?;
+            only(command, params, &["anchor", "body", "name", "author", "created", "mentions"], caller.person)?;
+            let anchor = anchor_of(tx, command, params, caller, anchors)?;
             let first = new_comment(params, caller)?;
             let mentions = mentions_param(params)?;
             let (thread, written) = comment::add_thread(tx, &anchor, &first).map_err(failed)?;
@@ -562,7 +588,7 @@ pub fn write(tx: &mut Tx<'_>, command: &str, params: &Value, caller: &Caller, an
             Ok(json!({ "id": thread_id(&thread) }))
         }
         "comment.reply" => {
-            only(command, params, &["id", "body", "name", "author", "created", "mentions"])?;
+            only(command, params, &["id", "body", "name", "author", "created", "mentions"], caller.person)?;
             let thread = named(tx, params, THREAD, comment::COMMENT_THREAD_TYPE)?;
             let reply = new_comment(params, caller)?;
             let mentions = mentions_param(params)?;
@@ -573,7 +599,7 @@ pub fn write(tx: &mut Tx<'_>, command: &str, params: &Value, caller: &Caller, an
             Ok(json!({ "id": comment_id(&id) }))
         }
         "comment.edit" => {
-            only(command, params, &["id", "body", "author", "mentions"])?;
+            only(command, params, &["id", "body", "author", "mentions"], caller.person)?;
             let comment = named(tx, params, COMMENT, comment::COMMENT_TYPE)?;
             let body = body(params)?;
             let who = author(params, caller)?;
@@ -591,22 +617,22 @@ pub fn write(tx: &mut Tx<'_>, command: &str, params: &Value, caller: &Caller, an
             Ok(json!({}))
         }
         "comment.resolve" => {
-            only(command, params, &["id", "resolved"])?;
+            only(command, params, &["id", "resolved"], caller.person)?;
             let thread = named(tx, params, THREAD, comment::COMMENT_THREAD_TYPE)?;
             comment::set_resolved(tx, &thread, resolved_flag(params)?).map_err(failed)?;
             Ok(json!({}))
         }
         "comment.move" => {
-            only(command, params, &["id", "anchor", "author"])?;
+            only(command, params, &["id", "anchor", "author"], caller.person)?;
             let thread = named(tx, params, THREAD, comment::COMMENT_THREAD_TYPE)?;
             let who = author(params, caller)?;
             own_thread(tx, &thread, caller, &who, "moves")?;
-            let anchor = anchor_of(tx, params, anchors)?;
+            let anchor = anchor_of(tx, command, params, caller, anchors)?;
             tx.set(&thread, "anchor", serde_json::to_value(&anchor).map_err(|error| invalid(error.to_string()))?)?;
             Ok(json!({}))
         }
         "comment.delete" => {
-            only(command, params, &["id", "author"])?;
+            only(command, params, &["id", "author"], caller.person)?;
             let who = author(params, caller)?;
             match text(params, "id")? {
                 Some(id) if id.starts_with(COMMENT) => {
@@ -638,9 +664,10 @@ pub fn write(tx: &mut Tx<'_>, command: &str, params: &Value, caller: &Caller, an
 /// `comment.list { resolved?, author? }` → `{ threads }`, oldest first: each thread's `id`,
 /// `anchor` as stored, `resolved`, and its comments in order (`id`, `author`, `name?`, `body`,
 /// `created?`, `mentions?`: the people its text mentions, `kdm.CommentMentions`, for a kit that keeps
-/// them). Its threads are what the comments part holds ([`crate::kdm::comments_part`]).
+/// them). Its threads are what the comments part holds ([`crate::kdm::comments_part`]). A kit adds
+/// `orphaned: true` to a thread whose place is gone from the document (CM-C4), which only it can tell.
 pub fn list(kdm_state: &KdmState, params: &Value) -> Result<Value> {
-    only("comment.list", params, &["resolved", "author"])?;
+    only("comment.list", params, &["resolved", "author"], true)?;
     let resolved = match params.get("resolved") {
         None | Some(Value::Null) => None,
         Some(Value::Bool(flag)) => Some(*flag),
@@ -801,7 +828,7 @@ pub fn commands(anchors: &dyn Anchors) -> Vec<KitCommand> {
             json!({
                 "anchor": required(anchors.schema()),
                 "body": required(string("The comment's text")),
-                "name": string("The author's display name"),
+                "name": string("The author's display name: the caller's own. Only the host's own person gives it"),
                 "author": author(),
                 "created": created(),
                 "mentions": mentions(),
@@ -815,7 +842,7 @@ pub fn commands(anchors: &dyn Anchors) -> Vec<KitCommand> {
             json!({
                 "id": thread(),
                 "body": required(string("The reply's text")),
-                "name": string("The author's display name"),
+                "name": string("The author's display name: the caller's own. Only the host's own person gives it"),
                 "author": author(),
                 "created": created(),
                 "mentions": mentions(),
@@ -894,6 +921,7 @@ fn output_schema(id: &str) -> Value {
                 "id": { "type": "string", "required": true, "description": "`thread:…`" },
                 "anchor": { "type": "json", "required": true, "description": "Where it is, as comment.add and comment.move take it" },
                 "resolved": { "type": "boolean", "required": true },
+                "orphaned": { "type": "boolean", "description": "true when its place is gone from the document" },
                 "comments": { "type": "array", "required": true, "description": "Its comments in order; the first opened it", "items": comment },
             } } },
         } }),
@@ -1403,6 +1431,85 @@ mod tests {
         assert_eq!(author_of(&Origin::agent("agent:helper")), "agent:helper");
         assert_eq!(author_of(&Origin::system("host")), Origin::system("host").principal);
         assert_eq!(Caller::at(&named, "2026-12-10T09:30:00Z").name.as_deref(), Some("claude-code-x3k9"));
+    }
+
+    /// An agent's comment says where it goes: without `anchor` it is refused with the forms the kit
+    /// takes, and the kit is never asked, so it cannot take the person's selection. A host's step is
+    /// refused alike. A person's reaches the kit, whose editor means the selection by it.
+    #[test]
+    fn an_agents_comment_without_an_anchor_is_refused_before_the_kit_is_asked() {
+        struct Selection(std::cell::Cell<usize>);
+        impl Anchors for Selection {
+            fn schema(&self) -> Value {
+                Page.schema()
+            }
+            fn notation(&self) -> String {
+                Page.notation()
+            }
+            fn check(&self, tx: &Tx<'_>, value: &Value) -> Result<CommentAnchor> {
+                self.0.set(self.0.get() + 1);
+                let selected = json!({ "point": { "x": 7, "y": 7 } });
+                Page.check(tx, if value.is_null() { &selected } else { value })
+            }
+        }
+        let mut doc = document();
+        let kit = Selection(std::cell::Cell::new(0));
+        let mut run = |origin: &Origin, command: &str, params: Value| {
+            let mut refused = None;
+            let caller = Caller::at(origin, "2026-12-26T09:30:00Z");
+            let ran = doc.transact(origin, |tx| {
+                write(tx, command, &params, &caller, &kit).map_err(|error| {
+                    refused = Some(error.to_string());
+                    crate::kdm::KdmError::InvalidValue { ty: String::new(), field: String::new(), reason: String::new() }
+                })
+            });
+            ran.map_err(|error| refused.unwrap_or_else(|| error.to_string()))
+        };
+        let thread =
+            run(&Origin::agent("person:local"), "comment.add", json!({ "anchor": { "point": { "x": 1, "y": 1 } }, "body": "Here" })).unwrap();
+        assert_eq!(kit.0.get(), 1);
+        for origin in [Origin::agent("person:local"), Origin::system("host")] {
+            for (command, params) in [
+                ("comment.add", json!({ "body": "Where?" })),
+                ("comment.add", json!({ "anchor": null, "body": "Where?" })),
+                ("comment.move", json!({ "id": thread["id"] })),
+            ] {
+                let refused = run(&origin, command, params).unwrap_err();
+                assert!(refused.contains(&format!("invalid-params: {command} needs `anchor`")), "{refused}");
+                assert!(refused.contains(&Page.notation()) && refused.contains("The selection is not used"), "{refused}");
+            }
+        }
+        assert_eq!(kit.0.get(), 1, "the kit was not asked");
+        run(&Origin::person("person:local"), "comment.add", json!({ "body": "On what I selected" })).unwrap();
+        assert_eq!(kit.0.get(), 2);
+        assert_eq!(list(&doc, &json!({})).unwrap()["threads"][1]["anchor"]["point"], json!({ "x": 7, "y": 7 }));
+    }
+
+    /// A comment carries its writer's own name: an agent that gives another is refused (its own is
+    /// the same as none), and what an agent is told a command takes leaves out what only a person gives.
+    #[test]
+    fn an_agent_writes_under_no_other_name() {
+        let mut doc = document();
+        let agent = Origin::agent("person:local").with_label("claude-code-x3k9");
+        let anchor = json!({ "point": { "x": 0, "y": 0 } });
+        let refused = run(&mut doc, &agent, "comment.add", json!({ "anchor": anchor, "body": "x", "name": "Ann" })).unwrap_err().to_string();
+        assert!(refused.contains("`name` is \"Ann\"") && refused.contains("leave it out"), "{refused}");
+        assert_eq!(list(&doc, &json!({})).unwrap(), json!({ "threads": [] }));
+        let thread = run(&mut doc, &agent, "comment.add", json!({ "anchor": anchor, "body": "x", "name": "claude-code-x3k9" })).unwrap();
+        let refused = run(&mut doc, &agent, "comment.reply", json!({ "id": thread["id"], "body": "x", "name": "Ann" })).unwrap_err().to_string();
+        assert!(refused.contains("leave it out"), "{refused}");
+        run(&mut doc, &Origin::person("person:ann"), "comment.reply", json!({ "id": thread["id"], "body": "x", "name": "Ann" })).unwrap();
+        let comments = list(&doc, &json!({})).unwrap()["threads"][0]["comments"].clone();
+        assert_eq!((comments[0]["name"].clone(), comments[1]["name"].clone()), (json!("claude-code-x3k9"), json!("Ann")));
+
+        let refused = run(&mut doc, &agent, "comment.add", json!({ "at": 3, "body": "x" })).unwrap_err().to_string();
+        assert!(refused.ends_with("comment.add takes no `at`; it takes `anchor`, `body`, `mentions`"), "{refused}");
+        let refused = run(&mut doc, &Origin::person("person:ann"), "comment.add", json!({ "at": 3, "body": "x" })).unwrap_err().to_string();
+        assert!(refused.ends_with("it takes `anchor`, `body`, `name`, `author`, `created`, `mentions`"), "{refused}");
+        // A form with the thread and the comment apart is told what the one `id` is.
+        let refused = run(&mut doc, &agent, "comment.edit", json!({ "id": thread["id"], "comment": comments[0]["id"], "body": "y" }));
+        let refused = refused.unwrap_err().to_string();
+        assert!(refused.ends_with("comment.edit takes no `comment`; it takes `id` (the comment's, `comment:…`), `body`, `mentions`"), "{refused}");
     }
 
     /// The catalogue lists the seven commands with the kit's anchor, the one form of each id, and

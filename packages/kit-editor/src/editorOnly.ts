@@ -3,7 +3,7 @@
  * `<command>#<parameter>`, each with what an agent uses instead), refused on an agent's `ai/run`
  * steps, live and on the draft, before any step runs, in the words of Kition's agent tools
  * (kition-kits `refuse_editor_only`). Kition closes some in every kit (`AGENT_CLOSED_PARAMS`, as
- * `kition_kit::schema::AGENT_CLOSED`): a comment's author and time, which the kit writes for its
+ * `kition_kit::schema::AGENT_CLOSED`): a comment's author, name and time, which the kit writes for its
  * caller, and the author a move or delete acts as (an agent's is its caller). A kit opens one of those for its agents with `false`.
  */
 
@@ -15,8 +15,10 @@
 export const AGENT_CLOSED_PARAMS: Readonly<Record<string, string>> = {
   'comment.add#author': 'comment.add without it: a comment is written as you',
   'comment.add#created': 'comment.add without it: a comment is dated when it is written',
+  'comment.add#name': 'comment.add without it: a comment carries your own name',
   'comment.reply#author': 'comment.reply without it: a comment is written as you',
   'comment.reply#created': 'comment.reply without it: a comment is dated when it is written',
+  'comment.reply#name': 'comment.reply without it: a comment carries your own name',
   'comment.edit#author': 'comment.edit without it: a comment is changed as you, and only by its author',
   'comment.move#author': 'comment.move without it: a thread is moved as you',
   'comment.delete#author': 'comment.delete without it: a comment is deleted as you',

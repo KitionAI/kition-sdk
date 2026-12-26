@@ -232,6 +232,13 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   answered by `KitSession` and `KdmState` for a kit whose history is its KDM state's, and checked by
   `kition_kit::testing::check_take_back`. With several editors on one document it keeps what another one wrote over
   the step, before or after it, a mark on a part of its characters too (data model L11); Undo is as before (L8).
+- The seven comment commands (`comment.list`, `add`, `reply`, `edit`, `resolve`, `move`, `delete`) have one form for an
+  agent in every kit, parameters and answers (KitCommon CM-C2a, section 11). An agent's `comment.add` without `anchor`
+  is refused: the selection is the person's, and the comment went where they had last clicked.
+- An agent gives a comment no `name`: `comment.add#name` and `comment.reply#name` are closed to agents in every kit, as
+  `author` and `created` are. A comment carries the agent's own name; with a `name` it could pass for a person's.
+- `kition_kit::testing::check_comments` is the contract of the seven commands as a test, from an agent's side, and
+  `kition_headless::comments_ready::check` runs it on a kit's headless executable.
 - Documentation: the object model of an embedded editor needs no option (there is no `model: true`); a merged draft
   is an undo step of the person who merged it; `kition kit upgrade` leaves pinned kits; the embed server and the
   embed do not co-edit; KHP is how an agent uses a kit.

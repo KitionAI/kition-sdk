@@ -1,0 +1,26 @@
+format: 1
+id: sdk.kit.comments/contract
+feature: sdk.kit.comments
+intent: >-
+  One contract test of the seven comment commands from an agent's side (KitCommon CM-C2a, CM-C4,
+  CM-C5, CM-C12), which every kit runs on its own headless executable: `comment.add` without
+  `anchor` is refused although something is selected; each answer has its exact shape (`{ threads }`,
+  `{ id }`, `{}`); another form of a call is refused and the refusal names the right one; an agent
+  gives no author, name or time; a comment deleted by its own id leaves the others, and the thread
+  goes with its last; an agent changes nobody else's words, a commenter's agent deletes and moves its
+  own alone, a viewer's writes nothing; a save and an open keep the threads; an undo takes back the
+  agent's own step; a thread whose place is gone is `orphaned`. The helper names each of these that a
+  kit does wrong, and the mock kit passes it over the kit process protocol.
+layer: gate
+dimension: ai
+source: { kind: synthetic, from: crates/kition-kit/src/testing/comments.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, features: [session], filter: "comments::tests" }
+  - cargo-test: { package: kition-kit, features: [session], filter: "testing::comments::tests" }
+  - cargo-test: { package: kition-headless, filter: "comments_ready::tests" }
+  - cargo-test: { package: kition-kit-mock, test: comments }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 300
