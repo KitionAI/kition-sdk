@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-draft-list-links
+feature: sdk.agent.headless-drafts
+intent: >-
+  The list of drafts reads nothing outside the workspace: a file, a draft's manifest or a draft's
+  folder that is a link out of it, or a path in the manifest that leads out, gives neither its
+  content nor its hash.
+layer: gate
+dimension: security
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: document_data, filter: the_list_of_drafts_reads_nothing_outside_the_workspace }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

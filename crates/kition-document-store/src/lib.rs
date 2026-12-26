@@ -936,7 +936,8 @@ impl DocumentStore {
             let entry = entry?;
             let file_id = entry.file_name().to_string_lossy().replace("%3A", ":");
             let drafts = entry.path().join(DRAFTS_DIR);
-            if validate_file_id(&file_id).is_ok() && fs::symlink_metadata(&drafts).is_ok_and(|metadata| metadata.is_dir()) {
+            // A folder reached through a link is somebody else's, as for [`DocumentStore::drafts_dir`].
+            if validate_file_id(&file_id).is_ok() && assert_safe(&self.root, &drafts, false).is_ok_and(|drafts| drafts.is_dir()) {
                 found.push((file_id, drafts));
             }
         }

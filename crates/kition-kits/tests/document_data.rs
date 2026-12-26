@@ -416,6 +416,56 @@ async fn a_listed_draft_follows_its_file_renamed() {
     f.kits.shutdown().await;
 }
 
+/// regressions/issue-draft-list-links: a link, or a path in a draft's manifest, that leads out of the
+/// workspace gives the list nothing of what is there, not even its hash.
+#[tokio::test]
+async fn the_list_of_drafts_reads_nothing_outside_the_workspace() {
+    let f = Fixture::new();
+    let folder = f.file_draft("plan", "plan, drafted");
+    let manifest = folder.join("draft.json");
+    let outside = tempfile::tempdir().unwrap();
+    let secret = outside.path().join("secret.example");
+    std::fs::write(&secret, "secret").unwrap();
+    let hash = hex::encode(Sha256::digest(b"secret"));
+    let list = || kition_kits::drafts::list(&f.root());
+    let refused = |listed: &[Value], why: &str| {
+        assert_eq!((listed[0]["versions"]["file"].clone(), listed[0]["stale"].clone()), (Value::Null, json!(true)), "{why}: {listed:?}");
+        assert!(!json!(listed).to_string().contains(&hash), "{why}: {listed:?}");
+    };
+
+    // The file is a link to one outside.
+    std::fs::remove_file(f.root().join(FILE)).unwrap();
+    std::os::unix::fs::symlink(&secret, f.root().join(FILE)).unwrap();
+    refused(&list(), "a link in place of the file");
+
+    // The manifest names a file outside, and no entry of the index names another.
+    let kept = std::fs::read(&manifest).unwrap();
+    let store = f.store();
+    let mut index = store.read_index().unwrap();
+    index.entries.remove(FILE).unwrap();
+    store.write_index(&index.entries, index.version.as_deref()).unwrap();
+    let mut meta: Value = serde_json::from_slice(&kept).unwrap();
+    for path in [secret.to_str().unwrap().to_owned(), format!("../{}/secret.example", outside.path().file_name().unwrap().to_string_lossy())] {
+        meta["path"] = json!(path);
+        std::fs::write(&manifest, meta.to_string()).unwrap();
+        refused(&list(), &path);
+    }
+
+    // The manifest itself, or the folder it is in, is a link: there is no such draft.
+    let elsewhere = outside.path().join("draft.json");
+    std::fs::write(&elsewhere, &kept).unwrap();
+    std::fs::remove_file(&manifest).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &manifest).unwrap();
+    assert_eq!(list(), Vec::<Value>::new());
+    std::fs::remove_file(&manifest).unwrap();
+    std::fs::write(&manifest, &kept).unwrap();
+    assert_eq!(list().len(), 1);
+    std::fs::rename(&folder, outside.path().join("drafts")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("drafts"), &folder).unwrap();
+    assert_eq!(list(), Vec::<Value>::new());
+    f.kits.shutdown().await;
+}
+
 /// A clean document whose comments a save could not keep (another app held the store) and whose
 /// file then changed on disk keeps them across the reread: the kits keep them with the stored ones
 /// once the store is free, and never write an empty list over the stored comments.

@@ -182,9 +182,17 @@ fn copy_name(path: &str, side: &str) -> String {
     format!("{side}.{extension}")
 }
 
+/// The bytes of a file a drafts folder holds. Kition makes no link there, so one is somebody else's and
+/// may lead out of the workspace: it is not read.
+fn read_part(file: &Path) -> std::io::Result<Vec<u8>> {
+    if std::fs::symlink_metadata(file)?.is_symlink() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "a file of the draft is a link"));
+    }
+    std::fs::read(file)
+}
+
 fn read_meta(dir: &Path) -> Option<Value> {
-    let text = std::fs::read_to_string(dir.join(META)).ok()?;
-    serde_json::from_str(&text).ok()
+    serde_json::from_slice(&read_part(&dir.join(META)).ok()?).ok()
 }
 
 /// [`read_meta`] where a draft is made when there is none (`None`): one whose `draft.json` is there and
@@ -196,7 +204,7 @@ fn meta_if_any(path: &str, dir: &Path) -> Result<Option<Value>, KitToolError> {
             format!("the draft of `{path}` does not read, so it is left as it is and no other is made: {why}. The person can discard it."),
         )
     };
-    match std::fs::read(dir.join(META)) {
+    match read_part(&dir.join(META)) {
         Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|error| unread(error.to_string())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(unread(error.to_string())),
@@ -255,12 +263,12 @@ fn content_version(kits: &KitManager, path: &str, folder: &Folder, meta: &Value)
 
 /// [`content_version`] of the stored state or copy `content` in the drafts folder `dir`.
 fn version_of(content: &Path, dir: &Path) -> Option<String> {
-    let bytes = std::fs::read(content).ok()?;
+    let bytes = read_part(content).ok()?;
     let mut digest = Sha256::new();
     for part in without_state_version(&bytes) {
         digest.update(part);
     }
-    match std::fs::read(dir.join(COMMENTS)) {
+    match read_part(&dir.join(COMMENTS)) {
         Ok(comments) => digest.update(&comments),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return None,
@@ -380,8 +388,8 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
             id
         }
         (Some(_), Some(folder)) => {
-            let snapshot = std::fs::read(folder.dir.join(DRAFT)).map_err(|error| io(path, &error))?;
-            let blobs = std::fs::read(folder.dir.join(BLOBS)).ok();
+            let snapshot = read_part(&folder.dir.join(DRAFT)).map_err(|error| io(path, &error))?;
+            let blobs = read_part(&folder.dir.join(BLOBS)).ok();
             open_kdm_state(kits, kit, path, &snapshot, blobs.as_deref()).await?
         }
         _ if create => {
@@ -411,7 +419,7 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
 /// The comments part kept beside a `file` draft's copy (`None`: it has none); an error when it does
 /// not read.
 fn stored_comments(path: &str, folder: &Folder) -> Result<Option<Value>, KitToolError> {
-    let bytes = match std::fs::read(folder.dir.join(COMMENTS)) {
+    let bytes = match read_part(&folder.dir.join(COMMENTS)) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(io(path, &error)),
@@ -822,10 +830,17 @@ impl Staleness {
     }
 }
 
+/// The bytes of the file `path` of `workspace`; `None` when there is none, or the path or a link leads
+/// out of the workspace.
+fn file_in(workspace: &Path, path: &str) -> Option<Vec<u8>> {
+    let real = std::fs::canonicalize(workspace.join(path)).ok()?;
+    real.starts_with(std::fs::canonicalize(workspace).ok()?).then(|| std::fs::read(real).ok())?
+}
+
 /// What changed since the draft of `path` (its `draft.json` `meta`) forked: the file (read from
 /// `workspace`) and the document data stored for `file_id`.
 fn staleness(store: &DocumentStore, workspace: &Path, path: &str, file_id: &str, meta: &Value) -> Staleness {
-    let file = std::fs::read(workspace.join(path)).ok().map(|bytes| sha256(&bytes));
+    let file = file_in(workspace, path).map(|bytes| sha256(&bytes));
     // The generation the manifest names, read without the state: a list polls this for every draft.
     let stored = store.named_generation(file_id).ok();
     let data = match fork_data(meta) {
@@ -903,7 +918,7 @@ fn stale_of(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Res
 /// comments beside a copy. A
 /// merge removes the draft only while this is what it merged.
 fn revision(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Option<String> {
-    let mut bytes = std::fs::read(folder.dir.join(META)).ok()?;
+    let mut bytes = read_part(&folder.dir.join(META)).ok()?;
     bytes.extend_from_slice(content_version(kits, path, folder, meta)?.as_bytes());
     Some(sha256(&bytes))
 }
@@ -1118,9 +1133,9 @@ pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Va
             }
         }
     } else {
-        let read = |name: &str| std::fs::read(folder.dir.join(name)).map_err(|error| io(path, &error));
+        let read = |name: &str| read_part(&folder.dir.join(name)).map_err(|error| io(path, &error));
         let (base, draft) = (read(BASE)?, read(DRAFT)?);
-        let blobs = std::fs::read(folder.dir.join(BLOBS)).ok();
+        let blobs = read_part(&folder.dir.join(BLOBS)).ok();
         opened.push(("base", open_kdm_state(kits, kit, path, &base, blobs.as_deref()).await?));
         opened.push(("draft", open_kdm_state(kits, kit, path, &draft, blobs.as_deref()).await?));
         let compared = match schema(kits, kit, &opened[1].1).await {
@@ -1286,8 +1301,8 @@ async fn merge_inner(
         ForkData::Read(generation) => Some(generation),
         ForkData::Nothing => Some(Generation::NONE),
     };
-    let draft = std::fs::read(folder.dir.join(DRAFT)).map_err(|error| io(path, &error))?;
-    let blobs = std::fs::read(folder.dir.join(BLOBS)).ok();
+    let draft = read_part(&folder.dir.join(DRAFT)).map_err(|error| io(path, &error))?;
+    let blobs = read_part(&folder.dir.join(BLOBS)).ok();
     let id = open_kdm_state(kits, kit, path, &draft, blobs.as_deref()).await?;
     let written = async {
         let saved = kits.headless_request(Caller::User, kit, "model.save", json!({ "documentId": id })).await?;
