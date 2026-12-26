@@ -220,7 +220,7 @@ export async function serveReveal(
   throw badParams('reveal takes a path or a handle')
 }
 
-/** Staging in memory: the chunks, joined when the write commits, and kept when a commit fails. */
+/** Staging in memory: the chunks, joined when the write commits, and kept when a commit fails, for one under another name. */
 function memoryStaging(storage: KitFilesStorage, ref: () => KitFileRef, mode: () => KitFileCommitMode): KitFileStaging {
   let chunks: Uint8Array[] = []
   return {
@@ -359,6 +359,17 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
     if (staging) await staging.abort().catch(() => undefined)
   }
 
+  /** Drops what `grant` has staged: its next write starts at 0, and what was dropped counts no more toward the caps. */
+  const unstage = async (grant: Grant) => {
+    const { staging, staged } = grant
+    grant.staging = null
+    grant.staged = 0
+    grant.expected = null
+    grant.written -= staged
+    sessionWritten -= staged
+    if (staging) await staging.abort().catch(() => undefined)
+  }
+
   const requireGesture = (what: string) => {
     if (!gesture()) throw fileError('no-gesture', `${what} needs a person's gesture in the kit`)
   }
@@ -463,29 +474,35 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
     if ((options.quota?.perGrant !== undefined && grant.written + size > options.quota.perGrant) || (options.quota?.perSession !== undefined && sessionWritten + size > options.quota.perSession)) {
       throw fileError('quota', 'this write passes the host\'s cap')
     }
-    if (params.final && !creating) {
-      if (typeof params.expected !== 'string') throw fileError('conflict', 'the final chunk carries the version it replaces')
-      if (await guarded(() => storage.unsaved?.(grant.ref) ?? false)) throw fileError('unsaved-edits', 'the file is open with unsaved edits')
-      grant.expected = params.expected
+    // Of a write that is refused at its last chunk, or that fails, nothing stays staged: the kit sends it again from the start.
+    try {
+      if (params.final && !creating) {
+        if (typeof params.expected !== 'string') throw fileError('conflict', 'the final chunk carries the version it replaces')
+        if (await guarded(() => storage.unsaved?.(grant.ref) ?? false)) throw fileError('unsaved-edits', 'the file is open with unsaved edits')
+        grant.expected = params.expected
+      }
+      if (!grant.staging) {
+        const mode = (): KitFileCommitMode => (creating ? { mode: 'create' } : { mode: 'replace', expected: grant.expected ?? '' })
+        grant.staging = storage.stage ? storage.stage(grant.ref, mode) : memoryStaging(storage, () => grant.ref, mode)
+      }
+      const staging = grant.staging
+      await guarded(() => staging.append(new Uint8Array(params.bytes.slice(0))))
+      grant.staged += size
+      grant.written += size
+      sessionWritten += size
+      if (!params.final) return {}
+      const committed = await commit(grant, staging, creating)
+      grant.staging = null
+      grant.staged = 0
+      grant.expected = null
+      grant.version = committed.version
+      grant.committed = true
+      if (grant.folder) grant.folder.committed = true
+      return { version: committed.version }
+    } catch (error) {
+      await unstage(grant)
+      throw error
     }
-    if (!grant.staging) {
-      const mode = (): KitFileCommitMode => (creating ? { mode: 'create' } : { mode: 'replace', expected: grant.expected ?? '' })
-      grant.staging = storage.stage ? storage.stage(grant.ref, mode) : memoryStaging(storage, () => grant.ref, mode)
-    }
-    const staging = grant.staging
-    await guarded(() => staging.append(new Uint8Array(params.bytes.slice(0))))
-    grant.staged += size
-    grant.written += size
-    sessionWritten += size
-    if (!params.final) return {}
-    const committed = await commit(grant, staging, creating)
-    grant.staging = null
-    grant.staged = 0
-    grant.expected = null
-    grant.version = committed.version
-    grant.committed = true
-    if (grant.folder) grant.folder.committed = true
-    return { version: committed.version }
   }
 
   /**
