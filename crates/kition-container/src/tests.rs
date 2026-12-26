@@ -1,7 +1,21 @@
 //! The tests of the kits' copies (kition-board, kition-doc, kition-slide, kition-sheet, kition-cad,
 //! kition-film, kition-layout), run for each kit's format.
 
+use std::cell::RefCell;
+
 use super::*;
+
+thread_local! {
+    /// The entries besides the container's own that a write on this thread compressed, by name.
+    pub(super) static COMPRESSED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// What `write` makes, with the names of the entries it compressed.
+fn compressed_by(write: impl FnOnce() -> Vec<u8>) -> (Vec<u8>, Vec<String>) {
+    COMPRESSED.take();
+    let bytes = write();
+    (bytes, COMPRESSED.take())
+}
 
 /// The formats of the kits that write a Kition document file today, with their own error codes.
 const FORMATS: [Format; 7] = [
@@ -312,6 +326,114 @@ fn a_name_that_appears_twice_is_damaged() {
             bytes[at..at + 11].copy_from_slice(b"later/a.bin");
         }
         assert!(damaged(f.read(&bytes)), "one name twice");
+    }
+}
+
+/// Bytes that are no even pattern, as a recording's are.
+fn recording(seed: u32, len: usize) -> Vec<u8> {
+    let mut state = seed;
+    (0..len)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            state.to_be_bytes()[0] >> 4
+        })
+        .collect()
+}
+
+/// An asset's entry name; the container does not check the hash, the kit does.
+fn asset(n: u8) -> String {
+    format!("{ASSETS}{}", format!("{n:02x}").repeat(32))
+}
+
+/// The packed bytes and the compression of one entry, as the file holds them.
+fn packed(file: &[u8], name: &str) -> (Vec<u8>, zip::CompressionMethod) {
+    let mut zip = zip::ZipArchive::new(Cursor::new(file)).unwrap();
+    let mut raw = Vec::new();
+    let index = zip.index_for_name_raw(name.as_bytes()).unwrap();
+    let mut entry = zip.by_index_raw(index).unwrap();
+    entry.read_to_end(&mut raw).unwrap();
+    (raw, entry.compression())
+}
+
+/// A save of a document that carries recordings compresses the ones its file does not hold yet and
+/// no other, however many and however large they are.
+#[test]
+fn an_asset_the_file_holds_is_not_compressed_again() {
+    for f in FORMATS {
+        let mut document = Container { extra: (1..=3).map(|n| (asset(n), recording(n.into(), 100_000))).collect(), ..sample() };
+        let (first, all) = compressed_by(|| f.write(&document).unwrap());
+        assert_eq!(all, [asset(1), asset(2), asset(3)], "a new file");
+
+        document.content = b"another title".to_vec();
+        let (second, none) = compressed_by(|| f.write_over(&document, &first).unwrap());
+        assert_eq!(none, Vec::<String>::new(), "only the title changed");
+        assert_eq!(second, f.write(&document).unwrap(), "the same bytes as a file written new");
+        assert_eq!(f.read(&second).unwrap().extra, document.extra);
+
+        document.extra.remove(0);
+        document.extra.push((asset(4), recording(4, 100_000)));
+        document.extra.push(("later/notes.txt".into(), b"notes".to_vec()));
+        let (third, added) = compressed_by(|| f.write_over(&document, &second).unwrap());
+        assert_eq!(added, [asset(4), "later/notes.txt".to_owned()], "one recording is gone and one is new");
+        assert_eq!(third, f.write(&document).unwrap());
+    }
+}
+
+/// The packed bytes come from the file as they are there, also when this build would pack them
+/// differently: a stored asset stays stored, and an unchanged file is the same bytes again.
+#[test]
+fn a_held_asset_is_carried_over_as_it_is_packed() {
+    let f = FORMATS[3];
+    let sound = recording(7, 60_000);
+    let mut out = Cursor::new(Vec::new());
+    {
+        let mut zip = zip::ZipWriter::new(&mut out);
+        let entry = zip::write::SimpleFileOptions::default().last_modified_time(zip::DateTime::default()).system(zip::System::Unix);
+        let stored = entry.compression_method(zip::CompressionMethod::Stored);
+        let best = entry.compression_method(zip::CompressionMethod::Deflated).compression_level(Some(1));
+        for (name, bytes, options) in [
+            (MIMETYPE.to_owned(), f.media_type.as_bytes().to_vec(), stored),
+            (META.to_owned(), meta_json(&f), best),
+            (CONTENT.to_owned(), b"content".to_vec(), best),
+            (asset(1), sound.clone(), stored),
+            (asset(2), sound.clone(), best),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(&bytes).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    let file = out.into_inner();
+    let document = f.read(&file).unwrap();
+    let saved = f.write_over(&document, &file).unwrap();
+    for name in [asset(1), asset(2)] {
+        assert_eq!(packed(&saved, &name), packed(&file, &name));
+        assert_eq!(f.read(&saved).unwrap().extra, document.extra);
+    }
+    assert_ne!(packed(&saved, &asset(2)).0, packed(&f.write(&document).unwrap(), &asset(2)).0, "a level this build does not use");
+    assert_eq!(f.write_over(&document, &saved).unwrap(), saved);
+}
+
+/// What a file holds under an asset's name counts only while it is that asset's content, and a file
+/// that does not read carries nothing over: the document is written whole all the same.
+#[test]
+fn a_previous_file_that_holds_something_else_carries_nothing_over() {
+    let f = FORMATS[0];
+    let document = Container { extra: vec![(asset(1), recording(1, 50_000))], ..sample() };
+    let whole = f.write(&document).unwrap();
+    // The same name and the same length, one byte wrong.
+    let mut wrong = document.clone();
+    wrong.extra[0].1[100] ^= 1;
+    let damaged_copy = f.write(&wrong).unwrap();
+    for (previous, why) in [
+        (&damaged_copy[..], "a damaged copy of the asset"),
+        (&whole[..whole.len() / 2], "half a file"),
+        (&b"not a zip"[..], "no archive"),
+        (&[], "no file"),
+    ] {
+        let (written, compressed) = compressed_by(|| f.write_over(&document, previous).unwrap());
+        assert_eq!(compressed, [asset(1)], "{why}");
+        assert_eq!(written, whole, "{why}");
     }
 }
 
