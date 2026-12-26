@@ -1,0 +1,23 @@
+format: 1
+id: sdk.cli.desktop-command/being-deleted
+feature: sdk.cli.desktop-command
+intent: >-
+  A kition that Kition Desktop brought, started while the app has that version's file (desktop/bin/<version>.use)
+  alone to delete the version, waits: it runs when the version is still there after that, and otherwise,
+  or when the app does not let go, ends with a message that says to start it again. It never runs on as
+  if it held its version.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/desktop_command.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: desktop_command, filter: a_version_that_is_being_deleted_does_not_start }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

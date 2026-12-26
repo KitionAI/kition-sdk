@@ -6,7 +6,8 @@ mod support;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::{isolate, kition, run};
@@ -115,6 +116,55 @@ fn it_holds_its_version_while_it_runs() {
     drop(stdin);
     assert!(child.wait().unwrap().success());
     used.try_lock().unwrap();
+}
+
+/// Kition Desktop has a version's file alone while it deletes the version: a kition that starts then waits,
+/// and goes on only when it is still there.
+#[test]
+fn a_version_that_is_being_deleted_does_not_start() {
+    let scene = Scene::new();
+    let used = scene.bin.join("1.0.0.use");
+    let deleting = || {
+        let file = File::options().read(true).write(true).create(true).truncate(false).open(&used).unwrap();
+        file.try_lock().unwrap();
+        file
+    };
+    let start = || {
+        let mut command = scene.command(&scene.home());
+        let mut child = command.arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(child.try_wait().unwrap().is_none(), "it did not wait");
+        child
+    };
+    let ended = |child: Child| {
+        let ended = child.wait_with_output().unwrap();
+        (ended.status.success(), String::from_utf8(ended.stdout).unwrap(), String::from_utf8(ended.stderr).unwrap())
+    };
+    let refused = |(ok, out, err): (bool, String, String)| {
+        assert!(!ok && out.is_empty() && err.contains("replacing or removing this kition (1.0.0): start it again"), "{out}{err}");
+    };
+
+    let alone = deleting();
+    let child = start();
+    drop(alone);
+    let (ok, out, err) = ended(child);
+    assert!(ok && out.starts_with("kition ") && err.is_empty(), "the version stayed: {out}{err}");
+
+    let alone = deleting();
+    refused(ended(start()));
+    drop(alone);
+
+    // Windows deletes no program that runs.
+    #[cfg(unix)]
+    {
+        let alone = deleting();
+        let child = start();
+        std::fs::remove_file(scene.program()).unwrap();
+        std::fs::remove_file(&used).unwrap();
+        drop(alone);
+        refused(ended(child));
+        assert!(!used.exists(), "nothing is left of the version");
+    }
 }
 
 /// An agent is never given a path that starts nothing.

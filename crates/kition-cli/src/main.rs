@@ -38,7 +38,13 @@ the app that starts it (kition mcp only):
 
 fn main() -> ExitCode {
     // Before anything else: Kition Desktop may be cleaning up after an update now.
-    let _held = Home::hold_command();
+    let _held = match Home::hold_command() {
+        Ok(held) => held,
+        Err(message) => {
+            eprintln!("kition: {message}");
+            return ExitCode::FAILURE;
+        }
+    };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let rest = args.get(1..).unwrap_or_default();
     match args.first().map(String::as_str) {

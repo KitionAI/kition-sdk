@@ -10,7 +10,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   another one.
 - The `kition` that Kition Desktop put in a Kition home uses that home whatever `KITION_HOME` says, and says so once when
   the two differ: the apps that start it do not pass Kition Desktop's environment on. It holds its version while it runs
-  (`desktop/bin/<version>.use`), so an update of Kition Desktop deletes none that is in use. `kition agent add` registers
+  (`desktop/bin/<version>.use`), so an update of Kition Desktop deletes none that is in use; one that is started while
+  Kition Desktop deletes its version waits, and says to start it again when the version is gone. `kition agent add` registers
   nothing when the path that stays is not there, and says what to do. `KITION_HOME` may be a relative path.
 - `kition agent add --app <name>` says which app a registration is for, and the app then starts `kition mcp --app
   <name>`, which takes the name and serves as without it. When the app calls a tool, `apps/<name>.seen` in the

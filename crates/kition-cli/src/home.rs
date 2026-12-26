@@ -19,9 +19,10 @@
 //!   tmp/                      downloads and unpacking in progress; never read as kits
 //! ```
 
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::Once;
+use std::time::{Duration, Instant};
 
 /// The variable that names the Kition home instead of `~/.kition`.
 pub const HOME_VARIABLE: &str = "KITION_HOME";
@@ -87,10 +88,24 @@ impl Home {
 
     /// Holds this program's version until the answer is dropped, when Kition Desktop put it in a home: the
     /// app deletes the versions before the one it brings, and leaves one that is held. `None` when there
-    /// is nothing to hold; a home whose disk has no locks is not held.
-    pub fn hold_command() -> Option<File> {
-        let (home, version) = Self::desktop_command(&std::env::current_exe().ok()?)?;
-        hold(&home.desktop_bin().join(format!("{version}.use")))
+    /// is nothing to hold; a home whose disk has no locks is not held. An error when the app deletes this
+    /// version now, or did while this program started.
+    pub fn hold_command() -> Result<Option<File>, String> {
+        let Ok(executable) = std::env::current_exe() else { return Ok(None) };
+        let Some((home, version)) = Self::desktop_command(&executable) else { return Ok(None) };
+        let used = home.desktop_bin().join(format!("{version}.use"));
+        let held = hold(&used);
+        // Linux names a program that was deleted as such, so this is never another's file.
+        let here = executable.is_file();
+        match held {
+            Ok(held) if here => Ok(held),
+            held => {
+                if held.is_ok_and(|held| held.is_some()) {
+                    let _ = std::fs::remove_file(&used);
+                }
+                Err(format!("Kition Desktop is replacing or removing this kition ({version}): start it again. If there is none then, open Kition"))
+            }
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -145,11 +160,28 @@ impl Home {
     }
 }
 
-/// Holds the file at `path`, shared with other programs, until the answer is dropped.
-pub(crate) fn hold(path: &Path) -> Option<File> {
-    let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path).ok()?;
-    file.try_lock_shared().ok()?;
-    Some(file)
+/// A program that deletes what a file stands for has that file alone, and did not let it go in time.
+#[derive(Debug)]
+pub(crate) struct Deleting;
+
+/// How long a program that deletes a version is waited for. It takes a moment.
+const DELETING: Duration = Duration::from_secs(3);
+
+/// Holds the file at `path`, shared with other programs, until the answer is dropped; `None` on a disk
+/// that has no locks or takes no file. A program that has the file alone is waited for: what the file
+/// stands for may be gone then, which is the caller's to see.
+pub(crate) fn hold(path: &Path) -> Result<Option<File>, Deleting> {
+    let start = Instant::now();
+    loop {
+        // Opened each time: the program that had it alone deletes the file too.
+        let Ok(file) = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path) else { return Ok(None) };
+        match file.try_lock_shared() {
+            Ok(()) => return Ok(Some(file)),
+            Err(TryLockError::Error(_)) => return Ok(None),
+            Err(TryLockError::WouldBlock) if start.elapsed() > DELETING => return Err(Deleting),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
 }
 
 /// Whether two paths name one folder.

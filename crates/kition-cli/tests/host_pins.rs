@@ -302,6 +302,33 @@ fn a_version_a_program_uses_stays_until_it_ends() {
     assert!(!scene.home.join("kits/fake").exists());
 }
 
+/// A server that starts while another program deletes the version in use takes the one that came, and
+/// keeps that.
+#[test]
+fn a_version_that_is_being_deleted_is_not_used() {
+    let scene = Scene::new();
+    let store = Store::new(Home::at(&scene.home));
+    scene.put("0.1.0");
+    let used = scene.home.join("kits/fake/0.1.0.use");
+    let alone = std::fs::File::create(&used).unwrap();
+    alone.try_lock().unwrap();
+    let versions = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            scene.put("0.2.0");
+            std::fs::remove_dir_all(scene.home.join("kits/fake/0.1.0")).unwrap();
+            std::fs::remove_file(&used).unwrap();
+            drop(alone);
+        });
+        scene.served(kition(&scene.home).args(["mcp", "--no-relay"]).env("KITION_INDEX", &scene.index), |_| {
+            let refused = store.remove("fake").unwrap_err();
+            assert!(refused.contains("fake 0.2.0 is in use"), "{refused}");
+        })
+    });
+    assert_eq!(versions, ["0.2.0"]);
+    assert_eq!(store.remove("fake").unwrap(), [Version::new(0, 2, 0)]);
+}
+
 /// An upgrade by another program leaves the version the app wants while the app is there.
 #[test]
 fn the_version_the_app_wants_is_not_cleaned_up() {

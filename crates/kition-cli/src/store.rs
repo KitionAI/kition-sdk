@@ -65,11 +65,11 @@ impl Installed {
         let file = used(self.folder.parent().unwrap_or(&self.folder), &self.version);
         let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
         if !kept.contains_key(&file)
-            && let Some(hold) = crate::home::hold(&file)
+            && let Ok(Some(hold)) = crate::home::hold(&file)
         {
             kept.insert(file.clone(), hold);
         }
-        // Another program may have removed it before this one held it.
+        // Another program may have removed it before this one held it, or have had it alone to do so.
         let here = read_version(&self.folder, &self.name).is_some();
         if !here && kept.remove(&file).is_some() {
             let _ = std::fs::remove_file(&file);
@@ -566,9 +566,13 @@ impl Held {
     pub fn remove(&self) -> Result<Vec<Version>, String> {
         let name = &self.name;
         let Some(kit) = self.kit() else { return Err(format!("{name} is not installed")) };
+        let mut alone = Vec::new();
         for installed in &kit.versions {
-            // Not held on: Windows moves no folder with an open file in it.
-            drop(self.unused(&installed.version)?);
+            alone.push(self.unused(&installed.version)?);
+        }
+        if cfg!(windows) {
+            // No folder with an open file in it is moved there: a program that starts now keeps it, too.
+            alone.clear();
         }
         std::fs::create_dir_all(self.store.home.tmp()).map_err(|error| error.to_string())?;
         let aside = crate::fetch::scratch(&self.store.home.tmp(), &format!("remove-{name}"));
