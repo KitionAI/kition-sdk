@@ -41,6 +41,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
+use crate::app_use::AppUse;
 use crate::gateway::{self, Lockfile, TOKEN_HEADER};
 use crate::home::Home;
 use kition_kits_http::gateway::PROTOCOL;
@@ -119,6 +120,8 @@ enum Sent {
 
 struct Relay {
     plan: Plan,
+    /// The app this server is for, when it was registered with a name.
+    used: Option<Arc<AppUse>>,
     home: Home,
     canonical: PathBuf,
     connection: String,
@@ -137,8 +140,9 @@ struct Relay {
 }
 
 /// Serves `kition mcp` on stdio, relaying to a live gateway for the plan's workspace when there
-/// is one. `args` are `kition mcp`'s (after its store flags).
-pub fn run(plan: Plan, args: Vec<String>, store: Store) -> ExitCode {
+/// is one. `args` are `kition mcp`'s (after its store flags). Tool calls that go to a gateway are
+/// noted in `used`; those served here are heard by `kition_kits::mcp::on_tool_call`.
+pub fn run(plan: Plan, args: Vec<String>, store: Store, used: Option<Arc<AppUse>>) -> ExitCode {
     let home = match Home::from_env() {
         Ok(home) => home,
         Err(_) => return kition_kits::cli::mcp::main(PROGRAM, args.into_iter(), Some(store)),
@@ -159,6 +163,7 @@ pub fn run(plan: Plan, args: Vec<String>, store: Store) -> ExitCode {
         let options = plan.options.to_string();
         let relay = Relay {
             plan,
+            used,
             home,
             canonical,
             connection: hex_id(),
@@ -385,6 +390,9 @@ impl Relay {
             match &mut mode {
                 Mode::Local(local) => send_local(local, &message).await,
                 Mode::Gateway(lock) => {
+                    if let Some(used) = self.used.as_ref().filter(|_| message["method"] == "tools/call") {
+                        used.note();
+                    }
                     let (lock, connection, options, stdout, retry) =
                         (lock.clone(), self.connection.clone(), self.options.clone(), self.stdout.clone(), retry.clone());
                     forwarding.spawn(async move {

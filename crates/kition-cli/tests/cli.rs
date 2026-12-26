@@ -238,6 +238,50 @@ fn a_registration_for_an_app_starts_a_server() {
     }
 }
 
+/// An app that was registered with a name has used `kition` once it calls a tool: not when it starts
+/// the server and lists its tools, and a note that cannot be written costs the call nothing.
+#[test]
+fn the_time_an_app_calls_a_tool_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, workspace) = (dir.path().join("home"), dir.path().join("workspace"));
+    std::fs::create_dir_all(&workspace).unwrap();
+    let index = IndexBuilder::new().kit(dir.path(), "fake", "kfake", &[("0.1.0", "kition-kit/1", b"no package".to_vec())]).write(dir.path());
+    let started = |words: &[&str]| {
+        let mut command = kition(&home);
+        command.arg("mcp").args(words).args(["--no-install", "--workspace"]).arg(&workspace).env("KITION_INDEX", &index);
+        let mut client = Client::start(command);
+        initialize(&mut client);
+        client.tools();
+        client
+    };
+    let apps = home.join("apps");
+    let ask = |client: &mut Client| client.call("kit_inspect", json!({ "path": "a.kfake" }))["structuredContent"]["error"]["code"].clone();
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+
+    let mut unnamed = started(&[]);
+    assert_eq!(ask(&mut unnamed), "not-allowed");
+    unnamed.close();
+    assert!(!apps.exists(), "a server without --app notes nothing");
+
+    for (app, words) in [("studio", &["--app", "studio"][..]), ("alone", &["--app=alone", "--no-relay"][..])] {
+        let file = apps.join(format!("{app}.seen"));
+        let mut client = started(words);
+        assert!(!file.exists(), "starting and listing the tools is not use");
+        assert_eq!(ask(&mut client), "not-allowed");
+        let note: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!((&note["format"], &note["app"], &note["version"]), (&json!(1), &json!(app), &json!(env!("CARGO_PKG_VERSION"))), "{note}");
+        let seen = note["seen"].as_u64().unwrap();
+        assert!((since..since + 600_000).contains(&seen), "{note}");
+        client.close();
+    }
+
+    std::fs::remove_dir_all(&apps).unwrap();
+    std::fs::write(&apps, "not a folder").unwrap();
+    let mut client = started(&["--app", "studio"]);
+    assert_eq!(ask(&mut client), "not-allowed", "answered as ever");
+    client.close();
+}
+
 #[test]
 fn mcp_installs_a_kit_when_the_agent_first_names_its_file() {
     let Some(mock) = workspace_binary("kition-kit-mock") else {

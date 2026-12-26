@@ -9,7 +9,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   the path beside the versions, `desktop/bin/kition`, so the agent still starts `kition` when Kition Desktop brings
   another one.
 - `kition agent add --app <name>` says which app a registration is for, and the app then starts `kition mcp --app
-  <name>`, which takes the name and serves as without it.
+  <name>`, which takes the name and serves as without it. When the app calls a tool, `apps/<name>.seen` in the
+  Kition home has the time, written once an hour (`kition_cli::app_use`).
 - `kition mcp` and `kition gateway` install a kit that is not there at the version Kition Desktop uses, when Kition Desktop has
   left a list of its kits in the Kition home (`kits/host.json`, `kition_cli::host_pins`), also when the kit index
   cannot be read. They took the index's newest, so the two could edit one file with two versions of a kit. An index

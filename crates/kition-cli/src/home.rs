@@ -3,6 +3,7 @@
 //! ```text
 //! ~/.kition/
 //!   bin/                      kition itself, when an installer put it there
+//!   apps/<app>.seen           when an app last used `kition mcp --app <app>` (`app_use.rs`)
 //!   desktop/bin/              the kition that Kition Desktop brought: <version>/kition, `current` naming the
 //!                             version to run, and kition, which starts that one
 //!   kits/<kit>/<version>/     an installed kit version: kit.json and kition-<kit> (.exe on Windows)
@@ -66,6 +67,11 @@ impl Home {
     /// `desktop/bin/`: where Kition Desktop puts the `kition` it brings.
     pub fn desktop_bin(&self) -> PathBuf {
         self.root.join("desktop").join("bin")
+    }
+
+    /// `apps/`: when each app that was registered with a name last used `kition mcp`.
+    pub fn apps(&self) -> PathBuf {
+        self.root.join("apps")
     }
 
     /// `kits/`: one folder per kit, one folder per installed version in it.
