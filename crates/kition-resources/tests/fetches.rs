@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use kition_resources::{Brought, Fetches, Folder, Install, Lock, LockedFile, Source, State, sha256_of};
+use kition_resources::{Brought, Fetches, Folder, Given, Install, Lock, LockedFile, Source, State, sha256_of};
 
 const LIMIT: Duration = Duration::from_secs(20);
 
@@ -221,4 +221,60 @@ fn what_a_program_was_installed_with_is_not_downloaded() {
     std::fs::remove_file(fetches.folder().path(a)).unwrap();
     assert_eq!(fetches.named(&alone, &a.name(), LIMIT), Ok(fetches.folder().path(a)));
     assert_eq!(fetches.named(&alone, &b.name(), LIMIT), Err(State::Unlisted));
+}
+
+/// A copy that was damaged on the disk keeps its name and its length: it was given out as it was, and a
+/// page that refused its bytes got the same ones again. Each start reads a file before it gives it.
+#[test]
+fn a_file_damaged_on_the_disk_is_got_again_after_a_start() {
+    let machine = Machine::new();
+    let lock = lock();
+    let (a, b) = (&lock.files[0], &lock.files[1]);
+    assert_eq!(machine.fetches().wait(&lock, a, LIMIT), State::Here);
+    let kept = machine.fetches().folder().path(a);
+    std::fs::write(&kept, b"face x").unwrap();
+
+    machine.source.offline.store(true, Ordering::Relaxed);
+    let started = machine.fetches();
+    assert_eq!(started.here(&a.name()), None, "its bytes are not the ones its name says");
+    assert_eq!(started.here(&b.name()), Some(started.folder().path(b)));
+    assert_eq!(started.wait(&lock, a, LIMIT), State::Unavailable("cannot reach it".into()), "never the damaged one");
+    assert_eq!(started.ask(&lock, b), State::Here, "the other face is as it was");
+
+    machine.source.offline.store(false, Ordering::Relaxed);
+    let started = machine.fetches();
+    assert_eq!(started.named(&lock, &a.name(), LIMIT), Ok(kept));
+    assert_eq!(started.folder().read(a).as_deref(), Some(&b"face a"[..]), "replaced");
+    assert_eq!((started.here(&a.name()).is_some(), machine.downloads(), machine.kept()), (true, 3, 2));
+}
+
+/// A home nobody may write, or a full disk: what the program was installed with is given from there.
+#[test]
+fn what_the_folder_does_not_take_is_given_from_the_installation() {
+    let lock = lock();
+    let (a, b, c) = (&lock.files[0], &lock.files[1], &lock.files[2]);
+    // A file where the folder should be, for what is whole and for what is not yet.
+    for blocked in ["resources", "tmp"] {
+        let machine = Machine::new();
+        std::fs::write(machine.root.path().join(blocked), b"").unwrap();
+        let installed = |file: &LockedFile| match file.path.as_str() {
+            "fonts/a.ttf" => Some(b"face a".to_vec()),
+            // Damaged there too.
+            "luts/c.cube" => Some(b"table x".to_vec()),
+            _ => None,
+        };
+        let both = Brought { read: installed, then: machine.source.clone() };
+        let fetches = Fetches::new(Folder::new(machine.root.path().join("resources")), machine.root.path().join("tmp"), both);
+        for _ in 0..2 {
+            assert_eq!(fetches.give(&lock, &a.name(), LIMIT), Ok(Given::Bytes(b"face a".to_vec())), "{blocked}");
+        }
+        for file in [b, c] {
+            let Err(State::Unavailable(why)) = fetches.give(&lock, &file.name(), LIMIT) else { panic!("{blocked}: {}", file.path) };
+            assert!(why.contains("cannot write"), "{blocked}: {why}");
+        }
+    }
+    let machine = Machine::new();
+    let fetches = machine.fetches();
+    assert_eq!(fetches.give(&lock, &b.name(), LIMIT), Ok(Given::File(fetches.folder().path(b))), "from the folder when it can be kept");
+    assert_eq!(fetches.give(&lock, "fonts/none.ttf", LIMIT), Err(State::Unlisted));
 }

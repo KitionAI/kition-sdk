@@ -183,8 +183,7 @@ impl kition_kits_http::resources::ResourceStore for GatewayResources {
     fn get(&self, name: &str) -> kition_kits_http::resources::Resource {
         use kition_kits_http::resources::Resource;
         let fetches = self.resources.fetches();
-        let path = fetches.folder().root().join(name);
-        if path.is_file() {
+        if let Some(path) = fetches.here(name) {
             return Resource::Here(path);
         }
         let local = self.local.iter().filter_map(|folder| Some((folder.clone(), Lock::beside(folder).ok()??)));
@@ -250,5 +249,12 @@ mod tests {
         let Resource::Here(path) = gateway.get(&name) else { panic!("it is here once it can be had") };
         assert_eq!(std::fs::read(path).unwrap(), b"a face");
         assert!(matches!(gateway.get(&format!("fonts/{}.ttf", "0".repeat(64))), Resource::Unlisted));
+
+        // Damaged on the disk since, it is not served by the next gateway but got again.
+        let kept = home.resources().join(&name);
+        std::fs::write(&kept, b"a fact").unwrap();
+        let resources = Resources::over(Fetches::new(Folder::new(home.resources()), home.tmp(), Fake(online)));
+        let Resource::Here(path) = GatewayResources::new(home, Vec::new(), resources).get(&name) else { panic!("it can be had") };
+        assert_eq!((std::fs::read(&path).unwrap(), path), (b"a face".to_vec(), kept));
     }
 }

@@ -4,7 +4,7 @@
 //!
 //! A file that cannot be had is so for now only: asked for again a little later, it is tried again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -18,10 +18,15 @@ pub trait Source: Send + Sync + 'static {
     /// into the empty folder `into`, named by its SHA-256 alone. Their bytes are checked afterwards;
     /// a source with several places to ask gives up on one whose bytes are wrong (`checked`).
     fn get(&self, from: &str, files: &[LockedFile], into: &Path, checked: &dyn Fn(&LockedFile, &Path) -> bool) -> Result<(), String>;
+
+    /// The bytes of `file` when the program has them with it, whether or not a folder can be written.
+    fn brought(&self, _file: &LockedFile) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 /// The files a program was installed with, before `then`: those `read` answers need no download, and are
-/// there also when the machine's own folder was cleaned.
+/// there also when the machine's own folder was cleaned, or cannot be written.
 pub struct Brought<R, S> {
     pub read: R,
     pub then: S,
@@ -39,6 +44,10 @@ impl<R: Fn(&LockedFile) -> Option<Vec<u8>> + Send + Sync + 'static, S: Source> S
         }
         if left.is_empty() { Ok(()) } else { self.then.get(from, &left, into, checked) }
     }
+
+    fn brought(&self, file: &LockedFile) -> Option<Vec<u8>> {
+        (self.read)(file).filter(|bytes| sha256_of(bytes) == file.sha256).or_else(|| self.then.brought(file))
+    }
 }
 
 /// Where a file stands.
@@ -53,6 +62,16 @@ pub enum State {
     Unavailable(String),
     /// No kit of this machine lists it: it is never got.
     Unlisted,
+}
+
+/// A file as a host gives it out ([`Fetches::give`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Given {
+    /// It is in the folder.
+    File(PathBuf),
+    /// The folder does not take it (a full disk, a home nobody may write); these are its bytes, from
+    /// what the program was installed with.
+    Bytes(Vec<u8>),
 }
 
 /// How long a failed download is not tried again: a page that asks on every draw does not hammer a
@@ -70,6 +89,8 @@ struct Inner {
     source: Box<dyn Source>,
     packages: Mutex<HashMap<String, Package>>,
     changed: Condvar,
+    /// The names of the files whose bytes this program has seen to be right.
+    sound: Mutex<HashSet<String>>,
 }
 
 enum Package {
@@ -79,7 +100,8 @@ enum Package {
 
 impl Fetches {
     pub fn new(folder: Folder, tmp: impl Into<PathBuf>, source: impl Source) -> Self {
-        Self(Arc::new(Inner { folder, tmp: tmp.into(), source: Box::new(source), packages: Mutex::default(), changed: Condvar::new() }))
+        let (tmp, source) = (tmp.into(), Box::new(source));
+        Self(Arc::new(Inner { folder, tmp, source, packages: Mutex::default(), changed: Condvar::new(), sound: Mutex::default() }))
     }
 
     #[must_use]
@@ -87,9 +109,11 @@ impl Fetches {
         &self.0.folder
     }
 
-    /// Where `file` of `lock` stands, at once; one that is not here is on its way from now on.
+    /// Where `file` of `lock` stands, at once; one that is not here is on its way from now on. The
+    /// bytes of one that is here are read the first time this program gives it: one that was damaged
+    /// or changed on the disk is got again in its place.
     pub fn ask(&self, lock: &Lock, file: &LockedFile) -> State {
-        if self.0.folder.has(file) {
+        if self.0.here(file) {
             return State::Here;
         }
         let Some(from) = file.from.clone() else {
@@ -136,7 +160,7 @@ impl Fetches {
                     continue;
                 }
                 Some(Package::Failed(why, _)) => State::Unavailable(why.clone()),
-                None if self.0.folder.has(file) => State::Here,
+                None if self.0.here(file) => State::Here,
                 None => State::Unavailable(format!("{} is not in {from}", file.path)),
             };
         }
@@ -156,11 +180,57 @@ impl Fetches {
             state => Err(state),
         }
     }
+
+    /// [`Fetches::named`], and when the folder takes nothing the bytes of a file the program was
+    /// installed with ([`Brought`]): what a host answers a page with.
+    ///
+    /// # Errors
+    ///
+    /// Where it stands, when it can be had neither way.
+    pub fn give(&self, lock: &Lock, name: &str, limit: Duration) -> Result<Given, State> {
+        match self.named(lock, name, limit) {
+            Ok(path) => Ok(Given::File(path)),
+            Err(State::Unavailable(why)) => {
+                let bytes = lock.named(name).and_then(|file| self.0.source.brought(file));
+                bytes.map(Given::Bytes).ok_or(State::Unavailable(why))
+            }
+            Err(state) => Err(state),
+        }
+    }
+
+    /// Where the file named `name` ([`LockedFile::name`]) is, when it is in the folder with the bytes
+    /// its name says, whichever lock lists it.
+    #[must_use]
+    pub fn here(&self, name: &str) -> Option<PathBuf> {
+        let path = self.0.folder.root().join(name);
+        (path.is_file() && self.0.sound(name)).then_some(path)
+    }
 }
 
 impl Inner {
     fn packages(&self) -> MutexGuard<'_, HashMap<String, Package>> {
         self.packages.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether `file` is in the folder with the bytes the lock names.
+    fn here(&self, file: &LockedFile) -> bool {
+        self.folder.has(file) && self.sound(&file.name())
+    }
+
+    /// Whether the file named `name` in the folder has the bytes its name says: read once, the first
+    /// time this program asks. A name with its length says that it was placed whole, not that the disk
+    /// kept it.
+    fn sound(&self, name: &str) -> bool {
+        let known = || self.sound.lock().unwrap_or_else(PoisonError::into_inner);
+        if known().contains(name) {
+            return true;
+        }
+        let hash = name.rsplit('/').next().and_then(|file| file.split('.').next()).unwrap_or_default();
+        let sound = std::fs::read(self.folder.root().join(name)).is_ok_and(|bytes| sha256_of(&bytes) == hash);
+        if sound {
+            known().insert(name.to_owned());
+        }
+        sound
     }
 
     /// Brings `files` of the package `from` into the folder, unless another program did meanwhile.
@@ -171,7 +241,7 @@ impl Inner {
         let lock_file = self.tmp.join(format!("resource-{key}.lock"));
         let held = File::create(&lock_file).map_err(|error| format!("cannot write {}: {error}", lock_file.display()))?;
         held.lock().map_err(|error| format!("cannot lock {}: {error}", lock_file.display()))?;
-        let missing: Vec<LockedFile> = files.iter().filter(|file| !self.folder.has(file)).cloned().collect();
+        let missing: Vec<LockedFile> = files.iter().filter(|file| !self.here(file)).cloned().collect();
         if missing.is_empty() {
             return Ok(());
         }
