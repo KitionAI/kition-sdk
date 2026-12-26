@@ -71,6 +71,12 @@ export type KitCanvasHandle = {
   zoomBy: (factor: number) => void
   /** Scrolls so document point (`x`, `y`) is at the top-left, keeping the zoom. */
   panTo: (x: number, y: number) => void
+  /**
+   * Draws the marks again (`decorate`, as what it reads is now) over the pixels the canvas has,
+   * asking the engine for none: for marks that moved without an edit, whether or not a pointer ever
+   * came to the canvas (a crop frame shaped from the options bar).
+   */
+  redraw: () => void
   /** Paints the same live document again, preserving unsaved edits and the current view. */
   retryRender: () => Promise<boolean>
 }
@@ -487,6 +493,7 @@ export function KitCanvas({ doc, change, repaint, tool, onView, onRender, viewMe
       if (viewport) viewport.zoomTo(viewport.view.zoom * factor)
     },
     panTo: (x, y) => viewportRef.current?.panTo(x, y),
+    redraw: () => viewportRef.current?.draw(),
     retryRender: async () => {
       const painted = await viewportRef.current?.render() ?? false
       if (painted) overlay.clear()

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { KitCanvas, type KitCanvasHandle } from './KitCanvas'
 import type { KitEngine } from './kitEngine'
 import type { KitTool } from './kitTools'
-import { RasterViewport, type RasterRect } from './rasterViewport'
+import { RasterViewport, type RasterDecoration, type RasterRect } from './rasterViewport'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -55,13 +55,13 @@ afterEach(() => {
 
 const doc = { width: 400, height: 200, render: async () => new Uint8Array(0), renderArea: async () => new Uint8Array(0), onResources: () => () => undefined } as unknown as KitEngine
 
-function mount(tool: KitTool) {
+function mount(tool: KitTool, decorate: RasterDecoration | null = null) {
   const ref = createRef<KitCanvasHandle>()
   const onView = vi.fn()
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
-  act(() => root!.render(<KitCanvas ref={ref} doc={doc} change={{ revision: 0, damage: null }} tool={tool} onView={onView} viewMemory={{ current: null }} />))
+  act(() => root!.render(<KitCanvas ref={ref} doc={doc} change={{ revision: 0, damage: null }} tool={tool} onView={onView} decorate={decorate} viewMemory={{ current: null }} />))
   // The first layout places the view (fits the document).
   act(() => FakeResizeObserver.instances.at(-1)!.callback())
   const surface = host.querySelector('.kui-canvas-surface') as HTMLCanvasElement
@@ -114,6 +114,23 @@ describe('KitCanvas view and pointer reports', () => {
     act(() => ref.current!.zoomTo(3))
     act(() => FakeResizeObserver.instances.at(-1)!.callback())
     expect(ref.current!.view()!.zoom).toBe(3)
+  })
+
+  it('draws marks that moved without a pointer or an edit, and asks the engine for no pixels', () => {
+    const context = new Proxy({}, { get: () => () => undefined, set: () => true })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
+    const mark = { x: 10 }
+    const drawn: number[] = []
+    const decorate = () => void drawn.push(mark.x)
+    const render = vi.spyOn(doc, 'render')
+    const renderArea = vi.spyOn(doc, 'renderArea')
+    const { ref } = mount({ id: 't', cursor: 'default', begin: () => undefined }, decorate)
+    const asked = render.mock.calls.length + renderArea.mock.calls.length
+    drawn.length = 0
+    mark.x = 40
+    act(() => ref.current!.redraw())
+    expect(drawn).toEqual([40])
+    expect(render.mock.calls.length + renderArea.mock.calls.length).toBe(asked)
   })
 
   it('tracks the pointer while it hovers, in a gesture, and while Space pans; hover only while it hovers', () => {

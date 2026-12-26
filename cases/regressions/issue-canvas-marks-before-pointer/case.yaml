@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-canvas-marks-before-pointer
+feature: sdk.editor.canvas-by-hand
+intent: >-
+  A kit draws its marks again when it likes (KitCanvasHandle.redraw), from the first moment, and
+  the engine is asked for no pixels. The canvas handed its viewport over with the first pointer
+  event only, so a crop frame shaped from the options bar right after the picture opened stayed as
+  it was until the mouse came over the canvas.
+layer: gate
+source: { kind: synthetic, from: packages/kit-editor/src/engine/KitCanvas.view.test.tsx, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/KitCanvas.view.test.tsx, -t, "draws marks that moved"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60
