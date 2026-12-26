@@ -1011,20 +1011,26 @@ fn table_text(ids: Vec<String>, given: &Value, p: &Value) -> Result<DrawingOp> {
         )));
     }
     let [id] = <[String; 1]>::try_from(ids).map_err(|_| DrawingError::invalid("`cells` is one table's texts: `ids` names that table alone"))?;
-    let rows = given.as_array().filter(|rows| !rows.is_empty()).ok_or_else(|| DrawingError::invalid(FORM))?;
+    Ok(DrawingOp::Cells { id, cells: rows_of_texts(given, FORM)? })
+}
+
+/// A list of rows, each a list of texts, as `cells` gives a table's words; `form` says how they are
+/// written, for what is given in another form.
+pub fn rows_of_texts(given: &Value, form: &str) -> Result<Vec<Vec<String>>> {
+    let rows = given.as_array().filter(|rows| !rows.is_empty()).ok_or_else(|| DrawingError::invalid(form))?;
     let mut cells = Vec::with_capacity(rows.len());
     for (r, row) in rows.iter().enumerate() {
-        let row = row.as_array().ok_or_else(|| DrawingError::invalid(format!("`cells[{r}]` is {row}: {FORM}")))?;
+        let row = row.as_array().ok_or_else(|| DrawingError::invalid(format!("`cells[{r}]` is {row}: {form}")))?;
         let texts = row.iter().enumerate().map(|(c, text)| {
             let why = if text.is_null() { "an empty cell is \"\", and one that stays is written as it reads" } else { "a cell's text is a string" };
-            text.as_str().map(str::to_owned).ok_or_else(|| DrawingError::invalid(format!("`cells[{r}][{c}]` is {text}: {why}; {FORM}")))
+            text.as_str().map(str::to_owned).ok_or_else(|| DrawingError::invalid(format!("`cells[{r}][{c}]` is {text}: {why}; {form}")))
         });
         cells.push(texts.collect::<Result<Vec<String>>>()?);
     }
     if cells.iter().flatten().map(|text| text.chars().count()).sum::<usize>() > model::MAX_TEXT {
         return Err(DrawingError::invalid("text too long"));
     }
-    Ok(DrawingOp::Cells { id, cells })
+    Ok(cells)
 }
 
 /// Whether `cells` has a text for each cell of table `id`, of `rows` rows and `columns` columns, and

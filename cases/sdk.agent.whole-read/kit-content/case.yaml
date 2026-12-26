@@ -4,8 +4,8 @@ feature: sdk.agent.whole-read
 intent: >-
   A kit whose `file.inspect` answers its own `content` has it passed on by
   `<prefix>_inspect`, with the formats it names, in place of the list of blocks in
-  `details`; cut where it is long, saying so and how to read the rest, and one table or
-  paragraph alone when the target names it.
+  `details`; cut where it is long, saying so and how to read the rest, and one table,
+  paragraph or page alone when the target names it.
 layer: gate
 dimension: ai
 source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }

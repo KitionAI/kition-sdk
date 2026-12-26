@@ -13,6 +13,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   read the rest.
   An open workbook's `content` is the kit's own too, where its inspect lists the sheets; it was the plain values of
   one sheet.
+- `<prefix>_inspect` with `target` `page:3` lists the paragraphs of that page alone, where the kit's `content` says
+  which each page holds (`pages`). It answered the whole document again with every page.
 - `drawing.text` takes `cells`, a list for each row, and writes the words of a whole table in one step
   (`DrawingOp::Cells`). A paragraph without a `level` keeps the one it has: `Paragraph.level` is an `Option<u8>`.
 - One query of `<prefix>_commands` asks for several commands: ids are each answered in full, phrases between commas
