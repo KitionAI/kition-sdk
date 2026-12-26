@@ -209,7 +209,8 @@ A value reads as it is written: a cell's date is `"2027-04-18"`, a formula begin
 this as `content` of its `file.inspect {"text": true}`, which takes the `sheet` and `range` of a target, or
 where its `details` already list the objects, there. What is too long for one answer is cut at a whole
 paragraph, row or slide, and the answer says how to read the rest (`more`, `shapeCount`). A document says which
-paragraphs each page holds (`content.pages`), so a `target` of `page:3` lists that page's alone. Keep the whole
+paragraphs each page holds (`content.pages`), so a `target` of `page:3` lists that page's alone. When a page or
+paragraph range takes several reads, each `more` hint keeps the original last paragraph. Keep the whole
 answer, counted in the bytes of its JSON, at about 42,000: a client puts a longer one in a file, and the
 agent then reads it piece by piece. Leave out a value that is the default, and say in the guide what the
 default is.

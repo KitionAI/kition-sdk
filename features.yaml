@@ -3303,7 +3303,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kition-kits/src/tools.rs]
-    cases: [sdk.agent.whole-read/kit-content]
+    cases: [sdk.agent.whole-read/kit-content, regressions/issue-inspect-page-continuation]
     since: "2026-12-25"
   - id: sdk.agent.command-search
     title: "One query of `<prefix>_commands` asks for several commands: several ids are each answered in full, phrases between commas are each a search of their own"

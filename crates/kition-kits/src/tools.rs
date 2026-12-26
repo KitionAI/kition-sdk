@@ -1653,6 +1653,20 @@ fn paragraph_span(target: Option<&Value>) -> Option<(usize, Option<usize>)> {
     Some((asked.first().and_then(Value::as_u64).unwrap_or(0) as usize, asked.get(1).and_then(Value::as_u64).map(|n| n as usize)))
 }
 
+/// The first paragraph, the limit for this answer and the limit for all continuations
+/// (both exclusive). Only an open-ended read continues to the end of the document.
+fn paragraph_limits(span: Option<(usize, Option<usize>)>, total: usize) -> (usize, usize, usize) {
+    let (from, last) = span.unwrap_or_default();
+    let from = from.min(total);
+    match last {
+        Some(last) => {
+            let end = last.saturating_add(1).min(total);
+            (from, end, end)
+        }
+        None => (from, total.min(from + CONTENT_BLOCKS), total),
+    }
+}
+
 /// The first and last paragraph of the page an inspect's `target` names (`page:<n>`), by the `pages` a
 /// kit's content gives: the pair for each page, or `[]` for one without a paragraph.
 fn page_span(target: Option<&Value>, pages: Option<&Value>) -> Option<(usize, Option<usize>)> {
@@ -1817,11 +1831,8 @@ fn cut_content(mut content: Map<String, Value>, target: Option<&Value>) -> Value
     if let Some(block) = part {
         out.insert("paragraphs".into(), json!([block]));
     } else {
-        let page = page_span(target, content.get("pages"));
-        let span = paragraph_span(target).or(page);
-        let (from, to) = span.unwrap_or((0, None));
-        let from = from.min(total);
-        let to = to.map_or_else(|| total.min(from + CONTENT_BLOCKS), |t| (t + 1).min(total));
+        let span = paragraph_span(target).or_else(|| page_span(target, content.get("pages")));
+        let (from, to, end) = paragraph_limits(span, total);
         if span.is_none() {
             for (_, more) in &mut content {
                 cut_block(more);
@@ -1850,8 +1861,6 @@ fn cut_content(mut content: Map<String, Value>, target: Option<&Value>) -> Value
             used.extend(named);
             shown.push(block);
         }
-        // A page asked for ends where the page does, the document where it does.
-        let end = page.filter(|page| span == Some(*page)).map_or(total, |_| to);
         let to = from + shown.len();
         let some = !shown.is_empty();
         out.insert("paragraphs".into(), Value::Array(shown));
@@ -1941,8 +1950,7 @@ fn more_paragraphs(from: usize, to: usize, end: usize, total: usize) -> String {
 
 /// `file.inspect`'s blocks as paragraphs: index, style, kind and text.
 fn document_content(blocks: &[Value], span: Option<(usize, Option<usize>)>) -> Value {
-    let (from, to) = span.unwrap_or((0, None));
-    let to = to.map_or_else(|| blocks.len().min(from + CONTENT_BLOCKS), |t| (t + 1).min(blocks.len()));
+    let (from, to, end) = paragraph_limits(span, blocks.len());
     let paragraphs: Vec<Value> = blocks
         .iter()
         .skip(from)
@@ -1958,8 +1966,8 @@ fn document_content(blocks: &[Value], span: Option<(usize, Option<usize>)>) -> V
         })
         .collect();
     let mut content = json!({ "paragraphs": paragraphs, "total": blocks.len() });
-    if to < blocks.len() {
-        content["more"] = json!(more_paragraphs(from, to, blocks.len(), blocks.len()));
+    if to < end {
+        content["more"] = json!(more_paragraphs(from, to, end, blocks.len()));
     }
     content
 }
@@ -6777,6 +6785,39 @@ mod tests {
         for (id, text) in [("para:1", "x".repeat(300)), ("para:d7", "second".into()), ("para:h", "Head".into())] {
             let one = content(json!({ "id": id }));
             assert_eq!((one["paragraphs"].as_array().map(Vec::len), &one["paragraphs"][0]["text"]), (Some(1), &json!(text)), "{id}");
+        }
+    }
+
+    #[test]
+    fn inspect_continuations_respect_the_requested_end() {
+        let blocks: Vec<_> = (0..202).map(|i| json!({"index": i, "text": "字".repeat(160)})).collect();
+        let read = json!({"content": {"paragraphs": blocks, "pages": [[0, 0], [1, 200], [201, 201]], "formats": {}}});
+        let mut target = json!({"id": "page:2"});
+        let mut from = 1;
+        while from <= 200 {
+            let part = read_content(read.clone(), Some(&target)).unwrap_or_default();
+            assert_eq!(part["total"], 202);
+            let shown = part["paragraphs"].as_array().map_or(0, Vec::len);
+            assert!(shown > 0);
+            assert_eq!(part["paragraphs"][0]["index"], from);
+            let next = from + shown;
+            if next <= 200 {
+                assert_eq!(part["more"], more_paragraphs(from, next, 201, 202));
+                target = json!({"paragraphs": [next, 200]});
+            } else {
+                assert_eq!(next, 201);
+                assert!(part.get("more").is_none());
+            }
+            from = next;
+        }
+
+        let plain = json!({"blocks": blocks});
+        for doc in [plain, read] {
+            let bounded = read_content(doc.clone(), Some(&json!({"paragraphs": [5, 5]}))).unwrap_or_default();
+            assert_eq!(bounded["paragraphs"][0]["index"], 5);
+            assert!(bounded.get("more").is_none());
+            let open = read_content(doc, Some(&json!({"paragraphs": [5]}))).unwrap_or_default();
+            assert!(open["more"].as_str().is_some_and(|hint| hint.ends_with(", 201]} for the rest")));
         }
     }
 

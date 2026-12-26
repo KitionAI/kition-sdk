@@ -29,6 +29,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   own, about four seconds for a document of 350 small pictures.
 - The time fields of a kit's object model are worked out once for a description. Every call worked them out twice,
   about 150 ms of each call on Doc.
+- Following the `more` hints on a long page now stops at the end of that page. A later
+  hint used to extend the request to the end of the document.
 
 ## 0.2.2026122615
 
