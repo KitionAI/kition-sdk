@@ -53,6 +53,12 @@ export type ExportScopeOption = ExportScope & {
   params?: () => Record<string, unknown>
 }
 
+/** Whether `scope` is the whole document: one that adds nothing to the export, or the pages from the first on (`1-12`, `all`). */
+function wholeDocument(scope: ExportScopeOption): boolean {
+  const { pages = 'all', ...others } = scope.params?.() ?? {}
+  return !scope.range && Object.keys(others).length === 0 && /^(all|1-\d+)$/.test(String(pages))
+}
+
 export type ExportOptions = {
   /** The kit's scopes, in order, named with its own nouns; none: no scope row. */
   scopes?: readonly ExportScopeOption[]
@@ -481,8 +487,9 @@ export function useExport(options: ExportOptions = {}): ExportController {
 
   const exportNow = async ({ fileName, ...submitted }: ExportValue) => {
     if (running.current || !available) return
-    // A blank range is no range: without `pages` the command writes the whole document.
-    if (chosen?.range && !submitted.pages?.trim()) return setStatus({ status: 'error', reason: t('commonExportRangeBlank') })
+    // A blank range is no range: without `pages` the command writes the whole document, which has a
+    // scope of its own. In a dialog without one, a blank range is how to export all of it.
+    if (chosen?.range && !submitted.pages?.trim() && scopes.some(wholeDocument)) return setStatus({ status: 'error', reason: t('commonExportRangeBlank') })
     const controller = new AbortController()
     running.current = controller
     const params = paramsFor(submitted)

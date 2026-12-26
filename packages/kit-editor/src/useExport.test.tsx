@@ -701,6 +701,23 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
       }
     })
 
+    // A kit without a scope for the whole document (Design: the selection, this page, frames): a blank range is all of them.
+    it.each([
+      { others: 'none is the whole document', scopes: [{ id: 'page', label: 'This page', params: () => ({ ids: ['3'] }) }, { id: 'current', label: 'Frame 3', params: () => ({ pages: '3' }) }], exported: true },
+      { others: 'the whole document is of other formats', scopes: [{ id: 'all', label: 'All', formats: ['pdf'] }], exported: true },
+      { others: 'one is every page', scopes: [{ id: 'all', label: 'All pages', params: () => ({ pages: '1-12' }) }], exported: false },
+      { others: 'one is every artboard', scopes: [{ id: 'all', label: 'All artboards', params: () => ({ pages: 'all' }) }], exported: false },
+    ])('is every page where the dialog has no other scope for the whole document: $others', async ({ scopes, exported }) => {
+      const run = vi.fn(async (_params: Record<string, unknown>) => [{ name: 'Plan.png', bytes: new Uint8Array([1]) }])
+      render(frame(fakeEditor().editor, { scopes: [...scopes, { id: 'range', label: 'Frames', range: true }], defaultScope: 'range', run }))
+      openExport()
+      type('  ')
+      byButton()
+      await flush()
+      expect(run).toHaveBeenCalledTimes(exported ? 1 : 0)
+      if (exported) expect(run.mock.calls[0]![0]).not.toHaveProperty('pages')
+    })
+
     it('says so in every language of the strings', () => {
       const said = Object.values(KIT_UI_CATALOGS).map((catalog) => catalog.commonExportRangeBlank)
       expect(said.every(Boolean)).toBe(true)
