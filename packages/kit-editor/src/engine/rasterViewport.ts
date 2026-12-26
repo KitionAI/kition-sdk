@@ -52,6 +52,12 @@ export type RasterPins = { left: number; top: number }
  */
 export type RasterPane = { pinX: boolean; pinY: boolean; offX: number; offY: number; clip: RasterRect; area: RasterRect }
 
+/**
+ * Whether `at` lies in the pinned band that reaches to `band` along its axis, and so stays put.
+ * Without a band (0) nothing does: a point left of or above the document scrolls like any other.
+ */
+const inBand = (at: number, band: number) => band > 0 && at < band
+
 type Span = { pinned: boolean; off: number; s0: number; s1: number; d0: number; d1: number }
 
 function spans(pin: number, scroll: number, extent: number, zoom: number): Span[] {
@@ -321,7 +327,7 @@ export class RasterViewport {
     const { left, top } = this.pins
     const shown = this.placed
     const { zoom } = shown
-    return { x: (x < left ? x : x - shown.x) * zoom, y: (y < top ? y : y - shown.y) * zoom }
+    return { x: (inBand(x, left) ? x : x - shown.x) * zoom, y: (inBand(y, top) ? y : y - shown.y) * zoom }
   }
 
   /** Image coordinates of a point in the canvas's CSS pixels. */
@@ -331,7 +337,7 @@ export class RasterViewport {
     const shown = this.placed
     const sx = (clientX - rect.left) / shown.zoom
     const sy = (clientY - rect.top) / shown.zoom
-    return { x: sx < left ? sx : shown.x + sx, y: sy < top ? sy : shown.y + sy }
+    return { x: inBand(sx, left) ? sx : shown.x + sx, y: inBand(sy, top) ? sy : shown.y + sy }
   }
 
   fit() {
@@ -388,8 +394,8 @@ export class RasterViewport {
     // A point in a pinned band keeps the scroll along that axis; the band itself does not move.
     this.setView({
       zoom: next,
-      x: point.x < left ? this.view.x : point.x - (anchorX - rect.left) / next,
-      y: point.y < top ? this.view.y : point.y - (anchorY - rect.top) / next,
+      x: inBand(point.x, left) ? this.view.x : point.x - (anchorX - rect.left) / next,
+      y: inBand(point.y, top) ? this.view.y : point.y - (anchorY - rect.top) / next,
     })
   }
 
@@ -884,7 +890,7 @@ export class RasterViewport {
   sample(clientX: number, clientY: number): [number, number, number] | null {
     const point = this.toImage(clientX, clientY)
     const { left, top } = this.pins
-    const frame = this.frames.find((item) => item.pinX === point.x < left && item.pinY === point.y < top)
+    const frame = this.frames.find((item) => item.pinX === inBand(point.x, left) && item.pinY === inBand(point.y, top))
     if (!frame) return null
     const fx = Math.floor(((point.x - frame.x) / frame.width) * frame.bitmap.width)
     const fy = Math.floor(((point.y - frame.y) / frame.height) * frame.bitmap.height)

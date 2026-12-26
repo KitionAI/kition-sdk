@@ -160,6 +160,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   takes back nothing after a host's change and one that leaves something of the person's step. The second edit both
   checks need is `edit.json`'s `steps` with another text or number, or its new `other` steps. Where neither can be
   told from the first, the check says `not exercised` and fails.
+- The canvas maps a point left of or above the document, or of the canvas, like any other: a layer dragged past the
+  picture's left edge is drawn where its frame is, and a zoom about a point there keeps it still.
 
 ## 0.2.2026122615
 
