@@ -163,10 +163,11 @@ impl Journals {
         self.with(document, |journal| journal.inputs.clone())
     }
 
-    pub fn observe_inputs(&self, document: &str, inputs: Value) {
+    /// Records what the document draws on outside itself; answers whether that changed.
+    pub fn observe_inputs(&self, document: &str, inputs: Value) -> bool {
         let before = self.with(document, |journal| journal.inputs.replace(inputs.clone()));
         if before.as_ref() == Some(&inputs) || before.is_none() && inputs.as_object().is_some_and(serde_json::Map::is_empty) {
-            return;
+            return false;
         }
         self.append(
             document,
@@ -176,6 +177,7 @@ impl Journals {
                 "externalInputs":{"before":before.unwrap_or_else(||serde_json::json!({})),"after":inputs}
             })),
         );
+        true
     }
 
     /// Last observed opaque editor state, absent when the kit cannot expose it.

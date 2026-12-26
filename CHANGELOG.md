@@ -115,6 +115,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   there last, also where the host tells no version of a write. An export whose name was changed makes a new file, and
   one of a range of pages left blank asks for the pages where another choice is the whole document.
 - `@kition/kdm` puts a tree's nodes back in their order when an import is refused.
+- A version of a document is read whole once. Each command read it three times for the history and the check of what
+  others changed, two of the 2.4 seconds a command took on a film project of 12,000 objects.
 
 ## 0.2.2026122615
 
