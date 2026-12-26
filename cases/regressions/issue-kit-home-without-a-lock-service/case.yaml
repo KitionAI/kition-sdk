@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-kit-home-without-a-lock-service
+feature: sdk.cli.kit-commands
+intent: >-
+  A Kition home on a network share whose server has no lock service: a kit is installed, upgraded,
+  pinned and removed there, as on a file system without locks. The share has no lock to give
+  (ENOLCK), which was taken for a failure and stopped every change of a kit.
+layer: gate
+dimension: platform
+source: { kind: issue, from: "a review of the kit store", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-cli, filter: store::tests::a_share_without_a_lock_service_keeps_no_locks }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

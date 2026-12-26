@@ -292,7 +292,7 @@ impl Store {
                 lock.lock().map_err(failed)?;
             }
             // A home on a file system without locks is one program's at a time, as every write to it is.
-            Err(std::fs::TryLockError::Error(error)) if error.kind() != std::io::ErrorKind::Unsupported => return Err(failed(error)),
+            Err(std::fs::TryLockError::Error(error)) if !keeps_no_locks(&error) => return Err(failed(error)),
             _ => {}
         }
         Ok(Held { store: self.clone(), name: name.to_owned(), _lock: lock })
@@ -793,9 +793,33 @@ fn check_unpacked(folder: &Path, id: &str, version: &Version, protocol: &str) ->
     Ok(())
 }
 
+/// Whether `error`, of taking a lock, says that the file system keeps none: it has no such call, or there
+/// is no lock to give (`ENOLCK`), as in a home on a network share without a lock service.
+fn keeps_no_locks(error: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    let none_to_give = rustix::io::Errno::from_io_error(error) == Some(rustix::io::Errno::NOLCK);
+    #[cfg(not(unix))]
+    let none_to_give = false;
+    none_to_give || error.kind() == std::io::ErrorKind::Unsupported
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A network share whose server runs no lock service has the call and no lock to give. A kit is
+    /// installed there as on a file system without the call; any other failure is one.
+    #[cfg(unix)]
+    #[test]
+    fn a_share_without_a_lock_service_keeps_no_locks() {
+        use rustix::io::Errno;
+        for none in [Errno::NOLCK, Errno::OPNOTSUPP, Errno::NOSYS] {
+            assert!(keeps_no_locks(&none.into()), "{none:?}");
+        }
+        for failure in [Errno::IO, Errno::ACCESS, Errno::NOSPC] {
+            assert!(!keeps_no_locks(&failure.into()), "{failure:?}");
+        }
+    }
 
     #[test]
     fn entries_outside_the_folder_are_refused() {

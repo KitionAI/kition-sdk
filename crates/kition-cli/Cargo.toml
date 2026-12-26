@@ -48,6 +48,10 @@ axum = { version = "0.8", optional = true }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"], optional = true }
 ureq = { version = "3", default-features = false, features = ["platform-verifier", "rustls", "socks-proxy"] }
 
+# What a file system without locks answers (`store`).
+[target.'cfg(unix)'.dependencies]
+rustix = "1"
+
 [dev-dependencies]
 kition-fontbook = { path = "../kition-fontbook", features = ["testing"] }
 kition-package = { path = "../kition-package" }

@@ -1288,6 +1288,7 @@ dependencies = [
  "kition-package",
  "kition-resources",
  "rand 0.9.5",
+ "rustix",
  "rustls",
  "semver",
  "serde",
