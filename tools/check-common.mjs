@@ -8,9 +8,15 @@
 // the kit lists in `commonExempt` (CM2) is reported as exempt.
 //
 //   node tools/check-common.mjs --repo <kit repository> [--module <engine dir>] [--commands <file>] [--json]
+//   node tools/check-common.mjs --published [--kits <dir>]
+//
+// `--published` compares the seven comment commands of the kits kition-sdk registers with their one
+// form (CM-C2a, comment-commands.mjs): the package each module of packages/script/kits names,
+// downloaded from npm, or read from <dir>/<kit>-ui/. It fails when a kit that is not on the list of
+// those to be changed differs, and when one that does not is still on it.
 //
 // The command list comes from, in order: `--commands` (a file holding the engine's `commands()`
-// JSON array, or `{ "commands": [...] }`); `--module` (a built engine folder, as check-manifest's);
+// JSON array, or `{ "commands": [...], "agentCommands": [...] }`); `--module` (a built engine folder, as check-manifest's);
 // the kit's own build in `web/public/engine`, then `web/dist/engine`. Without one, the rules that
 // need the command list are reported as not checked. Replaced ids are also looked for in the kit's
 // Rust and TypeScript sources (tests aside), so a kit without a build still learns about them.
@@ -19,8 +25,14 @@
 // finds; for a kit that declares it, 1 when any rule fails that it does not list in commonExempt.
 // 2 for a usage error.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+import { download, parseModule, readTarball } from './check-kit-registry.mjs'
+import { COMMENT_COMMANDS, commentVerdict } from './comment-commands.mjs'
+import { PUBLISHED_KITS } from './published-kits.mjs'
+import { agentCatalogue } from './writing-format.mjs'
 
 /** The commands of section 3, with their parameter names, and the rule each belongs to. */
 export const COMMON_COMMANDS = {
@@ -32,12 +44,12 @@ export const COMMON_COMMANDS = {
   'file.properties': { rule: 'CM-S10', params: ['set'] },
   // A format's own parameters (`format`, `base64` for bytes given inline) are allowed (§3).
   'file.import': { rule: '§3', params: ['path'], open: true },
-  'comment.add': { rule: 'CM-C2', params: ['body', 'anchor', 'name', 'author', 'created'] },
-  'comment.reply': { rule: 'CM-C2', params: ['id', 'body', 'name', 'author', 'created'] },
-  'comment.edit': { rule: 'CM-C2', params: ['id', 'body', 'author'] },
+  'comment.add': { rule: 'CM-C2', params: ['body', 'anchor', 'mentions', 'name', 'author', 'created'] },
+  'comment.reply': { rule: 'CM-C2', params: ['id', 'body', 'mentions', 'name', 'author', 'created'] },
+  'comment.edit': { rule: 'CM-C2', params: ['id', 'body', 'mentions', 'author'] },
   'comment.resolve': { rule: 'CM-C2', params: ['id', 'resolved'] },
-  'comment.delete': { rule: 'CM-C2', params: ['id'] },
-  'comment.move': { rule: 'CM-C2', params: ['id', 'anchor'] },
+  'comment.delete': { rule: 'CM-C2', params: ['id', 'author'] },
+  'comment.move': { rule: 'CM-C2', params: ['id', 'anchor', 'author'] },
   'comment.list': { rule: 'CM-C2', params: ['resolved', 'author'] },
   'comment.goto': { rule: 'CM-C2', params: ['id'] },
   'comment.next': { rule: 'CM-C2', params: ['id'] },
@@ -265,7 +277,7 @@ function exemptions(manifest) {
   return (rule) => {
     for (const entry of listed) {
       if (typeof entry?.rule !== 'string') continue
-      if (entry.rule === rule || (/^CM-[FCST]$/.test(entry.rule) && rule.startsWith(`${entry.rule}`) && /^\d*$/.test(rule.slice(entry.rule.length)))) return entry.reason ?? ''
+      if (entry.rule === rule || (/^CM-[FCST]$/.test(entry.rule) && rule.startsWith(`${entry.rule}`) && /^\d*[a-z]?$/.test(rule.slice(entry.rule.length)))) return entry.reason ?? ''
     }
     return null
   }
@@ -278,7 +290,10 @@ function parameterNames(command) {
   return []
 }
 
-/** Loads a built engine (a wasm-pack folder, or a ts-worker module) and answers its commands. */
+/**
+ * Loads a built engine (a wasm-pack folder, or a ts-worker module) and answers its commands:
+ * `{ commands, agentCommands }`, the second null for an engine without an agent face of its own.
+ */
 export async function engineCommands(dir, manifest) {
   const { module, class: className, runtime } = manifest.engine ?? {}
   const entry = path.join(dir, `${module}.js`)
@@ -291,7 +306,7 @@ export async function engineCommands(dir, manifest) {
   const size = manifest.creates?.[0]?.size ?? {}
   const doc = Document.create('Untitled', size.width ?? 612, size.height ?? 792)
   try {
-    return JSON.parse(doc.commands())
+    return { commands: JSON.parse(doc.commands()), agentCommands: typeof doc.agentCommands === 'function' ? JSON.parse(doc.agentCommands()) : null }
   } finally {
     doc.free?.()
   }
@@ -499,16 +514,18 @@ export async function checkCommon(repo, options = {}) {
   }
 
   let commands = null
+  let agentCommands = null
   let source = 'none'
   if (options.commands) {
     const read = JSON.parse(fs.readFileSync(options.commands, 'utf8'))
     commands = Array.isArray(read) ? read : read.commands
+    agentCommands = read.agentCommands ?? null
     source = path.relative(repo, path.resolve(options.commands)) || options.commands
   } else {
     const candidates = options.module ? [options.module] : [path.join(repo, 'web', 'public', 'engine'), path.join(repo, 'web', 'dist', 'engine')]
     for (const dir of candidates) {
       try {
-        commands = await engineCommands(path.resolve(dir), manifest)
+        ;({ commands, agentCommands } = (await engineCommands(path.resolve(dir), manifest)) ?? { commands: null, agentCommands: null })
       } catch (error) {
         note('engine', 'unchecked', `the engine in ${path.relative(repo, path.resolve(dir))} did not load: ${error instanceof Error ? error.message : String(error)}`)
       }
@@ -564,6 +581,15 @@ export async function checkCommon(repo, options = {}) {
       if (!results.has(spec.rule)) note(spec.rule, 'pass')
     }
     if (!results.has('§3')) note('§3', 'pass')
+  }
+
+  // CM-C2a: the seven comment commands have one form for an agent in every kit.
+  if (!commands) note('CM-C2a', 'unchecked', 'no command list')
+  else if (!Object.keys(COMMENT_COMMANDS).some(has)) note('CM-C2a', 'n/a')
+  else {
+    const { status, messages } = commentVerdict(String(manifest.id).replace(/^kit\./, ''), agentCatalogue(agentCommands ?? commands, manifest))
+    note('CM-C2a', status)
+    for (const message of messages) note('CM-C2a', status, message)
   }
 
   // Replaced ids (CM-F1, CM-F6, CM-C2): in the engine's list, and in the sources. A command the
@@ -700,6 +726,47 @@ function print(report) {
   console.log(`${report.failed} rule(s) fail${report.declared ? '' : ' (not declared: exit 0)'}`)
 }
 
+const MODULES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'script', 'kits')
+
+/** Writes the engine and the kit.json of the editor package `name@version` of `kit` into `to`. */
+async function unpackEngine(kit, { name, version }, to) {
+  const from = `package/${kit}-ui/`
+  for (const [file, bytes] of readTarball(await download(name, version))) {
+    if (file !== `${from}kit.json` && !file.startsWith(`${from}engine/`)) continue
+    const target = path.join(to, file.slice(from.length))
+    if (!target.startsWith(to + path.sep)) throw new Error(`${name}@${version} has a file outside its folder: ${file}`)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, bytes)
+  }
+}
+
+/**
+ * Compares the comment commands of the kits kition-sdk registers with their one form (CM-C2a).
+ * Answers `[{ kit, source, status, messages }]`. `kits` is a folder of `<kit>-ui/` packages to read
+ * instead of npm.
+ */
+export async function checkPublished({ kits, modules = MODULES } = {}) {
+  const reports = []
+  for (const kit of PUBLISHED_KITS) {
+    const { source } = parseModule(fs.readFileSync(path.join(modules, `${kit}.ts`), 'utf8'))
+    const unpacked = kits ? null : fs.mkdtempSync(path.join(os.tmpdir(), `kition-${kit}-`))
+    const dir = unpacked ?? path.join(path.resolve(kits), `${kit}-ui`)
+    try {
+      if (unpacked) await unpackEngine(kit, source, unpacked)
+      const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'kit.json'), 'utf8'))
+      const engine = await engineCommands(path.join(dir, 'engine'), manifest)
+      if (!engine) throw new Error('the package has no engine')
+      const verdict = commentVerdict(kit, agentCatalogue(engine.agentCommands ?? engine.commands, manifest), { published: true })
+      reports.push({ kit, source: kits ? dir : `${source.name}@${source.version}`, ...verdict })
+    } catch (error) {
+      reports.push({ kit, source: kits ? dir : `${source?.name}@${source?.version}`, status: 'fail', messages: [error instanceof Error ? error.message : String(error)] })
+    } finally {
+      if (unpacked) fs.rmSync(unpacked, { recursive: true, force: true })
+    }
+  }
+  return reports
+}
+
 const invoked = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
 if (invoked) {
   const args = process.argv.slice(2)
@@ -707,9 +774,19 @@ if (invoked) {
     const index = args.indexOf(flag)
     return index >= 0 ? args[index + 1] : undefined
   }
+  if (args.includes('--published')) {
+    const reports = await checkPublished({ kits: value('--kits') })
+    for (const { source, status, messages } of reports) {
+      console.log(`${status.toUpperCase().padEnd(9)} ${source}`)
+      for (const message of messages) console.log(`          ${message}`)
+    }
+    const count = (status) => reports.filter((report) => report.status === status).length
+    console.log(`the comment commands of ${reports.length} kits (KitCommon CM-C2a): ${count('pass')} right, ${count('warn')} to be changed, ${count('fail')} fail`)
+    process.exit(count('fail') ? 1 : 0)
+  }
   const repo = value('--repo')
   if (!repo || !fs.existsSync(path.join(repo, 'kit.json'))) {
-    console.error('usage: check-common.mjs --repo <kit repository> [--module <engine dir>] [--commands <file>] [--json]')
+    console.error('usage: check-common.mjs --repo <kit repository> [--module <engine dir>] [--commands <file>] [--json]\n       check-common.mjs --published [--kits <dir>]')
     process.exit(2)
   }
   const report = await checkCommon(path.resolve(repo), { module: value('--module'), commands: value('--commands') })

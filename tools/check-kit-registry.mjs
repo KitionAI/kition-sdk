@@ -106,7 +106,7 @@ export function kitProblems(kit, module, { schema, kitUi }, pin = null) {
 }
 
 /** The tarball of `name@version` from the first registry that serves it, checked against `integrity` (npm's own when not given). */
-async function download(name, version, integrity, fetchImpl = globalThis.fetch) {
+export async function download(name, version, integrity, fetchImpl = globalThis.fetch) {
   const list = registries()
   if (!integrity) {
     for (const registry of list) {

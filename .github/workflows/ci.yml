@@ -73,6 +73,9 @@ jobs:
       # The kit registry (packages/script/kits) registers the schemas of the kit packages its modules
       # name, downloaded from npm: @kition/sdk@0.1.0 shipped older ones.
       - run: node tools/check-kit-registry.mjs
+      # The comment commands an agent is offered have one form in every kit (KitCommon CM-C2a): the
+      # same packages, less the kits listed as still to be changed (tools/comment-commands.mjs).
+      - run: node tools/check-common.mjs --published
       # Pinned: "latest" sometimes resolves to an old release that cannot read workspace manifests.
       - uses: jetli/wasm-pack-action@v0.4.0
         with:
