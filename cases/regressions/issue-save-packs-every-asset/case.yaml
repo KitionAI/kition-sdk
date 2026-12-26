@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-save-packs-every-asset
+feature: sdk.file.container
+intent: >-
+  A document that carries its recordings itself is saved again after a small change: the recordings its file holds
+  are copied as they are packed there, and none is compressed again. Each save compressed all of them, four seconds
+  for a song with 104 MB of recordings. The file is the same bytes as one written new, and a damaged copy in the
+  file is not carried over.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: "a song with 30 recordings, one part added to it", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-container, filter: an_asset_the_file_holds_is_not_compressed_again }
+  - cargo-test: { package: kition-container, filter: a_held_asset_is_carried_over_as_it_is_packed }
+  - cargo-test: { package: kition-container, filter: a_previous_file_that_holds_something_else_carries_nothing_over }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 600

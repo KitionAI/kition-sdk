@@ -35,6 +35,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A draft merges after a person changed another field of the same object, where the kit stamps the object's last
   change (`updatedAt`): the later time stays. The two times refused the whole draft. While several people edit, a
   slow clock or an undo no longer takes such a time back, and `Tx::stamp` writes one unless the object holds a later.
+- A kit's file that carries its recordings, pictures or meshes itself can be saved without compressing them again:
+  `kition-container`'s `Format::write_over` takes the packed bytes from the file as it is now. A song with 104 MB of
+  recordings took over four seconds for each change. A file written on Windows is the same bytes as elsewhere.
 
 ## 0.2.2026122615
 
