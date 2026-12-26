@@ -1,11 +1,14 @@
-//! The Kition home: `~/.kition` on every system, or the folder `KITION_HOME` names.
+//! The Kition home: `~/.kition` on every system, or the folder `KITION_HOME` names. The `kition` that
+//! Kition Desktop put in a home belongs to that one, whatever the variable says: the apps that start it do
+//! not pass Kition Desktop's environment on.
 //!
 //! ```text
 //! ~/.kition/
 //!   bin/                      kition itself, when an installer put it there
 //!   apps/<app>.seen           when an app last used `kition mcp --app <app>` (`app_use.rs`)
 //!   desktop/bin/              the kition that Kition Desktop brought: <version>/kition, `current` naming the
-//!                             version to run, and kition, which starts that one
+//!                             version to run, and kition, which starts that one; <version>.use is
+//!                             held by each running one ([`Home::hold_command`])
 //!   kits/<kit>/<version>/     an installed kit version: kit.json and kition-<kit> (.exe on Windows)
 //!   kits/<kit>/pinned         optional: the version to use instead of the newest
 //!   kits/host.json            optional: the kits' versions Kition Desktop wants (`host_pins.rs`)
@@ -14,7 +17,9 @@
 //!   tmp/                      downloads and unpacking in progress; never read as kits
 //! ```
 
+use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::sync::Once;
 
 /// The variable that names the Kition home instead of `~/.kition`.
 pub const HOME_VARIABLE: &str = "KITION_HOME";
@@ -31,10 +36,27 @@ impl Home {
         Self { root: root.into() }
     }
 
-    /// The home `KITION_HOME` names, else `.kition` in the person's home folder.
+    /// The home this program is in when Kition Desktop put it there; else the one `KITION_HOME` names; else
+    /// `.kition` in the person's home folder. An absolute path, whatever the variable's is.
     pub fn from_env() -> Result<Self, String> {
-        if let Some(root) = std::env::var_os(HOME_VARIABLE).filter(|value| !value.is_empty()) {
-            return Ok(Self::at(root));
+        let named = std::env::var_os(HOME_VARIABLE)
+            .filter(|value| !value.is_empty())
+            .map(|root| Self::at(std::path::absolute(&root).unwrap_or_else(|_| PathBuf::from(root))));
+        if let Some(own) = std::env::current_exe().ok().and_then(|exe| Self::of_desktop_command(&exe)) {
+            if let Some(named) = named.filter(|named| !same_folder(&named.root, &own.root)) {
+                static SAID: Once = Once::new();
+                SAID.call_once(|| {
+                    eprintln!(
+                        "kition: this kition is Kition Desktop's and uses the folder it is in, {}, not the one {HOME_VARIABLE} names, {}",
+                        own.root.display(),
+                        named.root.display()
+                    );
+                });
+            }
+            return Ok(own);
+        }
+        if let Some(named) = named {
+            return Ok(named);
         }
         match std::env::home_dir() {
             Some(home) => Ok(Self::at(home.join(".kition"))),
@@ -45,14 +67,28 @@ impl Home {
     /// The home that Kition Desktop put this `kition` in: `executable` is in `desktop/bin/<version>/`
     /// there, and `desktop/bin/current` is there. A link to such a program is the program.
     pub fn of_desktop_command(executable: &Path) -> Option<Self> {
+        Self::desktop_command(executable).map(|(home, _)| home)
+    }
+
+    /// [`Home::of_desktop_command`], and the version `executable` is.
+    fn desktop_command(executable: &Path) -> Option<(Self, String)> {
         let above = |executable: &Path| {
             let folder = executable.parent()?;
-            semver::Version::parse(folder.file_name()?.to_str()?).ok()?;
+            let version = folder.file_name()?.to_str()?;
+            semver::Version::parse(version).ok()?;
             let bin = folder.parent()?;
             let home = Self::at(bin.parent()?.parent()?);
-            (home.desktop_bin() == bin && bin.join("current").is_file()).then_some(home)
+            (home.desktop_bin() == bin && bin.join("current").is_file()).then(|| (home, version.to_owned()))
         };
         above(executable).or_else(|| above(&written(std::fs::canonicalize(executable).ok()?)))
+    }
+
+    /// Holds this program's version until the answer is dropped, when Kition Desktop put it in a home: the
+    /// app deletes the versions before the one it brings, and leaves one that is held. `None` when there
+    /// is nothing to hold; a home whose disk has no locks is not held.
+    pub fn hold_command() -> Option<File> {
+        let (home, version) = Self::desktop_command(&std::env::current_exe().ok()?)?;
+        hold(&home.desktop_bin().join(format!("{version}.use")))
     }
 
     pub fn root(&self) -> &Path {
@@ -99,6 +135,21 @@ impl Home {
     /// into place with one rename.
     pub fn tmp(&self) -> PathBuf {
         self.root.join("tmp")
+    }
+}
+
+/// Holds the file at `path`, shared with other programs, until the answer is dropped.
+fn hold(path: &Path) -> Option<File> {
+    let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path).ok()?;
+    file.try_lock_shared().ok()?;
+    Some(file)
+}
+
+/// Whether two paths name one folder.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
     }
 }
 
