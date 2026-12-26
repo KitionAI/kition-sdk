@@ -20,6 +20,7 @@ import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, 
 import { KitDraft, previewPng } from './engine/kitDraft'
 import type { DraftOrigin, DraftSummary } from '@kition/kit-ui-protocol'
 import { useResourceNotices } from './resourceNotices'
+import { useEngineStopped } from './engine/engineStopped'
 import { kitLeases, notifyLeaseRefusal, type KitLeases, type LeaseOptions, type LeaseOutcome } from './lease'
 import { KIT_UI_CATALOGS } from './editor'
 import { createStrings } from './strings'
@@ -413,6 +414,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   latestOptions.current = options
   const strings = useMemo(() => createStrings(KIT_UI_CATALOGS, host.init.locale), [host])
   useResourceNotices(doc instanceof KitEngine ? doc : null, strings)
+  const stopped = useEngineStopped(doc instanceof KitEngine ? doc : null)
   // A kit that leases agent steps hears the document's leases from the start, so a step knows
   // who holds what before its first acquire.
   const leasesAgent = options.agentLeaseScope != null
@@ -1137,5 +1139,5 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
 
   /** The comment commands this session runs (a commenter's; empty otherwise), for the editor's menus. */
   // The comment commands' form (`useComments`): the shared one, one id per object, when the kit declares it.
-  return { ...session, run: personRun, editedBy, comments, sharedComments: manifest.sharedComments === true }
+  return { ...session, run: personRun, stopped, editedBy, comments, sharedComments: manifest.sharedComments === true }
 }

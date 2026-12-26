@@ -42,6 +42,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - An editor that is busy keeps its document: an agent waits for it, and edits it did not answer are not made twice.
 - A person's file is kept as it was before Kition first writes over it, and before it writes over another program's
   change (`originals/` in the document's data; `kition_document_store::Originals`).
+- An engine that trapped is asked nothing more: the editor stops saving and offers to open the document again
+  (`KitEngine.stopped`, `KitEngine.onStop`).
 - A kit tool refuses `draft` or `save` that is not `true` or `false`, and a path with a `.` or `..` part.
 
 ## 0.2.2026122601

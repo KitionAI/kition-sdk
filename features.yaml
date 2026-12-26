@@ -998,6 +998,20 @@ features:
       - regressions/issue-checkfile-inflight
       - regressions/issue-changed-file-over-edits
     since: "2026-11-16"
+  - id: sdk.editor.engine-stopped
+    title: An engine that trapped is asked nothing more, and the editor offers to open the document again
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - packages/kit-editor/src/engine/engineStopped.ts
+      - packages/kit-editor/src/engine/engineStopped.test.ts
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+      - packages/kit-editor/src/engine/kitEngine.ts
+      - packages/kit-editor/src/frame/Autosave.tsx
+      - packages/kit-editor/src/frame/engineStopped.test.tsx
+    cases: [regressions/issue-engine-trap]
+    since: "2026-12-25"
   - id: sdk.agent.step-premises
     title: Run premises use the isolated state produced by preceding steps
     dimension: [function, data-safety]

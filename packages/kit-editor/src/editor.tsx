@@ -63,6 +63,8 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     retryRender: 'Retry',
     unsaved: 'Unsaved changes',
     fileChanged: 'This file changed outside the editor, and you have unsaved edits.',
+    engineStopped: 'The editor stopped on an error in this document. Open it again to go on from the last save; later changes are lost.',
+    openAgain: 'Open again',
     documentDataChanged: "This document's comments or history changed elsewhere since you opened it.",
     keepMine: 'Keep my edits',
     reloadFile: 'Load the new version',
@@ -421,6 +423,8 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     retryRender: '重试',
     unsaved: '有未保存的更改',
     fileChanged: '此文件在编辑器外被修改，而你有未保存的更改。',
+    engineStopped: '编辑器处理此文档时出错，已停止。请重新打开，从上次保存的内容继续；之后的更改不会保留。',
+    openAgain: '重新打开',
     documentDataChanged: '自你打开以来，此文档的批注或历史已在别处被修改。',
     keepMine: '保留我的更改',
     reloadFile: '加载新版本',
@@ -2081,7 +2085,14 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
         tabIndex={-1}
       >
         {top}
-        {fileChangedBar && session.conflict && session.doc ? (
+        {session.stopped ? (
+          <div className="kui-file-changed" role="alert" data-testid={`${testId}-engine-stopped`}>
+            <span>{t('engineStopped')}</span>
+            <Button variant="primary" size="sm" onClick={() => session.reopen()} data-testid={`${testId}-open-again`}>
+              {t('openAgain')}
+            </Button>
+          </div>
+        ) : fileChangedBar && session.conflict && session.doc ? (
           <div className="kui-file-changed" role="alert" data-testid={`${testId}-file-changed`}>
             <span>{t(session.dataChanged ? 'documentDataChanged' : 'fileChanged')}</span>
             <Button variant="ghost" size="sm" onClick={() => void session.keepMine().catch((error: unknown) => reportFailure(editor, t('saveFailed'), error))} data-testid={`${testId}-keep-mine`}>

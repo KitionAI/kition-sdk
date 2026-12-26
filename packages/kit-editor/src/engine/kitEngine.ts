@@ -8,6 +8,7 @@ import { KitModelError, type KitModelSupport, type ModelErrorData } from './kitM
 import { READ_ONLY_REASON, ReadOnlyError } from './readOnly'
 import { COMMAND_FAILURES, KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, RESOURCES_REASON, UNSUPPORTED_REASON, type KitParamError } from './refusal'
 import { sharedResources } from './sharedResources'
+import { KitEngineStopped } from './engineStopped'
 
 /** What the page keeps in sync about the open document after every request that can change it. */
 export type KitEngineInfo = {
@@ -166,8 +167,9 @@ export type KitEngineResponse =
  * the fonts it asks the host for (the page answers with a `KitFontsAnswer`); `resourcesCame`,
  * that the engine has something new to draw or play with, fonts the host lent (engine contract E9b) or
  * files of its package (E9c); `background`, the files of its package being read in the background;
- * `missing`, those what it shows needs and that cannot be had for now, each with why; and `held`, how
- * many requests wait for such files.
+ * `missing`, those what it shows needs and that cannot be had for now, each with why; `held`, how
+ * many requests wait for such files; and `stopped`, that the engine trapped, with why: it answers no
+ * request any more (`engineStopped.ts`).
  */
 export type KitEngineEvent =
   | { lendFonts: { id: number; list: boolean; fontFamilies: KitFontUse[] } }
@@ -175,6 +177,7 @@ export type KitEngineEvent =
   | { background: KitBackgroundResources }
   | { missing: KitMissingResource[] }
   | { held: number }
+  | { stopped: string }
 
 /**
  * The files of the kit's package read while the document is in use, by their paths in its `resources/`
@@ -220,6 +223,9 @@ export class KitEngine {
   private nextId = 1
   private failure: Error | null = null
   private readonly resourceListeners = new Set<() => void>()
+  private readonly stopListeners = new Set<() => void>()
+  /** The engine trapped: it answers nothing more, and the document is opened again from its file; `onStop` tells. */
+  stopped = false
   /** The files of the kit's package being read in the background; `onResources` tells when it changes. */
   background: KitBackgroundResources = { waiting: [], failed: [] }
   /** The files of the kit's package that what the document shows needs and that cannot be had for now; `onResources` tells when it changes. */
@@ -257,7 +263,7 @@ export class KitEngine {
     const engine = new KitEngine(worker, CLOSED_INFO)
     engine.fonts = fonts
     worker.onmessage = (event: MessageEvent<KitEngineResponse | KitEngineEvent>) => engine.settle(event.data)
-    worker.onerror = (event) => engine.fail(new Error(event.message || 'the kit engine stopped'))
+    worker.onerror = (event) => engine.stop(event.message || 'the worker failed')
     try {
       const stored = kdmState?.stored
       const answer = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, commentName, lendsFonts: fonts !== null, resources: sharedResources() }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo & { storedUnread?: string; partUnread?: boolean }
@@ -282,7 +288,7 @@ export class KitEngine {
     const engine = new KitEngine(worker, CLOSED_INFO)
     engine.fonts = fonts
     worker.onmessage = (event: MessageEvent<KitEngineResponse | KitEngineEvent>) => engine.settle(event.data)
-    worker.onerror = (event) => engine.fail(new Error(event.message || 'the kit engine stopped'))
+    worker.onerror = (event) => engine.stop(event.message || 'the worker failed')
     try {
       engine.info = (await engine.call({ method: 'create', manifest, name, width, height, lent, readOnly, lendsFonts: fonts !== null, resources: sharedResources(), creation })) as KitEngineInfo
       return engine
@@ -309,6 +315,7 @@ export class KitEngine {
   }
 
   private settle(response: KitEngineResponse | KitEngineEvent) {
+    if ('stopped' in response) return this.stop(response.stopped)
     if ('lendFonts' in response) return void this.lendFonts(response.lendFonts)
     if ('background' in response) {
       this.background = response.background
@@ -356,6 +363,13 @@ export class KitEngine {
       for (const face of answer.faces ?? []) if (!transfer.includes(face.bytes)) transfer.push(face.bytes)
     }
     this.worker.postMessage({ lentFonts: answer } satisfies KitFontsAnswer, transfer)
+  }
+
+  private stop(why: string) {
+    this.stopped = true
+    this.worker.terminate()
+    this.fail(new KitEngineStopped(why))
+    for (const listener of [...this.stopListeners]) listener()
   }
 
   private fail(error: Error) {
@@ -626,6 +640,12 @@ export class KitEngine {
   onResources(listener: () => void): () => void {
     this.resourceListeners.add(listener)
     return () => this.resourceListeners.delete(listener)
+  }
+
+  /** Calls `listener` when the engine stopped (`stopped`). Answers how to stop hearing it. */
+  onStop(listener: () => void): () => void {
+    this.stopListeners.add(listener)
+    return () => this.stopListeners.delete(listener)
   }
 
   /**
