@@ -1,5 +1,7 @@
 //! Ordered batches and the local suffix that follows the last agreed version.
 
+use std::collections::{HashMap, HashSet};
+
 use super::*;
 use crate::stamp::{goes_back, later_writes, made_anew};
 use crate::store::Object;
@@ -30,6 +32,12 @@ struct Life {
 struct Taken {
     was: Box<Object>,
     now: Option<Box<Object>>,
+}
+
+/// The object a pending undo gives back: the last of its deletions that took this object. None: it was
+/// deleted before the agreed version, so it is as it was taken.
+fn taken_as<'a>(lives: &'a BTreeMap<ObjectId, Life>, id: &ObjectId, object: &Object) -> Option<&'a Taken> {
+    lives.get(id)?.taken.iter().rev().find(|taken| *taken.was == *object)
 }
 
 impl KdmState {
@@ -179,18 +187,56 @@ impl KdmState {
         let mut lives: BTreeMap<ObjectId, Life> = BTreeMap::new();
         // Only a making asks what a deletion took: a large deletion alone keeps no copies.
         let makes = pending.iter().any(|entry| entry.ops.makes_objects());
+        // Which of the objects the pending changes make or delete their author had, at the point the
+        // replay has come to; any other object is as in the author's document now.
+        let mut had: HashMap<&ObjectId, bool> = HashMap::new();
+        for step in pending.iter().flat_map(|entry| entry.ops.steps()) {
+            match step {
+                ObjectStep::Made(id) => had.entry(id).or_insert(false),
+                ObjectStep::Deleted(id) => had.entry(id).or_insert(true),
+                ObjectStep::Placed(_) => continue,
+            };
+        }
         for entry in pending {
+            // The items the author put in a list while there was no such object: one made later, or
+            // none at all, which a list may name (rule M4a).
+            let mut unmade = HashSet::new();
+            for step in entry.ops.steps() {
+                match step {
+                    ObjectStep::Made(id) => {
+                        had.insert(id, true);
+                    }
+                    ObjectStep::Deleted(id) => {
+                        had.insert(id, false);
+                    }
+                    ObjectStep::Placed(item) => {
+                        if !had.get(item).copied().unwrap_or_else(|| self.store.contains(item)) {
+                            unmade.insert(item);
+                        }
+                    }
+                }
+            }
             let authored = personal.get(&entry.seq).copied();
             let local = authored.unwrap_or(&entry.ops).forward_placed();
             let (ops, shifted) = live_pair(local, remote);
             remote = shifted;
+            // An object this undo would give back, and others deleted: what it put in a list goes too.
+            for op in &ops {
+                if let Op::Create { id, object, undo: true, .. } = op
+                    && taken_as(&lives, id, object).is_some_and(|taken| taken.now.is_none())
+                {
+                    unmade.remove(id);
+                }
+            }
             let mut applied = Vec::new();
             let mut personal_writes = Vec::new();
             for op in ops {
                 for op in replayed(op, &next.store, &next.schema, &mut lives, makes) {
                     next.promote_live_children(&op, &mut applied)?;
+                    // Others deleted the object; one the author did not have yet is not missing.
                     if let Op::ListInsert { item, .. } = &op
                         && !next.store.contains(item)
+                        && !unmade.contains(item)
                     {
                         continue;
                     }
@@ -301,17 +347,14 @@ fn replayed(op: Op, store: &Store, schema: &Schema, lives: &mut BTreeMap<ObjectI
             if let Some(held) = held {
                 return later_writes(&id, held, &object, schema);
             }
-            let taken = lives.get(&id).map(|life| life.taken.as_slice()).unwrap_or_default();
             if undo {
-                // The last of the object's deletions that took this object. None is pending: it was
-                // agreed before, and the object is as it took it.
-                match taken.iter().rev().find(|taken| taken.was == object) {
+                match taken_as(lives, &id, &object) {
                     Some(Taken { now: Some(now), .. }) => vec![Op::Create { id, object: now.clone(), trees, undo }],
                     Some(Taken { now: None, .. }) => Vec::new(),
                     None => vec![Op::Create { id, object, trees, undo }],
                 }
             } else {
-                match taken.last() {
+                match lives.get(&id).and_then(|life| life.taken.last()) {
                     Some(Taken { was, now: Some(now) }) => {
                         vec![Op::Create { id, object: Box::new(made_anew(*object, was, now, schema)), trees, undo }]
                     }

@@ -46,6 +46,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   did not change from what the last save wrote. The first save after an open compresses all of them, as every save did
   (over four seconds for a song with 104 MB of recordings). `Format::write` gives the same bytes on Windows as
   elsewhere.
+- An object that one change puts in a list before it makes the object stays in the list when others change the document
+  meanwhile. Its entry was dropped as if they had deleted it, and the object was left where nothing showed it.
+- A save refuses what a reader would refuse for how it was packed (`kition-container`): a recording of almost 512 MB that
+  does not compress, a `meta.json` that packs too well. It was written and could not be opened again. A damaged file
+  that names a place past its end for its entries is reported as damaged on 32-bit targets too.
 - The beats of music (Film's beats and remix, the `beats` of `kition media dsp`) are on a soft kick where the notes
   between two beats have more overtones and are as loud; they were half a beat off. A held tone, and most held chords,
   have no beat; they had one of about 70 to 130 beats a minute.

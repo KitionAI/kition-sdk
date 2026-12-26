@@ -227,6 +227,19 @@ impl Ops {
         self.ops.iter().any(|op| if self.inverted { matches!(op, Op::Delete { .. }) } else { matches!(op, Op::Create { .. }) })
     }
 
+    /// What [`Ops::forward`] makes, deletes and puts in lists, in its order, without copying it.
+    fn steps(&self) -> impl Iterator<Item = ObjectStep<'_>> {
+        let (count, inverted) = (self.ops.len(), self.inverted);
+        (0..count).filter_map(move |at| match (self.ops.get(if inverted { count - 1 - at } else { at })?, inverted) {
+            (Op::Create { id, .. }, false) | (Op::Delete { id, .. }, true) => Some(ObjectStep::Made(id)),
+            (Op::Create { id, .. }, true) | (Op::Delete { id, .. }, false) => Some(ObjectStep::Deleted(id)),
+            (Op::ListInsert { item, .. }, false) | (Op::ListRemove { item: Some(item), .. }, true) | (Op::ListMove { item: Some(item), .. }, _) => {
+                Some(ObjectStep::Placed(item))
+            }
+            _ => None,
+        })
+    }
+
     /// The operations of [`Ops::forward`] that edit the positions of `fields`, for a transform:
     /// an undo's read with every position it frees or takes ([`inverse_with_places`]).
     fn forward_in(&self, fields: &std::collections::HashSet<(&ObjectId, &str)>) -> Vec<Op> {
@@ -236,6 +249,14 @@ impl Ops {
             self.ops.iter().filter(|op| edits_any(op, fields)).cloned().collect()
         }
     }
+}
+
+/// What an operation does to an object as a whole, or to its place in a list.
+enum ObjectStep<'a> {
+    Made(&'a ObjectId),
+    Deleted(&'a ObjectId),
+    /// Put in a list, or moved in one.
+    Placed(&'a ObjectId),
 }
 
 /// One change of the log.
