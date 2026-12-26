@@ -105,8 +105,8 @@ export class SyncClient {
   /** The server `seq` up to which every change of a doc was received and handed on without a gap,
    * for re-joining after a reconnect without a KDM version of its own. */
   private lastSeq = new Map<string, number>()
-  /** Changes received past a gap after `lastSeq`: they count once what is missing arrives. */
-  private aheadSeqs = new Map<string, Set<number>>()
+  /** Changes received past a gap after `lastSeq`, as the first and last `seq` of each row of them: they count once what is missing arrives. */
+  private aheadSeqs = new Map<string, Array<[first: number, last: number]>>()
   /** The catch-ups under way that hold live changes back, per doc: those follow what the server answers. */
   private catchUps = new Map<string, Set<CatchUp>>()
   // Field initializers run before the constructor sets `options`: read them when used.
@@ -296,9 +296,16 @@ export class SyncClient {
   private letGo(docId: string, catchUp: CatchUp, handOn: boolean): void {
     if (catchUp.timer !== undefined) this.timers.clearTimeout(catchUp.timer)
     const catchUps = this.catchUps.get(docId)
-    if (!catchUps?.delete(catchUp) || catchUps.size) return
-    this.catchUps.delete(docId)
-    if (handOn) for (const notice of catchUp.live.splice(0)) this.handOn(docId, notice)
+    if (!catchUps?.delete(catchUp)) return
+    const live = catchUp.live.splice(0)
+    if (!catchUps.size) this.catchUps.delete(docId)
+    if (!handOn) return
+    if (!catchUps.size) for (const notice of live) this.handOn(docId, notice)
+    // Another one holds them from here on, also those from before it began.
+    for (const other of catchUps) {
+      other.live.unshift(...live.filter((notice) => !other.live.includes(notice)))
+      if (other.timer === undefined) other.wait()
+    }
   }
 
   /** `join`'s round trips: every page after `since`, combined. */
@@ -836,8 +843,11 @@ export class SyncClient {
     const last = this.lastSeq.get(docId)
     // Before a first join nothing says what the changes before it were.
     if (!isSeq(seq) || last === undefined || seq <= last) return
-    const ahead = this.aheadSeqs.get(docId) ?? new Set<number>()
-    this.aheadSeqs.set(docId, ahead.add(seq))
+    const ahead = this.aheadSeqs.get(docId) ?? []
+    this.aheadSeqs.set(docId, ahead)
+    const row = ahead.find(([first, end]) => seq >= first && seq <= end + 1)
+    if (row) row[1] = Math.max(row[1], seq)
+    else ahead.push([seq, seq])
     this.receivedUpTo(docId, last)
   }
 
@@ -846,12 +856,13 @@ export class SyncClient {
     if (!isSeq(seq)) return
     const before = this.lastSeq.get(docId)
     let last = Math.max(before ?? seq, seq)
-    const ahead = this.aheadSeqs.get(docId)
-    while (ahead?.has(last + 1)) last += 1
+    const ahead = this.aheadSeqs.get(docId) ?? []
+    for (let next; (next = ahead.find(([first, end]) => first <= last + 1 && end > last)); ) last = next[1]
     if (last === before) return
     this.lastSeq.set(docId, last)
-    for (const at of ahead ?? []) if (at <= last) ahead!.delete(at)
-    if (ahead && !ahead.size) this.aheadSeqs.delete(docId)
+    const left = ahead.filter(([, end]) => end > last)
+    if (left.length) this.aheadSeqs.set(docId, left)
+    else this.aheadSeqs.delete(docId)
   }
 
   private subscribe<T>(map: Map<string, Set<T>>, docId: string, listener: T): () => void {
