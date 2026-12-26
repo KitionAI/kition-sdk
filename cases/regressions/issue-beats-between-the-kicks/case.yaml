@@ -4,14 +4,21 @@ feature: sdk.media.pipeline
 intent: >-
   The beats of music with a soft kick on every beat and a plucked note on every eighth are on the kick, within 20 ms:
   they were halfway between two kicks, where the pluck alone is the louder onset, so an edit on the beat cut there.
-  A held tone or chord has no beat; its ripple was taken for one, at 71 beats a minute.
+  They stay on a clear drum when a bass plays between the beats, always or a few times, and on percussion without a
+  kick. The held tones and chords of the test have no beat; the ripple of a tone was taken for one, at 71 beats a
+  minute. Quiet notes over such a chord have one, and a sample rate of 0 has none.
 layer: gate
 dimension: conversion
 source: { kind: probe, from: "a generated score of 120 beats a minute, and a steady tone", license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-media-audio-dsp, filter: beats_are_on_the_kick_and_not_on_the_notes_between }
+  - cargo-test: { package: kition-media-audio-dsp, filter: an_off_beat_bass_under_a_clear_drum_leaves_the_beats_on_the_drum }
+  - cargo-test: { package: kition-media-audio-dsp, filter: a_few_bass_accents_do_not_move_the_beats }
+  - cargo-test: { package: kition-media-audio-dsp, filter: percussion_without_a_kick_keeps_its_beats }
   - cargo-test: { package: kition-media-audio-dsp, filter: a_steady_sound_has_no_beat }
+  - cargo-test: { package: kition-media-audio-dsp, filter: quiet_notes_over_a_held_chord_have_a_beat }
+  - cargo-test: { package: kition-media-audio-dsp, filter: a_sample_rate_of_zero_has_no_beat }
   - cargo-test: { package: kition-media-audio-dsp, filter: finds_tempo_and_beats }
 expected:
   - { actual: "out:exit", compare: exit, value: 0 }

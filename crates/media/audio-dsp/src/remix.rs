@@ -5,8 +5,9 @@
 //! mono mix ─► STFT (≈46 ms Hann, ¼ hop) ─► log-magnitude spectral flux = onset envelope
 //!          ─► tempo: autocorrelation of the envelope, 50–200 BPM, log-Gaussian prior at 120 BPM
 //!          ─► beats: dynamic programming (onset strength + penalty on beat-to-beat deviation
-//!             from the period, squared log ratio), backtracked from the strongest end; tracked
-//!             again between them when the lows (kick, bass) sound there and not on them
+//!             from the period, squared log ratio), backtracked from the strongest end. A second
+//!             grid, tracked between these beats, takes their place when the lows (kick, bass)
+//!             start there in nearly every interval and its onsets are about as strong
 //!          ─► per beat: 12-bin chroma and 12 mel cepstra (26 mel bands, DCT-II, c0 dropped)
 //!          ─► beat self-similarity S(i, j) = 0.6 · cos(chroma) + 0.4 · (1 + cos(z-scored cepstra)) / 2
 //! plan:  output = piece₀ ⧺ piece₁ ⧺ … ⧺ piece_k; each joint leaves the source at a beat boundary
@@ -140,7 +141,8 @@ impl Analysis {
 /// Why music cannot be remixed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RemixError {
-    /// Not enough rhythmic content to find a beat (silence, noise, speech).
+    /// Not enough rhythmic content to find a beat (silence, noise, speech, a held tone or chord), or
+    /// a sample rate of 0.
     NoBeat,
     /// The source has fewer beats than a remix needs.
     TooShort,
@@ -175,14 +177,18 @@ fn stft_mag(x: &[f32], n: usize, hop: usize) -> Vec<Vec<f32>> {
 
 /// The spectra of [`stft_mag`] one after the other: all of a long recording's do not fit in memory.
 fn each_spectrum(x: &[f32], n: usize, hop: usize, mut take: impl FnMut(&[f32])) {
+    let frames = if x.len() >= n { (x.len() - n) / hop + 1 } else { 1 };
+    spectra_at(x, n, (0..frames).map(|t| t * hop), &mut take);
+}
+
+/// The spectra of the frames of `n` samples that start at `starts`, one after the other.
+fn spectra_at(x: &[f32], n: usize, starts: impl Iterator<Item = usize>, mut take: impl FnMut(&[f32])) {
     let fft = Fft::new(n);
     let w = hann(n);
-    let frames = if x.len() >= n { (x.len() - n) / hop + 1 } else { 1 };
     let mut re = vec![0f32; n];
     let mut im = vec![0f32; n];
     let mut mag = vec![0f32; n / 2 + 1];
-    for t in 0..frames {
-        let s = t * hop;
+    for s in starts {
         for i in 0..n {
             re[i] = x.get(s + i).copied().unwrap_or(0.0) * w[i];
             im[i] = 0.0;
@@ -210,25 +216,39 @@ const MIN_PULSE: f64 = 0.2;
 /// stays under 0.16 at two and 0.05 at three, music with a beat above 0.2 at both).
 const MIN_REPEAT: f64 = 0.15;
 
-/// Where less of the spectrum than this rises at the beats, and no more than [`STEADY`] times what
-/// rises all the time, nothing starts there: a steady tone or chord, whose ripple repeats by
-/// chance as evenly as a beat. A tone stays under 0.04, a steady chord under 0.09; the softest
-/// music measured (a felt piano) reaches 0.14.
-const MIN_RISE: f32 = 0.1;
-/// See [`MIN_RISE`]: tones from 25 Hz to 9 kHz and steady chords stay under 2.9.
-const STEADY: f32 = 3.0;
+/// Of the spectrum around a beat, the part that is new after it (see [`starting`]): below this
+/// nothing starts there. A held tone or chord whose partials the window tells apart stays under it,
+/// the softest notes heard over a held chord (a tenth of one of its tones) reach 0.007.
+const NOTHING_STARTS: f32 = 0.005;
+/// …and from this on something does: the slow beating of a chord of close tones reaches 0.052, a
+/// felt piano 0.10, music with drums far more. Between the two it depends on [`STANDS_OUT`].
+const SOMETHING_STARTS: f32 = 0.06;
+/// Notes start at the beats and not a quarter, a half and three quarters of a beat later, the
+/// beating of a chord anywhere: something starts where this many times more is new at the beats than
+/// at the least of the other three.
+const STANDS_OUT: f32 = 3.0;
 /// The lows that tell the beat from the notes between two beats: the range of a kick and a bass.
 const LOW_HZ: f64 = 150.0;
-/// The lows between the beats are this many times those on them before the beats move there.
+/// The lows start halfway between two beats when they rise there this many times more than on
+/// either beat…
 const OFF_BEAT: f32 = 2.0;
+/// …and are this much of all that rises there.
+const LOW_SHARE: f32 = 0.1;
+/// So many intervals between two beats, and three of four of them, say so before another grid is
+/// looked at: a few strong accents of a bass do not.
+const MIN_INTERVALS: usize = 4;
+/// The grid between the beats takes their place when its onsets are this much of theirs (medians).
+/// Notes on every eighth are about as strong on both grids (0.94 to 1.03 measured); under a clear
+/// drum an off-beat bass has 0.34 at most.
+const AS_STRONG: f32 = 0.6;
 
 /// What starts at each hop of a sound.
 struct Onsets {
     /// Onset strength ([`onset_envelope`]).
     env: Vec<f32>,
-    /// The part of the spectrum's magnitude that rises, 0 … 1.
+    /// How much the magnitudes of the spectrum rise.
     rise: Vec<f32>,
-    /// How much the magnitudes below [`LOW_HZ`] rise.
+    /// How much those below [`LOW_HZ`] do.
     low: Vec<f32>,
     /// Frame size and hop (samples).
     n: usize,
@@ -236,7 +256,8 @@ struct Onsets {
 }
 
 /// Onset strength per hop: half-wave rectified log-magnitude spectral flux, normalised to unit
-/// standard deviation. Returns (envelope, frame size, hop).
+/// standard deviation. Returns (envelope, frame size, hop). A sample rate of 0 gives the envelope of
+/// the smallest frame (256 samples); [`detect`] and [`analyze`] find no beat at it.
 pub fn onset_envelope(x: &[f32], sr: u32) -> (Vec<f32>, usize, usize) {
     let Onsets { env, n, hop, .. } = onsets(x, sr);
     (env, n, hop)
@@ -245,7 +266,7 @@ pub fn onset_envelope(x: &[f32], sr: u32) -> (Vec<f32>, usize, usize) {
 fn onsets(x: &[f32], sr: u32) -> Onsets {
     let n = onset_frame(sr);
     let hop = n / 4;
-    let lows = (LOW_HZ * n as f64 / sr as f64) as usize + 1;
+    let lows = ((LOW_HZ * n as f64 / sr.max(1) as f64) as usize).min(n / 2) + 1;
     let (mut env, mut rise, mut low): (Vec<f32>, Vec<f32>, Vec<f32>) = (Vec::new(), Vec::new(), Vec::new());
     // the magnitudes of the frame before, and their logarithms
     let (mut before, mut last): (Vec<f32>, Vec<f32>) = (Vec::new(), Vec::new());
@@ -254,8 +275,7 @@ fn onsets(x: &[f32], sr: u32) -> Onsets {
         env.push(if last.is_empty() { 0.0 } else { log.iter().zip(&last).map(|(a, b)| (a - b).max(0.0)).sum() });
         // without the lowest bin, where a tone of 30 Hz beats against its own mirror image
         let up = |bins: usize| mag.iter().zip(&before).take(bins).skip(1).map(|(a, b)| (a - b).max(0.0)).sum::<f32>();
-        let all = mag.iter().skip(1).sum::<f32>();
-        rise.push(if all > 0.0 { up(mag.len()) / all } else { 0.0 });
+        rise.push(up(mag.len()));
         low.push(up(lows));
         last = log;
         before.clear();
@@ -466,6 +486,17 @@ fn local_max(env: &[f32], t: usize, r: usize) -> f32 {
     env[t.saturating_sub(r)..(t + r + 1).min(env.len())].iter().copied().fold(0.0, f32::max)
 }
 
+/// The upper median, 0 of nothing.
+fn median(mut values: Vec<f32>) -> f32 {
+    values.sort_by(f32::total_cmp);
+    values.get(values.len() / 2).copied().unwrap_or(0.0)
+}
+
+/// How strong the onsets at `frames` are.
+fn strength(env: &[f32], frames: &[usize]) -> f32 {
+    median(frames.iter().map(|&t| local_max(env, t, 2)).collect())
+}
+
 /// The beats of a piece of music: what beat detection (Audio ▸ Detect Beats) reports.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Beats {
@@ -495,13 +526,11 @@ struct Tracked {
 /// Drops the beats at the edges that are none: weak ones, and those off the grid.
 fn trim_edges(env: &[f32], frames: &mut Vec<usize>, period: f64) {
     // weak beats at the edges (silence before / after the music) are not beats
-    let mut strengths: Vec<f32> = frames.iter().map(|&t| local_max(env, t, 2)).collect();
-    strengths.sort_by(f32::total_cmp);
-    let median = strengths.get(strengths.len() / 2).copied().unwrap_or(0.0);
-    while frames.first().is_some_and(|&t| local_max(env, t, 2) < 0.3 * median) {
+    let least = 0.3 * strength(env, frames);
+    while frames.first().is_some_and(|&t| local_max(env, t, 2) < least) {
         frames.remove(0);
     }
-    while frames.last().is_some_and(|&t| local_max(env, t, 2) < 0.3 * median) {
+    while frames.last().is_some_and(|&t| local_max(env, t, 2) < least) {
         frames.pop();
     }
     // …and edge beats off the grid (the tracker's end search can settle on an off-beat)
@@ -514,55 +543,102 @@ fn trim_edges(env: &[f32], frames: &mut Vec<usize>, period: f64) {
     }
 }
 
-/// Whether nothing starts at `frames`: a steady sound ([`MIN_RISE`]).
-fn steady(rise: &[f32], frames: &[usize]) -> bool {
-    let mut at: Vec<f32> = frames.iter().map(|&t| local_max(rise, t, 2)).collect();
-    at.sort_by(f32::total_cmp);
-    let median = at.get(at.len() / 2).copied().unwrap_or(0.0);
-    let mean = rise.iter().sum::<f32>() / rise.len().max(1) as f32;
-    median < MIN_RISE && median < STEADY * mean
+/// Where the attack behind the flux of frame `t` starts (samples): the flux peaks as soon as an
+/// attack enters the newer window, at about t·hop + n − ¾·hop (measured on generated drums).
+fn attack(t: usize, n: usize, hop: usize) -> i64 {
+    (t * hop + n) as i64 - 3 * hop as i64 / 4
 }
 
-/// Whether the lows start halfway between `frames` and hardly on them: a melody with many
-/// overtones on every eighth note is louder in the envelope than the kick, whichever of the two
-/// notes of a beat it plays, and the beat is where the kick is.
-fn off_the_beat(low: &[f32], frames: &[usize]) -> bool {
-    let mean = |at: Vec<usize>| at.iter().map(|&t| local_max(low, t, 2)).sum::<f32>() / at.len().max(1) as f32;
-    let between = mean(frames.windows(2).map(|w| w[0].midpoint(w[1])).collect());
-    between > OFF_BEAT * mean(frames.to_vec())
+/// How much starts `later` samples after the beats at `frames`: of the spectrum before and after
+/// (four onset frames each, long enough to tell the partials of a chord apart), the part that is
+/// there after and not before, the median over the beats. None when no beat has both.
+fn starting(x: &[f32], frames: &[usize], n: usize, hop: usize, later: i64) -> Option<f32> {
+    let long = 4 * n;
+    let windows = frames.iter().filter_map(|&t| {
+        let at = attack(t, n, hop) + later;
+        let before = usize::try_from(at - (hop + long) as i64).ok()?;
+        let after = usize::try_from(at + hop as i64).ok()?;
+        (after + long <= x.len()).then_some([before, after])
+    });
+    let (mut before, mut new): (Vec<f32>, Vec<f32>) = (Vec::new(), Vec::new());
+    spectra_at(x, long, windows.flatten(), |mag| {
+        if before.is_empty() {
+            before.extend_from_slice(mag);
+            return;
+        }
+        let (mut up, mut all) = (0f32, 0f32);
+        for (&b, &a) in before.iter().zip(mag).skip(1) {
+            up += (a - b).max(0.0);
+            all += a.max(b);
+        }
+        new.push(if all > 0.0 { up / all } else { 0.0 });
+        before.clear();
+    });
+    (!new.is_empty()).then(|| median(new))
+}
+
+/// Whether nothing starts at `frames`: a steady tone or chord, whose ripple repeats by chance as
+/// evenly as a beat ([`NOTHING_STARTS`], [`SOMETHING_STARTS`], [`STANDS_OUT`]).
+fn steady(x: &[f32], frames: &[usize], period: f64, n: usize, hop: usize) -> bool {
+    let after = |beats: f64| starting(x, frames, n, hop, (beats * period * hop as f64).round() as i64);
+    let Some(on) = after(0.0).filter(|&on| on < SOMETHING_STARTS) else { return false };
+    on < NOTHING_STARTS || on < STANDS_OUT * [0.25, 0.5, 0.75].into_iter().filter_map(after).fold(f32::INFINITY, f32::min)
+}
+
+/// Whether the lows start halfway between `frames` and hardly on them, in nearly every interval: a
+/// melody with many overtones on every eighth note is louder in the envelope than a kick, whichever
+/// of the two notes of a beat it plays.
+fn off_the_beat(onsets: &Onsets, frames: &[usize]) -> bool {
+    let low = |t: usize| local_max(&onsets.low, t, 2);
+    let there = |w: &&[usize]| {
+        let middle = w[0].midpoint(w[1]);
+        low(middle) > OFF_BEAT * low(w[0]).max(low(w[1])) && low(middle) >= LOW_SHARE * local_max(&onsets.rise, middle, 2)
+    };
+    let intervals = frames.len().saturating_sub(1);
+    intervals >= MIN_INTERVALS && 4 * frames.windows(2).filter(there).count() >= 3 * intervals
+}
+
+/// The beats tracked with the onsets around the first answer left out.
+fn track_between(env: &[f32], tracked: &[usize], period: f64) -> Vec<usize> {
+    let mut rest = env.to_vec();
+    let reach = (period / 4.0).round() as usize;
+    for &t in tracked {
+        let end = (t + reach + 1).min(rest.len());
+        rest[t.saturating_sub(reach)..end].fill(0.0);
+    }
+    let mut frames = track_beats(&rest, period);
+    trim_edges(&rest, &mut frames, period);
+    frames
 }
 
 fn track(channels: &[&[f32]], sample_rate: u32) -> Result<Tracked, RemixError> {
     let len = channels.iter().map(|c| c.len()).max().unwrap_or(0);
     let k = 1.0 / channels.len().max(1) as f32;
     let mono: Vec<f32> = (0..len).map(|i| channels.iter().map(|c| c.get(i).copied().unwrap_or(0.0)).sum::<f32>() * k).collect();
-    let Onsets { mut env, rise, low, n, hop } = onsets(&mono, sample_rate);
+    let onsets = onsets(&mono, sample_rate);
+    let (env, n, hop) = (&onsets.env, onsets.n, onsets.hop);
     let frame_rate = sample_rate as f64 / hop as f64;
-    let (period, confidence) = tempo(&env, frame_rate).ok_or(RemixError::NoBeat)?;
-    let tracked = track_beats(&env, period);
+    let (period, confidence) = tempo(env, frame_rate).ok_or(RemixError::NoBeat)?;
+    let tracked = track_beats(env, period);
     let mut frames = tracked.clone();
-    trim_edges(&env, &mut frames, period);
-    if steady(&rise, &frames) {
+    trim_edges(env, &mut frames, period);
+    if steady(&mono, &frames, period, n, hop) {
         return Err(RemixError::NoBeat);
     }
-    if off_the_beat(&low, &frames) {
-        // track again with the onsets around the first answer left out
-        let reach = (period / 4.0).round() as usize;
-        for t in tracked {
-            let end = (t + reach + 1).min(env.len());
-            env[t.saturating_sub(reach)..end].fill(0.0);
+    if off_the_beat(&onsets, &frames) {
+        // the period, and with it the confidence, is the same for both grids
+        let between = track_between(env, &tracked, period);
+        if strength(env, &between) >= AS_STRONG * strength(env, &frames) {
+            frames = between;
         }
-        frames = track_beats(&env, period);
-        trim_edges(&env, &mut frames, period);
     }
-    // the flux of frame t peaks as soon as an attack enters the newer window, at about
-    // t·hop + n − ¾·hop (measured on generated drums)
-    let attacks = frames.iter().map(|&t| (t * hop + n) as i64 - 3 * hop as i64 / 4).collect();
+    let attacks = frames.iter().map(|&t| attack(t, n, hop)).collect();
     Ok(Tracked { mono, attacks, period: period * hop as f64, confidence })
 }
 
 /// Detect the beats of planar audio (channels are summed to mono). Errors with
-/// [`RemixError::NoBeat`] when there is no steady beat (silence, noise, speech).
+/// [`RemixError::NoBeat`] when there is no steady beat (silence, noise, speech, a held tone or
+/// chord) and for a sample rate of 0.
 pub fn detect(channels: &[&[f32]], sample_rate: u32) -> Result<Beats, RemixError> {
     let t = track(channels, sample_rate)?;
     let len = t.mono.len() as i64;
@@ -1002,6 +1078,137 @@ mod tests {
         }
     }
 
+    /// `sound(seconds, sample, seconds of a beat)` for 16 s, faded in over the first hundredth.
+    fn song(bpm: f64, sound: impl Fn(f64, usize, f64) -> f64) -> Vec<f32> {
+        (0..SR as usize * 16)
+            .map(|i| {
+                let t = i as f64 / SR as f64;
+                (0.9 * sound(t, i, 60.0 / bpm) * (t * 70.0).min(1.0)) as f32
+            })
+            .collect()
+    }
+
+    /// Seconds since the last of the events that come every `every` beats from beat `first` on.
+    fn since(t: f64, beat: f64, first: f64, every: f64) -> f64 {
+        ((t / beat - first) / every).rem_euclid(1.0) * beat * every
+    }
+
+    fn sine(hz: f64, t: f64) -> f64 {
+        (std::f64::consts::TAU * hz * t).sin()
+    }
+
+    /// The first partials of a saw, those under `top` Hz.
+    fn saw(hz: f64, t: f64, top: f64) -> f64 {
+        (1u32..).map(f64::from).take_while(|k| k * hz < top).map(|k| sine(k * hz, t) / k).sum()
+    }
+
+    fn noise(i: usize) -> f64 {
+        let mut x = (i as u32).wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        x ^= x >> 15;
+        x = x.wrapping_mul(0x2c1b_3c6d);
+        x ^= x >> 12;
+        (x >> 8) as f64 / (1u32 << 24) as f64 * 2.0 - 1.0
+    }
+
+    fn snare(q: f64, i: usize) -> f64 {
+        if q < 0.25 { (-q * 20.0).exp() * (0.65 * noise(i) + 0.35 * sine(190.0, q)) } else { 0.0 }
+    }
+
+    fn clap(q: f64, i: usize) -> f64 {
+        if q < 0.2 { (-q * 25.0).exp() * noise(i) } else { 0.0 }
+    }
+
+    fn hat(q: f64, i: usize) -> f64 {
+        if q < 0.1 { (-q * 90.0).exp() * (noise(i) - noise(i.wrapping_sub(1))) } else { 0.0 }
+    }
+
+    fn bass(q: f64, hz: f64) -> f64 {
+        (q / 0.006).min(1.0) * (-q * 5.0).exp() * (sine(hz, q) + 0.3 * sine(2.0 * hz, q))
+    }
+
+    /// The root of the bar `t` is in.
+    fn root(t: f64, beat: f64) -> f64 {
+        [130.81, 103.83, 155.56, 116.54][(t / beat / 4.0) as usize % 4]
+    }
+
+    /// The tempo is `bpm` and every beat is on a multiple of it, from 0 on.
+    fn on_the_beat(music: &[f32], bpm: f64, what: &str) {
+        let found = detect(&[music], SR).unwrap_or_else(|error| panic!("{what} at {bpm} BPM: {error}"));
+        assert!((found.bpm - bpm).abs() < 1.5, "{what}: {} for {bpm} BPM", found.bpm);
+        let beat = SR as f64 * 60.0 / bpm;
+        for &at in &found.beats {
+            let off = (at as f64 / beat - (at as f64 / beat).round()).abs() * 60_000.0 / bpm;
+            assert!(off <= 25.0, "{what} at {bpm} BPM: a beat {off:.1} ms off");
+        }
+        let beats = 16.0 * bpm / 60.0;
+        assert!(found.beats.len() as f64 >= beats - 3.0, "{what}: {} of {beats} beats", found.beats.len());
+    }
+
+    /// A bass that plays between the beats of a clear drum does not move them, however deep it is.
+    #[test]
+    fn an_off_beat_bass_under_a_clear_drum_leaves_the_beats_on_the_drum() {
+        for bpm in [84.0, 100.0, 120.0] {
+            let sine_bass = song(bpm, |t, i, b| 0.12 * snare(since(t, b, 0.0, 1.0), i) + 0.12 * bass(since(t, b, 0.5, 1.0), root(t, b) / 2.0));
+            on_the_beat(&sine_bass, bpm, "a snare over a sine bass");
+            let claps = song(bpm, |t, i, b| 0.1 * clap(since(t, b, 0.0, 1.0), i) + 0.15 * bass(since(t, b, 0.5, 1.0), root(t, b) / 2.0));
+            on_the_beat(&claps, bpm, "a clap over a louder bass");
+            let saw_bass = song(bpm, |t, i, b| {
+                let q = since(t, b, 0.5, 1.0);
+                0.12 * snare(since(t, b, 0.0, 1.0), i) + 0.08 * (q / 0.004).min(1.0) * (-q * 5.0).exp() * saw(root(t, b) / 2.0, q, 2500.0)
+            });
+            on_the_beat(&saw_bass, bpm, "a snare over a saw bass");
+        }
+    }
+
+    /// A few strong accents of a bass between the beats say nothing of the others.
+    #[test]
+    fn a_few_bass_accents_do_not_move_the_beats() {
+        for bpm in [100.0, 120.0] {
+            let music = song(bpm, |t, i, b| {
+                let accent = [4, 11, 18, 25].contains(&((t / b) as usize)) && since(t, b, 0.5, 1.0) < 0.5 * b;
+                let low = if accent { 0.5 * bass(since(t, b, 0.5, 1.0), 55.0) } else { 0.0 };
+                0.1 * clap(since(t, b, 0.0, 1.0), i) + 0.02 * hat(since(t, b, 0.0, 0.5), i) + low
+            });
+            on_the_beat(&music, bpm, "claps with four accents of a bass");
+        }
+    }
+
+    /// Without a kick or a bass the loudest onsets are the beats.
+    #[test]
+    fn percussion_without_a_kick_keeps_its_beats() {
+        for bpm in [100.0, 120.0] {
+            let claps = song(bpm, |t, i, b| 0.1 * clap(since(t, b, 0.0, 1.0), i) + 0.03 * hat(since(t, b, 0.0, 0.5), i));
+            on_the_beat(&claps, bpm, "claps and hats");
+            let back = song(bpm, |t, i, b| {
+                0.1 * clap(since(t, b, 1.0, 2.0), i) + 0.05 * hat(since(t, b, 0.0, 1.0), i) + 0.02 * hat(since(t, b, 0.5, 1.0), i)
+            });
+            on_the_beat(&back, bpm, "claps on two and four");
+        }
+    }
+
+    /// Quiet notes at a regular pace have a beat, also over a chord that is held and much louder.
+    #[test]
+    fn quiet_notes_over_a_held_chord_have_a_beat() {
+        let notes = [440.0, 523.25, 659.25, 587.33];
+        let chord = [220.0, 277.18, 329.63];
+        for bpm in [100.0, 120.0] {
+            for level in [0.05, 0.03, 0.02] {
+                let sines = song(bpm, |t, _, b| {
+                    let q = since(t, b, 0.0, 1.0);
+                    let note = (q / 0.008).min(1.0) * (-q * 8.0).exp() * sine(notes[(t / b) as usize % 4], q);
+                    chord.iter().map(|&hz| 0.1 * sine(hz, t)).sum::<f64>() + level * note
+                });
+                on_the_beat(&sines, bpm, &format!("notes of {level} over a triad"));
+            }
+            let organ = song(bpm, |t, _, b| {
+                let q = since(t, b, 0.0, 1.0);
+                let note = (q / 0.005).min(1.0) * (-q * 8.0).exp() * saw(notes[(t / b) as usize % 4], q, 6000.0);
+                chord.iter().map(|&hz| 0.06 * saw(hz, t, hz * 6.5)).sum::<f64>() + 0.025 * note
+            });
+            on_the_beat(&organ, bpm, "notes over an organ");
+        }
+    }
+
     /// A tone or a chord that is held has no beat, whatever its ripple repeats at.
     #[test]
     fn a_steady_sound_has_no_beat() {
@@ -1014,7 +1221,23 @@ mod tests {
             for hz in [&[30.0][..], &[60.0], &[100.0], &[220.0], &[440.0], &[1000.0], &[3000.0], &[220.0, 277.18, 329.63]] {
                 assert_eq!(detect(&[&held(hz, sr)], sr), Err(RemixError::NoBeat), "{hz:?} Hz at {sr}");
             }
+            for hz in [&[196.0, 233.08, 293.66][..], &[65.4, 98.0, 130.8, 164.8], &[130.8, 196.4], &[220.0, 233.08, 246.94, 261.63]] {
+                assert_eq!(detect(&[&held(hz, sr)], sr), Err(RemixError::NoBeat), "a chord of {hz:?} Hz at {sr}");
+            }
         }
+    }
+
+    /// A sample rate of 0 is no sound: no beat, and an envelope all the same.
+    #[test]
+    fn a_sample_rate_of_zero_has_no_beat() {
+        let (music, _) = test_music(SR, 120.0, 8, 7);
+        let channels: Vec<&[f32]> = music.iter().map(Vec::as_slice).collect();
+        assert_eq!(detect(&channels, 0), Err(RemixError::NoBeat));
+        assert_eq!(analyze(&channels, 0), Err(RemixError::NoBeat));
+        let (env, n, hop) = onset_envelope(channels[0], 0);
+        assert_eq!((n, hop), (256, 64));
+        assert_eq!(env.len(), (channels[0].len() - n) / hop + 1);
+        assert!(env.iter().all(|v| v.is_finite()));
     }
 
     #[test]
