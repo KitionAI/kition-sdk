@@ -161,8 +161,9 @@ The engine contract is specified member by member in
   the engine reports a family it replaced as `<kit>.font-substituted` (KHP
   A39).
 - **E9c** *Package resources.* The files a kit brings for its engine (its fonts,
-  the recordings of its instruments) are not part of the engine, which has only
-  those something needed: its package's `resources.lock.json` lists them, and
+  the recordings of its instruments) are not compiled into the engine, but for
+  the few faces it draws with until the first file is there; it is given those
+  something needs: its package's `resources.lock.json` lists them, and
   the folder `resources/`, one for every kit, holds them by their content (what
   belongs there is a standard of its own, kition-sdk's
   `docs/standards/kit-resources.md`).

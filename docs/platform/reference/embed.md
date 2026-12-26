@@ -130,14 +130,18 @@ the kit shows the document. `mount` itself rejects when the kit URL is not
 | `services` | `EmbedServices`, optional (1.7) | The page's host services by id (Kit UI protocol section 7k, `KitEmbed 1.7` EM29): `{ 'people.mention': ({ query, limit }) => ({ people }), 'comment.create': ({ anchor, text }) => ({ thread }), … }`. Each is offered to the kit only when the document's permissions allow it (UI-V4); params arrive checked. Refuse by throwing an error with a `reason` of `SERVICE_ERROR_REASONS`; any other error answers `failed` |
 | `comments` | `{ activated(threadId: string): void }`, optional (1.7) | The page keeps comment threads itself and the kit anchors them (capability `comment-anchors`, EM30): a new thread arrives as `comment.create` (`services`), `editor.comments.show` marks them, and `activated` hears the person click a marker |
 
-- **`EmbedKit`** `{ id, url, entry?, resources? }`: `id` is the kit's id (`kit.json`
+- **`EmbedKit`** `{ id, url, entry?, resources?, schema? }`: `id` is the kit's id (`kit.json`
   `id`, for example `kit.note`); `url` the kit package's base URL
   (`https://kits.example.com/note-ui/`), whose origin becomes the editor's
   (a relative URL resolves against the page); `entry` the UI entry inside the
-  package, `index.html` by default; `resources` the base URL, on the same
-  origin, of the fonts and other files the kits bring, by default the folder
-  `resources/` beside the package's own (section 3). A frame that turns out to
-  hold another kit fails `ready()`.
+  package, `index.html` by default; `resources` the base URL of the fonts and
+  other files the kits bring (a relative one resolves against the page too), by
+  default the folder `resources/` beside the package's own: host it on the
+  kit's origin, the only one the policy of section 3 lets the kit read; `schema`
+  the kit's KDM schema, for reviewing drafts and the agent's object-model calls
+  when the kit's engine does not describe its own (by default the package's
+  `model/schema.json`, else the one `@kition/sdk/script` has for the kit). A
+  frame that turns out to hold another kit fails `ready()`.
 - **`EmbedKitRoute`** (1.9) `{ id, url, entry?, resources?, schema?, extensions }`: an
   `EmbedKit` with the file extensions it opens, written with their dot
   (`['.docx']`), as the embed server's `kits` are. `kitForFile(name, kits)`
@@ -459,16 +463,16 @@ both:
 kition/
   note-ui/
     index.html        the UI entry
-    kit-ui.json       { kitId, version, commit, entry, protocol }
-    kit.json          the kit's manifest, as in its repository (KHP K20)
+    kit-ui.json       { kitId, version, commit, entry, protocol, brand? }
+    kit.json          the kit's manifest (KHP K20), as in its repository but for
+                      `model.schema`, which names model/schema.json here
     resources.lock.json  the files the kit may need from resources/: the path the
                       engine names each by, its SHA-256 and its size
     assets/           the editor's scripts, styles, and engine worker
     engine/           the engine: <module>.js and <module>_bg.wasm
     model/schema.json the KDM schema, for a kit that lists `model.schema` (K12)
-    agent/            the kit's agent catalogues (K17, A38):
+    agent/            the kit's files for agents (K17):
       checks.json       the check catalogue; required at Agent-ready
-      commands.json     the agent-facing commands with input and output schemas
       guide.md          the guide for models; required at Agent-ready complete
     LICENSE
     NOTICE
@@ -481,17 +485,17 @@ The npm package `@kition/<kit>` holds `<kit>-ui/` alone. Served without
 `resources/`, the editor has no fonts but the few in its engine, and a file
 whose text it must measure to open it is not opened.
 
-`agent/` is copied from the kit repository's `agent/` unchanged; a kit
-without one ships none, and a kit at Agent-ready or above MUST ship
-`agent/checks.json` ([manifest](../kits/manifest.md) K17). The files are
-described with K17.
+The two files of `agent/` are the kit repository's own, unchanged; a kit
+without them ships none, and a kit at Agent-ready or above MUST ship
+`agent/checks.json` ([manifest](../kits/manifest.md) K17, which describes them).
 
 Serve the exported folder as it is under one base URL on **an origin of its
 own**, not the page's, and pass the URL of the kit's folder (for example
 `https://kits.example.com/note-ui/`) as `kit.url`. The editor then reads
-`https://kits.example.com/resources/`; `kit.resources` names another folder of
-that origin. `kit-ui.json` names the entry and the kit id to pass as `kit.id`.
-A kit package loads nothing from any other origin.
+`https://kits.example.com/resources/`; `kit.resources` names another folder,
+which belongs on that origin too, since the policy below lets the kit read no
+other. `kit-ui.json` names the entry and the kit id to pass as `kit.id`. From
+another origin a kit reads only what the page lends it (`storage.lend`).
 
 A file in `resources/` is named by its content, so it never changes: serve the
 folder with `Cache-Control: public, max-age=31536000, immutable`.
@@ -559,7 +563,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self';
 
 ## 5. Limits
 
-- **The object model is the kit's.** `editor.document()` and `modelPort()`
+- **The object model is the kit's.** `editor.document(kit)` and `modelPort()`
   work on an editor whose kit answers it (capability `model`); `commands` works
   on every editor.
 - **Lent files cross origins.** The kit reads lent files from its own

@@ -100,7 +100,7 @@ own: run the installer again, or `npm install -g @kition/cli`.
 # kits
 kition kit list [--json]                  # the kits in the index and those installed
 kition kit install <kit>[@<version>]...   # install kits; --all: every kit the index has for here
-kition kit upgrade [<kit>]                # move a kit, or every kit not pinned, to its newest version
+kition kit upgrade [<kit>]                # move a kit (and unpin it), or every kit not pinned, to the newest version for here
 kition kit remove <kit>...                # remove every version of kits
 kition kit info <kit> [--json]            # a kit's versions, files, folder, protocol and tools
 kition kit add <path>                     # put a kit built or copied here into the store
@@ -236,8 +236,11 @@ kition/
 Upload the folder as it is to the kits' own origin, `resources/` beside `note-ui/`, and give the
 embed the address of `note-ui/`; which policy to serve it with is in
 [the embed reference](../platform/reference/embed.md#3-hosting-kit-packages). Several kits may go
-into one folder, in one command or in several; they share its `resources/`. Without a version it
-writes the one installed here, else the newest in the index, and downloads what is not in
+into one folder, in one command or in several; they share its `resources/`, which is not written
+for a kit that brings no such files (its package has no `resources.lock.json`). Without a version
+(`note@<version>`) it writes the one the gateway would open here: a development build, else the
+version in use, else the newest editor installed. With none here it writes the newest in the index
+that this `kition` can run and that has an editor. It downloads what is not in
 [the store](#the-store) into it. A `<kit>-ui/` that is there already is left alone, and that kit
 fails: remove it first, or export to a new folder. The exit status is 1 when any kit failed.
 
@@ -560,7 +563,7 @@ in for it on the reads that cannot carry a header); a request whose `Host` is no
 | `POST /mcp/kits` | the kits' MCP server (Streamable HTTP, one JSON answer per message); headers below |
 | `GET /kit-files/<path>` (no prefix) | workspace files as kits read them (`ETag` is the version stamp): no hidden file, nothing a link leads to outside |
 | `GET /kits-ui/<kit>@<version>/<file>` (no prefix) | an editor package's files, `immutable` (a development build `no-cache`), with an `ETag` and single ranges |
-| `GET /resources/<kind>/<sha256>.<extension>` (no prefix) | a font or another file the kits share, by its content: from `~/.kition/resources/`, downloaded first when it is not there or was damaged there; `404` for one no kit lists, `503` with the reason when it cannot be had now |
+| `GET /resources/<kind>/<sha256>.<extension>` (no prefix) | a font or another file the kits share, by its content: from `~/.kition/resources/`, else from a development build's own `resources/`, else downloaded first, a file damaged there counting as one that is not there; `404` for one that is not here and no kit lists, `503` with the reason when it cannot be had now |
 | `GET /page/`, `/page/review` (no prefix) | the editor page ([gateway-page.md](gateway-page.md)) |
 
 `/api/v1/gateway` and `POST /api/v1/mcp/kits` need the token itself; the other routes take a page
@@ -587,8 +590,9 @@ allow it. See [hosts.md](hosts.md#a-desktop-app-on-the-gateway).
 
 ### Editor packages
 
-A kit's editor package is its own editor, engine and fonts, as a page loads it in a frame over the
-Kit UI protocol (the npm package `@kition/<kit>` at the kit's version, which the kit
+A kit's editor package is its own editor and engine, as a page loads it in a frame over the Kit UI
+protocol; the fonts and other files it takes come from [packages of their own](distribution.md)
+(the editor is the npm package `@kition/<kit>` at the kit's version, which the kit
 repository publishes; the index lists it as the version's `ui`). `kition kit install` and `kition
 kit upgrade` install it with the kit from [the registries](#the-registries), checked against the
 size and integrity the index gives (refused, and nothing installed, on any difference, or when it

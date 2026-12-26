@@ -172,8 +172,8 @@ about 40%. The fonts are apart, in the `resources/` folder the kits share, and t
 only those a document needs. It downloads a package the first time a file of that kind opens and
 keeps it in its cache after, per the cache headers your kit origin sends: files whose names carry a
 content hash (under `assets/` and `resources/`) can be cached for long, the rest should be
-revalidated. Opening a second file of the same kind loads nothing again
-but the file.
+revalidated. Opening a second file of the same kind downloads the file and any font that no file
+before it needed; what has no content hash is checked for changes, not downloaded again.
 
 ## Without code in your page: URL embedding
 

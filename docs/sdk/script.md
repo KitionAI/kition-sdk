@@ -14,7 +14,7 @@ The same script runs in three places:
 
 | Where | How it opens a document |
 | --- | --- |
-| A page with an embedded editor | `editor.document()` on an editor of `@kition/sdk/embed` (the editor's own engine and undo history) |
+| A page with an embedded editor | `editor.document(noteKit)` on an editor of `@kition/sdk/embed`, with the typings of its kit, `noteKit` of `@kition/sdk/script/kits/note` (the editor's own engine and undo history) |
 | Node, in process | `openKitPackage(folder)` of `@kition/sdk/script/node`: the kit's WebAssembly engine loaded in Node |
 | Node, headless executable | `openHeadless(binary, file, options)` runs the kit's native engine through the [Kits Service](hosts.md) |
 
@@ -48,10 +48,12 @@ const model = await review.model()
 ```
 
 It reads the fonts a document needs from `resources/` beside that folder (`{ resources }` as the
-second argument names another), else from `~/.kition/resources/`, where `kition kit install note`
-and `kition resources fetch note` put them. It downloads nothing: a file or a command whose text it
-must measure with a font that is in neither is refused, and the error names the font and the command
-that gets it. The npm package `@kition/note` alone has no fonts.
+second argument names another), else from the `resources/` of the Kition home (`~/.kition`, or
+`KITION_HOME`), where `kition kit install note` puts those the kit installs and
+`kition resources fetch note`, for an installed kit, all of them. It downloads nothing: a file or a
+command whose text it must measure with a font that is in neither is refused, and the error names
+the font and the command that gets it. The npm package `@kition/note` has none of these files; its
+engine alone has only the few faces it begins with.
 
 Typings per published kit: `@kition/sdk/script/kits/<kit>` (generated from each kit's schema).
 

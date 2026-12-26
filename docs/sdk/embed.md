@@ -27,7 +27,7 @@ const editor = await KitionEmbed.mount(element, {
   Host the two side by side on their own origin with the policy in
   [the embed reference](../platform/reference/embed.md) section 3. The npm package `@kition/<kit>`
   ([distribution.md](distribution.md#kit-packages-and-the-kit-index)) holds the editor alone, without
-  the fonts.
+  `resources/`.
 - **Storage** is yours. A write carries the version it read; refuse a stale one with
   `EmbedConflictError`, and answer `stamp` with the current version, so an edit made elsewhere (an
   agent's save) is never written over. The editor writes one save at a time, each over the

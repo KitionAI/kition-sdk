@@ -79,7 +79,7 @@ export function uiReadme(kitJson, { repository } = {}) {
     '',
     `You do not install this package by hand. [\`kition\`](${SDK_DOCS}/cli.md) installs it with the kit (\`kition kit install ${kit}\`, or \`npx @kition/cli kit install ${kit}\`), and \`kition gateway\` installs it the first time its page opens a ${info.name} file.`,
     '',
-    `To embed the editor in your own page, run \`npx -y @kition/cli kit export ${kit} --out kition\`: it writes this folder, \`${kit}-ui/\`, and beside it \`resources/\`, the fonts and other files the kits bring, which are not in this package. Host the two side by side on their own origin and mount it with [\`${README_EMBED_SPECIFIER}\`](https://www.npmjs.com/package/${README_EMBED_SPECIFIER.split('/').slice(0, 2).join('/')}): \`KitionEmbed.mount(element, { kit: { id: '${id}', url: 'https://kits.example.com/${kit}-ui/' }, file, storage, identity })\` ([the embed guide](${SDK_DOCS}/embed.md)).`,
+    `To embed the editor in your own page, run \`npx -y @kition/cli kit export ${kit} --out kition\`: it writes the editor's folder \`${kit}-ui/\`, of the version you have installed or else the newest, and beside it \`resources/\`, the fonts and other files the kits bring, which are not in this package. Host the two side by side on their own origin and mount it with [\`${README_EMBED_SPECIFIER}\`](https://www.npmjs.com/package/${README_EMBED_SPECIFIER.split('/').slice(0, 2).join('/')}): \`KitionEmbed.mount(element, { kit: { id: '${id}', url: 'https://kits.example.com/${kit}-ui/' }, file, storage, identity })\` ([the embed guide](${SDK_DOCS}/embed.md)).`,
     '',
     '## Formats',
     '',

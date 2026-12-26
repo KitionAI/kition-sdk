@@ -126,8 +126,10 @@ MAY carry `{ reason }` with a [Kit Process Protocol](kit-process-protocol.md) re
   the files kits bring (their fonts), once for every kit, ending in `/`: each
   is `<kind>/<sha256>.<extension>` there, and the `resources.lock.json` of the
   kit's package says which it may need (kition-sdk's
-  `docs/standards/kit-resources.md`). A host that cannot have a file now answers `503` with why as text, and the kit asks again later.
-  Without it the kit reads the `resources/` of its own package.
+  `docs/standards/kit-resources.md`). A host that cannot have a file now
+  answers `503` with why as text, and the kit asks again later. Without the
+  member the kit reads `resources/` in its own package, which a kit's
+  development build has and a published package does not.
 - `shortcuts` are the host's own; see `host/shortcut`. A host that opens a
   command palette with a key kits also use (Kition's Cmd+K, which Word,
   Slide, and Sheet use for links) names a second key for it here that no kit
@@ -255,7 +257,7 @@ so an agent edits the live document the person sees:
 | Method | Params | Result |
 | --- | --- | --- |
 | `ai/inspect` | `{ draft?, context?, part?, origin?, times? }` | `{ path, kit, dirty, revision, summary, details, diagnostics? }`; `diagnostics`, for an agent and only when there are any, the stored values the schema does not allow (A21a) |
-| `ai/commands` | `{ query, origin? }` | `[{ id, title, description, enabled, schema, shortcut?, moreShortcuts? }]` |
+| `ai/commands` | `{ query, origin? }` | `[{ id, title, description, enabled, mutates, schema, shortcut?, moreShortcuts? }]` |
 | `ai/run` | `{ steps: [{ command, params, context?, as? }], save, draft?, origin?, originLabel?, form?, times? }` | `{ completed: [{ command, changed, result, as?, id? }], saved }` |
 | `ai/preview` | `{ maxSize, draft? }` | `{ png: <base64> }`, at most `maxSize` pixels on the longer side |
 | `ai/takeOutput` | `{ output, max?, draft? }` | (capability `outputs`) `{ bytes }`, an ArrayBuffer: the next chunk of a file a run answered |
@@ -304,9 +306,12 @@ host's read is of the person's document, not the agent's draft), are refused
 with `-32602`. As for `ai/run`, only the host sends it, never for a model's
 or an agent's call (UI-H5).
 
-`ai/commands` with `origin: "system"` is the host's own list: every command of
+`ai/commands` with `origin: "system"` is the host's own list: the commands of
 the person's editor, those the kit offers no agent too, each with `shortcut`
 (the key its menu shows, `null` for none) and `moreShortcuts` when it has more.
+`query` narrows it as it does an agent's (an empty one lists all), a command
+the host hides (`ui.hide`, UI-C2) is not in it, and one that cannot run now or
+that the host disables is, with `enabled: false`.
 A host that takes the keys a kit left alone (a shortcut of its own pressed in
 the kit's frame) reads there which keys are the kit's: a kit leaves the key of a
 command that cannot run now alone too, and the host MUST NOT take it. An
@@ -602,8 +607,10 @@ for the host's locales; it falls back to `en-US`.
 
 - **UI-K1** The kit's UI, engine worker, WebAssembly, and assets are all in
   its package and load from the package's own location; its fonts and other
-  resources load from the folder `resources` of `ui/initialize` names. It loads
-  nothing else from the network. A picture the person pasted or dropped by
+  resources load from the folder `resources` of `ui/initialize` names, else
+  from its package. Beside those it reads from the network only the files the
+  host lends it, at the addresses the host gives (`document.lend`, link
+  handles). A picture the person pasted or dropped by
   its web address reaches it only through the host (`host/fetchImage`,
   section 7l).
 - **UI-K2** All file access goes through `host/read`, `host/stamp`,
