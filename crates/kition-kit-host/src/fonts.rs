@@ -602,9 +602,9 @@ mod tests {
         let folders = [first, second, root.path().join("nowhere")];
 
         let source = SystemFonts::with_folders(&folders).without_installed();
-        let families: Vec<_> = source.families().into_iter().map(|entry| (entry.font_family, entry.local_name)).collect();
-        let expected = [("Folder Body", None), ("Folder Other", None), ("Folder Title", Some("文件夹标题"))];
-        assert_eq!(families, expected.map(|(family, local)| (family.to_owned(), local.map(str::to_owned))));
+        let families: Vec<_> = source.families().into_iter().map(|entry| (entry.font_family, entry.local_names)).collect();
+        let expected = [("Folder Body", vec![]), ("Folder Other", vec![]), ("Folder Title", vec!["文件夹标题"])];
+        assert_eq!(families, expected.map(|(family, others)| (family.to_owned(), others.into_iter().map(str::to_owned).collect::<Vec<_>>())));
         assert_eq!(lent_for(&source, "文件夹标题", None), [("title.ttf".to_owned(), 400)]);
         assert_eq!(lent_for(&source, "folder body", Some(600)), [("Body.TTC".to_owned(), 700)]);
         assert_eq!(lent_for(&source, "Folder Text", None), [], "a font by its extension");

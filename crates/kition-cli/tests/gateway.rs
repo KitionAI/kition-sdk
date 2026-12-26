@@ -495,7 +495,7 @@ fn a_gateway_lends_the_fonts_of_the_folder_it_is_given() {
     let (at, token) = (format!("{}/api/v1/kits/fonts", gateway.url()), gateway.token());
 
     let (status, listed) = http("GET", &at, Some(&token), None);
-    assert_eq!((status, &listed["data"]), (200, &json!({ "fontFamilies": [{ "fontFamily": "Folder Title", "localName": "文件夹标题" }] })));
+    assert_eq!((status, &listed["data"]), (200, &json!({ "fontFamilies": [{ "fontFamily": "Folder Title", "localNames": ["文件夹标题"] }] })));
     let matched = |family: &str| {
         let uses = json!({ "fontFamilies": [{ "fontFamily": family }] });
         let (status, answer) = http("POST", &format!("{at}/match"), Some(&token), Some(&uses));
