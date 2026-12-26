@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-save-keeps-permissions
+feature: sdk.host.file-saves
+intent: >-
+  A save replaced the document by a new file with default permissions, so a private file became
+  readable by others, and did not wait for the bytes to reach the disk. On macOS and Linux a save keeps the
+  file's permissions; every save syncs before it replaces the file, and leaves no temporary file behind.
+layer: gate
+source: { kind: synthetic, from: crates/kition-kits-http/tests/security.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits-http, test: security, filter: a_save_keeps_the_permissions_of_the_file }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-25"

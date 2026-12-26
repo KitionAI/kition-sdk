@@ -2250,11 +2250,7 @@ impl KitManager {
                 FileWrite::Save { .. } => return Err(missing()),
             }
         }
-        let name = target.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let temporary = parent.join(format!(".{name}.kition-{}.tmp", std::process::id()));
-        let written = std::fs::write(&temporary, bytes).and_then(|()| std::fs::rename(&temporary, &target));
-        if let Err(error) = written {
-            let _ = std::fs::remove_file(&temporary);
+        if let Err(error) = crate::template_store::replace(&target, bytes) {
             return Err(KitError::Kit {
                 reason: Some(ErrorReason::IoError),
                 message: format!("could not save `{path}`: {}", error.kind()),

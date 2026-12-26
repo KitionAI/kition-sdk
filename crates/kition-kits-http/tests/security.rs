@@ -221,6 +221,30 @@ async fn a_foreign_host_or_origin_is_refused_before_routing() {
     assert!(same.header("access-control-allow-origin").is_none());
 }
 
+/// A save goes through a file of its own beside the document, which leaves nothing behind and does
+/// not change who may read the document.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_save_keeps_the_permissions_of_the_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fixture();
+    let note = f.root.join("art/note.mocktext");
+    for mode in [0o600, 0o664] {
+        std::fs::set_permissions(&note, std::fs::Permissions::from_mode(mode)).unwrap();
+        let uri = api("/kits/files?path=art/note.mocktext&document=art/note.mocktext");
+        let saved = request("PUT", &uri).header("content-type", "application/octet-stream").body(Body::from(format!("{mode:o}"))).unwrap();
+        assert_eq!(send(&f.app, saved).await.status, StatusCode::OK);
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), format!("{mode:o}"));
+        assert_eq!(std::fs::metadata(&note).unwrap().permissions().mode() & 0o777, mode);
+    }
+    let left: Vec<_> = std::fs::read_dir(f.root.join("art"))
+        .unwrap()
+        .filter_map(|entry| entry.unwrap().file_name().into_string().ok())
+        .filter(|name| name.contains(".kition-"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
 #[tokio::test]
 async fn file_routes_stay_inside_the_workspace() {
     let f = fixture();
