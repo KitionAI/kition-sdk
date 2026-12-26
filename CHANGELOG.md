@@ -31,6 +31,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   about 150 ms of each call on Doc.
 - The canvas maps a point left of or above the document, or of the canvas, like any other: a layer dragged past the
   picture's left edge is drawn where its frame is, and a zoom about a point there keeps it still.
+- `KitCanvasHandle.redraw()` draws a kit's marks again over the pixels the canvas has. A kit had no way to before a
+  pointer first came to the canvas.
 
 ## 0.2.2026122615
 

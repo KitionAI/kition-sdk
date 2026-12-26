@@ -2800,6 +2800,7 @@ features:
       - regressions/issue-reported-view-is-drawn-view
       - regressions/issue-view-reported-before-placed
       - regressions/issue-viewport-negative-coordinates
+      - regressions/issue-canvas-marks-before-pointer
     since: "2026-11-26"
   - id: sdk.editor.pages-by-hand
     title: "The editor keeps up with a hand on pages: an agent's read that changes nothing leaves the change counter (and the person's selection) alone; a Cmd shortcut the list calls disabled asks the engine while the list may be behind it; a tool's hover can answer its cursor; a wheel over HTML on the canvas scrolls the document; a key the page's body holds reaches the keyboard's home; the kit can say what Fit fits; the tool types are exported"
