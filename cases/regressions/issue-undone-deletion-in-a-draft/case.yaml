@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-undone-deletion-in-a-draft
+feature: sdk.model.draft-merge
+intent: >-
+  A deletion or a making of an object that an undo took back is none, for a draft's merge and for the others who edit.
+  A draft that deleted a record and took that back could not be handed in twice, and an editor who accepted one lost
+  what another editor wrote to the record meanwhile. Taking back the making of an object deleted the one that another
+  editor had made under the same id. Which operations belong together is said by the operation that takes one back and
+  is not guessed: an object made anew under the id is another one, and replaces it.
+layer: gate
+dimension: collab
+source: { kind: probe, from: "a draft and two editors on one ordered log, each deleting or making one record", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_draft_with_an_undone_deletion }
+  - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: an_accepted_draft_with_an_undone_deletion }
+  - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_pending_making_taken_back }
+  - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_pending_deletion_takes_another_editors_record }
+  - cargo-test: { package: kition-kdm, filter: "settled::tests::" }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 600

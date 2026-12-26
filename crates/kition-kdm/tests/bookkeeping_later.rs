@@ -1,6 +1,7 @@
 //! A bookkeeping field (`KitModel` M4d) is no content: the time a kit stamps on a record refuses
 //! no draft's merge, and only goes on, whoever's clock is slow and whoever undoes (data model 6.6,
-//! rules D3 and D8, L5, L6 and L8).
+//! rules D3 and D8, L5, L6 and L8). With it, what an undone deletion or making of an object is to a
+//! merge and to the other editors (D2, L6 and L8).
 
 mod common;
 
@@ -98,6 +99,16 @@ fn make(state: &mut KdmState, id: &ObjectId, updated: &str) {
     state.transact(&person(), |tx| tx.create_with_id("Record", id, given).map(|_| ())).expect("make");
 }
 
+/// Makes the table's first record, which was deleted, anew under its id.
+fn make_anew(state: &mut KdmState, table: &ObjectId, record: &ObjectId, title: &str, updated: &str) {
+    state
+        .transact(&person(), |tx| {
+            tx.create_with_id("Record", record, fields(json!({ "title": title, "notes": "", "updatedAt": updated })))?;
+            tx.list_insert(table, "records", 0, record)
+        })
+        .expect("make anew");
+}
+
 fn get(state: &KdmState, record: &ObjectId, field: &str) -> Value {
     state.get(record, field).expect("a field")
 }
@@ -117,6 +128,21 @@ fn merge(line: &mut KdmState, draft: &KdmState, base: &kition_kdm::Version) {
         line.redo().expect("redo");
         assert_eq!(line.state_json().expect("state"), merged);
     }
+}
+
+/// The state, the version and how many steps can be undone.
+fn all_of(state: &KdmState) -> (Vec<u8>, kition_kdm::Version, usize, usize) {
+    (state.snapshot().expect("snapshot"), state.version(), state.undo_depth(UndoScope::Person), state.undo_depth(UndoScope::Agent))
+}
+
+/// Merges `draft`, which was merged already, once more: nothing changes.
+fn merge_again(line: &mut KdmState, draft: &KdmState, base: &kition_kdm::Version) {
+    let held = all_of(line);
+    let changes = draft.export_changes(base).expect("export");
+    assert_eq!(line.merge_conflicts(&changes).expect("conflicts"), Vec::new());
+    let second = line.merge_changes(&changes, &agent()).expect("the second time");
+    assert!(second.objects.is_empty() && second.scope.is_none(), "{second:?}");
+    assert_eq!(all_of(line), held);
 }
 
 #[test]
@@ -317,12 +343,107 @@ fn a_draft_submitted_twice_changes_nothing_the_second_time() {
         assert!(!first.objects.is_empty());
         assert_eq!(get(&line, &records[1], "updatedAt"), written.max(AT_06));
         assert_eq!(get(&line, &id, "updatedAt"), written.max(AT_06));
-        let held = (line.snapshot().expect("snapshot"), line.version(), line.undo_depth(UndoScope::Person), line.undo_depth(UndoScope::Agent));
-        let second = line.merge_changes(&changes, &agent()).expect("the second time");
-        assert!(second.objects.is_empty() && second.scope.is_none(), "{second:?}");
-        let after = (line.snapshot().expect("snapshot"), line.version(), line.undo_depth(UndoScope::Person), line.undo_depth(UndoScope::Agent));
-        assert_eq!(after, held);
+        merge_again(&mut line, &draft, &base);
     }
+}
+
+/// An undone deletion in a draft is no deletion: what the document wrote to the record stays, and
+/// the draft can be handed in a second time, whatever else it did.
+#[test]
+fn a_draft_with_an_undone_deletion_merges_once_and_then_changes_nothing() {
+    let id = ObjectId::from_string("row-9");
+    for drafted in [None, Some(AT_06), Some(AT_08)] {
+        for more in [false, true] {
+            // Merged into the document the draft was made of, and into one that a person changed.
+            for changed in [false, true] {
+                let Document { mut line, table, records } = document();
+                let base = line.version();
+                let mut draft = line.fork(actor(2)).expect("fork");
+                remove(&mut draft, &table, &records[0]);
+                assert!(draft.undo().expect("undo").is_done());
+                if let Some(time) = drafted {
+                    write(&mut draft, &agent(), &records[0], "notes", "drafted", time);
+                }
+                if more {
+                    make(&mut draft, &id, AT_06);
+                    draft.transact(&agent(), |tx| tx.list_insert(&table, "records", 2, &id)).expect("insert");
+                    write(&mut draft, &agent(), &records[1], "notes", "drafted", AT_06);
+                }
+                if changed {
+                    write(&mut line, &person(), &records[0], "title", "written", AT_07);
+                }
+                merge(&mut line, &draft, &base);
+                assert_eq!(get(&line, &records[0], "title"), if changed { "written" } else { "record 0" });
+                assert_eq!(get(&line, &records[0], "notes"), if drafted.is_some() { "drafted" } else { "" });
+                let written = if changed { AT_07 } else { MADE };
+                assert_eq!(get(&line, &records[0], "updatedAt"), written.max(drafted.unwrap_or(MADE)));
+                let all: Vec<ObjectId> = records.iter().cloned().chain(more.then(|| id.clone())).collect();
+                assert_eq!(line.list(&table, "records").expect("records"), all);
+                merge_again(&mut line, &draft, &base);
+            }
+        }
+    }
+}
+
+/// A record the draft deleted and made anew under its id is another record: it has none of the old
+/// one's bookkeeping but what the document wrote meanwhile, which stays as over any later write.
+#[test]
+fn a_record_a_draft_made_anew_has_the_bookkeeping_it_was_made_with() {
+    for written in [None, Some(AT_07)] {
+        let Document { mut line, table, records } = document();
+        let record = &records[0];
+        let keep = |tx: &mut Tx<'_>, who: &str, first: i64| {
+            tx.set(record, "editor", json!({ "name": who }))?;
+            tx.map_set(record, "seen", "first", json!(first))
+        };
+        line.transact(&person(), |tx| {
+            keep(tx, "old", 1)?;
+            tx.text_insert(record, "log", 0, "old")?;
+            tx.map_set(record, "seen", "second", json!(2))
+        })
+        .expect("before the draft");
+        let base = line.version();
+        let mut draft = line.fork(actor(2)).expect("fork");
+        remove(&mut draft, &table, record);
+        make_anew(&mut draft, &table, record, "anew", AT_06);
+        draft.transact(&agent(), |tx| tx.map_set(record, "seen", "third", json!(3))).expect("seen");
+        if let Some(time) = written {
+            line.transact(&person(), |tx| {
+                tx.stamp(record, "updatedAt", json!(time))?;
+                keep(tx, "new", 5)
+            })
+            .expect("stamp");
+        }
+        write(&mut line, &person(), &records[1], "title", "written", AT_07);
+        merge(&mut line, &draft, &base);
+        assert_eq!((get(&line, record, "title"), line.text(record, "log").expect("text")), (json!("anew"), String::new()));
+        assert_eq!(get(&line, record, "updatedAt"), written.unwrap_or(AT_06));
+        assert_eq!(get(&line, record, "editor"), if written.is_some() { json!({ "name": "new" }) } else { Value::Null });
+        let mut seen = vec![("third".to_owned(), json!(3))];
+        if written.is_some() {
+            seen.insert(0, ("first".to_owned(), json!(5)));
+        }
+        assert_eq!(line.map_entries(record, "seen").expect("seen"), seen);
+        assert_eq!(line.list(&table, "records").expect("records"), records);
+    }
+}
+
+/// The document deleted the record too: the one the draft made anew is made.
+#[test]
+fn a_record_a_draft_made_anew_is_there_where_the_document_deleted_the_old_one() {
+    let id = ObjectId::from_string("row-9");
+    let Document { mut line, .. } = document();
+    make(&mut line, &id, AT_05);
+    let base = line.version();
+    let mut draft = line.fork(actor(2)).expect("fork");
+    write(&mut draft, &agent(), &id, "title", "written before", AT_06);
+    draft.transact(&agent(), |tx| tx.delete(&id)).expect("delete");
+    make(&mut draft, &id, AT_07);
+    write(&mut draft, &agent(), &id, "notes", "drafted", AT_08);
+    line.transact(&person(), |tx| tx.delete(&id)).expect("delete");
+    merge(&mut line, &draft, &base);
+    assert_eq!((get(&line, &id, "title"), get(&line, &id, "notes")), (json!("made"), json!("drafted")));
+    assert_eq!(get(&line, &id, "updatedAt"), AT_08);
 }
 
 /// Ann and Bob, whose clock is slow, on one ordered log.
@@ -483,6 +604,185 @@ fn a_pending_deletion_taken_back_leaves_another_editors_deletion() {
     assert_eq!(get(&session.ann, &records[1], "notes"), "Bob's");
 }
 
+/// Bob makes a record under an id Ann used too, and takes that back before her record reaches him:
+/// hers stays, with what she wrote to it.
+#[test]
+fn a_pending_making_taken_back_leaves_another_editors_record() {
+    let id = ObjectId::from_string("row-9");
+    for (ann, bob) in [(AT_05, AT_08), (AT_08, AT_05)] {
+        for placed in [false, true] {
+            let Document { line, table, records } = document();
+            let mut session = Session::new(&line);
+            let put = |state: &mut KdmState| {
+                if placed {
+                    state.transact(&person(), |tx| tx.list_insert(&table, "records", 2, &id)).expect("insert");
+                }
+            };
+            make(&mut session.ann, &id, ann);
+            put(&mut session.ann);
+            write(&mut session.ann, &person(), &id, "notes", "Ann's", AT_06);
+            make(&mut session.bob, &id, bob);
+            put(&mut session.bob);
+            while session.bob.undo().expect("undo").is_done() {}
+            assert!(!session.bob.exists(&id));
+            write(&mut session.bob, &person(), &records[1], "notes", "Bob's", AT_06);
+
+            session.submit(true);
+            let is_anns = |state: &KdmState| {
+                assert_eq!((get(state, &id, "title"), get(state, &id, "notes")), (json!("made"), json!("Ann's")));
+                assert_eq!(get(state, &id, "updatedAt"), AT_08);
+                let all: Vec<ObjectId> = records.iter().cloned().chain(placed.then(|| id.clone())).collect();
+                assert_eq!(state.list(&table, "records").expect("records"), all);
+            };
+            is_anns(&session.bob);
+            session.submit(false);
+            session.assert_agreed();
+            is_anns(&session.ann);
+        }
+    }
+}
+
+/// Only an undo leaves another editor's record: a deletion Bob means takes it, and one he makes
+/// anew replaces it.
+#[test]
+fn a_pending_deletion_takes_another_editors_record_and_a_new_one_replaces_it() {
+    let id = ObjectId::from_string("row-9");
+    let Document { line, .. } = document();
+    let mut session = Session::new(&line);
+    make(&mut session.ann, &id, AT_05);
+    make(&mut session.bob, &id, AT_05);
+    session.bob.transact(&person(), |tx| tx.delete(&id)).expect("delete");
+    session.submit(true);
+    assert!(!session.bob.exists(&id));
+    session.submit(false);
+    session.assert_agreed();
+
+    // Bob's new record under the old one's id, while Ann writes to the old one: what he made it
+    // with, but her later time.
+    let Document { mut line, table, records } = document();
+    let record = &records[0];
+    line.transact(&person(), |tx| {
+        tx.set(record, "editor", json!({ "name": "old" }))?;
+        tx.map_set(record, "seen", "first", json!(1))
+    })
+    .expect("before");
+    let mut session = Session::new(&line);
+    remove(&mut session.bob, &table, record);
+    make_anew(&mut session.bob, &table, record, "anew", AT_06);
+    write(&mut session.ann, &person(), record, "notes", "Ann's", AT_07);
+    session.submit(true);
+    let is_bobs = |state: &KdmState| {
+        assert_eq!((get(state, record, "title"), get(state, record, "notes")), (json!("anew"), json!("")));
+        assert_eq!((get(state, record, "updatedAt"), get(state, record, "editor")), (json!(AT_07), Value::Null));
+        assert_eq!(state.map_entries(record, "seen").expect("seen"), Vec::new());
+    };
+    is_bobs(&session.bob);
+    session.submit(false);
+    session.assert_agreed();
+    is_bobs(&session.ann);
+}
+
+/// Bob accepts a draft that deleted a record and took that back, before Ann's change to the record
+/// reaches him: hers stays, whether or not another undo of his waits too, and also when he takes
+/// the draft back later.
+#[test]
+fn an_accepted_draft_with_an_undone_deletion_keeps_what_another_editor_wrote_meanwhile() {
+    for undo_waits in [false, true] {
+        let Document { line, table, records } = document();
+        let record = &records[0];
+        let mut session = Session::new(&line);
+        let base = session.bob.version();
+        let mut draft = session.bob.fork(actor(5)).expect("fork");
+        remove(&mut draft, &table, record);
+        assert!(draft.undo().expect("undo").is_done());
+        write(&mut draft, &agent(), &records[1], "notes", "drafted", AT_06);
+        session.bob.merge_changes(&draft.export_changes(&base).expect("export"), &agent()).expect("merge");
+        if undo_waits {
+            write(&mut session.bob, &person(), &records[1], "title", "Bob's", AT_06);
+            assert!(session.bob.undo().expect("undo").is_done());
+        }
+        write(&mut session.ann, &person(), record, "title", "Ann's", AT_07);
+        session.submit(true);
+        let is_anns = |state: &KdmState, title: &str, time: &str| {
+            assert_eq!((get(state, record, "title"), get(state, record, "updatedAt")), (json!(title), json!(time)));
+            assert_eq!(state.list(&table, "records").expect("records"), records);
+        };
+        is_anns(&session.bob, "Ann's", AT_07);
+        assert_eq!(get(&session.bob, &records[1], "notes"), "drafted");
+        session.submit(false);
+        session.assert_agreed();
+        is_anns(&session.ann, "Ann's", AT_07);
+
+        write(&mut session.ann, &person(), record, "title", "Ann's again", AT_08);
+        session.submit(true);
+        assert!(session.bob.undo().expect("undo").is_done());
+        assert_eq!(get(&session.bob, &records[1], "notes"), "");
+        is_anns(&session.bob, "Ann's again", AT_08);
+        session.submit(false);
+        session.assert_agreed();
+    }
+}
+
+/// While others edit, no write takes a time back that the editor has already: not one a kit makes
+/// with `set`, by key of a map, in its repair or by accepting a draft. In a file nobody else edits
+/// they write what they say.
+#[test]
+fn a_write_of_ones_own_takes_no_time_back_while_others_edit() {
+    let Document { mut line, records, .. } = document();
+    let record = &records[0];
+    let earlier = |tx: &mut Tx<'_>| {
+        tx.set(record, "updatedAt", json!(MADE))?;
+        tx.map_set(record, "seen", "rows", json!(3))?;
+        tx.map_delete(record, "seen", "columns")?;
+        tx.set(record, "editor", json!({ "name": "earlier" }))
+    };
+    let later = |tx: &mut Tx<'_>| {
+        tx.set(record, "updatedAt", json!(AT_07))?;
+        tx.map_set(record, "seen", "rows", json!(5))?;
+        tx.map_set(record, "seen", "columns", json!(5))
+    };
+    let times = |state: &KdmState| (get(state, record, "updatedAt"), state.map_entries(record, "seen").expect("seen"));
+    let last = (json!(AT_07), vec![("columns".to_owned(), json!(5)), ("rows".to_owned(), json!(5))]);
+
+    let mut session = Session::new(&line);
+    session.ann.transact(&person(), later).expect("later");
+    session.submit(true);
+    // Bob has her times; a value with no order is written.
+    session.bob.transact(&person(), earlier).expect("earlier");
+    assert_eq!((times(&session.bob), get(&session.bob, record, "editor")), (last.clone(), json!({ "name": "earlier" })));
+    // Read back in the transaction, they are what it leaves.
+    let read = session.bob.transact(&person(), |tx| {
+        earlier(tx)?;
+        Ok((tx.get(record, "updatedAt")?, tx.map_get(record, "seen", "rows")?, tx.map_get(record, "seen", "columns")?))
+    });
+    assert_eq!(read.expect("read"), (json!(AT_07), json!(5), json!(5)));
+    session.submit(false);
+    session.assert_agreed();
+
+    // His draft wrote them where nobody else edits, and is accepted here.
+    let base = session.bob.version();
+    let mut draft = session.bob.fork(actor(5)).expect("fork");
+    draft.transact(&agent(), earlier).expect("earlier");
+    write(&mut draft, &agent(), record, "notes", "drafted", BEHIND_06);
+    assert_eq!(get(&draft, record, "updatedAt"), BEHIND_06);
+    session.bob.merge_changes(&draft.export_changes(&base).expect("export"), &agent()).expect("merge");
+    assert_eq!((times(&session.bob), get(&session.bob, record, "notes")), (last.clone(), json!("drafted")));
+    // The kit's repair of his change, when Ann's next one comes under it.
+    write(&mut session.ann, &person(), &records[1], "title", "Ann's", AT_08);
+    session.seq += 1;
+    let batch = session.ann.export_live().expect("export");
+    session.ann.accept_live(session.seq, &batch).expect("accept");
+    session.bob.receive_live_repaired(session.seq, &batch, |tx, _| earlier(tx)).expect("receive");
+    session.replay.import_changes(&batch).expect("replay");
+    assert_eq!(times(&session.bob), last);
+    session.submit(false);
+    session.assert_agreed();
+
+    line.transact(&person(), later).expect("later");
+    line.transact(&person(), earlier).expect("earlier");
+    assert_eq!(times(&line), (json!(MADE), vec![("rows".to_owned(), json!(3))]));
+}
+
 /// Two editors make one record at two times: the later one stays for both.
 #[test]
 fn a_record_two_editors_made_has_the_later_time() {
@@ -521,8 +821,9 @@ fn a_value_that_is_no_time_does_not_come_back_over_a_time() {
     assert!(session.ann.undo().expect("undo").is_done());
     assert_eq!((get(&session.ann, record, "title"), get(&session.ann, record, "updatedAt")), (json!("record 0"), json!(AT_07)));
     session.submit(true);
-    // A word written past `stamp`, over a time that is agreed before it.
+    // Nor does a word written with `set`.
     session.bob.transact(&person(), |tx| tx.set(record, "updatedAt", json!("unknown"))).expect("a word");
+    assert_eq!(get(&session.bob, record, "updatedAt"), AT_07);
     write(&mut session.bob, &person(), &records[1], "notes", "Bob's", AT_07);
     stamp(&mut session.ann, record, AT_08);
     session.submit(true);

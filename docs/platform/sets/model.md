@@ -129,7 +129,7 @@ A kit on the KDM ships `model/schema.json`:
   takes a time back. So such a number only grows, and after a stamp from a clock
   that is fast the writes of the others do not move the time until their clocks
   have passed it. A kit writes such a field with `Tx::stamp`, which leaves a
-  later one as it is. The KDM stamps nothing by itself: in live editing a kit
+  later one as it is, and so does `Tx::set` in live editing. The KDM stamps nothing by itself: in live editing a kit
   that wants the time of an undo or a redo stamps it as a write of its own.
   Outside live editing an undo gives back the state before the step, the stamp
   included. Every change set an

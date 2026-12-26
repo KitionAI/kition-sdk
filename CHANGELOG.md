@@ -44,9 +44,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A draft merges after a person changed another field of the same object, where the kit stamps the object's last
   change (`updatedAt`, a field its schema declares `bookkeeping`): the later time stays. The two times refused the
   whole draft. While several people edit, a slow clock or an undo no longer takes such a time back, and a kit that
-  stamps with `Tx::stamp` writes none over a later one.
+  stamps with `Tx::stamp` writes none over a later one. An agent's draft can delete a record and take that back: what
+  a person wrote to it meanwhile stays, and the draft can be handed in twice. It was refused, or took the record back
+  to what it was.
 - Undoing a deletion while several people edit gives back the object with what the others wrote to it before the
-  deletion was agreed, and does not bring back one that another person deleted first.
+  deletion was agreed, and does not bring back one that another person deleted first. Undoing the making of an object
+  leaves one that another person made under the same id.
 - A kit's file that carries its recordings, pictures or meshes itself can be saved again without compressing them
   again while its document is open: `kition-container`'s `Format::write_over` takes the packed bytes of the assets that
   did not change from what the last save wrote. The first save after an open compresses all of them, as every save did

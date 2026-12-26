@@ -3,12 +3,13 @@
 //! while others edit never take it back.
 
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 
 use serde_json::Value;
 
 use crate::schema::ValueFormat;
-use crate::store::op::Op;
-use crate::store::scalar::Scalar;
+use crate::store::op::{Name, Op};
+use crate::store::scalar::{Entries, Key, Scalar};
 use crate::store::{Field, Object, Store};
 use crate::{ObjectId, Schema};
 
@@ -76,24 +77,111 @@ pub(crate) fn goes_back(store: &Store, schema: &Schema, op: &Op) -> bool {
     is_before(value.unwrap_or(&Value::Null), &held.to_value())
 }
 
-/// The bookkeeping values that object `id` is made with, as writes of their own. (A text has no
+/// Whether a write of `value` stays where another side left `now` in place of `was`, the value
+/// before both (`null`: none), as rule D3 has it for a bookkeeping field: the only change stays,
+/// and of two the later one.
+pub(crate) fn stays(was: &Value, now: &Value, value: &Value) -> bool {
+    if was == now { value != now } else { value != was && is_before(now, value) }
+}
+
+/// The value of a register, or of key `key` of a map (`null`: none).
+fn value_in(object: &Object, field: &str, key: Option<&str>) -> Value {
+    match (object.get(field), key) {
+        (Some(Field::Value(value)), None) => value.to_value(),
+        (Some(Field::Map(entries)), Some(key)) => entries.get_text(key).map_or(Value::Null, Scalar::to_value),
+        _ => Value::Null,
+    }
+}
+
+/// The bookkeeping values that object `id` is made with, as writes of their own. One made anew
+/// under the id of the object `was` takes out what that one had and it has not. (A text has no
 /// order and is no such value.)
-pub(crate) fn as_writes(id: &ObjectId, object: &Object, schema: &Schema) -> Vec<Op> {
+pub(crate) fn as_writes(id: &ObjectId, object: &Object, was: Option<&Object>, schema: &Schema) -> Vec<Op> {
+    let set = |field: &Name, value: Value| Op::Set { id: id.clone(), field: field.clone(), value, was: Value::Null };
+    let map_set = |field: &Name, key: String, value: Option<Value>| Op::MapSet { id: id.clone(), field: field.clone(), key, value, was: None };
     let mut out = Vec::new();
     for (name, field) in object.fields().filter(|(name, _)| schema.is_bookkeeping(object.ty(), name)) {
         match field {
-            Field::Value(value) => out.push(Op::Set { id: id.clone(), field: name.clone(), value: value.to_value(), was: Value::Null }),
-            Field::Map(entries) => out.extend(entries.iter().map(|(key, value)| Op::MapSet {
-                id: id.clone(),
-                field: name.clone(),
-                key: key.to_text(),
-                value: Some(value.to_value()),
-                was: None,
-            })),
+            Field::Value(value) => out.push(set(name, value.to_value())),
+            Field::Map(entries) => out.extend(entries.iter().map(|(key, value)| map_set(name, key.to_text(), Some(value.to_value())))),
+            _ => {}
+        }
+    }
+    let Some(was) = was else { return out };
+    for (name, field) in was.fields().filter(|(name, _)| schema.is_bookkeeping(was.ty(), name)) {
+        match field {
+            Field::Value(_) if object.get(name).is_none() => out.push(set(name, Value::Null)),
+            Field::Map(entries) => {
+                let left = |key: &str| matches!(object.get(name), Some(Field::Map(kept)) if kept.get_text(key).is_some());
+                out.extend(entries.iter().map(|(key, _)| key.to_text()).filter(|key| !left(key)).map(|key| map_set(name, key, None)));
+            }
             _ => {}
         }
     }
     out
+}
+
+/// `object`, which a side deleted and made anew under its id, with the bookkeeping fields the other
+/// side has the object with now (`held`); the first side's writes to them ([`as_writes`]) follow
+/// it. A text the other side did not change (`was` is the object before both) stays the first
+/// side's, whose edits count in it.
+pub(crate) fn stamped_as(mut object: Object, held: &Object, was: &Object, schema: &Schema) -> Object {
+    let names: BTreeSet<Name> =
+        object.fields().chain(held.fields()).filter(|(name, _)| schema.is_bookkeeping(object.ty(), name)).map(|(name, _)| name.clone()).collect();
+    for name in names {
+        let now = held.get(&name);
+        let text = matches!(object.get(&name).or(now), Some(Field::Text(_)));
+        if text && was.get(&name) == now {
+            continue;
+        }
+        object.put(name, now.cloned().unwrap_or(Field::Value(Scalar::Null)));
+    }
+    object
+}
+
+/// `object`, made anew under the id of one its author deleted while others edit: `was` is that one
+/// as its author had it, and `now` as the deletion took it. What others wrote meanwhile to a
+/// bookkeeping field stays as over any write of the author's ([`stays`], rule L5); the rest is as
+/// the object was made.
+pub(crate) fn made_anew(mut object: Object, was: &Object, now: &Object, schema: &Schema) -> Object {
+    if was == now || was.ty() != object.ty() {
+        return object;
+    }
+    let names: BTreeSet<Name> = object
+        .fields()
+        .chain(was.fields())
+        .chain(now.fields())
+        .filter(|(name, _)| schema.is_bookkeeping(now.ty(), name))
+        .map(|(name, _)| name.clone())
+        .collect();
+    for name in names {
+        let held = [object.get(&name), was.get(&name), now.get(&name)];
+        if was.get(&name) == now.get(&name) {
+            continue;
+        }
+        let of = |key: Option<&str>| {
+            let (then, others, own) = (value_in(was, &name, key), value_in(now, &name, key), value_in(&object, &name, key));
+            Scalar::from_value(if stays(&then, &others, &own) { own } else { others })
+        };
+        let field = if held.iter().any(|field| matches!(field, Some(Field::Text(_)))) {
+            now.get(&name).cloned().unwrap_or(Field::Value(Scalar::Null))
+        } else if held.iter().any(|field| matches!(field, Some(Field::Map(_)))) {
+            let keys = held.iter().filter_map(|field| if let Some(Field::Map(entries)) = field { Some(entries) } else { None });
+            let keys: BTreeSet<String> = keys.flat_map(|entries| entries.iter().map(|(key, _)| key.to_text())).collect();
+            let mut entries = Entries::default();
+            for key in keys {
+                let value = of(Some(key.as_str()));
+                if !value.is_null() {
+                    entries.insert(Key::new(&key), value);
+                }
+            }
+            Field::Map(Box::new(entries))
+        } else {
+            Field::Value(of(None))
+        };
+        object.put(name, field);
+    }
+    object
 }
 
 /// The bookkeeping values of `made`, what another writer made object `id` as, that are later than
@@ -102,7 +190,7 @@ pub(crate) fn later_writes(id: &ObjectId, held: &Object, made: &Object, schema: 
     if held.ty() != made.ty() {
         return Vec::new();
     }
-    let mut writes = as_writes(id, made, schema);
+    let mut writes = as_writes(id, made, None, schema);
     writes.retain(|op| match op {
         Op::Set { field, value, .. } => match held.get(field) {
             Some(Field::Value(held)) => is_before(&held.to_value(), value),

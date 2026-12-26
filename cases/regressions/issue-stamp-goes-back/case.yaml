@@ -18,6 +18,7 @@ steps:
   - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_record_two_editors_made }
   - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_value_that_is_no_time_does_not_come_back }
   - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_stamp_is_written_unless }
+  - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_write_of_ones_own }
   - cargo-test: { package: kition-kdm, filter: "stamp::tests::" }
 expected:
   - { actual: "out:exit", compare: exit, value: 0 }
