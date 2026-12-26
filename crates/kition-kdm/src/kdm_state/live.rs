@@ -230,6 +230,16 @@ impl KdmState {
             }
             let mut applied = Vec::new();
             let mut personal_writes = Vec::new();
+            // A step given up is given up again here: what lies under it may have come only now,
+            // and an agreed value over it stays.
+            let given_up =
+                if entry.taken_back { next.logged(entry.cancels.iter().filter_map(|seq| new_seq(*seq, live.agreed, &rewritten))) } else { None };
+            let ops = if let Some(own) = given_up {
+                applied = next.take_out_of_state(&own).0;
+                Vec::new()
+            } else {
+                ops
+            };
             for op in ops {
                 for op in replayed(op, &next.store, &next.schema, &mut lives, makes) {
                     next.promote_live_children(&op, &mut applied)?;
@@ -274,6 +284,7 @@ impl KdmState {
             let at = next.commit(&entry.origin, ops.clone(), entry.schema_version, cancels);
             if let Some(rebased) = next.log.entries.back_mut() {
                 rebased.actor = entry.actor;
+                rebased.taken_back = entry.taken_back;
             }
             for (index, write) in personal_writes {
                 if let Some(slot) = Arc::make_mut(&mut ops.ops).get_mut(index) {

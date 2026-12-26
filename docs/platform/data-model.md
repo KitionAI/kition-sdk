@@ -2,7 +2,7 @@
 layer: architecture
 summary: The Kit Data Model explained: objects and field kinds, schema, transactions and changes, undo per author, drafts, live history, storage, performance rules.
 read-when: You change kition-kdm or a kit's schema, transactions, undo, drafts or history and need the reasoning and the D, L and P rules behind them.
-rules: D1-D9, L1-L10, P1-P5
+rules: D1-D9, L1-L11, P1-P5
 deeper: sets/model.md, undo-across-remote-edits.md, data-architecture.md
 ---
 
@@ -663,6 +663,7 @@ A batch uses the ordinary KDM change-list encoding and can contain several trans
 | L8 | Within each undo scope the acknowledged submission is a step, including when the acknowledgement divides a typing group. Undo carries its inverse over later edits. Removed characters and occurrences have nothing left to delete. If the whole step has no surviving effect, that call consumes the step and leaves the next one for a later call. Undo restores the register value or map entry the author saw immediately before writing, including an absent key, except where that would take a bookkeeping field back in time (L5). Taking back a deletion gives back the object the deletion took on the agreed line, with what others wrote to it before the deletion there. For a mark it restores the prior value of that mark key on each surviving character of the authored range. This applies even if another editor has since overwritten the property. Redo inverts the actual undo. Both append local changes for ordinary submission. |
 | L9 | Once the suffix is fully acknowledged the screen has the agreed lineage and version. Its snapshot bytes equal replay on a KDM state that only imported the log. Ordinary drafts use D1–D9. |
 | L10 | A kit can derive ordered row and column moves from the transactions in the exact live export. The host keeps the optional list with that batch and moves the other sessions’ range leases when it accepts it (Kit UI rules UI-RL5–UI-RL7). |
+| L11 | `take_back_step` (E14b) is not an Undo: the document is then as if the step had not been, for every other editor's change this KDM state has, and for those that come while the taking back is pending. A register, a map entry or a character's mark that someone else wrote since the step keeps that value. One whose agreed value came under the step (L5) shows the agreed value, not the one the author saw. A pending taking back is made again over each agreed batch. |
 
 For example, two editors both see `old` and write `remote` and `local`, agreed in that order.
 The second writer's Undo restores `old` and its Redo restores `local`. The first writer can

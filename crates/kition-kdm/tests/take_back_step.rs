@@ -2,8 +2,10 @@
 //! drag): `KdmState::undo_step` numbers it, and `KdmState::take_back_step` takes back that step and
 //! no other, without leaving it to redo (case regressions/issue-live-step-replaced-at-once).
 
-use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, UndoScope};
-use serde_json::json;
+use std::sync::Arc;
+
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, UndoScope};
+use serde_json::{Value, json};
 
 mod common;
 use common::{fields, person, schema};
@@ -179,4 +181,169 @@ fn a_number_is_never_given_twice() {
     assert!(kdm_state.undo_step(PERSON) > before);
     assert!(!kdm_state.take_back_step(PERSON, before).unwrap());
     assert_eq!(kdm_state.get(&page, "title").unwrap(), json!("live"));
+}
+
+/// Two editors of one document, and the objects whose title, cell `k` and marked label they both
+/// write.
+struct Both {
+    mine: KdmState,
+    peer: KdmState,
+    page: ObjectId,
+    sheet: ObjectId,
+    shape: ObjectId,
+}
+
+fn both() -> Both {
+    let mut schema: Value = serde_json::from_str(include_str!("fixtures/test-schema.json")).unwrap();
+    schema["types"]["Shape"]["fields"]["label"]["marks"] = json!({ "color": { "expand": "none" } });
+    let schema = Arc::new(Schema::parse(&schema.to_string()).unwrap());
+    let (line, (page, sheet, shape)) = KdmState::create_with(schema, DocId::new(), actor(1), &Origin::system("import"), |tx| {
+        let page = tx.create("Page", fields(json!({ "title": "before" })))?;
+        let sheet = tx.create("Sheet", fields(json!({})))?;
+        tx.map_set(&sheet, "cells", "k", json!("before"))?;
+        let shape = tx.create("Shape", fields(json!({ "kind": "rect", "x": 0, "y": 0 })))?;
+        tx.text_insert(&shape, "label", 0, "abcd")?;
+        tx.text_mark(&shape, "label", 0, 4, "color", json!("before"))?;
+        Ok((page, sheet, shape))
+    })
+    .unwrap();
+    let editor = |id: u64| {
+        let mut kdm_state = line.fork(actor(id)).unwrap();
+        kdm_state.start_live(0).unwrap();
+        kdm_state
+    };
+    Both { mine: editor(2), peer: editor(3), page, sheet, shape }
+}
+
+impl Both {
+    /// Writes `value` to the title, to the cell and as the mark of the label's characters 1 and 2.
+    fn write(&mut self, by_me: bool, value: &str) -> u64 {
+        let Self { mine, peer, page, sheet, shape } = self;
+        let kdm_state = if by_me { mine } else { peer };
+        kdm_state
+            .transact(&person(), |tx| {
+                tx.set(page, "title", json!(value))?;
+                tx.map_set(sheet, "cells", "k", json!(value))?;
+                tx.text_mark(shape, "label", 1, 3, "color", json!(value))
+            })
+            .unwrap();
+        kdm_state.undo_step(PERSON)
+    }
+
+    fn values(&self, kdm_state: &KdmState) -> (Value, Value, Vec<(String, Value)>) {
+        let marks = kdm_state.text_delta(&self.shape, "label").unwrap();
+        let marks = marks.into_iter().map(|run| (run.insert, run.attributes.get("color").cloned().unwrap_or(Value::Null))).collect();
+        (kdm_state.get(&self.page, "title").unwrap(), kdm_state.map_get(&self.sheet, "cells", "k").unwrap(), marks)
+    }
+
+    fn assert_mine(&self, value: &str, when: &str) {
+        assert_eq!(self.values(&self.mine), written(value), "{when}");
+    }
+
+    /// The server agrees to what is still pending of mine, and both editors hold the same document.
+    fn converge(&mut self, seq: u64, value: &str, when: &str) {
+        let pending: Value = serde_json::from_slice(&self.mine.export_live().unwrap()).unwrap();
+        if !pending["changes"].as_array().unwrap().is_empty() {
+            submit(&mut self.mine, &mut self.peer, seq);
+        }
+        self.assert_mine(value, when);
+        assert_eq!(self.mine.snapshot().unwrap(), self.peer.snapshot().unwrap(), "{when}");
+    }
+}
+
+fn written(value: &str) -> (Value, Value, Vec<(String, Value)>) {
+    let marks = if value == "before" {
+        vec![("abcd".to_owned(), json!("before"))]
+    } else {
+        vec![("a".to_owned(), json!("before")), ("bc".to_owned(), json!(value)), ("d".to_owned(), json!("before"))]
+    };
+    (json!(value), json!(value), marks)
+}
+
+#[test]
+fn in_live_editing_a_value_of_another_editor_stays_when_the_step_is_taken_back() {
+    for order in
+        ["agreed before theirs", "agreed after theirs", "pending over theirs", "agreed before theirs, taken back first", "pending, taken back first"]
+    {
+        let mut both = both();
+        let step = both.write(true, "mine");
+        if order.starts_with("agreed before") {
+            submit(&mut both.mine, &mut both.peer, 1);
+        }
+        let first = order.ends_with("taken back first");
+        if first {
+            assert!(both.mine.take_back_step(PERSON, step).unwrap(), "{order}");
+            both.assert_mine("before", order);
+        }
+        both.write(false, "theirs");
+        let next = if order.starts_with("agreed before") { 2 } else { 1 };
+        submit(&mut both.peer, &mut both.mine, next);
+        if order.starts_with("agreed after") {
+            submit(&mut both.mine, &mut both.peer, 2);
+        }
+        if !first {
+            // Written after theirs, mine is what the document shows until it is given up.
+            both.assert_mine(if order.starts_with("agreed before") { "theirs" } else { "mine" }, order);
+            assert!(both.mine.take_back_step(PERSON, step).unwrap(), "{order}");
+        }
+        both.assert_mine("theirs", order);
+        assert!(!both.mine.can_undo() && !both.mine.can_redo(), "{order}");
+        both.converge(if order.starts_with("agreed after") { 3 } else { next + 1 }, "theirs", order);
+    }
+}
+
+#[test]
+fn in_live_editing_a_value_that_comes_during_a_preview_is_there_when_it_ends() {
+    let mut both = both();
+    // Each value of the dialog takes the last one's place, with nothing agreed to yet.
+    let mut step = both.write(true, "first");
+    for value in ["second", "third"] {
+        assert!(both.mine.take_back_step(PERSON, step).unwrap());
+        step = both.write(true, value);
+    }
+    both.write(false, "theirs");
+    submit(&mut both.peer, &mut both.mine, 1);
+    both.assert_mine("third", "the preview goes on");
+    // One more value, then Cancel.
+    assert!(both.mine.take_back_step(PERSON, step).unwrap());
+    step = both.write(true, "fourth");
+    assert!(both.mine.take_back_step(PERSON, step).unwrap());
+    both.assert_mine("theirs", "the preview was given up");
+    assert!(!both.mine.can_undo() && !both.mine.can_redo());
+    both.converge(2, "theirs", "all agreed");
+}
+
+#[test]
+fn a_mark_another_editor_wrote_over_a_part_of_the_step_stays_there() {
+    let Both { mut mine, mut peer, shape, .. } = both();
+    mine.transact(&person(), |tx| tx.text_mark(&shape, "label", 0, 4, "color", json!("mine"))).unwrap();
+    let step = mine.undo_step(PERSON);
+    submit(&mut mine, &mut peer, 1);
+    peer.transact(&person(), |tx| {
+        tx.text_insert(&shape, "label", 0, "+")?;
+        tx.text_mark(&shape, "label", 3, 5, "color", json!("theirs"))
+    })
+    .unwrap();
+    submit(&mut peer, &mut mine, 2);
+    assert!(mine.take_back_step(PERSON, step).unwrap());
+    let marks = |kdm_state: &KdmState| {
+        let runs = kdm_state.text_delta(&shape, "label").unwrap();
+        runs.into_iter().filter(|run| run.insert != "+").map(|run| (run.insert, run.attributes.get("color").cloned())).collect::<Vec<_>>()
+    };
+    assert_eq!(marks(&mine), vec![("ab".to_owned(), Some(json!("before"))), ("cd".to_owned(), Some(json!("theirs")))]);
+    submit(&mut mine, &mut peer, 3);
+    assert_eq!(mine.snapshot().unwrap(), peer.snapshot().unwrap());
+}
+
+/// The person's Undo is not that: it puts back what the author saw (rule L8).
+#[test]
+fn an_undo_in_live_editing_still_puts_back_what_the_author_saw() {
+    let mut both = both();
+    both.write(true, "mine");
+    submit(&mut both.mine, &mut both.peer, 1);
+    both.write(false, "theirs");
+    submit(&mut both.peer, &mut both.mine, 2);
+    assert!(both.mine.undo().unwrap().is_done());
+    both.assert_mine("before", "undone");
+    both.converge(3, "before", "undone and agreed");
 }

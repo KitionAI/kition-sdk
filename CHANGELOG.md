@@ -198,7 +198,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   With Undo and the command sent one after the other, a scroll between them drew the document without either. The
   engine says which step is the person's last: `KitDocument::undo_step` and `take_back_step` (engine contract E14b),
   answered by `KitSession` and `KdmState` for a kit whose history is its KDM state's, and checked by
-  `kition_kit::testing::check_take_back`.
+  `kition_kit::testing::check_take_back`. With several editors on one document it keeps what another one wrote over
+  the step, before or after it, a mark on a part of its characters too (data model L11); Undo is as before (L8).
 - Documentation: the object model of an embedded editor needs no option (there is no `model: true`); a merged draft
   is an undo step of the person who merged it; `kition kit upgrade` leaves pinned kits; the embed server and the
   embed do not co-edit; KHP is how an agent uses a kit.

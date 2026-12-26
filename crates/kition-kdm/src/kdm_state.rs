@@ -11,7 +11,7 @@ use crate::ids::new_lineage;
 use crate::merge::MergeConflict;
 use crate::read;
 use crate::settled::settled;
-use crate::store::op::{Change, Op, inverse_all};
+use crate::store::op::{Change, Op, inverse, inverse_all};
 use crate::store::scalar::Scalar;
 use crate::store::transform::{edits_any, exclude, inverse_with_places, sequences_of, through};
 use crate::store::{Field, Store};
@@ -214,6 +214,29 @@ impl Ops {
         if self.inverted { self.ops.as_ref().clone() } else { inverse_all(self.ops.iter()) }
     }
 
+    /// [`Ops::backward`], where a mark names what the change wrote too (`was`), as a register's
+    /// and a map key's write does.
+    fn backward_naming_marks(&self) -> Vec<Op> {
+        if self.inverted {
+            return self.backward();
+        }
+        self.ops
+            .iter()
+            .rev()
+            .flat_map(|op| {
+                let mut back = inverse(op);
+                if let Op::TextMark { value: wrote, .. } = op {
+                    for mark in &mut back {
+                        if let Op::TextMark { start, end, was, .. } = mark {
+                            *was = vec![(*start, *end, wrote.clone())];
+                        }
+                    }
+                }
+                back
+            })
+            .collect()
+    }
+
     fn inverse(&self) -> Self {
         Self { ops: Arc::clone(&self.ops), inverted: !self.inverted }
     }
@@ -270,6 +293,9 @@ struct Entry {
     /// For an undo or a redo: the changes (by `seq`) it took back. Composed with them it changes
     /// nothing, so a later undo is carried over neither ([`KdmState::carried_over`]).
     cancels: Vec<u64>,
+    /// Whether it gave up the step `cancels` names ([`KdmState::take_back_step`]). While it is
+    /// pending in live editing it is made again over each agreed batch, not carried over it.
+    taken_back: bool,
     /// About the memory it holds, for the log's limit.
     size: usize,
 }
@@ -629,7 +655,7 @@ impl KdmState {
         self.author_schema = self.author_schema.max(Some(schema_version));
         let base = self.log.base;
         let size = size + 8 * cancels.len();
-        self.log.push(Entry { seq: self.seq, actor: self.actor, origin: origin.clone(), schema_version, ops, cancels, size });
+        self.log.push(Entry { seq: self.seq, actor: self.actor, origin: origin.clone(), schema_version, ops, cancels, taken_back: false, size });
         if self.log.base != base {
             self.undo.drop_before(self.log.base);
         }
@@ -864,6 +890,7 @@ impl KdmState {
                         schema_version: change.schema_version,
                         ops,
                         cancels: Vec::new(),
+                        taken_back: false,
                         size,
                     });
                     if self.log.base != base {
@@ -1022,22 +1049,22 @@ impl KdmState {
     /// and list positions follow the changes made since. The objects it changes are reported by
     /// [`KdmState::take_changed`]. The answer says which steps the call took ([`UndoOutcome`]).
     pub fn undo(&mut self) -> Result<UndoOutcome> {
-        self.replay(UndoScope::Person, Way::Undo)
+        self.undo_or_redo(UndoScope::Person, true)
     }
 
     /// Redoes the person's last undone transaction, keeping later changes like [`KdmState::undo`].
     pub fn redo(&mut self) -> Result<UndoOutcome> {
-        self.replay(UndoScope::Person, Way::Redo)
+        self.undo_or_redo(UndoScope::Person, false)
     }
 
     /// Undoes the last transaction of `scope` on this KDM state, like [`KdmState::undo`] for the person.
     pub fn undo_in(&mut self, scope: UndoScope) -> Result<UndoOutcome> {
-        self.replay(scope, Way::Undo)
+        self.undo_or_redo(scope, true)
     }
 
     /// Redoes the last undone transaction of `scope`, like [`KdmState::redo`] for the person.
     pub fn redo_in(&mut self, scope: UndoScope) -> Result<UndoOutcome> {
-        self.replay(scope, Way::Redo)
+        self.undo_or_redo(scope, false)
     }
 
     /// The number of `scope`'s last undo step, for [`KdmState::take_back_step`]; 0 when there is
@@ -1050,36 +1077,175 @@ impl KdmState {
         self.undo.get(scope).undo.last().map_or(0, Step::number)
     }
 
-    /// Takes back the step `step` of `scope` ([`KdmState::undo_step`]) as [`KdmState::undo_in`]
-    /// does, keeping the changes made since, and forgets it: it is not left to redo. For an edit
-    /// whose next value takes its place, such as a preview's, or that is given up. Answers whether
-    /// it did: `false`, with nothing changed, when `step` is not the scope's last one any more.
+    /// Takes back the step `step` of `scope` ([`KdmState::undo_step`]), keeping the changes made
+    /// since, and forgets it: it is not left to redo. For an edit whose next value takes its place,
+    /// such as a preview's, or that is given up. Answers whether it did: `false`, with nothing
+    /// changed, when `step` is not the scope's last one any more, or when live editing no longer
+    /// holds what the step wrote over.
     ///
     /// It takes back that step alone. An undo passes over a step with nothing left to change (its
     /// object deleted since) and goes on to the one below it; this one ends there, and the step is
     /// gone. And steps that one agreed batch of live editing made into one ([`KdmState::accept_live`])
     /// are parted again for it.
+    ///
+    /// The document is then as if the step had not been: in live editing too a register, a map key
+    /// or a character's mark that someone else wrote since keeps that value, and one whose agreed
+    /// value came under the step shows it, where an undo puts back what the author saw (rules L8
+    /// and L11).
     pub fn take_back_step(&mut self, scope: UndoScope, step: u64) -> Result<bool> {
         if step == 0 || self.undo_step(scope) != step {
             return Ok(false);
         }
+        let parts: Vec<(u64, Ops)> = self
+            .undo
+            .get(scope)
+            .undo
+            .iter()
+            .flat_map(|held| &held.parts)
+            .filter(|part| part.step == step)
+            .map(|part| (part.seq, part.ops.clone()))
+            .collect();
+        // In live editing the history holds what the author saw, and the log what was agreed.
+        let own = match self.logged(parts.iter().map(|(seq, _)| *seq)) {
+            Some(own) => own,
+            None if self.live.is_none() => parts,
+            None => return Ok(false),
+        };
+        self.end_undo_group();
         // More than one entry of the stack only for a group the server agreed to in part.
         while self.undo_step(scope) == step {
-            self.undo.of(scope).part_off(step);
-            self.replay(scope, Way::TakeBack)?;
+            let history = self.undo.of(scope);
+            history.part_off(step);
+            history.pop(true);
+        }
+        let (applied, kept) = self.take_out_of_state(&own);
+        self.changed.extend(kept);
+        self.changed.extend(changes_of(&applied));
+        if !applied.is_empty() {
+            let kind = if scope == UndoScope::Agent { OriginKind::Agent } else { OriginKind::Person };
+            let origin = Origin::new(kind, "kdm").with_label("undo");
+            let cancels = own.iter().map(|(seq, _)| *seq).collect();
+            self.commit(&origin, Ops::plain(applied), self.schema.schema_version, cancels);
+            if let Some(entry) = self.log.entries.back_mut() {
+                entry.taken_back = true;
+            }
         }
         Ok(true)
     }
 
-    /// Takes back the top step of `scope`'s undo stack (its redo stack for [`Way::Redo`]) as one
-    /// new change: its parts' inverses, last first, carried over the changes made since
-    /// ([`through`]), each fitted to the state ([`Store::fit`]); a register or map key someone else
-    /// wrote since keeps that value. A step that changes nothing that way (its objects gone, or its own changes
+    /// The changes `seqs` with their operations as the log has them; `None` when it holds not all.
+    fn logged(&self, seqs: impl Iterator<Item = u64>) -> Option<Vec<(u64, Ops)>> {
+        seqs.map(|seq| self.log.get(seq).map(|entry| (seq, entry.ops.clone()))).collect()
+    }
+
+    /// Takes the changes `own` (in the log's order, with their operations) out of the state: their
+    /// inverses, last first, carried over the changes made since and fitted to the state as an
+    /// undo's are ([`KdmState::undo_or_redo`]), but only where what they wrote still stands. Answers
+    /// the operations applied, for the caller to log, and what kept a later value.
+    fn take_out_of_state(&mut self, own: &[(u64, Ops)]) -> (Vec<Op>, Changes) {
+        use crate::store::transform::{Tie, through_with};
+        let schema = Arc::clone(&self.schema);
+        let tie = if self.live.is_some() { Tie::Live } else { Tie::Undo };
+        let mut applied: Vec<Op> = Vec::new();
+        let mut kept = Changes::default();
+        let mut cancelled: Vec<u64> = Vec::new();
+        for (seq, ops) in own.iter().rev() {
+            let backward = ops.backward_naming_marks();
+            let later = self.carried_over(*seq, &backward, &cancelled);
+            let (carried, _) = through_with(backward, &later, tie);
+            for op in carried {
+                // An operation with nothing left to act on (its object gone) is skipped.
+                let Some(fitted) = self.store.fit(op) else { continue };
+                if matches!(fitted, Op::TextMark { .. }) {
+                    let (marks, whole) = self.still_marked(&fitted);
+                    if !whole {
+                        self.note_kept(&fitted, &mut kept);
+                    }
+                    for mark in marks {
+                        applied.extend(self.store.apply(mark, &schema).ok());
+                    }
+                } else if self.holds_what_it_replaces(&fitted) {
+                    applied.extend(self.store.apply(fitted, &schema).ok());
+                } else {
+                    self.note_kept(&fitted, &mut kept);
+                }
+            }
+            cancelled.push(*seq);
+        }
+        (applied, kept)
+    }
+
+    /// The parts of a mark about to be written back whose characters still hold what the change
+    /// wrote there (`was`), the others holding a later one; and whether that is all of it.
+    fn still_marked(&self, op: &Op) -> (Vec<Op>, bool) {
+        let Op::TextMark { id, field, start, end, key, value, was } = op else { return (Vec::new(), true) };
+        let runs = match self.store.field(id, field) {
+            Some(Field::Text(text)) => text.runs(),
+            _ => Vec::new(),
+        };
+        let mut pieces: Vec<(usize, usize)> = Vec::new();
+        let mut from = 0;
+        for run in runs {
+            let to = from + run.insert.chars().count();
+            for (wrote_from, wrote_to, wrote) in was {
+                let first = from.max(*start).max(*wrote_from);
+                let last = to.min(*end).min(*wrote_to);
+                let stands = match run.attributes.get(key) {
+                    Some(now) => now == wrote,
+                    None => wrote.is_null(),
+                };
+                if first < last && stands {
+                    match pieces.last_mut() {
+                        Some(piece) if piece.1 == first => piece.1 = last,
+                        _ => pieces.push((first, last)),
+                    }
+                }
+            }
+            from = to;
+        }
+        let whole = pieces == [(*start, *end)];
+        let marks = pieces
+            .into_iter()
+            .map(|(start, end)| Op::TextMark {
+                id: id.clone(),
+                field: field.clone(),
+                start,
+                end,
+                key: key.clone(),
+                value: value.clone(),
+                was: Vec::new(),
+            })
+            .collect();
+        (marks, whole)
+    }
+
+    /// Notes in `kept` what `op` is not to write over, with the value it keeps, which is what the
+    /// KDM state holds.
+    fn note_kept(&self, op: &Op, kept: &mut Changes) {
+        match op {
+            Op::MapSet { id, field, key, .. } => {
+                let now = match self.store.field(id, field) {
+                    Some(Field::Map(entries)) => entries.get_text(key).map(Scalar::to_value),
+                    _ => None,
+                };
+                kept.insert_map_write(id, field, key, now);
+            }
+            other => {
+                if let Some(id) = other.object() {
+                    kept.insert_object(id.clone());
+                }
+            }
+        }
+    }
+
+    /// Takes back the top step of `scope`'s undo (or redo) stack as one new change: its parts'
+    /// inverses, last first, carried over the changes made since ([`through`]), each fitted to
+    /// the state ([`Store::fit`]); a register or map key someone else wrote since keeps that
+    /// value. A step that changes nothing that way (its objects gone, or its own changes
     /// cancelling out) is passed over, and the one below it is taken back in the same call; what
     /// the passed steps replayed joins that change. Answers the steps passed over and the one
-    /// taken back. [`Way::TakeBack`] takes the top step alone and leaves nothing to redo.
-    fn replay(&mut self, scope: UndoScope, way: Way) -> Result<UndoOutcome> {
-        let undo = way != Way::Redo;
+    /// taken back.
+    fn undo_or_redo(&mut self, scope: UndoScope, undo: bool) -> Result<UndoOutcome> {
         self.end_undo_group();
         let schema = Arc::clone(&self.schema);
         let mut applied: Vec<Op> = Vec::new();
@@ -1119,21 +1285,7 @@ impl KdmState {
                         continue;
                     }
                     if self.live.is_none() && !self.holds_what_it_replaces(&fitted) {
-                        // Kept: reported with the value it keeps, which is what the KDM state holds.
-                        match &fitted {
-                            Op::MapSet { id, field, key, .. } => {
-                                let now = match self.store.field(id, field) {
-                                    Some(Field::Map(entries)) => entries.get_text(key).map(Scalar::to_value),
-                                    _ => None,
-                                };
-                                kept_changes.insert_map_write(id, field, key, now);
-                            }
-                            other => {
-                                if let Some(id) = other.object() {
-                                    kept_changes.insert_object(id.clone());
-                                }
-                            }
-                        }
+                        self.note_kept(&fitted, &mut kept_changes);
                         kept = true;
                         exact = false;
                         continue;
@@ -1152,7 +1304,7 @@ impl KdmState {
                 || applied.get(start..).is_some_and(|ops| ops.iter().any(|op| touches_outside(op, &step.touches)));
             if !changed {
                 outcome.passed.push(step.touches.clone());
-                if self.live.is_some() || way == Way::TakeBack {
+                if self.live.is_some() {
                     break;
                 }
             }
@@ -1187,9 +1339,7 @@ impl KdmState {
             let seq = self.commit(&origin, ops.clone(), self.schema.schema_version, cancelled);
             vec![Part { seq, ops, step }]
         };
-        if way != Way::TakeBack {
-            self.undo.of(scope).push_replayed(undo, Step { parts, touches });
-        }
+        self.undo.of(scope).push_replayed(undo, Step { parts, touches });
         Ok(outcome)
     }
 
@@ -2093,15 +2243,6 @@ struct Histories {
     agent: History,
     /// How many steps were ever made: the number of the last one ([`KdmState::undo_step`]).
     made: u64,
-}
-
-/// What a replay of a step does ([`KdmState::replay`]).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Way {
-    Undo,
-    Redo,
-    /// An undo of the top step alone, which is not left to redo.
-    TakeBack,
 }
 
 /// The undo and redo steps of one scope, last on top.

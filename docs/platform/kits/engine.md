@@ -375,7 +375,9 @@ engine keeps a materialised view of its KDM document and
   view change, a font that came, a co-editor's change and an agent's step too, so it proves no
   step). `takeBackStep(step)` takes back that step alone, keeping what others changed since, leaves
   nothing of it to redo, and answers `false`, with nothing changed, when the person's last step is
-  another one. Both are optional: a kit whose editor shows no such value leaves them out, and an
+  another one. In live editing it keeps a value another editor wrote over the step's, where Undo
+  puts back what the person saw ([data model](../data-model.md) L8, L11); a kit with a history of
+  its own that cannot tell answers `false` and keeps the step. Both are optional: a kit whose editor shows no such value leaves them out, and an
   editor refuses to replace a value in it (`KitRunOptions.replaces`). A kit whose undo history is its KDM
   state's answers with `KitSession::undo_step` and `KitSession::take_back_step` of
   `UndoScope::Person`; one with a history of its own numbers its steps.
