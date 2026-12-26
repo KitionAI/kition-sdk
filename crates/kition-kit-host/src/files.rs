@@ -300,14 +300,39 @@ pub struct WriteChunk<'a> {
 
 /// A write in progress: a temporary file beside the target, removed unless it was committed.
 struct Staging {
-    temp: PathBuf,
+    /// Closed before the file is removed.
     file: File,
+    temp: Temporary,
 }
 
-impl Drop for Staging {
+/// The name of a file that is removed with it.
+struct Temporary(PathBuf);
+
+impl AsRef<Path> for Temporary {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Temporary {
     fn drop(&mut self) {
         // Committed staging files were moved already; the removal then finds nothing.
-        let _ = std::fs::remove_file(&self.temp);
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+impl Staging {
+    /// Settles the staged file on its disk: what is left is its move into place. With it the file as it
+    /// will be there, read here because after the move the save is made, whatever a look at it answers,
+    /// and what another program saves over it then is not this save's. The file is closed first: only
+    /// then has it its last time under Windows, and on some network shares.
+    fn settle(self) -> std::io::Result<(Temporary, std::fs::Metadata)> {
+        let Self { mut file, temp } = self;
+        file.flush()?;
+        sync_file(&file)?;
+        drop(file);
+        let written = std::fs::metadata(&temp)?;
+        Ok((temp, written))
     }
 }
 
@@ -1397,7 +1422,7 @@ fn scratch(folder: &Path, target: &Path) -> std::io::Result<Staging> {
         }
         kept
     };
-    let staging = Staging { file: options.open(&temp)?, temp };
+    let staging = Staging { file: options.open(&temp)?, temp: Temporary(temp) };
     #[cfg(unix)]
     if let Some(mode) = kept {
         // `open` takes the umask off the mode.
@@ -1417,21 +1442,20 @@ pub fn write_whole(target: &Path, bytes: &[u8], new: bool) -> std::io::Result<()
 
 /// [`write_whole`] that asks `still` last, when the bytes are on the disk and only the move into place
 /// is left: on `false` the target stays as it is, and there is no answer. Else the file as it was
-/// written, read before anything else is done: what another program saves over it later is not this.
+/// written ([`Staging::settle`]). An error says that the target was not written.
 pub fn write_whole_if(target: &Path, bytes: &[u8], new: bool, still: impl FnOnce() -> bool) -> std::io::Result<Option<std::fs::Metadata>> {
     let folder = target.parent().unwrap_or(Path::new("."));
     let mut staging = scratch(folder, target)?;
     staging.file.write_all(bytes)?;
-    sync_file(&staging.file)?;
+    let (staged, written) = staging.settle()?;
     if !still() {
         return Ok(None);
     }
     if new {
-        place_new(&staging.temp, target)?
+        place_new(staged.as_ref(), target)?
     } else {
-        std::fs::rename(&staging.temp, target)?
+        std::fs::rename(&staged, target)?
     }
-    let written = std::fs::metadata(target)?;
     sync_folder(folder);
     Ok(Some(written))
 }
@@ -1462,15 +1486,8 @@ fn sync_folder(folder: &Path) {
 /// since it was granted, a `files/create` handle moves on to the next unused name, and any other
 /// answers `conflict` (FA7, FA9, H5). A `write` handle replaces the file only while its version
 /// is still `expected`. A failed commit drops the staged bytes; the kit writes again from 0.
-fn commit(
-    workspace: &Path,
-    grant: &mut Grant,
-    mut staging: Staging,
-    expected: Option<&str>,
-    commits: Option<&dyn Commits>,
-) -> Result<String, FileError> {
-    staging.file.flush().map_err(io)?;
-    sync_file(&staging.file).map_err(io)?;
+fn commit(workspace: &Path, grant: &mut Grant, staging: Staging, expected: Option<&str>, commits: Option<&dyn Commits>) -> Result<String, FileError> {
+    let (staged, written) = staging.settle().map_err(io)?;
     if let Some(expected) = expected {
         let real = grant.reach(workspace).ok_or_else(unavailable)?;
         let as_read = || match version_of(&std::fs::metadata(&real).map_err(io)?) {
@@ -1483,9 +1500,8 @@ fn commit(
             // Keeping the file as it was may copy all of it: another program may have saved it meanwhile.
             as_read()?;
         }
-        std::fs::rename(&staging.temp, &real).map_err(io)?;
-        // The version is this save's: what another program saves over it from here on is not.
-        let version = finish(grant, &real)?;
+        std::fs::rename(&staged, &real).map_err(io)?;
+        let version = finish(grant, &written);
         real.parent().into_iter().for_each(sync_folder);
         if let Some(commits) = commits {
             commits.replaced(&real);
@@ -1493,12 +1509,11 @@ fn commit(
         return Ok(version);
     }
     for _ in 0..8 {
-        match place_new(&staging.temp, &grant.path) {
+        match place_new(staged.as_ref(), &grant.path) {
             Ok(()) => {
-                let path = grant.path.clone();
-                let version = finish(grant, &path)?;
+                let version = finish(grant, &written);
                 if let Some(commits) = commits {
-                    commits.made(&path);
+                    commits.made(&grant.path);
                 }
                 return Ok(version);
             }
@@ -1534,12 +1549,12 @@ fn place_new(temp: &Path, target: &Path) -> std::io::Result<()> {
     }
 }
 
-fn finish(grant: &mut Grant, path: &Path) -> Result<String, FileError> {
-    let metadata = std::fs::metadata(path).map_err(io)?;
-    let version = version_of(&metadata);
+/// The handle is the file as this commit `written` it.
+fn finish(grant: &mut Grant, written: &std::fs::Metadata) -> String {
+    let version = version_of(written);
     grant.version = Some(version.clone());
-    grant.size = Some(metadata.len());
-    Ok(version)
+    grant.size = Some(written.len());
+    version
 }
 
 #[cfg(test)]
@@ -1687,6 +1702,30 @@ mod tests {
             let answered = write(version.as_deref()).unwrap();
             assert!(matches!(write(answered.as_deref()), Err(FileError::Conflict(_))), "{file}");
             assert_eq!(std::fs::read(root.join(file)).unwrap(), b"saved by another program");
+        }
+    }
+
+    /// Another program takes the file away the moment the save put it there: the save was made, and
+    /// answers what it wrote. It was looked at once more there, and what that failed with was the answer.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_that_was_made_is_no_error() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("a.grid");
+        let stop = AtomicBool::new(false);
+        let answers: Vec<_> = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    let _ = std::fs::remove_file(&target);
+                }
+            });
+            let answers = (0..300).map(|_| write_whole_if(&target, b"mine", false, || true)).collect();
+            stop.store(true, Ordering::Relaxed);
+            answers
+        });
+        for written in answers {
+            assert_eq!(written.unwrap().unwrap().len(), 4);
         }
     }
 

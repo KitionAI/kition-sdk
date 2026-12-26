@@ -222,11 +222,28 @@ fn is_hash(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-/// A copy of `file` of its own (a clone where the file system makes one): under a second name of the
-/// same file it would change with it, when the save after it fails or a program holds the file open.
+/// A copy of `file` of its own (a clone where the system makes one): under a second name of the same
+/// file it would change with it, when the save after it fails or a program holds the file open.
 fn take(file: &Path, taken: &Path) -> io::Result<()> {
-    fs::copy(file, taken)?;
-    crate::safety::sync_file(&fs::File::open(taken)?)
+    use crate::safety::sync_file;
+    if cfg!(target_vendor = "apple") {
+        // Clones the file, which takes no time and no space however large it is.
+        fs::copy(file, taken)?;
+        return sync_file(&fs::File::open(taken)?);
+    }
+    // Synced through the handle that wrote it: Windows syncs no file open for reading only, and one
+    // with the mode of a file nobody may write could not be opened again.
+    let mut from = fs::File::open(file)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut copy = options.open(taken)?;
+    io::copy(&mut from, &mut copy)?;
+    // Who may read it stays as it was. Not on Windows, where a read-only copy could not be dropped later.
+    #[cfg(unix)]
+    copy.set_permissions(from.metadata()?.permissions())?;
+    sync_file(&copy)
 }
 
 #[cfg(test)]
@@ -314,6 +331,36 @@ mod tests {
         // No save replaced the file, and another program writes into it.
         ok(fs::write(&file, b"written into the file"));
         assert_eq!(kept(&originals), [b"as another program wrote it".to_vec()]);
+    }
+
+    /// regressions/issue-save-beside-another-program: the copy was synced through a handle that only
+    /// reads, which Windows refuses, so nothing was kept there. A file nobody may write is kept too.
+    #[test]
+    fn a_file_only_to_be_read_is_kept_and_dropped_like_any_other() {
+        let (_dir, _store, file, originals) = document();
+        let only_read = |yes: bool| {
+            let mut permissions = ok(fs::metadata(&file)).permissions();
+            permissions.set_readonly(yes);
+            ok(fs::set_permissions(&file, permissions));
+        };
+        only_read(true);
+        ok(originals.keep(&file));
+        assert_eq!(kept(&originals), [b"as another program wrote it".to_vec()]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let copy = originals.dir.join(ORIGINALS_DIR).join(&ok(originals.list())[0].sha256);
+            assert_eq!(ok(fs::metadata(copy)).permissions().mode() & 0o777, ok(fs::metadata(&file)).permissions().mode() & 0o777);
+        }
+        only_read(false);
+        for (at, theirs) in [b"theirs 1", b"theirs 2", b"theirs 3"].into_iter().enumerate() {
+            elsewhere(&file, theirs, at as u64);
+            only_read(true);
+            ok(originals.keep(&file));
+            only_read(false);
+        }
+        assert_eq!(kept(&originals), [b"as another program wrote it".to_vec(), b"theirs 2".to_vec(), b"theirs 3".to_vec()]);
+        assert_eq!(ok(fs::read_dir(originals.dir.join(ORIGINALS_DIR))).count(), MAX_ORIGINALS, "and nothing else is left");
     }
 
     #[cfg(unix)]
