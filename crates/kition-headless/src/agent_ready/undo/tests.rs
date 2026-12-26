@@ -1,6 +1,6 @@
 use std::cell::{Cell, RefCell};
 
-use kition_kit::kdm::{Origin, UndoScope};
+use kition_kit::kdm::{Origin, OriginKind, UndoScope};
 use kition_kit::{KitCommand, KitDocument};
 use serde_json::{Value, json};
 
@@ -39,6 +39,10 @@ enum Fault {
     RedoesToASnapshot,
     /// An undo takes back the last lines there are, whoever added them.
     UndoesTheLast,
+    /// The person's undo does nothing once a host changed the document.
+    UndoesNothingAfterAHost,
+    /// The person's undo empties their lines and leaves them there once a host changed the document.
+    LeavesEmptyLinesAfterAHost,
 }
 
 thread_local! {
@@ -70,6 +74,8 @@ struct LinesDocument {
     /// The person's undo and redo steps, then the agent's.
     steps: RefCell<[[Vec<Step>; 2]; 2]>,
     undone: bool,
+    /// A host changed the document.
+    hosted: bool,
 }
 
 impl LinesDocument {
@@ -84,12 +90,21 @@ impl LinesDocument {
             _ => None,
         });
         match command {
-            "line.add" | "line.put" => {
-                let line = (self.next, params["text"].as_str().ok_or("`text` is missing")?.to_owned());
-                // `line.put` adds no line that is there.
-                if command == "line.put" && self.lines.iter().any(|(_, text)| *text == line.1) {
+            // Refuses a file that got too long, and changes nothing.
+            "line.limit" => {
+                let most = params["most"].as_u64().ok_or("`most` is missing")?;
+                return if self.lines.len() as u64 > most { Err(format!("there are more than {most} lines")) } else { Ok(json!({})) };
+            }
+            "line.add" | "line.put" | "line.number" | "line.mark" => {
+                let text = if command == "line.mark" { "marked" } else { params["text"].as_str().ok_or("`text` is missing")? };
+                // `line.number` puts the number of lines there were after the text.
+                let text = if command == "line.number" { format!("{text} {}", self.lines.len()) } else { text.to_owned() };
+                let line = (self.next, text);
+                // `line.put` and `line.mark` add no line that is there.
+                if ["line.put", "line.mark"].contains(&command) && self.lines.iter().any(|(_, text)| *text == line.1) {
                     return Ok(json!({}));
                 }
+                self.hosted |= origin.kind == OriginKind::System;
                 self.next += 1;
                 let before = self.lines.clone();
                 self.lines.push(line.clone());
@@ -106,12 +121,19 @@ impl LinesDocument {
                 self.undone &= fault(Fault::CleanFromThenOn);
             }
             "edit.undo" | "edit.redo" => {
+                let after_a_host = self.hosted && scope == Some(UndoScope::Person);
+                if after_a_host && fault(Fault::UndoesNothingAfterAHost) {
+                    return Ok(json!({}));
+                }
                 let [undo, redo] = &mut self.steps.get_mut()[usize::from(scope == Some(UndoScope::Agent))];
                 let (from, to) = if command == "edit.undo" { (undo, redo) } else { (redo, undo) };
                 let step = from.pop().ok_or("there is no step to take back")?;
                 match (command, FAULT.get()) {
                     ("edit.undo", Fault::UndoesToASnapshot) => self.lines.clone_from(&step.before),
                     ("edit.undo", Fault::UndoesTheLast) => self.lines.truncate(self.lines.len() - step.lines.len()),
+                    ("edit.undo", Fault::LeavesEmptyLinesAfterAHost) if after_a_host => {
+                        self.lines.iter_mut().filter(|line| step.lines.contains(line)).for_each(|(_, text)| text.clear());
+                    }
                     ("edit.undo", _) => self.lines.retain(|line| !step.lines.contains(line)),
                     (_, Fault::RedoesToASnapshot) => self.lines.clone_from(&step.after),
                     _ => {
@@ -142,6 +164,7 @@ impl KitDocument for LinesDocument {
             saved: RefCell::new((texts, 0)),
             steps: RefCell::default(),
             undone: false,
+            hosted: false,
         })
     }
     fn create(name: &str, _width: u32, _height: u32) -> Result<Self, String> {
@@ -189,6 +212,9 @@ impl KitDocument for LinesDocument {
         vec![
             command("line.add", json!({ "text": { "type": "string", "required": true } })),
             command("line.put", json!({ "text": { "type": "string", "required": true } })),
+            command("line.number", json!({ "text": { "type": "string", "required": true } })),
+            command("line.mark", json!({ "on": { "type": "boolean", "required": true } })),
+            command("line.limit", json!({ "most": { "type": "integer", "required": true } })),
             command("edit.undo", json!({})),
             command("edit.redo", json!({})),
         ]
@@ -216,13 +242,18 @@ const MANIFEST: &str = r#"{
 
 /// The phase on a file of one line, with `steps` as `edit.json`, for a kit that does `fault` wrong.
 fn undo_phase(fault: Fault, steps: &Value) -> Result<(), Vec<String>> {
+    undo_phase_with(fault, steps, &Value::Null)
+}
+
+/// [`undo_phase`] with the `other` steps of `edit.json`.
+fn undo_phase_with(fault: Fault, steps: &Value, other: &Value) -> Result<(), Vec<String>> {
     let _turn = lent_turn();
     FAULT.set(fault);
     let repo = std::env::temp_dir().join(format!("kition-undo-phase-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(repo.join("conformance")).unwrap();
     std::fs::write(repo.join("conformance/basic.lines"), "one").unwrap();
-    std::fs::write(repo.join("conformance/edit.json"), json!({ "steps": steps }).to_string()).unwrap();
+    std::fs::write(repo.join("conformance/edit.json"), json!({ "steps": steps, "other": other }).to_string()).unwrap();
     let (package, _) = Package::read(&serde_json::from_str(MANIFEST).unwrap(), &repo);
     let workspace = Workspace::new(&repo, "undo").unwrap();
     let mut kit = Headless::<LinesDocument>::new(KitInfo::from_manifest(MANIFEST, &[], &[]).unwrap());
@@ -276,6 +307,8 @@ fn a_hosts_change_that_is_an_undo_step_is_told() {
         (Fault::UndoesToASnapshot, "took a host's change (origin `system`) back with their own step"),
         (Fault::UndoesTheLast, "took back a host's change (origin `system`) in place of their own step"),
         (Fault::RedoesToASnapshot, "`edit.redo` did not put back what their `edit.undo` took"),
+        (Fault::UndoesNothingAfterAHost, "took back nothing of their own step after a host's change"),
+        (Fault::LeavesEmptyLinesAfterAHost, "did not leave what the host's change alone leaves"),
     ] {
         let failures = undo_phase(fault, &two_lines()).unwrap_err();
         assert!(failures.len() == 1 && failures[0].contains(told), "{fault:?}: {failures:#?}");
@@ -297,11 +330,87 @@ fn an_edit_that_can_run_once_is_followed_by_another() {
     }
 }
 
+/// A new object may take its name or number from what is there: the host's line is `a 2 2` beside the
+/// person's and `a 2 1` without it. That is no fault, and hides none.
+// regressions/issue-host-change-in-person-undo
+#[test]
+fn a_hosts_change_that_is_numbered_by_what_is_there_is_its_own_still() {
+    let steps = json!([{ "command": "line.number", "params": { "text": "a" } }]);
+    assert_eq!(undo_phase(Fault::None, &steps), Ok(()));
+    for (fault, told) in [
+        (Fault::UndoesTheLast, "took back a host's change (origin `system`) in place of their own step"),
+        (Fault::UndoesNothingAfterAHost, "took back nothing of their own step after a host's change"),
+        (Fault::LeavesEmptyLinesAfterAHost, "did not leave what the host's change alone leaves"),
+    ] {
+        let failures = undo_phase(fault, &steps).unwrap_err();
+        assert!(failures.len() == 1 && failures[0].contains(told), "{fault:?}: {failures:#?}");
+    }
+}
+
+/// An edit with no text and no number that changes nothing when it runs again gives no second one. The
+/// check passed then and had looked at nothing.
+// regressions/issue-failed-run-loses-agent-undo
+#[test]
+fn a_check_without_a_second_edit_does_not_pass() {
+    let steps = json!([{ "command": "line.mark", "params": { "on": true } }]);
+    let failures = undo_phase(Fault::None, &steps).unwrap_err();
+    assert_eq!(failures.len(), 2, "{failures:#?}");
+    for (failure, unknown) in failures.iter().zip(["one call of the agent at a time", "takes back theirs and leaves the host's"]) {
+        assert!(failure.starts_with("not exercised: ") && failure.contains(unknown) && failure.contains("an `other`"), "{failure}");
+    }
+
+    // The package says what the second edit is.
+    assert_eq!(undo_phase_with(Fault::None, &steps, &one_line()), Ok(()));
+    for (fault, told) in [
+        (Fault::JoinsSteps, "undoing the agent's last call took back the call before it too"),
+        (Fault::UndoesNothingAfterAHost, "took back nothing of their own step after a host's change"),
+    ] {
+        let failures = undo_phase_with(fault, &steps, &one_line()).unwrap_err();
+        assert!(failures.len() == 1 && failures[0].contains(told), "{fault:?}: {failures:#?}");
+    }
+    // One that does what `edit.json` does is none.
+    let failures = undo_phase_with(Fault::None, &steps, &steps).unwrap_err();
+    assert!(failures.len() == 2 && failures.iter().all(|failure| failure.starts_with("not exercised: ")), "{failures:#?}");
+}
+
+/// A second edit that runs on the file and is refused after the first one leaves half of itself behind:
+/// that document is dropped, and another edit tried where the check needs it.
+// regressions/issue-failed-run-loses-agent-undo
+#[test]
+fn an_edit_that_is_refused_after_the_first_one_is_not_the_second() {
+    // With another text there are three lines after the second edit, and two are the most.
+    let steps = json!([{ "command": "line.add", "params": { "text": "two" } }, { "command": "line.limit", "params": { "most": 2 } }]);
+    let failures = undo_phase(Fault::JoinsSteps, &steps).unwrap_err();
+    assert!(failures.len() == 1 && failures[0].contains("took back the call before it too"), "{failures:#?}");
+    // A host's line with the same text is not told from the person's.
+    let failures = undo_phase(Fault::None, &steps).unwrap_err();
+    assert!(failures.len() == 1 && failures[0].starts_with("not exercised: no host's change"), "{failures:#?}");
+    assert_eq!(undo_phase_with(Fault::None, &steps, &json!([{ "command": "line.add", "params": { "text": "three" } }])), Ok(()));
+}
+
+thread_local! {
+    static ASKED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Every other edit is a copy of the whole one: a list of numbers made as many copies of itself as it has
+/// numbers, and all but the first few were dropped.
+// regressions/issue-failed-run-loses-agent-undo
+#[test]
+fn another_edit_is_made_when_it_is_tried() {
+    let numbers = Value::from(vec![1; 1000]);
+    let one = |leaf: &Value| {
+        ASKED.set(ASKED.get() + 1);
+        vec![leaf.clone()]
+    };
+    assert_eq!(super::varied(&numbers, one).take(super::TRIES).count(), super::TRIES);
+    assert_eq!(ASKED.get(), super::TRIES);
+}
+
 #[test]
 fn another_edit_has_one_text_or_number_that_is_not_the_first_ones() {
     let Value::Object(params) = json!({ "at": [{ "x": 1.5 }, "a"], "on": true, "size": 4 }) else { panic!("an object") };
-    let others = super::others(&[("shape.add".to_owned(), params)]);
-    let params: Vec<Value> = others.iter().map(|steps| Value::Object(steps[0].1.clone())).collect();
+    let steps = [("shape.add".to_owned(), params)];
+    let params: Vec<Value> = super::others(&steps).map(|steps| Value::Object(steps[0].1.clone())).collect();
     assert_eq!(
         params,
         [

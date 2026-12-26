@@ -16,7 +16,9 @@
 //! `conformance/basic.<ext>`, `edit.json`, `expected/tolerance.json`); a schema for every listed
 //! command and `{}` answered without a crash or a change (A5, A36); `edit.json` changing the document
 //! and surviving a save and a reopen, unknown commands refused, failed calls leaving the file as it
-//! was (A18); undo putting the document back so that a failed run leaves nothing behind (A53); a check
+//! was (A18); undo putting the document back so that a failed run leaves nothing behind (A53), and
+//! taking back the person's own step beside a host's change (M12), with a second edit that is `edit.json`'s
+//! `other` steps or its `steps` with another text or number; a check
 //! that changes nothing, is clean on `basic` and yields each fixture's code (A21, A22, A38); a real
 //! preview (A39); and every `creates` entry and every `exports` extension (through `agent.export`, as
 //! `<prefix>_export` writes it) working, with handles the host never granted refused (A29, A41); and
@@ -75,6 +77,9 @@ pub fn check<B: KitBackend>(manifest: &str, repo: &Path, kit: impl Fn() -> B) ->
     if failures.is_empty() { Ok(()) } else { Err(failures) }
 }
 
+/// A command and its parameters.
+type Step = (String, Map<String, Value>);
+
 /// The package files the phases read, as far as they are there.
 struct Package {
     manifest: Value,
@@ -85,8 +90,10 @@ struct Package {
     codes: BTreeSet<String>,
     /// `agent/checks.json`: `(code, fixture)`, for the fixtures that are there.
     checks: Vec<(String, String)>,
-    /// `conformance/edit.json`'s `steps`: `(command, params)`.
-    edit: Vec<(String, Map<String, Value>)>,
+    /// `conformance/edit.json`'s `steps`.
+    edit: Vec<Step>,
+    /// Its `other`, when it has one: steps that write something else than `steps` do, for `undo`.
+    other: Vec<Step>,
     /// The commands the fenced examples of `README.md` and `agent/guide.md` name.
     shown: Vec<examples::Shown>,
 }
@@ -151,24 +158,27 @@ impl Package {
             Err(e) => errors.push(format!("agent/checks.json: {e} (K17)")),
         }
         let edit_file = conformance.join("edit.json");
-        let mut edit = Vec::new();
+        let (mut edit, mut other) = (Vec::new(), Vec::new());
+        let steps = |steps: &Value| -> Vec<Step> {
+            let step = |step: &Value| Some((step["command"].as_str()?.to_owned(), step["params"].as_object().cloned().unwrap_or_default()));
+            steps.as_array().into_iter().flatten().filter_map(step).collect()
+        };
         // A missing file is said above.
         if edit_file.is_file() {
             match read_json(&edit_file) {
                 Ok(json) => {
-                    for step in json["steps"].as_array().into_iter().flatten() {
-                        if let Some(command) = step["command"].as_str() {
-                            edit.push((command.to_owned(), step["params"].as_object().cloned().unwrap_or_default()));
-                        }
-                    }
+                    (edit, other) = (steps(&json["steps"]), steps(&json["other"]));
                     if edit.is_empty() {
                         errors.push("conformance/edit.json has no steps".into());
+                    }
+                    if other.is_empty() && !json["other"].is_null() {
+                        errors.push("conformance/edit.json has an `other` without steps".into());
                     }
                 }
                 Err(e) => errors.push(format!("conformance/edit.json: {e}")),
             }
         }
-        (Self { manifest: manifest.clone(), basic, codes, checks, edit, shown: examples::read(repo) }, errors)
+        (Self { manifest: manifest.clone(), basic, codes, checks, edit, other, shown: examples::read(repo) }, errors)
     }
 
     /// `basic`'s file name; a phase that opens it does not run without it, and says so.
