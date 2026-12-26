@@ -665,6 +665,37 @@ describe('the engine worker, read-only for a commenter', () => {
     expect([text(), threads()]).toEqual(['Hello', 0])
   })
 
+  it("runs an agent's comment where its `on` or its own selection says, and leaves the person's selection", async () => {
+    const { threads } = kdmDocument()
+    const editor = { selection: 'paragraph 9' }
+    const landed: string[] = []
+    const document = fake.doc as unknown as Record<string, unknown> & { execute: (command: string) => string }
+    Object.assign(document, {
+      editorState: () => JSON.stringify(editor),
+      restoreEditorState: (state: string) => void Object.assign(editor, JSON.parse(state)),
+      setContext: (context: string) => void (editor.selection = (JSON.parse(context) as { on: string[] }).on[0]),
+      executeAs: (command: string, params: string, _origin: string, published?: boolean) => {
+        if (command === 'select.range') editor.selection = (JSON.parse(params) as { target: string }).target
+        if (command === 'comment.add') landed.push(`${editor.selection}${published ? ', as the tools list it' : ''}`)
+        return document.execute(command)
+      },
+    })
+    await openAs('commenter')
+    type Agent = { state: string | null; set: { on: string[] } | null }
+    const step = async (command: string, params: Record<string, unknown>, agent: Agent) =>
+      ((await handle({ method: 'execute', command, params, origin: { kind: 'agent', principal: 'local' }, agent, published: true })) as { value: { state: string } }).value.state
+
+    const state = await step('comment.add', {}, { state: null, set: { on: ['paragraph 2'] } })
+    expect(state).toBe('{"selection":"paragraph 2"}')
+    const selected = await step('select.range', { target: 'paragraph 4' }, { state, set: null })
+    await step('comment.add', {}, { state: selected, set: null })
+    expect(landed).toEqual(['paragraph 2, as the tools list it', 'paragraph 4, as the tools list it'])
+    expect(editor.selection).toBe('paragraph 9')
+    // One that changed more than comments is taken back as before, and the person's selection stays too.
+    expect(isReadOnlyError(await refusal(step('comment.sneak', {}, { state: null, set: { on: ['paragraph 2'] } })))).toBe(true)
+    expect([threads(), editor.selection]).toEqual([2, 'paragraph 9'])
+  })
+
   it("takes back and refuses an Undo whose engine history reaches past the commenter's comments", async () => {
     const { text, threads, ownerEdit } = kdmDocument()
     await openAs('commenter')
