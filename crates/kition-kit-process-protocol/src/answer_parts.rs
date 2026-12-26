@@ -72,6 +72,18 @@ impl Iterator for Parts<'_> {
     }
 }
 
+/// The error sent in place of `what` (`the answer`, a method), a message of `size` bytes, where one
+/// holds `limit`: the other side skips it unread (section 2), and whoever waits for it would go on
+/// waiting.
+pub fn too_long(what: &str, size: usize, limit: usize) -> RpcError {
+    const MB: usize = 1024 * 1024;
+    RpcError::internal(format!(
+        "{what} is {} MB and a message holds {} MB: a kit hands a large file over in parts, as its command's `outputs` (file.takeOutput)",
+        size.div_ceil(MB),
+        limit / MB
+    ))
+}
+
 /// The outcome of request `id` from the `text` its answer's parts make: an error when that is no
 /// answer to the request.
 pub fn read(id: &RequestId, text: &str) -> Result<Value, RpcError> {
