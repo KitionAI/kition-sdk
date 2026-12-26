@@ -5,13 +5,16 @@
 
 mod support;
 
+use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use kition_cli::home::{Home, platform};
 use kition_cli::host_pins::HostPins;
-use kition_cli::store::Store;
+use kition_cli::store::{Kept, Store};
 use semver::Version;
 use serde_json::{Value, json};
 use support::{IndexBuilder, Server, integrity, kit_archive, kition, run};
@@ -76,6 +79,8 @@ struct Scene {
     home: PathBuf,
     workspace: PathBuf,
     pins: Value,
+    /// What the last tool call answered.
+    answer: Mutex<Value>,
     _dir: tempfile::TempDir,
 }
 
@@ -98,7 +103,21 @@ impl Scene {
         let package = json!({ "package": format!("@kition/fake-{}", platform()), "size": wanted.len(), "integrity": integrity(&wanted) });
         let kit = json!({ "name": "Fake", "version": "0.1.0", "protocol": P, "extensions": ["kfake"], "views": [], "program": package });
         let pins = json!({ "format": 1, "host": "Kition Desktop", "version": "1.0.0", "executable": app, "kits": { "fake": kit } });
-        Self { server: Server::start(&served), index: index.display().to_string(), home, workspace, pins, _dir: dir }
+        let (index, answer) = (index.display().to_string(), Mutex::default());
+        Self { server: Server::start(&served), index, home, workspace, pins, answer, _dir: dir }
+    }
+
+    /// `kition mcp` that serves in its own process.
+    fn mcp(&self) -> Command {
+        let mut command = kition(&self.home);
+        command.args(["mcp", "--no-relay"]).env("KITION_INDEX", &self.index);
+        command
+    }
+
+    /// The file that the programs using `version` hold.
+    fn used(&self, version: &str) -> File {
+        std::fs::create_dir_all(self.home.join("locks")).unwrap();
+        File::options().read(true).write(true).create(true).truncate(false).open(self.home.join(format!("locks/fake-{version}.use"))).unwrap()
     }
 
     /// An agent names the file of the kit, once `started` has seen what `kition mcp` says of itself; the
@@ -130,7 +149,7 @@ impl Scene {
         };
         let client = json!({ "name": "test", "version": "1" });
         started(&ask(1, "initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client })));
-        ask(2, "tools/call", json!({ "name": "kit_inspect", "arguments": { "path": "a.kfake" } }));
+        *self.answer.lock().unwrap() = ask(2, "tools/call", json!({ "name": "kit_inspect", "arguments": { "path": "a.kfake" } }));
         drop(stdin);
         child.wait().unwrap();
         self.installed()
@@ -287,7 +306,7 @@ fn a_version_a_program_uses_stays_until_it_ends() {
     let scene = Scene::new();
     let store = Store::new(Home::at(&scene.home));
     scene.put("0.1.0");
-    let versions = scene.served(kition(&scene.home).args(["mcp", "--no-relay"]).env("KITION_INDEX", &scene.index), |_| {
+    let versions = scene.served(&mut scene.mcp(), |_| {
         let refused = store.remove("fake").unwrap_err();
         assert!(refused.contains("fake 0.1.0 is in use") && refused.contains("try again"), "{refused}");
         // An upgrade puts the next version beside it.
@@ -309,24 +328,115 @@ fn a_version_that_is_being_deleted_is_not_used() {
     let scene = Scene::new();
     let store = Store::new(Home::at(&scene.home));
     scene.put("0.1.0");
-    let used = scene.home.join("kits/fake/0.1.0.use");
-    let alone = std::fs::File::create(&used).unwrap();
+    let alone = scene.used("0.1.0");
     alone.try_lock().unwrap();
     let versions = std::thread::scope(|scope| {
         scope.spawn(|| {
-            std::thread::sleep(std::time::Duration::from_millis(500));
+            std::thread::sleep(Duration::from_millis(500));
             scene.put("0.2.0");
             std::fs::remove_dir_all(scene.home.join("kits/fake/0.1.0")).unwrap();
-            std::fs::remove_file(&used).unwrap();
             drop(alone);
         });
-        scene.served(kition(&scene.home).args(["mcp", "--no-relay"]).env("KITION_INDEX", &scene.index), |_| {
+        scene.served(&mut scene.mcp(), |_| {
             let refused = store.remove("fake").unwrap_err();
             assert!(refused.contains("fake 0.2.0 is in use"), "{refused}");
         })
     });
     assert_eq!(versions, ["0.2.0"]);
     assert_eq!(store.remove("fake").unwrap(), [Version::new(0, 2, 0)]);
+}
+
+/// The other program is not done in time: the version is still there and may go at any moment, so a server
+/// says so instead of using it, and ends as every other.
+#[test]
+fn a_version_that_stays_in_deletion_is_an_error() {
+    let scene = Scene::new();
+    write(&scene.home, &scene.pins.to_string());
+    let store = Store::new(Home::at(&scene.home));
+    scene.put("0.1.0");
+    let alone = scene.used("0.1.0");
+    alone.try_lock().unwrap();
+    let installed = store.kit("fake").unwrap().in_use().unwrap().clone();
+    let refused = store.keep(&installed).unwrap_err();
+    assert!(refused.contains("fake 0.1.0 is being deleted by another program"), "{refused}");
+    let start = Instant::now();
+    scene.served(&mut scene.mcp(), |_| {});
+    assert!(start.elapsed() < Duration::from_secs(40), "it asked again and again");
+    let answer = scene.answer.lock().unwrap().to_string();
+    assert!(answer.contains("is being deleted by another program"), "{answer}");
+    drop(alone);
+    assert_eq!(store.keep(&installed), Ok(Kept::Held));
+}
+
+/// Two programs use a version, and one of them finds it damaged: the other's use still counts, for a
+/// clean-up and for an install that would replace the damaged one.
+#[test]
+fn a_program_that_leaves_a_version_leaves_it_to_the_others() {
+    let scene = Scene::new();
+    let store = Store::new(Home::at(&scene.home));
+    scene.put("0.1.0");
+    let installed = store.kit("fake").unwrap().in_use().unwrap().clone();
+    let (manifest, aside) = (installed.folder.join("kit.json"), installed.folder.join("aside.json"));
+    let again = support::kit_folder(&scene.workspace, "again", &support::manifest("fake", "0.1.0", P, "kfake", "kition-fake"), b"no program");
+    scene.served(&mut scene.mcp(), |_| {
+        std::fs::rename(&manifest, &aside).unwrap();
+        assert_eq!(store.keep(&installed), Ok(Kept::Gone));
+        let refused = store.add(&again).unwrap_err();
+        assert!(refused.contains("fake 0.1.0 is in use"), "{refused}");
+        std::fs::rename(&aside, &manifest).unwrap();
+        scene.put("0.2.0");
+        assert!(store.prune("fake").is_empty(), "the server uses it");
+    });
+    // Nobody uses it: a damaged one is replaced.
+    std::fs::remove_file(&manifest).unwrap();
+    store.add(&again).unwrap();
+    assert!(manifest.is_file());
+    assert_eq!(store.prune("fake"), [Version::new(0, 1, 0)]);
+}
+
+/// A clean-up that cannot move a version aside leaves its file to the program that waits for it.
+#[test]
+fn a_clean_up_that_fails_takes_no_version_from_another() {
+    let scene = Scene::new();
+    let store = Store::new(Home::at(&scene.home));
+    scene.put("0.1.0");
+    scene.put("0.2.0");
+    let waits = scene.used("0.1.0");
+    let _ = std::fs::remove_dir_all(scene.home.join("tmp"));
+    std::fs::write(scene.home.join("tmp"), "no folder").unwrap();
+    assert!(store.prune("fake").is_empty());
+    waits.try_lock_shared().unwrap();
+    std::fs::remove_file(scene.home.join("tmp")).unwrap();
+    assert!(store.prune("fake").is_empty(), "it is used");
+    drop(waits);
+    assert_eq!(store.prune("fake"), [Version::new(0, 1, 0)]);
+    assert!(scene.home.join("locks/fake-0.1.0.use").is_file(), "for the next program that asks");
+}
+
+/// Where no file can be held, nothing is deleted or replaced but at a person's word, and that says so.
+#[cfg(unix)]
+#[test]
+fn without_locks_only_a_person_removes() {
+    let scene = Scene::new();
+    let store = Store::new(Home::at(&scene.home));
+    std::fs::create_dir_all(scene.home.join("locks")).unwrap();
+    for version in ["0.1.0", "0.2.0", "0.3.0"] {
+        std::os::unix::fs::symlink(scene.home.join("nowhere/file"), scene.home.join(format!("locks/fake-{version}.use"))).unwrap();
+    }
+    scene.put("0.1.0");
+    scene.put("0.2.0");
+    let installed = store.kit("fake").unwrap().in_use().unwrap().clone();
+    assert!(matches!(store.keep(&installed), Ok(Kept::NotPossible(_))));
+    assert!(store.prune("fake").is_empty());
+    let damaged = scene.home.join("kits/fake/0.3.0");
+    std::fs::create_dir_all(&damaged).unwrap();
+    let again = support::kit_folder(&scene.workspace, "again", &support::manifest("fake", "0.3.0", P, "kfake", "kition-fake"), b"no program");
+    let refused = store.add(&again).unwrap_err();
+    assert!(refused.contains("cannot be told") && refused.contains("delete that folder"), "{refused}");
+    assert!(damaged.is_dir());
+    let (ok, out, err) = run(kition(&scene.home).args(["kit", "remove", "fake"]));
+    assert!(ok && err.contains("whether a program uses fake 0.2.0 cannot be told"), "{out}{err}");
+    assert!(!scene.home.join("kits/fake").exists());
 }
 
 /// An upgrade by another program leaves the version the app wants while the app is there.

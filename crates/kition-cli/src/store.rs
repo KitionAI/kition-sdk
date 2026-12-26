@@ -13,12 +13,13 @@
 //!   checks the unpacked `kit.json` against the index, and then renames the finished folder into
 //!   `kits/<kit>/<version>/`. A failed or interrupted install leaves nothing in `kits/`; two
 //!   processes installing the same version both end with the one folder that won the rename.
-//! - A program that runs kits for as long as it runs keeps their versions here ([`Installed::keep`]):
-//!   it holds `kits/<kit>/<version>.use`. An upgrade leaves such a version, and the one Kition Desktop
-//!   wants (`host_pins.rs`), and removing the kit is refused while any is held.
+//! - A program that runs kits for as long as it runs keeps their versions here ([`Store::keep`]): it
+//!   holds `locks/<kit>-<version>.use`, shared. A version is deleted or replaced only by a program that
+//!   has that file alone: an upgrade leaves a version it cannot have alone, and the one Kition Desktop
+//!   wants (`host_pins.rs`), and removing the kit is refused while a program uses it.
 
 use std::collections::BTreeMap;
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::File;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -27,7 +28,7 @@ use std::time::{Duration, SystemTime};
 use semver::Version;
 use serde_json::Value;
 
-use crate::home::{Home, executable_name};
+use crate::home::{Home, NotHeld, executable_name, hold, hold_alone};
 use crate::host_pins::HostPins;
 use crate::index::{IndexKit, Loaded};
 use crate::resources::OWN_FOLDER;
@@ -52,30 +53,16 @@ pub struct Installed {
     pub protocol: Option<String>,
 }
 
-/// The file that the programs running `version` of the kit in `folder` hold.
-fn used(folder: &Path, version: &Version) -> PathBuf {
-    folder.join(format!("{version}.use"))
-}
-
-impl Installed {
-    /// Keeps this version here until this process ends, whatever other programs do to the kit; `false`
-    /// when it is gone already. In a home whose disk has no locks nothing is kept.
-    pub fn keep(&self) -> bool {
-        static KEPT: Mutex<BTreeMap<PathBuf, File>> = Mutex::new(BTreeMap::new());
-        let file = used(self.folder.parent().unwrap_or(&self.folder), &self.version);
-        let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
-        if !kept.contains_key(&file)
-            && let Ok(Some(hold)) = crate::home::hold(&file)
-        {
-            kept.insert(file.clone(), hold);
-        }
-        // Another program may have removed it before this one held it, or have had it alone to do so.
-        let here = read_version(&self.folder, &self.name).is_some();
-        if !here && kept.remove(&file).is_some() {
-            let _ = std::fs::remove_file(&file);
-        }
-        here
-    }
+/// What came of [`Store::keep`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kept {
+    /// The version stays here until this process ends.
+    Held,
+    /// It is gone.
+    Gone,
+    /// It is here and nothing holds it, for the reason given: the disk has no locks, or takes no file. No
+    /// program deletes a version there by itself; a person's `kition kit remove` does.
+    NotPossible(String),
 }
 
 /// A kit in the store: its installed versions, newest first, and the one in use.
@@ -161,6 +148,33 @@ impl Store {
 
     fn kit_folder(&self, name: &str) -> PathBuf {
         self.home.kits().join(name)
+    }
+
+    /// The file that the programs using `version` of the kit `name` hold. It is not in the kit's folder,
+    /// which goes with the kit.
+    fn used(&self, name: &str, version: &Version) -> PathBuf {
+        let _ = std::fs::create_dir_all(self.home.locks());
+        self.home.locks().join(format!("{name}-{version}.use"))
+    }
+
+    /// Keeps `installed` here until this process ends, whatever other programs do to the kit. An error
+    /// when another program deletes it now and is not done in time.
+    pub fn keep(&self, installed: &Installed) -> Result<Kept, String> {
+        static KEPT: Mutex<BTreeMap<PathBuf, File>> = Mutex::new(BTreeMap::new());
+        let (name, version) = (&installed.name, &installed.version);
+        let file = self.used(name, version);
+        let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = if kept.contains_key(&file) { Ok(()) } else { hold(&file).map(|held| drop(kept.insert(file.clone(), held))) };
+        // Looked at once it is held: another program may have deleted it until then.
+        if read_version(&installed.folder, name).is_none() {
+            kept.remove(&file);
+            return Ok(Kept::Gone);
+        }
+        match held {
+            Ok(()) => Ok(Kept::Held),
+            Err(NotHeld::NotPossible(why)) => Ok(Kept::NotPossible(why.to_string())),
+            Err(NotHeld::Taken) => Err(format!("{name} {version} is being deleted by another program: try again in a moment")),
+        }
     }
 
     /// The kit `name` as the store holds it; `None` when no version of it is installed.
@@ -533,7 +547,15 @@ impl Held {
         let (name, target_folder) = (&self.name, self.folder());
         std::fs::create_dir_all(&target_folder).map_err(|error| format!("cannot write {}: {error}", target_folder.display()))?;
         let target = target_folder.join(version.to_string());
-        if target.exists() && read_version(&target, name).is_none() {
+        let broken = target.exists() && read_version(&target, name).is_none();
+        let _alone = if broken { Some(self.alone(version)) } else { None }.transpose().map_err(|why| match why {
+            NotHeld::Taken => self.taken(version),
+            NotHeld::NotPossible(why) => {
+                let target = target.display();
+                format!("{target} is not a complete {name}, and whether a program uses it cannot be told ({why}): delete that folder, then try again")
+            }
+        })?;
+        if broken {
             // Not a complete version (left by hand, or by a program that does not rename into
             // place): set it aside rather than mix files into it.
             let aside = crate::fetch::scratch(&self.store.home.tmp(), &format!("broken-{name}-{version}"));
@@ -547,32 +569,31 @@ impl Held {
         }
     }
 
-    /// The file of `version` that programs which run it hold, locked, so that none starts to; an error
-    /// when one runs it.
-    fn unused(&self, version: &Version) -> Result<Option<File>, String> {
-        let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(used(&self.folder(), version));
-        let Ok(file) = file else { return Ok(None) };
-        match file.try_lock() {
-            Err(TryLockError::WouldBlock) => Err(format!(
-                "{} {version} is in use by a program that is running (an agent's kition, kition gateway): close it and try again",
-                self.name
-            )),
-            _ => Ok(Some(file)),
-        }
+    /// Has `version` alone, so that no program uses it or starts to, until the answer is dropped.
+    fn alone(&self, version: &Version) -> Result<File, NotHeld> {
+        hold_alone(&self.store.used(&self.name, version))
+    }
+
+    fn taken(&self, version: &Version) -> String {
+        let name = &self.name;
+        format!("{name} {version} is in use by a program that is running (an agent's kition, kition gateway): close it and try again")
     }
 
     /// Removes every version; answers the versions removed. The kit's folder leaves `kits/` with one
-    /// rename, so no half-removed kit stays behind. Refused while a program runs one of them.
+    /// rename, so no half-removed kit stays behind. Refused while a program uses one of them. Where that
+    /// cannot be told, for the disk has no locks, a person's word is enough, and it is said.
     pub fn remove(&self) -> Result<Vec<Version>, String> {
         let name = &self.name;
         let Some(kit) = self.kit() else { return Err(format!("{name} is not installed")) };
         let mut alone = Vec::new();
         for installed in &kit.versions {
-            alone.push(self.unused(&installed.version)?);
-        }
-        if cfg!(windows) {
-            // No folder with an open file in it is moved there: a program that starts now keeps it, too.
-            alone.clear();
+            match self.alone(&installed.version) {
+                Ok(file) => alone.push(file),
+                Err(NotHeld::Taken) => return Err(self.taken(&installed.version)),
+                Err(NotHeld::NotPossible(why)) => {
+                    eprintln!("kition: whether a program uses {name} {} cannot be told ({why}): removing it all the same", installed.version);
+                }
+            }
         }
         std::fs::create_dir_all(self.store.home.tmp()).map_err(|error| error.to_string())?;
         let aside = crate::fetch::scratch(&self.store.home.tmp(), &format!("remove-{name}"));
@@ -583,7 +604,7 @@ impl Held {
     }
 
     /// Removes the versions other than the one in use and the one Kition Desktop wants; answers those
-    /// removed. One a running program uses stays, and goes next time.
+    /// removed. One a running program uses stays, and goes next time; on a disk without locks all stay.
     pub fn prune(&self) -> Vec<Version> {
         let Some(kit) = self.kit() else { return Vec::new() };
         let tmp = self.store.home.tmp();
@@ -591,13 +612,12 @@ impl Held {
         let keep = [kit.in_use().map(|installed| installed.version.clone()), wanted];
         let mut removed = Vec::new();
         for installed in kit.versions.iter().filter(|installed| !keep.iter().flatten().any(|version| version == &installed.version)) {
-            let Ok(_unused) = self.unused(&installed.version) else { continue };
+            let Ok(_alone) = self.alone(&installed.version) else { continue };
             let aside = crate::fetch::scratch(&tmp, &format!("remove-{}-{}", self.name, installed.version));
             if std::fs::create_dir_all(&tmp).and_then(|()| std::fs::rename(&installed.folder, &aside)).is_ok() {
                 let _ = std::fs::remove_dir_all(&aside);
                 removed.push(installed.version.clone());
             }
-            let _ = std::fs::remove_file(used(&self.folder(), &installed.version));
         }
         removed
     }

@@ -25,8 +25,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   upgrade` leaves these kits to Kition Desktop. A version a person gave stays in use; `kit list`, `kition mcp` and `kition
   doctor` say when Kition Desktop wants another. The doctor also says whether the kition Kition Desktop brings is there and
   which kition a terminal starts, and no longer asks for Kition Desktop's own to be on the PATH.
-- The kits that `kition mcp`, `kition gateway` and `kition serve` use stay while they run (`kits/<kit>/<version>.use`):
-  an upgrade leaves the version, and the one Kition Desktop wants, and `kition kit remove` says to close the program first.
+- The kits that `kition mcp`, `kition gateway` and `kition serve` use stay while they run
+  (`locks/<kit>-<version>.use`): an upgrade leaves the version, and the one Kition Desktop wants, and `kition kit remove`
+  says to close the program first. On a disk without locks an upgrade deletes no version.
 - A failed `<prefix>_run` tells every later step that is wrong too (`alsoWrong`), so one more call corrects them
   all. A step whose `on` or part the document does not take is named with the kit's own reason; the answer was
   "Premise plan unavailable" with advice to split the call.

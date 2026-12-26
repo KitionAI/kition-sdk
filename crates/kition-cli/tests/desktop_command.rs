@@ -154,16 +154,25 @@ fn a_version_that_is_being_deleted_does_not_start() {
     refused(ended(start()));
     drop(alone);
 
+    // A home whose disk has no locks is no reason to stop.
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(&used).unwrap();
+        std::os::unix::fs::symlink(scene.dir.path().join("nowhere/file"), &used).unwrap();
+        let (ok, out, err) = run(scene.command(&scene.home()).arg("--version"));
+        assert!(ok, "{out}{err}");
+        std::fs::remove_file(&used).unwrap();
+    }
+
     // Windows deletes no program that runs.
     #[cfg(unix)]
     {
         let alone = deleting();
         let child = start();
         std::fs::remove_file(scene.program()).unwrap();
-        std::fs::remove_file(&used).unwrap();
         drop(alone);
         refused(ended(child));
-        assert!(!used.exists(), "nothing is left of the version");
+        assert!(used.is_file(), "another program may have this file now");
     }
 }
 

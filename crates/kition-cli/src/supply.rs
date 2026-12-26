@@ -2,7 +2,7 @@
 //! first names a file of theirs (`kition_kits::supply`): from the kit index, at the version the
 //! desktop app of this home wants (`host_pins.rs`), else at its newest.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, Once, PoisonError};
 use std::time::Duration;
 
 use kition_kits::KitDefinition;
@@ -14,19 +14,29 @@ use serde_json::json;
 use crate::host_pins::HostPins;
 use crate::index::{self, Freshness, Index, IndexKit, Loaded, Source};
 use crate::resources::Resources;
-use crate::store::{Installed, Store, StoredKit};
+use crate::store::{Installed, Kept, Store, StoredKit};
 
 /// How old a kept index `kition mcp` starts with before it reads the index again.
 pub const STARTUP_FRESHNESS: Duration = Duration::from_secs(3600);
 
-/// The version of `kit` in use, kept in the store until this process ends ([`Installed::keep`]). Another
-/// program may be moving the kit to its next version: then it is that one.
-fn kept(store: &Store, kit: &StoredKit) -> Option<Installed> {
-    let mut installed = kit.in_use()?.clone();
-    while !installed.keep() {
-        installed = store.kit(&kit.name)?.in_use()?.clone();
+/// The version of `kit` in use, kept in the store until this process ends ([`Store::keep`]); `None` when
+/// no version is there any more. Another program may be moving the kit to its next version: then it is
+/// that one.
+fn kept(store: &Store, kit: &StoredKit) -> Result<Option<Installed>, String> {
+    let mut used = kit.in_use().cloned();
+    for _ in 0..5 {
+        let Some(installed) = used else { return Ok(None) };
+        match store.keep(&installed)? {
+            Kept::Held => return Ok(Some(installed)),
+            Kept::NotPossible(why) => {
+                static SAID: Once = Once::new();
+                SAID.call_once(|| eprintln!("kition: nothing keeps the kits here while this program runs ({why}): remove none until it has ended"));
+                return Ok(Some(installed));
+            }
+            Kept::Gone => used = store.kit(&kit.name).and_then(|kit| kit.in_use().cloned()),
+        }
     }
-    Some(installed)
+    Err(format!("{} is being changed by another program: try again in a moment", kit.name))
 }
 
 /// The kits in use in the store, each with its executable, for as long as this process runs. A version
@@ -36,7 +46,10 @@ pub fn installed(store: &Store) -> Vec<Found> {
         .list()
         .iter()
         .filter_map(|kit| {
-            let installed = kept(store, kit)?;
+            let installed = kept(store, kit).unwrap_or_else(|why| {
+                eprintln!("kition: {why}");
+                None
+            })?;
             match KitDefinition::from_manifest_in(&installed.manifest, &installed.folder) {
                 Ok(definition) => Some((definition, Some(installed.executable.clone()))),
                 Err(error) => {
@@ -215,7 +228,9 @@ impl KitSupply for StoreSupply {
         let Some(stored) = self.store.kit(name) else {
             return Err(SupplyError::new("failed", format!("{} was installed and then not found in the store", kit.name)));
         };
-        let installed = kept(&self.store, &stored).ok_or_else(|| SupplyError::new("failed", format!("{} has no version in use", kit.name)))?;
+        let installed = kept(&self.store, &stored)
+            .map_err(|why| SupplyError::new("unavailable", why))?
+            .ok_or_else(|| SupplyError::new("failed", format!("{} has no version in use", kit.name)))?;
         self.resources.begin(&installed.folder);
         let definition =
             KitDefinition::from_manifest_in(&installed.manifest, &installed.folder).map_err(|error| SupplyError::new("failed", error))?;

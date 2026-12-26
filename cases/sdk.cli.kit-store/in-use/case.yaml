@@ -3,9 +3,12 @@ id: sdk.cli.kit-store/in-use
 feature: sdk.cli.kit-store
 intent: >-
   A version of a kit that kition mcp, kition gateway or kition serve uses is held until that program
-  ends (kits/<kit>/<version>.use): an upgrade by another program puts the next version beside it and
-  leaves it, removing the kit is refused with what to do, and once the program has ended both go. A server
-  that starts while its version is being deleted takes the one that came. The version Kition Desktop wants (kits/host.json) is not cleaned up while the app is there. When a kition
+  ends (locks/<kit>-<version>.use): an upgrade by another program puts the next version beside it and
+  leaves it, removing the kit or replacing a damaged version is refused with what to do, and once every
+  program that uses it has ended both go. The file it is held by is never deleted. A server that starts
+  while its version is being deleted takes the one that came, and says so when the deletion does not end.
+  On a disk without locks nothing is cleaned up, and a person's kition kit remove says what it could not
+  check. The version Kition Desktop wants (kits/host.json) is not cleaned up while the app is there. When a kition
   that knows neither deleted it, Kition Desktop uses the newer version that came, or gets its own again.
 layer: gate
 dimension: platform
@@ -17,6 +20,10 @@ input: []
 steps:
   - cargo-test: { package: kition-cli, test: host_pins, filter: a_version_a_program_uses_stays_until_it_ends }
   - cargo-test: { package: kition-cli, test: host_pins, filter: a_version_that_is_being_deleted_is_not_used }
+  - cargo-test: { package: kition-cli, test: host_pins, filter: a_version_that_stays_in_deletion_is_an_error }
+  - cargo-test: { package: kition-cli, test: host_pins, filter: a_program_that_leaves_a_version_leaves_it_to_the_others }
+  - cargo-test: { package: kition-cli, test: host_pins, filter: a_clean_up_that_fails_takes_no_version_from_another }
+  - cargo-test: { package: kition-cli, test: host_pins, filter: without_locks_only_a_person_removes }
   - cargo-test: { package: kition-cli, test: host_pins, filter: the_version_the_app_wants_is_not_cleaned_up }
   - cargo-test: { package: kition-cli, test: shelf, filter: a_program_another_kition_deleted_comes_again }
 expected:
