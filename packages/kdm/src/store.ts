@@ -575,8 +575,10 @@ export class Store {
         tree.detach(node)
         tree.insert(node, parent, index)
         return () => {
-          tree.detach(node)
-          tree.insert(node, was[0], was[1])
+          // The tree held now: one emptied after this move and filled again is another.
+          const held = this.tree(id, field)
+          held?.detach(node)
+          held?.insert(node, was[0], was[1])
         }
       }
       case 'treeDelete': {

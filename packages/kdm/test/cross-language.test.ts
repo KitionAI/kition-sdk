@@ -106,6 +106,29 @@ describe('changes the Rust KDM exports', () => {
     expect(kdmState.stateText()).toBe(stateText('changes.state.json'))
   })
 
+  it('are refused whole with a node moved in a tree that is emptied after: the nodes are in the order they were', () => {
+    const DOC = '0193a5c4-0000-7000-8000-000000000001'
+    const LINE = '0193a5c4-0000-7000-8000-0000000000ff'
+    const board = '0193a5c4-0000-7000-8000-0000000000a1'
+    const [a, b, child] = ['b1', 'b2', 'b3'].map((end) => `0193a5c4-0000-7000-8000-0000000000${end}`)
+    const lines = [`"${board}":{"$type":"Board","outline":[[0,"${a}"],[1,"${child}"],[0,"${b}"]]}`, ...[a, b, child].map((page) => `"${page}":{"$type":"Page","name":"p"}`)]
+    const kdmState = KdmState.load(contentSchema(), bytes(`{"kdm":1,"kit":"kit.content","docId":"${DOC}","version":{"lineage":"${LINE}","seq":4},"schemaVersion":2,"objects":{\n${lines.join(',\n')}\n}}\n`))
+    const [state, version] = [kdmState.stateText(), kdmState.version()]
+    const outline = { id: board, field: 'outline' }
+    const moves = [
+      { op: 'treeMove', ...outline, node: b, parent: null, index: 0 },
+      { op: 'treeMove', ...outline, node: child, parent: b, index: 0 },
+    ]
+    const empties = [child, a, b].map((node) => ({ op: 'treeDelete', ...outline, node }))
+    const list = (ops: unknown[]) => encode({ kdm: 1, docId: DOC, lineage: LINE, after: { seq: 4, actor: null }, changes: [{ ...changeList().changes[0], seq: 5, ops }] })
+    expect(reasonOf(() => kdmState.importChanges(list([...moves, ...empties, { op: 'raiseSchema', version: 99 }])))).toBe('newer-schema')
+    expect(kdmState.stateText()).toBe(state)
+    expect(kdmState.version().equals(version)).toBe(true)
+    // The same moves then apply to it.
+    kdmState.importChanges(list(moves))
+    expect(kdmState.tree(board, 'outline').map((entry) => [entry.object, entry.parent?.id ?? null])).toEqual([[b, null], [child, b], [a, null]])
+  })
+
   it('are refused whole on every precondition the Rust store checks, with its words', () => {
     // [change, operation, what is changed in it, the refusal]
     const cases: Array<[number, number, Record<string, unknown>, RegExp]> = [
