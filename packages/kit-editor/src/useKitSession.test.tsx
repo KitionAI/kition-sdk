@@ -1271,6 +1271,72 @@ describe('useKitSession', () => {
       expect(order).toEqual(['start layer.new', 'end layer.new', 'start image.crop', 'end image.crop'])
     })
   })
+  describe("the document's own saves (autosave) while an agent's run is under way", () => {
+    /** The document whose `image.crop` waits for the test and then runs or fails; `saved` is the revisions the file got. */
+    async function waiting(fails: boolean) {
+      const mounted = await mount()
+      const { doc, session } = mounted
+      Object.assign(doc.info, { origins: true })
+      const order: string[] = []
+      const saved: string[] = []
+      let release: () => void = () => undefined
+      const held = new Promise<void>((resolve) => (release = resolve))
+      session.run.mockImplementation(async (id: string) => {
+        order.push(id)
+        if (id === 'image.crop') {
+          await held
+          if (fails) throw new Error('broken')
+        }
+        doc.info.revision += 1
+        doc.info.dirty = true
+        return null
+      })
+      session.save.mockImplementation(async () => {
+        saved.push(order.join(' '))
+        doc.info.dirty = false
+      })
+      const autosave = () => mounted.kit().save({ auto: true })
+      return { ...mounted, order, saved, release, autosave }
+    }
+
+    it.each([
+      { ends: 'ends', fails: false, holds: 'layer.new image.crop' },
+      { ends: 'was taken back', fails: true, holds: 'layer.new image.crop edit.undo' },
+    ])('waits until the run $ends, and then saves what is there, once', async ({ fails, holds }) => {
+      const { hostPeer, order, saved, release, autosave } = await waiting(fails)
+      const run = hostPeer.request('ai/run', { steps: [{ command: 'layer.new' }, { command: 'image.crop' }], save: false }).catch((error: unknown) => error)
+      await vi.waitFor(() => expect(order).toEqual(['layer.new', 'image.crop']))
+      const saves = [autosave(), autosave()]
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)))
+      expect(saved).toEqual([])
+      release()
+      await act(async () => void (await Promise.all([run, ...saves])))
+      expect(saved).toEqual([holds])
+    })
+
+    it('starts no run while such a save is taking the document, and holds no save the person asked for', async () => {
+      const { hostPeer, order, saved, release, autosave, session, kit, doc } = await waiting(false)
+      let written: () => void = () => undefined
+      const writing = new Promise<void>((resolve) => (written = resolve))
+      session.save.mockImplementationOnce(async () => {
+        saved.push(order.join(' '))
+        await writing
+        doc.info.dirty = false
+      })
+      doc.info.dirty = true
+      const save = autosave()
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+      const run = hostPeer.request('ai/run', { steps: [{ command: 'layer.new' }, { command: 'image.crop' }], save: false })
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)))
+      expect(order).toEqual([])
+      written()
+      await vi.waitFor(() => expect(order).toEqual(['layer.new', 'image.crop']))
+      await act(async () => void (await kit().save()))
+      expect(saved).toEqual(['', 'layer.new image.crop'])
+      release()
+      await act(async () => void (await Promise.all([save, run])))
+    })
+  })
   /**
    * An agent step's call context on the live document (C3b): on an engine that holds an editor
    * state of the agent's own (`info.context`), each agent step runs in it with the step's

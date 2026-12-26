@@ -4,6 +4,8 @@
  * while the kit says it waits for the person (a file changed on disk). A file changed on disk is
  * refused by the save itself; the person is asked instead, so that refusal is not reported here.
  * An engine that stopped has nothing to save; the frame's bar says it.
+ * While an agent's run edits the document it waits, and saves once the run ended or was taken back
+ * (`useKitSession`'s `save`). The page going away does not wait: the person's own edits would go too.
  * It saves quietly: the top bar's save state says Saved, with no notice each time (the Save
  * button's notice is for a save the person asked for).
  */

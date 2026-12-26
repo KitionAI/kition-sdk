@@ -421,8 +421,28 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   useEffect(() => {
     if (leasesAgent) kitLeases(host)
   }, [host, leasesAgent])
-  /** The agent runs on the live document, one at a time: the last one queued. */
+  /** The agent runs on the live document and its own saves, one at a time: the last one queued. */
   const agentRuns = useRef<Promise<void>>(Promise.resolve())
+  /** Runs one agent run on the live document at a time, so a run's rollback never meets another's steps. */
+  const oneAgentRun = useCallback(<R,>(call: () => Promise<R>): Promise<R> => {
+    const next = agentRuns.current.then(call, call)
+    agentRuns.current = next.then(
+      () => undefined,
+      () => undefined,
+    )
+    return next
+  }, [])
+  /**
+   * The document's save. One nobody asked for (`auto`) takes its turn among the agent's runs, so the
+   * file never holds part of a run that is taken back after: it saves what is there once the run
+   * ended, when anything is still unsaved. A save the person asked for is made at once.
+   */
+  const save = useCallback<typeof session.save>(async (options) => {
+    if (!options?.auto) return latest.current.save(options)
+    return oneAgentRun(async () => {
+      if (latest.current.doc?.info.dirty) await latest.current.save(options)
+    })
+  }, [oneAgentRun])
   /** Who the `ai/run` or draft merge under way runs as. */
   const running = useRef<KitEditedBy | null>(null)
   /** Who made the change that left the document at `revision`, until the person edits again. */
@@ -844,15 +864,6 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       }
       return answer(` The ${done.length} step(s) before it were rolled back: the document is as it was before the run.`, [], done)
     }
-    /** Runs one agent run on the live document at a time, so a run's rollback never meets another's steps. */
-    const oneAgentRun = <R,>(call: () => Promise<R>): Promise<R> => {
-      const next = agentRuns.current.then(call, call)
-      agentRuns.current = next.then(
-        () => undefined,
-        () => undefined,
-      )
-      return next
-    }
     /** What the engine runs for an agent's `command`: its params, their attachments kept by the host (`agentAttachments`). */
     const keptParams = (command: string, params: Record<string, unknown> | undefined, engine: KitEngine) =>
       withKeptAttachments(host, latestOptions.current.agentAttachments, command, params ?? {}, engine)
@@ -1137,7 +1148,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       stopFileChanged()
       stopHeld()
     }
-  }, [comments, declaredComments, edited, edits, host, manifest.kitId, menusFor, path, readOnly, run, skipUnchanged, strings])
+  }, [comments, declaredComments, edited, edits, host, manifest.kitId, menusFor, oneAgentRun, path, readOnly, run, skipUnchanged, strings])
 
   const personRun = useCallback<typeof run>((command, ...args) => {
     if (withheldCommand(command, host.permissions)) return Promise.reject(notAllowed(command))
@@ -1146,5 +1157,5 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
 
   /** The comment commands this session runs (a commenter's; empty otherwise), for the editor's menus. */
   // The comment commands' form (`useComments`): the shared one, one id per object, when the kit declares it.
-  return { ...session, run: personRun, stopped, editedBy, comments, sharedComments: manifest.sharedComments === true }
+  return { ...session, run: personRun, save, stopped, editedBy, comments, sharedComments: manifest.sharedComments === true }
 }
