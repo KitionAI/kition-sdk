@@ -21,7 +21,7 @@ required-features = ["program"]
 default = ["program"]
 # What the `kition` program needs besides the kit store: its commands, the gateway, the relay. A host
 # that only keeps kits in the Kition home (Kition Desktop: `shelf`) builds the library without it.
-program = ["dep:axum", "dep:kition-http-guard", "dep:kition-kit-host", "dep:kition-kits-http", "dep:kition-media-assembly", "dep:tempfile", "dep:tokio"]
+program = ["dep:axum", "dep:kition-http-guard", "dep:kition-kit-host", "dep:kition-kits-http", "dep:kition-media-assembly", "dep:tempfile", "dep:tokio", "dep:toml_edit"]
 
 [dependencies]
 kition-media-assembly = { path = "../media/assembly", optional = true }
@@ -39,13 +39,16 @@ hex = "0.4"
 rand = "0.9"
 semver = "1"
 serde = { workspace = true }
-serde_json = { workspace = true }
+# raw_value: a person's JSON file is changed in its text (commands/json_edit.rs).
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = "0.10"
 tar = { version = "0.4", default-features = false }
 # `kition doctor` starts the installed kits at once, on kition-kits' runtime; `kition gateway`
 # serves HTTP on it (axum, as kition-kits-http uses it) and `kition mcp` relays on it.
 axum = { version = "0.8", optional = true }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"], optional = true }
+# Reads what Codex has registered (`kition agent`).
+toml_edit = { version = "0.25", default-features = false, features = ["parse"], optional = true }
 ureq = { version = "3", default-features = false, features = ["platform-verifier", "rustls", "socks-proxy"] }
 
 # What a file system without locks answers (`store`).

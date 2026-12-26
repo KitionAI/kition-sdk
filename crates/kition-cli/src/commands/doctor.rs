@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use kition_cli::home::{Home, executable_name};
+use kition_cli::home::{Home, executable_name, read_small};
 use kition_cli::host_pins::HostPins;
 use kition_cli::index::{self, Freshness, INDEX_VARIABLE, Source};
 use kition_cli::launcher::{self, Started};
@@ -231,7 +231,7 @@ fn check_path() -> Check {
 /// of it keeps kition from working, so none fails.
 fn check_desktop(home: &Home) -> Vec<Check> {
     let (entry, app) = (home.desktop_bin().join(executable_name("kition")), HostPins::read(home));
-    let brought = std::fs::read_to_string(home.desktop_bin().join("current")).ok().map(|version| version.trim().to_owned());
+    let brought = read_small(&home.desktop_bin().join("current")).ok().map(|version| version.trim().to_owned());
     if app.is_none() && brought.is_none() {
         return Vec::new();
     }
@@ -257,17 +257,17 @@ fn check_desktop(home: &Home) -> Vec<Check> {
             Check::new("desktop terminal", Status::Info, detail, None)
         }
     });
-    let overruled = app.map(|app| app.overruled(&Store::new(home.clone()))).unwrap_or_default();
+    let overruled = HostPins::runnable(home).map(|app| app.overruled(&Store::new(home.clone()))).unwrap_or_default();
     checks.extend(overruled.into_iter().map(|kit| {
         let detail = format!("{}, the version you chose, is in use; Kition Desktop wants {}", kit.chosen, kit.wanted);
-        Check::new(format!("desktop {}", kit.name), Status::Warn, detail, Some(kit.fix()))
+        Check::new(format!("desktop {}", kit.name), Status::Warn, detail, Some(kit.fix))
     }));
     checks
 }
 
 /// Whether the index can be read now; else how old the copy kept from the last read is.
 fn check_index(home: &Home, source: &Source) -> Check {
-    let location = &source.location;
+    let location = source.shown();
     let fix = Some(format!(
         "check the network (and HTTPS_PROXY), name a registry that answers (export {}=<address>, such as https://registry.npmmirror.com), or another index ({INDEX_VARIABLE}=<address or file>); then kition doctor",
         kition_resources::registry::REGISTRY_VARIABLE
@@ -380,7 +380,7 @@ fn check_editors(store: &Store) -> Vec<Check> {
                     label,
                     Status::Info,
                     format!("{} not installed: kition gateway installs it when the kit is first opened", installed.version),
-                    Some(format!("kition kit install {}", kit.name)),
+                    Some(super::kit::editor_command(kit)),
                 ),
             })
         })
@@ -395,6 +395,9 @@ fn check_agent(seen: Registrations) -> Check {
     }
     if !seen.found.is_empty() {
         return Check::new(label, Status::Ok, format!("{title}: kition registered: {}", seen.found.join("; ")), None);
+    }
+    if !seen.others.is_empty() {
+        return Check::new(label, Status::Info, format!("{title}: {}", seen.others.join("; ")), None);
     }
     if !seen.present {
         return Check::new(label, Status::Info, format!("{title}: not here (no `{}` on the PATH)", seen.agent.name()), None);

@@ -20,6 +20,7 @@
 //! ```
 
 use std::fs::{File, OpenOptions, TryLockError};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 use std::time::{Duration, Instant};
@@ -154,6 +155,24 @@ impl Home {
     pub fn tmp(&self) -> PathBuf {
         self.root.join("tmp")
     }
+}
+
+/// The most that [`read_small`] reads.
+const SMALL: u64 = 16 * 1024 * 1024;
+
+/// The text of a small file that a program keeps, in the home or elsewhere: `current`, a `kit.json`. What
+/// is no plain file is refused before it is opened, for a pipe in its place would be waited for without
+/// an end.
+pub fn read_small(path: &Path) -> std::io::Result<String> {
+    let refused = |why: &str| Err(std::io::Error::new(std::io::ErrorKind::InvalidData, why));
+    if !std::fs::metadata(path)?.is_file() {
+        return refused("it is not a plain file");
+    }
+    let mut text = String::new();
+    if File::open(path)?.take(SMALL + 1).read_to_string(&mut text)? as u64 > SMALL {
+        return refused("it is too large");
+    }
+    Ok(text)
 }
 
 /// Why a file that stands for a version (`<version>.use`) is not held.

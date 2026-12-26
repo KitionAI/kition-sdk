@@ -200,7 +200,7 @@ impl Server {
                         Some(rest) => rest.find('/').map_or("/".to_owned(), |at| rest[at..].to_owned()),
                         None => target,
                     };
-                    let file = folder.join(path.trim_start_matches('/'));
+                    let file = folder.join(path.split('?').next().unwrap_or_default().trim_start_matches('/'));
                     match std::fs::File::open(&file) {
                         Ok(mut file) => {
                             let mut body = Vec::new();

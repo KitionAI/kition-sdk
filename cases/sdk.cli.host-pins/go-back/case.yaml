@@ -1,0 +1,27 @@
+format: 1
+id: sdk.cli.host-pins/go-back
+feature: sdk.cli.host-pins
+intent: >-
+  A person pinned a kit to an older or a newer version than Kition Desktop wants. The command that kition
+  mcp, kition doctor and kition kit upgrade name puts the app's version in use, whichever versions are
+  installed, also when the kit index does not have that version or cannot be read; any other version is
+  installed from the index alone, and without it fails by itself beside the kits of the app. The version
+  installed by that command stays pinned, which it says. kition kit list calls a kit available when an install
+  would bring it, by the app's list or by the index, and unavailable when no version of it runs here, in
+  the table as in --json; with --index it goes by that index alone, as an install does.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/host_pins.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: host_pins, filter: the_command_named_for_the_apps_version_puts_it_in_use }
+  - cargo-test: { package: kition-cli, test: host_pins, filter: a_kit_that_cannot_be_had_is_not_listed_as_available }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

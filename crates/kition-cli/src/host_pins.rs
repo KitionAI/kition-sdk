@@ -31,9 +31,9 @@ use kition_resources::registry::{self, Scope};
 use semver::Version;
 use serde::Deserialize;
 
-use crate::home::Home;
+use crate::home::{Home, read_small};
 use crate::index::{Archive, Index, IndexKit, IndexVersion, Loaded, SCHEMA_VERSION};
-use crate::store::Store;
+use crate::store::{Store, StoredKit};
 
 /// The format this program reads.
 pub const FORMAT: u64 = 1;
@@ -64,15 +64,15 @@ pub struct Overruled {
     pub chosen: Version,
     /// The version the app wants.
     pub wanted: Version,
+    /// The command that puts the app's version in use again.
+    pub fix: String,
 }
 
-impl Overruled {
-    /// The command that puts the app's version in use again. Unpinning goes back no further than the
-    /// newest version there.
-    pub fn fix(&self) -> String {
-        let Self { name, chosen, wanted } = self;
-        if chosen < wanted { format!("kition kit install {name}") } else { format!("kition kit install {name}@{wanted}") }
-    }
+/// The command that puts the version `wanted` of `kit` in use, from whichever is. Without a version
+/// `kition kit install` leaves a newer one that is there in use.
+pub fn install_command(kit: &StoredKit, wanted: &Version) -> String {
+    let newer = kit.versions.iter().any(|installed| installed.version > *wanted);
+    if newer { format!("kition kit install {}@{wanted}", kit.name) } else { format!("kition kit install {}", kit.name) }
 }
 
 #[derive(Deserialize)]
@@ -97,7 +97,7 @@ struct Kit {
 impl HostPins {
     /// The pins in `home`, when there are any that count.
     pub fn read(home: &Home) -> Option<Self> {
-        let text = std::fs::read_to_string(home.kits().join(FILE_NAME)).ok()?;
+        let text = read_small(&home.kits().join(FILE_NAME)).ok()?;
         let file: File = serde_json::from_str(&text).ok()?;
         if file.format != FORMAT || !file.executable.is_file() {
             return None;
@@ -140,7 +140,7 @@ impl HostPins {
         let kits = self.index.kits.keys().filter_map(|name| {
             let (kit, wanted) = (store.kit(name)?, self.wanted(name)?);
             let chosen = kit.chosen().filter(|chosen| **chosen != wanted)?.clone();
-            Some(Overruled { name: name.clone(), chosen, wanted })
+            Some(Overruled { name: name.clone(), chosen, fix: install_command(&kit, &wanted), wanted })
         });
         kits.collect()
     }

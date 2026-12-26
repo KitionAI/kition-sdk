@@ -265,6 +265,13 @@ fn the_time_an_app_calls_a_tool_is_kept() {
 
     for (app, words) in [("studio", &["--app", "studio"][..]), ("alone", &["--app=alone", "--no-relay"][..])] {
         let file = apps.join(format!("{app}.seen"));
+        // A call without an id asks for no answer, and is none. In a server of its own, which has ended when
+        // the note is looked for: the calls below write one.
+        let mut client = started(words);
+        let unanswered = json!({ "jsonrpc": "2.0", "method": "tools/call", "params": { "name": "kit_inspect", "arguments": { "path": "a.kfake" } } });
+        writeln!(client.stdin, "{unanswered}").unwrap();
+        client.close();
+        assert!(!file.exists(), "a message that asks for no answer is not use");
         let mut client = started(words);
         assert!(!file.exists(), "starting and listing the tools is not use");
         assert_eq!(ask(&mut client), "not-allowed");

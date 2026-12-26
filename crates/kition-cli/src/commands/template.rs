@@ -211,7 +211,9 @@ mod tests {
         assert_eq!(common_folder(&paths), Some(PathBuf::from("/w/a")));
         assert_eq!(common_folder(&[Path::new("/w/a/t.md"), Path::new("/w/a/n.md")]), Some(PathBuf::from("/w/a")));
         assert_eq!(relative(Path::new("/w/a"), Path::new("/w/a/b/t.dotx")).unwrap(), "b/t.dotx");
-        assert_eq!(absolute(Path::new("/w/a/../b/./c")).unwrap(), PathBuf::from("/w/b/c"));
+        // `/w` is on no drive in particular on Windows.
+        let drive = if cfg!(windows) { "C:" } else { "" };
+        assert_eq!(absolute(Path::new(&format!("{drive}/w/a/../b/./c"))).unwrap(), PathBuf::from(format!("{drive}/w/b/c")));
     }
 
     #[test]

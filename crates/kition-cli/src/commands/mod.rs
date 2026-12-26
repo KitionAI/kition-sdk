@@ -2,8 +2,10 @@
 
 pub mod agent;
 pub mod doctor;
+mod entry;
 pub mod gateway;
 pub mod help;
+mod json_edit;
 pub mod kit;
 pub mod media;
 mod media_native;

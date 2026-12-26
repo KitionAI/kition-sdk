@@ -202,6 +202,16 @@ fn add_takes_a_kit_folder_or_a_kit_executable_and_refuses_what_an_install_refuse
     );
     assert!(!home.join("kits/newer").exists());
 
+    // The store reads no manifest of this size, so it takes none.
+    let large = kit_folder(dir.path(), "large-build", &manifest("large", "1.0.0", P, "klarge", "kition-large"), b"x");
+    let text = std::fs::read_to_string(large.join("kit.json")).unwrap() + &" ".repeat(16 * 1024 * 1024);
+    std::fs::write(large.join("kit.json"), text).unwrap();
+    for path in [large.clone(), large.join(exe("large"))] {
+        let (ok, _, err) = run(kition(&home).args(["kit", "add"]).arg(&path));
+        assert!(!ok && err.contains("its kit.json cannot be read: it is too large"), "{}: {err}", path.display());
+    }
+    assert!(!home.join("kits/large").exists());
+
     let empty = dir.path().join("no-executable");
     std::fs::create_dir_all(&empty).unwrap();
     std::fs::write(empty.join("kit.json"), manifest("lone", "1.0.0", P, "klone", "kition-lone").to_string()).unwrap();

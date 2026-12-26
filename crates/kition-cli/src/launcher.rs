@@ -20,16 +20,14 @@
 //! variable is taken only when that is this executable, so a value inherited by another kition is
 //! ignored.
 
-use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
 use semver::Version;
 use serde::Deserialize;
 
-use crate::home::{Home, executable_name};
+use crate::home::{Home, executable_name, read_small};
 
 /// The environment variable the npm launcher sets (sdk.json `binaries.cli.launcher`).
 pub const LAUNCHER_VARIABLE: &str = "KITION_LAUNCHER";
@@ -83,39 +81,17 @@ pub fn desktop_problem(bin: &Path) -> Option<String> {
 
 /// The version `current` in `bin` names, when its program, `name`, is there.
 fn named_version(bin: &Path, name: &str) -> Option<Version> {
-    let current = std::fs::read_to_string(bin.join("current")).ok()?;
+    let current = read_small(&bin.join("current")).ok()?;
     let version = Version::parse(current.trim()).ok()?;
     bin.join(version.to_string()).join(name).is_file().then_some(version)
 }
 
 /// The version the program at `path` states when it is started with `--version`, as `kition` does; `None`
-/// when it does not start, states none or takes longer than `within`.
-fn stated_version(path: &Path, within: Duration) -> Option<Version> {
-    let until = Instant::now() + within;
-    let mut child = Command::new(path).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let (send, said) = mpsc::channel();
-    if let Some(stdout) = child.stdout.take() {
-        // Not joined: a program it started may keep the pipe open.
-        std::thread::spawn(move || {
-            let mut line = String::new();
-            let _ = BufReader::new(stdout.take(4096)).read_line(&mut line);
-            let _ = send.send(line);
-        });
-    }
-    let line = said.recv_timeout(within).unwrap_or_default();
-    let ended = loop {
-        match child.try_wait() {
-            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
-            Ok(Some(status)) => break status.success(),
-            _ => break false,
-        }
-    };
-    if !ended {
-        let _ = child.kill();
-        let _ = child.wait();
-        return None;
-    }
-    Version::parse(line.strip_prefix("kition ")?.split_whitespace().next()?).ok()
+/// when it does not start, states none or takes longer than `limit`.
+fn stated_version(path: &Path, limit: Duration) -> Option<Version> {
+    let output = crate::run::within(Command::new(path).arg("--version"), limit).ok().filter(|output| output.status.success())?;
+    let said = String::from_utf8_lossy(&output.stdout);
+    Version::parse(said.strip_prefix("kition ")?.split_whitespace().next()?).ok()
 }
 
 /// The version of the `kition` at `path`, told by where it is: a version's folder of Kition Desktop, or the
@@ -128,7 +104,7 @@ pub fn found_version(path: &Path) -> Option<String> {
         (folder.parent()?.ends_with("desktop/bin") && Version::parse(name).is_ok()).then(|| name.to_owned())
     };
     let package = |folder: &Path| -> Option<String> {
-        let package: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join("package.json")).ok()?).ok()?;
+        let package: serde_json::Value = serde_json::from_str(&read_small(&folder.join("package.json")).ok()?).ok()?;
         (package["name"] == "@kition/cli").then(|| package["version"].as_str().map(str::to_owned))?
     };
     // npm's is a link into the package, or on Windows a script beside `node_modules`.

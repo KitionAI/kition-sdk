@@ -28,6 +28,29 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - The kits that `kition mcp`, `kition gateway` and `kition serve` use stay while they run
   (`locks/<kit>-<version>.use`): an upgrade leaves the version, and the one Kition Desktop wants, and `kition kit remove`
   says to close the program first. On a disk without locks an upgrade deletes no version.
+- `kition` waits for no program or file without an end: a pipe in the place of a file it keeps counts as a damaged one
+  (`kition_cli::home::read_small`), and a program it asks something, `claude` and `codex` among them, is stopped when it
+  does not end in its time. An answer that is cut or not complete by then is an error (`kition_cli::run`, with the
+  feature `program`).
+- Where a kit is pinned to another version than Kition Desktop wants, the command that `kition` names puts the wanted one
+  in use also when a newer one is installed, and when the kit index does not have it or cannot be read; `kit upgrade`
+  names it for a newer pinned version too. The command named for an editor that is missing keeps the pinned version in
+  use. `kit install <kit>@<version>` says until when the version stays.
+- `kition agent add` leaves a server named `kition` that is not one of its own as it is. In Cursor's file it changes the
+  command and arguments of its own entry alone: what a person put in it, the order of the keys, the file's permissions
+  and a link stay. The commands of Claude Code and Codex write an entry whole, so one that a person put something in (a
+  variable, a time limit, another option of `kition mcp`) stays as it is, and what to set by hand is said. The folder and
+  the app of an entry stay unless they are named. When Claude Code does not take the new entry, the old one comes back. On
+  Windows the folder of `--workspace` is written as it is given, without `\\?\`.
+- `kition agent remove` removes the entries of `kition agent add` alone, in each scope, and names one that it leaves.
+  `kition agent list` and `kition doctor` read the agents' files, and say what a person set in an entry by its name; they
+  passed on what `claude mcp get` said, with the values.
+- `kition kit list --index` goes by that index alone, as `kit install --index` does, and `state` is `unavailable` for a kit
+  of which no version runs on this machine, in the table too. It was `available`. The table says that a version is pinned also
+  when Kition Desktop wants the same.
+- `kition kit install` with several kits and no index installs those of Kition Desktop; each of the others fails by itself.
+- A kit whose `kit.json` is larger than the store reads (16 MB) is refused when it is installed or added.
+- The address of an index or a registry is shown without its password and query, in messages and in `kit list --json`.
 - A failed `<prefix>_run` tells every later step that is wrong too (`alsoWrong`), so one more call corrects them
   all. A step whose `on` or part the document does not take is named with the kit's own reason; the answer was
   "Premise plan unavailable" with advice to split the call.

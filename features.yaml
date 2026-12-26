@@ -774,6 +774,7 @@ features:
       - docs/sdk/distribution.md
     cases:
       - sdk.distribution.npm-registries/fallback
+      - sdk.distribution.npm-registries/no-secrets
       - sdk.distribution.npm-registries/packages
       - regressions/issue-registry-credentials
       - regressions/issue-socks-proxy
@@ -2665,6 +2666,7 @@ features:
       - sdk.cli.kit-store/store
       - sdk.cli.kit-store/on-demand
       - sdk.cli.kit-store/in-use
+      - sdk.cli.kit-store/no-endless-wait
       - regressions/issue-skill-kit-missing
       - regressions/issue-unpacked-size
     since: "2026-11-17"
@@ -2730,6 +2732,7 @@ features:
     cases:
       - sdk.cli.host-pins/on-demand
       - sdk.cli.host-pins/kit-commands
+      - sdk.cli.host-pins/go-back
     since: "2026-12-26"
   - id: sdk.cli.desktop-command
     title: "The kition that Kition Desktop put in a Kition home (desktop/bin/<version>/) uses that home whatever KITION_HOME says, and says so once when the two differ; it holds its version while it runs (desktop/bin/<version>.use), so the app deletes none that is in use, and one whose version is being deleted says to start it again; kition agent add registers the path that stays when the version changes, however kition was started, and nothing when that path starts no kition"
@@ -2746,19 +2749,22 @@ features:
       - sdk.cli.desktop-command/starts
     since: "2026-12-26"
   - id: sdk.cli.agents
-    title: "kition agent add/remove/list registers kition mcp, by the running kition's absolute path (installed with npm: npm's kition command, or npx -y @kition/cli; put in the Kition home by Kition Desktop: the path there that stays when the version changes), as the MCP server kition with Claude Code and Codex through their own commands and with Cursor by merging its mcp.json through a temporary file and a rename, printing what it ran or wrote"
+    title: "kition agent add/remove/list registers kition mcp, by the running kition's absolute path (installed with npm: npm's kition command, or npx -y @kition/cli; put in the Kition home by Kition Desktop: the path there that stays when the version changes), as the MCP server kition with Claude Code and Codex through their own commands and with Cursor in the text of its mcp.json through a temporary file and a rename, printing what it ran or wrote; what a person put in an entry of its own is never lost or shown, and an entry that is not its own stays as it is"
     dimension: [ai, platform]
     priority: P1
     status: has
     paths:
       - crates/kition-cli/src/commands/agent.rs
+      - crates/kition-cli/src/commands/entry.rs
       - crates/kition-cli/src/app_use.rs
+      - crates/kition-cli/src/commands/json_edit.rs
       - crates/kition-cli/tests/agent.rs
       - docs/sdk/cli.md
     cases:
       - sdk.cli.agents/register
       - sdk.cli.agents/desktop-command
       - sdk.cli.agents/last-use
+      - sdk.cli.agents/renew
     since: "2026-11-18"
   - id: sdk.cli.doctor
     title: "kition doctor checks the home, the PATH, the kit index (or its kept copy's age), each installed kit started and asked kit.initialize, and the agents' registrations, ends each failed check with the command that fixes it, and exits 1 when any failed"

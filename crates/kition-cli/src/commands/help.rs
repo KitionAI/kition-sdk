@@ -73,14 +73,16 @@ const KIT_LIST: &str = "\
 usage: kition kit list [--json] [--index <address or file>]
 
 The kits in the index and those installed: the version in use, `(pinned)` when it was asked for
-by number, `(upgrade)` when the index has a newer one this kition can run, and the files each
-opens. When the index cannot be read, it says so on stderr and lists the installed kits.
+by number, `(upgrade)` when the index has a newer one this kition can run, `unavailable` when no
+version runs here, and the files each opens. When the index cannot be read, it says so on stderr
+and lists the installed kits.
 Where Kition Desktop keeps its kits in this home, each kit it uses is listed as downloaded or
-available; one you pinned to another version says which one Kition Desktop wants.
+available, and one you pinned says so, and which version Kition Desktop wants when that is another.
 
   --json    the same as JSON: home, platform, index (location, read, stale or error), host (Kition
-            Desktop's name and version, or null) and kits, each with its state and the version
-            Kition Desktop wants
+            Desktop's name and version, or null) and kits, each with its state (downloaded,
+            available, or unavailable: no version of it runs here) and the version Kition Desktop
+            wants
 ";
 
 const KIT_INSTALL: &str = "\
@@ -88,7 +90,8 @@ usage: kition kit install <kit>[@<version>]... [--index <address or file>] [--pr
        kition kit install --all [--index <address or file>] [--progress json]
 
 Installs each kit named: the newest version this kition can run, used from then on; with
-@<version>, that version, pinned (kit upgrade without a kit leaves it alone). A kit Kition Desktop
+@<version>, that version, pinned: it stays when kit upgrade moves the others and when Kition Desktop
+comes with another version, until kition kit install <kit> without one. A kit Kition Desktop
 uses comes at the version Kition Desktop uses, unless you give a version or --index. --all installs
 every kit the index has a build of for this machine. With each kit comes its editor package, when the
 index lists one for that version (kition gateway's editor page shows it), checked against the
@@ -212,9 +215,14 @@ usage: kition agent add <claude|codex|cursor> [--workspace <folder>] [--scope us
                         [--app <name>]
 
 Registers this kition as the MCP server named kition, and prints what it ran or wrote. Running it
-again replaces the registration. The agent runs this kition by its absolute path, so it finds it
-off the PATH; installed with npm, by npm's kition command (npm install -g @kition/cli), or as
-npx -y @kition/cli (run through npx), which outlive npm's cache and upgrades.
+again renews the registration: the command that starts this kition, and the folder and the app when
+you name them. What you set in it (variables, other options of kition mcp) stays in Cursor's file;
+Claude Code and Codex have commands that write a registration whole, so one with settings of yours
+is left as it is, and you are told what to set by hand. So is a server named kition that kition
+agent add did not write. What you set is said by name, never its value. The agent runs this kition
+by its absolute path, so it finds it off the PATH; installed with npm, by npm's kition command (npm
+install -g @kition/cli), or as npx -y @kition/cli (run through npx), which outlive npm's cache and
+upgrades.
 
   --scope project   (default for claude and cursor) for one folder: --workspace, else the current
                     folder, which is also the folder the server edits. Claude Code: its local
@@ -230,16 +238,18 @@ npx -y @kition/cli (run through npx), which outlive npm's cache and upgrades.
 const AGENT_REMOVE: &str = "\
 usage: kition agent remove <claude|codex|cursor> [--workspace <folder>] [--scope user|project]
 
-Removes the MCP server named kition from the agent, and prints what it ran or wrote. Without
---scope: Claude Code removes it from whichever scope has it; Cursor from the project file and the
-user file.
+Removes the MCP server named kition from the agent, with what you set in it, and prints what it ran
+or wrote. Without --scope, for the folder and for the user: Claude Code from its local and its user
+scope, Cursor from the project file and the user file. A server named kition that kition agent add
+did not write stays, and is named.
 ";
 
 const AGENT_LIST: &str = "\
 usage: kition agent list [--workspace <folder>]
 
 For Claude Code, Codex and Cursor: whether the agent is here, and whether kition is registered
-with it (for the folder --workspace names, else the current folder, and for the user).
+with it (for the folder --workspace names, else the current folder, and for the user), as their
+files say it. What you set in a registration is said by name, never its value.
 ";
 
 const DOCTOR: &str = "\

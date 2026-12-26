@@ -28,7 +28,7 @@ use std::time::{Duration, SystemTime};
 use semver::Version;
 use serde_json::Value;
 
-use crate::home::{Home, NotHeld, executable_name, hold, hold_alone};
+use crate::home::{Home, NotHeld, executable_name, hold, hold_alone, read_small};
 use crate::host_pins::HostPins;
 use crate::index::{IndexKit, Loaded};
 use crate::resources::OWN_FOLDER;
@@ -118,7 +118,7 @@ pub struct Held {
 
 fn read_version(folder: &Path, name: &str) -> Option<Installed> {
     let version = Version::parse(folder.file_name()?.to_str()?).ok()?;
-    let manifest = std::fs::read_to_string(folder.join("kit.json")).ok()?;
+    let manifest = read_small(&folder.join("kit.json")).ok()?;
     let value: Value = serde_json::from_str(&manifest).ok()?;
     if value.get("id").and_then(Value::as_str) != Some(&format!("kit.{name}"))
         || value.get("version").and_then(Value::as_str) != Some(&version.to_string())
@@ -192,7 +192,7 @@ impl Store {
             return None;
         }
         versions.sort_by(|a, b| b.version.cmp(&a.version));
-        let pinned = std::fs::read_to_string(folder.join(PINNED)).ok().and_then(|text| Version::parse(text.trim()).ok());
+        let pinned = read_small(&folder.join(PINNED)).ok().and_then(|text| Version::parse(text.trim()).ok());
         Some(StoredKit { name: name.to_owned(), versions, pinned })
     }
 
@@ -343,7 +343,7 @@ impl Store {
             Ok(())
         };
         if path.is_dir() {
-            let text = std::fs::read_to_string(path.join("kit.json")).map_err(|_| format!("{shown}: it has no kit.json"))?;
+            let text = new_manifest(path).map_err(|why| format!("{shown}: {why}"))?;
             let executable = executable_name(&manifest_executable(&text).map_err(|why| format!("{shown}: {why}"))?);
             if !path.join(&executable).is_file() {
                 return Err(format!("{shown}: it has no {executable} beside its kit.json"));
@@ -368,7 +368,7 @@ impl Store {
         } else {
             return Err(format!("{shown}: no such file or folder"));
         }
-        let text = std::fs::read_to_string(staged.join("kit.json")).map_err(|_| format!("{shown}: it has no kit.json at its top: refused"))?;
+        let text = new_manifest(&staged).map_err(|why| format!("{shown}: {why}: refused"))?;
         let manifest: Value = serde_json::from_str(&text).map_err(|error| format!("{shown}: its kit.json is not JSON: {error}: refused"))?;
         let field = |pointer: &str| manifest.pointer(pointer).and_then(Value::as_str).unwrap_or_default().to_owned();
         let id = field("/id");
@@ -761,10 +761,19 @@ fn write_archive(archive: &Path, files: &[(&str, &Path, u32)]) -> Result<(), Str
 /// and the list of the resources it may ask for.
 const KEPT_FILES: [&str; 3] = [kition_kits::definitions::GUIDE_FILE, kition_kits::definitions::CHECKS_FILE, kition_resources::FILE_NAME];
 
+/// The `kit.json` in `folder` of a kit that is to be put in the store, read as it is once the kit is there:
+/// one that is too large for that is no kit's.
+fn new_manifest(folder: &Path) -> Result<String, String> {
+    read_small(&folder.join("kit.json")).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => "it has no kit.json at its top".to_owned(),
+        _ => format!("its kit.json cannot be read: {error}"),
+    })
+}
+
 /// Checks a kit unpacked into `folder` against what it must be: its `kit.json` is the kit `id`
 /// at `version`, speaks `protocol`, and its executable is there.
 fn check_unpacked(folder: &Path, id: &str, version: &Version, protocol: &str) -> Result<(), String> {
-    let text = std::fs::read_to_string(folder.join("kit.json")).map_err(|_| "it has no kit.json at its top".to_owned())?;
+    let text = new_manifest(folder)?;
     let manifest: Value = serde_json::from_str(&text).map_err(|error| format!("its kit.json is not JSON: {error}"))?;
     let field = |pointer: &str| manifest.pointer(pointer).and_then(Value::as_str).unwrap_or_default().to_owned();
     if field("/id") != id {

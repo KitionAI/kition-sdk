@@ -174,6 +174,17 @@ fn refuses_bad_archives_and_leaves_nothing_behind() {
             "version 9.9.9",
         ),
         ("executable", archive(&[top(), Entry::File("package/kit.json", &json("fake", "0.1.0"), 0o644)]), None, "no kition-fake"),
+        // The store does not read one of this size, so the kit would be there and never be found.
+        (
+            "manifest",
+            archive(&[
+                top(),
+                Entry::File("package/kit.json", &[json("fake", "0.1.0"), vec![b' '; 16 * 1024 * 1024]].concat(), 0o644),
+                Entry::File(&exe, b"x", 0o755),
+            ]),
+            None,
+            "its kit.json cannot be read: it is too large",
+        ),
         (
             "another package",
             archive(&[

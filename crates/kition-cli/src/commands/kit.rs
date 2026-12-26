@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use kition_cli::editors::Editors;
 use kition_cli::home::Home;
-use kition_cli::host_pins::HostPins;
+use kition_cli::host_pins::{HostPins, install_command};
 use kition_cli::index::{self, Freshness, INDEX_VARIABLE, IndexKit, Loaded, Source};
 use kition_cli::store::{Held, Outcome, Store, StoredKit};
 use kition_resources::registry::{self, Registries};
@@ -81,7 +81,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let app = || if args.value("--index").is_none() { HostPins::runnable(store.home()) } else { None };
     let words: Vec<&str> = args.words.iter().map(String::as_str).collect();
     match (command, words.as_slice()) {
-        ("list", []) => list(&store, &source, args.has("--json")),
+        ("list", []) => list(&store, &source, app().as_ref(), args.has("--json")),
         ("install", targets) => install(&store, &source, app().as_ref(), targets, args.has("--all")),
         ("upgrade", []) => upgrade(&store, &source, app().as_ref(), None),
         ("upgrade", [name]) => upgrade(&store, &source, app().as_ref(), Some(short(name))),
@@ -107,16 +107,15 @@ fn read_index(store: &Store, source: &Source) -> Result<Loaded, String> {
     Ok(loaded)
 }
 
-fn list(store: &Store, source: &Source, json: bool) -> ExitCode {
+fn list(store: &Store, source: &Source, app: Option<&HostPins>, json: bool) -> ExitCode {
     let loaded = index::load(store.home(), source, Freshness::Now);
     let platform = kition_cli::home::platform();
     let stored = store.list();
-    let app = HostPins::runnable(store.home());
     let mut names: Vec<String> = stored.iter().map(|kit| kit.name.clone()).collect();
     if let Ok(loaded) = &loaded {
         names.extend(loaded.index.kits.keys().cloned());
     }
-    if let Some(app) = &app {
+    if let Some(app) = app {
         names.extend(app.index.kits.keys().cloned());
     }
     names.sort();
@@ -125,12 +124,17 @@ fn list(store: &Store, source: &Source, json: bool) -> ExitCode {
         .iter()
         .map(|name| {
             let in_index = loaded.as_ref().ok().and_then(|loaded| loaded.index.kits.get(name));
-            let listed = in_index.or_else(|| app.as_ref().and_then(|app| app.index.kits.get(name)));
-            let wanted = app.as_ref().and_then(|app| app.wanted(name));
+            let listed = in_index.or_else(|| app.and_then(|app| app.index.kits.get(name)));
+            let wanted = app.and_then(|app| app.wanted(name));
             let held = stored.iter().find(|kit| &kit.name == name);
             let in_use = held.and_then(|kit| kit.in_use());
             let manifest: Value = in_use.and_then(|installed| serde_json::from_str(&installed.manifest).ok()).unwrap_or(Value::Null);
             let latest = in_index.and_then(|kit| Store::choose(name, kit, None, &platform).ok());
+            let state = match in_use {
+                Some(_) => "downloaded",
+                None if latest.is_some() || wanted.is_some() => "available",
+                None => "unavailable",
+            };
             let extensions: Vec<String> = match listed {
                 Some(kit) => kit.extensions.clone(),
                 None => manifest_extensions(in_use.map(|installed| installed.manifest.as_str()).unwrap_or_default()),
@@ -140,7 +144,7 @@ fn list(store: &Store, source: &Source, json: bool) -> ExitCode {
                 "id": listed.map(|kit| kit.id.clone()).or_else(|| manifest["id"].as_str().map(str::to_owned)),
                 "displayName": listed.map(|kit| kit.name.clone()).or_else(|| manifest["name"].as_str().map(str::to_owned)),
                 "extensions": extensions,
-                "state": if in_use.is_some() { "downloaded" } else { "available" },
+                "state": state,
                 "wanted": wanted.as_ref().map(Version::to_string),
                 "installed": held.map(|kit| kit.versions.iter().map(|installed| installed.version.to_string()).collect::<Vec<_>>()).unwrap_or_default(),
                 "inUse": in_use.map(|installed| installed.version.to_string()),
@@ -155,10 +159,10 @@ fn list(store: &Store, source: &Source, json: bool) -> ExitCode {
         .collect();
     let index_state = match &loaded {
         Ok(loaded) => json!({ "location": loaded.location, "read": true, "stale": loaded.stale }),
-        Err(error) => json!({ "location": source.location, "read": false, "error": error }),
+        Err(error) => json!({ "location": source.shown(), "read": false, "error": error }),
     };
     if json {
-        let app = app.as_ref().map(|app| json!({ "name": app.host, "version": app.version }));
+        let app = app.map(|app| json!({ "name": app.host, "version": app.version }));
         let home = store.home().root().display().to_string();
         let answer = json!({ "home": home, "platform": platform, "index": index_state, "host": app, "kits": rows });
         println!("{}", serde_json::to_string_pretty(&answer).unwrap_or_default());
@@ -166,7 +170,7 @@ fn list(store: &Store, source: &Source, json: bool) -> ExitCode {
     }
     match &loaded {
         Ok(Loaded { stale: Some(why), .. }) => eprintln!("kition: {why}; showing the kit index as last read"),
-        Err(error) => match &app {
+        Err(error) => match app {
             Some(app) => eprintln!("kition: {error}; showing the installed kits and those of {}", app.host),
             None => eprintln!("kition: {error}; showing the installed kits only"),
         },
@@ -179,16 +183,17 @@ fn list(store: &Store, source: &Source, json: bool) -> ExitCode {
     let text = |value: &Value| value.as_str().unwrap_or("-").to_owned();
     let mut table = vec![["KIT".to_owned(), "NAME".to_owned(), "INSTALLED".to_owned(), "EDITOR".to_owned(), "LATEST".to_owned(), "FILES".to_owned()]];
     for row in &rows {
-        let mut installed = text(&row["inUse"]);
+        let mut installed = if row["state"] == "unavailable" { "unavailable".to_owned() } else { text(&row["inUse"]) };
         let newer = |a: &Value, b: &Value| match (a.as_str().map(Version::parse), b.as_str().map(Version::parse)) {
             (Some(Ok(a)), Some(Ok(b))) => a > b,
             _ => false,
         };
-        if let Some(app) = app.as_ref().filter(|_| !row["wanted"].is_null()) {
+        if let Some(app) = app.filter(|_| !row["wanted"].is_null()) {
             // Kition Desktop and kition use one version of these.
             installed = if row["inUse"].is_null() { "available".to_owned() } else { format!("downloaded {installed}") };
-            if row["pinned"] == row["inUse"] && row["pinned"] != row["wanted"] && !row["pinned"].is_null() {
-                installed.push_str(&format!(" (pinned by you; {} wants {})", app.host, text(&row["wanted"])));
+            if !row["pinned"].is_null() && row["pinned"] == row["inUse"] {
+                let other = if row["pinned"] == row["wanted"] { String::new() } else { format!("; {} wants {}", app.host, text(&row["wanted"])) };
+                installed.push_str(&format!(" (pinned by you{other})"));
             }
         } else if !row["pinned"].is_null() && row["pinned"] == row["inUse"] {
             installed.push_str(" (pinned)");
@@ -208,7 +213,10 @@ fn list(store: &Store, source: &Source, json: bool) -> ExitCode {
     }
     if stored.is_empty() {
         let folder = store.home().kits().display().to_string();
-        match &app {
+        match app {
+            _ if !rows.iter().any(|row| row["state"] == "available") => {
+                eprintln!("kition: no kit is installed in {folder}, and none of these runs on this machine ({platform}) with this kition.")
+            }
             Some(app) => eprintln!(
                 "kition: no kit is downloaded in {folder} yet; `kition mcp` downloads each one the first time a file of it is opened, at the version {} uses.",
                 app.host
@@ -283,6 +291,12 @@ fn manifest_extensions(manifest: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The version of the kit `name` that Kition Desktop (`app`) uses, when that is what is to be installed: no
+/// `version` is given, or that one.
+fn apps_version(app: Option<&HostPins>, name: &str, version: Option<&Version>) -> Option<Version> {
+    app?.wanted(short(name)).filter(|wanted| version.is_none_or(|version| version == wanted))
+}
+
 /// `app`: what Kition Desktop wants of the kits, and a kit named without a version is installed at.
 fn install(store: &Store, source: &Source, app: Option<&HostPins>, targets: &[&str], all: bool) -> ExitCode {
     let path = ["kit", "install"];
@@ -301,7 +315,8 @@ fn install(store: &Store, source: &Source, app: Option<&HostPins>, targets: &[&s
     }
     let loaded = match read_index(store, source) {
         Ok(loaded) => Some(loaded),
-        Err(error) if !all && wanted.iter().all(|(name, version)| version.is_none() && app.is_some_and(|app| app.wanted(short(name)).is_some())) => {
+        // Those of the app do not need the index; each of the others fails by itself.
+        Err(error) if !all && wanted.iter().any(|(name, version)| apps_version(app, name, version.as_ref()).is_some()) => {
             eprintln!("kition: {error}; installing what Kition Desktop uses");
             None
         }
@@ -356,12 +371,13 @@ fn hold(store: &Store, name: &str) -> Result<Held, String> {
 }
 
 /// Installs the kit `name` from the index `read` at `version`, which pins it; without one, at the
-/// version Kition Desktop (`app`) uses, else the index's newest.
+/// version Kition Desktop (`app`) uses, else the index's newest. The version the app uses comes from its
+/// own list when the index has it not.
 fn install_one(store: &Store, read: Option<&Loaded>, app: Option<&HostPins>, name: &str, version: Option<&Version>) -> Result<(), String> {
-    let apps = app.filter(|_| version.is_none()).and_then(|app| Some((app, app.wanted(short(name))?)));
-    // The app's own list stands in for an index that has not the version it uses.
+    let apps = app.zip(apps_version(app, name, version));
     let own = apps.as_ref().and_then(|(app, wanted)| app.stands_in(read, short(name), wanted));
-    let loaded = own.as_ref().or(read).ok_or("the kit index was not read")?;
+    let needed = || format!("{name}: the kit index is needed to install it ({INDEX_VARIABLE} or --index name another)");
+    let loaded = own.as_ref().or(read).ok_or_else(needed)?;
     let wanted = version.or(apps.as_ref().map(|(_, wanted)| wanted));
     let (name, kit) = Store::listed(loaded, name)?;
     let held = hold(store, name)?;
@@ -386,6 +402,13 @@ fn install_one(store: &Store, read: Option<&Loaded>, app: Option<&HostPins>, nam
     }
     if let Some(in_use) = held.kit().and_then(|kit| kit.in_use().cloned()) {
         println!("{name} {} is in use{}: {}", in_use.version, if version.is_some() { " (pinned)" } else { "" }, in_use.folder.display());
+        if version.is_some() {
+            let another = match apps_version(app, name, None).and(app) {
+                Some(app) => format!("{} wants another", app.host),
+                None => "the kit index has a newer one".to_owned(),
+            };
+            println!("{name} stays at {} also when {another}, until `kition kit install {name}`", in_use.version);
+        }
         super::resources::with_kit(store, &loaded.registries, name, &in_use.folder);
         // The app has the editors itself, and lists none.
         if own.is_none() {
@@ -399,14 +422,21 @@ fn install_one(store: &Store, read: Option<&Loaded>, app: Option<&HostPins>, nam
 /// version itself.
 fn stays(kit: &StoredKit, app: &HostPins, wanted: &Version) -> String {
     let (name, host) = (&kit.name, &app.host);
-    match kit.in_use() {
-        Some(used) if &used.version < wanted => {
-            let pinned = if kit.chosen().is_some() { " (pinned)" } else { "" };
-            format!("{name} stays at {}{pinned}: {host} wants {wanted}, which `kition kit install {name}` installs", used.version)
-        }
-        Some(used) => format!("{name} stays at {}: {host} uses it. Update {host} to upgrade it", used.version),
-        None => format!("{name} stays as it is"),
+    let Some(used) = kit.in_use().map(|installed| &installed.version) else { return format!("{name} stays as it is") };
+    let pinned = if kit.chosen().is_some() { " (pinned)" } else { "" };
+    if used != wanted {
+        return format!("{name} stays at {used}{pinned}: {host} wants {wanted}, which `{}` installs", install_command(kit, wanted));
     }
+    // The next version of the app does not move a pinned one.
+    let then = if pinned.is_empty() { String::new() } else { format!(", then run `kition kit install {name}`") };
+    format!("{name} stays at {used}{pinned}: {host} uses it. Update {host} to upgrade it{then}")
+}
+
+/// The command that installs the editor of the version of `kit` in use. A version a person pinned is named:
+/// without one another may be in use afterwards. No other is, for naming it pins it.
+pub fn editor_command(kit: &StoredKit) -> String {
+    let version = kit.chosen().map(|chosen| format!("@{chosen}")).unwrap_or_default();
+    format!("kition kit install {}{version}", kit.name)
 }
 
 /// Upgrades the kits installed, or `only` one, but for those Kition Desktop (`app`) uses.
@@ -626,7 +656,7 @@ fn info(store: &Store, source: &Source, name: &str, json: bool) -> ExitCode {
     println!("protocol:    {}", text(&answer["protocol"]));
     let editor = match editor_text(&answer["editor"]).as_str() {
         "installed" => "installed (kition gateway shows it)".to_owned(),
-        "missing" => format!("not installed: kition kit install {name}"),
+        "missing" => format!("not installed: {}", held.as_ref().map(editor_command).unwrap_or_default()),
         "none" => "none in the kit index for this version".to_owned(),
         _ => "-".to_owned(),
     };

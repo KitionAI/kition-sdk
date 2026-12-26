@@ -89,6 +89,19 @@ jobs:
           --name fixture.grid --fixture examples/grid-kit/fixture.grid
           --edit '{"command":"grid.set","params":{"x":2,"y":3,"grey":7}}'
       - run: node tools/check-manifest.mjs examples/grid-kit/kit.json --module target/grid-kit-pkg
+  # The kition command line on Windows, where locks, programs and paths are not as elsewhere.
+  cli-windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      RUST_MIN_STACK: "8388608"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Its tests start the mock kit's executable, and kition-kits-mcp once.
+      - run: cargo build -p kition-kit-mock
+      - run: cargo build -p kition-kits --bin kition-kits-mcp
+      - run: cargo test -p kition-cli --no-fail-fast
   # The viewer example in Chromium (examples/viewer-chat): the Doc, Sheet, Slide, PDF and Note kit
   # packages from npm, opened read-only, with the Mock AI (no model is called).
   viewer-browser:

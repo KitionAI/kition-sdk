@@ -129,6 +129,13 @@ fn install_and_upgrade_bring_the_editor_and_list_info_and_doctor_name_it() {
     std::fs::remove_dir_all(&editor).unwrap();
     let (_, out, _) = run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).args(["kit", "list", "--index", &index]));
     assert!(out.lines().find(|line| line.starts_with("fake")).unwrap_or_default().contains("missing"), "{out}");
+    // The command that is said for it names the pinned version: without one 0.2.0 would come and be in use.
+    let (_, out, _) = run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).args(["kit", "info", "fake", "--index", &index]));
+    assert!(out.contains("editor:      not installed: kition kit install fake@0.1.0\n"), "{out}");
+    let (_, out, _) = run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).args(["doctor", "--json", "--index", &index]));
+    let doctor = json_of(&out);
+    let editor = doctor["checks"].as_array().unwrap().iter().find(|check| check["name"] == "editor fake").unwrap();
+    assert_eq!(editor["fix"], "kition kit install fake@0.1.0", "{editor}");
     let (ok, out, err) = run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).args(["kit", "install", "fake@0.1.0", "--index", &index]));
     assert!(ok && out.contains("installed the editor of fake 0.1.0"), "{out}{err}");
     let (ok, out, err) = run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).args(["kit", "upgrade", "fake", "--index", &index]));
