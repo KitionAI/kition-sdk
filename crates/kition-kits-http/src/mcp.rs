@@ -167,7 +167,7 @@ pub async fn handle(State(state): State<KitsState>, _caller: RequireLaunchToken,
         Ok(None) => Arc::new(Session::single_message()),
         Err(refused) => return refused.into_response(),
     };
-    match kition_kits::mcp::handle_in(&state.kits, &session, &message, options).await {
+    match kition_kits::mcp::handle_detached(&state.kits, &session, message, options).await {
         Some(answer) => ([(header::CONTENT_TYPE, "application/json")], answer.to_string()).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
     }

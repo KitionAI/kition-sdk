@@ -1360,3 +1360,83 @@ async fn a_run_whose_kit_stopped_before_the_save_does_not_say_saved() {
     assert_eq!(commands(&failed["rolledBack"]), ["text.append"], "{failed}");
     f.shutdown().await;
 }
+
+// ---- Work no file holds yet, when a call is cancelled and when the host stops ----
+
+/// Waits until the mock kit says that the request it is to hold has come (`KITION_KIT_MOCK_WAITS`, the
+/// file `told`).
+async fn holds(told: &Path) {
+    let waiting = told.with_extension("waiting");
+    for _ in 0..2000 {
+        if waiting.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no request came to the kit for 20 seconds: there is no {}", waiting.display());
+}
+
+/// A call's MCP message, `id` naming it.
+fn tool_call(id: u32, tool: &str, input: &Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": tool, "arguments": input } })
+}
+
+#[tokio::test]
+async fn a_cancelled_run_leaves_the_unsaved_work_of_earlier_calls() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let Some(f) = Fixture::new("keepswork", &format!("KITION_KIT_MOCK_WAITS='{}'", told.display()), &[("a.keepswork", "hello")]) else { return };
+    let path = "a.keepswork";
+    let run = |steps: &[&str], save: bool| json!({ "path": path, "steps": steps.iter().map(|text| append(text)).collect::<Vec<_>>(), "save": save });
+    f.ok("keepswork_run", run(&[" one"], false)).await;
+
+    let session = kition_kits::mcp::Session::single_message();
+    let options = tools::CallOptions::default();
+    std::fs::write(&told, "").unwrap_or_else(|err| panic!("{err}"));
+    let cancelled = tool_call(7, "keepswork_run", &run(&[" two", " three"], false));
+    let call = kition_kits::mcp::handle_in(&f.kits, &session, &cancelled, options);
+    let cancel = async {
+        holds(&told).await;
+        let notice = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 7 } });
+        assert!(kition_kits::mcp::handle_in(&f.kits, &session, &notice, options).await.is_none());
+        std::fs::remove_file(&told).unwrap_or_else(|err| panic!("{err}"));
+    };
+    let (answer, ()) =
+        tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(call, cancel) }).await.unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(answer.unwrap_or_default()["error"]["code"], -32800, "the caller is told that its call was cancelled");
+
+    // The first run's step is there, unsaved, and the cancelled run's is not.
+    assert_eq!(f.read(path), "hello");
+    f.ok("keepswork_run", run(&[" four"], true)).await;
+    assert_eq!(f.read(path), "hello one four");
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_host_that_stops_keeps_the_work_a_changed_file_cannot_take() {
+    let Some(f) = Fixture::new("stopkeeps", "", &[("a.stopkeeps", "hello"), ("b.stopkeeps", "hello")]) else { return };
+    for path in ["a.stopkeeps", "b.stopkeeps"] {
+        f.ok("stopkeeps_run", json!({ "path": path, "steps": [append(" mine")], "save": false })).await;
+    }
+    f.write_outside("a.stopkeeps", "theirs", SystemTime::now() + Duration::from_secs(5));
+    assert_eq!(f.kits.shutdown().await, Vec::<String>::new(), "nothing was lost");
+    assert_eq!(f.read("a.stopkeeps"), "theirs", "the other program's file is as it left it");
+    assert_eq!(f.read("a (unsaved changes).stopkeeps"), "hello mine");
+    assert_eq!(f.read("b.stopkeeps"), "hello mine", "a file nobody changed takes its own work");
+    assert!(!f.file("b (unsaved changes).stopkeeps").exists());
+}
+
+#[tokio::test]
+async fn a_host_that_stops_says_what_it_could_keep_nowhere() {
+    let Some(f) = Fixture::new("stoploses", "", &[("a.stoploses", "hello")]) else { return };
+    f.ok("stoploses_run", json!({ "path": "a.stoploses", "steps": [append(" mine")], "save": false })).await;
+    f.write_outside("a.stoploses", "theirs", SystemTime::now() + Duration::from_secs(5));
+    // Every name the copy could have is taken.
+    for number in 1..100 {
+        let count = if number == 1 { String::new() } else { format!(" {number}") };
+        std::fs::write(f.file(&format!("a (unsaved changes{count}).stoploses")), "").unwrap_or_else(|err| panic!("{err}"));
+    }
+    let lost = f.kits.shutdown().await;
+    assert!(lost.len() == 1 && lost[0].contains("the unsaved changes of `a.stoploses` were not kept"), "{lost:?}");
+    assert_eq!(f.read("a.stoploses"), "theirs");
+}

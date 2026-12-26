@@ -337,7 +337,7 @@ where
                     let outcome = match admission {
                         Some((key, mut ticket)) => {
                             ticket.enter().await;
-                            crate::control::DOCUMENT.scope(key, handle(&kits, &request.method, params)).await
+                            crate::control::DOCUMENT.scope(crate::control::Operation::new(key), handle(&kits, &request.method, params)).await
                         }
                         None => handle(&kits, &request.method, params).await,
                     };
@@ -347,8 +347,7 @@ where
         }
     }
     while running.join_next().await.is_some() {}
-    kits.shutdown().await;
-    Ok(())
+    crate::control::ended(&kits.shutdown().await)
 }
 
 #[cfg(test)]

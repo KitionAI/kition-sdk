@@ -173,6 +173,11 @@ impl Held {
         self.sessions().get(document_id).is_some_and(|session| session.pending)
     }
 
+    /// Whether a session of the kit process `namespace` has data a save did not keep.
+    pub(crate) fn pending_in(&self, namespace: &str) -> bool {
+        self.sessions().values().any(|session| session.pending && session.incarnation.namespace == namespace)
+    }
+
     /// The document of the workspace file `path` that has data a save did not keep.
     pub(crate) fn pending_at(&self, path: &str) -> Option<String> {
         self.sessions().iter().find(|(_, session)| session.pending && session.path == path).map(|(id, _)| id.clone())

@@ -273,3 +273,55 @@ async fn a_system_write_needs_the_hosts_token() {
     let answered = send(&hosted, system(Some(HOST_TOKEN))).await;
     assert_eq!((answered.status, &answered.json["result"]), (StatusCode::OK, &json!({})));
 }
+
+/// regressions/issue-cancelled-call-unsaved-work: a client that goes away before the answer cancels
+/// its call, and the unsaved work of earlier calls stays in the kit.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_client_that_goes_away_loses_nobodys_unsaved_work() {
+    use std::os::unix::fs::PermissionsExt;
+    let mock = support::mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
+    let (dir, workspace) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (told, launcher) = (dir.path().join("wait"), dir.path().join("kition-lvgone"));
+    let env = format!("KITION_KIT_MOCK_AS=kit.lvgone:lvgone KITION_KIT_MOCK_WAITS='{}'", told.display());
+    std::fs::write(&launcher, format!("#!/bin/sh\n{env} exec '{}' \"$@\"\n", mock.display())).unwrap();
+    std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let file = workspace.path().join("a.lvgone");
+    std::fs::write(&file, "hello").unwrap();
+    let manifest = json!({
+        "khp": "1.0", "id": "kit.lvgone", "name": "Kition lvgone", "version": "0.0.0",
+        "formats": [{ "id": "lvgone", "extensions": ["lvgone"], "role": "edit" }],
+        "agent": { "prefix": "lvgone", "tools": "document" },
+        "headless": { "executable": "kition-kit-mock", "protocol": "kition-kit/1" }
+    });
+    let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(KitDefinition::from_manifest(&manifest).unwrap(), Some(launcher))]);
+    let app = app(&kits);
+    let run = |texts: &[&str], save: bool| {
+        let steps: Vec<Value> = texts.iter().map(|text| json!({ "command": "text.append", "params": { "text": text } })).collect();
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "lvgone_run", "arguments": { "path": "a.lvgone", "steps": steps, "save": save } } })
+    };
+    let first = post(&app, run(&[" one"], false)).await;
+    assert!(first.json["result"]["isError"] != true && first.json["result"].is_object(), "{}", first.json);
+
+    std::fs::write(&told, "").unwrap();
+    let gone = tokio::spawn({
+        let (app, message) = (app.clone(), run(&[" two", " three"], false));
+        async move { post(&app, message).await }
+    });
+    let waiting = told.with_extension("waiting");
+    let begun = async {
+        while !waiting.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), begun).await.expect("the call comes to the kit");
+    gone.abort();
+    assert!(gone.await.is_err(), "the client went away");
+    std::fs::remove_file(&told).unwrap();
+
+    let last = tokio::time::timeout(Duration::from_secs(30), post(&app, run(&[" four"], true))).await.unwrap();
+    assert!(last.json["result"]["isError"] != true && last.json["result"].is_object(), "{}", last.json);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "hello one four");
+    kits.shutdown().await;
+}

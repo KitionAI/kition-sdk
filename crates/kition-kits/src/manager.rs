@@ -8,7 +8,7 @@
 //! mints a handle for every file it names to the kit. Kits stop when the manager is dropped, which
 //! happens when the runtime restarts for another workspace.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
@@ -329,6 +329,8 @@ pub(crate) struct RunningKit {
     namespace: String,
     /// Public manager ids to this process's wire ids. Kit ids are process-local.
     document_ids: Mutex<HashMap<String, String>>,
+    /// The documents with changes their files do not hold, by the process's wire ids.
+    unsaved: Mutex<HashSet<String>>,
     routes: Routes,
     activity: Arc<Mutex<crate::control::Activity>>,
     memory_reported: AtomicBool,
@@ -349,7 +351,8 @@ struct InFlight<'a> {
 
 impl Drop for InFlight<'_> {
     fn drop(&mut self) {
-        if !self.complete {
+        // A process that holds unsaved work of earlier calls goes on: it ends the request in its own time.
+        if !self.complete && !self.kit.held_work() {
             self.kit.activity.lock().unwrap_or_else(PoisonError::into_inner).stopped = true;
             let process = Arc::clone(&self.kit.process);
             tokio::spawn(async move {
@@ -362,7 +365,41 @@ impl Drop for InFlight<'_> {
 }
 
 impl RunningKit {
-    fn observe_call(&self) {
+    /// Whether the process held work of earlier calls that no file holds when the running call came
+    /// to it: stopping it would lose more than what this call did.
+    fn held_work(&self) -> bool {
+        crate::control::Operation::found_unsaved(&self.namespace, || !self.unsaved.lock().unwrap_or_else(PoisonError::into_inner).is_empty())
+    }
+
+    /// What `method` on the document `id` (as the process names it), which answered `answer`, leaves
+    /// unsaved in it. A document without a file is a draft, stored after each call that edits it.
+    fn note_unsaved(&self, method: &str, id: Option<&str>, edits: bool, answer: &Value) {
+        let id = id.or_else(|| answer["documentId"].as_str());
+        let Some(id) = id.filter(|id| self.files.handle_of(id).is_some()) else { return };
+        let unsaved = match method {
+            "command.execute" if answer["result"]["closed"] == true => false,
+            "command.execute" if answer["changed"] == true => true,
+            "model.batch" if edits => true,
+            "file.save" | "file.saveAs" | "file.close" => false,
+            "file.open" | "file.reload" => answer["dirty"] == true,
+            _ => return,
+        };
+        let mut documents = self.unsaved.lock().unwrap_or_else(PoisonError::into_inner);
+        if unsaved {
+            documents.insert(id.to_owned());
+        } else {
+            documents.remove(id);
+        }
+    }
+
+    /// The running call uses this process. When a cancellation comes, the process is stopped, unless
+    /// it held unsaved work before the call (`pending`: comments a save did not keep count too).
+    fn observe_call(&self, pending: bool) {
+        let unsaved = || pending || !self.unsaved.lock().unwrap_or_else(PoisonError::into_inner).is_empty();
+        if crate::control::Operation::found_unsaved(&self.namespace, unsaved) {
+            kition_kit_host::client::RequestControl::go_on();
+            return;
+        }
         let activity = Arc::clone(&self.activity);
         let process = Arc::clone(&self.process);
         kition_kit_host::client::RequestControl::on_abort(
@@ -398,6 +435,8 @@ impl RunningKit {
         if let Some(id) = params.get("documentId").and_then(Value::as_str) {
             params["documentId"] = Value::String(self.wire_id(id));
         }
+        let document = params.get("documentId").and_then(Value::as_str).map(str::to_owned);
+        let edits = params.get("ops").and_then(Value::as_array).is_some_and(|ops| !ops.is_empty());
         // Includes waiting for the socket writer and writing the frame, not only the response.
         let result = self.client(caller).request(method, params, Some(self.limits.deadline(method))).await;
         {
@@ -416,6 +455,7 @@ impl RunningKit {
         }
         match result {
             Ok(mut answer) => {
+                self.note_unsaved(method, document.as_deref(), edits, &answer);
                 if matches!(method, "file.open" | "file.reload" | "model.open") {
                     self.name_document(&mut answer, method == "file.open");
                 } else if method == "file.list"
@@ -994,11 +1034,11 @@ impl KitManager {
         // took several times its size on the stack of whatever polls it.
         let future = Box::pin(future);
         match key {
-            Some(key) if crate::control::DOCUMENT.try_with(|held| held == &key).unwrap_or(false) => future.await,
+            Some(key) if crate::control::DOCUMENT.try_with(|held| held.key() == key).unwrap_or(false) => future.await,
             Some(key) => {
                 let mut ticket = self.inner.documents.reserve(&key);
                 ticket.enter().await;
-                crate::control::DOCUMENT.scope(key, future).await
+                crate::control::DOCUMENT.scope(crate::control::Operation::new(key), future).await
             }
             None => future.await,
         }
@@ -1076,7 +1116,7 @@ impl KitManager {
 
     /// Starts the headless kit if it is not running and returns it.
     async fn running(&self, kit: &'static KitDefinition) -> Result<Arc<RunningKit>, KitError> {
-        let path = crate::control::DOCUMENT.try_with(Clone::clone).ok();
+        let path = crate::control::DOCUMENT.try_with(|call| call.key().to_owned()).ok();
         self.running_at(kit, path.as_deref()).await
     }
 
@@ -1094,13 +1134,13 @@ impl KitManager {
                 }
             }
             if !existing.host.is_closed() && !existing.activity.lock().unwrap_or_else(PoisonError::into_inner).stopped {
-                existing.observe_call();
+                existing.observe_call(self.held_data().pending_in(&existing.namespace));
                 return Ok(existing);
             }
         }
         let started = Arc::new(self.launch(kit, slot.clone(), path.map(str::to_owned)).await?);
         self.inner.running.lock().await.insert(slot, Arc::clone(&started));
-        started.observe_call();
+        started.observe_call(false);
         watch_idle(Arc::downgrade(&self.inner), Arc::downgrade(&started));
         Ok(started)
     }
@@ -1247,6 +1287,7 @@ impl KitManager {
             path,
             namespace: hex::encode(rand::random::<[u8; 16]>()),
             document_ids: Mutex::default(),
+            unsaved: Mutex::default(),
             routes: Arc::clone(&self.inner.routes),
             activity: Arc::default(),
             memory_reported: AtomicBool::new(false),
@@ -2428,21 +2469,79 @@ impl KitManager {
         Ok(missing.into_iter().rev().collect())
     }
 
-    /// Asks every running kit to exit.
-    pub async fn shutdown(&self) {
+    /// Asks every running kit to exit, its unsaved work saved first. A document whose file cannot take
+    /// it (another program changed it meanwhile) is saved as a new file beside it. The answer is what
+    /// was kept nowhere, one line for each: a host says it to the person and ends as failed.
+    pub async fn shutdown(&self) -> Vec<String> {
         let stopping: Vec<Arc<RunningKit>> = self.inner.running.lock().await.values().cloned().collect();
+        let mut lost = Vec::new();
         for kit in stopping {
             // The process stops whatever fails, so one failure keeps nothing else from being kept.
             let (persisted, failed) = self.persist_drafts(&kit).await;
             if let Some(error) = failed {
                 eprintln!("[kition] {}: stopping with a draft that was not kept: {error}", kit.definition.id);
+                lost.push(format!("{}: a draft was not kept: {error}", kit.definition.name));
             }
             if let Err(error) = self.save_dirty(&kit, &persisted, None).await {
                 eprintln!("[kition] {}: stopping with work that was not kept: {error}", kit.definition.id);
+                lost.extend(self.save_beside(&kit).await);
             }
             kit.stop().await;
         }
         self.inner.running.lock().await.clear();
+        lost
+    }
+
+    /// Saves each document of a stopping process whose file does not hold it as a new file beside its
+    /// own, `<name> (unsaved changes).<extension>`; answers the ones that could not be.
+    async fn save_beside(&self, kit: &Arc<RunningKit>) -> Vec<String> {
+        let unsaved = |why: String| vec![format!("{}: {why}", kit.definition.name)];
+        let list = match kit.call::<methods::DocumentList>(Caller::User, &Empty {}).await {
+            Ok(list) => list,
+            Err(error) => return unsaved(format!("what it held unsaved is not known: {error}")),
+        };
+        let mut lost = Vec::new();
+        for document in &list.documents {
+            let Some(path) = kit.path_of(&document.document_id).filter(|path| !path.starts_with(".kition/")) else { continue };
+            if !document.dirty {
+                if self.held_data().pending(&document.document_id) {
+                    lost.extend(unsaved(format!("the comments of `{path}` were not kept beside it")));
+                }
+                continue;
+            }
+            let copy = match self.free_copy(&path) {
+                Ok(copy) => copy,
+                Err(error) => {
+                    lost.extend(unsaved(format!("the unsaved changes of `{path}` were not kept: {error}")));
+                    continue;
+                }
+            };
+            match self.save_as_inner(Caller::User, kit.definition.id, &document.document_id, &copy, None).await {
+                Ok(_) | Err(KitError::Saved(_)) => {
+                    eprintln!("[kition] {}: `{path}` could not be saved, so its unsaved changes are in `{copy}`", kit.definition.id);
+                }
+                Err(error) => lost.extend(unsaved(format!("the unsaved changes of `{path}` were not kept: {error}"))),
+            }
+        }
+        lost
+    }
+
+    /// The first free name for the unsaved changes of `path`, beside it.
+    fn free_copy(&self, path: &str) -> Result<String, KitError> {
+        let (folder, name) = path.rsplit_once('/').map_or(("", path), |(folder, name)| (folder, name));
+        let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+        let beside = |number: usize| {
+            let count = if number == 1 { String::new() } else { format!(" {number}") };
+            let name = format!("{stem} (unsaved changes{count}).{extension}");
+            if folder.is_empty() { name } else { format!("{folder}/{name}") }
+        };
+        for number in 1..100 {
+            let copy = beside(number);
+            if self.resolve(&copy)?.symlink_metadata().is_err() {
+                return Ok(copy);
+            }
+        }
+        Err(KitError::Unavailable(format!("`{path}` has too many files of unsaved changes beside it")))
     }
 
     /// Saves the process's dirty documents to their files and keeps their document data, as a save
@@ -2540,7 +2639,7 @@ impl KitManager {
             return;
         }
         let saved = crate::control::DOCUMENT
-            .scope(key, async {
+            .scope(crate::control::Operation::new(key), async {
                 let (persisted, failed) = self.persist_drafts(kit).await;
                 self.save_dirty(kit, &persisted, None).await.is_ok() && failed.is_none()
             })

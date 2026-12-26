@@ -278,6 +278,14 @@ impl Session {
         self.suffix.clone().unwrap_or_else(tools::suffix)
     }
 
+    /// Cancels the connection's request `id`, as its `notifications/cancelled` does: nothing when it
+    /// is not in flight.
+    pub fn cancel(&self, id: &Value) {
+        if let Some(sender) = self.requests.lock().unwrap_or_else(PoisonError::into_inner).get(&id.to_string()) {
+            let _ = sender.send(true);
+        }
+    }
+
     /// The connection's agent.
     pub fn agent(&self) -> &str {
         self.agent.get_or_init(|| format!("agent-{}", self.suffix()))
@@ -335,10 +343,8 @@ impl Drop for Registered {
 /// cannot overtake registration. Ids are scoped to the MCP session.
 fn register(session: &Session, message: &Value) -> Result<Option<Registered>, Value> {
     if message["method"] == "notifications/cancelled" {
-        if let Some(id) = message["params"].get("requestId")
-            && let Some(sender) = session.requests.lock().unwrap_or_else(PoisonError::into_inner).get(&id.to_string())
-        {
-            let _ = sender.send(true);
+        if let Some(id) = message["params"].get("requestId") {
+            session.cancel(id);
         }
         return Ok(None);
     }
@@ -396,6 +402,29 @@ pub async fn handle_in(kits: &KitManager, session: &Session, message: &Value, op
     }
 }
 
+/// [`handle_in`] for a transport whose client can go away before the answer (HTTP): the call runs in a
+/// task of its own, and is cancelled as `notifications/cancelled` cancels it when this future is dropped.
+pub async fn handle_detached(kits: &KitManager, session: &Arc<Session>, message: Value, options: tools::CallOptions) -> Option<Value> {
+    struct WhenGone<'a>(&'a Session, Value);
+    impl Drop for WhenGone<'_> {
+        fn drop(&mut self) {
+            // An answered request is not in flight any more.
+            self.0.cancel(&self.1);
+        }
+    }
+    let registered = match register(session, &message) {
+        Ok(Some(registered)) => registered,
+        Ok(None) => return None,
+        Err(refused) => return Some(refused),
+    };
+    let gone = WhenGone(session, message["id"].clone());
+    let call = {
+        let (kits, session) = (kits.clone(), Arc::clone(session));
+        tokio::spawn(async move { handle_registered(&kits, &session, &message, options, registered, None).await })
+    };
+    call.await.unwrap_or_else(|_| Some(error(&gone.1, -32603, STOPPED_BY_A_FAULT)))
+}
+
 async fn handle_registered(
     kits: &KitManager,
     session: &Session,
@@ -417,7 +446,7 @@ async fn handle_registered(
     let work = async {
         if let Some((key, ticket)) = &mut admission {
             ticket.enter().await;
-            crate::control::DOCUMENT.scope(key.clone(), handle_inner(kits, session, message, options)).await
+            crate::control::DOCUMENT.scope(crate::control::Operation::new(key.clone()), handle_inner(kits, session, message, options)).await
         } else {
             handle_inner(kits, session, message, options).await
         }
@@ -425,10 +454,17 @@ async fn handle_registered(
     let mut work = Box::pin(control.scope(work));
     let mut cancelled = registered.cancelled.clone();
     let mut sequence = 0;
+    let mut ending = false;
     loop {
         tokio::select! {
             biased;
-            _ = async { cancelled.wait_for(|cancelled| *cancelled).await.map(|_| ()) } => {
+            _ = async { cancelled.wait_for(|cancelled| *cancelled).await.map(|_| ()) }, if !ending => {
+                // The kit holds unsaved work of earlier calls, which stopping it would lose: the call
+                // ends itself, at its next step.
+                if control.goes_on() {
+                    ending = true;
+                    continue;
+                }
                 // Drop the kit request first: its guard sends $/cancelRequest. Keep the outer
                 // admission ticket until the used workers have been stopped and reaped.
                 drop(work);
@@ -443,7 +479,10 @@ async fn handle_registered(
                     let _ = notifications.try_send(progress_message(token, &progress, sequence));
                 }
             }
-            answer = &mut work => { abort.complete = true; return answer; }
+            answer = &mut work => {
+                abort.complete = true;
+                return if ending { Some(error(&message["id"], -32800, "request cancelled")) } else { answer };
+            }
         }
     }
 }
@@ -576,12 +615,14 @@ struct AnswerWhenStopped {
     send: mpsc::Sender<Value>,
 }
 
+/// What a call that a fault stopped is answered.
+const STOPPED_BY_A_FAULT: &str = "a fault in Kition stopped this call before it had an answer; what it was to change may not be saved. Read the document again, \
+                                  then make the call another way.";
+
 impl Drop for AnswerWhenStopped {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            let why = "a fault in Kition stopped this call before it had an answer; what it was to change may not be saved. Read the document again, \
-                       then make the call another way.";
-            let _ = self.send.try_send(error(&self.id, -32603, why));
+            let _ = self.send.try_send(error(&self.id, -32603, STOPPED_BY_A_FAULT));
         }
     }
 }
@@ -665,11 +706,11 @@ where
     };
     // EOF is an orderly close: finish accepted work, save state, and stop every kit.
     while running.join_next().await.is_some() {}
-    kits.shutdown().await;
+    let lost = kits.shutdown().await;
     drop(session);
     drop(send);
     let written = output.await.map_err(std::io::Error::other)?;
-    read_result.and(written)
+    read_result.and(written).and(crate::control::ended(&lost))
 }
 
 #[cfg(test)]

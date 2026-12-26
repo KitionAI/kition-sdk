@@ -58,6 +58,12 @@ file conflict) keeps an idle worker alive and retries after another idle interva
 dirty document with no persisted backing also prevents reclaim. The host never reclaims an
 active call. Process exit after shutdown is bounded by five seconds, then it is killed.
 
+When the host itself stops there is no later save, so a document whose file cannot take its
+unsaved changes (another program changed the file meanwhile) is saved as a new file beside it,
+`<name> (unsaved changes).<extension>`, and the host's output names it. What could not be
+written there either is in the answer of `KitManager::shutdown`, one line each; `kition mcp`,
+`kition gateway` and `kition serve` print those lines and end as failed.
+
 One worker per document trades a higher process count for isolation. There is currently no
 global process-count or aggregate-memory budget; limits apply to each worker individually.
 
@@ -100,6 +106,16 @@ the same session. A queued cancellation removes that call without disturbing the
 document operation. An active cancellation sends the existing kit cancellation notification,
 clears the pending request, and stops workers used by the cancelled call; the outer request
 returns `-32800`. A blocked socket writer cannot hold up cancellation indefinitely.
+
+A worker that already held unsaved work when the call came to it (an earlier call with
+`save: false`, comments a save did not keep) is not stopped: that would lose more than the
+cancelled call did. The request under way is answered, the call ends before its next step or
+its save, its own steps are taken back as a failed run's are, and the outer request returns
+`-32800` as well. The call timeout still ends such a worker, since a kit that does not answer
+cannot take anything back.
+
+Over HTTP a client that goes away before the answer cancels its call in the same way
+(`mcp::handle_detached`).
 
 The remaining control gaps are explicit:
 

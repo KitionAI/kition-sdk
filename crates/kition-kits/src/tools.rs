@@ -3183,6 +3183,16 @@ fn stepped(command: &str, params: &Map<String, Value>, changed: bool) {
     });
 }
 
+/// Whether the running call may take its next step: one that was cancelled ends there, its steps taken
+/// back. Only a call that goes on after its cancellation comes to this
+/// ([`kition_kit_host::client::RequestControl::go_on`]); any other is stopped with its kit's process.
+pub(crate) fn not_cancelled() -> Result<(), KitToolError> {
+    if kition_kit_host::client::RequestControl::is_cancelled() {
+        return Err(KitToolError::new(ErrorCode::Cancelled, "the call was cancelled"));
+    }
+    Ok(())
+}
+
 /// The open editor's KDM state version the running call's journal was brought up to before it (C3b):
 /// what its receipt compares against, read once.
 pub(crate) fn version_before() -> Option<String> {
@@ -4180,7 +4190,7 @@ async fn run_on_headless_draft(
     let mut failure = None;
     let mut bound = context::Bound::default();
     for (index, step) in planned.iter().enumerate() {
-        let step = &match bound.resolve(index, step) {
+        let step = &match not_cancelled().and_then(|()| bound.resolve(index, step)) {
             Ok(step) => step,
             Err(error) => {
                 failure = Some(error);
@@ -5903,7 +5913,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     let mut done = Vec::new();
     let mut bound = context::Bound::default();
     for (index, step) in planned.iter().enumerate() {
-        let step = &match bound.resolve(index, step) {
+        let step = &match not_cancelled().and_then(|()| bound.resolve(index, step)) {
             Ok(step) => step,
             Err(failure) => return Err(rolled_back(kits, &path, &view, &was, done, &saved, failure).await),
         };
@@ -5969,6 +5979,9 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     // open sequence, a viewport) must save the person's, never the run's navigation. A failed save
     // rolls back and restores again.
     let unrestored = context::restore_noted(kits, view.kit_id, &view.document_id, &saved).await.unwrap_or_default();
+    if let Err(failure) = not_cancelled() {
+        return Err(rolled_back(kits, &path, &view, &was, done, &saved, failure).await);
+    }
     // A kit that stopped after a step opens the file again under the same id: its steps are gone, and
     // saving that document would report them saved.
     if !was.is_still(kits, &view).await {

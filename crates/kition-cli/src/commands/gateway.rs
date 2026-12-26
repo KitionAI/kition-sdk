@@ -359,9 +359,12 @@ async fn serve(
     let _ = stop.send(true);
     // Open bridge streams never end on their own: give answers in flight a moment, no more.
     let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
-    kits.shutdown().await;
+    let lost = kits.shutdown().await;
     gateway::remove_if_ours(&path, &lock);
-    ExitCode::SUCCESS
+    for line in &lost {
+        eprintln!("kition gateway: {line}");
+    }
+    if lost.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 /// Waits for a reason to stop: a signal, stdin closing (`--stdin-lifetime`), or being idle.

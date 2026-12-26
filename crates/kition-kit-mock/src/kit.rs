@@ -369,6 +369,20 @@ fn file_text(text: &str, current: usize) -> String {
     if *STATE_IN_FILE { format!("{text}{EDITOR_LINE}{}", current + 1) } else { text.to_owned() }
 }
 
+/// `KITION_KIT_MOCK_WAITS=<file>`: a command waits while the file is there (20 seconds at most), and
+/// says so by writing `<file>.waiting`, so a test acts while a command runs.
+fn wait_while_told() {
+    static WAITS: LazyLock<Option<std::path::PathBuf>> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_WAITS").map(Into::into));
+    let Some(file) = WAITS.as_ref().filter(|file| file.exists()) else { return };
+    let _ = std::fs::write(file.with_extension("waiting"), "");
+    for _ in 0..1000 {
+        if !file.exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// Whether the kit reads a file that changed on disk late (`KITION_KIT_MOCK_REREAD=late`):
 /// `file.didChangeOnDisk` reads it again only after a `model.version` of the document was
 /// answered, before the next request is handled, on whichever connection. A real kit handles the
@@ -2076,6 +2090,7 @@ impl Kit {
     }
 
     fn execute(&self, params: CommandsExecuteParams, step: &mut Step) -> Handled {
+        wait_while_told();
         if params.command == "file.close" && std::env::var_os("KITION_KIT_MOCK_CLOSE").is_some() {
             if std::env::var("KITION_KIT_MOCK_CLOSE").as_deref() == Ok("cancel") {
                 return to_value(CommandsExecuteResult { changed: false, result: Some(json!({"closed":false})) });

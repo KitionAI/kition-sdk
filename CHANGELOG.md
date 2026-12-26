@@ -222,6 +222,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   its own. `<prefix>_batch` takes no `edit.undo` or `edit.redo`.
 - After another program changed a file that kits like Sheet read again with their undo history, an agent's `edit.undo`
   no longer takes back another agent's edit: whose steps they are is kept with them.
+- A cancelled call no longer loses the unsaved work of earlier calls: the kit's process was stopped, and every change
+  made with `save: false` went with it. The call now ends before its next step and its own steps are taken back. An
+  HTTP client that goes away before the answer cancels its call the same way. A host that stops saves the unsaved
+  changes of a document whose file another program changed as `<name> (unsaved changes)` beside it, and `kition mcp`,
+  `kition gateway` and `kition serve` end as failed when work could be kept nowhere.
 
 ## 0.2.2026122615
 

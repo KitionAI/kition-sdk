@@ -104,6 +104,7 @@ pub struct RequestControl {
     pub cancelled: watch::Receiver<bool>,
     pub progress: Option<mpsc::Sender<kition_kit_process_protocol::types::ProgressParams>>,
     aborts: AbortActions,
+    goes_on: Arc<AtomicBool>,
 }
 
 tokio::task_local! {
@@ -112,7 +113,24 @@ tokio::task_local! {
 
 impl RequestControl {
     pub fn new(cancelled: watch::Receiver<bool>, progress: Option<mpsc::Sender<kition_kit_process_protocol::types::ProgressParams>>) -> Self {
-        Self { cancelled, progress, aborts: Arc::default() }
+        Self { cancelled, progress, aborts: Arc::default(), goes_on: Arc::default() }
+    }
+
+    /// The running call goes on after a cancellation until it reaches a point it can end at
+    /// ([`RequestControl::is_cancelled`]): cutting its request off would stop a kit that holds unsaved
+    /// work of earlier calls.
+    pub fn go_on() {
+        let _ = CONTROL.try_with(|control| control.goes_on.store(true, Ordering::Relaxed));
+    }
+
+    /// Whether the call goes on after a cancellation ([`RequestControl::go_on`]).
+    pub fn goes_on(&self) -> bool {
+        self.goes_on.load(Ordering::Relaxed)
+    }
+
+    /// Whether the running call was cancelled.
+    pub fn is_cancelled() -> bool {
+        CONTROL.try_with(|control| *control.cancelled.borrow()).unwrap_or(false)
     }
 
     pub fn on_abort(key: String, action: AbortAction) {
@@ -225,7 +243,8 @@ impl KitClient {
     /// request is cancelled with `$/cancelRequest`.
     pub async fn request(&self, method: &str, params: Value, limit: Option<Duration>) -> Result<Value, ClientError> {
         let control = CONTROL.try_with(Clone::clone).ok();
-        if control.as_ref().is_some_and(|control| *control.cancelled.borrow()) {
+        let cancels = control.as_ref().filter(|control| !control.goes_on()).map(|control| control.cancelled.clone());
+        if cancels.as_ref().is_some_and(|cancelled| *cancelled.borrow()) {
             return Err(ClientError::Cancelled);
         }
         let id = RequestId::Number(self.request_ids.fetch_add(1, Ordering::Relaxed));
@@ -249,9 +268,9 @@ impl KitClient {
             }
         };
         let cancelled = async {
-            match control {
-                Some(mut control) => {
-                    if control.cancelled.wait_for(|cancelled| *cancelled).await.is_err() {
+            match cancels {
+                Some(mut cancelled) => {
+                    if cancelled.wait_for(|cancelled| *cancelled).await.is_err() {
                         std::future::pending::<()>().await;
                     }
                 }
@@ -648,6 +667,29 @@ mod control_tests {
             }
             assert!(client.pending().is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn a_call_that_goes_on_is_answered_after_its_cancellation() {
+        let (client, mut reader, mut writer) = pair();
+        let (cancel, cancelled) = watch::channel(false);
+        let control = RequestControl::new(cancelled, None);
+        let request = control.scope(async {
+            RequestControl::go_on();
+            let answer = client.request("command.execute", json!({}), Some(Duration::from_secs(2))).await;
+            (answer, RequestControl::is_cancelled())
+        });
+        let peer = async {
+            let request = read_frame_async(&mut reader, &mut Vec::new()).await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(&request).unwrap();
+            cancel.send(true).unwrap();
+            tokio::task::yield_now().await;
+            let frame = framing::encode(&json!({ "jsonrpc": "2.0", "id": request["id"], "result": { "changed": true } })).unwrap();
+            write_frame_async(&mut writer, &frame).await.unwrap();
+        };
+        let ((answer, cancelled), ()) = tokio::join!(request, peer);
+        assert_eq!(answer.unwrap(), json!({ "changed": true }));
+        assert!(cancelled && control.goes_on());
     }
 
     #[tokio::test]

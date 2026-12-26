@@ -610,6 +610,7 @@ features:
     cases:
       - regressions/issue-framed-json-tests
       - sdk.host.mcp-call-control/progress-and-cancel
+      - regressions/issue-cancelled-call-unsaved-work
     since: "2026-11-16"
   - id: sdk.distribution.container
     title: One non-root container serves all kits over stdio MCP from one workspace volume, with a private ephemeral runtime folder

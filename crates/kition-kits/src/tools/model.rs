@@ -1032,6 +1032,9 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
         }
         _ => None,
     };
+    if writes {
+        super::not_cancelled()?;
+    }
     let answer = target.batch(kits, request).await.map_err(|error| read_only_hint(kit, unsupported(kit, error))).map_err(|error| match error.index {
         Some(index) => {
             let index = original(index);
