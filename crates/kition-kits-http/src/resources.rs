@@ -15,6 +15,7 @@ use axum::extract::{Path, Request, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use http::{HeaderValue, StatusCode, header};
+use kition_resources::Sound;
 
 /// Where the router is mounted.
 pub const PREFIX: &str = "/resources";
@@ -22,7 +23,8 @@ pub const PREFIX: &str = "/resources";
 /// What there is under a name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Resource {
-    /// The file, whole.
+    /// Where the file is, whole. It is opened here once more, and served only with the bytes its name
+    /// says.
     Here(PathBuf),
     /// The file's bytes: the folder does not have it and cannot take it, or it is one a kit's build
     /// brought.
@@ -41,7 +43,13 @@ pub trait ResourceStore: Send + Sync + 'static {
 
 /// The router serving `store` at its root; mount it at [`PREFIX`].
 pub fn router(store: Arc<dyn ResourceStore>) -> Router {
-    Router::new().route("/{kind}/{file}", get(serve)).with_state(store)
+    Router::new().route("/{kind}/{file}", get(serve)).with_state(Served { store, sound: Arc::default() })
+}
+
+#[derive(Clone)]
+struct Served {
+    store: Arc<dyn ResourceStore>,
+    sound: Arc<Sound>,
 }
 
 /// Whether `kind` is a plain word and `file` a SHA-256 and an extension: nothing else is looked for.
@@ -61,15 +69,18 @@ enum Found {
     Bytes(Vec<u8>),
 }
 
-async fn serve(State(store): State<Arc<dyn ResourceStore>>, Path((kind, file)): Path<(String, String)>, request: Request) -> Response {
+async fn serve(State(served): State<Served>, Path((kind, file)): Path<(String, String)>, request: Request) -> Response {
     if !plain(&kind, &file) {
         return crate::editors::status(StatusCode::NOT_FOUND);
     }
     let mime = crate::editors::content_type(file.as_ref());
-    let found = tokio::task::spawn_blocking(move || match store.get(&format!("{kind}/{file}")) {
+    let found = tokio::task::spawn_blocking(move || match served.store.get(&format!("{kind}/{file}")) {
         Resource::Here(path) => {
-            let opened = std::fs::File::open(&path).and_then(|file| file.metadata().map(|metadata| (file, metadata)));
-            opened.map(|(file, metadata)| Some(Found::File(file, path, metadata))).map_err(|error| error.to_string())
+            let hash = file.split('.').next().unwrap_or_default();
+            // What is sent is this open file, whatever takes its place meanwhile.
+            let opened = served.sound.open(&path, hash).ok_or_else(|| format!("{kind}/{file} changed on the disk: ask for it again"))?;
+            let metadata = opened.metadata().map_err(|error| error.to_string())?;
+            Ok(Some(Found::File(opened, path, metadata)))
         }
         Resource::Bytes(bytes) => Ok(Some(Found::Bytes(bytes))),
         Resource::Unavailable(why) => Err(why),
@@ -122,6 +133,49 @@ mod tests {
         assert_eq!(answer.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
         assert_eq!(answer.headers()[header::CACHE_CONTROL], "public, max-age=31536000, immutable");
         assert_eq!(answer.into_body().collect().await.unwrap().to_bytes(), name.as_bytes());
+    }
+
+    /// A store that says where its one file is.
+    struct At(PathBuf);
+
+    impl ResourceStore for At {
+        fn get(&self, _name: &str) -> Resource {
+            Resource::Here(self.0.clone())
+        }
+    }
+
+    /// The file is served with the bytes its name says alone: not one written over since it was served
+    /// before, and not what a link in its place leads to.
+    #[tokio::test]
+    async fn a_file_is_served_with_the_bytes_its_name_says_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("face.ttf");
+        let router = router(Arc::new(At(at.clone())));
+        let name = format!("fonts/{}.ttf", kition_resources::sha256_of(b"a face"));
+        let get = async || {
+            let request = http::Request::get(format!("/{name}")).body(axum::body::Body::empty()).unwrap();
+            let answer = router.clone().oneshot(request).await.unwrap();
+            (answer.status(), answer.into_body().collect().await.unwrap().to_bytes().to_vec())
+        };
+        std::fs::write(&at, b"a face").unwrap();
+        for _ in 0..2 {
+            assert_eq!(get().await, (StatusCode::OK, b"a face".to_vec()));
+        }
+        let written = std::fs::File::options().write(true).open(&at).unwrap();
+        std::fs::write(&at, b"a fact").unwrap();
+        written.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60)).unwrap();
+        assert_eq!(get().await.0, StatusCode::SERVICE_UNAVAILABLE);
+        #[cfg(unix)]
+        {
+            let beside = dir.path().join("beside.ttf");
+            std::fs::write(&beside, b"a face").unwrap();
+            std::fs::remove_file(&at).unwrap();
+            std::os::unix::fs::symlink(&beside, &at).unwrap();
+            assert_eq!(get().await.0, StatusCode::SERVICE_UNAVAILABLE);
+        }
+        std::fs::remove_file(&at).unwrap();
+        std::fs::write(&at, b"a face").unwrap();
+        assert_eq!(get().await, (StatusCode::OK, b"a face".to_vec()), "asked again, it is the file");
     }
 
     #[test]

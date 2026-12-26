@@ -19,6 +19,7 @@ kition-http-guard = { path = "../kition-http-guard" }
 kition-kits = { path = "../kition-kits" }
 kition-kit-host = { path = "../kition-kit-host" }
 kition-kit-process-protocol = { path = "../kition-kit-process-protocol" }
+kition-resources = { path = "../kition-resources" }
 
 axum = "0.8"
 http = "1"

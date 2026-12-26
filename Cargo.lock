@@ -1474,6 +1474,7 @@ dependencies = [
  "kition-kit-host",
  "kition-kit-process-protocol",
  "kition-kits",
+ "kition-resources",
  "mime_guess",
  "serde",
  "serde_json",
