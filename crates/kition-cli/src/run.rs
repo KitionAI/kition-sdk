@@ -6,15 +6,13 @@ use std::process::{Command, Output, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-/// The most of what a program says that is kept of each of its outputs.
+/// The most that a program may say on each of its outputs.
 const SAID: usize = 1024 * 1024;
 
-/// How long the outputs are waited for once the program ended: one that it started and left running may
-/// keep them open.
-const LEFT_OPEN: Duration = Duration::from_secs(1);
-
-/// Runs `command`, which gets no input, to its end, and answers how it ended and what it said. One that
-/// has not ended within `limit` is stopped, and that is an error ([`ErrorKind::TimedOut`]).
+/// Runs `command`, which gets no input, and answers how it ended and all that it said. Its end and what it
+/// says are waited for within `limit` ([`ErrorKind::TimedOut`]): one that has not ended is stopped, and one
+/// that left another program running with its outputs open may not have said all. An answer that cannot be
+/// read whole, for it is too long or its output fails, is an error too, never a part of it.
 pub fn within(command: &mut Command, limit: Duration) -> std::io::Result<Output> {
     let until = Instant::now() + limit;
     let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
@@ -27,44 +25,36 @@ pub fn within(command: &mut Command, limit: Duration) -> std::io::Result<Output>
                 let _ = child.kill();
                 let _ = child.wait();
                 ended?;
-                return Err(Error::new(ErrorKind::TimedOut, format!("it did not end within {} s", limit.as_secs())));
+                return Err(late(limit, "it did not end"));
             }
         }
     };
-    let until = Instant::now() + LEFT_OPEN;
-    let [stdout, stderr] = said.map(|said| said.map(|said| all(&said, until)).unwrap_or_default());
-    Ok(Output { status, stdout, stderr })
+    let [stdout, stderr] = said.map(|said| {
+        let Some(said) = said else { return Ok(Vec::new()) };
+        said.recv_timeout(until.saturating_duration_since(Instant::now())).unwrap_or_else(|_| Err(late(limit, "it ended, and what it says did not")))
+    });
+    Ok(Output { status, stdout: stdout?, stderr: stderr? })
 }
 
-/// What `output` says, piece by piece as it comes. All of it is read, so the program is never kept from
-/// ending, and what is over [`SAID`] is dropped.
-fn heard(mut output: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+fn late(limit: Duration, what: &str) -> Error {
+    Error::new(ErrorKind::TimedOut, format!("{what} within {} s", limit.as_secs()))
+}
+
+/// All that `output` says, once it ended. What is over [`SAID`] is read too, so that the program is never
+/// kept from ending.
+fn heard(mut output: impl Read + Send + 'static) -> Receiver<std::io::Result<Vec<u8>>> {
     let (send, said) = channel();
     std::thread::spawn(move || {
-        let (mut piece, mut kept) = ([0; 4096], 0);
-        loop {
-            let length = match output.read(&mut piece) {
-                Ok(0) => return,
-                Ok(length) => length.min(SAID - kept),
-                Err(error) if error.kind() == ErrorKind::Interrupted => 0,
-                Err(_) => return,
-            };
-            kept += length;
-            if length > 0 && send.send(piece[..length].to_vec()).is_err() {
-                return;
-            }
+        let mut kept = Vec::new();
+        let read = output.by_ref().take(SAID as u64 + 1).read_to_end(&mut kept);
+        let whole = read.and_then(|_| if kept.len() > SAID { Err(Error::other("it says more than 1 MB")) } else { Ok(kept) });
+        let too_long = whole.is_err();
+        let _ = send.send(whole);
+        if too_long {
+            let _ = std::io::copy(&mut output, &mut std::io::sink());
         }
     });
     said
-}
-
-/// Everything that comes of `said` until its end, or `until`.
-fn all(said: &Receiver<Vec<u8>>, until: Instant) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    while let Ok(piece) = said.recv_timeout(until.saturating_duration_since(Instant::now())) {
-        bytes.extend(piece);
-    }
-    bytes
 }
 
 #[cfg(all(test, unix))]
@@ -82,20 +72,27 @@ mod tests {
         let start = Instant::now();
         let error = within(&mut shell("echo here; exec sleep 60"), Duration::from_secs(1)).unwrap_err();
         assert_eq!((error.kind(), error.to_string().as_str()), (ErrorKind::TimedOut, "it did not end within 1 s"));
-        assert!(start.elapsed() < Duration::from_secs(20));
-
-        // It ended, and what it started has its output.
-        let start = Instant::now();
-        let output = within(&mut shell("echo said; echo why >&2; sleep 60 & exit 3"), Duration::from_secs(30)).unwrap();
-        assert_eq!((output.status.code(), output.stdout, output.stderr), (Some(3), b"said\n".to_vec(), b"why\n".to_vec()));
+        // It ended, and what it started has its output and may say more.
+        let error = within(&mut shell("echo said; sleep 60 &"), Duration::from_secs(1)).unwrap_err();
+        assert_eq!((error.kind(), error.to_string().as_str()), (ErrorKind::TimedOut, "it ended, and what it says did not within 1 s"));
         assert!(start.elapsed() < Duration::from_secs(20));
         assert_eq!(within(&mut Command::new("/no/such/program"), Duration::from_secs(1)).unwrap_err().kind(), ErrorKind::NotFound);
     }
 
+    /// A wrapper that ends before the program that does the work: what that one says is waited for.
     #[test]
-    fn a_program_that_says_much_ends_and_is_kept_in_part() {
-        let output = within(&mut shell("head -c 3000000 /dev/zero; read line; echo $?"), Duration::from_secs(60)).unwrap();
-        assert!(output.status.success());
-        assert_eq!(output.stdout.len(), SAID);
+    fn all_that_a_program_says_is_its_answer() {
+        let output = within(&mut shell("(sleep 2; echo late; echo why >&2) & exit 3"), Duration::from_secs(60)).unwrap();
+        assert_eq!((output.status.code(), output.stdout, output.stderr), (Some(3), b"late\n".to_vec(), b"why\n".to_vec()));
+    }
+
+    #[test]
+    fn a_program_that_says_too_much_ends_and_is_an_error() {
+        let start = Instant::now();
+        let much = |bytes: usize| within(&mut shell(&format!("head -c {bytes} /dev/zero; read line; echo >&2 $?")), Duration::from_secs(60));
+        let whole = much(SAID).unwrap();
+        assert_eq!((whole.stdout.len(), whole.stderr), (SAID, b"1\n".to_vec()));
+        assert_eq!(much(3 * SAID).unwrap_err().to_string(), "it says more than 1 MB");
+        assert!(start.elapsed() < Duration::from_secs(60), "it was not kept from ending");
     }
 }

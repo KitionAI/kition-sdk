@@ -5,8 +5,9 @@ intent: >-
   A pipe in the place of a file that kition keeps in its home (kits/host.json, desktop/bin/current, a
   kit's pinned and kit.json, the kept kit index) counts as a damaged file: kit list, doctor and mcp
   answer, and the version of the kit that is whole is in use. A program that kition asks something is
-  stopped when it does not end in the time it has, and one that ended while a program it started
-  still has its output is not waited for.
+  stopped when it does not end in the time it has; what it says is its answer only when it is whole: one
+  that is too long, or not complete in that time because a program it started still has the output, is an
+  error.
 layer: gate
 dimension: platform
 source:

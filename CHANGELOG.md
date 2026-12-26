@@ -30,7 +30,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   says to close the program first. On a disk without locks an upgrade deletes no version.
 - `kition` waits for no program or file without an end: a pipe in the place of a file it keeps counts as a damaged one
   (`kition_cli::home::read_small`), and a program it asks something, `claude` and `codex` among them, is stopped when it
-  does not end in its time (`kition_cli::run`).
+  does not end in its time. An answer that is cut or not complete by then is an error (`kition_cli::run`, with the
+  feature `program`).
 - Where a kit is pinned to another version than Kition Desktop wants, the command that `kition` names puts the wanted one
   in use also when a newer one is installed, and when the kit index does not have it or cannot be read.
 - `kition agent add` keeps what a person put in the entry that is there (its `env`, other options of `kition mcp`), and
