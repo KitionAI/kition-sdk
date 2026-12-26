@@ -20,8 +20,13 @@
 //! variable is taken only when that is this executable, so a value inherited by another kition is
 //! ignored.
 
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
+use semver::Version;
 use serde::Deserialize;
 
 use crate::home::{Home, executable_name};
@@ -56,35 +61,61 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Why the path that stays in `bin`, Kition Desktop's folder in a home, starts no kition, when it does
-/// not. On Windows it is a program that starts the version `current` names, elsewhere a link to one.
+/// How long the path that stays is waited for when it is asked for its version.
+const ANSWERS: Duration = Duration::from_secs(5);
+
+/// Why the path that stays in `bin`, Kition Desktop's folder in a home, starts no kition of the version that
+/// `current` there names, when it does not. It is started once, as the app that is given it will: a file
+/// that is there and may be run says nothing of what it is.
 pub fn desktop_problem(bin: &Path) -> Option<String> {
     let name = executable_name("kition");
     let entry = bin.join(&name);
+    let shown = entry.display();
     if !entry.is_file() {
-        return Some(format!("there is no kition at {}, where Kition Desktop puts it", entry.display()));
+        return Some(format!("there is no kition at {shown}, where Kition Desktop puts it"));
     }
-    let starts = if cfg!(windows) { current_is_there(bin, &name) } else { may_run(&entry) };
-    (!starts).then(|| format!("the kition at {}, where Kition Desktop puts it, does not start", entry.display()))
+    match named_version(bin, &name).and_then(|named| Some((named, stated_version(&entry, ANSWERS)?))) {
+        Some((named, stated)) if named == stated => None,
+        Some((named, stated)) => Some(format!("the kition at {shown}, where Kition Desktop puts it, is {stated} and not {named}")),
+        None => Some(format!("the kition at {shown}, where Kition Desktop puts it, does not start")),
+    }
 }
 
-/// Whether `current` in `bin` names a version whose program, `name`, is there.
-fn current_is_there(bin: &Path, name: &str) -> bool {
-    let current = std::fs::read_to_string(bin.join("current")).unwrap_or_default();
-    semver::Version::parse(current.trim()).is_ok_and(|version| bin.join(version.to_string()).join(name).is_file())
+/// The version `current` in `bin` names, when its program, `name`, is there.
+fn named_version(bin: &Path, name: &str) -> Option<Version> {
+    let current = std::fs::read_to_string(bin.join("current")).ok()?;
+    let version = Version::parse(current.trim()).ok()?;
+    bin.join(version.to_string()).join(name).is_file().then_some(version)
 }
 
-/// Whether the system lets a person run the file at `path`, which on Windows it does by its name.
-fn may_run(path: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(path).is_ok_and(|file| file.permissions().mode() & 0o111 != 0)
+/// The version the program at `path` states when it is started with `--version`, as `kition` does; `None`
+/// when it does not start, states none or takes longer than `within`.
+fn stated_version(path: &Path, within: Duration) -> Option<Version> {
+    let until = Instant::now() + within;
+    let mut child = Command::new(path).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let (send, said) = mpsc::channel();
+    if let Some(stdout) = child.stdout.take() {
+        // Not joined: a program it started may keep the pipe open.
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let _ = BufReader::new(stdout.take(4096)).read_line(&mut line);
+            let _ = send.send(line);
+        });
     }
-    #[cfg(not(unix))]
-    {
-        path.is_file()
+    let line = said.recv_timeout(within).unwrap_or_default();
+    let ended = loop {
+        match child.try_wait() {
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+            Ok(Some(status)) => break status.success(),
+            _ => break false,
+        }
+    };
+    if !ended {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
     }
+    Version::parse(line.strip_prefix("kition ")?.split_whitespace().next()?).ok()
 }
 
 impl Started {
@@ -228,17 +259,16 @@ mod tests {
         assert_eq!(Started::Npx { command: vec!["npx".into()] }.problem(), None);
     }
 
-    /// What Windows' path that stays starts, looked at on every system.
     #[test]
     fn current_names_a_version_that_is_there() {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path();
         std::fs::create_dir_all(bin.join("1.0.0")).unwrap();
         std::fs::write(bin.join("1.0.0").join("kition.exe"), "").unwrap();
-        assert!(!current_is_there(bin, "kition.exe"), "no file");
+        assert_eq!(named_version(bin, "kition.exe"), None, "no file");
         for (current, there) in [("", false), ("./1.0.0", false), ("1.0", false), ("2.0.0\n", false), ("1.0.0\r\n", true), ("1.0.0", true)] {
             std::fs::write(bin.join("current"), current).unwrap();
-            assert_eq!(current_is_there(bin, "kition.exe"), there, "{current:?}");
+            assert_eq!(named_version(bin, "kition.exe"), there.then(|| Version::new(1, 0, 0)), "{current:?}");
         }
     }
 

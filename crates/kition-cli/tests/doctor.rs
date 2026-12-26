@@ -187,13 +187,20 @@ fn doctor_names_the_kition_a_terminal_starts_beside_kition_desktop() {
     assert!(brought["fix"].as_str().unwrap().contains("Settings, AI apps"), "{brought}");
 
     let bin = home.join("desktop/bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("current"), "1.0.0\n").unwrap();
-    std::fs::write(bin.join("kition"), "").unwrap();
+    let (version, entry) = (env!("CARGO_PKG_VERSION"), bin.join("kition"));
+    let program = bin.join(version).join("kition");
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::write(bin.join("current"), format!("{version}\n")).unwrap();
+    let built = env!("CARGO_BIN_EXE_kition");
+    std::fs::hard_link(built, &program).or_else(|_| std::fs::copy(built, &program).map(|_| ())).unwrap();
+    // One that may be run and is no kition.
+    std::fs::write(&entry, "").unwrap();
+    std::fs::set_permissions(&entry, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let (ok, report, _) = doctor(&home, &person, &path, &index);
     let brought = check(&report, "desktop");
     assert!(ok && brought["status"] == "warn" && brought["detail"].as_str().unwrap().contains("does not start"), "{brought}");
-    std::fs::set_permissions(bin.join("kition"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::remove_file(&entry).unwrap();
+    std::os::unix::fs::symlink(&program, &entry).unwrap();
     // A kit that answers, at a version of the person's.
     let mock = workspace_binary("kition-kit-mock").expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
     let manifest: Value =
@@ -201,15 +208,15 @@ fn doctor_names_the_kition_a_terminal_starts_beside_kition_desktop() {
     let folder = kit_folder(dir.path(), "mock-build", &manifest, &std::fs::read(mock).unwrap());
     assert!(run(kition(&home).args(["kit", "add"]).arg(&folder)).0);
     let store = Store::new(Home::at(&home));
-    let version = store.kit("mock").unwrap().in_use().unwrap().version.clone();
-    store.pin("mock", Some(&version)).unwrap();
+    let there = store.kit("mock").unwrap().in_use().unwrap().version.clone();
+    store.pin("mock", Some(&there)).unwrap();
     file["kits"]["mock"] = file["kits"]["note"].clone();
     file["kits"]["mock"]["program"]["package"] = serde_json::json!(format!("@kition/mock-{}", platform()));
     std::fs::write(home.join("kits/host.json"), file.to_string()).unwrap();
     let (ok, report, _) = doctor(&home, &person, &path, &index);
     assert!(ok, "{report}");
     let brought = check(&report, "desktop");
-    assert!(brought["status"] == "ok" && brought["detail"].as_str().unwrap().contains("brings kition 1.0.0"), "{brought}");
+    assert!(brought["status"] == "ok" && brought["detail"].as_str().unwrap().contains(&format!("brings kition {version}")), "{brought}");
     let terminal = check(&report, "desktop terminal");
     assert_eq!(terminal["status"], "info", "{terminal}");
     let detail = terminal["detail"].as_str().unwrap();

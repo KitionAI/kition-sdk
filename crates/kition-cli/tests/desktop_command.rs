@@ -12,7 +12,10 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use support::{isolate, kition, run};
 
-/// A home that Kition Desktop put this `kition` in, as version 1.0.0.
+/// The version the program states, which the app's folder of it has.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// A home that Kition Desktop put this `kition` in.
 struct Scene {
     dir: tempfile::TempDir,
     bin: PathBuf,
@@ -24,7 +27,7 @@ impl Scene {
         let bin = dir.path().join("Ana Li").join("desktop").join("bin");
         let scene = Self { dir, bin };
         put(&scene.program());
-        std::fs::write(scene.bin.join("current"), "1.0.0\n").unwrap();
+        scene.names(VERSION);
         scene
     }
 
@@ -33,7 +36,17 @@ impl Scene {
     }
 
     fn program(&self) -> PathBuf {
-        self.bin.join("1.0.0").join(name())
+        self.bin.join(VERSION).join(name())
+    }
+
+    /// The file that the version's running programs hold.
+    fn held(&self) -> PathBuf {
+        self.bin.join(format!("{VERSION}.use"))
+    }
+
+    /// `current` names `version`.
+    fn names(&self, version: &str) {
+        std::fs::write(self.bin.join("current"), format!("{version}\n")).unwrap();
     }
 
     /// The path that stays.
@@ -108,7 +121,7 @@ fn it_holds_its_version_while_it_runs() {
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut answer).unwrap();
     assert!(answer.contains("\"id\":1"), "{answer}");
 
-    let used = File::options().read(true).write(true).open(scene.bin.join("1.0.0.use")).unwrap();
+    let used = File::options().read(true).write(true).open(scene.held()).unwrap();
     assert!(used.try_lock().is_err(), "the app would delete a version that runs");
     // Another one beside it holds it too.
     let (ok, out, err) = run(scene.command(&scene.home()).arg("--version"));
@@ -123,7 +136,7 @@ fn it_holds_its_version_while_it_runs() {
 #[test]
 fn a_version_that_is_being_deleted_does_not_start() {
     let scene = Scene::new();
-    let used = scene.bin.join("1.0.0.use");
+    let used = scene.held();
     let deleting = || {
         let file = File::options().read(true).write(true).create(true).truncate(false).open(&used).unwrap();
         file.try_lock().unwrap();
@@ -141,7 +154,7 @@ fn a_version_that_is_being_deleted_does_not_start() {
         (ended.status.success(), String::from_utf8(ended.stdout).unwrap(), String::from_utf8(ended.stderr).unwrap())
     };
     let refused = |(ok, out, err): (bool, String, String)| {
-        assert!(!ok && out.is_empty() && err.contains("replacing or removing this kition (1.0.0): start it again"), "{out}{err}");
+        assert!(!ok && out.is_empty() && err.contains(&format!("replacing or removing this kition ({VERSION}): start it again")), "{out}{err}");
     };
 
     let alone = deleting();
@@ -212,8 +225,8 @@ fn the_path_that_stays_is_registered_only_when_it_is_there() {
     assert!(ok, "{out}{err}");
 }
 
-/// The path that stays is there and starts nothing: on Windows it is a program that starts the version
-/// `current` names, elsewhere a link. The registration the app has, which works, stays.
+/// The path that stays is there and starts no kition of the version `current` names. It is started once to
+/// tell; the registration the app has, which works, stays.
 #[test]
 fn a_path_that_starts_nothing_is_not_registered() {
     let scene = Scene::new();
@@ -225,29 +238,33 @@ fn a_path_that_starts_nothing_is_not_registered() {
         let mut command = scene.command(&scene.home());
         run(command.args(["agent", "add", "cursor", "--scope", "user"]).env("HOME", scene.dir.path()).env("USERPROFILE", scene.dir.path()))
     };
-    let refused = || {
+    let refused = |why: &str| {
         let (ok, _, err) = add();
-        assert!(!ok && err.contains("does not start: open Kition"), "{err}");
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), works);
+        assert!(!ok && err.contains(why) && err.contains(": open Kition"), "{why}: {err}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), works, "{why}");
     };
-    let next = scene.bin.join("2.0.0").join(name());
-    if cfg!(windows) {
+    put(&scene.entry());
+    for current in ["", &format!("../{VERSION}"), "9.9.9"] {
+        scene.names(current);
+        refused("does not start");
+    }
+    put(&scene.bin.join("9.9.9").join(name()));
+    refused(&format!("is {VERSION} and not 9.9.9"));
+    scene.names(VERSION);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // No program, an empty one, another's and one that never answers.
+        let scripts =
+            [(0o644, "#!/bin/sh\necho kition 0.0.1\n"), (0o755, ""), (0o755, "#!/bin/sh\necho hello\n"), (0o755, "#!/bin/sh\nexec sleep 600\n")];
+        for (mode, script) in scripts {
+            std::fs::remove_file(scene.entry()).unwrap();
+            std::fs::write(scene.entry(), script).unwrap();
+            std::fs::set_permissions(scene.entry(), std::fs::Permissions::from_mode(mode)).unwrap();
+            refused("does not start");
+        }
+        std::fs::remove_file(scene.entry()).unwrap();
         put(&scene.entry());
-        for current in ["", "..\\1.0.0\n", "2.0.0\n"] {
-            std::fs::write(scene.bin.join("current"), current).unwrap();
-            refused();
-        }
-        put(&next);
-    } else {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::{PermissionsExt, symlink};
-            std::fs::create_dir_all(next.parent().unwrap()).unwrap();
-            std::fs::write(&next, "").unwrap();
-            symlink(&next, scene.entry()).unwrap();
-            refused();
-            std::fs::set_permissions(&next, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
     }
     let (ok, out, err) = add();
     assert!(ok, "{out}{err}");

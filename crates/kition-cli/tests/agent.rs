@@ -264,13 +264,15 @@ fn every_agent_is_told_the_app_that_was_named_and_can_start_it() {
 fn registers_the_path_that_outlives_the_version_the_desktop_app_brought() {
     let scene = Scene::new();
     let bin = scene.root.join("home/desktop/bin");
-    let program = bin.join("1.0.0/kition");
+    // The version the program states, which is what the path is asked for before it is registered.
+    let version = env!("CARGO_PKG_VERSION");
+    let program = bin.join(version).join("kition");
     std::fs::create_dir_all(program.parent().unwrap()).unwrap();
     let built = env!("CARGO_BIN_EXE_kition");
     std::fs::hard_link(built, &program).or_else(|_| std::fs::copy(built, &program).map(|_| ())).unwrap();
-    std::fs::write(bin.join("current"), "1.0.0").unwrap();
+    std::fs::write(bin.join("current"), version).unwrap();
     let entry = bin.join("kition");
-    std::os::unix::fs::symlink("1.0.0/kition", &entry).unwrap();
+    std::os::unix::fs::symlink(format!("{version}/kition"), &entry).unwrap();
     let file = scene.person.join(".cursor/mcp.json");
 
     for started in [&program, &entry] {

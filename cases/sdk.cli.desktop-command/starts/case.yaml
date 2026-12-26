@@ -2,10 +2,10 @@ format: 1
 id: sdk.cli.desktop-command/starts
 feature: sdk.cli.desktop-command
 intent: >-
-  kition agent add gives an app the path that stays only when it starts a kition: on Windows
-  desktop/bin/current names a version whose program is there, elsewhere the program the path leads to may
-  be run. Otherwise the app's registration, which may work, stays as it is, and the message says to
-  open Kition. The doctor says the same. A kition that is not Kition Desktop's and whose file went is not
+  kition agent add gives an app the path that stays only when it starts a kition: it is started once,
+  with --version and for at most five seconds, and states the version that desktop/bin/current names.
+  Otherwise the app's registration, which may work, stays as it is, and the message says to open
+  Kition. The doctor says the same. A kition that is not Kition Desktop's and whose file went is not
   said to be Kition Desktop's.
 layer: gate
 dimension: platform
