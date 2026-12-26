@@ -101,8 +101,9 @@ no unsaved edits follows the new file; one with edits raises `conflict`, and the
 
 ## Save
 
-**In a page.** The person's Save, or the host's `document/save` request, runs
-`useKitDocument`'s `saveWith`:
+**In a page.** The person's Save, the editor's autosave, or the host's `document/save` request, runs
+`useKitDocument`'s `saveWith`. One save runs at a time: one asked for while another writes starts
+after it, and writes only when something is left to save.
 
 1. **Stamp check.** When the editor knows the version it read, it asks `host/stamp`. If the host
    answers another version, the save stops with `FileChangedError` and the editor shows the
