@@ -36,6 +36,7 @@ pub mod edit;
 pub mod geom;
 pub mod ink;
 pub mod math;
+pub mod merge;
 pub mod model;
 pub mod ops;
 pub mod original;
