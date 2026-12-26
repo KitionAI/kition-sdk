@@ -30,8 +30,8 @@ objects as two reads of a file are (`kition_kdm::reread::diff_paired`), never by
 object with a tool id that a json value or a map names by its object id (a connector's
 `look.kind.start`, a click action's slide) is named there by its tool id, which the kit answers
 for it, so a reopen that mints new object ids does not read as a change there.
-`<prefix>_check` gives the diagnostics; a kit without it can still generate and score, with
-`diagnostics` always 1.
+`<prefix>_check` gives the environment every diagnostic (an agent's call lists the first of each
+code); a kit without it can still generate and score, with `diagnostics` always 1.
 
 ## Generating tasks
 
