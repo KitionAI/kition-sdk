@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-stamp-refuses-merge
+feature: sdk.model.bookkeeping
+intent: >-
+  A draft that changes one cell of a record merges after a person changed another cell of the same record. The
+  time of the last change, which every write of the record stamps, refused the whole draft (rule D3). It is
+  bookkeeping: the later of the two times stays, and only what both changed of the content collides.
+layer: gate
+dimension: collab
+source: { kind: probe, from: "two engines of a table document, a draft and a person on one record", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_draft_and_a_person }
+  - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_bookkeeping_field_of_another_kind }
+  - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_stamp_alone_is_no_change }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 600

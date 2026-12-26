@@ -120,8 +120,15 @@ A kit on the KDM ships `model/schema.json`:
   "updatedAt": { "kind": "string", "format": "date", "optional": true, "bookkeeping": true }
   ```
 
-  A bookkeeping field is stored, validated, synced, undone, merged and saved
-  like any other field; only change sets leave it out. Every change set an
+  A bookkeeping field is stored, validated, synced, undone and saved like any
+  other field, but it is no content: change sets leave it out, and it refuses
+  no merge. Of two values that stand in time, dates in UTC or numbers, the later
+  one stays: when a draft's merge finds that both sides stamped an object (data
+  model 6.6, D3), and in live editing (L5), where neither a co-editor whose
+  clock is slow nor an undo takes a time back. A kit writes such a field with
+  `Tx::stamp`, which leaves a later one as it is, and in live editing stamps an
+  undo and a redo as writes of their own. Outside live editing an undo gives
+  back the state before the step, the stamp included. Every change set an
   implementation answers (a write's receipt, `changes_since` and the Kit
   Process Protocol's `model.changes`; a draft's comparison, `compare_changes`;
   a merge's summary, `diff_since`; two reads of a file compared,
