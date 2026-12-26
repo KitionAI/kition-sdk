@@ -163,6 +163,37 @@ describe('useKitSession', () => {
     expect(await hostPeer.request('document/save', {})).toMatchObject({ saved: true })
   })
 
+  it('tells the host of unsaved work while document data a commit did not keep is nowhere', async () => {
+    const { hostPeer, rerender, session } = await mount()
+    const heard: boolean[] = []
+    hostPeer.on('document/changed', ({ dirty }) => heard.push(dirty))
+    const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+    fake.session = { ...session, dataUnkept: true }
+    await rerender()
+    await settle()
+    expect(heard).toEqual([true])
+    expect(await hostPeer.request('document/state', {})).toMatchObject({ dirty: true })
+    // What the save says of the data counts, whether the editor has drawn it yet or not.
+    session.save.mockResolvedValueOnce(false as never)
+    expect(await hostPeer.request('document/save', {})).toMatchObject({ saved: false })
+    session.save.mockResolvedValueOnce(true as never)
+    expect(await hostPeer.request('document/save', {})).toMatchObject({ saved: true })
+    fake.session = { ...session, dataUnkept: false }
+    await rerender()
+    await settle()
+    expect(heard).toEqual([true, false])
+  })
+
+  it("answers an agent's run as not saved when its save did not keep the document data", async () => {
+    const { hostPeer, session, doc } = await mount()
+    session.save.mockImplementationOnce(async () => {
+      doc.info.dirty = false
+      return false as never
+    })
+    const answer = await hostPeer.request('ai/run', { steps: [{ command: 'layer.new' }], save: true })
+    expect(answer).toMatchObject({ completed: [{ command: 'layer.new' }], saved: false })
+  })
+
   it('tells the host once of each newer schema a document was written under (document/schema)', async () => {
     const { hostPeer, rerender, session, doc } = await mount()
     const heard: unknown[] = []

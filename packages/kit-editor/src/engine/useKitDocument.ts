@@ -291,6 +291,8 @@ function errorText(error: unknown) {
  * `options.canComment` (a commenter) lets the manifest's `commentCommands` through all the same.
  * `dataProblem` says the host's KDM state could not be read or kept (`KitDataProblem`): the editor
  * tells the person; it moves only to a problem not told yet in the session (the path).
+ * `dataUnkept` says the document holds document data a commit did not keep: unsaved work, though
+ * the file is saved and `dirty` (the engine's) is false; Save tries again.
  * See `KitDocumentOptions` for the rest.
  */
 export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, path: string, active: boolean, describe: (info: KitEngineInfo) => T, options: KitDocumentOptions = {}) {
@@ -324,9 +326,15 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /**
    * The document holds work a commit did not keep (the host refused it as a conflict, or failed to
    * store it, or it was not tried while the conflict stood): until a commit succeeds or a reload
-   * the person chose completes, a changed file never replaces the document unseen (`checkFile`).
+   * the person chose completes, a changed file never replaces the document unseen (`checkFile`),
+   * and it counts as unsaved (`dataUnkept`) though the file is saved (`dirty` is the engine's).
    */
   const dataPending = useRef(false)
+  const [dataUnkept, setDataUnkept] = useState(false)
+  const pendData = useCallback((pends: boolean) => {
+    dataPending.current = pends
+    setDataUnkept(pends)
+  }, [])
   /** Work of the person's that is not in the document yet (`hold`): what brings each in. */
   const holds = useRef(new Set<() => Promise<void>>())
   const [held, setHeld] = useState(false)
@@ -362,17 +370,17 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const [dataChanged, setDataChanged] = useState(false)
   const dataConflict = useCallback(() => {
     permission.current = 'conflict'
-    dataPending.current = true
+    pendData(true)
     setDataChanged(true)
     setConflict(true)
-  }, [])
+  }, [pendData])
   /** The person answered the data question (`dataChanged`); what protects the document stays (`dataPending`). */
   const dataResolved = useCallback(() => setDataChanged(false), [])
   /** The host could not keep the document data a commit gave it: the work stays protected. */
   const notKept = useCallback(() => {
-    dataPending.current = true
+    pendData(true)
     unkept()
-  }, [unkept])
+  }, [pendData, unkept])
   const repaintsRef = useRef<ReturnType<typeof repaintStore> | null>(null)
   repaintsRef.current ??= repaintStore()
   const repaints = repaintsRef.current
@@ -595,7 +603,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       setConflict(false)
       // A fresh opening completed: what the document held before is gone by the person's choice
       // (a reload) or held nothing unkept (an automatic follow, `checkFile`).
-      dataPending.current = false
+      pendData(false)
       dataResolved()
       setFailure(null)
       refresh()
@@ -603,7 +611,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     } finally {
       busyRef.current = false
     }
-  }, [dataConflict, dataResolved, host, keepsComments, openStored, path, readFailed, refresh, settled, unkeptWork])
+  }, [dataConflict, dataResolved, host, keepsComments, openStored, path, pendData, readFailed, refresh, settled, unkeptWork])
 
   useEffect(() => {
     let current = true
@@ -619,9 +627,9 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     docRef.current?.dispose()
     docRef.current = null
     permission.current = 'none'
-    dataPending.current = false
+    pendData(false)
     setDataProblem(null)
-  }, [path])
+  }, [path, pendData])
 
   /**
    * Whether the file changed on disk since the document read or wrote it: a document without
@@ -806,7 +814,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       // stored data that could not be read, a read under way, or a conflict the person has not
       // resolved is not written over; the file alone saves. Work a conflict left unkept stays so.
       const keepsKdmState = Boolean(host.kdmStateWrite) && permission.current === 'consumed'
-      if (host.kdmStateWrite && permission.current === 'conflict') dataPending.current = true
+      if (host.kdmStateWrite && permission.current === 'conflict') pendData(true)
       const saved = await ordered(async () => (keepsKdmState ? open.saveWithKdmState() : { ...(await open.serialize()), kdmState: null }))
       const { bytes, kdmState, revision } = saved
       if ('kdmStateError' in saved && saved.kdmStateError !== undefined) {
@@ -823,7 +831,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         ...(view !== undefined ? { viewState: view } : {}),
         unkept: notKept,
         kept: () => {
-          if (docRef.current === open) dataPending.current = false
+          if (docRef.current === open) pendData(false)
         },
         dataConflict: () => {
           dataRefused = true
@@ -841,11 +849,16 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       busyRef.current = false
       setSaving(false)
     }
-  }, [dataConflict, host, notKept, ordered, path, readOnly, refresh])
-  /** Writes the document back to its workspace file, with what is held (`hold`). A save nobody asked for (`auto`) leaves that as it is. */
-  const save = useCallback(async ({ auto = false }: { auto?: boolean } = {}) => {
+  }, [dataConflict, host, notKept, ordered, path, pendData, readOnly, refresh])
+  /**
+   * Writes the document back to its workspace file, with what is held (`hold`). A save nobody asked
+   * for (`auto`) leaves that as it is. Answers whether the document data is kept too: false while a
+   * commit did not keep it (`dataUnkept`), which the next save tries again.
+   */
+  const save = useCallback(async ({ auto = false }: { auto?: boolean } = {}): Promise<boolean> => {
     if (!auto) await Promise.all([...holds.current].map((finish) => finish().catch((error: unknown) => console.warn('[kit] what was held is not in the document', error))))
     await saveWith()
+    return !dataPending.current
   }, [saveWith])
   /**
    * Saves and records a checkpoint of the version saved (a "saved version" the person named), in
@@ -884,7 +897,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         if (!kdmState || !stamp || docRef.current !== open) return
         // The permission may have gone while the snapshot was taken (a conflict, a read again).
         if (permission.current !== 'consumed') {
-          dataPending.current = true
+          pendData(true)
           return
         }
         // Read before the write: the frame transfers the KDM state's buffers to the host, which
@@ -892,7 +905,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         const version = Array.from(new Uint8Array(kdmState.version)).join(',')
         await host.kdmStateWrite!(path, { ...(partRead.current ? kdmState : withoutUnreadPart(kdmState)), fileStamp: stamp })
         if (kept.current.doc === open) kept.current = { doc: open, version }
-        if (docRef.current === open) dataPending.current = false
+        if (docRef.current === open) pendData(false)
       } catch (error) {
         console.warn("[kit] could not keep the commenter's comments with the document", error)
         if (docRef.current === open) {
@@ -907,7 +920,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         }
       }
     })()
-  }, [dataConflict, host, notKept, ordered, path])
+  }, [dataConflict, host, notKept, ordered, path, pendData])
   useEffect(() => {
     if (!keepsComments || kdmStateNow === null || kdmStateNow === kept.current.version) return
     keepComments()
@@ -1122,5 +1135,5 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /** Whether commands or tool calls sent to the engine are still waiting for its answer. */
   const pending = useCallback(() => inflight.current.size > 0, [])
 
-  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict, dataChanged, dataProblem, run, tool, commands, disabledCommands, inOrder, pending, held, hold, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
+  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict, dataChanged, dataProblem, dataUnkept, run, tool, commands, disabledCommands, inOrder, pending, held, hold, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
 }

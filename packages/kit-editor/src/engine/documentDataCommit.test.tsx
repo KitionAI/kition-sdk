@@ -617,6 +617,89 @@ describe('one permission to commit document data: given only by a completed read
   })
 })
 
+describe('document data a commit did not keep is unsaved work', () => {
+  /** A document with one comment whose save's commit is answered by `refuse` while it throws. */
+  async function commented(refuse: () => void, options: { readOnly?: boolean; canComment?: boolean } = {}) {
+    engine()
+    const store = storeHost()
+    const write = store.host.kdmStateWrite!
+    store.host.kdmStateWrite = async (...args) => {
+      refuse()
+      return write(...args)
+    }
+    const current = await openDocument(store.host, options)
+    await act(async () => void (await current.session.run('comment.add', {})))
+    /** Saves, and answers what the save says of the document data. */
+    const save = async () => {
+      let kept: unknown
+      await act(async () => void (kept = await current.session.save()))
+      return kept
+    }
+    return { ...store, current, save }
+  }
+
+  it('until a save commits it: the save says so, and saving again tries again', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      let failing = true
+      const { current, save, writes } = await commented(() => {
+        if (failing) throw new Error('the store is not reachable')
+      })
+      expect(current.session.dataUnkept).toBe(false)
+      expect(await save()).toBe(false)
+      // The file is saved, and the engine has nothing to write; the comments are nowhere yet.
+      expect(current.session.dirty).toBe(false)
+      expect(current.session.dataUnkept).toBe(true)
+      expect(await save()).toBe(false)
+      failing = false
+      expect(await save()).toBe(true)
+      expect(writes).toHaveLength(1)
+      expect(current.session.dataUnkept).toBe(false)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('until the person keeps it over the data that changed elsewhere, or loads that data', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      for (const choice of ['keep', 'load'] as const) {
+        const { current, save, data } = await commented(() => undefined)
+        data.version += 1
+        expect(await save()).toBe(false)
+        expect(current.session.dataChanged).toBe(true)
+        expect(current.session.dataUnkept).toBe(true)
+        engine()
+        if (choice === 'keep') await act(async () => void (await current.session.keepMine()))
+        else await act(async () => current.session.reopen())
+        await act(async () => undefined)
+        expect(current.session.dataUnkept).toBe(false)
+      }
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("in a commenter's document too", async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      let failing = true
+      const { current, writes } = await commented(() => {
+        if (failing) throw new Error('the store is not reachable')
+      }, { readOnly: true, canComment: true })
+      await act(async () => undefined)
+      expect(current.session.dataUnkept).toBe(true)
+      failing = false
+      await act(async () => void (await current.session.run('comment.add', {})))
+      await act(async () => undefined)
+      expect(writes).toHaveLength(1)
+      expect(current.session.dataUnkept).toBe(false)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
 describe('work done while a changed file opens by itself (checkFile) keeps the document and its permission', () => {
   const other = { id: 'thread:t2', anchor: { page: 'p2' }, resolved: false, comments: [{ id: 'comment:c2', author: 'u2', body: 'Elsewhere' }] }
 

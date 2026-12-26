@@ -338,7 +338,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   // The host hears of the engine's changes, keyed on its revision and saved state, not on the
   // editor's own refreshes (a view-only command refreshes the editor without changing the document).
   const revision = doc?.info.revision ?? null
-  const dirty = (doc?.info.dirty ?? false) || session.held === true
+  const dirty = (doc?.info.dirty ?? false) || session.held === true || session.dataUnkept === true
   const latest = useRef(session)
   latest.current = session
 
@@ -435,13 +435,11 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   /**
    * The document's save. One nobody asked for (`auto`) takes its turn among the agent's runs, so the
    * file never holds part of a run that is taken back after: it saves what is there once the run
-   * ended, when anything is still unsaved. A save the person asked for is made at once.
+   * ended, when an edit is still unsaved. A save the person asked for is made at once.
    */
   const save = useCallback<typeof session.save>(async (options) => {
     if (!options?.auto) return latest.current.save(options)
-    return oneAgentRun(async () => {
-      if (latest.current.doc?.info.dirty) await latest.current.save(options)
-    })
+    return oneAgentRun(async () => (latest.current.doc?.info.dirty ? latest.current.save(options) : latest.current.dataUnkept !== true))
   }, [oneAgentRun])
   /** Who the `ai/run` or draft merge under way runs as. */
   const running = useRef<KitEditedBy | null>(null)
@@ -553,12 +551,12 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     const { peer } = host
     peer.handle('document/state', () => {
       const open = latest.current.doc
-      return { dirty: (open?.info.dirty ?? false) || latest.current.held === true, revision: open?.info.revision ?? 0, title: host.init.document.name }
+      return { dirty: (open?.info.dirty ?? false) || latest.current.held === true || latest.current.dataUnkept === true, revision: open?.info.revision ?? 0, title: host.init.document.name }
     })
     peer.handle('document/save', async () => {
       if (readOnly) throw new KitRpcError(-32000, 'the document is read-only', { reason: READ_ONLY_REASON })
-      await latest.current.save()
-      return { saved: !(latest.current.doc?.info.dirty ?? true) && latest.current.held !== true, version: null }
+      const kept = (await latest.current.save()) !== false
+      return { saved: kept && !(latest.current.doc?.info.dirty ?? true) && latest.current.held !== true, version: null }
     })
     const opened = () => {
       const open = latest.current.doc
@@ -787,14 +785,15 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       }
       if (completed.some((step) => step.changed)) edited(by, open.info.revision)
       const saveAllowed = !readOnly && !uiState(host.ui.get(), 'action:save').denied
+      let kept = latest.current.dataUnkept !== true
       if (save && saveAllowed && open.info.dirty) {
         try {
-          await latest.current.save({ auto: true })
+          kept = (await latest.current.save({ auto: true })) !== false
         } catch (error) {
           throw await unsavedRun(open, completed, error, track, place, by)
         }
       }
-      return open.agentReply({ completed, saved: save && saveAllowed && !open.info.dirty })
+      return open.agentReply({ completed, saved: save && saveAllowed && !open.info.dirty && kept })
     }
     /**
      * The failure of a run whose steps all ran and whose save failed (KHP A53). When the file changed

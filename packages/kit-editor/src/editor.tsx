@@ -1131,9 +1131,11 @@ export function useKitEditorState<T>(
   )
 
   const save = useCallback(async () => {
+    // Told before of data that was not kept, the person hears it again of a save they asked for (`dataProblem` tells once).
+    const told = latest.current.dataProblem === 'unkept'
     try {
-      await latest.current.save()
-      toast('success', t('saved'))
+      if ((await latest.current.save()) !== false) toast('success', t('saved'))
+      else if (told) toast.warning(t('documentDataNotKept'))
     } catch (error) {
       report(t('saveFailed'), error)
     }
@@ -1749,7 +1751,7 @@ export function DocumentActions({ before, mode, more, history = false }: { befor
   const editor = useKitEditor()
   const ui = useUi()
   const { session, host, t, testId } = editor
-  const dirty = session.dirty || session.held
+  const dirty = session.dirty || session.held || session.dataUnkept
   const state = (id: string) => ui.state(`action:${id}`)
   const { undo, redo, readOnly, commenting } = useHistoryState()
   const agent = host.init.capabilities.includes('agent') && !state('agent').hidden
@@ -1930,7 +1932,7 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
   }, [])
   const tools = useKitTools()
   const { session, t, testId } = editor
-  const dirty = session.dirty || session.held
+  const dirty = session.dirty || session.held || session.dataUnkept
   const outer = useContext(UiContext)
   const ui = useUi()
   /**

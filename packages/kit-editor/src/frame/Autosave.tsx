@@ -6,6 +6,8 @@
  * An engine that stopped has nothing to save; the frame's bar says it.
  * While an agent's run edits the document it waits, and saves once the run ended or was taken back
  * (`useKitSession`'s `save`). The page going away does not wait: the person's own edits would go too.
+ * Document data a commit did not keep (`dataUnkept`) is not tried again by itself: the next change's
+ * save, the person's, or the page going away tries it.
  * It saves quietly: the top bar's save state says Saved, with no notice each time (the Save
  * button's notice is for a save the person asked for).
  */
@@ -68,7 +70,7 @@ export function Autosave({ delayMs = AUTOSAVE_MS, waiting = false }: AutosaveOpt
   useEffect(() => {
     const flush = () => {
       const now = latest.current
-      if (!off.current && now.allowed && !now.waiting && !now.editor.session.stopped && (now.editor.session.dirty || now.editor.session.held) && !now.editor.session.saving) void now.editor.session.save().catch(() => undefined)
+      if (!off.current && now.allowed && !now.waiting && !now.editor.session.stopped && (now.editor.session.dirty || now.editor.session.held || now.editor.session.dataUnkept) && !now.editor.session.saving) void now.editor.session.save().catch(() => undefined)
     }
     window.addEventListener('pagehide', flush)
     return () => window.removeEventListener('pagehide', flush)
