@@ -29,6 +29,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   own, about four seconds for a document of 350 small pictures.
 - The time fields of a kit's object model are worked out once for a description. Every call worked them out twice,
   about 150 ms of each call on Doc.
+- The Matroska test now compares the final AC-3 block's duration as stored in the file.
+  ffprobe 6.1 reported a full frame even when the file specified a shorter block.
+  Playback and file handling are unchanged.
 
 ## 0.2.2026122615
 

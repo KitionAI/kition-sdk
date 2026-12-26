@@ -10,11 +10,14 @@ use std::path::Path;
 
 /// Compare every packet (file order) and stream parameter against ffprobe.
 fn compare(ffprobe: &Path, path: &Path) -> (MkvFile, Vec<Packet>) {
-    let json = ffprobe_json(ffprobe, path);
     let bytes = std::fs::read(path).unwrap();
     let mut d = Demuxer::from_slice(&bytes).unwrap();
     let name = path.file_name().unwrap().to_string_lossy().to_string();
     let file = d.file().clone();
+    // ffprobe 6.1's AC-3 parser reports a full coded frame (32 ms) even when the
+    // final BlockDuration is shorter. Other fixtures rely on parser-derived timing.
+    let has_ac3 = file.tracks.iter().any(|t| t.codec == Codec::Ac3);
+    let json = ffprobe_json(ffprobe, path, has_ac3);
     let streams = json["streams"].as_array().unwrap();
     assert_eq!(streams.len(), file.tracks.len(), "{name}: stream count");
     for (i, st) in streams.iter().enumerate() {
@@ -58,7 +61,11 @@ fn compare(ffprobe: &Path, path: &Path) -> (MkvFile, Vec<Packet>) {
             assert!((pts - p.pts).abs() <= p.lace as i64, "{ctx}: pts ffprobe {pts} vs {}", p.pts);
             pts_checked += 1;
         }
-        if let Some(dur) = int(&f["duration"])
+        let duration = int(&f["duration"]);
+        if file.tracks[p.track].codec == Codec::Ac3 {
+            assert!(duration.is_some() && p.duration > 0, "{ctx}: missing AC-3 duration");
+        }
+        if let Some(dur) = duration
             && p.duration != 0
         {
             assert!((dur - p.duration as i64).abs() <= 1, "{ctx}: duration ffprobe {dur} vs {}", p.duration);
@@ -250,6 +257,22 @@ fn prores_pcm() {
     let Some((_, f, _)) = run("prores_pcm.mkv") else { return };
     let a = f.track_of_kind(TrackKind::Audio).unwrap();
     assert_eq!(f.tracks[a].codec, Codec::Pcm { float: false, big_endian: false, bits: 24 });
+}
+
+#[test]
+fn ac3_block_duration_overrides_the_track_default() {
+    let mut audio = TrackSpec::new(TrackKind::Audio, "A_AC3");
+    audio.audio = Some((48000.0, 1, None));
+    audio.default_duration_ns = Some(32_000_000);
+    let mut writer = MkvWriter::new(std::io::Cursor::new(Vec::new()), vec![audio], MuxOptions::default()).unwrap();
+    writer.write_frame(0, 0, true, &[1], None).unwrap();
+    writer.write_frame(0, 32_000_000, true, &[2], Some(8_000_000)).unwrap();
+    let bytes = writer.finish().unwrap().into_inner();
+    let demuxer = Demuxer::from_slice(&bytes).unwrap();
+    let samples = &demuxer.file().tracks[0].samples;
+    assert_eq!(samples.iter().map(|s| s.duration).collect::<Vec<_>>(), [32, 8]);
+    let packets = demuxer.collect::<Result<Vec<_>>>().unwrap();
+    assert_eq!(packets.iter().map(|p| p.duration_ns).collect::<Vec<_>>(), [32_000_000, 8_000_000]);
 }
 
 #[test]
