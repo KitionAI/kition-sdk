@@ -266,8 +266,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A preview of an open document is at most 4096 pixels on its longer side, whatever size a host asks
   (`regressions/issue-preview-size-limit`). A larger one could use up the page's memory and come back empty.
 - The sync client connects again, with a new token, after a server refused its hello and kept the connection open, and
-  a call fails when its answer does not read (`regressions/issue-sync-refused-hello`). Both waited for ever, and edits
-  stayed unsent.
+  a call fails when its answer does not read. A connection on which a binary frame got lost is given up too
+  (`regressions/issue-sync-refused-hello`). All of it waited for ever, and edits stayed unsent.
 - Two chunks a kit sends at once for the same place of a file are not both written, and files written at once do not
   pass the session's cap together (`regressions/issue-write-chunks-at-once`).
 - An extension needs `model.read` to run a command that reads the document

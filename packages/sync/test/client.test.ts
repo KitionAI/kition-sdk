@@ -6,7 +6,7 @@
  * so `FakeServer` never needs a KDM state of its own.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { SyncClient, type SyncClientOptions } from '../src/client'
+import { FRAME_WAIT_MS, SyncClient, type SyncClientOptions } from '../src/client'
 import { SyncRpcError, type Presence } from '../src/protocol'
 import { FakeServer, fakeTransport, type Identity } from './helpers'
 
@@ -430,6 +430,43 @@ describe('SyncClient against a fake server', () => {
     await expect(a.push('doc1', new Uint8Array([2]))).rejects.toThrow(/does not read/)
     expect(a.state).toBe('online')
   })
+
+  for (const then of ['another message comes in its place', 'nothing more comes']) {
+    it(`connects again when a binary frame an answer declares is lost, and ${then}`, async () => {
+      const server = new FakeServer()
+      const waits = new Map<unknown, { run: () => void; ms: number }>()
+      const { client: a, sockets } = connectClient(server, 'tokenA', identityA, {
+        setTimeout: (run, ms) => {
+          const wait = { run: () => { waits.delete(wait); run() }, ms }
+          waits.set(wait, wait)
+          return wait
+        },
+        clearTimeout: (wait) => void waits.delete(wait),
+      })
+      const waiting = () => [...waits.values()].map((wait) => wait.ms === FRAME_WAIT_MS)
+      await a.connect('ws://test', 'tokenA')
+      await a.createRoom('doc1', new Uint8Array([1]), 'Sheet', 'kit.sheet')
+      await a.join('doc1', null)
+      expect(waiting(), 'a message that came whole waits for nothing').toEqual([])
+      const heard = sockets[0].onmessage!
+      sockets[0].onmessage = ({ data }) => {
+        if (typeof data === 'string') heard({ data })
+      }
+      const history = a.historyAt('doc1', 0).then(() => 'answered', (error: Error) => error.message)
+      await vi.waitFor(() => expect(waiting(), 'the message waits for its frame').toEqual([true]))
+      if (then === 'nothing more comes') [...waits.values()][0].run()
+      // A change made meanwhile goes out again over the next connection.
+      const pushed = a.push('doc1', new Uint8Array([2]))
+      expect(await history).toBe('disconnected')
+      await vi.waitFor(() => expect(waiting(), 'the next attempt').toEqual([false]))
+      expect(a.state).toBe('offline')
+      ;[...waits.values()][0].run()
+      expect((await pushed).seq).toBeGreaterThan(0)
+      expect(a.state).toBe('online')
+      expect(sockets).toHaveLength(2)
+      expect((await a.historyAt('doc1', 0)).snapshot).toEqual(new Uint8Array([1]))
+    })
+  }
 
   it('administers members: lists them and the links, changes a role, removes one, and revokes a link (protocol 1.6)', async () => {
     const server = new FakeServer()

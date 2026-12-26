@@ -36,6 +36,11 @@ export class Decoder {
   private remaining = 0
   private collected: Uint8Array[] = []
 
+  /** Whether a message waits for binary frames it declared. */
+  get unfinished(): boolean {
+    return this.remaining > 0
+  }
+
   /** Returns the completed message once every binary frame it declared has arrived. Throws on
    * a frame out of sequence (never corrupts state the caller could keep feeding). */
   feed(frame: Frame): { message: Record<string, unknown>; bins: Uint8Array[] } | undefined {

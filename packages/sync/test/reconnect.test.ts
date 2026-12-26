@@ -3,7 +3,7 @@
  * handed on before the ones it follows, and a push made offline is sent once a connection holds.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { LIVE_HOLD_MS, SyncClient } from '../src/client'
+import { FRAME_WAIT_MS, LIVE_HOLD_MS, SyncClient } from '../src/client'
 import { FakeServer, fakeTransport } from './helpers'
 
 const DOC = 'doc1'
@@ -15,10 +15,11 @@ async function room() {
   server.joinPageSize = 2
   const retries: Array<() => void> = []
   const holds: Array<() => void> = []
+  const timers = new Map<number, Array<() => void>>([[LIVE_HOLD_MS, holds], [FRAME_WAIT_MS, []]])
   const connect = async (token: string) => {
     server.identify(token, { id: token, name: token, color: '#000' })
     const { factory, sockets } = fakeTransport(server)
-    const client = new SyncClient({ createTransport: factory, setTimeout: (run, ms) => (ms === LIVE_HOLD_MS ? holds : retries).push(run), clearTimeout: () => undefined })
+    const client = new SyncClient({ createTransport: factory, setTimeout: (run, ms) => (timers.get(ms) ?? retries).push(run), clearTimeout: () => undefined })
     await client.connect('ws://test', token)
     return { client, sockets }
   }

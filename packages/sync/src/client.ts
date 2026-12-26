@@ -87,6 +87,9 @@ export type SyncToken = string | (() => string | Promise<string>)
 /** How long a live change waits for the catch-up it follows, from it and from each page answered since. */
 export const LIVE_HOLD_MS = 10_000
 
+/** How long a message waits for the next of the binary frames it declared. A browser says nothing of a large frame that is still arriving, so this is long. */
+export const FRAME_WAIT_MS = 120_000
+
 /** A message without a number as its `seq` says nothing of what came before it. */
 const isSeq = (seq: unknown): seq is number => Number.isFinite(seq)
 
@@ -98,6 +101,8 @@ export class SyncClient {
   private token: SyncToken = ''
   private transport: SyncTransport | undefined
   private decoder = new Decoder()
+  /** Runs while a message waits for its next binary frame. */
+  private frameTimer: unknown
   private nextId = 1
   private pending = new Map<string, PendingRequest>()
   private pushQueue: QueuedPush[] = []
@@ -231,6 +236,7 @@ export class SyncClient {
   close(): void {
     this.closed = true
     this.clearReconnectTimer()
+    this.clearFrameTimer()
     this.transport?.close()
     this.transport = undefined
     this.setState('offline')
@@ -589,7 +595,7 @@ export class SyncClient {
         reject(disconnected())
       }
       transport.onmessage = (event) => {
-        if (this.transport === transport) this.handleFrame(event.data)
+        if (this.transport === transport) this.handleFrame(transport, event.data)
       }
     })
   }
@@ -645,6 +651,7 @@ export class SyncClient {
 
   private handleDisconnect(): void {
     if (this.closed) return
+    this.clearFrameTimer()
     this.transport = undefined
     this.readyForPushes = false
     this.setState('offline')
@@ -682,6 +689,18 @@ export class SyncClient {
     const clear = this.options.clearTimeout ?? ((handle: unknown) => clearTimeout(handle as number))
     clear(this.reconnectTimer)
     this.reconnectTimer = undefined
+  }
+
+  private clearFrameTimer(): void {
+    if (this.frameTimer !== undefined) this.timers.clearTimeout(this.frameTimer)
+    this.frameTimer = undefined
+  }
+
+  /** Gives up a connection whose frames no longer follow one another: what waits for an answer fails (a push goes out again), and the next attempt is scheduled. */
+  private drop(transport: SyncTransport): void {
+    if (this.transport !== transport) return
+    this.handleDisconnect()
+    transport.close()
   }
 
   private setState(state: ConnectionState): void {
@@ -754,13 +773,18 @@ export class SyncClient {
     for (const frame of out.finish(message)) this.transport.send(frame)
   }
 
-  private handleFrame(data: string | ArrayBuffer): void {
+  private handleFrame(transport: SyncTransport, data: string | ArrayBuffer): void {
     let decoded: { message: Record<string, unknown>; bins: Uint8Array[] } | undefined
     try {
       decoded = this.decoder.feed(typeof data === 'string' ? data : new Uint8Array(data))
     } catch {
-      return // a malformed frame is dropped; it never corrupts the decoder's state
+      // A malformed frame is dropped; it never corrupts the decoder's state. A text frame where a binary one is due
+      // says that the binary one is lost: no message after it could be read either.
+      if (this.decoder.unfinished) this.drop(transport)
+      return
     }
+    this.clearFrameTimer()
+    if (this.decoder.unfinished) this.frameTimer = this.timers.setTimeout(() => this.drop(transport), FRAME_WAIT_MS)
     if (!decoded) return
     const { message, bins } = decoded
     if (typeof message.method === 'string' && message.id === undefined) {
