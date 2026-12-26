@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectHost, type HostConnection } from './host'
 import { kitModuleCommands, type KitCommand, type KitModuleManifest } from './engine/kitModule'
 import { AUTOSAVE_HOLD_MS, useKitSession, type KitSessionOptions } from './useKitSession'
-import { KitCommandFailure, KitParamsError, KitPlanStepError } from './engine/refusal'
+import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, REVISION_REASON } from './engine/refusal'
 import { KitModelError } from './engine/kitModel'
 
 declare global {
@@ -1470,6 +1470,51 @@ describe('useKitSession', () => {
         expect(engine.made).toEqual(holds)
         expect(failure.message).toContain(says)
         expect(failure.data).toMatchObject({ completed: holds.slice(1).map((id) => ({ command: id })) })
+      })
+    })
+
+    describe("stops before the person's edit on an engine whose undo takes back whoever's edit is last", () => {
+      it.each([
+        { edits: 'while the version is asked for', at: 'version', heard: true, holds: ['layer.new', 'filter.blur', 'person'], stay: 2, says: 'they stay in the document' },
+        { edits: 'then, and the page has not heard of it yet', at: 'version', heard: false, holds: ['layer.new', 'filter.blur', 'person'], stay: 2, says: 'they stay in the document' },
+        { edits: 'after the first undo', at: 'changes', heard: true, holds: ['layer.new', 'person'], stay: 1, says: 'Only 1 of the 2 step(s) that changed the document could be rolled back' },
+        { edits: "while the last step's lease is given back", at: 'lease', heard: true, holds: ['layer.new', 'filter.blur', 'person'], stay: 2, says: 'they stay in the document' },
+      ])('$edits', async ({ at, heard, holds, stay, says }) => {
+        const { hostPeer, session, doc } = await mount(undefined, false, false, { agentLeaseScope: () => 'page' }, null, ['lease'])
+        const inner = { revision: doc.info.revision }
+        const engine = joining(inner, [])
+        let asked = 0
+        /** The person edits the second time this is asked for: in the rollback, or after the second step. */
+        const person = (what: string) => {
+          if (what !== at || (asked += 1) !== 2) return
+          void engine.run('person')
+          if (heard) doc.info.revision = inner.revision
+        }
+        const model = saysWhatChanged(doc, () => engine.made)
+        Object.assign(session, {
+          model: {
+            version: () => model.version().finally(() => person('version')),
+            changes: (since: string) => model.changes(since).finally(() => person('changes')),
+          },
+        })
+        hostPeer.handle('host/leases', () => ({ leases: [] }))
+        hostPeer.handle('host/leaseAcquire', ({ scope }) => ({ lease: { scope, holder: { principalId: 'me', name: 'Me', self: true } } }))
+        hostPeer.handle('host/leaseRelease', () => (person('lease'), {}))
+        session.run.mockImplementation(async (id: string, _params, _damage, options) => {
+          const { revision } = (options ?? {}) as { revision?: number }
+          // As the engine's worker compares it, in order with the person's edits.
+          if (revision !== undefined && revision !== inner.revision) throw new KitEngineRefusal(REVISION_REASON, 'the document changed since')
+          const answer = await engine.run(id)
+          doc.info.revision = inner.revision
+          return answer
+        })
+        const steps = ['layer.new', 'filter.blur', 'image.crop'].map((id) => ({ command: id }))
+        const failure = (await act(async () => hostPeer.request('ai/run', { steps, save: false }).catch((error: unknown) => error))) as KitRpcError
+        expect(engine.made).toEqual(holds)
+        expect(failure.message).toContain(says)
+        expect(failure.message).toContain('someone else edited the document')
+        expect(failure.data).toMatchObject({ editedMeanwhile: true, completed: steps.slice(0, stay) })
+        expect((failure.data as { rolledBack?: unknown[] }).rolledBack ?? []).toHaveLength(2 - stay)
       })
     })
 

@@ -13,7 +13,7 @@ import { parseResources, type PackageResources } from './packageResources'
 import { lendFiles, lendHandle } from './lentFiles'
 import { KitModelError, batchWrites, modelSupport } from './kitModel'
 import { READ_ONLY_RULES, ReadOnlyError, commentCommands, commentObjectsOf, commenterHistory, editsDocument } from './readOnly'
-import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, RESOURCES_REASON, UNSUPPORTED_REASON, commandFailure, paramsRefusal } from './refusal'
+import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, RESOURCES_REASON, REVISION_REASON, UNSUPPORTED_REASON, commandFailure, paramsRefusal } from './refusal'
 import type { ChangeAudit, Origin } from '@kition/kdm'
 import { watched } from './engineStopped'
 
@@ -1170,6 +1170,8 @@ function opened() {
 /** Runs an engine command (`execute`), as `request.origin` when given. */
 async function executeCommand(request: Extract<KitEngineRequest, { method: 'execute' }>): Promise<{ value: unknown }> {
   const open = opened()
+  // Compared here, in order with every edit sent before: the page may not have heard of the last one yet.
+  if (request.revision !== undefined && request.revision !== Number(open.revision)) throw new KitEngineRefusal(REVISION_REASON, `\`${request.command}\` was not run: the document changed since`)
   if (readOnly && commandEdits(open, request.command, request.params as Record<string, unknown> | undefined)) {
     const history = commenterHistory(request.command, comments)
     if (history) return { value: { result: await commenterStep(open, request.command, request.params, history, request.origin), info: sent(info(open)) } }

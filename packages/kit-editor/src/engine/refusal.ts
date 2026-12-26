@@ -11,6 +11,8 @@
  *   (`KitEngineRefusal`, reason `unsupported`).
  * - It refuses what needs files of the kit (its fonts) that could not be downloaded, when made
  *   without them it would stay wrong (reason `resources-unavailable`).
+ * - It refuses a command meant for one revision of the document (`KitRunOptions.revision`) once the
+ *   document is another (reason `revision-moved`).
  */
 import { INVALID_PARAMS_REASON } from '@kition/kit-ui-protocol'
 
@@ -25,6 +27,9 @@ export const UNSUPPORTED_REASON = 'unsupported'
 
 /** The reason of what was not done because files the kit brings could not be had; it may be tried again. */
 export const RESOURCES_REASON = 'resources-unavailable'
+
+/** The reason of a command meant for one revision that found the document at another. */
+export const REVISION_REASON = 'revision-moved'
 
 /** An engine refused a call's parameters; `message` is its text, `errors` each wrong parameter. */
 export class KitParamsError extends Error {
@@ -41,7 +46,7 @@ export class KitParamsError extends Error {
 /** The worker refused a call it cannot run as asked (`reason`). */
 export class KitEngineRefusal extends Error {
   constructor(
-    readonly reason: typeof UNSUPPORTED_REASON | typeof RESOURCES_REASON,
+    readonly reason: typeof UNSUPPORTED_REASON | typeof RESOURCES_REASON | typeof REVISION_REASON,
     message: string,
   ) {
     super(message)

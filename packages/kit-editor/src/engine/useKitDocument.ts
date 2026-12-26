@@ -67,6 +67,8 @@ export type KitRunOptions = {
    * (`ai/run`'s `form: "published"`). An engine whose commands have one form ignores it.
    */
   published?: boolean
+  /** The command runs only while the engine's document is at this revision; else it is refused (`REVISION_REASON`). */
+  revision?: number
   /**
    * An agent step in the agent's own editor state (`KitAgentStep`, C3b): the person's selection,
    * part and time stay as they are, and `agent.state` follows the agent's.
@@ -748,7 +750,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (!open) return null
       const before = options.skipUnchangedPaint ? { revision: open.info.revision, inspected: JSON.stringify(open.info.inspected) } : null
       const infoBefore = open.info
-      const result = await open.execute(command, params, options.origin, options.agent, options.published)
+      const result = await open.execute(command, params, options.origin, options.agent, options.published, options.revision)
       if (docRef.current === open) {
         if (open.closed) {
           open.dispose()

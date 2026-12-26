@@ -6,7 +6,7 @@ import { INVALID_PARAMS_REASON, type DraftSummary, type KitDiagnostic, type Mode
 import type { Origin, StateDiff } from '@kition/kdm'
 import { KitModelError, type KitModelSupport, type ModelErrorData } from './kitModel'
 import { READ_ONLY_REASON, ReadOnlyError } from './readOnly'
-import { COMMAND_FAILURES, KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, RESOURCES_REASON, UNSUPPORTED_REASON, type KitParamError } from './refusal'
+import { COMMAND_FAILURES, KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, RESOURCES_REASON, REVISION_REASON, UNSUPPORTED_REASON, type KitParamError } from './refusal'
 import { sharedResources } from './sharedResources'
 import { KitEngineStopped } from './engineStopped'
 
@@ -107,7 +107,7 @@ export type KitEngineKdmState = { stored: KitModuleKdmState | null; follow: bool
 export type KitEngineRequest =
   | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; kdmState?: KitEngineKdmState | null; readOnly?: boolean; canComment?: boolean; commentName?: string; lendsFonts?: boolean; resources?: string | null }
   | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; readOnly?: boolean; lendsFonts?: boolean; resources?: string | null; creation?: KitModuleCreation }
-  | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null }; published?: boolean }
+  | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null }; published?: boolean; revision?: number }
   | { method: 'render'; x: number; y: number; scale: number; width: number; height: number }
   | { method: 'renderArea'; x0: number; y0: number; x1: number; y1: number; width: number; height: number }
   | { method: 'commands' }
@@ -211,7 +211,7 @@ function engineFailure(response: Extract<KitEngineResponse, { ok: false }>): Err
   if (response.data) return new KitModelError(response.data)
   if (response.reason === READ_ONLY_REASON) return new ReadOnlyError('', response.error)
   if (response.reason === INVALID_PARAMS_REASON) return new KitParamsError(response.error, response.errors ?? [])
-  if (response.reason === UNSUPPORTED_REASON || response.reason === RESOURCES_REASON) return new KitEngineRefusal(response.reason, response.error)
+  if (response.reason === UNSUPPORTED_REASON || response.reason === RESOURCES_REASON || response.reason === REVISION_REASON) return new KitEngineRefusal(response.reason, response.error)
   const failed = COMMAND_FAILURES.find((reason) => reason === response.reason)
   if (failed) return new KitCommandFailure(failed, response.error)
   return new Error(response.error)
@@ -391,10 +391,11 @@ export class KitEngine {
   /**
    * Runs an engine command, as `origin` when given and the engine runs commands as an origin
    * (`executeAs`); with `agent`, in the agent's own editor state (`KitAgentStep`), which it
-   * updates. `published`: the parameters are in the form the kit's tools list (`KitRunOptions`).
+   * updates. `published`: the parameters are in the form the kit's tools list; `revision`: the one
+   * the document must be at (`KitRunOptions`).
    */
-  async execute(command: string, params: Record<string, unknown> = {}, origin?: Origin, agent?: KitAgentStep, published?: boolean) {
-    const request: KitEngineRequest = { method: 'execute', command, params, ...(origin ? { origin } : {}), ...(agent ? { agent: { state: agent.state.state, set: agent.set } } : {}), ...(published ? { published: true } : {}) }
+  async execute(command: string, params: Record<string, unknown> = {}, origin?: Origin, agent?: KitAgentStep, published?: boolean, revision?: number) {
+    const request: KitEngineRequest = { method: 'execute', command, params, ...(origin ? { origin } : {}), ...(agent ? { agent: { state: agent.state.state, set: agent.set } } : {}), ...(published ? { published: true } : {}), ...(revision !== undefined ? { revision } : {}) }
     // `null` when nothing `info` holds changed (a read): the info the page has stays.
     const { result, info, state, closed } = (await this.call(request)) as { result: string; info: KitEngineInfo | null; state?: string | null; closed?: boolean }
     if (closed) {

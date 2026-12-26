@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { KitModuleManifest } from './kitModule'
-import { KitEngineRefusal, KitParamsError } from './refusal'
+import { KitEngineRefusal, KitParamsError, REVISION_REASON } from './refusal'
 
 const fake = vi.hoisted(() => ({ doc: null as unknown }))
 vi.mock('./kitModule', async (actual) => ({
@@ -82,6 +82,18 @@ describe('the engine worker running a command as an origin', () => {
     expect(failure).toBeInstanceOf(KitEngineRefusal)
     expect(failure).toMatchObject({ reason: 'unsupported' })
     expect(plain).toEqual([])
+  })
+
+  it('runs a command meant for one revision only over that one, whatever the page has heard of', async () => {
+    const calls = fakeDocument(false)
+    await open()
+    const undo = (revision: number) => handle({ method: 'execute', command: 'edit.undo', params: { scope: 'agent' }, revision })
+    await undo(0)
+    ;(fake.doc as { revision: bigint }).revision = 1n
+    const failure = await undo(0).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(KitEngineRefusal)
+    expect(failure).toMatchObject({ reason: REVISION_REASON })
+    expect(calls).toHaveLength(1)
   })
 
   // regressions/issue-host-run-in-open-editor

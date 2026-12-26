@@ -6,13 +6,16 @@ intent: >-
   joins two steps in one undo entry then lost the last step of an earlier run, and the answer said
   the document was as before. The undos stop where the document is as it was before the run; where
   they cannot bring it there they are taken back, and the answer says that the steps stay, or that
-  it is not known.
+  it is not known. On an engine whose undo takes back whoever's edit is last they stop before an
+  edit the person made meanwhile, at any moment, and the answer names the steps that stay.
 layer: gate
 dimension: data-safety
 source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
 input: []
 steps:
   - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'takes back no step of an earlier run when the kit undoes'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'stops before the person''s edit on an engine whose undo takes back whoever''s edit is last'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.origin.test.ts, -t, 'runs a command meant for one revision only over that one'] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'never says the draft is as it was when the kit undoes its first step together with'] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'does not say the draft is as it was on an engine that cannot say what changed'] }
 expected:
