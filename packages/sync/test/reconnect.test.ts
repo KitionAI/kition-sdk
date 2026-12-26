@@ -3,7 +3,7 @@
  * handed on before the ones it follows, and a push made offline is sent once a connection holds.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { SyncClient } from '../src/client'
+import { LIVE_HOLD_MS, SyncClient } from '../src/client'
 import { FakeServer, fakeTransport } from './helpers'
 
 const DOC = 'doc1'
@@ -14,10 +14,11 @@ async function room() {
   const server = new FakeServer()
   server.joinPageSize = 2
   const retries: Array<() => void> = []
+  const holds: Array<() => void> = []
   const connect = async (token: string) => {
     server.identify(token, { id: token, name: token, color: '#000' })
     const { factory, sockets } = fakeTransport(server)
-    const client = new SyncClient({ createTransport: factory, setTimeout: (run) => retries.push(run), clearTimeout: () => undefined })
+    const client = new SyncClient({ createTransport: factory, setTimeout: (run, ms) => (ms === LIVE_HOLD_MS ? holds : retries).push(run), clearTimeout: () => undefined })
     await client.connect('ws://test', token)
     return { client, sockets }
   }
@@ -41,6 +42,8 @@ async function room() {
       await vi.waitFor(() => expect(b.state).toBe('offline'))
     },
     reconnect: () => retries.shift()!(),
+    /** The time a live change waits for the pages before it is over. */
+    waited: () => holds.splice(0).forEach((run) => run()),
     /** Holds Bo's `room/join` with this `since` until `release`. */
     holdJoin: (since: number) => {
       let release: () => void = () => undefined
@@ -142,5 +145,63 @@ describe('SyncClient catching up', () => {
     await vi.waitFor(() => expect(pushed).toHaveBeenCalledWith({ seq: 1 }))
     expect(fromBo).toEqual([9])
     expect(server.calls.filter((call) => call.method === 'changes/push')).toHaveLength(1)
+  })
+
+  it('hands on a live change without a `seq` after the pages, never drops it', async () => {
+    const { server, b, heard, change, drop, reconnect, holdJoin } = await room()
+    await b.join(DOC, null)
+    await drop()
+    await change(3)
+    const page = holdJoin(2)
+    reconnect()
+    await page.reached
+    server.seqless.add('changes/pull')
+    await change(1)
+    await settled()
+    expect(heard).toEqual([])
+    page.release()
+    // Whether the pages held it cannot be told: it comes once more, which an import takes for nothing.
+    await vi.waitFor(() => expect(heard).toEqual([1, 2, 3, 4, 4]))
+  })
+
+  it('asks from where it was after a page that says no `seq`', async () => {
+    const { server, b, heard, change, drop, reconnect, joins } = await room()
+    await b.join(DOC, null)
+    await change(1)
+    await vi.waitFor(() => expect(heard).toEqual([1]))
+    await drop()
+    await change(2)
+    server.seqless.add('room/join')
+    reconnect()
+    await vi.waitFor(() => expect(heard).toEqual([1, 2, 3]))
+    await drop()
+    server.seqless.clear()
+    reconnect()
+    await vi.waitFor(() => expect(joins().slice(-2)).toEqual([1, 1]))
+  })
+
+  it('holds no live change for ever behind a page the server does not answer', async () => {
+    const { b, heard, change, drop, reconnect, holdJoin, waited, joins } = await room()
+    await b.join(DOC, null)
+    await change(1)
+    await vi.waitFor(() => expect(heard).toEqual([1]))
+    await drop()
+    await change(2)
+    const page = holdJoin(1)
+    reconnect()
+    await page.reached
+    await change(1)
+    await settled()
+    expect(heard).toEqual([1])
+    waited()
+    expect(heard).toEqual([1, 4])
+    await change(1)
+    await vi.waitFor(() => expect(heard).toEqual([1, 4, 5]))
+    // The pages still come, and until then the client says it lacks what they bring.
+    await drop()
+    page.release()
+    reconnect()
+    await vi.waitFor(() => expect(heard).toEqual([1, 4, 5, 2, 3, 4, 5]))
+    expect(joins().slice(-3)).toEqual([1, 1, 3])
   })
 })

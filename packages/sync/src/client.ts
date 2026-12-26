@@ -78,9 +78,17 @@ type PendingRequest = {
 }
 type QueuedPush = { docId: string; changes: Uint8Array; resolve: (result: ChangesPushResult) => void; reject: (error: Error) => void }
 type ChangeNotice = { changes: Uint8Array; seq?: number; from?: string }
+/** A `join` under way: the live changes it holds back (`live`), and the time they wait (`wait`; `timer` while any does). */
+type CatchUp = { live: ChangeNotice[]; wait: () => void; timer?: unknown }
 
 /** A token, or what answers one: asked again on every connection attempt, so it can refresh. */
 export type SyncToken = string | (() => string | Promise<string>)
+
+/** How long a live change waits for the catch-up it follows, from it and from each page answered since. */
+export const LIVE_HOLD_MS = 10_000
+
+/** A message without a number as its `seq` says nothing of what came before it. */
+const isSeq = (seq: unknown): seq is number => Number.isFinite(seq)
 
 const disconnected = () => new SyncRpcError(-32000, 'disconnected', { code: 'unavailable' })
 
@@ -99,8 +107,13 @@ export class SyncClient {
   private lastSeq = new Map<string, number>()
   /** Changes received past a gap after `lastSeq`: they count once what is missing arrives. */
   private aheadSeqs = new Map<string, Set<number>>()
-  /** The live changes held back for each catch-up under way (`join`), per doc: they follow what it answers. */
-  private catchUps = new Map<string, Set<ChangeNotice[]>>()
+  /** The catch-ups under way that hold live changes back, per doc: those follow what the server answers. */
+  private catchUps = new Map<string, Set<CatchUp>>()
+  // Field initializers run before the constructor sets `options`: read them when used.
+  private readonly timers = {
+    setTimeout: (run: () => void, ms: number): unknown => (this.options.setTimeout ?? ((next: () => void, wait: number) => setTimeout(next, wait)))(run, ms),
+    clearTimeout: (handle: unknown): void => (this.options.clearTimeout ?? ((value: unknown) => clearTimeout(value as number)))(handle),
+  }
   private changesListeners = new Map<string, Set<(notice: ChangeNotice) => void>>()
   private presenceListeners = new Map<string, Set<(peers: Presence[]) => void>>()
   private accessListeners = new Map<string, Set<(role: Role | null) => void>>()
@@ -236,40 +249,60 @@ export class SyncClient {
    * `seq` until `more` is `false`, combining every page's `changes` into the one result this
    * resolves with. `presence` and `role` are from the last page. A change another member makes
    * meanwhile arrives live before the pages it follows: it is held back, and is the last of `changes`.
+   * A document in use hears it all the same once the server answered nothing for `LIVE_HOLD_MS`.
    *
    * A join with `since: null` (a client with no KDM state yet) may start from a shallow snapshot
    * (protocol 1.8): `start` (else the client's `start` option) asks for one. The result then says
    * `snapshot` and `shallow`, and `changes[0]` is the shallow snapshot to load as a new KDM state.
    */
   async join(docId: string, since?: number | null, start: SnapshotStart = this.options.start ?? {}): Promise<RoomJoinResult> {
-    const live: ChangeNotice[] = []
-    const catchUps = this.catchUps.get(docId) ?? new Set()
-    this.catchUps.set(docId, catchUps.add(live))
+    const from = since === undefined ? this.lastSeq.get(docId) ?? null : since
+    const catchUp = this.holdLive(docId, from !== null)
     let caughtUp = false
     try {
-      const result = await this.joinPages(docId, since === undefined ? this.lastSeq.get(docId) ?? null : since, start)
+      const result = await this.joinPages(docId, from, start, catchUp)
       this.joined.add(docId)
       this.roles.set(docId, result.role)
       this.receivedUpTo(docId, result.seq)
-      for (const { changes, seq } of live) {
-        if (seq === undefined || seq <= result.seq) continue
+      for (const { changes, seq } of catchUp.live) {
+        if (isSeq(seq) && seq <= result.seq) continue
         result.changes.push(changes)
         this.received(docId, seq)
       }
       caughtUp = true
       return { ...result, seq: this.lastSeq.get(docId) ?? result.seq }
     } finally {
-      catchUps.delete(live)
-      if (!catchUps.size) {
-        this.catchUps.delete(docId)
-        // A join the server refused, on a connection that stands: what arrived live is still news.
-        if (!caughtUp && this.connectionState === 'online') for (const notice of live) this.handOn(docId, notice)
-      }
+      // A join the server refused, on a connection that stands: what arrived live is still news.
+      this.letGo(docId, catchUp, !caughtUp && this.connectionState === 'online')
     }
   }
 
+  /** Holds `docId`'s live changes back for a catch-up; `limited`, for `LIVE_HOLD_MS` from the first of them and from each page. */
+  private holdLive(docId: string, limited: boolean): CatchUp {
+    const catchUp: CatchUp = {
+      live: [],
+      wait: () => {
+        if (!limited || !catchUp.live.length) return
+        if (catchUp.timer !== undefined) this.timers.clearTimeout(catchUp.timer)
+        catchUp.timer = this.timers.setTimeout(() => this.letGo(docId, catchUp, true), LIVE_HOLD_MS)
+      },
+    }
+    const catchUps = this.catchUps.get(docId) ?? new Set()
+    this.catchUps.set(docId, catchUps.add(catchUp))
+    return catchUp
+  }
+
+  /** `catchUp` holds nothing back any more; `handOn`: its live changes are handed on, unless another catch-up holds them too. */
+  private letGo(docId: string, catchUp: CatchUp, handOn: boolean): void {
+    if (catchUp.timer !== undefined) this.timers.clearTimeout(catchUp.timer)
+    const catchUps = this.catchUps.get(docId)
+    if (!catchUps?.delete(catchUp) || catchUps.size) return
+    this.catchUps.delete(docId)
+    if (handOn) for (const notice of catchUp.live.splice(0)) this.handOn(docId, notice)
+  }
+
   /** `join`'s round trips: every page after `since`, combined. */
-  private async joinPages(docId: string, since: number | null, start: SnapshotStart): Promise<RoomJoinResult> {
+  private async joinPages(docId: string, since: number | null, start: SnapshotStart, catchUp: CatchUp): Promise<RoomJoinResult> {
     let nextSince = since
     const changes: Uint8Array[] = []
     let snapshot = false
@@ -290,9 +323,12 @@ export class SyncClient {
       if (page.snapshot) snapshot = true
       if (page.shallow) shallow = true
       changes.push(...page.changes)
+      catchUp.wait()
+      // A page that does not say where it ends has no next one to ask for.
+      if (!isSeq(page.seq)) break
       nextSince = page.seq
     } while (page.more)
-    return { ...page, changes, ...(snapshot ? { snapshot } : {}), ...(shallow ? { shallow } : {}) }
+    return { ...page, seq: nextSince ?? page.seq, changes, ...(snapshot ? { snapshot } : {}), ...(shallow ? { shallow } : {}) }
   }
 
   leave(docId: string): void {
@@ -331,9 +367,7 @@ export class SyncClient {
   readonly leases: SyncLeases = new SyncLeases({
     request: (method, params) => this.request(method, () => params, (value) => value),
     available: () => this.connectionState === 'online' && this.capabilities.includes('leases'),
-    // Field initializers run before the constructor sets `options`: read them when used.
-    setTimeout: (run, ms) => (this.options.setTimeout ?? ((next: () => void, wait: number) => setTimeout(next, wait)))(run, ms),
-    clearTimeout: (handle) => (this.options.clearTimeout ?? ((value: unknown) => clearTimeout(value as number)))(handle),
+    ...this.timers,
   })
 
   readonly blobs = {
@@ -738,8 +772,11 @@ export class SyncClient {
       const docId = params.docId as string
       const notice = { changes: readBin(params.changes, bins), seq: params.seq as number, from: params.from as string }
       const catchUps = this.catchUps.get(docId)
-      if (catchUps) for (const live of catchUps) live.push(notice)
-      else this.handOn(docId, notice)
+      if (!catchUps) return this.handOn(docId, notice)
+      for (const catchUp of catchUps) {
+        catchUp.live.push(notice)
+        if (catchUp.timer === undefined) catchUp.wait()
+      }
       return
     }
     if (method === 'lease/changed') {
@@ -791,14 +828,14 @@ export class SyncClient {
   /** Hands a live change on, and counts it as received. */
   private handOn(docId: string, notice: ChangeNotice): void {
     this.emitChanges(docId, notice)
-    if (notice.seq !== undefined) this.received(docId, notice.seq)
+    this.received(docId, notice.seq)
   }
 
   /** The client has `docId`'s change `seq` (a live one, or its own the server took): `lastSeq` follows as far as nothing is missing before it. */
-  private received(docId: string, seq: number): void {
+  private received(docId: string, seq: number | undefined): void {
     const last = this.lastSeq.get(docId)
     // Before a first join nothing says what the changes before it were.
-    if (last === undefined || seq <= last) return
+    if (!isSeq(seq) || last === undefined || seq <= last) return
     const ahead = this.aheadSeqs.get(docId) ?? new Set<number>()
     this.aheadSeqs.set(docId, ahead.add(seq))
     this.receivedUpTo(docId, last)
@@ -806,6 +843,7 @@ export class SyncClient {
 
   /** The client has every change of `docId` up to `seq`, and those received past it (`aheadSeqs`) as far as they follow on. */
   private receivedUpTo(docId: string, seq: number): void {
+    if (!isSeq(seq)) return
     const before = this.lastSeq.get(docId)
     let last = Math.max(before ?? seq, seq)
     const ahead = this.aheadSeqs.get(docId)
