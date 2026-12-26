@@ -675,6 +675,36 @@ describe('useKitSession', () => {
       expect(kit().editedBy).toEqual({ by: 'agent' })
     })
 
+    // regressions/issue-agent-named-read
+    it('gives the name of the read no object the person made meanwhile', async () => {
+      const mounted = await mount(undefined, true)
+      const { doc, session, hostPeer } = mounted
+      await act(async () => {
+        for (const waiting of mounted.pending.splice(0)) waiting.resolve([...COMMANDS, { ...command('comment.list', ['Comment']), mutates: false }])
+      })
+      const made: Array<{ id: string }> = []
+      Object.assign(doc.info, { changes: true })
+      Object.assign(doc, { modelVersion: async () => 'v', modelChanges: async () => ({ version: 'v', changes: { created: made, changed: [], moved: [], deleted: [] } }) })
+      session.run.mockImplementation(async (id: string) => {
+        doc.info.revision += 1
+        if (id === 'comment.list') made.push({ id: 'layer:person' })
+        return null
+      })
+      const steps = [{ command: 'comment.list', as: 'list' }, { command: 'layer.new', params: { at: '$list' } }]
+      const failure = (await hostPeer.request('ai/run', { steps, save: false }).catch((error: unknown) => error)) as KitRpcError
+      expect(failure).toMatchObject({ data: { reason: 'invalid-params', command: 'layer.new', step: 1 } })
+      expect(session.run.mock.calls.map(([id]) => id)).toEqual(['comment.list'])
+      // The same answer from a command that edits still names the one object it made.
+      made.length = 0
+      session.run.mockImplementation(async (id: string) => {
+        doc.info.revision += 1
+        if (id === 'layer.new') made.push({ id: 'layer:agent' })
+        return null
+      })
+      await act(async () => void (await hostPeer.request('ai/run', { steps: [{ command: 'layer.new', as: 'top' }, { command: 'image.crop', params: { at: '$top' } }], save: false })))
+      expect(session.run).toHaveBeenLastCalledWith('image.crop', { at: 'layer:agent' }, null, expect.anything())
+    })
+
     it("leaves the undo of a run that fails after the read the agent's", async () => {
       const mounted = await mount(undefined, true)
       await act(async () => {

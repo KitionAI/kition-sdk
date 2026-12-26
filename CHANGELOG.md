@@ -176,6 +176,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - What a person types while an agent's step only reads stays theirs: the step answered `changed: true`, and the
   editor said that the agent had made the edit. So does what they do while a run prepares its next step, and all
   they do after a run whose save was refused: every later edit of theirs was the agent's.
+- The name (`as`) of a step that only reads stands for the id its result names alone. It could stand for an object the
+  person made meanwhile, which a later step then edited.
 - An editor opens at a network address without HTTPS, where the browser has no Web Crypto: `sha256Hex` of
   `@kition/sdk/protocol` computes it, for attachments, comments, templates and an embed's blob store alike.
 - `ai/commands` with `origin: "system"` (`kit.ai.commands(query, { origin: 'system' })`) lists the person's commands

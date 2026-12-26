@@ -789,6 +789,8 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           await runningAs(by, open, () => run(command, AGENT_UNDO, null, { ...options(null), ...(open.info.origins === true ? {} : { revision }) }))
           return open.info.revision
         }, by)
+      /** Whether the kit's catalog says the command edits nothing. */
+      const reading = (command: string) => !UNDO_OR_REDO.has(command) && menus.current.commands?.get(command)?.mutates === false
       const place: RolledBackIn = {
         what: 'document',
         undo: taking('edit.undo'),
@@ -817,7 +819,8 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           throw await rolledBackRun(open, completed, failure, { command: given.command, step: index }, track, place)
         }
         const name = names[index] ?? null
-        const since = await namedSince(open, name)
+        // A read makes no object: its name is what its own result names, never what another made meanwhile.
+        const since = reading(step.command) ? null : await namedSince(open, name)
         try {
           // With the kit's consent, a step that changes neither the revision nor inspect() (the agent selecting) does not repaint.
           const runStep = async () => {
@@ -829,7 +832,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
             // A read (the catalog's `mutates: false`; Undo and Redo always count as edits) that
             // changed nothing refreshes nothing: the person's selection and find matches, kept
             // per change, stay as they are.
-            reads = !UNDO_OR_REDO.has(step.command) && menus.current.commands?.get(step.command)?.mutates === false
+            reads = reading(step.command)
             // What changes while it reads is somebody else's: the person's, a co-editor's.
             const answered = await runningAs(reads ? null : by, open, () => run(step.command, step.params ?? {}, null, { ...options(step.context ?? null), ...(reads ? { reads: true } : {}) }))
             // Before the step's lease is given back: what changes meanwhile is not the step's either.
