@@ -3,10 +3,11 @@
 //! does, through `kition-kit-host`), and which agents have `kition` registered.
 
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
-use kition_cli::home::Home;
+use kition_cli::home::{Home, executable_name};
+use kition_cli::host_pins::HostPins;
 use kition_cli::index::{self, Freshness, INDEX_VARIABLE, Source};
 use kition_cli::launcher::Started;
 use kition_cli::store::Store;
@@ -81,6 +82,7 @@ pub fn run(args: &[String]) -> ExitCode {
     };
     checks.push(check_path());
     if let Some(home) = &home {
+        checks.extend(check_desktop(home));
         checks.push(Check::new(
             "registries",
             Status::Info,
@@ -201,6 +203,11 @@ fn check_path() -> Check {
             return Check::new("PATH", Status::Info, detail, global);
         }
         Started::Npm { command } => (command.parent().map(Path::to_path_buf), "npm's folder of global commands, holding kition"),
+        // Kition Desktop's is given to other apps by its path.
+        Started::Itself(exe) if std::env::current_exe().is_ok_and(|exe| Home::of_desktop_command(&exe).is_some()) => {
+            let detail = format!("this kition is Kition Desktop's ({}): apps start it by its path, and it need not be on the PATH", exe.display());
+            return Check::new("PATH", Status::Info, detail, None);
+        }
         Started::Itself(exe) => (exe.parent().map(Path::to_path_buf), "this kition's folder"),
     };
     let Some(folder) = folder else {
@@ -217,6 +224,44 @@ fn check_path() -> Check {
         format!("export PATH=\"{}:$PATH\"   (add the line to your shell's profile, ~/.zshrc or ~/.bashrc)", folder.display())
     };
     Check::new("PATH", Status::Fail, format!("{} ({what}) is not on the PATH", folder.display()), Some(fix))
+}
+
+/// Kition Desktop and this home: whether the kition it brings is there, which kition a terminal starts, and
+/// the kits a person pinned to another version than it wants. Nothing when there is no Kition Desktop; none
+/// of it keeps kition from working, so none fails.
+fn check_desktop(home: &Home) -> Vec<Check> {
+    let (entry, app) = (home.desktop_bin().join(executable_name("kition")), HostPins::read(home));
+    let brought = std::fs::read_to_string(home.desktop_bin().join("current")).ok().map(|version| version.trim().to_owned());
+    if app.is_none() && brought.is_none() {
+        return Vec::new();
+    }
+    let name = app.as_ref().map_or_else(|| "Kition Desktop".to_owned(), |app| format!("{} {}", app.host, app.version));
+    let mut checks = vec![match brought.filter(|_| entry.is_file()) {
+        Some(version) => Check::new("desktop", Status::Ok, format!("{name} brings kition {version} ({})", entry.display()), None),
+        None => {
+            let detail = format!("the kition that {name} brings is not at {}", entry.display());
+            Check::new("desktop", Status::Warn, detail, Some("open Kition, then Settings, AI apps".to_owned()))
+        }
+    }];
+    checks.push(match agent::find_program("kition") {
+        None => Check::new("desktop terminal", Status::Info, "no kition is on the PATH: a terminal starts Kition Desktop's by its path", None),
+        Some(found) if Home::of_desktop_command(&found).is_some() || found == entry => {
+            Check::new("desktop terminal", Status::Ok, format!("a terminal starts Kition Desktop's kition ({})", found.display()), None)
+        }
+        Some(found) => {
+            let said = Command::new(&found).arg("--version").stdin(Stdio::null()).output().ok();
+            let said = said.map(|said| String::from_utf8_lossy(&said.stdout).lines().next().unwrap_or_default().to_owned());
+            let what = said.filter(|said| said.starts_with("kition ")).unwrap_or_else(|| "a kition of unknown version".to_owned());
+            let detail = format!("a terminal starts another kition, not Kition Desktop's: {} ({what})", found.display());
+            Check::new("desktop terminal", Status::Info, detail, None)
+        }
+    });
+    let overruled = app.map(|app| app.overruled(&Store::new(home.clone()))).unwrap_or_default();
+    checks.extend(overruled.into_iter().map(|kit| {
+        let detail = format!("{}, the version you chose, is in use; Kition Desktop wants {}", kit.chosen, kit.wanted);
+        Check::new(format!("desktop {}", kit.name), Status::Warn, detail, Some(kit.fix()))
+    }));
+    checks
 }
 
 /// Whether the index can be read now; else how old the copy kept from the last read is.

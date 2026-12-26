@@ -2693,17 +2693,19 @@ features:
       - sdk.cli.shelf/shared-files
     since: "2026-12-25"
   - id: sdk.cli.host-pins
-    title: "A kit that is not installed is installed at the version the desktop app of this Kition home wants (kits/host.json: each kit's version, protocol, extensions and npm package for this machine), with or without the kit index, so the app and kition have one version and download it once; a file that is damaged, of another format or whose app is gone counts for nothing, and the index's newest version is installed"
+    title: "A kit that is not installed is installed at the version the desktop app of this Kition home wants (kits/host.json: each kit's version, protocol, extensions and npm package for this machine), with or without the kit index, so the app and kition have one version and download it once; kition kit list has the app's kits, kit install brings the app's version, kit upgrade leaves it, and a version a person pinned stays in use and is said; a file that is damaged, of another format or whose app is gone counts for nothing, and the index's newest version is installed"
     dimension: [platform, ai]
     priority: P1
     status: has
     paths:
       - crates/kition-cli/src/host_pins.rs
       - crates/kition-cli/src/supply.rs
+      - crates/kition-cli/src/commands/kit.rs
       - crates/kition-cli/tests/host_pins.rs
       - crates/kition-cli/tests/fixtures/host-pins/**
     cases:
       - sdk.cli.host-pins/on-demand
+      - sdk.cli.host-pins/kit-commands
     since: "2026-12-26"
   - id: sdk.cli.desktop-command
     title: "The kition that Kition Desktop put in a Kition home (desktop/bin/<version>/) uses that home whatever KITION_HOME says, and says so once when the two differ; it holds its version while it runs (desktop/bin/<version>.use), so the app deletes none that is in use; kition agent add registers the path that stays when the version changes, however kition was started, and nothing when no kition is there"
@@ -2744,6 +2746,7 @@ features:
       - docs/sdk/cli.md
     cases:
       - sdk.cli.doctor/checks
+      - sdk.cli.doctor/desktop
     since: "2026-11-18"
   - id: sdk.host.kits-http
     title: "The kits' HTTP API is an SDK crate (kition-kits-http) behind a transport guard of its own (kition-http-guard): kit status, in-page editor saves, file grants through offered choices, the Kit AI bridge, the person's draft review and the kits' MCP server over stateless Streamable HTTP, with Kition runtime's route paths, envelope and error codes"

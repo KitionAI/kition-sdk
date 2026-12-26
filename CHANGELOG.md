@@ -19,6 +19,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   left a list of its kits in the Kition home (`kits/host.json`, `kition_cli::host_pins`), also when the kit index
   cannot be read. They took the index's newest, so the two could edit one file with two versions of a kit. An index
   named with `--index` decides alone.
+- Beside Kition Desktop, `kition kit list` has every kit of the app, downloaded or available, with the version the app
+  wants (`state`, `wanted` and `host` in `--json`); `kition kit install <kit>` installs that version, and `kition kit
+  upgrade` leaves these kits to Kition Desktop. A version a person gave stays in use; `kit list`, `kition mcp` and `kition
+  doctor` say when Kition Desktop wants another. The doctor also says whether the kition Kition Desktop brings is there and
+  which kition a terminal starts, and no longer asks for Kition Desktop's own to be on the PATH.
 - The kits that `kition mcp`, `kition gateway` and `kition serve` use stay while they run (`kits/<kit>/<version>.use`):
   an upgrade leaves the version, and the one Kition Desktop wants, and `kition kit remove` says to close the program first.
 - A failed `<prefix>_run` tells every later step that is wrong too (`alsoWrong`), so one more call corrects them

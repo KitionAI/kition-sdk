@@ -227,6 +227,11 @@ impl KitSupply for StoreSupply {
 /// installs out entirely. `follows_app`: kits come at the versions the desktop app of the home wants.
 pub fn for_mcp(store: Store, source: Source, resources: Resources, installs: bool, follows_app: bool) -> (Vec<Found>, Option<Arc<dyn KitSupply>>) {
     let found = installed(&store);
+    if follows_app && let Some(app) = HostPins::runnable(store.home()) {
+        for kit in app.overruled(&store) {
+            eprintln!("kition: {} is at {}, the version you chose; {} wants {} (`{}`)", kit.name, kit.chosen, app.host, kit.wanted, kit.fix());
+        }
+    }
     let supply: Arc<dyn KitSupply> = Arc::new(StoreSupply::new(store, source, resources, installs, follows_app));
     (found, Some(supply))
 }

@@ -1,0 +1,25 @@
+format: 1
+id: sdk.cli.host-pins/kit-commands
+feature: sdk.cli.host-pins
+intent: >-
+  Where Kition Desktop leaves kits/host.json, kition kit list has every kit of the app, downloaded or
+  available, with the version the app wants, also when the kit index is empty or cannot be read; kit
+  install without a version installs the app's, also without the index; kit upgrade leaves the app's
+  kits and says that Kition Desktop upgrades them. A version the person gives is pinned and used; kit
+  list and kition mcp then say both versions, and the command that goes back is the one they name. An
+  index named with --index decides alone.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/host_pins.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: host_pins, filter: the_kits_of_the_app }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

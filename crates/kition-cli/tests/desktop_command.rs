@@ -152,3 +152,16 @@ fn the_path_that_stays_is_registered_only_when_it_is_there() {
         run(kition(&scene.home()).args(["agent", "add", "cursor", "--scope", "user"]).env("HOME", &person).env("USERPROFILE", &person));
     assert!(ok, "{out}{err}");
 }
+
+/// Its folder is not on the PATH, and is not to be: other apps have its path.
+#[test]
+fn the_doctor_does_not_want_it_on_the_path() {
+    let scene = Scene::new();
+    put(&scene.entry());
+    let (_, out, err) = run(scene.command(&scene.home()).args(["doctor", "--json"]).env("PATH", scene.dir.path()));
+    let report: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{out}{err}"));
+    let status = |name: &str| report["checks"].as_array().unwrap().iter().find(|check| check["name"] == name).map(|check| check["status"].clone());
+    assert_eq!(status("PATH"), Some(json!("info")), "{report}");
+    assert_eq!(status("desktop"), Some(json!("ok")), "{report}");
+    assert_eq!(status("desktop terminal"), Some(json!("info")), "{report}");
+}

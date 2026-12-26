@@ -1,10 +1,11 @@
 //! What a desktop app that shares this Kition home wants of the kits: `kits/host.json`, which Kition
 //! Desktop writes when it starts. It ships every kit's editor, and names here the version of each
 //! kit's program that goes with it, with what is needed to download that program without a kit index. A
-//! kit that is not installed is installed at that version (`supply.rs`), so the app and `kition` have
-//! one version of it and download it once; no upgrade takes it away. The kit index has the packages;
-//! `program` here is for when the index cannot be read or has not that version. `kition mcp --index`
-//! goes by its index alone.
+//! kit that is not installed is installed at that version (`supply.rs`, `kition kit install`), so the app
+//! and `kition` have one version of it and download it once; no upgrade goes past it or takes it away.
+//! The kit index has the packages; `program` here is for when the index cannot be read or has not that
+//! version. A command given an index with `--index` goes by that alone. A version a person pinned
+//! stays in use, in the app too.
 //!
 //! ```json
 //! {
@@ -52,6 +53,26 @@ pub struct HostPins {
     /// Its kits as a kit index lists them: each at the one version the app wants, with the package for
     /// this machine.
     pub index: Index,
+}
+
+/// A kit a person pinned to another version than the app wants. The app uses the pinned one too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Overruled {
+    /// Short name: `note`.
+    pub name: String,
+    /// The version the person pinned, which is in use.
+    pub chosen: Version,
+    /// The version the app wants.
+    pub wanted: Version,
+}
+
+impl Overruled {
+    /// The command that puts the app's version in use again. Unpinning goes back no further than the
+    /// newest version there.
+    pub fn fix(&self) -> String {
+        let Self { name, chosen, wanted } = self;
+        if chosen < wanted { format!("kition kit install {name}") } else { format!("kition kit install {name}@{wanted}") }
+    }
 }
 
 #[derive(Deserialize)]
@@ -112,6 +133,16 @@ impl HostPins {
             loaded.index.kits.get(name).is_some_and(|kit| Store::choose(name, kit, Some(version), &crate::home::platform()).is_ok())
         };
         (!read.is_some_and(has)).then(|| self.loaded())
+    }
+
+    /// The kits a person pinned to another version than the app wants.
+    pub fn overruled(&self, store: &Store) -> Vec<Overruled> {
+        let kits = self.index.kits.keys().filter_map(|name| {
+            let (kit, wanted) = (store.kit(name)?, self.wanted(name)?);
+            let chosen = kit.chosen().filter(|chosen| **chosen != wanted)?.clone();
+            Some(Overruled { name: name.clone(), chosen, wanted })
+        });
+        kits.collect()
     }
 
     /// The pins as an index that was read, which the store installs from.

@@ -1,0 +1,54 @@
+{
+  "host": {
+    "name": "Kition Desktop",
+    "version": "0.2.2026122611"
+  },
+  "kits": [
+    {
+      "name": "note",
+      "id": "kit.note",
+      "displayName": "Note",
+      "extensions": [
+        "md"
+      ],
+      "state": "available",
+      "wanted": "0.2.2026122602",
+      "installed": [],
+      "inUse": null,
+      "pinned": null,
+      "executable": null,
+      "latest": null,
+      "upgrade": false,
+      "inIndex": false,
+      "editor": {
+        "installed": [],
+        "inUse": false,
+        "available": null
+      }
+    },
+    {
+      "name": "sheet",
+      "id": "kit.sheet",
+      "displayName": "Sheet",
+      "extensions": [
+        "xlsx",
+        "xls",
+        "csv"
+      ],
+      "state": "available",
+      "wanted": "0.2.2026122601",
+      "installed": [],
+      "inUse": null,
+      "pinned": null,
+      "executable": null,
+      "latest": null,
+      "upgrade": false,
+      "inIndex": false,
+      "editor": {
+        "installed": [],
+        "inUse": false,
+        "available": null
+      }
+    }
+  ]
+}

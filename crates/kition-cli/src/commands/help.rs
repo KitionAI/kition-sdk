@@ -55,7 +55,7 @@ usage: kition kit <command> [options]
                                 install that one and keep using it (pinned)
   install --all                 install every kit in the index that this machine can run
   upgrade [<kit>]               move a kit, or every kit not pinned, to the newest version, and
-                                remove the older ones
+                                remove the older ones; Kition Desktop upgrades those it uses
   remove <kit>...               remove every version of kits
   info <kit> [--json]           a kit's versions, files, folder, protocol and agent tools
   add <path>                    put a kit built or copied here into the store
@@ -75,8 +75,12 @@ usage: kition kit list [--json] [--index <address or file>]
 The kits in the index and those installed: the version in use, `(pinned)` when it was asked for
 by number, `(upgrade)` when the index has a newer one this kition can run, and the files each
 opens. When the index cannot be read, it says so on stderr and lists the installed kits.
+Where Kition Desktop keeps its kits in this home, each kit it uses is listed as downloaded or
+available; one you pinned to another version says which one Kition Desktop wants.
 
-  --json    the same as JSON: home, platform, index (location, read, stale or error) and kits
+  --json    the same as JSON: home, platform, index (location, read, stale or error), host (Kition
+            Desktop's name and version, or null) and kits, each with its state and the version
+            Kition Desktop wants
 ";
 
 const KIT_INSTALL: &str = "\
@@ -84,8 +88,9 @@ usage: kition kit install <kit>[@<version>]... [--index <address or file>] [--pr
        kition kit install --all [--index <address or file>] [--progress json]
 
 Installs each kit named: the newest version this kition can run, used from then on; with
-@<version>, that version, pinned (kit upgrade without a kit leaves it alone). --all installs every
-kit the index has a build of for this machine. With each kit comes its editor package, when the
+@<version>, that version, pinned (kit upgrade without a kit leaves it alone). A kit Kition Desktop
+uses comes at the version Kition Desktop uses, unless you give a version or --index. --all installs
+every kit the index has a build of for this machine. With each kit comes its editor package, when the
 index lists one for that version (kition gateway's editor page shows it), checked against the
 size and SHA-256 the index gives like the kit itself, and the fonts and other files most of its
 documents need, once for all kits (kition resources --help); one that cannot be had now is said, and
@@ -100,13 +105,15 @@ usage: kition kit upgrade [<kit>] [--index <address or file>] [--progress json]
 
 Moves the kit, or every installed kit not pinned, to the newest version this kition can run, with
 its editor package, and removes the older versions and their editors. Naming a pinned kit unpins it.
+A version that a running program uses stays until the next upgrade. The kits Kition Desktop uses stay
+at its version, and are upgraded with Kition Desktop; with --index they go by that index.
 ";
 
 const KIT_REMOVE: &str = "\
 usage: kition kit remove <kit>...
 
-Removes every version of each kit named. A kit that fails does not stop the others; the exit
-status is 1 when any failed.
+Removes every version of each kit named. One that a running program uses is not removed. A kit that
+fails does not stop the others; the exit status is 1 when any failed.
 ";
 
 const KIT_INFO: &str = "\
@@ -242,8 +249,9 @@ Checks kition: its version and protocol; the Kition home and whether it can be w
 the folder holding this kition (installed with npm: npm's kition command) is on the PATH; whether
 the kit index can be read now (or how old the kept copy is); each installed kit in use, started
 and asked kit.initialize; which kition gateways run, for which workspace; and which agents have
-kition registered. Each failed check ends with the command that fixes it; the exit status is 1
-when any check failed.
+kition registered. Where Kition Desktop is, also whether the kition it brings is there, which kition
+a terminal starts, and the kits you pinned to another version than Kition Desktop wants. Each failed
+check ends with the command that fixes it; the exit status is 1 when any check failed.
 
   --json    the same as JSON: version, protocol, platform, ok, and checks (name, status ok, warn,
             fail or info, detail, fix)

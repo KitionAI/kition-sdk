@@ -1,0 +1,24 @@
+format: 1
+id: sdk.cli.doctor/desktop
+feature: sdk.cli.doctor
+intent: >-
+  Where Kition Desktop is, kition doctor says whether the kition it brings is there and of which version,
+  which kition a terminal starts, an older one with its path and version, and each kit pinned to
+  another version than Kition Desktop wants with the command that goes back. None of it fails. Kition
+  Desktop's own kition is not told to go on the PATH, and without Kition Desktop nothing is added.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/doctor.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: doctor, filter: doctor_names_the_kition_a_terminal_starts_beside_kition_desktop }
+  - cargo-test: { package: kition-cli, test: desktop_command, filter: the_doctor_does_not_want_it_on_the_path }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

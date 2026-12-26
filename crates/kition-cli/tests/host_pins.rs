@@ -1,6 +1,7 @@
 //! `kits/host.json` (`kition_cli::host_pins`), which Kition Desktop leaves in the Kition home: `kition mcp`
 //! installs a kit that is not there at the version the app wants, without the kit index when it
-//! cannot be read, that version stays there, and a file that does not count changes nothing.
+//! cannot be read, `kition kit` lists, installs and keeps the kits at that version, and a file that
+//! does not count changes nothing.
 
 mod support;
 
@@ -316,4 +317,84 @@ fn the_version_the_app_wants_is_not_cleaned_up() {
     assert_eq!(store.prune("fake"), [Version::new(0, 1, 0)], "the app is gone");
     let left: Vec<_> = std::fs::read_dir(scene.home.join("kits/fake")).unwrap().map(|entry| entry.unwrap().file_name()).collect();
     assert_eq!(left, ["0.2.0"]);
+}
+
+/// The kits of the app are listed though none is there and the index has none of them.
+#[test]
+fn the_kits_of_the_app_are_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("Kition");
+    std::fs::write(&app, "").unwrap();
+    let home = dir.path().join("home");
+    write(&home, &sample(&app).to_string());
+    let index = IndexBuilder::new().write(dir.path());
+    let list = |index: &Path, args: &[&str]| run(kition(&home).args(["kit", "list"]).args(args).env("KITION_INDEX", index));
+    let expected: Value = serde_json::from_str(include_str!("fixtures/host-pins/kit-list.json")).unwrap();
+    for index in [&index, &dir.path().join("no-index.json")] {
+        let (ok, out, err) = list(index, &["--json"]);
+        assert!(ok, "{err}");
+        let listed: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(json!({ "host": listed["host"], "kits": listed["kits"] }), expected, "{}", index.display());
+    }
+    let (ok, out, err) = list(&index, &[]);
+    assert!(ok && out.contains("Sheet") && out.contains("available"), "{out}{err}");
+    assert!(err.contains("at the version Kition Desktop uses") && !err.contains("not listed here"), "{err}");
+}
+
+/// `kition kit` and the app have one version of a kit, and a version a person gives stays the
+/// person's.
+#[test]
+fn the_kits_of_the_app_are_installed_and_kept_at_its_version() {
+    let scene = Scene::new();
+    write(&scene.home, &scene.pins.to_string());
+    let missing = scene.home.join("no-index.json").display().to_string();
+    let kit = |index: &str, args: &[&str]| {
+        let command = &mut kition(&scene.home);
+        let (ok, out, err) = run(command.arg("kit").args(args).env("KITION_INDEX", index).env("KITION_NPM_REGISTRY", scene.server.url("")));
+        assert!(ok, "{args:?}: {out}{err}");
+        (out, err)
+    };
+    let row = || {
+        let listed: Value = serde_json::from_str(&kit(&scene.index, &["list", "--json"]).0).unwrap();
+        let row = &listed["kits"][0];
+        json!([row["state"], row["inUse"], row["pinned"], row["wanted"], row["upgrade"]])
+    };
+    assert_eq!(row(), json!(["available", null, null, "0.1.0", false]));
+    kit(&scene.index, &["install", "fake"]);
+    assert_eq!(row(), json!(["downloaded", "0.1.0", null, "0.1.0", false]), "not the index's newest");
+    for args in [&["upgrade"][..], &["upgrade", "kit.fake"]] {
+        let (out, _) = kit(&missing, args);
+        assert!(out.contains("fake stays at 0.1.0: Kition Desktop uses it"), "{out}");
+    }
+    assert_eq!(scene.installed(), ["0.1.0"]);
+
+    // A version the person gives.
+    kit(&scene.index, &["install", "fake@0.2.0"]);
+    assert_eq!(row(), json!(["downloaded", "0.2.0", "0.2.0", "0.1.0", false]));
+    let (out, _) = kit(&scene.index, &["list"]);
+    assert!(out.contains("downloaded 0.2.0 (pinned by you; Kition Desktop wants 0.1.0)"), "{out}");
+    let served = |args: &[&str]| run(kition(&scene.home).args(["mcp", "--no-relay", "--workspace"]).arg(&scene.workspace).args(args)).2;
+    let said = served(&[]);
+    assert_eq!(said.matches("fake is at 0.2.0, the version you chose; Kition Desktop wants 0.1.0").count(), 1, "{said}");
+    assert!(!served(&["--index", &scene.index]).contains("the version you chose"));
+
+    // Back to the app's, without the index.
+    kit(&missing, &["remove", "fake"]);
+    let (out, err) = kit(&missing, &["install", "fake"]);
+    assert!(out.contains("installed fake 0.1.0") && err.contains("installing what Kition Desktop uses"), "{out}{err}");
+    assert_eq!(row(), json!(["downloaded", "0.1.0", null, "0.1.0", false]));
+
+    // An older one there: the app's, and the pin goes.
+    std::fs::remove_dir_all(scene.home.join("kits/fake")).unwrap();
+    scene.put("0.0.9");
+    Store::new(Home::at(&scene.home)).pin("fake", Some(&Version::new(0, 0, 9))).unwrap();
+    let (out, _) = kit(&scene.index, &["upgrade", "fake"]);
+    assert!(out.contains("fake stays at 0.0.9 (pinned)") && out.contains("`kition kit install fake`"), "{out}");
+    kit(&scene.index, &["install", "fake"]);
+    assert_eq!(row(), json!(["downloaded", "0.1.0", null, "0.1.0", false]));
+
+    // An index the person names decides.
+    let (out, _) = kit(&missing, &["upgrade", "--index", &scene.index]);
+    assert!(out.contains("upgraded fake 0.1.0 -> 0.2.0"), "{out}");
+    assert_eq!(scene.installed(), ["0.2.0", "0.1.0"], "the app's stays");
 }

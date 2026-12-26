@@ -147,3 +147,70 @@ fn doctor_checks_the_npm_command_on_the_path() {
     assert_eq!(local["status"], "info", "{local}");
     assert!(local["detail"].as_str().unwrap().contains("a project's node_modules"), "{local}");
 }
+
+/// Where Kition Desktop is: the kition it brings, the one a terminal starts, an old one here, and a kit
+/// pinned to another version than it wants. None of it fails the doctor.
+#[cfg(unix)]
+#[test]
+fn doctor_names_the_kition_a_terminal_starts_beside_kition_desktop() {
+    use kition_cli::home::{Home, platform};
+    use kition_cli::store::Store;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (home, person) = (dir.path().join("home"), dir.path().join("person"));
+    std::fs::create_dir_all(&person).unwrap();
+    let index = support::IndexBuilder::new().write(dir.path()).display().to_string();
+    let old = support::kit_folder(
+        dir.path(),
+        "old",
+        &serde_json::json!({ "headless": { "executable": "kition" } }),
+        b"#!/bin/sh\necho 'kition 0.1.0 old'\n",
+    );
+    let own = Path::new(env!("CARGO_BIN_EXE_kition")).parent().unwrap();
+    let path = std::env::join_paths([old.as_path(), own, Path::new("/usr/bin"), Path::new("/bin")]).unwrap().into_string().unwrap();
+    let (_, report, _) = doctor(&home, &person, &path, &index);
+    let names =
+        |report: &Value| report["checks"].as_array().unwrap().iter().filter(|check| check["name"].as_str().unwrap().starts_with("desktop")).count();
+    assert_eq!(names(&report), 0, "no Kition Desktop: {report}");
+
+    let app = dir.path().join("Kition");
+    std::fs::write(&app, "").unwrap();
+    let file = include_str!("fixtures/host-pins/host.json").replace("{platform}", &platform());
+    let mut file: Value = serde_json::from_str(&file).unwrap();
+    file["executable"] = serde_json::json!(app);
+    std::fs::create_dir_all(home.join("kits/note")).unwrap();
+    std::fs::write(home.join("kits/host.json"), file.to_string()).unwrap();
+    let (ok, report, _) = doctor(&home, &person, &path, &index);
+    assert!(ok, "{report}");
+    let brought = check(&report, "desktop");
+    assert_eq!(brought["status"], "warn", "{brought}");
+    assert!(brought["fix"].as_str().unwrap().contains("Settings, AI apps"), "{brought}");
+
+    let bin = home.join("desktop/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("current"), "1.0.0\n").unwrap();
+    std::fs::write(bin.join("kition"), "").unwrap();
+    // A kit that answers, at a version of the person's.
+    let mock = workspace_binary("kition-kit-mock").expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../kition-kit-mock/kit.json")).unwrap()).unwrap();
+    let folder = kit_folder(dir.path(), "mock-build", &manifest, &std::fs::read(mock).unwrap());
+    assert!(run(kition(&home).args(["kit", "add"]).arg(&folder)).0);
+    let store = Store::new(Home::at(&home));
+    let version = store.kit("mock").unwrap().in_use().unwrap().version.clone();
+    store.pin("mock", Some(&version)).unwrap();
+    file["kits"]["mock"] = file["kits"]["note"].clone();
+    file["kits"]["mock"]["program"]["package"] = serde_json::json!(format!("@kition/mock-{}", platform()));
+    std::fs::write(home.join("kits/host.json"), file.to_string()).unwrap();
+    let (ok, report, _) = doctor(&home, &person, &path, &index);
+    assert!(ok, "{report}");
+    let brought = check(&report, "desktop");
+    assert!(brought["status"] == "ok" && brought["detail"].as_str().unwrap().contains("brings kition 1.0.0"), "{brought}");
+    let terminal = check(&report, "desktop terminal");
+    assert_eq!(terminal["status"], "info", "{terminal}");
+    let detail = terminal["detail"].as_str().unwrap();
+    assert!(detail.contains(&old.join("kition").display().to_string()) && detail.contains("kition 0.1.0 old"), "{terminal}");
+    let pinned = check(&report, "desktop mock");
+    assert_eq!(pinned["status"], "warn", "{pinned}");
+    assert_eq!(pinned["fix"], "kition kit install mock", "{pinned}");
+}
