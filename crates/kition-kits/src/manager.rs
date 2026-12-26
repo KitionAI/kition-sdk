@@ -24,13 +24,36 @@ use serde_json::{Map, Value};
 
 pub use crate::definitions::{KitAgent, KitDefinition, KitExport, KitSources};
 
+/// The refusal of a new file where one is.
+fn taken(path: &str) -> KitError {
+    KitError::InvalidPath(format!("`{path}` exists; a new file never replaces one"))
+}
+
 /// What [`KitManager::write_file`] may do to its target.
 #[derive(Debug, Clone, Copy)]
 pub enum FileWrite<'a> {
-    /// Saves `document`, the file an editor opened: only that file is replaced.
-    Save { document: &'a str },
+    /// Saves `document`, the file an editor opened: only that file is replaced, and only while it is
+    /// the version `expected` names, when it names one.
+    Save { document: &'a str, expected: Option<ExpectedVersion<'a>> },
     /// Makes a new file (a new document, or an export); an existing file is never replaced.
     New,
+}
+
+/// The version of a file an editor read, for its save ([`FileWrite::Save`]).
+#[derive(Debug, Clone, Copy)]
+pub struct ExpectedVersion<'a> {
+    /// The version as the editor holds it.
+    pub stamp: &'a str,
+    /// How the host that served the file writes a file's version.
+    pub of: fn(&std::fs::Metadata) -> String,
+}
+
+impl ExpectedVersion<'_> {
+    /// Whether a save may replace `file`: it is this version. One that is not there any more was moved
+    /// or deleted, and the save does not bring it back unasked.
+    fn allows(&self, file: &Path) -> bool {
+        std::fs::metadata(file).is_ok_and(|metadata| metadata.is_file() && (self.of)(&metadata) == self.stamp)
+    }
 }
 
 /// The optional parameters of [`KitManager::instantiate`] (`KitTemplates 1.0` TI5): the properties
@@ -493,6 +516,8 @@ pub(crate) struct Inner {
     /// The workspace's document data (`.kition/data/`), where the drafts and the headless
     /// documents' comments parts are kept (`document_data.rs`).
     store: Option<kition_document_store::DocumentStore>,
+    /// Keeps a person's file as it was before a save replaces it.
+    originals: Option<Arc<crate::originals::Keeper>>,
     /// The workspace paths whose stored document data did not read this session.
     held_data: crate::document_data::Held,
     /// The store's writer lock this process holds for its whole life (`kition serve`'s editor
@@ -538,9 +563,15 @@ impl KitManager {
     pub fn new(workspace: Option<PathBuf>, kits: Vec<(&'static KitDefinition, Option<PathBuf>)>) -> Self {
         crate::definitions::register(kits.iter().map(|(kit, _)| kit));
         let workspace = workspace.map(|dir| std::fs::canonicalize(&dir).unwrap_or(dir));
+        let originals = workspace.as_deref().map(|workspace| Arc::new(crate::originals::Keeper::new(workspace)));
+        let mut grants = GrantStore::new(workspace.clone());
+        if let Some(originals) = &originals {
+            grants = grants.with_commits(Arc::clone(originals) as Arc<dyn kition_kit_host::files::Commits>);
+        }
         Self {
             inner: Arc::new(Inner {
-                grants: Arc::new(GrantStore::new(workspace.clone())),
+                grants: Arc::new(grants),
+                originals,
                 store: workspace.clone().map(kition_document_store::DocumentStore::new),
                 held_data: crate::document_data::Held::default(),
                 store_lock: OnceLock::new(),
@@ -862,16 +893,24 @@ impl KitManager {
     /// SHA-256 is `expected` (what a check that it did not change read); `Ok(false)`, nothing
     /// written, when it changed since. The comparison is made just before the write.
     pub(crate) fn replace_file_if(&self, path: &str, bytes: &[u8], expected: &str) -> Result<bool, KitError> {
-        let current = std::fs::read(self.resolve(path)?).map_err(|error| KitError::Kit {
+        let file = self.resolve(path)?;
+        let unread = |error: std::io::Error| KitError::Kit {
             reason: Some(ErrorReason::IoError),
             message: format!("could not read `{path}`: {}", error.kind()),
             errors: Vec::new(),
             step: None,
-        })?;
+        };
+        // Its version is taken first, so a change during the read is one after it.
+        let stamp = std::fs::metadata(&file).map(|metadata| kition_document_store::file_stamp(&metadata)).map_err(unread)?;
+        let current = std::fs::read(&file).map_err(unread)?;
         if crate::drafts::sha256(&current) != expected {
             return Ok(false);
         }
-        self.write_file(path, bytes, FileWrite::Save { document: path }).map(|()| true)
+        let expected = ExpectedVersion { stamp: &stamp, of: kition_document_store::file_stamp };
+        match self.write_file(path, bytes, FileWrite::Save { document: path, expected: Some(expected) }) {
+            Err(KitError::Kit { reason: Some(ErrorReason::FileConflict), .. }) => Ok(false),
+            written => written.map(|_| true),
+        }
     }
 
     /// Whether the headless document of the workspace file `path` has work no file or store holds
@@ -2147,16 +2186,19 @@ impl KitManager {
         Ok(())
     }
 
-    /// Writes `bytes` to the workspace file `path`, crash-safely: the bytes go to a temporary file
-    /// beside the target, which is then renamed over it. `write` says what the write may do: a
-    /// save replaces only the document it names, which some kit edits; any other write makes a new
+    /// Writes `bytes` to the workspace file `path`, whole or not at all
+    /// ([`kition_kit_host::files::write_whole`]). `write` says what the write may do: a
+    /// save replaces only the document it names, which some kit edits, and none that changed since the
+    /// version it names (`ErrorReason::FileConflict`); any other write makes a new
     /// file and never replaces one (the in-page editors' `host/write` modes, Kit UI protocol). So
-    /// one kit's editor never overwrites another file, its own kind or another kit's.
-    pub fn write_file(&self, path: &str, bytes: &[u8], write: FileWrite<'_>) -> Result<(), KitError> {
+    /// one kit's editor never overwrites another file, its own kind or another kit's. The file a
+    /// save replaces is kept unless Kition wrote it (document-data standard, D20). Answers the file as
+    /// this call wrote it, whatever another program did with it since.
+    pub fn write_file(&self, path: &str, bytes: &[u8], write: FileWrite<'_>) -> Result<std::fs::Metadata, KitError> {
         let edited = self.editor_for_path(path).is_some();
         let target = self.resolve(path)?;
         match write {
-            FileWrite::Save { document } => {
+            FileWrite::Save { document, .. } => {
                 if !edited {
                     return Err(KitError::InvalidPath(format!("no kit edits `{path}`")));
                 }
@@ -2171,7 +2213,7 @@ impl KitManager {
                     return Err(KitError::InvalidPath(format!("no kit edits `{path}`")));
                 }
                 if target.exists() {
-                    return Err(KitError::InvalidPath(format!("`{path}` exists; a new file never replaces one")));
+                    return Err(taken(path));
                 }
             }
         }
@@ -2185,19 +2227,54 @@ impl KitManager {
                 FileWrite::Save { .. } => return Err(missing()),
             }
         }
-        let name = target.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let temporary = parent.join(format!(".{name}.kition-{}.tmp", std::process::id()));
-        let written = std::fs::write(&temporary, bytes).and_then(|()| std::fs::rename(&temporary, &target));
-        if let Err(error) = written {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(KitError::Kit {
+        let new = matches!(write, FileWrite::New);
+        let still = || match write {
+            FileWrite::Save { expected: Some(expected), .. } => expected.allows(&target),
+            _ => true,
+        };
+        let changed = || KitError::Kit {
+            reason: Some(ErrorReason::FileConflict),
+            message: format!("`{path}` changed since the editor read it: reload it, or save elsewhere"),
+            errors: Vec::new(),
+            step: None,
+        };
+        if !still() {
+            return Err(changed());
+        }
+        let commits = self.inner.originals.as_deref().map(|originals| originals as &dyn kition_kit_host::files::Commits);
+        if let Some(commits) = commits.filter(|_| !new) {
+            commits.replacing(&target);
+        }
+        // Asked again once the bytes are on the disk: a large file takes a while.
+        let written = kition_kit_host::files::write_whole_if(&target, bytes, new, still).map_err(|error| match error.kind() {
+            std::io::ErrorKind::AlreadyExists if new => taken(path),
+            kind => KitError::Kit {
                 reason: Some(ErrorReason::IoError),
-                message: format!("could not save `{path}`: {}", error.kind()),
+                message: format!("could not save `{path}`: {kind}"),
                 errors: Vec::new(),
                 step: None,
-            });
+            },
+        })?;
+        let Some(written) = written else {
+            return Err(changed());
+        };
+        if let Some(commits) = commits {
+            if new { commits.made(&target) } else { commits.replaced(&target) }
         }
-        Ok(())
+        Ok(written)
+    }
+
+    /// Writes `bytes` as a new workspace file: at `path`, or under the next name no file has, also
+    /// when another write takes a name meanwhile. Answers the path written.
+    pub(crate) fn write_new_file(&self, path: &str, bytes: &[u8]) -> Result<String, KitError> {
+        let exists = |candidate: &str| self.resolve(candidate).is_ok_and(|real| real.exists());
+        loop {
+            let free = crate::tools::free_name(path, exists);
+            match self.write_file(&free, bytes, FileWrite::New) {
+                Err(KitError::InvalidPath(_)) if exists(&free) => {}
+                written => return written.map(|_| free),
+            }
+        }
     }
 
     /// Makes the missing folders of a new file at `path` (`folder`, inside the workspace): never
@@ -2386,6 +2463,11 @@ impl KitManager {
         let workspace = self.workspace()?;
         let outside = || KitError::NotAllowed(format!("`{path}` is outside the workspace"));
         let given = path.trim();
+        // The spaces around a path are not part of it, so a file whose own path begins or ends with one
+        // cannot be named: never its neighbour in its place.
+        if given.len() != path.len() && !given.is_empty() && std::fs::symlink_metadata(workspace.join(path)).is_ok() && !cfg!(windows) {
+            return Err(KitError::InvalidPath(format!("the path `{path}` begins or ends with a space: rename the file or folder without it first")));
+        }
         // An absolute path is a workspace path only when it lies in the workspace.
         let relative = if Path::new(given).is_absolute() {
             let absolute = Path::new(given);
@@ -2727,5 +2809,24 @@ mod tests {
         assert!(super::spelling("renderqeue", "renderqueue.add add to render queue") > super::spelling("renderqeue", "layer.newtext new text layer"));
         assert_eq!(super::spelling("", "anything"), 0.0);
         assert_eq!(super::spelling("text", "layer.newtext text"), 1.0);
+    }
+
+    /// regressions/issue-space-around-name: a file whose name ends with a space was read and written as
+    /// its neighbour without it.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_with_a_space_around_its_name_is_never_its_neighbour() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(workspace.path()).unwrap();
+        let kits = super::KitManager::new(Some(root.clone()), Vec::new());
+        std::fs::write(root.join("Plan.md"), "without").unwrap();
+        // The spaces an agent leaves around a path are not part of it.
+        assert_eq!(kits.resolve(" Plan.md ").unwrap(), root.join("Plan.md"));
+        std::fs::write(root.join("Plan.md "), "with").unwrap();
+        assert!(matches!(kits.resolve("Plan.md "), Err(super::KitError::InvalidPath(_))));
+        assert_eq!(kits.resolve("Plan.md").unwrap(), root.join("Plan.md"));
+        std::fs::create_dir(root.join(" Notes")).unwrap();
+        std::fs::write(root.join(" Notes/a.md"), "a").unwrap();
+        assert!(matches!(kits.resolve(" Notes/a.md"), Err(super::KitError::InvalidPath(_))));
     }
 }

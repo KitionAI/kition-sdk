@@ -63,6 +63,8 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     retryRender: 'Retry',
     unsaved: 'Unsaved changes',
     fileChanged: 'This file changed outside the editor, and you have unsaved edits.',
+    engineStopped: 'The editor stopped on an error in this document. Open it again to go on from the last save; later changes are lost.',
+    openAgain: 'Open again',
     documentDataChanged: "This document's comments or history changed elsewhere since you opened it.",
     keepMine: 'Keep my edits',
     reloadFile: 'Load the new version',
@@ -293,6 +295,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     // KitCommon 1.0 (CM-T1): one label per action in every kit.
     commonExport: 'Export…',
     commonExportChooseFolder: 'This export produced several files. Choose a folder for them.',
+    commonExportRangeBlank: 'Type the range to export, such as 1-3,5.',
     commonSaveCopy: 'Save a Copy…',
     commonFindAll: 'Find All',
     commonFindIn: 'Find in',
@@ -421,6 +424,8 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     retryRender: '重试',
     unsaved: '有未保存的更改',
     fileChanged: '此文件在编辑器外被修改，而你有未保存的更改。',
+    engineStopped: '编辑器处理此文档时出错，已停止。请重新打开，从上次保存的内容继续；之后的更改不会保留。',
+    openAgain: '重新打开',
     documentDataChanged: '自你打开以来，此文档的批注或历史已在别处被修改。',
     keepMine: '保留我的更改',
     reloadFile: '加载新版本',
@@ -650,6 +655,7 @@ export const KIT_UI_CATALOGS: Record<string, Catalog> = {
     mode_classic: '经典',
     commonExport: '导出…',
     commonExportChooseFolder: '此次导出生成了多个文件。请选择一个文件夹。',
+    commonExportRangeBlank: '请输入要导出的范围，例如 1-3,5。',
     commonSaveCopy: '保存副本…',
     commonFindAll: '查找全部',
     commonFindIn: '查找范围',
@@ -1127,9 +1133,11 @@ export function useKitEditorState<T>(
   )
 
   const save = useCallback(async () => {
+    // Told before of data that was not kept, the person hears it again of a save they asked for (`dataProblem` tells once).
+    const told = latest.current.dataProblem === 'unkept'
     try {
-      await latest.current.save()
-      toast('success', t('saved'))
+      if ((await latest.current.save()) !== false) toast('success', t('saved'))
+      else if (told) toast.warning(t('documentDataNotKept'))
     } catch (error) {
       report(t('saveFailed'), error)
     }
@@ -1745,7 +1753,7 @@ export function DocumentActions({ before, mode, more, history = false }: { befor
   const editor = useKitEditor()
   const ui = useUi()
   const { session, host, t, testId } = editor
-  const dirty = session.dirty || session.held
+  const dirty = session.dirty || session.held || session.dataUnkept
   const state = (id: string) => ui.state(`action:${id}`)
   const { undo, redo, readOnly, commenting } = useHistoryState()
   const agent = host.init.capabilities.includes('agent') && !state('agent').hidden
@@ -1926,7 +1934,7 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
   }, [])
   const tools = useKitTools()
   const { session, t, testId } = editor
-  const dirty = session.dirty || session.held
+  const dirty = session.dirty || session.held || session.dataUnkept
   const outer = useContext(UiContext)
   const ui = useUi()
   /**
@@ -2081,7 +2089,14 @@ export function ShellFrame({ top, status, statusEnd, onStatusClick, canvas, zoom
         tabIndex={-1}
       >
         {top}
-        {fileChangedBar && session.conflict && session.doc ? (
+        {session.stopped ? (
+          <div className="kui-file-changed" role="alert" data-testid={`${testId}-engine-stopped`}>
+            <span>{t('engineStopped')}</span>
+            <Button variant="primary" size="sm" onClick={() => session.reopen()} data-testid={`${testId}-open-again`}>
+              {t('openAgain')}
+            </Button>
+          </div>
+        ) : fileChangedBar && session.conflict && session.doc ? (
           <div className="kui-file-changed" role="alert" data-testid={`${testId}-file-changed`}>
             <span>{t(session.dataChanged ? 'documentDataChanged' : 'fileChanged')}</span>
             <Button variant="ghost" size="sm" onClick={() => void session.keepMine().catch((error: unknown) => reportFailure(editor, t('saveFailed'), error))} data-testid={`${testId}-keep-mine`}>

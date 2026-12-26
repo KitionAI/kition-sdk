@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-agent-argument-values
+feature: sdk.agent.unknown-arguments
+intent: >-
+  The embed's agent port checked the names of a tool's arguments and not their values: `draft:
+  "true"` edited the person's document instead of the draft. A value that does not fit the tool's
+  own schema is refused, naming it, before anything runs.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/agent.test.ts, -t, 'an argument''s value, checked against the tool''s own schema'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

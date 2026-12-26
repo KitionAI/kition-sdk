@@ -35,6 +35,8 @@ export type Comparison = {
   changed?: Array<'file' | 'data'>
   /** The versions this comparison was made against (`{ file, data }`): an overwrite names them. */
   versions?: { file: string | null; data: string | null }
+  /** The draft's own version: a merge and a discard name it, so they take only the draft that was compared. */
+  version?: string | null
   diff: { created?: Entry[]; changed?: Entry[]; moved?: Entry[]; deleted?: Entry[]; texts?: Text[]; truncated?: Record<string, number> } | null
   diffUnavailable?: string
   summary: { base?: string; draft?: string }
@@ -124,7 +126,7 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
   const actions = h('div', { class: 'review__actions' }, discard, merge, overwrite)
   container.replaceChildren(h('div', { class: 'review', 'data-testid': 'draft-review' }, h('p', { class: 'review__hint' }, t('reviewHint')), stale, kept, body, actions))
   /** What the last comparison that read was made against: a merge or an overwrite goes over it, and only after one. */
-  let reviewed: { versions: Comparison['versions'] } | null = null
+  let reviewed: { versions: Comparison['versions']; version?: string } | null = null
   /** The draft is there to discard (its comparison read, or failed for another reason than its absence). */
   let discardable = false
   /**
@@ -177,12 +179,18 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
       const comparison = await gateway.json<Comparison>(`api/v1/kits/drafts/compare?${new URLSearchParams({ path, previews: 'true' })}`)
       if (!current) return
       body.replaceChildren(renderComparison(comparison))
-      reviewed = { versions: comparison.versions }
+      reviewed = { versions: comparison.versions, version: comparison.version ?? undefined }
       discardable = true
       busy(false)
       // Which changed: the comparison's, else the refusal's, else a stale file, or (refused while
       // the file is not stale) its comments.
       const changed: string[] | undefined = comparison.changed?.length ? comparison.changed : (refused?.changed ?? comparison.changed)
+      // The draft was edited while it was reviewed: this comparison is of the draft now, to review anew.
+      if (refused?.changed?.includes('draft') && !comparison.changed?.length && !comparison.stale) {
+        plain()
+        notice('draft-changed', t('draftChanged'), [])
+        return
+      }
       const since = refused ? null : keptMerge
       let file: boolean
       let data: boolean
@@ -221,7 +229,7 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
     const over = overwriting && reviewed?.versions !== undefined ? { versions: reviewed.versions } : {}
     busy(true)
     try {
-      const answer = await gateway.send<MergeAnswer | null>('api/v1/kits/drafts/merge', { path, overwrite: overwriting, ...over })
+      const answer = await gateway.send<MergeAnswer | null>('api/v1/kits/drafts/merge', { path, overwrite: overwriting, version: reviewed.version, ...over })
       const warnings = answer?.warnings ?? []
       if (answer?.draftKept) {
         // The file was merged; the draft stays listed, as it may hold the only copy of its comments:
@@ -261,7 +269,7 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
   discard.addEventListener('click', async () => {
     busy(true)
     try {
-      const answer = await gateway.send<{ discarded?: boolean; warnings?: string[] } | null>('api/v1/kits/drafts/discard', { path })
+      const answer = await gateway.send<{ discarded?: boolean; warnings?: string[] } | null>('api/v1/kits/drafts/discard', { path, version: reviewed?.version })
       if (answer?.discarded === false) {
         // The draft could not be removed: it is still there, and still listed.
         const warnings = answer.warnings ?? []
@@ -273,6 +281,7 @@ export function mountReview(gateway: Gateway, path: string, container: HTMLEleme
       toast(t('discarded'), 'info')
       hooks.onDone('discarded')
     } catch (error) {
+      if (error instanceof GatewayError && error.reason === 'stale') return void load({ changed: ['draft'] })
       toast(t('discardFailed'), 'error', (error as Error).message)
       busy(false)
     }

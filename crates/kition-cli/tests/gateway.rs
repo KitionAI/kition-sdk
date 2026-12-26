@@ -477,3 +477,40 @@ fn kition_mcp_serves_alone_beside_a_gateway_of_another_version() {
     assert!(!stderr.contains("relaying to the Kition gateway"), "{stderr}");
     editor.close();
 }
+
+/// A program that brings fonts names their folder once, to the gateway: its pages are lent them as its
+/// kits are, also one that comes into the folder while the gateway runs.
+#[test]
+fn a_gateway_lends_the_fonts_of_the_folder_it_is_given() {
+    use kition_fontbook::testing::TestFont;
+    let Some(setup) = setup() else {
+        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
+        return;
+    };
+    let folder = setup.home.join("app-fonts");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("title.ttf"), TestFont::new("Folder Title").named("文件夹标题").build()).unwrap();
+    let fonts = ["--fonts", folder.to_str().unwrap()];
+    let gateway = Gateway::start(&setup, &[fonts[0], fonts[1], "--no-system-fonts"]);
+    let (at, token) = (format!("{}/api/v1/kits/fonts", gateway.url()), gateway.token());
+
+    let (status, listed) = http("GET", &at, Some(&token), None);
+    assert_eq!((status, &listed["data"]), (200, &json!({ "fontFamilies": [{ "fontFamily": "Folder Title", "localName": "文件夹标题" }] })));
+    let matched = |family: &str| {
+        let uses = json!({ "fontFamilies": [{ "fontFamily": family }] });
+        let (status, answer) = http("POST", &format!("{at}/match"), Some(&token), Some(&uses));
+        assert_eq!(status, 200, "{answer}");
+        answer["data"]["faces"].as_array().unwrap().iter().map(|face| face["fontFamily"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(matched("文件夹标题"), ["Folder Title"]);
+    assert_eq!(matched("Folder Late"), [""; 0]);
+    std::fs::write(folder.join("late.ttf"), TestFont::new("Folder Late").build()).unwrap();
+    assert_eq!(matched("Folder Late"), ["Folder Late"]);
+
+    // An agent's own kition mcp relays with the option as without it, and says whose fonts count.
+    let mut client = Client::start(&setup, &fonts);
+    assert_eq!(client.run()["result"]["isError"], false);
+    let (status, stderr) = client.finish();
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(stderr.contains("relaying to the Kition gateway") && stderr.contains("--fonts"), "{stderr}");
+}

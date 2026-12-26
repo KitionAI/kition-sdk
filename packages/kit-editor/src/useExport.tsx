@@ -53,6 +53,12 @@ export type ExportScopeOption = ExportScope & {
   params?: () => Record<string, unknown>
 }
 
+/** Whether `scope` is the whole document: one that adds nothing to the export, or the pages from the first on (`1-12`, `all`). */
+function wholeDocument(scope: ExportScopeOption): boolean {
+  const { pages = 'all', ...others } = scope.params?.() ?? {}
+  return !scope.range && Object.keys(others).length === 0 && /^(all|1-\d+)$/.test(String(pages))
+}
+
 export type ExportOptions = {
   /** The kit's scopes, in order, named with its own nouns; none: no scope row. */
   scopes?: readonly ExportScopeOption[]
@@ -481,6 +487,9 @@ export function useExport(options: ExportOptions = {}): ExportController {
 
   const exportNow = async ({ fileName, ...submitted }: ExportValue) => {
     if (running.current || !available) return
+    // A blank range is no range: without `pages` the command writes the whole document, which has a
+    // scope of its own. In a dialog without one, a blank range is how to export all of it.
+    if (chosen?.range && !submitted.pages?.trim() && scopes.some(wholeDocument)) return setStatus({ status: 'error', reason: t('commonExportRangeBlank') })
     const controller = new AbortController()
     running.current = controller
     const params = paramsFor(submitted)
@@ -529,6 +538,11 @@ export function useExport(options: ExportOptions = {}): ExportController {
     }
   }
 
+  /** What an export failed with is about the values it had: another value or scope clears it. */
+  const clearError = () => {
+    if (status.status === 'error') setStatus({ status: 'idle' })
+  }
+
   const stop = () => {
     stopped.current = running.current
     running.current?.abort()
@@ -540,7 +554,10 @@ export function useExport(options: ExportOptions = {}): ExportController {
         formats={formats}
         scopes={scopes}
         scope={scope}
-        onScopeChange={setScope}
+        onScopeChange={(next) => {
+          setScope(next)
+          clearError()
+        }}
         fields={fieldsFor}
         formatDefaults={options.formatDefaults}
         value={value}
@@ -553,13 +570,17 @@ export function useExport(options: ExportOptions = {}): ExportController {
           // A scope the new format does not offer gives way to the first it does.
           const offered = scopesFor(next.format)
           if (scope !== undefined && !offered.some((item) => item.id === scope)) setScope(offered.find((item) => !item.disabled)?.id)
-          if (status.status === 'error') setStatus({ status: 'idle' })
+          clearError()
         }}
         preview={options.preview?.(value, scope)}
         destination={{
           label: destination ? destination.stat.name : t('exportDocumentFolder'),
           suggestedName: `${baseName}.${value.format}`,
-          onFileNameChange: stem => { editedStem.current = stem },
+          // The picked file is not the one named now: the export makes a file of that name instead. A picked folder holds any name.
+          onFileNameChange: stem => {
+            editedStem.current = stem
+            setDestination(current => current?.kind === 'file' ? null : current)
+          },
           ...(host.kitFiles?.canPick ? { onChoose: () => void choose() } : {}),
         }}
         state={status}

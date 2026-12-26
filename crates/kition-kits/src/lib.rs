@@ -12,6 +12,7 @@ mod document_data;
 pub mod drafts;
 pub mod manager;
 pub mod mcp;
+mod originals;
 pub mod outline;
 pub mod resources;
 pub mod serve;
@@ -30,6 +31,6 @@ pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread().thread_stack_size(WORKER_STACK).enable_all().build()
 }
 pub use manager::{
-    Caller, DocumentView, ExecuteView, FileWrite, KitAgent, KitDefinition, KitError, KitExport, KitManager, KitSources, PreviewRequest, SavedFile,
-    TemplateRequest,
+    Caller, DocumentView, ExecuteView, ExpectedVersion, FileWrite, KitAgent, KitDefinition, KitError, KitExport, KitManager, KitSources,
+    PreviewRequest, SavedFile, TemplateRequest,
 };

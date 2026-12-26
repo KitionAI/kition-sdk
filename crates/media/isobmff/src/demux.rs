@@ -38,6 +38,16 @@ pub struct Edit {
     pub media_rate: i32,
 }
 
+/// A part of the media an edit list presents, in the track's timescale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Segment {
+    /// When it is presented.
+    pub start: i64,
+    /// Where it starts in the media.
+    pub media: i64,
+    pub duration: i64,
+}
+
 /// Broad classification of a track by its handler.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrackKind {
@@ -88,6 +98,9 @@ pub struct Track {
     /// Offset to add to raw pts to get presentation time (track timescale), derived from the
     /// leading empty edits and the first non-empty edit's `media_time`.
     pub edit_offset: i64,
+    /// The parts of the media the edit list presents, in order, when they are more than one run: a cut
+    /// made by the edit list alone. Empty for any other track, which `edit_offset` describes whole.
+    pub segments: Vec<Segment>,
     /// Track references (`tref`): (type, track ids).
     pub references: Vec<(FourCc, Vec<u32>)>,
     /// Raw `sdtp` bytes (one per sample) if present.
@@ -143,7 +156,14 @@ impl Track {
     }
     /// Like [`sample_at_pts`](Self::sample_at_pts) but for edit-adjusted presentation time.
     pub fn sample_at_presentation_time(&self, t: i64) -> Option<usize> {
-        self.sample_at_pts(t.saturating_sub(self.edit_offset))
+        self.sample_at_pts(self.media_time(t))
+    }
+    /// The media time presented at `t`. Before the first of several [`segments`](Self::segments), in a
+    /// pause between two and after the last it is the nearest one presented.
+    fn media_time(&self, t: i64) -> i64 {
+        let Some(first) = self.segments.first() else { return t.saturating_sub(self.edit_offset) };
+        let segment = self.segments.iter().rev().find(|s| s.start <= t).unwrap_or(first);
+        segment.media.saturating_add(t.saturating_sub(segment.start).clamp(0, segment.duration.saturating_sub(1).max(0)))
     }
     /// The closest sync sample at or before `index` (decode order); 0 if there is none.
     pub fn sync_sample_before(&self, index: usize) -> usize {
@@ -353,7 +373,9 @@ fn parse_file<S: ByteSource>(src: S, header_only: bool) -> Result<Mp4File> {
     for t in &mut file.tracks {
         if file.fragmented && !moofs.is_empty() {
             let d: u64 = t.samples.iter().map(|s| s.duration as u64).sum();
-            t.duration = t.duration.max(d);
+            // With the pauses between fragments.
+            let span = t.samples.first().zip(t.samples.last()).map_or(0, |(a, z)| z.dts.saturating_add(i64::from(z.duration)).saturating_sub(a.dts));
+            t.duration = t.duration.max(d).max(span.max(0) as u64);
             if t.timescale > 0 && file.timescale > 0 {
                 let md = (t.duration as u128 * file.timescale as u128 / t.timescale as u128) as u64;
                 file.duration = file.duration.max(md);
@@ -419,6 +441,7 @@ fn parse_trak(p: &[u8], file: &Mp4File, file_len: u64, header_only: bool) -> Res
         samples: Vec::new(),
         edits: Vec::new(),
         edit_offset: 0,
+        segments: Vec::new(),
         references: Vec::new(),
         sdtp: Vec::new(),
         sample_groups: Vec::new(),
@@ -532,6 +555,7 @@ fn parse_trak(p: &[u8], file: &Mp4File, file_len: u64, header_only: bool) -> Res
             break;
         }
     }
+    t.segments = segments(&t.edits, file.timescale, t.timescale);
     if let Some(stbl) = minf.and_then(|m| find(m, b"stbl")) {
         if header_only {
             if let Some(stsd) = find(stbl, b"stsd") {
@@ -542,6 +566,32 @@ fn parse_trak(p: &[u8], file: &Mp4File, file_len: u64, header_only: bool) -> Res
         }
     }
     Ok(t)
+}
+
+/// The parts of the media `edits` present, when they are more than one run (see [`Track::segments`]).
+fn segments(edits: &[Edit], movie_timescale: u32, timescale: u32) -> Vec<Segment> {
+    let mut out: Vec<Segment> = Vec::new();
+    let mut at = 0i128;
+    for e in edits {
+        let start = rescale(at, movie_timescale, timescale);
+        at += i128::from(e.segment_duration);
+        if e.media_time == -1 {
+            continue;
+        }
+        // A length of nothing means the rest of the media (a fragmented file's edit).
+        let duration = rescale(at, movie_timescale, timescale).saturating_sub(start);
+        if duration <= 0 {
+            return Vec::new();
+        }
+        match out.last_mut() {
+            // The next part goes on where the last one ended: one run.
+            Some(last) if last.start + last.duration == start && last.media.saturating_add(last.duration) == e.media_time => {
+                last.duration = last.duration.saturating_add(duration);
+            }
+            _ => out.push(Segment { start, media: e.media_time, duration }),
+        }
+    }
+    if out.len() > 1 { out } else { Vec::new() }
 }
 
 struct SttsCursor<'a> {

@@ -235,7 +235,8 @@ export type EmbedOptions = {
    * save there is no file id: the mode is `edit`, `identity.permissions` and `storage.documentData`
    * are not called, and the first save calls `storage.create`; then the editor asks
    * `identity.permissions` with the new file id and opens again on the saved file, its document data
-   * kept from then on.
+   * kept from then on. A person who may not edit the new file writes nothing more from that answer
+   * on: the editor stays open while it holds something unsaved, for them to copy.
    */
   template?: { id: string }
   /**
@@ -482,7 +483,8 @@ export type EmbedEditor = {
   /**
    * The document as the object model reaches it (`@kition/script`: `openDocument(editor)` calls
    * this): the kit's own object model and its commands. Needs a kit that answers the object model
-   * (capability `model`).
+   * (capability `model`). It belongs to the document open now: once the person made another in this
+   * editor (a template from the gallery), it refuses every call and hears nothing more.
    */
   modelPort: () => EmbedModelPort
   /**

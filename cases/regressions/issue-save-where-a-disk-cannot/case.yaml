@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-save-where-a-disk-cannot
+feature: sdk.gateway.security
+intent: >-
+  A save failed for good on a disk that cannot be asked for a full sync, as a network share under
+  macOS, and for a document whose name is nearly as long as a disk takes, because the staged file
+  had a longer one. The first is no failure of a write, and a staged file has a short name of its
+  own.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-26, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-document-store, filter: only_a_disk_that_cannot_sync_is_let_off }
+  - cargo-test: { package: kition-kit-host, filter: a_file_with_the_longest_name_is_saved }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 600

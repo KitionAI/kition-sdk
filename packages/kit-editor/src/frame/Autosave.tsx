@@ -3,6 +3,11 @@
  * goes away. Not a read-only document, not while the host denies or disabled Save (UI-C2), and not
  * while the kit says it waits for the person (a file changed on disk). A file changed on disk is
  * refused by the save itself; the person is asked instead, so that refusal is not reported here.
+ * An engine that stopped has nothing to save; the frame's bar says it.
+ * While an agent's run edits the document it waits, and saves once the run ended or was taken back
+ * (`useKitSession`'s `save`), or after two minutes when the run hangs. The page going away does not wait: the person's own edits would go too.
+ * Document data a commit did not keep (`dataUnkept`) is not tried again by itself: the next change's
+ * save, the person's, or the page going away tries it.
  * It saves quietly: the top bar's save state says Saved, with no notice each time (the Save
  * button's notice is for a save the person asked for).
  */
@@ -44,28 +49,28 @@ export function Autosave({ delayMs = AUTOSAVE_MS, waiting = false }: AutosaveOpt
   const save = ui.state('action:save')
   const allowed = !host.readOnly && !save.denied && !save.hostDisabled
   const off = useRef(switchedOff(host.kit?.id ?? 'kit'))
-  const { dirty, saving } = session
+  const { dirty, saving, stopped } = session
   const revision = session.change?.revision
   const latest = useRef({ editor, allowed, waiting })
   latest.current = { editor, allowed, waiting }
 
   useEffect(() => {
-    if (off.current || !dirty || saving || !allowed || waiting) return undefined
+    if (off.current || !dirty || saving || !allowed || waiting || stopped) return undefined
     const timer = window.setTimeout(() => {
       const now = latest.current
-      if (!now.allowed || now.waiting || !now.editor.session.dirty) return
+      if (!now.allowed || now.waiting || now.editor.session.stopped || !now.editor.session.dirty) return
       void now.editor.session.save({ auto: true }).catch((error: unknown) => {
         if (!isFileChangedError(error)) now.editor.report(t('saveFailed'), error)
       })
     }, delayMs)
     return () => window.clearTimeout(timer)
-  }, [allowed, delayMs, dirty, revision, saving, t, waiting])
+  }, [allowed, delayMs, dirty, revision, saving, stopped, t, waiting])
 
   // The page goes away (its tab closed, the app quit): save what is unsaved, as far as there is time.
   useEffect(() => {
     const flush = () => {
       const now = latest.current
-      if (!off.current && now.allowed && !now.waiting && (now.editor.session.dirty || now.editor.session.held) && !now.editor.session.saving) void now.editor.session.save().catch(() => undefined)
+      if (!off.current && now.allowed && !now.waiting && !now.editor.session.stopped && (now.editor.session.dirty || now.editor.session.held || now.editor.session.dataUnkept) && !now.editor.session.saving) void now.editor.session.save().catch(() => undefined)
     }
     window.addEventListener('pagehide', flush)
     return () => window.removeEventListener('pagehide', flush)

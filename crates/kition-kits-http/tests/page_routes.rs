@@ -141,8 +141,7 @@ fn app_over(kits: KitManager, store: Option<Arc<Store>>, data: &std::path::Path)
         json!({ "protocol": kition_kits_http::gateway::PROTOCOL }),
         kition_kits_http::gateway::Activity::default(),
         kition_kits_http::gateway::Stores { editors: store.map(|store| store as Arc<dyn EditorStore>), resources: None },
-        Some(data.to_owned()),
-        None,
+        kition_kits_http::gateway::Served { data: Some(data.to_owned()), ..Default::default() },
     )
 }
 

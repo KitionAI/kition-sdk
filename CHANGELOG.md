@@ -35,6 +35,55 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `kition_cli::shelf`: a program with editors of its own lists, downloads, updates and removes the kits' programs in
   the store `kition` uses, each at its editor's version ([cli.md](docs/sdk/cli.md#the-store-in-another-program)).
   `kition-cli` builds as that library alone without its feature `program`.
+- A save reaches the disk before it takes the document's name, keeps the file's permissions and never mixes with
+  another; exports made at once to one name each get a file.
+- `kition gateway --drafts`, `--guard` and `--require-basis` hold for the agents of the gateway.
+- A save through a file handle that is refused at its last chunk drops the chunks before it, which count no more toward
+  the host's caps, and can be sent again.
+- Kits start in a workspace that is the person's home folder on Windows.
+- An editor that is busy keeps its document: an agent waits for it, and edits it did not answer are not made twice.
+- A person's file is kept as it was before Kition first writes over it, and before it writes over another program's
+  change (`originals/` in the document's data; `kition_document_store::Originals`).
+- An engine that trapped is asked nothing more: the editor stops saving and offers to open the document again
+  (`KitEngine.stopped`, `KitEngine.onStop`).
+- A run whose kit stopped before the save is an error, not `saved`.
+- A draft is merged or discarded only as it was compared (`version` of `POST /kits/drafts/merge` and
+  `/kits/drafts/discard`), is not made of a document whose file changed under unsaved edits, and is never replaced
+  because it does not read.
+- Messages show a registry's address without a name, password or query.
+- A kit tool refuses `draft` or `save` that is not `true` or `false`, and a path with a `.` or `..` part.
+- An edit of a chart part writes only what changed: each series keeps its cells, number formats, X values and levels of
+  categories. An edit or a workbook (`chart::codec::patch`, `bind_workbook`) that would lose data the description does not
+  hold is refused.
+- An MP4 or QuickTime file cut by its edit list alone plays as it was cut (`kition_media_isobmff::Track::segments`), and a
+  pause between fragments stays.
+- AAC with more than two channels comes in WAV order (L R C LFE Ls Rs), 7.1 with all its channels.
+- A photo stands as its camera was held (EXIF orientation), alone and in a numbered sequence.
+- The embed's agent port refuses an argument whose value its tool's schema does not take (`draft: "true"`), and hands on
+  a step with its `on`, `at` and `as` (`editor.agentPort()`).
+- Autosave waits for an agent's run to end, two minutes at most. A run on the agent's draft in an open editor that
+  fails is taken back whole.
+- With an engine that says what changed, a failed run takes back its own steps alone. Where the kit undoes one together
+  with an earlier run's, the steps stay and the answer says so.
+- Document data a save did not keep is unsaved work while a save can still keep it: the editor offers Save, a
+  commenter's too, and the page is told (`document/state`, `document/changed`).
+- The editor of a new document closes after its first save only when nothing is in it alone, and a script's document
+  (`editor.document()`) stays the one it was opened for.
+- When the page answers after that save that the person may not edit the new file, nothing more of it is written, at
+  once, and what is unsaved stays in the editor to be copied. The page's own save after it holds no part of an agent's
+  run. Comments and history the store did not take go to the file with a later save.
+- A co-editing client whose catch-up broke off asks for it again whole, and hears changes in order. A server that does
+  not answer the catch-up holds back no live change for longer than ten seconds.
+- A command writes over the file a person picked only while it holds what they picked. An export whose name was changed
+  makes a new file, and one of a range of pages left blank asks for the pages where another choice is the whole
+  document.
+- `@kition/kdm` puts a tree's nodes back in their order when an import is refused.
+
+## 0.2.2026122615
+
+- `kition_cli::shelf`: a program with editors of its own lists, downloads, updates and removes the kits' programs in
+  the store `kition` uses, each at its editor's version ([cli.md](docs/sdk/cli.md#the-store-in-another-program)).
+  `kition-cli` builds as that library alone without its feature `program`.
 
 ## 0.2.2026122601
 

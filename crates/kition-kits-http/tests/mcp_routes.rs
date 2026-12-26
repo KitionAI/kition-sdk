@@ -266,8 +266,7 @@ async fn a_system_write_needs_the_hosts_token() {
         identity,
         kition_kits_http::gateway::Activity::default(),
         kition_kits_http::gateway::Stores::default(),
-        None,
-        Some(HOST_TOKEN.to_owned()),
+        kition_kits_http::gateway::Served { host_token: Some(HOST_TOKEN.to_owned()), ..Default::default() },
     );
     assert_eq!(send(&hosted, system(None)).await.status, StatusCode::FORBIDDEN, "the launch token alone");
     assert_eq!(send(&hosted, system(Some("host-token-wrong"))).await.status, StatusCode::FORBIDDEN);

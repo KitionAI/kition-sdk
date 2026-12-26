@@ -128,6 +128,22 @@ pub(crate) fn write_atomically(path: &Path, content: &[u8]) -> io::Result<()> {
     write_atomically_at(path, content, None)
 }
 
+/// Settles what was written to `file` on its disk. A disk that cannot be asked for that, as a network
+/// share under macOS refuses the full sync, has what it was given: no reason to fail a write.
+pub fn sync_file(file: &fs::File) -> io::Result<()> {
+    match file.sync_all() {
+        Err(error) if !syncs(&error) => Ok(()),
+        done => done,
+    }
+}
+
+/// Whether `error`, of a sync, is of a disk that can sync: any but the ones that say it cannot be asked.
+fn syncs(error: &io::Error) -> bool {
+    // ENOTTY on every Unix, and ENOTSUP as macOS numbers it, which has no kind of its own.
+    let refused = cfg!(unix) && matches!(error.raw_os_error(), Some(25)) || cfg!(target_vendor = "apple") && error.raw_os_error() == Some(45);
+    !refused && !matches!(error.kind(), io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput)
+}
+
 /// [`write_atomically`], the file in place having the modification time `modified` from the start.
 pub(crate) fn write_atomically_at(path: &Path, content: &[u8], modified: Option<std::time::SystemTime>) -> io::Result<()> {
     let staged = Staged::write(path, content, modified)?;
@@ -206,9 +222,9 @@ impl<'a> Staged<'a> {
 
     fn sync(&self) -> io::Result<()> {
         match &self.file {
-            Some(file) => file.sync_all(),
+            Some(file) => sync_file(file),
             // Windows syncs only a file open for writing; elsewhere its mode may refuse that.
-            None => fs::OpenOptions::new().read(true).write(cfg!(windows)).open(&self.temporary)?.sync_all(),
+            None => sync_file(&fs::OpenOptions::new().read(true).write(cfg!(windows)).open(&self.temporary)?),
         }
     }
 
@@ -231,14 +247,14 @@ impl Drop for Staged<'_> {
 }
 
 #[cfg(unix)]
-fn sync_directory(directory: &Path) {
+pub(crate) fn sync_directory(directory: &Path) {
     if let Ok(handle) = fs::File::open(directory) {
         let _ = handle.sync_all();
     }
 }
 
 #[cfg(not(unix))]
-fn sync_directory(_directory: &Path) {}
+pub(crate) fn sync_directory(_directory: &Path) {}
 
 /// Removes a folder and what it holds; one that is not there is no failure.
 pub(crate) fn remove_folder(root: &Path, dir: &Path) -> io::Result<()> {
@@ -263,6 +279,23 @@ mod tests {
         assert_eq!(normalize_relative("a/../b").ok(), Some("b".into()));
         for bad in ["", ".", "../x", "a/../..", "/etc/passwd", "C:/x", "a\0b"] {
             assert!(normalize_relative(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_disk_that_cannot_sync_is_let_off() {
+        for refused in [io::Error::from(io::ErrorKind::Unsupported), io::Error::from(io::ErrorKind::InvalidInput)] {
+            assert!(!syncs(&refused), "{refused:?}");
+        }
+        // ENOTTY and, under macOS, ENOTSUP: what a network share answers a full sync.
+        #[cfg(unix)]
+        assert!(!syncs(&io::Error::from_raw_os_error(25)));
+        #[cfg(target_vendor = "apple")]
+        assert!(!syncs(&io::Error::from_raw_os_error(45)));
+        // A full disk (ENOSPC) and one that fails (EIO) are failures of the write.
+        #[cfg(unix)]
+        for failed in [28, 5] {
+            assert!(syncs(&io::Error::from_raw_os_error(failed)), "{failed}");
         }
     }
 

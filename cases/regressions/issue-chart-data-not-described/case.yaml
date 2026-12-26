@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-chart-data-not-described
+feature: sdk.office.charts-in-parts
+intent: >-
+  A chart part was edited by writing every series anew from its description, which has one list of categories and
+  10,000 points a series. A new title gave every scatter series the first one's X values, emptied categories in two
+  levels, turned percentages and dates into plain numbers and texts, cut long series and wrote elements a bubble
+  chart may not have; binding a workbook to a chart did the same, and another chart type lost its cells. Now only what
+  changed is written, and data the description does not hold whole are refused, not cut.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: a review of the code before the first public release, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-office-core, filter: "chart::kept_data_tests" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600

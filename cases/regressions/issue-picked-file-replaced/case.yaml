@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-picked-file-replaced
+feature: sdk.editor.files-by-hand
+intent: >-
+  A command's output wrote over the file the person picked for it whatever that file held by then,
+  so another program's change was lost. It replaces the version that was picked, or nothing.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/files.test.ts, -t, 'writes an output over the file the person picked only while it is the version they picked'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

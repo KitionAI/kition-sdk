@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-draft-run-not-atomic
+feature: sdk.agent.live-editor
+intent: >-
+  A run on the agent's draft in an open editor kept the steps before the one that failed, so the run
+  made again did them twice. A failed run on the draft is taken back as one on the document is, and
+  the draft is not compared, merged or edited in between.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'a run on it that fails \(KHP A53\)'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

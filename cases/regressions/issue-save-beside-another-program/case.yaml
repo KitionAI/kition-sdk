@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-save-beside-another-program
+feature: sdk.host.original-files
+intent: >-
+  Keeping the file as it was before a save copies all of it, and what follows a save (settling its
+  folder, recording it) takes a while too. What another program saved in that time was replaced
+  without a word, or its version was answered as the save's own, so the next save replaced it. A
+  kit's save asks for the version again after the original is kept and answers its own version.
+  What is kept is a copy, not a second name of the file, which changed with it when the save
+  failed.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-26, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit-host, filter: a_file_saved_while_its_original_is_kept_is_not_replaced }
+  - cargo-test: { package: kition-kit-host, filter: a_save_answers_its_own_version }
+  - cargo-test: { package: kition-document-store, filter: a_kept_file_stays_when_the_save_after_it_fails }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 600

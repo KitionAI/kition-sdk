@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-script-writes-next-document
+feature: sdk.embed.host-writes
+intent: >-
+  A page's script that held a document kept writing after another document opened in the same
+  editor, into that one, and heard its changes. A script's document is the one it was opened for:
+  what comes after is refused.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, 'a script''s document is the one it was opened for'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

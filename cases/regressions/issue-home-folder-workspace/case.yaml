@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-home-folder-workspace
+feature: sdk.security.kit-launch-environment
+intent: >-
+  The temporary folder of Windows lies in the person's home folder, so in a workspace that is the
+  home folder, where a terminal starts, no kit started: its private folder would have been inside
+  the workspace (KHP A58). The host passes over a base inside the workspace, or one another
+  account made, and takes one of its own in the folder all accounts share, which only the account
+  can read.
+layer: gate
+dimension: platform
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit-host, filter: a_base_in_the_workspace_or_of_another_account_is_passed_over }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600

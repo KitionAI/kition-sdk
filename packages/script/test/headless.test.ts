@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { BatchError, parseSchema, type BatchRequest, type Origin } from '@kition/kdm'
@@ -229,6 +229,13 @@ describe('@kition/script/node headless kits (kition-kits serve)', () => {
     expect(opened.state.path).toBe('b.fake')
     await opened.shutdown()
     expect(existsSync(join(root, 'b.fake'))).toBe(false)
+  })
+
+  it('names the font folders to the service', async () => {
+    const root = scratchDir()
+    const service = await KitsService.launch({ workspace: root, fonts: [join(root, 'ours'), 'more'], executable: fakeKits })
+    expect(service.kits).toMatchObject([{ fonts: [join(root, 'ours'), resolve('more')] }])
+    await service.shutdown()
   })
 
   it('reports a service that exits before it answers', async () => {

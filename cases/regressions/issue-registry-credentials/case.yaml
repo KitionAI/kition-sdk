@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-registry-credentials
+feature: sdk.distribution.npm-registries
+intent: >-
+  A company's npm registry may carry a name and a password in its address. `kition doctor` and the
+  errors of a download, which an MCP server also gives its agent, showed the whole address. Every
+  message now shows it without them.
+layer: gate
+dimension: security
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-resources, filter: a_message_never_shows_the_credentials_of_a_registry }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 300

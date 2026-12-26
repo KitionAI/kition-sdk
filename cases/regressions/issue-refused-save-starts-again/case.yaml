@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-refused-save-starts-again
+feature: sdk.gateway.security
+intent: >-
+  A save in several chunks that was refused at its last one, because the file was open with unsaved
+  edits or no version came with it, kept its chunks staged: sent again from its beginning it was
+  refused for good. A refused commit drops what was staged, as the contract says, and the next
+  write starts at 0.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit-host, filter: a_refused_save_can_be_sent_again }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600

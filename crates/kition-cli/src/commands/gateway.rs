@@ -234,6 +234,7 @@ pub fn run(args: Vec<String>, store: kition_kits::cli::mcp::Store, source: Sourc
         // Its gateway is gone: the lockfile is stale.
         gateway::remove_if_ours(&path, &lock);
     }
+    gateway::remove_damaged(&path);
     let mut rest = options.rest.clone();
     rest.extend(["--workspace".to_owned(), canonical.display().to_string()]);
     let prepared = match kition_kits::cli::mcp::prepare("kition gateway", rest.into_iter(), Some(store)) {
@@ -324,7 +325,8 @@ async fn serve(
     });
     let activity = Activity::default();
     let kits = prepared.kits.clone();
-    let app = kition_kits_http::gateway::app(kits.clone(), gate, identity, activity.clone(), stores, Some(data), host);
+    let served = kition_kits_http::gateway::Served { data: Some(data), host_token: host, call: prepared.call };
+    let app = kition_kits_http::gateway::app(kits.clone(), gate, identity, activity.clone(), stores, served);
     println!("{}", announcement("gateway-ready", &lock, &path));
     let _ = std::io::Write::flush(&mut std::io::stdout());
     eprintln!("kition gateway: serving {} at {} (pid {})", lock.workspace, lock.url, lock.pid);

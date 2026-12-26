@@ -1224,6 +1224,7 @@ dependencies = [
  "flate2",
  "hex",
  "jsonschema",
+ "kition-fontbook",
  "kition-http-guard",
  "kition-kit-host",
  "kition-kit-process-protocol",

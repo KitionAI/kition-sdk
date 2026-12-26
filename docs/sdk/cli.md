@@ -539,7 +539,7 @@ bridge stream a signed URL.
 | Header | What |
 | --- | --- |
 | `Kition-Mcp-Connection` | the client's connection: 16 to 128 letters, digits, `-` or `_`, drawn at random once per connection and sent with every message (anything else is `400`). Its requests in flight and cancellations are its own, and it is its own agent, named from its `initialize`'s `clientInfo.name`. Without it, each message is a connection of its own |
-| `Kition-Mcp-Options` | a JSON object: `draft` (`--drafts`), `guard` (`premise`, `epoch` or `off`, as `--guard`), `requireBasis` (`--require-basis`), and for the host only `origin` (`system`) and `originLabel` (1 to 64 letters, digits, `-`, `_` or `.`; `host` when absent). Any other key or value is `400` |
+| `Kition-Mcp-Options` | a JSON object: `draft` (`--drafts`), `guard` (`premise`, `epoch` or `off`, as `--guard`), `requireBasis` (`--require-basis`), and for the host only `origin` (`system`) and `originLabel` (1 to 64 letters, digits, `-`, `_` or `.`; `host` when absent). Any other key or value is `400`. What a message leaves out is as the gateway was started (`kition gateway --drafts`, `--guard`, `--require-basis`); a system write takes none of the gateway's |
 | `Kition-Host-Token` | the host's own token, which `origin: "system"` needs (`403` without it) |
 
 A host that starts the gateway for itself may set `KITION_GATEWAY_HOST_TOKEN` in its environment
@@ -742,7 +742,7 @@ it uses. Proxies come from `HTTPS_PROXY` and the others below; no token is sent,
 | `KITION_NPM_SCOPE` | The npm scope of the kits and the kit index, instead of `@kition`; its packages are named as `@kition`'s, `<scope>/<kit>-<platform>`, `<scope>/<kit>` and `<scope>/kits` (the index), and only its packages are accepted |
 | `npm_config_registry`, `npm_config_userconfig` | npm's own settings, read as npm reads them ([the registries](#the-registries)) |
 | `KITION_KIT_<KIT>_BINARY` | A kit executable to use instead of the store's (development builds) |
-| `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` | Proxies for reading the index and downloading kits and editors (lowercase forms too) |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` | Proxies for reading the index and downloading kits and editors (lowercase forms too). `ALL_PROXY` comes first, and may name a SOCKS proxy (`socks5://127.0.0.1:1080`; `socks5h://` has the proxy look names up) |
 
 Downloads use HTTPS with the Mozilla root certificates built into `kition` (rustls); nothing
 depends on the system's TLS library.

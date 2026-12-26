@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-export-range-left-blank
+feature: sdk.editor.export
+intent: >-
+  An export of a range of pages with no range typed exported the whole document. It is not run: the
+  dialog stays open and asks for the pages, by the button and by Enter.
+layer: gate
+dimension: function
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useExport.test.tsx, -t, 'a range of pages left blank'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

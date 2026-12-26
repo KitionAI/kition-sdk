@@ -52,7 +52,7 @@ use kition_kit_process_protocol::ErrorReason;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use kition_kits::{FileWrite, KitError, KitManager};
+use kition_kits::{ExpectedVersion, FileWrite, KitError, KitManager};
 
 /// What the routes serve: the workspace's kits, the MCP connections that told themselves apart,
 /// and the kits' editor packages when the host has a store of them.
@@ -70,6 +70,9 @@ pub struct KitsState {
     /// The host's own secret: a `POST /mcp/kits` message that shows it (`Kition-Host-Token`) may
     /// ask for a system write (`origin: "system"` in `Kition-Mcp-Options`); none, no message may.
     pub host_token: Option<Arc<str>>,
+    /// How the agents' calls run (`--drafts`, `--guard`, `--require-basis`) when their message names
+    /// no option of its own in `Kition-Mcp-Options`.
+    pub call: kition_kits::tools::CallOptions,
     /// The machine's fonts, lent as `kits` lends them to its headless kits; none: it lends none.
     pub fonts: Option<Arc<kition_kit_host::HostFonts>>,
 }
@@ -77,7 +80,16 @@ pub struct KitsState {
 impl KitsState {
     pub fn new(kits: KitManager) -> Self {
         let fonts = kits.fonts().map(|source| Arc::new(kition_kit_host::HostFonts::new(source)));
-        Self { kits, mcp: Arc::default(), editors: None, data: None, documents: None, host_token: None, fonts }
+        Self {
+            kits,
+            mcp: Arc::default(),
+            editors: None,
+            data: None,
+            documents: None,
+            host_token: None,
+            call: kition_kits::tools::CallOptions::default(),
+            fonts,
+        }
     }
 
     /// Keeps the KDM states of the editors' documents in the workspace's document data, taking the
@@ -324,12 +336,6 @@ struct WriteFileQuery {
     expected: Option<String>,
 }
 
-/// The version stamp of the workspace file at `path` now, `None` when there is none.
-fn current_stamp(kits: &KitManager, path: &str) -> Option<String> {
-    let file = kits.resolve(path).ok()?;
-    std::fs::metadata(file).ok().filter(std::fs::Metadata::is_file).map(|metadata| kit_files::stamp(&metadata))
-}
-
 async fn write_file(
     State(state): State<KitsState>,
     _caller: RequireToken,
@@ -337,18 +343,15 @@ async fn write_file(
     body: axum::body::Bytes,
 ) -> ApiResult<Response> {
     let path = workspace_path(&query.path)?;
+    let expected = query.expected.as_deref().filter(|expected| !expected.is_empty());
     let write = match query.document.as_deref() {
-        Some(document) => FileWrite::Save { document: workspace_path(document)? },
+        Some(document) => {
+            FileWrite::Save { document: workspace_path(document)?, expected: expected.map(|stamp| ExpectedVersion { stamp, of: kit_files::stamp }) }
+        }
         None => FileWrite::New,
     };
-    if let Some(expected) = query.expected.as_deref().filter(|expected| !expected.is_empty())
-        && current_stamp(&state.kits, path).as_deref() != Some(expected)
-    {
-        return Err(ApiError::new(409, 40906, format!("`{path}` changed since the editor read it: reload it, or save elsewhere"))
-            .with_data(json!({ "reason": ErrorReason::FileConflict })));
-    }
-    state.kits.write_file(path, &body, write).map_err(app_error)?;
-    Ok(ok(json!({ "path": query.path, "bytes": body.len(), "version": current_stamp(&state.kits, path) })))
+    let written = state.kits.write_file(path, &body, write).map_err(app_error)?;
+    Ok(ok(json!({ "path": query.path, "bytes": body.len(), "version": kit_files::stamp(&written) })))
 }
 
 /// `GET /kits/editors`: each kit's editor package as an editor page needs it, with `base`, the
@@ -1136,6 +1139,10 @@ struct MergeDraftBody {
     /// is refused as `stale` when either moved since; changed comments are replaced only so.
     #[serde(default)]
     versions: Option<Value>,
+    /// The draft's `version` the comparison answered: the merge is refused as `stale` when the draft
+    /// changed since.
+    #[serde(default)]
+    version: Option<String>,
 }
 
 /// `POST /kits/drafts/merge`: writes the draft of `path` as the file; refused as `stale` (409)
@@ -1148,19 +1155,24 @@ async fn merge_draft(State(state): State<KitsState>, _caller: RequireToken, Json
             ApiError::new(400, 40003, "`versions` is `{ file, data }`, as a comparison answers it").with_data(json!({ "reason": "invalid" }))
         })?),
     };
-    let answer = kition_kits::drafts::merge(&state.kits, path, body.overwrite, reviewed.as_ref()).await.map_err(draft_error)?;
+    let answer = kition_kits::drafts::merge_version(&state.kits, path, body.version.as_deref(), body.overwrite, reviewed.as_ref())
+        .await
+        .map_err(draft_error)?;
     Ok(ok(answer))
 }
 
 #[derive(Deserialize)]
 struct DiscardDraftBody {
     path: String,
+    /// The draft's `version` the comparison answered, as for a merge.
+    #[serde(default)]
+    version: Option<String>,
 }
 
 /// `POST /kits/drafts/discard`: drops the draft of `path`; the file stays as it is.
 async fn discard_draft(State(state): State<KitsState>, _caller: RequireToken, JsonBody(body): JsonBody<DiscardDraftBody>) -> ApiResult<Response> {
     let path = workspace_path(&body.path)?;
-    let answer = kition_kits::drafts::discard(&state.kits, path).await.map_err(draft_error)?;
+    let answer = kition_kits::drafts::discard_version(&state.kits, path, body.version.as_deref()).await.map_err(draft_error)?;
     Ok(ok(answer))
 }
 

@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-export-blank-range-is-all
+feature: sdk.editor.export
+intent: >-
+  A range left blank was refused in a dialog that offers no other scope for the whole document, so
+  everything could not be exported without counting it. There blank means every page, and the dialog
+  asks for the range only where another scope is the whole document.
+layer: gate
+dimension: function
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useExport.test.tsx, -t, 'is every page where the dialog has no other scope for the whole document'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

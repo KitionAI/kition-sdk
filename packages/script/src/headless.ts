@@ -133,6 +133,11 @@ export type LaunchOptions = {
   kitsDir?: string
   /** Kit executables, each found with the `kit.json` above it that names it. */
   kits?: string[]
+  /**
+   * Folders whose fonts the kits are lent, before those installed on this machine: a document that
+   * names one is drawn and exported with it. Each must be there.
+   */
+  fonts?: string[]
   /** The `kition-kits` executable: `KITION_KITS` by default, else `kition-kits` on the PATH. */
   executable?: string
   /**
@@ -195,6 +200,7 @@ export class KitsService {
     const args = ['serve', '--workspace', workspace]
     if (options.kitsDir) args.push('--kits-dir', resolve(options.kitsDir))
     for (const kit of options.kits ?? []) args.push('--kit', resolve(kit))
+    for (const folder of options.fonts ?? []) args.push('--fonts', resolve(folder))
     const executable = options.executable ?? process.env.KITION_KITS ?? 'kition-kits'
     const child = spawn(executable, args, { env: { ...process.env, ...options.env }, stdio: ['pipe', 'pipe', options.stderr ?? 'ignore'] })
     // Why the service stopped, when it stopped before answering: its output may close first.

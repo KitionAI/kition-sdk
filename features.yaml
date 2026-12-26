@@ -9,7 +9,7 @@ features:
     priority: P1
     status: has
     paths: [crates/media/frame/**, crates/media/source/**, crates/media/sound/**, crates/media/playback/**, crates/media/videotoolbox/**, crates/media/assembly/**, crates/kition-cli/src/commands/media_native.rs, crates/media/codecs/**, crates/media/time/**, crates/media/audio-dsp/**, crates/media/dnx/**, crates/media/av1enc/**]
-    cases: [sdk.media.pipeline/offline-audio, sdk.media.pipeline/frame-conversion, sdk.media.pipeline/mix, sdk.media.pipeline/embedded, sdk.media.pipeline/finishing, sdk.media.pipeline/assembly, sdk.media.pipeline/movie-writer, sdk.media.pipeline/playback-clock, sdk.media.pipeline/presentation-clock, sdk.media.pipeline/soundtrack, sdk.media.pipeline/frame-cues, sdk.media.pipeline/roundtrip, sdk.media.pipeline/seek, sdk.media.pipeline/audio-time, sdk.media.pipeline/decode-within, sdk.media.pipeline/same-sound, regressions/issue-flac-in-a-film, regressions/issue-sound-header-claims, regressions/issue-opus-surround-order, regressions/issue-opus-webm-padding, regressions/issue-sound-sane-samples]
+    cases: [sdk.media.pipeline/offline-audio, sdk.media.pipeline/frame-conversion, sdk.media.pipeline/mix, sdk.media.pipeline/embedded, sdk.media.pipeline/finishing, sdk.media.pipeline/assembly, sdk.media.pipeline/movie-writer, sdk.media.pipeline/playback-clock, sdk.media.pipeline/presentation-clock, sdk.media.pipeline/soundtrack, sdk.media.pipeline/frame-cues, sdk.media.pipeline/roundtrip, sdk.media.pipeline/seek, sdk.media.pipeline/audio-time, sdk.media.pipeline/decode-within, sdk.media.pipeline/same-sound, regressions/issue-flac-in-a-film, regressions/issue-sound-header-claims, regressions/issue-opus-surround-order, regressions/issue-opus-webm-padding, regressions/issue-sound-sane-samples, regressions/issue-movie-cut-by-its-edit-list, regressions/issue-sound-out-of-place, regressions/issue-stills-and-recordings-as-they-are]
     since: "2026-12-13"
   - id: sdk.media.codecs
     title: Shared bitstream readers, codecs and media containers
@@ -192,8 +192,8 @@ features:
     dimension: [data-safety, function, performance]
     priority: P0
     status: has
-    paths: [crates/kition-kdm/src/store/**, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/read.rs, crates/kition-kdm/src/content.rs, crates/kition-kdm/src/ids.rs, crates/kition-kdm/tests/versions.rs, crates/kition-kdm/tests/large/**, crates/kition-kdm/tests/large_map_memory.rs, crates/kition-kdm/tests/large_objects_memory.rs, crates/kition-kdm/tests/large_documents.rs, crates/kition-kdm/src/tool_ids.rs, crates/kition-kdm/tests/reply_costs.rs, crates/kition-kdm/tests/write_costs.rs, crates/kition-kdm/examples/write_path.rs, crates/kition-kit/src/session/web.rs]
-    cases: [sdk.model.plain-store/ordered-changes, regressions/issue-kdm-undo-trimmed-log, regressions/issue-kdm-undo-tree-places, regressions/issue-kdm-import-schema-checks, regressions/issue-kdm-linear-costs, regressions/issue-kdm-undo-after-undo, regressions/issue-kdm-redo-order, regressions/issue-kdm-large-documents, regressions/issue-kdm-reply-costs, regressions/issue-kdm-write-path, regressions/issue-undo-group-over-log]
+    paths: [crates/kition-kdm/src/store/**, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/read.rs, crates/kition-kdm/src/content.rs, crates/kition-kdm/src/ids.rs, crates/kition-kdm/tests/versions.rs, crates/kition-kdm/tests/large/**, crates/kition-kdm/tests/large_map_memory.rs, crates/kition-kdm/tests/large_objects_memory.rs, crates/kition-kdm/tests/large_documents.rs, crates/kition-kdm/src/tool_ids.rs, crates/kition-kdm/tests/reply_costs.rs, crates/kition-kdm/tests/write_costs.rs, crates/kition-kdm/examples/write_path.rs, crates/kition-kit/src/session/web.rs, packages/kdm/src/store.ts, packages/kdm/test/cross-language.test.ts]
+    cases: [sdk.model.plain-store/ordered-changes, regressions/issue-kdm-undo-trimmed-log, regressions/issue-kdm-undo-tree-places, regressions/issue-kdm-import-schema-checks, regressions/issue-kdm-linear-costs, regressions/issue-kdm-undo-after-undo, regressions/issue-kdm-redo-order, regressions/issue-kdm-large-documents, regressions/issue-kdm-reply-costs, regressions/issue-kdm-write-path, regressions/issue-undo-group-over-log, regressions/issue-refused-import-reorders-tree]
     since: "2026-11-24"
   - id: sdk.model.undo-outcome
     title: An undo or a redo answers which steps it took off its stack, the steps passed over and the one taken back, each by its footprint
@@ -756,6 +756,8 @@ features:
     cases:
       - sdk.distribution.npm-registries/fallback
       - sdk.distribution.npm-registries/packages
+      - regressions/issue-registry-credentials
+      - regressions/issue-socks-proxy
     since: "2026-11-20"
   - id: sdk.docs.integration
     title: Deterministic agent integration reference from every kit command catalogue, with read-only stale-output checking
@@ -998,6 +1000,20 @@ features:
       - regressions/issue-checkfile-inflight
       - regressions/issue-changed-file-over-edits
     since: "2026-11-16"
+  - id: sdk.editor.engine-stopped
+    title: An engine that trapped is asked nothing more, and the editor offers to open the document again
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - packages/kit-editor/src/engine/engineStopped.ts
+      - packages/kit-editor/src/engine/engineStopped.test.ts
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+      - packages/kit-editor/src/engine/kitEngine.ts
+      - packages/kit-editor/src/frame/Autosave.tsx
+      - packages/kit-editor/src/frame/engineStopped.test.tsx
+    cases: [regressions/issue-engine-trap]
+    since: "2026-12-25"
   - id: sdk.agent.step-premises
     title: Run premises use the isolated state produced by preceding steps
     dimension: [function, data-safety]
@@ -1210,6 +1226,7 @@ features:
       - regressions/issue-refused-params-code
       - regressions/issue-failed-step-code
       - regressions/issue-one-error-a-call
+      - regressions/issue-run-kit-stopped
     since: "2026-11-16"
   - id: sdk.agent.call-context
     title: Every run step says what it acts on (`on`) and where (`at`, the run's `target`); the server sets the kit's editor state for the call and puts it back, so no call leaves hidden state behind
@@ -1570,6 +1587,7 @@ features:
       - crates/kition-kits/src/tools/journal.rs
       - crates/kition-kits/src/tools/guard.rs
       - packages/gateway-page/src/page/bridge.ts
+      - packages/kit-editor/src/useKitSession.test.tsx
     cases:
       - regressions/issue-agent-attachment-in-editor
       - regressions/issue-agent-batch-object-lease
@@ -1593,6 +1611,11 @@ features:
       - regressions/issue-listed-form-callers
       - regressions/issue-host-steps-check
       - regressions/issue-open-summary-is-the-kits
+      - regressions/issue-silent-window
+      - regressions/issue-autosave-inside-agent-run
+      - regressions/issue-draft-run-not-atomic
+      - regressions/issue-rollback-takes-an-earlier-step
+      - regressions/issue-autosave-held-by-a-hung-run
     since: "2026-11-16"
   - id: sdk.agent.required-params
     title: A kit that opts in publishes as required the parameters its notation leaves without a default and not optional; the gate refuses a call missing one with invalid-params naming it and where a value comes from; testing proves the opt-in both ways
@@ -1801,9 +1824,13 @@ features:
       - packages/embed/src/mount.ts
       - packages/embed/tsconfig.build.json
       - crates/kition-sync-protocol/src/messages.rs
+      - packages/sync/test/reconnect.test.ts
     cases:
       - regressions/issue-embed-types-open-token
       - sdk.collab.file-rooms/reference-server
+      - regressions/issue-catch-up-broken-off
+      - regressions/issue-catch-up-without-seq
+      - regressions/issue-catch-up-notes-every-change
     since: "2026-11-16"
   - id: sdk.collab.saves
     title: Co-edited rooms save through one state machine, one version per save with its authors
@@ -2204,6 +2231,7 @@ features:
       - packages/kit-editor/src/engine/refusal.ts
     cases:
       - regressions/issue-7
+      - regressions/issue-script-writes-next-document
     since: "2026-11-16"
   - id: sdk.embed.viewer
     title: One call previews many kinds of file read-only and without a toolbar, the kit picked by the file's name, and the page's assistant reads the document but cannot change it; the same kits list lets one mount open an editor or a viewer by the person's permissions (KitEmbed EM32)
@@ -2249,6 +2277,24 @@ features:
       - regressions/issue-viewer-read-commands
       - regressions/issue-viewer-shell-edits
     since: "2026-12-01"
+  - id: sdk.host.original-files
+    title: A person's file is kept as it was before Kition writes over it
+    dimension: [data-safety]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-document-store/src/originals.rs
+      - crates/kition-kits/src/originals.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kit-host/src/files.rs
+      - crates/kition-kits-http/tests/files.rs
+      - docs/standards/document-data.md
+    cases:
+      - regressions/issue-original-file-kept
+      - regressions/issue-change-while-saving
+      - regressions/issue-save-beside-another-program
+      - regressions/issue-space-around-name
+    since: "2026-12-25"
   - id: sdk.host.document-text
     title: Kits answer file.text with their words in reading order within a limit, so hosts index words outside the object model (KitText 1.0)
     dimension: [function, ai]
@@ -2376,6 +2422,8 @@ features:
     cases:
       - regressions/issue-kit-launch-environment
       - regressions/issue-kit-runtime-folder
+      - regressions/issue-home-folder-workspace
+      - regressions/issue-template-in-the-temporary-folder
     since: "2026-11-16"
   - id: sdk.security.kit-sandbox
     title: With --sandbox a kit process runs under the platform's sandbox, reaching its package, its private folder and no network
@@ -2611,9 +2659,16 @@ features:
       - packages/embed/src/documentData.ts
       - packages/embed/src/handlers.ts
       - packages/embed-server/src/server.ts
+      - packages/kit-editor/src/engine/useKitDocument.ts
+      - packages/kit-editor/src/engine/documentDataCommit.test.tsx
+      - packages/kit-editor/src/unkeptData.test.tsx
+      - packages/embed/test/embed111.test.ts
     cases:
       - sdk.host.comments-part/commit
       - regressions/issue-unreadable-kdm-state
+      - regressions/issue-document-data-counted-saved
+      - regressions/issue-unkept-data-asks-for-ever
+      - regressions/issue-new-document-data-refused-for-good
     since: "2026-12-18"
   - id: sdk.editor.comment-rights
     title: "One comment permission rule by the person's role (edit, comment, view), applied by the shared comment commands and offered alike by the panel, and mentions taken, checked and kept by comment.add, comment.reply and comment.edit (KitCommon CM-C12, CM-C13)"
@@ -2646,6 +2701,8 @@ features:
       - docs/sdk/cli.md
     cases:
       - sdk.cli.gateway/lifecycle
+      - regressions/issue-gateway-call-options
+      - regressions/issue-damaged-lockfile
     since: "2026-11-19"
   - id: sdk.agent.gateway-relay
     title: "kition mcp relays every message to a live gateway for the same canonical workspace, so an agent's call on a file open in an editor attached to the gateway runs in that editor; with no gateway it serves in its own process, takes over when the gateway stops and hands over when one starts; each relaying process is its own MCP connection and agent; a gateway of another kition version or gateway protocol is passed over, saying so; --no-relay turns it off"
@@ -2688,6 +2745,10 @@ features:
       - regressions/issue-grant-caller-path
       - regressions/issue-link-swap-read
       - regressions/issue-hidden-link-write
+      - regressions/issue-save-after-full-disk
+      - regressions/issue-refused-save-starts-again
+      - regressions/issue-save-whole
+      - regressions/issue-save-where-a-disk-cannot
     since: "2026-11-19"
   - id: sdk.gateway.editor-packages
     title: "A kit's editor package reaches the kit store and the gateway serves it: the kit index lists each version's npm package @kition/<kit> (ui: package, size, integrity) gathered from the registry; kition kit install and upgrade install it from the npm registries beside the headless kit (kits/<kit>/ui/<version>/), refused on any size, integrity or identity difference; kit list, kit info and doctor show it; the gateway installs it on a page's first use and serves it at /kits-ui/<kit>@<version>/ (types, immutable caching with an ETag, single ranges, no compression, nothing out of the package, the token, a page session or a signed URL), or a development build named with --kit-ui"
@@ -2751,6 +2812,7 @@ features:
     cases:
       - regressions/issue-agent-draft-in-editor
       - sdk.gateway.draft-review/e2e
+      - regressions/issue-draft-reviewed
     since: "2026-11-19"
   - id: sdk.cli.usage
     title: "kition's usage is grouped and short, each command and kit command prints its own --help, a mistyped command names the closest known one instead of the whole usage, and kition mcp without --workspace serves the folder it starts in and says so"
@@ -2914,6 +2976,9 @@ features:
     cases:
       - sdk.editor.files-by-hand/bytes-through-host
       - regressions/issue-host-export-reveal
+      - regressions/issue-picked-file-replaced
+      - regressions/issue-picked-file-no-version
+      - regressions/issue-refused-save-starts-again-in-a-page
     since: "2026-11-28"
   - id: sdk.editor.pdf-everything-by-hand
     title: "The editor keeps up with a hand on long paged documents: a click count goes on to a quadruple and a quintuple click and takes the system's own count; a scroll into pages not drawn yet moves at once over a placeholder; a command names what it changed after it ran; a context menu's submenu holds a colour grid"
@@ -3054,8 +3119,8 @@ features:
     dimension: [function]
     priority: P1
     status: has
-    paths: [packages/kit-editor/src/useExport.tsx, packages/kit-editor/src/host.ts, packages/kit-editor/src/fileMenu.ts, packages/kit-editor/src/frame/FileMenu.tsx, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/files.ts, packages/kit-ui-protocol/src/index.ts]
-    cases: [sdk.editor.export/dialog-and-notice, regressions/issue-empty-export-destination, sdk.editor.export/named-output-and-size, regressions/issue-export-format-fields, regressions/issue-export-scope-folder, regressions/issue-export-stopped-notice, regressions/issue-export-rows-one-icon]
+    paths: [packages/kit-editor/src/useExport.tsx, packages/kit-editor/src/host.ts, packages/kit-editor/src/fileMenu.ts, packages/kit-editor/src/frame/FileMenu.tsx, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/files.ts, packages/kit-ui-protocol/src/index.ts, packages/kit-editor/src/useExport.test.tsx]
+    cases: [sdk.editor.export/dialog-and-notice, regressions/issue-empty-export-destination, sdk.editor.export/named-output-and-size, regressions/issue-export-format-fields, regressions/issue-export-scope-folder, regressions/issue-export-stopped-notice, regressions/issue-export-rows-one-icon, regressions/issue-export-over-the-old-pick, regressions/issue-export-range-left-blank, regressions/issue-export-blank-range-is-all]
     since: "2026-12-01"
   - id: sdk.editor.comments
     title: "One comment anchor in the protocol and KDM, and the shared comments panel, threads and markers in every kit editor (KitCommon CM-C)"
@@ -3113,7 +3178,7 @@ features:
     priority: P0
     status: has
     paths: [crates/kition-fontbook/**, crates/kition-kit/src/fonts.rs, crates/kition-kit/src/lib.rs, crates/kition-kit-host/src/fonts.rs, crates/kition-kit-host/src/collection.rs, crates/kition-headless/src/lib.rs, crates/kition-headless/src/font_tests.rs, crates/kition-kits-http/src/fonts.rs, crates/kition-kits/src/cli.rs, packages/kit-host/src/hostFonts.ts, packages/kit-editor/src/engine/lentFonts.ts, packages/kit-editor/src/engine/kitEngine.worker.ts, docs/platform/kits/engine.md]
-    cases: [sdk.engine.lent-fonts/book, sdk.engine.lent-fonts/gateway, sdk.engine.lent-fonts/headless, sdk.engine.lent-fonts/host, sdk.engine.lent-fonts/page]
+    cases: [sdk.engine.lent-fonts/book, sdk.engine.lent-fonts/folders, sdk.engine.lent-fonts/gateway, sdk.engine.lent-fonts/headless, sdk.engine.lent-fonts/host, sdk.engine.lent-fonts/page]
     since: "2026-12-24"
 
   - id: sdk.engine.package-resources
@@ -3252,6 +3317,15 @@ features:
     cases: [sdk.office.stored-text/format]
     since: "2026-12-05"
 
+  - id: sdk.office.charts-in-parts
+    title: A chart part of an Office file is described, edited and bound to a workbook, and keeps what its description does not hold
+    dimension: [conversion, data-safety]
+    priority: P0
+    status: has
+    paths: [crates/kition-office-core/src/chart/codec.rs, crates/kition-office-core/src/chart/workbook.rs, crates/kition-office-core/src/chart/kept_data_tests.rs]
+    cases: [regressions/issue-chart-data-not-described]
+    since: "2026-12-25"
+
   - id: sdk.office.stored-chart
     title: One stored JSON form for a chart in the Office kits, with inline values or workbook references
     dimension: [conversion, data-safety]
@@ -3266,8 +3340,8 @@ features:
     dimension: [ai, robustness]
     priority: P1
     status: has
-    paths: [crates/kition-kits/src/tools.rs, crates/kition-kits/tests/unknown_arguments.rs, packages/embed/src/agent.ts, schemas/mcp-tools.schema.json, docs/platform/sets/agent.md]
-    cases: [sdk.agent.unknown-arguments/refused, sdk.agent.unknown-arguments/embed]
+    paths: [crates/kition-kits/src/tools.rs, crates/kition-kits/tests/unknown_arguments.rs, packages/embed/src/agent.ts, schemas/mcp-tools.schema.json, docs/platform/sets/agent.md, packages/embed/src/agentStep.ts, packages/embed/src/agentArgs.ts, packages/embed/test/agent.test.ts]
+    cases: [sdk.agent.unknown-arguments/refused, sdk.agent.unknown-arguments/embed, regressions/issue-malformed-arguments, regressions/issue-agent-step-loses-its-target, regressions/issue-agent-argument-values, regressions/issue-agent-step-null-members]
     since: "2026-12-22"
 
   - id: sdk.agent.late-launch
@@ -3504,7 +3578,7 @@ features:
       - packages/embed/test/embed111.test.ts
       - packages/kit-host/src/index.ts
       - packages/kit-dev-host/src/index.ts
-    cases: [sdk.template.embed/new-document, regressions/issue-template-first-save-mode, regressions/issue-template-first-save-comments, regressions/issue-template-gallery-embed]
+    cases: [sdk.template.embed/new-document, regressions/issue-template-first-save-mode, regressions/issue-template-first-save-comments, regressions/issue-template-gallery-embed, regressions/issue-new-document-edits-lost-at-first-save, regressions/issue-new-document-editor-stays-inert, regressions/issue-new-document-written-without-the-right, regressions/issue-new-document-holds-part-of-a-run]
     since: "2026-12-19"
 
   - id: sdk.template.dev-host

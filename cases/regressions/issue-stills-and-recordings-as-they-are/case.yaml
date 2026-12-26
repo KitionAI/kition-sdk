@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-stills-and-recordings-as-they-are
+feature: sdk.media.pipeline
+intent: >-
+  A photo taken with a phone held upright lay on its side, alone and in a sequence; a numbered picture whose name has
+  a letter of several bytes right before the number ended the program; an RF64 recording played the chunks after its
+  sound as noise, and a chunk of an impossible length was followed on a 32-bit build.
+layer: gate
+dimension: robustness
+source: { kind: issue, from: a review of the code before the first public release, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-source, filter: "a_photo_stands_as_its_camera_was_held" }
+  - cargo-test: { package: kition-media-source, filter: "numbered_names" }
+  - cargo-test: { package: kition-media-source, filter: "rf64_ends_where_its_samples_do" }
+  - cargo-test: { package: kition-media-source, filter: "a_chunk_of_an_impossible_length_is_left" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600

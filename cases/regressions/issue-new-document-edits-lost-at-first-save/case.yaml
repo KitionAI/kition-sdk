@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-new-document-edits-lost-at-first-save
+feature: sdk.template.embed
+intent: >-
+  After the first save of a new document the page opened the saved file in a new editor at once:
+  edits made while that save was on its way, and document data the save did not keep, were gone with
+  the old one. The old editor closes only when nothing is in it alone.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, 'what is in the new document alone when its first save ends'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

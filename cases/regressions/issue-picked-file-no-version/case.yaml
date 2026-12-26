@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-picked-file-no-version
+feature: sdk.editor.files-by-hand
+intent: >-
+  On a host whose writes answer no version, the second output to a file the person picked was
+  refused as changed by another program. A version that is not known is not compared.
+layer: gate
+dimension: function
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/files.test.ts, -t, 'writes an output again over the file the person picked on a host whose writes answer no version'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

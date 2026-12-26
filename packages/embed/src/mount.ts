@@ -63,9 +63,32 @@ export function commentRoleOf(name: string, kitId: string, manifest: object | un
 
 /**
  * How long, after a new document's first save, the editor waits for the kit to hand its document
- * data over to the new file (`host/kdmStateWrite`) before it opens the saved file again anyway.
+ * data over to the new file (`host/kdmStateWrite`) before it goes by what the kit says is unsaved.
  */
 export const HANDOVER_TIMEOUT_MS = 10_000
+/** How long the kit has to save by itself the edits made during a new document's first save, before the editor asks it to. */
+export const HANDOVER_RESAVE_MS = 2000
+/** How long the editor of a new document takes no input before it closes for the saved file: what was typed last is heard of by then. */
+export const HANDOVER_SETTLE_MS = 100
+/** How long the kit has then to say whether anything is unsaved, before the editor takes input again. */
+export const HANDOVER_ANSWER_MS = 1000
+
+/**
+ * How long an agent's call under way keeps the editor of a new document from saving by itself and from
+ * closing for the saved file: one that hangs keeps nothing from the file for good.
+ */
+export const HANDOVER_HOLD_MS = 120_000
+
+/** `promise`'s value; null when it has none after `ms`. */
+async function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const over = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)))
+  try {
+    return await Promise.race([promise, over])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /** A promise and the function that settles it, once. */
 function deferred() {
@@ -207,10 +230,45 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   const unsaved = () => file.id === ''
   // `kdmState/changed` of whichever frame is current, for the object model.
   const kdmStateListeners = new Set<(version: Uint8Array | null) => void>()
+  // How many other documents the editor opened (`files/openDocument`); a first save makes none. An
+  // object-model port belongs to the document it was made for.
+  let others = 0
   // Whether the open document has edits not saved yet, as the kit last reported.
   let dirty = false
-  // A new document's first save: settled once the kit handed its document data to the new file.
-  let handover = deferred()
+  // Whether the kit's document data went to the file a new document's first save made: null until
+  // its commit settled, false while one was refused.
+  let dataKept: boolean | null = null
+  // The kit reported something, or the editor closed: what `until` waits on looks again.
+  let stir = deferred()
+  let stirs = 0
+  const stirred = () => {
+    stirs += 1
+    stir.settle()
+    stir = deferred()
+  }
+  /** Waits until `holds`, at most `ms`. */
+  async function until(holds: () => boolean, ms?: number) {
+    let late = false
+    const timer = ms === undefined ? undefined : setTimeout(() => ((late = true), stirred()), ms)
+    while (!late && !holds()) await stir.promise
+    clearTimeout(timer)
+  }
+  // What the open editor may still have written: `document` is false once the person's right to
+  // change it went (a new document's first save asks for it), while the editor stays open.
+  let writes = { document: true }
+  // The agent's calls and the page's commands under way in the open editor, and the save the
+  // editor made by itself that they wait for: such a save holds no part of a run.
+  let calls = 0
+  let saving: Promise<unknown> = Promise.resolve()
+  /** Counts `call` as under way until it settles, for `HANDOVER_HOLD_MS` at most. */
+  const underWay = <T>(call: Promise<T>): Promise<T> => {
+    calls += 1
+    void within(call.catch(() => undefined), HANDOVER_HOLD_MS).then(() => {
+      calls -= 1
+      stirred()
+    })
+    return call
+  }
   let manifest: Promise<object | undefined> | null = null
   /** The comment role of a new document's format (`commentRoleOf`), from the kit package's `kit.json`, read once. */
   async function commentRole(name: string) {
@@ -236,7 +294,9 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     const template = unsaved() ? fresh : null
     const read = template ? { bytes: template.bytes.slice(0), version: null } : await storage.read(file.id)
     dirty = false
-    if (template) handover = deferred()
+    if (template) dataKept = null
+    const own = { document: true }
+    writes = own
     if (destroyed || abandon.signal.aborted) throw new Error('the editor was closed')
     version.current = read.version
     const sentTheme = theme
@@ -284,14 +344,19 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
           // `host/kdmStateWrite` commits it for the new file (`onHandedOver`).
           documentData,
           readOnly,
+          withdrawn: () => !own.document,
           version,
           onCreated: () => void firstSaved(),
-          onHandedOver: () => handover.settle(),
+          onHandedOver: (kept) => {
+            dataKept = kept
+            stirred()
+          },
           onSaved: (saved) => emit('saved', { version: saved }),
           // A viewer's document cannot change: what a kit reports while it is shown (a selection,
           // a scroll moving its revision) is no change of the document.
           onChanged: (change) => {
             dirty = change.dirty
+            stirred()
             if (openMode !== 'view') emit('changed', change)
           },
           onNotify: (notice) => emit('notify', notice),
@@ -354,7 +419,8 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   async function applyUi(target: KitConnection) {
     if (ui?.panels?.length) elements = await target.elements().catch(() => [])
     if (connection !== target) return
-    target.configure(kitUiConfig(ui, elements, personal) ?? {})
+    const config = kitUiConfig(ui, elements, personal) ?? {}
+    target.configure(writes.document ? config : { ...config, disable: [...(config.disable ?? []), 'action:save'] })
   }
 
   // The document's comment threads, read from the kit's KDM state while the page listens (`comments`,
@@ -403,33 +469,121 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   /**
    * After a new document's first save (EM35): it is a file now. The person's mode is asked with its
    * id, and the editor opens again on the saved file, so its document data is kept from here on.
+   * The editor that made the document closes only once nothing is in it alone: edits made since the
+   * save are saved too, and with document data that was not kept it stays, for as long as it takes.
+   * What the person may no longer change holds from the answer on: nothing more of that editor is
+   * written, and what it holds unsaved stays there to be copied.
    */
   async function firstSaved() {
-    if (destroyed) return
+    const from = connection
+    const shown = frame
+    const saved = file
+    if (destroyed || !from || !shown) return
+    /** Whether that editor closed meanwhile, or gave way to another new document. */
+    const gone = () => destroyed || connection !== from || file !== saved
+    const refused = () => dataKept === false
     // The comments written before the save (and the KDM state) go to the new file with the save's
-    // own `host/kdmStateWrite`; the editor that holds them is closed only once it came.
-    if (documentData && connection?.capabilities.includes(KDM_STATE_CAPABILITY)) {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      await Promise.race([handover.promise, new Promise<void>((resolve) => (timer = setTimeout(resolve, HANDOVER_TIMEOUT_MS)))])
-      clearTimeout(timer)
+    // own `host/kdmStateWrite`.
+    if (documentData && from.capabilities.includes(KDM_STATE_CAPABILITY)) {
+      await until(() => gone() || dataKept !== null, HANDOVER_TIMEOUT_MS)
+      await version.committing
     }
-    if (destroyed) return
-    fresh = null
+    if (gone()) return
     // The stricter of the page's own mode and the one it answers for the new file. When that
     // cannot be asked, the person writes nothing more: the file opens read-only, and they hear why.
+    let next: PermissionMode = 'view'
+    let unknown = false
     try {
-      mode = strictestMode(options.permissions?.mode, options.identity?.permissions ? (await options.identity.permissions(file.id))?.mode : undefined)
+      next = strictestMode(options.permissions?.mode, options.identity?.permissions ? (await options.identity.permissions(saved.id))?.mode : undefined)
     } catch (error) {
       console.error('[kition-embed] could not ask what the person may do with the saved document', error)
-      mode = 'view'
-      emit('notify', { level: 'error', message: 'The document is saved, but what you may do with it could not be checked: it is open read-only.' })
+      unknown = true
     }
-    if (storage.lend) lend = lendLocation(await Promise.resolve().then(() => storage.lend!(file.id)).catch(() => null))
-    if (destroyed || (!documentData && mode === 'edit')) return
-    connection?.close()
-    connection = null
-    dropFrame()
-    await reopen(() => open(mode).catch((error) => console.error('[kition-embed] could not open the saved document again', error)))
+    if (gone()) return
+    if (next !== 'edit') {
+      mode = next
+      writes.document = false
+      void applyUi(from)
+    }
+    if (storage.lend) lend = lendLocation(await Promise.resolve().then(() => storage.lend!(saved.id)).catch(() => null))
+    if (gone()) return
+    // Nothing to open again for: it goes on as the file's editor.
+    if (!documentData && next === 'edit') {
+      fresh = null
+      mode = next
+      return
+    }
+    /** The kit's answer that did not come in time: until it does, nothing more is asked. */
+    let late = null as Promise<unknown> | null
+    // A kit that refuses to answer is taken at its last report, and one that says nothing in time as having edits.
+    const unsavedEdits = async () => {
+      const asked = from.state().catch(() => ({ dirty }))
+      const state = await within(asked, HANDOVER_ANSWER_MS)
+      if (!state) late = asked
+      return state?.dirty ?? true
+    }
+    /** Closes that editor and opens the saved file, unless an edit still on its way arrived: then it goes on. */
+    const handOver = async () => {
+      if (calls) return
+      const focused = document.activeElement === shown
+      shown.inert = true
+      await new Promise((resolve) => setTimeout(resolve, HANDOVER_SETTLE_MS))
+      if (gone()) return
+      if (refused() || (await unsavedEdits())) {
+        shown.inert = false
+        if (focused) {
+          shown.focus()
+          from.focus()
+        }
+        return
+      }
+      if (gone()) return
+      fresh = null
+      mode = next
+      if (unknown) emit('notify', { level: 'error', message: 'The document is saved, but what you may do with it could not be checked: it is open read-only.' })
+      from.close()
+      connection = null
+      dropFrame()
+      await open(mode).catch((error) => console.error('[kition-embed] could not open the saved document again', error))
+    }
+    let told = false
+    while (!gone()) {
+      const heard = stirs
+      if (late) {
+        await late
+        late = null
+        continue
+      }
+      if (calls) {
+        await until(() => gone() || !calls)
+        continue
+      }
+      if (!refused() && !(await unsavedEdits())) {
+        await reopen(handOver)
+        continue
+      }
+      if (gone() || late) continue
+      if (!writes.document) {
+        if (!told) emit('notify', { level: 'warning', message: `The document is saved, but ${unknown ? 'what you may do with it could not be checked' : 'you may no longer change it'}. What is not saved stays in this editor and is not saved any more: copy what you need before closing it.` })
+        told = true
+        await until(() => gone() || stirs !== heard)
+      } else if (refused()) {
+        if (!told) emit('notify', { level: 'warning', message: 'The document is saved, but its comments and history were not kept. They are in this editor until a save keeps them: save again before closing it.' })
+        told = true
+        await until(() => gone() || !refused())
+      } else {
+        // The kit reports its document saved a moment after the commit, or saves the newer edits by itself.
+        await until(() => gone() || !dirty, HANDOVER_RESAVE_MS)
+        await version.committing
+        if (gone() || refused() || !(await unsavedEdits()) || late || calls) continue
+        const before = stirs
+        const saved = from.save().catch(() => ({ saved: false }))
+        saving = within(saved, HANDOVER_HOLD_MS)
+        const { saved: whole } = await saved
+        // Edits made meanwhile, or a save the storage refused: the kit's next report says when to look again.
+        if (!whole) await until(() => gone() || stirs !== before)
+      }
+    }
   }
 
   // The editor opening again (after a first save, or on a new document from the gallery): calls
@@ -458,10 +612,12 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     if (destroyed) return false
     fresh = { name: made.name, bytes: made.bytes.slice().buffer as ArrayBuffer, template: false }
     file = { id: '', name: made.name }
+    others += 1
+    stirred()
     // Until its first save the person edits the new document (EM35); its file has no version yet.
     mode = 'edit'
     lend = undefined
-    Object.assign(version, { current: null, saving: undefined, written: null, known: null, data: undefined })
+    Object.assign(version, { current: null, saving: undefined, written: null, known: null, data: undefined, unread: undefined })
     // After the kit heard its answer: then its frame gives way to the new document's.
     void reopen(async () => {
       await new Promise((resolve) => setTimeout(resolve))
@@ -574,7 +730,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         // takes the parameters its tools list, as from the agent and on a closed file.
         const origin = runOptions?.origin ? { origin: runOptions.origin, form: 'published' as const, ...(runOptions.originLabel != null ? { originLabel: runOptions.originLabel } : {}) } : null
         const connection = await opened()
-        const result = await (origin ? connection.ai.run(steps, save, origin) : connection.ai.run(steps, save))
+        const result = await underWay(origin ? connection.ai.run(steps, save, origin) : connection.ai.run(steps, save))
         return result.completed[0] ?? { command: id, changed: false, result: null }
       },
     },
@@ -603,6 +759,11 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       agentLabel = portOptions?.label ?? agentLabel
       const port = createAgentPort({ kitId: kit.id, path: () => file.name, opened, editable: () => mode === 'edit', version: EMBED_VERSION, schema: kitSchema }, { ...portOptions, principal: mergePrincipal() })
       ports.add(port)
+      const handle = port.handle
+      port.handle = async (message) => {
+        await saving
+        return underWay(handle(message))
+      }
       const close = port.close
       port.close = () => {
         close()
@@ -616,27 +777,39 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       return new Uint8Array(await current.kdmState.version())
     },
     modelPort: (): EmbedModelPort => {
+      const madeFor = others
+      /** The open editor, while it holds the document this port was made for: a script's edits never go into another. */
+      const holding = async () => {
+        const current = await opened()
+        if (others !== madeFor) throw new Error(`the document this was opened for is no longer open in this editor: ${file.name} is. Nothing was run; open that one with document()`)
+        return current
+      }
       // The kit answers the object model itself when the editor open now lists `model`.
       const answering = async () => {
-        const current = await opened()
+        const current = await holding()
         if (!current.capabilities.includes('model')) throw new Error(`the ${kit.id} editor does not answer the object model (capability model)`)
         return current
       }
       return {
         kitId: kit.id,
-        commands: async () => (await (await opened()).ai.commands('')) as EmbedCommand[],
+        commands: async () => (await (await holding()).ai.commands('')) as EmbedCommand[],
         // What the object model's documents hear from this editor (`@kition/script` `doc.on`).
         events: ['saved', 'conflict'],
         on: (event, listener) => {
-          const heard = listener as (value: unknown) => void
+          const heard = (value: unknown) => {
+            if (others === madeFor) (listener as (value: unknown) => void)(value)
+          }
           if (event === 'saved') return on('saved', ({ version }) => heard({ version }))
           if (event === 'conflict') return on('conflict', (error) => heard({ message: error.message }))
           return () => undefined
         },
         onChanged: (listener) => {
-          kdmStateListeners.add(listener)
+          const heard = (version: Uint8Array | null) => {
+            if (others === madeFor) listener(version)
+          }
+          kdmStateListeners.add(heard)
           return () => {
-            kdmStateListeners.delete(listener)
+            kdmStateListeners.delete(heard)
           }
         },
         model: {
@@ -650,10 +823,11 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     },
     document: async (typings, documentOptions) => {
       if (!typings?.schema || typings.id !== kit.id) throw new Error(`document() takes ${kit.id}'s typings, not ${typings?.id ?? 'none'}`)
+      const port = editor.modelPort()
       await opened()
       // `@kition/script`'s object model, loaded (and bundled) only for this call.
       const { openDocument } = await import('../../script/src/document')
-      return openDocument(editor.modelPort(), { schema: typings.schema, ...(documentOptions?.origin ? { origin: documentOptions.origin } : {}) })
+      return openDocument(port, { schema: typings.schema, ...(documentOptions?.origin ? { origin: documentOptions.origin } : {}) })
     },
     configure: (next) => {
       ui = next
@@ -671,6 +845,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       ports.clear()
       connection?.close()
       connection = null
+      stirred()
       dropFrame()
       listeners.clear()
       kdmStateListeners.clear()

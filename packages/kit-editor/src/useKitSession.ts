@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DATA_CONFLICT_CAPABILITY, isArrayBuffer, HOST_ORIGIN_LABEL, INVALID_PARAMS_REASON, KitRpcError, LEASE_HELD_REASON, ORIGIN_LABEL, OUTPUT_CHUNK_BYTES, type AiRunParams, type DocumentChangeBy, type KitLease } from '@kition/kit-ui-protocol'
 import type { Origin } from '@kition/kdm'
 import type { HostConnection } from './host'
-import { type KitAgentState, type KitCallContext, KitEngine, type KitEngineInfo } from './engine/kitEngine'
+import { type KitAgentState, type KitCallContext, KitEngine, type KitEngineInfo, type KitModelChanges } from './engine/kitEngine'
 import type { KitCommand, KitModuleManifest } from './engine/kitModule'
 import { isFileChangedError, useKitDocument, type KitDocumentOptions, type KitRunOptions } from './engine/useKitDocument'
 import type { RasterRect } from './engine/rasterViewport'
@@ -20,6 +20,7 @@ import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, 
 import { KitDraft, previewPng } from './engine/kitDraft'
 import type { DraftOrigin, DraftSummary } from '@kition/kit-ui-protocol'
 import { useResourceNotices } from './resourceNotices'
+import { useEngineStopped } from './engine/useEngineStopped'
 import { kitLeases, notifyLeaseRefusal, type KitLeases, type LeaseOptions, type LeaseOutcome } from './lease'
 import { KIT_UI_CATALOGS } from './editor'
 import { createStrings } from './strings'
@@ -188,11 +189,21 @@ async function namedSince(engine: KitEngine, name: string | null): Promise<strin
   }
 }
 
+/** How long an agent's run under way holds the document's own saves (autosave): one that hangs keeps none from the file for good. */
+export const AUTOSAVE_HOLD_MS = 120_000
+
 /** The commands that take back or bring back edits: a run that ran one is not undone by counting steps. */
 const UNDO_OR_REDO = new Set(['edit.undo', 'edit.redo'])
 
 /** The agent's undo (KitModel M12a): takes back the agents' last step, never the person's. */
 const AGENT_UNDO = { scope: 'agent' }
+
+/** Whether a change set holds no change; null for an answer that is no change set this reads (its members are lists and maps). */
+function holdsNothing({ changes }: KitModelChanges): boolean | null {
+  const members = Object.values(changes ?? {}) as unknown[]
+  if (!members.length || members.some((member) => !member || typeof member !== 'object')) return null
+  return members.every((member) => Object.keys(member as object).length === 0)
+}
 
 /** The error a step with a `context` answers on an engine that keeps no editor state of the agent's own. */
 function noAgentState(command: string, step: number) {
@@ -337,7 +348,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   // The host hears of the engine's changes, keyed on its revision and saved state, not on the
   // editor's own refreshes (a view-only command refreshes the editor without changing the document).
   const revision = doc?.info.revision ?? null
-  const dirty = (doc?.info.dirty ?? false) || session.held === true
+  const dirty = (doc?.info.dirty ?? false) || session.held === true || session.dataUnkept === true
   const latest = useRef(session)
   latest.current = session
 
@@ -413,14 +424,51 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   latestOptions.current = options
   const strings = useMemo(() => createStrings(KIT_UI_CATALOGS, host.init.locale), [host])
   useResourceNotices(doc instanceof KitEngine ? doc : null, strings)
+  const stopped = useEngineStopped(doc instanceof KitEngine ? doc : null)
   // A kit that leases agent steps hears the document's leases from the start, so a step knows
   // who holds what before its first acquire.
   const leasesAgent = options.agentLeaseScope != null
   useEffect(() => {
     if (leasesAgent) kitLeases(host)
   }, [host, leasesAgent])
-  /** The agent runs on the live document, one at a time: the last one queued. */
+  /** The agent runs on the live document and its own saves, one at a time: the last one queued. */
   const agentRuns = useRef<Promise<void>>(Promise.resolve())
+  /** When the one under way began; `null` when none is. */
+  const runBegan = useRef<number | null>(null)
+  /** Runs one agent run on the live document at a time, so a run's rollback never meets another's steps. */
+  const oneAgentRun = useCallback(<R,>(call: () => Promise<R>): Promise<R> => {
+    const next = agentRuns.current.then(() => {
+      runBegan.current = Date.now()
+      return call()
+    })
+    const ended = () => void (runBegan.current = null)
+    agentRuns.current = next.then(ended, ended)
+    return next
+  }, [])
+  /**
+   * The document's save. One nobody asked for (`auto`) takes its turn among the agent's runs, so the
+   * file never holds part of a run that is taken back after: it saves what is there once the run
+   * ended, when an edit is still unsaved. A run under way for `AUTOSAVE_HOLD_MS` holds it no more:
+   * it saves what is there, and again in its turn when that left an edit unsaved. A save the person
+   * asked for is made at once.
+   */
+  const save = useCallback<typeof session.save>(async (options) => {
+    if (!options?.auto) return latest.current.save(options)
+    const unsaved = async () => (latest.current.doc?.info.dirty ? latest.current.save(options) : latest.current.dataUnkept !== true)
+    return new Promise((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const wait = () => {
+        const left = (runBegan.current ?? Date.now()) + AUTOSAVE_HOLD_MS - Date.now()
+        if (left > 0) timer = setTimeout(wait, left)
+        else unsaved().then(resolve, reject)
+      }
+      oneAgentRun(() => {
+        clearTimeout(timer)
+        return unsaved()
+      }).then(resolve, reject)
+      wait()
+    })
+  }, [oneAgentRun])
   /** Who the `ai/run` or draft merge under way runs as. */
   const running = useRef<KitEditedBy | null>(null)
   /** Who made the change that left the document at `revision`, until the person edits again. */
@@ -531,12 +579,14 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     const { peer } = host
     peer.handle('document/state', () => {
       const open = latest.current.doc
-      return { dirty: (open?.info.dirty ?? false) || latest.current.held === true, revision: open?.info.revision ?? 0, title: host.init.document.name }
+      return { dirty: (open?.info.dirty ?? false) || latest.current.held === true || latest.current.dataUnkept === true, revision: open?.info.revision ?? 0, title: host.init.document.name }
     })
     peer.handle('document/save', async () => {
-      if (readOnly) throw new KitRpcError(-32000, 'the document is read-only', { reason: READ_ONLY_REASON })
-      await latest.current.save()
-      return { saved: !(latest.current.doc?.info.dirty ?? true) && latest.current.held !== true, version: null }
+      // Of a commenter's document, the comments a write did not keep are all there is to save.
+      if (readOnly && latest.current.dataUnkept !== true) throw new KitRpcError(-32000, 'the document is read-only', { reason: READ_ONLY_REASON })
+      const kept = (await latest.current.save()) !== false
+      if (readOnly) return { saved: kept, version: null }
+      return { saved: kept && !(latest.current.doc?.info.dirty ?? true) && latest.current.held !== true, version: null }
     })
     const opened = () => {
       const open = latest.current.doc
@@ -544,11 +594,13 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       return open
     }
     const draft = draftRef.current!
-    /** The draft's engine for an `ai/*` call with `draft: true`; a read-only document has none. */
-    const draftEngine = (create: boolean) => {
+    /** An agent's writes on the draft's engine for a call with `draft: true`, whole before the next call on it (`KitDraft.work`); a read-only document has none. */
+    const onDraftEngine = <R,>(create: boolean, call: (engine: KitEngine) => Promise<R>) => {
       if (readOnly) throw new KitRpcError(-32000, 'a draft is not allowed: the document is read-only', { reason: READ_ONLY_REASON })
-      return draft.engine(create)
+      return draft.work(create, call)
     }
+    /** The draft's engine for an `ai/*` read with `draft: true`. */
+    const draftEngine = (create: boolean) => onDraftEngine(create, async (engine) => engine)
     /** The person's catalogue as the menus hold it (loaded once per engine). */
     const personCatalogue = async () => {
       await menusFor(opened())
@@ -663,11 +715,19 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           throw new KitRpcError(error.code, error.message, resultsInSeconds(error.data, timed))
         }
       }
-      // On the draft: the live document, its undo history, and its file are left alone.
-      if (onDraft === true) return inSeconds(runOnDraft(await draftEngine(true), given, agentOrigin(), names))
       // A context the engine cannot set apart from the person's state is refused, never ignored.
-      const contextless = open.info.context === true ? -1 : given.findIndex((step) => step.context != null)
-      if (contextless >= 0) throw noAgentState(given[contextless].command, contextless)
+      const refuseContext = (engine: KitEngine) => {
+        const contextless = engine.info.context === true ? -1 : given.findIndex((step) => step.context != null)
+        if (contextless >= 0) throw noAgentState(given[contextless].command, contextless)
+      }
+      // On the draft: the live document, its undo history, and its file are left alone.
+      if (onDraft === true) {
+        return inSeconds(onDraftEngine(true, async (engine) => {
+          refuseContext(engine)
+          return runOnDraft(engine, given, agentOrigin(), names)
+        }))
+      }
+      refuseContext(open)
       return inSeconds(oneAgentRun(() => runLive(open, given, save, by, names, published)))
     })
     /**
@@ -689,9 +749,21 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       // step runs in it with its context, and the person's selection, part and time stay put.
       const own: KitAgentState | null = open.info.context === true ? { state: null } : null
       const options = (set: KitCallContext | null): KitRunOptions => ({ ...(skipUnchanged ? { skipUnchangedPaint: true } : {}), origin, ...(published ? { published: true } : {}), ...(own ? { agent: { state: own, set } } : {}) })
+      const taking = (command: string) => (step: number) => leasedStep(open, command, AGENT_UNDO, step, () => run(command, AGENT_UNDO, null, options(null)), by)
+      const place: RolledBackIn = {
+        what: 'document',
+        undo: taking('edit.undo'),
+        redo: taking('edit.redo'),
+        before: null,
+        version: () => latest.current.model.version(),
+        changes: (since) => latest.current.model.changes(since),
+      }
       running.current = by
       try {
         await dropOutputs(open)
+        const begun = open.info.revision
+        // Of a document that keeps its KDM state already: making one for this alone is dear.
+        if (by.by === 'agent' && open.info.changes === true && open.info.kdmState) place.before = await place.version().catch(() => null)
         for (const [index, given] of steps.entries()) {
           let before = open.info.revision
           let result: string | null
@@ -703,7 +775,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
             if (!(error instanceof StepNameError)) throw error
             const failure = nameRefusal(error, given.command)
             if (by.by === 'system') throw failure
-            throw await rolledBackRun(open, completed, failure, { command: given.command, step: index }, track, options(null), by)
+            throw await rolledBackRun(open, completed, failure, { command: given.command, step: index }, track, place)
           }
           const name = names[index] ?? null
           const since = await namedSince(open, name)
@@ -713,6 +785,8 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
               // Read once the step's lease is held: what changed while it was asked for is not the step's.
               before = open.info.revision
               if (track.last !== null && before !== track.last) track.meanwhile = true
+              // Edited since the version was asked for: it may not be the one the run began at.
+              if (track.last === null && before !== begun) place.before = null
               // A read (the catalog's `mutates: false`; Undo and Redo always count as edits) that
               // changed nothing refreshes nothing: the person's selection and find matches, kept
               // per change, stay as they are.
@@ -732,7 +806,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
                   : stepFailure(error, step.command, index)
             // A host's change is no undo step of anyone's: there is nothing to take it back with.
             if (by.by === 'system') throw failure
-            throw await rolledBackRun(open, completed, failure, { command: step.command, step: index }, track, options(null), by)
+            throw await rolledBackRun(open, completed, failure, { command: step.command, step: index }, track, place)
           }
           let parsed: unknown = result
           try {
@@ -754,14 +828,15 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       }
       if (completed.some((step) => step.changed)) edited(by, open.info.revision)
       const saveAllowed = !readOnly && !uiState(host.ui.get(), 'action:save').denied
+      let kept = latest.current.dataUnkept !== true
       if (save && saveAllowed && open.info.dirty) {
         try {
-          await latest.current.save({ auto: true })
+          kept = (await latest.current.save({ auto: true })) !== false
         } catch (error) {
-          throw await unsavedRun(open, completed, error, track, options(null), by)
+          throw await unsavedRun(open, completed, error, track, place, by)
         }
       }
-      return open.agentReply({ completed, saved: save && saveAllowed && !open.info.dirty })
+      return open.agentReply({ completed, saved: save && saveAllowed && !open.info.dirty && kept })
     }
     /**
      * The failure of a run whose steps all ran and whose save failed (KHP A53). When the file changed
@@ -769,23 +844,39 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
      * other failure the file may hold them already: they stay, and the answer says so (`savedUnknown`).
      * No step failed, so none is named.
      */
-    const unsavedRun = async (open: KitEngine, completed: RunStep[], error: unknown, track: { last: number | null; meanwhile: boolean }, undoOptions: KitRunOptions, by: KitEditedBy) => {
+    const unsavedRun = async (open: KitEngine, completed: RunStep[], error: unknown, track: { last: number | null; meanwhile: boolean }, place: RolledBackIn, by: KitEditedBy) => {
       const failure = new KitRpcError(error instanceof KitRpcError ? error.code : -32000, `the steps ran, but the document could not be saved: ${errorText(error)}`, error instanceof KitRpcError ? error.data : undefined)
       // A host's change is no undo step of anyone's: there is nothing to take it back with.
-      if (isFileChangedError(error) && by.by !== 'system') return rolledBackRun(open, completed, failure, null, track, undoOptions, by)
+      if (isFileChangedError(error) && by.by !== 'system') return rolledBackRun(open, completed, failure, null, track, place)
       const fields = failure.data && typeof failure.data === 'object' ? failure.data : {}
       return new KitRpcError(failure.code, `${failure.message} The ${completed.length} step(s) stay in the open document, and the file may hold them or not: inspect it before going on.`, { ...fields, completed, savedUnknown: true })
     }
     /**
-     * Puts the live document back after the agent's step `failed` failed (KHP A53; `null`: the steps ran and
+     * What a failed run is taken back in: the document or the agent's draft, the agent's undo and
+     * redo there (for the step at `step`), and what tells whether it is back: the KDM state's version
+     * `before` the run (null: the engine cannot say), its version now, and its changes since one.
+     */
+    type RolledBackIn = {
+      what: 'document' | 'draft'
+      undo: (step: number) => Promise<unknown>
+      redo: (step: number) => Promise<unknown>
+      before: string | null
+      version: () => Promise<string>
+      changes: (since: string) => Promise<KitModelChanges>
+    }
+    /**
+     * Puts the document or the draft back after the agent's step `failed` failed (KHP A53; `null`: the steps ran and
      * the save failed): each earlier
      * step that changed it is undone in the agent's undo scope, newest first, so the person's own
-     * edits stay. Answers the failure to throw, its `data` saying what happened: `completed` empty
+     * edits stay. A kit may keep several steps as one undo step, or join a step to an earlier
+     * run's: the undos stop where the document is as it was before the run, and those that did not
+     * bring it there are redone. Answers the failure to throw, its `data` saying what happened: `completed` empty
      * and the steps in `rolledBack`; `editedMeanwhile` when someone else edited the document while
-     * the run was under way, so it is not simply as it was; and, when the steps cannot all be
-     * taken back, the steps that stay in `completed` and why in the message.
+     * the run was under way, so it is not simply as it was; when the steps cannot all be
+     * taken back, the steps that stay in `completed` and why in the message; and neither list when
+     * which of them stay is not known.
      */
-    const rolledBackRun = async (open: KitEngine, done: RunStep[], failure: Error, failed: { command: string; step: number } | null, track: { last: number | null; meanwhile: boolean }, undoOptions: KitRunOptions, by: KitEditedBy) => {
+    const rolledBackRun = async (open: KitEngine, done: RunStep[], failure: Error, failed: { command: string; step: number } | null, track: { last: number | null; meanwhile: boolean }, { what, undo, redo, before: began, version, changes }: RolledBackIn) => {
       const fields = failure instanceof KitRpcError && failure.data && typeof failure.data === 'object' ? (failure.data as Record<string, unknown>) : {}
       const code = failure instanceof KitRpcError ? failure.code : -32000
       const answer = (sentence: string, stay: RunStep[], undone: RunStep[] | null) => {
@@ -794,19 +885,29 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         return new KitRpcError(code, `${failure.message}${sentence}`, data)
       }
       const changed = done.filter((step) => step.changed).length
-      const cannot = (why: string) => answer(` The ${done.length} step(s) before it could not be rolled back (${why}): they stay in the document; undo them (\`edit.undo\`) or keep them.`, done, null)
+      const cannot = (why: string) => answer(` The ${done.length} step(s) before it could not be rolled back (${why}): they stay in the ${what}; undo them (\`edit.undo\`) or keep them.`, done, null)
+      const taken = () => answer(` The ${done.length} step(s) before it were rolled back: the ${what} is as it was before the run.`, [], done)
+      const unknown = (why: string) =>
+        new KitRpcError(code, `${failure.message} Whether the ${done.length} step(s) before it stay in the ${what} is not known (${why}), and an edit made before the run may be gone. Inspect the ${what} before going on.`, { ...fields, ...failed })
+      /** Whether the document is as it was at the version `then`; null when that cannot be told. */
+      const isAt = async (then: string | null) => (then === null ? null : changes(then).then(holdsNothing, () => null))
       if (track.last !== null && open.info.revision !== track.last) track.meanwhile = true
-      if (changed === 0) return answer(done.length ? ` The ${done.length} step(s) before it were rolled back: the document is as it was before the run.` : '', [], done)
+      if (changed === 0) return answer(done.length ? ` The ${done.length} step(s) before it were rolled back: the ${what} is as it was before the run.` : '', [], done)
       if (done.some((step) => UNDO_OR_REDO.has(step.command))) return cannot('the steps undid or redid edits themselves')
       // Without its own undo scope, the engine's undo takes back the last edit whoever made it.
       if (track.meanwhile && open.info.origins !== true) return cannot("someone else edited the document while the run was under way, and this kit's engine cannot take back the agent's steps alone: it does not run commands as an origin")
+      const at = failed?.step ?? done.length - 1
+      /** The version the steps left: what the undos are redone to when they do not bring the document back. */
+      const ran = began === null ? null : await version().catch(() => null)
+      // A step may move the revision and leave no undo step behind: what is back already is not undone.
+      let back = await isAt(began)
       let undone = 0
       let why = ''
-      while (undone < changed) {
+      while (back !== true && undone < changed) {
         const before = open.info.revision
         if (track.last !== null && before !== track.last) track.meanwhile = true
         try {
-          await leasedStep(open, 'edit.undo', AGENT_UNDO, failed?.step ?? done.length - 1, () => run('edit.undo', AGENT_UNDO, null, undoOptions), by)
+          await undo(at)
         } catch (error) {
           why = errorText(error)
           break
@@ -817,14 +918,29 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         }
         undone += 1
         track.last = open.info.revision
+        back = await isAt(began)
+      }
+      if (back === true) {
+        track.meanwhile = false
+        return taken()
       }
       if (undone === 0) return cannot(why)
+      if (back === null && what === 'draft') return unknown("this kit's engine cannot say what changed")
+      if (back === false && !(track.meanwhile && what === 'document')) {
+        for (let left = undone; left > 0; left -= 1) {
+          const before = open.info.revision
+          await redo(at).catch(() => undefined)
+          if (open.info.revision === before) break
+        }
+        why ||= 'the kit undoes them together with an earlier edit'
+        return (await isAt(ran)) === true ? cannot(why) : unknown(why)
+      }
       if (undone < changed) {
         // The newest steps were undone: the earlier ones up to the last step still standing stay.
         let left = changed - undone
         let cut = 0
         while (left > 0) if (done[cut++].changed) left -= 1
-        return answer(` Only ${undone} of the ${changed} step(s) that changed the document could be rolled back (${why}): the first ${cut} step(s) stay in the document.`, done.slice(0, cut), done.slice(cut))
+        return answer(` Only ${undone} of the ${changed} step(s) that changed the document could be rolled back (${why}): the first ${cut} step(s) stay in the ${what}.`, done.slice(0, cut), done.slice(cut))
       }
       if (track.meanwhile) {
         return answer(
@@ -833,16 +949,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           done,
         )
       }
-      return answer(` The ${done.length} step(s) before it were rolled back: the document is as it was before the run.`, [], done)
-    }
-    /** Runs one agent run on the live document at a time, so a run's rollback never meets another's steps. */
-    const oneAgentRun = <R,>(call: () => Promise<R>): Promise<R> => {
-      const next = agentRuns.current.then(call, call)
-      agentRuns.current = next.then(
-        () => undefined,
-        () => undefined,
-      )
-      return next
+      return taken()
     }
     /** What the engine runs for an agent's `command`: its params, their attachments kept by the host (`agentAttachments`). */
     const keptParams = (command: string, params: Record<string, unknown> | undefined, engine: KitEngine) =>
@@ -955,52 +1062,59 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       })
     }
     peer.handle('ai/preview', async ({ maxSize, draft: onDraft }) => ({ png: await previewPng(onDraft === true ? await draftEngine(false) : opened(), maxSize) }))
-    /** Runs the agent's steps on the draft's engine, as `ai/run` runs them on the document. */
+    /** Runs the agent's steps on the draft's engine, as `ai/run` runs them on the document: whole, or taken back when one fails. */
     const runOnDraft = async (engine: KitEngine, steps: Array<{ command: string; params?: Record<string, unknown>; as?: string; context?: KitCallContext | null }>, origin: Origin, names: Array<string | null>) => {
       // The call's own editor state, as on the document: what a step selected or copied is gone after it.
       const own: KitAgentState | null = engine.info.context === true ? { state: null } : null
+      const agent = (set: KitCallContext | null) => (own ? [{ state: own, set }] : [])
       const completed: RunStep[] = []
       const bound = new BoundNames()
-      let closed = false
-      try {
-        await dropOutputs(engine)
-        for (const [index, given] of steps.entries()) {
-          const before = engine.info.revision
-          let result: string | null
-          let step = given
-          try {
-            step = bound.resolve(index, given)
-          } catch (error) {
-            if (error instanceof StepNameError) throw nameRefusal(error, given.command)
-            throw error
-          }
-          const name = names[index] ?? null
-          const since = await namedSince(engine, name)
-          try {
-            result = await engine.execute(step.command, await keptParams(step.command, step.params, engine), origin, ...(own ? [{ state: own, set: step.context ?? null }] : []))
-          } catch (error) {
-            if (error instanceof KitParamsError) throw new KitRpcError(-32000, `step ${index} (\`${step.command}\`) failed on the draft: ${error.message}`, { reason: INVALID_PARAMS_REASON, command: step.command, step: index, errors: error.errors })
-            if (error instanceof KitEngineRefusal) throw new KitRpcError(-32000, `step ${index} (\`${step.command}\`) failed on the draft: ${error.message}`, { reason: error.reason, command: step.command, step: index })
-            throw new Error(`step ${index} (\`${step.command}\`) failed on the draft: ${errorText(error)}`)
-          }
-          let parsed: unknown = result
-          try {
-            parsed = result == null || result === '' ? null : JSON.parse(result)
-          } catch {
-            // A plain string result stays a string.
-          }
-          noteOutputs(engine, parsed)
-          const changed = engine.info.revision !== before
-          bound.bind(index, step.command, name, parsed, await namedCreated(engine, since, parsed))
-          completed.push(namedEntry({ command: step.command, changed, result: parsed }, name, bound))
-          if (parsed !== null && typeof parsed === 'object' && 'closed' in parsed && parsed.closed === true) {
-            closed = true
-            return {completed,closed:true,saved:false,notRun:steps.length-completed.length}
-          }
-        }
-      } finally {
-        if (!closed && completed.some((step) => step.changed)) draft.edited()
+      const track = { last: null as number | null, meanwhile: false }
+      const taking = (command: string) => () => engine.execute(command, AGENT_UNDO, origin, ...agent(null))
+      const place: RolledBackIn = { what: 'draft', undo: taking('edit.undo'), redo: taking('edit.redo'), before: null, version: () => engine.modelVersion(), changes: (since) => engine.modelChanges(since) }
+      /** The failure of the step at `index`, once the steps before it are taken back; what stays of them, or may, is the draft's new content. */
+      const failed = async (failure: Error, command: string, index: number) => {
+        const answer = await rolledBackRun(engine, completed, failure, { command, step: index }, track, place)
+        const stay = (answer.data as { completed?: RunStep[] }).completed
+        if (!stay || stay.some((step) => step.changed)) draft.edited()
+        return answer
       }
+      await dropOutputs(engine)
+      if (engine.info.changes === true) place.before = await place.version().catch(() => null)
+      for (const [index, given] of steps.entries()) {
+        const before = engine.info.revision
+        let result: string | null
+        let step = given
+        try {
+          step = bound.resolve(index, given)
+        } catch (error) {
+          if (error instanceof StepNameError) throw await failed(nameRefusal(error, given.command), given.command, index)
+          throw error
+        }
+        const name = names[index] ?? null
+        const since = await namedSince(engine, name)
+        try {
+          result = await engine.execute(step.command, await keptParams(step.command, step.params, engine), origin, ...agent(step.context ?? null))
+        } catch (error) {
+          const data = error instanceof KitParamsError ? { reason: INVALID_PARAMS_REASON, errors: error.errors } : error instanceof KitEngineRefusal ? { reason: error.reason } : undefined
+          throw await failed(new KitRpcError(-32000, `step ${index} (\`${step.command}\`) failed on the draft: ${errorText(error)}`, data), step.command, index)
+        }
+        let parsed: unknown = result
+        try {
+          parsed = result == null || result === '' ? null : JSON.parse(result)
+        } catch {
+          // A plain string result stays a string.
+        }
+        noteOutputs(engine, parsed)
+        track.last = engine.info.revision
+        const changed = engine.info.revision !== before
+        bound.bind(index, step.command, name, parsed, await namedCreated(engine, since, parsed))
+        completed.push(namedEntry({ command: step.command, changed, result: parsed }, name, bound))
+        if (parsed !== null && typeof parsed === 'object' && 'closed' in parsed && parsed.closed === true) {
+          return {completed,closed:true,saved:false,notRun:steps.length-completed.length}
+        }
+      }
+      if (completed.some((step) => step.changed)) draft.edited()
       return { completed, saved: false }
     }
     // The draft (capability `draft`, section 7d). Merge and discard are the person's, through the
@@ -1089,10 +1203,11 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         }
         // On the agent's draft (capability `draft-model`): the document, its undo history, and its
         // file are left alone. Only writes open a draft; a read answers from the one there is.
-        const engine = await draftEngine(ops.length > 0)
-        const answer = await engine.modelBatch(ops.length && byAgent ? { ...request, ops: await keptOps(ops, engine) } : request)
-        if (ops.length) draft.edited()
-        return answer
+        return onDraftEngine(ops.length > 0, async (engine) => {
+          const answer = await engine.modelBatch(ops.length && byAgent ? { ...request, ops: await keptOps(ops, engine) } : request)
+          if (ops.length) draft.edited()
+          return answer
+        })
       }),
     )
     // The host saw the file change (`document/fileChanged`): check it now rather than at the next poll.
@@ -1128,7 +1243,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       stopFileChanged()
       stopHeld()
     }
-  }, [comments, declaredComments, edited, edits, host, manifest.kitId, menusFor, path, readOnly, run, skipUnchanged, strings])
+  }, [comments, declaredComments, edited, edits, host, manifest.kitId, menusFor, oneAgentRun, path, readOnly, run, skipUnchanged, strings])
 
   const personRun = useCallback<typeof run>((command, ...args) => {
     if (withheldCommand(command, host.permissions)) return Promise.reject(notAllowed(command))
@@ -1137,5 +1252,5 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
 
   /** The comment commands this session runs (a commenter's; empty otherwise), for the editor's menus. */
   // The comment commands' form (`useComments`): the shared one, one id per object, when the kit declares it.
-  return { ...session, run: personRun, editedBy, comments, sharedComments: manifest.sharedComments === true }
+  return { ...session, run: personRun, save, stopped, editedBy, comments, sharedComments: manifest.sharedComments === true }
 }

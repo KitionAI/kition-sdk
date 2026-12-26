@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-space-around-name
+feature: sdk.host.original-files
+intent: >-
+  The spaces around a path are not part of it, so a file whose own name begins or ends with one
+  was read and written as its neighbour without it. Such a file is refused with the reason, and
+  the neighbour is left alone.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-26, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_file_with_a_space_around_its_name_is_never_its_neighbour }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 600

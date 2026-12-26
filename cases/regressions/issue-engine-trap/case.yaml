@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-engine-trap
+feature: sdk.editor.engine-stopped
+intent: >-
+  A kit's engine that traps ends its call in the middle of its work, and the page went on asking it:
+  every later command failed, the document could not be saved, and nothing said so but a notice each
+  second. The worker now answers nothing after a trap, a save included, the editor stops saving, and
+  a bar offers to open the document again from its file.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/engineStopped.test.ts, packages/kit-editor/src/frame/engineStopped.test.tsx] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 120

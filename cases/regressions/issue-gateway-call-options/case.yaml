@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-gateway-call-options
+feature: sdk.cli.gateway
+intent: >-
+  `kition gateway --drafts --require-basis --guard epoch` took the options, listed them in its
+  help and dropped them, so its agents wrote the person's files themselves. A message takes the
+  gateway's options for the ones it does not name in Kition-Mcp-Options; the host's own write
+  (`origin: "system"`) takes none of them.
+layer: gate
+dimension: ai
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits-http, filter: a_message_takes_the_servers_options_for_the_ones_it_does_not_name }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600

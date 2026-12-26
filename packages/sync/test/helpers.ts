@@ -101,6 +101,12 @@ export class FakeServer {
   /** Every request and notification this server has dispatched, in order, for a test to inspect
    * (for example, the `since` a reconnecting client's `room/join` carried). */
   readonly calls: { method: string; params: Record<string, unknown> }[] = []
+  /** Holds a request back until its promise settles (a connection that drops meanwhile never hears the answer). */
+  hold: ((method: string, params: Record<string, unknown>) => Promise<void> | undefined) | undefined
+  /** Loses a notification on its way to `principalId`. */
+  loses: ((method: string, params: Record<string, unknown>, principalId: string) => boolean) | undefined
+  /** The messages (`room/join`'s answers, `changes/pull`) sent without their `seq`. */
+  readonly seqless = new Set<string>()
   /** Lists the `leases` capability and serves `lease/acquire` and `lease/release` (protocol 1.5). */
   leasesEnabled = false
   /** Each room's leases by scope: the holder's principal and session. */
@@ -203,6 +209,8 @@ export class FakeServer {
     const params = (message.params ?? {}) as Record<string, unknown>
     const id = message.id as string | number | undefined
     this.calls.push({ method, params })
+    const held = this.hold?.(method, params)
+    if (held) await held
 
     if (conn.open) {
       // RM1 to RM3: an open-token connection reaches its one room, and nothing that shares or administers rooms.
@@ -338,7 +346,7 @@ export class FakeServer {
         const changes = page.map((change) => out.bin(change.bytes))
         const seq = more ? (page.at(-1)?.seq ?? since) : room.changes.length
         const presence = [...room.members.values()].map((member) => ({ principalId: member.principalId, name: member.name, color: member.color, state: member.state }))
-        this.reply(conn, id, { changes, seq, more, presence, role }, out)
+        this.reply(conn, id, { changes, ...(this.seqless.has('room/join') ? {} : { seq }), more, presence, role }, out)
         return
       }
       case 'changes/push': {
@@ -717,8 +725,9 @@ export class FakeServer {
 
   private notify(member: Member, method: string, params: Record<string, unknown>, out: Outgoing): void {
     const conn = member.conn ?? this.connectionsByPrincipal.get(member.principalId)
-    if (!conn) return
-    for (const frame of out.finish({ jsonrpc: '2.0', method, params })) conn.socket.send(frame)
+    if (!conn || this.loses?.(method, params, member.principalId)) return
+    const { seq: _seq, ...without } = params
+    for (const frame of out.finish({ jsonrpc: '2.0', method, params: this.seqless.has(method) ? without : params })) conn.socket.send(frame)
   }
 
   /** Tracks the live connection for each principal, so a notification reaches the right socket

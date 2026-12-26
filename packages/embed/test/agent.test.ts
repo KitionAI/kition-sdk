@@ -265,6 +265,150 @@ describe('KitEmbed 1.3', () => {
     expect(await files.storage.read('f1')).toEqual(stored)
   })
 
+  describe("a run's steps (KitAgent section 1.1)", () => {
+    const path = 'Notes.note'
+    /** The open editor lists these commands, and `run` hears what reaches it. */
+    async function stepping(options: { draft?: boolean } = {}, capabilities = ['ai', 'kdm-state', 'draft', 'check', 'context', 'step-names']) {
+      const { editor, kit } = setUp({}, capabilities)
+      const opened = await editor
+      await opened.ready()
+      const { ai } = kit.last().connection
+      vi.spyOn(ai, 'commands').mockResolvedValue([
+        { id: 'edit.delete', mutates: true, schema: { type: 'object', properties: {}, 'x-khp-reads': ['selection'] } },
+        { id: 'layer.delete', mutates: true, schema: { type: 'object', properties: { layers: { type: 'array', items: { type: 'string' }, 'x-khp-role': 'targets' } } } },
+        { id: 'layer.rename', mutates: true, schema: { type: 'object', properties: { id: { type: 'integer', 'x-khp-role': 'targets' }, name: { type: 'string' } } } },
+        { id: 'page.count', mutates: false, schema: { type: 'object', properties: {} } },
+      ])
+      const run = vi.spyOn(ai, 'run').mockResolvedValue({ completed: [], saved: false })
+      return { port: opened.agentPort(options), run, kit }
+    }
+
+    it.each([true, false])('carries what a step acts on, its part and its name to the editor (draft: %s)', async (draft) => {
+      const { port, run } = await stepping({ draft })
+      const steps = [
+        { command: 'edit.delete', on: ['layer:B'], at: { part: { id: 'comp:2' } } },
+        { command: 'layer.delete', on: ['layer:B', 'layer:C'] },
+        { command: 'layer.rename', on: ['12'], params: { name: 'Title' }, as: 'title' },
+        { command: 'edit.delete', on: ['$title'] },
+      ]
+      expect((await call(port, 'note_run', { path, steps })).isError).toBe(false)
+      expect(run.mock.calls[0]![0]).toEqual([
+        // A command that acts on the selection: the agent's own selection, never the person's.
+        { command: 'edit.delete', context: { on: ['layer:B'], part: { id: 'comp:2' } } },
+        { command: 'layer.delete', params: { layers: ['layer:B', 'layer:C'] } },
+        { command: 'layer.rename', params: { name: 'Title', id: 12 }, as: 'title' },
+        { command: 'edit.delete', context: { on: ['$title'] } },
+      ])
+    })
+
+    it('takes a member of a step given as `null` as left out', async () => {
+      const { port, run } = await stepping({ draft: false }, ['ai', 'kdm-state', 'draft'])
+      const ran = await call(port, 'note_run', { path, steps: [{ command: 'page.count', params: null, on: null, at: null, as: null }, { command: 'layer.delete', params: null, on: ['layer:B'] }] })
+      expect(ran.structuredContent.error).toBeUndefined()
+      expect(run.mock.calls[0]![0]).toEqual([{ command: 'page.count' }, { command: 'layer.delete', params: { layers: ['layer:B'] } }])
+    })
+
+    it.each([
+      [{ command: 'edit.delete', ids: ['layer:B'] }, 'invalid-params', 'a step has no `ids`'],
+      [{ command: 'edit.delete', context: { on: ['layer:B'] } }, 'invalid-params', 'a step has no `context`'],
+      [{ command: 'edit.delete', on: 'layer:B' }, 'invalid-params', '`on`'],
+      [{ command: 'edit.delete', on: [] }, 'invalid-params', '`on`'],
+      [{ command: 'edit.delete', at: { time: 2 } }, 'invalid-params', '`at.time`'],
+      [{ command: 'edit.delete', at: { page: 2 } }, 'invalid-params', '`at` has no `page`'],
+      [{ command: 'edit.delete', params: 'layer:B' }, 'invalid-params', '`params`'],
+      [{ command: 'layer.delete', on: ['layer:B'], params: { layers: ['layer:A'] } }, 'invalid-params', '`layers`'],
+      [{ command: 'layer.rename', on: ['1', '2'] }, 'invalid-params', 'one object'],
+      [{ command: 'page.count', on: ['layer:B'] }, 'invalid-params', 'acts on no object'],
+    ])('refuses %j before anything runs', async (step, code, why) => {
+      const { port, run } = await stepping({ draft: false })
+      const refused = await call(port, 'note_run', { path, steps: [{ command: 'page.count' }, step] })
+      expect(refused.structuredContent.error).toMatchObject({ code, index: 1, message: expect.stringContaining(why) })
+      expect(run).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      [{ command: 'edit.delete', on: ['layer:B'] }, '`on`'],
+      [{ command: 'layer.delete', params: { layers: ['layer:B'] }, at: { part: { id: 'comp:2' } } }, '`at.part`'],
+      [{ command: 'layer.rename', as: 'title' }, '`as`'],
+    ])('refuses %j on an editor that cannot carry it', async (step, why) => {
+      const { port, run } = await stepping({ draft: false }, ['ai', 'kdm-state', 'draft'])
+      expect((await call(port, 'note_run', { path, steps: [step] })).structuredContent.error).toMatchObject({ code: 'unsupported', index: 0, message: expect.stringContaining(why) })
+      expect(run).not.toHaveBeenCalled()
+      // Objects a command takes in its own parameter need nothing of the editor.
+      expect((await call(port, 'note_run', { path, steps: [{ command: 'layer.delete', on: ['layer:B'] }] })).isError).toBe(false)
+      expect(run.mock.calls[0]![0]).toEqual([{ command: 'layer.delete', params: { layers: ['layer:B'] } }])
+    })
+
+    it('lists every member a step takes, and no other', async () => {
+      const { port } = await stepping()
+      const { items } = ((await port.tools()).find((tool) => tool.name === 'note_run')!.inputSchema.properties as any).steps
+      expect(Object.keys(items.properties)).toEqual(['command', 'params', 'on', 'at', 'as'])
+      expect(items.additionalProperties).toBe(false)
+    })
+  })
+
+  describe("an argument's value, checked against the tool's own schema before anything runs", () => {
+    const steps = [{ command: 'note.append', params: { text: '!' } }]
+    const ops = [{ op: 'command', id: 'note.append', params: { text: '!' } }]
+
+    async function serving() {
+      const { editor, kit, files } = setUp({}, ['ai', 'kdm-state', 'draft', 'check', 'model'])
+      const opened = await editor
+      await opened.ready()
+      return { opened, kit: kit.last(), files }
+    }
+
+    it('refuses a `draft` or `save` that is not true or false: neither edits or saves the document itself', async () => {
+      const { opened, kit, files } = await serving()
+      const live = opened.agentPort({ draft: false })
+      const write = vi.spyOn(files.storage, 'write')
+      for (const given of [{ draft: 'true' }, { save: 'false' }, { draft: 1 }, { save: 0 }, { draft: 'true', save: 'false' }]) {
+        for (const [tool, args] of [['note_run', { steps }], ['note_batch', { ops }]] as const) {
+          const refused = await call(live, tool, { path: 'Notes.note', ...args, ...given })
+          const [name, value] = Object.entries(given)[0]!
+          expect(refused.structuredContent.error, `${tool} ${JSON.stringify(given)}`).toMatchObject({
+            code: 'invalid-params',
+            message: `\`${name}\` is \`true\` or \`false\` (a JSON boolean), not ${JSON.stringify(value)}. Nothing was run.`,
+          })
+        }
+      }
+      expect((await call(live, 'note_check', { path: 'Notes.note', draft: 'true' })).structuredContent.error.code).toBe('invalid-params')
+      expect(kit.text()).toBe('')
+      expect(kit.batches).toEqual([])
+      expect(write).not.toHaveBeenCalled()
+      expect(await opened.draft.state()).toMatchObject({ state: 'none' })
+    })
+
+    it('takes a value left out as `null` as left out', async () => {
+      const { opened, kit } = await serving()
+      const ran = await call(opened.agentPort(), 'note_run', { path: 'Notes.note', steps, draft: null, save: null })
+      expect(ran.structuredContent).toMatchObject({ draft: { state: 'open' }, saved: false })
+      expect(kit.text()).toBe('')
+    })
+
+    it.each([
+      ['note_inspect', '`preview` is `true` or `false` (a JSON boolean), not "no"', { preview: 'no' }],
+      ['note_inspect', '`part` is a whole number, not "2"', { part: '2' }],
+      ['note_inspect', '`part` is a whole number, not 1.5', { part: 1.5 }],
+      ['note_inspect', '`context` is an object, not [1]', { context: [1] }],
+      ['note_commands', '`query` is a string, not ["text"]', { query: ['text'] }],
+      ['note_query', '`objects` is a list, not "root"', { objects: 'root' }],
+      ['note_query', '`objects[1]` is a string, not 5', { objects: ['root', 5] }],
+      ['note_query', '`limit` is a whole number from 1 to 200, not 500', { limit: 500 }],
+      ['note_query', '`limit` is a whole number from 1 to 200, not "all"', { limit: 'all' }],
+      ['note_query', '`describe` is `true` or `false` (a JSON boolean), not "yes"', { describe: 'yes' }],
+      ['note_run', '`steps` is a list of 1 to 50, not {"command":"note.append"}', { steps: { command: 'note.append' } }],
+      ['note_run', '`steps` is a list of 1 to 50, not of 51', { steps: Array.from({ length: 51 }, () => ({ command: 'note.append' })) }],
+      ['note_batch', '`load[0]` has no `target`', { ops, load: [{ fields: ['body'] }] }],
+      ['note_batch', '`load[0].fields` is a list, not "body"', { ops, load: [{ target: 'root', fields: 'body' }] }],
+    ])('%s: %s', async (tool, why, args) => {
+      const { opened, kit } = await serving()
+      const refused = await call(opened.agentPort({ draft: false }), tool, { path: 'Notes.note', ...args })
+      expect(refused.structuredContent.error).toEqual({ code: 'invalid-params', message: `${why}. Nothing was run.` })
+      expect(kit.text()).toBe('')
+    })
+  })
+
   it('refuses a batch that runs a command among other operations before anything runs (KHP A16, A18)', async () => {
     const { editor, kit } = setUp({}, ['ai', 'kdm-state', 'draft', 'check', 'model'])
     const opened = await editor

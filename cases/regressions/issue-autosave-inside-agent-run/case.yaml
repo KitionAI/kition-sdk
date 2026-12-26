@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-autosave-inside-agent-run
+feature: sdk.agent.live-editor
+intent: >-
+  Autosave could write the file in the middle of an agent's run, so a run that was then taken back
+  stayed in the file. The document's own saves wait until the run ends, and a run waits for such a
+  save to have taken the document.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'the document''s own saves \(autosave\) while an agent''s run is under way'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

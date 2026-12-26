@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-agent-step-null-members
+feature: sdk.agent.unknown-arguments
+intent: >-
+  The embed's agent port refused a step whose `params` or `on` is null, which agents write for a
+  member they do not use. Null is a member left out, as it is for `at` and `as`.
+layer: gate
+dimension: function
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/agent.test.ts, -t, 'takes a member of a step given as'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

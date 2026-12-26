@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-original-file-kept
+feature: sdk.host.original-files
+intent: >-
+  An editor saves by itself a moment after the first change, over the person's own file, and what the
+  kit's reader does not know left the file with that save; checkpoints begin with the kit's own state,
+  so nothing brought it back. The host keeps the file as it was before Kition first writes over it, and
+  before it writes over another program's change (document-data standard, D20).
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-document-store, filter: originals }
+  - cargo-test: { package: kition-kits-http, filter: the_file_an_editor_first_saves_over_is_kept }
+  - cargo-test: { package: kition-kits, filter: the_file_an_agent_first_saves_over_is_kept }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 900

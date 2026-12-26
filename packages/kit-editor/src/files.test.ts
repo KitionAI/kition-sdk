@@ -89,6 +89,49 @@ describe('createFilesClient', () => {
     expect(stored.get('fh_target')).toBe('bytes of o2')
   })
 
+  it('writes an output over the file the person picked only while it is the version they picked', async () => {
+    const { files, host, stored } = connected()
+    let version = 'v1'
+    host.handle('files/pick', () => ({ files: [{ handle: 'fh_report', name: 'Report.pdf', kind: 'file', version, rights: ['write'] }] }))
+    host.handle('files/stat', ({ handle }) => ({ handle, name: 'Report.pdf', kind: 'file', version, rights: ['write'] }))
+    host.handle('files/write', ({ handle, bytes, expected }) => {
+      if (expected !== version) throw new KitRpcError(-32000, 'the file changed', { reason: 'conflict' })
+      stored.set(handle, decode(bytes))
+      version = `${version}+`
+      return { version }
+    })
+    const make = (text: string) => files.writeOutputs([{ id: 'o1', suggestedName: 'Report.pdf' }], () => encode(text), { targets: { o1: 'fh_report' } })
+    await files.pick({ purpose: 'Extract', mode: 'save', accept: ['pdf'] })
+    // Someone else saves the file while the command makes its output.
+    stored.set('fh_report', 'theirs')
+    version = 'v2'
+    expect(fileErrorReason(await make('mine').catch((error: unknown) => error))).toBe('conflict')
+    expect(stored.get('fh_report')).toBe('theirs')
+    // Picked again, it is replaced, and written again over what this wrote itself.
+    await files.pick({ purpose: 'Extract', mode: 'save', accept: ['pdf'] })
+    await make('mine')
+    await make('mine again')
+    expect(stored.get('fh_report')).toBe('mine again')
+  })
+
+  it('writes an output again over the file the person picked on a host whose writes answer no version', async () => {
+    const { files, host, stored } = connected()
+    let version = 'v1'
+    host.handle('files/pick', () => ({ files: [{ handle: 'fh_report', name: 'Report.pdf', kind: 'file', version, rights: ['write'] }] }))
+    host.handle('files/stat', ({ handle }) => ({ handle, name: 'Report.pdf', kind: 'file', version, rights: ['write'] }))
+    host.handle('files/write', ({ handle, bytes, expected }) => {
+      if (expected !== version) throw new KitRpcError(-32000, 'the file changed', { reason: 'conflict' })
+      stored.set(handle, decode(bytes))
+      version = `${version}+`
+      return {} as { version: string }
+    })
+    const make = (text: string) => files.writeOutputs([{ id: 'o1', suggestedName: 'Report.pdf' }], () => encode(text), { targets: { o1: 'fh_report' } })
+    await files.pick({ purpose: 'Extract', mode: 'save', accept: ['pdf'] })
+    await make('mine')
+    await make('mine again')
+    expect(stored.get('fh_report')).toBe('mine again')
+  })
+
   it('prints, surfaces a refusal\'s reason, and hears revoked handles', async () => {
     const { files, host } = connected()
     expect(await files.print({ bytes: encode('%PDF-1.7'), title: 'Report' })).toBe(true)

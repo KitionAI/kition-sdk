@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-new-document-editor-stays-inert
+feature: sdk.template.embed
+intent: >-
+  After the first save of a new document the page took the input off its editor and asked the kit
+  whether anything was unsaved. When the kit did not answer, the editor took no input again. It does
+  after a second, stays open, and gives way to the saved file once the kit has answered.
+layer: gate
+dimension: function
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, 'takes input again when the kit does not say in time'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

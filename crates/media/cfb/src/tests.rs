@@ -178,6 +178,18 @@ fn truncation_never_panics() {
     let _ = ok;
 }
 
+/// A chain that comes back to itself is refused before it fills the memory.
+#[test]
+fn a_directory_that_runs_in_a_circle_is_refused() {
+    let (mut bytes, _) = sample(Version::V3, 40);
+    let u32_at = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    let (first, fat) = (u32_at(&bytes, 48) as usize, (u32_at(&bytes, 76) as usize + 1) * 512);
+    let second = u32_at(&bytes, fat + first * 4) as usize;
+    bytes[fat + second * 4..fat + second * 4 + 4].copy_from_slice(&(first as u32).to_le_bytes());
+    let error = CompoundFile::open(&bytes).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(error.contains("loops"), "{error}");
+}
+
 #[test]
 fn mutation_never_panics_or_hangs() {
     let (b, _) = sample(Version::V3, 12);

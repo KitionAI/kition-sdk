@@ -79,7 +79,7 @@ impl Plan {
                 "--require-basis" => plan.options["requireBasis"] = json!(true),
                 "--guard" => plan.options["guard"] = json!(args.next()?),
                 "--sandbox" | "--no-system-fonts" => plan.own_kits.push(arg.clone()),
-                "--kit" | "--kits-dir" | "--call-timeout-secs" | "--idle-timeout-secs" | "--memory-limit-mib" => {
+                "--kit" | "--kits-dir" | "--fonts" | "--call-timeout-secs" | "--idle-timeout-secs" | "--memory-limit-mib" => {
                     args.next()?;
                     plan.own_kits.push(arg.clone());
                 }

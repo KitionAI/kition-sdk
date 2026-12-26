@@ -15,6 +15,7 @@ import { KitModelError, batchWrites, modelSupport } from './kitModel'
 import { READ_ONLY_RULES, ReadOnlyError, commentCommands, commentObjectsOf, commenterHistory, editsDocument } from './readOnly'
 import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, RESOURCES_REASON, UNSUPPORTED_REASON, commandFailure, paramsRefusal } from './refusal'
 import type { ChangeAudit, Origin } from '@kition/kdm'
+import { watched } from './engineStopped'
 
 declare const self: DedicatedWorkerGlobalScope
 
@@ -1247,7 +1248,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       await settleResourcesToOpen(sdk, request.manifest, request.name, opened)
       const unread: string[] = []
       const stored = request.kdmState?.stored ?? null
-      doc = openWithStored(sdk, request.manifest, request.name, opened, stored, (why) => unread.push(why))
+      doc = watched(openWithStored(sdk, request.manifest, request.name, opened, stored, (why) => unread.push(why)), trapped)
       // The part stored with the KDM state, or alone (no KDM state of this kit is stored, #7).
       let partUnread = false
       reconcileStoredComments(doc, stored ? stored.comments : request.kdmState?.comments, (why) => unread.push(why), () => void (partUnread = true))
@@ -1275,7 +1276,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       fileSha256 = null
       listsComments = null
       commentsHome = commentsHomeOf(request.manifest)
-      doc = createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height, request.creation)
+      doc = watched(createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height, request.creation), trapped)
       lendsFonts = request.lendsFonts === true
       fontHooks = lendsFonts ? kitModuleFontHooks(sdk, request.manifest) : null
       resources = await kitModuleResources(sdk, request.manifest, request.resources)
@@ -1616,6 +1617,15 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
 
 let queue = Promise.resolve()
 
+/** The engine trapped: the page is told, and nothing is asked of it any more. */
+let stopped = false
+
+function trapped(error: unknown) {
+  if (stopped) return
+  stopped = true
+  post({ stopped: error instanceof Error ? error.message : String(error) })
+}
+
 self.onmessage = (event: MessageEvent<{ id: number; request: KitEngineRequest } | KitFontsAnswer>) => {
   // The page's answer to a `lendFonts` event: the worker is waiting for it inside the queue.
   if ('lentFonts' in event.data) {
@@ -1630,6 +1640,8 @@ self.onmessage = (event: MessageEvent<{ id: number; request: KitEngineRequest } 
 
 /** Answers one request of the page, and what follows it, before the worker takes its next one. */
 async function answer(id: number, request: KitEngineRequest, tries = 0, waited = false) {
+  // The page answered what waits itself when it heard that the engine stopped.
+  if (stopped) return
   const open = doc
   const fonts = waited || tries > 0 ? null : waitsForFonts(request)
   // It waits by itself: an agent that reads the document must not hold up who goes on typing.

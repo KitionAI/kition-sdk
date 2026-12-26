@@ -168,20 +168,9 @@ fn make(executable: &Path, home: &Home, request: &Request) -> Result<String, Str
     let mut paths = vec![template.as_path(), target.as_path()];
     paths.extend(assets.as_deref());
     let workspace = common_folder(&paths).ok_or("the template and the new file have no folder in common")?;
-    // The kit's private folder lies outside the folder it is served (KHP A58).
-    let private = [KitHome::default_base(), home.root().join("run")]
-        .into_iter()
-        .find(|base| !absolute(base).is_ok_and(|base| base.starts_with(&workspace)))
-        .ok_or_else(|| {
-            format!(
-                "{} holds every folder the kit could keep its own files in: put the template and the new file in a folder below it",
-                workspace.display()
-            )
-        })?;
-
     let mut options = LaunchOptions::new(executable);
     options.workspace = Some(workspace.clone());
-    options.private_base = Some(private);
+    options.private_base = KitHome::base_beside(&workspace, home.root().join("run"));
     options.ready_timeout = KIT_TIMEOUT;
     options.initialize_timeout = KIT_TIMEOUT;
     let resources = Resources::new(home, kition_resources::registry::configured());

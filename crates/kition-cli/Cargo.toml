@@ -46,10 +46,11 @@ tar = { version = "0.4", default-features = false }
 # serves HTTP on it (axum, as kition-kits-http uses it) and `kition mcp` relays on it.
 axum = { version = "0.8", optional = true }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"], optional = true }
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "socks-proxy"] }
 url = { version = "2", optional = true }
 
 [dev-dependencies]
+kition-fontbook = { path = "../kition-fontbook", features = ["testing"] }
 kition-package = { path = "../kition-package" }
 jsonschema = { version = "0.58", default-features = false }
 

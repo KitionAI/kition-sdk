@@ -10,7 +10,7 @@
 use std::io::Cursor;
 use std::sync::Arc;
 
-use kition_media_isobmff::{Brand, Mp4Writer, SampleEntry, TrackConfig, WriteSample, WriterOptions};
+use kition_media_isobmff::{Brand, FragmentedWriter, Mp4Writer, SampleEntry, TrackConfig, WriteSample, WriterOptions};
 use kition_media_matroska::{LacingMode, MkvWriter, MuxOptions, TrackKind, TrackSpec};
 use kition_media_sound::PacketDecoder;
 use kition_media_source::MediaSource;
@@ -88,6 +88,24 @@ fn played(src: &dyn MediaSource, rate: u32, frames: usize) -> Vec<Vec<f32>> {
     out
 }
 
+/// Fragmented MP4 whose second fragment starts `pause` samples after the end of the first, which holds
+/// `first` units.
+fn mp4_fragments(asc: &[u8], rate: u32, units: &[Vec<u8>], first: usize, pause: u64) -> Arc<[u8]> {
+    let mut w = FragmentedWriter::new(Vec::new(), WriterOptions::new(Brand::Mp4));
+    let t = w.add_track(TrackConfig::new(SampleEntry::aac(asc.to_vec(), 2, rate), rate)).unwrap();
+    for part in [&units[..first], &units[first..]] {
+        for u in part {
+            w.write_sample(t, WriteSample { data: u, duration: 1024, composition_offset: 0, is_sync: true }).unwrap();
+        }
+        w.flush_fragment().unwrap();
+    }
+    let mut bytes = w.finish().unwrap();
+    // `tfdt`: version and flags, then when the fragment starts.
+    let at = bytes.windows(4).rposition(|b| b == b"tfdt").unwrap() + 8;
+    bytes[at..at + 8].copy_from_slice(&(first as u64 * 1024 + pause).to_be_bytes());
+    bytes.into()
+}
+
 /// Samples of `got` that differ from `want[k - shift]` (silence where that is out of range), and
 /// the first few.
 fn mismatches(got: &[Vec<f32>], want: &[Vec<f32>], shift: usize) -> (usize, Vec<(usize, usize)>) {
@@ -163,6 +181,43 @@ fn a_real_gap_stays_where_the_timestamps_put_it() {
     let rest: Vec<Vec<f32>> = want.iter().map(|c| c[20 * 1024..].to_vec()).collect();
     let (n, first) = mismatches(&after, &rest, 0);
     assert_eq!(n, 0, "{n} samples after the gap differ, first {first:?}");
+}
+
+#[test]
+fn a_pause_between_fragments_stays() {
+    let rate = 48_000;
+    let (asc, units) = aac(rate);
+    let want = continuous(&asc, rate, &units);
+    let pause = 30_000;
+    let src = Mp4Source::open("pause.mp4", mp4_fragments(&asc, rate, &units, 20, pause as u64)).unwrap();
+    let length = units.len() * 1024 + pause;
+    assert_eq!(src.info().duration, kition_media_time::Tick::from_units(length as i64, rate as i64));
+    let got = played(&src, rate, length);
+    let part = |from: usize, to: usize| got.iter().map(|c| c[from..to].to_vec()).collect::<Vec<_>>();
+    assert_eq!(mismatches(&part(0, 20 * 1024), &want, 0).0, 0);
+    assert!(part(20 * 1024, 20 * 1024 + pause).iter().flatten().all(|x| *x == 0.0), "the pause is silent");
+    let rest: Vec<Vec<f32>> = want.iter().map(|c| c[20 * 1024..].to_vec()).collect();
+    assert_eq!(mismatches(&part(20 * 1024 + pause, length), &rest, 0).0, 0);
+}
+
+/// Configuration 7 is eight channels, not seven.
+#[test]
+fn an_mp4_with_eight_channels_has_eight() {
+    let rate = 48_000u32;
+    let tone: Vec<f32> = (0..rate as usize / 4).map(|i| 0.5 * (std::f32::consts::TAU * 60.0 * i as f32 / rate as f32).sin()).collect();
+    let mut enc = kition_media_aac::Encoder::new(kition_media_aac::EncoderConfig::cbr(rate, 8, 640_000)).unwrap();
+    let mut units = enc.encode(&[&tone[..]; 8]);
+    units.extend(enc.flush());
+    let mut w = Mp4Writer::new(Cursor::new(Vec::new()), WriterOptions::new(Brand::Mp4)).unwrap();
+    let t = w.add_track(TrackConfig::new(SampleEntry::aac(enc.audio_specific_config(), 8, rate), rate)).unwrap();
+    for u in &units {
+        w.write_sample(t, WriteSample { data: u, duration: 1024, composition_offset: 0, is_sync: true }).unwrap();
+    }
+    let src = Mp4Source::open("7.1.mp4", w.finish().unwrap().into_inner().into()).unwrap();
+    assert_eq!(src.info().audio().unwrap().channels, 8);
+    let heard = src.audio(4096, 4096, rate).unwrap();
+    assert_eq!(heard.channels.len(), 8);
+    assert!(heard.channels.iter().all(|c| c.iter().any(|v| v.abs() > 0.2)), "every channel sounds, the LFE too");
 }
 
 #[test]

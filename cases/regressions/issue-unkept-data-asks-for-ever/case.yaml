@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-unkept-data-asks-for-ever
+feature: sdk.host.comments-part
+intent: >-
+  Document data that no save could keep (the engine could not give it, or nothing may be saved any
+  more) counted as unsaved work for ever, so the page never let the document close. And a
+  commenter's comments that were not kept once were never written again. Only what a save can still
+  keep is unsaved, and a commenter's save or leaving the page writes the comments again.
+layer: gate
+dimension: function
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/documentDataCommit.test.tsx, -t, 'is no unsaved work'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/documentDataCommit.test.tsx, -t, 'in a commenter''s document, is tried again when'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'has a commenter''s comments that were not kept written again by the host''s document/save'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

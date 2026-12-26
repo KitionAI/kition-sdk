@@ -99,22 +99,25 @@ fn connection_id(headers: &HeaderMap) -> Result<Option<&str>, ApiError> {
     Ok(Some(id))
 }
 
-/// The call options [`OPTIONS_HEADER`] carries.
-fn call_options(headers: &HeaderMap) -> Result<CallOptions, ApiError> {
-    let Some(value) = headers.get(OPTIONS_HEADER) else { return Ok(CallOptions::default()) };
+/// The call options of a message: what [`OPTIONS_HEADER`] names, and for the rest `served`, the ones
+/// the server was started with. The host's own write (`origin: "system"`) takes none of `served`:
+/// they say how the agents work.
+fn call_options(headers: &HeaderMap, served: CallOptions) -> Result<CallOptions, ApiError> {
+    let Some(value) = headers.get(OPTIONS_HEADER) else { return Ok(served) };
     let refused = || {
         bad(
             "Kition-Mcp-Options is a JSON object with draft, guard (premise, epoch or off), requireBasis, origin (system) and originLabel (1 to 64 letters, digits, -, _ or .)",
         )
     };
     let options: Value = value.to_str().ok().and_then(|text| serde_json::from_str(text).ok()).filter(Value::is_object).ok_or_else(refused)?;
-    let flag = |name: &str| match options.get(name) {
-        None => Ok(false),
+    let served = if options.get("origin").is_some() { CallOptions::default() } else { served };
+    let flag = |name: &str, served: bool| match options.get(name) {
+        None => Ok(served),
         Some(Value::Bool(on)) => Ok(*on),
         Some(_) => Err(refused()),
     };
     let guard = match options.get("guard") {
-        None => Guard::default(),
+        None => served.guard,
         Some(Value::String(mode)) => Guard::parse(mode).ok_or_else(refused)?,
         Some(_) => return Err(refused()),
     };
@@ -134,7 +137,7 @@ fn call_options(headers: &HeaderMap) -> Result<CallOptions, ApiError> {
     if options.as_object().is_some_and(|object| object.keys().any(|key| !known(key))) {
         return Err(refused());
     }
-    Ok(CallOptions { draft: flag("draft")?, guard, require_basis: flag("requireBasis")?, system })
+    Ok(CallOptions { draft: flag("draft", served.draft)?, guard, require_basis: flag("requireBasis", served.require_basis)?, system })
 }
 
 /// Whether the message shows the host's token, which a system write needs.
@@ -147,7 +150,7 @@ fn shows_host_token(headers: &HeaderMap, host: Option<&str>) -> bool {
 
 /// `POST /mcp/kits`.
 pub async fn handle(State(state): State<KitsState>, _caller: RequireLaunchToken, headers: HeaderMap, JsonBody(message): JsonBody<Value>) -> Response {
-    let options = match call_options(&headers) {
+    let options = match call_options(&headers, state.call) {
         Ok(options) => options,
         Err(refused) => return refused.into_response(),
     };
@@ -182,6 +185,29 @@ mod tests {
             }
         }
         map
+    }
+
+    /// The options of a message on a server started without any.
+    fn call_options(headers: &HeaderMap) -> Result<CallOptions, ApiError> {
+        super::call_options(headers, CallOptions::default())
+    }
+
+    /// regressions/issue-gateway-call-options: `kition gateway --drafts --require-basis --guard epoch`
+    /// took the options and dropped them, so the agents wrote the files themselves.
+    #[test]
+    fn a_message_takes_the_servers_options_for_the_ones_it_does_not_name() {
+        let served = CallOptions { draft: true, guard: Guard::Epoch, require_basis: true, system: None };
+        let read = |text: Option<&str>| {
+            let map = headers(&text.map(|text| (OPTIONS_HEADER, text)).into_iter().collect::<Vec<_>>());
+            super::call_options(&map, served).ok()
+        };
+        assert_eq!(read(None), Some(served));
+        assert_eq!(read(Some("{}")), Some(served), "a relaying `kition mcp` started without options");
+        assert_eq!(read(Some(r#"{"draft":false}"#)), Some(CallOptions { draft: false, ..served }));
+        assert_eq!(read(Some(r#"{"guard":"off","requireBasis":false}"#)), Some(CallOptions { guard: Guard::Off, require_basis: false, ..served }));
+        // The host's own write is no agent's: it takes no draft.
+        let system = CallOptions { system: SystemOrigin::new("emailsync"), ..CallOptions::default() };
+        assert_eq!(read(Some(r#"{"origin":"system","originLabel":"emailsync"}"#)), Some(system));
     }
 
     #[test]

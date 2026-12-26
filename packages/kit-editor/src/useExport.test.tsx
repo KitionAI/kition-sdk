@@ -629,6 +629,104 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
     expect(document.body.textContent).toContain('Exported Final.pdf')
   })
 
+  describe('a file picked before the name or the format changes', () => {
+    /** The dialog with `Report.pdf` picked, on a host that makes new files (`create`). */
+    async function picked() {
+      const fake = fakeEditor({ capabilities: ['files-pick'] })
+      const pick = vi.fn().mockResolvedValue([{ handle: 'report', name: 'Report.pdf', rights: ['write'], version: 'v2' }])
+      const create = vi.fn(async (name: string) => ({ name, handle: 'new' }))
+      const write = vi.fn()
+      Object.assign(fake.editor.host.kitFiles, { served: true, pick, create, write })
+      render(frame(fake.editor))
+      openExport()
+      click(document.querySelector('[data-testid="k-export-dialog-format"] button:nth-child(2)'))
+      click(byTestId('k-export-dialog-choose'))
+      await flush()
+      expect(byTestId('k-export-dialog-destination')?.textContent).toBe('Report.pdf')
+      return { create, write }
+    }
+
+    it('is let go of when the name changes: the export makes a new file of that name', async () => {
+      const { create, write } = await picked()
+      typeName('Report revised')
+      expect(byTestId('k-export-dialog-destination')?.textContent).toBe('The document’s folder')
+      click(byTestId('k-export-dialog-export'))
+      await flush()
+      expect(create.mock.calls.map(([name]) => name)).toEqual(['Report revised.pdf'])
+      expect(write.mock.calls.map(([handle]) => handle)).toEqual(['new'])
+    })
+
+    it('is let go of when the format changes', async () => {
+      const { create, write } = await picked()
+      click(document.querySelector('[data-testid="k-export-dialog-format"] button:nth-child(1)'))
+      expect(byTestId('k-export-dialog-destination')?.textContent).toBe('The document’s folder')
+      click(byTestId('k-export-dialog-export'))
+      await flush()
+      expect(create.mock.calls.map(([name]) => name)).toEqual(['Plan.png'])
+      expect(write.mock.calls.map(([handle]) => handle)).toEqual(['new'])
+    })
+  })
+
+  describe('a range of pages left blank', () => {
+    const ranged: ExportOptions = { scopes: [{ id: 'all', label: 'All pages' }, { id: 'range', label: 'Range', range: true }], defaultScope: 'range' }
+    const pages = () => byTestId('k-export-dialog-pages') as HTMLInputElement
+    function type(value: string) {
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(pages(), value)
+        pages().dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    const byButton = () => click(byTestId('k-export-dialog-export'))
+    const byEnter = () => act(() => void pages().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+
+    it.each([['empty, by the button', '', byButton], ['empty, by Enter', '', byEnter], ['only spaces, by the button', '  ', byButton], ['only spaces, by Enter', '  ', byEnter]])('exports nothing and asks for it: %s', async (_, blank, submit) => {
+      const own = vi.fn(async () => [{ name: 'Plan.png', bytes: new Uint8Array([1]) }])
+      for (const run of [undefined, own]) {
+        const fake = fakeEditor()
+        render(frame(fake.editor, { ...ranged, ...(run ? { run } : {}) }))
+        openExport()
+        type('1-3')
+        type(blank)
+        submit()
+        await flush()
+        expect(fake.run).not.toHaveBeenCalled()
+        expect(own).not.toHaveBeenCalled()
+        expect(fake.exportFile).not.toHaveBeenCalled()
+        expect(byTestId('k-export-dialog-error')?.textContent).toContain('Type the range to export')
+        // Another scope is no longer asked for one, and a range typed is exported.
+        click(document.querySelector('[data-testid="k-export-dialog-scope"] button:nth-child(1)'))
+        expect(byTestId('k-export-dialog-error')).toBeNull()
+        click(document.querySelector('[data-testid="k-export-dialog-scope"] button:nth-child(2)'))
+        act(() => roots.pop()?.unmount())
+      }
+    })
+
+    // A kit without a scope for the whole document (Design: the selection, this page, frames): a blank range is all of them.
+    describe('is every page where the dialog has no other scope for the whole document', () => {
+      it.each([
+        { others: 'none is the whole document', scopes: [{ id: 'page', label: 'This page', params: () => ({ ids: ['3'] }) }, { id: 'current', label: 'Frame 3', params: () => ({ pages: '3' }) }], exported: true },
+        { others: 'the whole document is of other formats', scopes: [{ id: 'all', label: 'All', formats: ['pdf'] }], exported: true },
+        { others: 'one is every page', scopes: [{ id: 'all', label: 'All pages', params: () => ({ pages: '1-12' }) }], exported: false },
+        { others: 'one is every artboard', scopes: [{ id: 'all', label: 'All artboards', params: () => ({ pages: 'all' }) }], exported: false },
+      ])('with $others', async ({ scopes, exported }) => {
+        const run = vi.fn(async (_params: Record<string, unknown>) => [{ name: 'Plan.png', bytes: new Uint8Array([1]) }])
+        render(frame(fakeEditor().editor, { scopes: [...scopes, { id: 'range', label: 'Frames', range: true }], defaultScope: 'range', run }))
+        openExport()
+        type('  ')
+        byButton()
+        await flush()
+        expect(run).toHaveBeenCalledTimes(exported ? 1 : 0)
+        if (exported) expect(run.mock.calls[0]![0]).not.toHaveProperty('pages')
+      })
+    })
+
+    it('says so in every language of the strings', () => {
+      const said = Object.values(KIT_UI_CATALOGS).map((catalog) => catalog.commonExportRangeBlank)
+      expect(said.every(Boolean)).toBe(true)
+      expect(new Set(said).size).toBe(said.length)
+    })
+  })
+
   it('preserves each output suffix and extension on KitFiles create', async () => {
     const outputs = ['Plan-1.png', 'Plan-2.png', 'Notes.txt'].map((suggestedName, index) => ({ id: String(index), suggestedName }))
     const fake = fakeEditor({ answer: async () => JSON.stringify({ outputs }) })

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-autosave-held-by-a-hung-run
+feature: sdk.agent.live-editor
+intent: >-
+  An agent's run whose step never ended kept the document's own saves waiting for good, so the
+  person's edits stayed in the page alone. A run holds them two minutes at most.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'waits two minutes at most'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

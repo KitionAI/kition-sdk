@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-catch-up-without-seq
+feature: sdk.collab.file-rooms
+intent: >-
+  During a catch-up a live change without a `seq` was dropped, a page without one lost the place to
+  ask from next, and a server that never answered held every live change back. The change is handed
+  on after the pages, the place stays, and after ten seconds the live changes are handed on.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/sync/test/reconnect.test.ts] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

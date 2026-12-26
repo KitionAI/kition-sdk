@@ -123,8 +123,11 @@ refused) and belongs to one launch: no two kit processes share one. The host
 removes it when the process ends, and when it next launches a kit, any
 folder no running host holds (a host that crashed left it); the folder the
 private folders are made in by default (`kition-kits` in the host's own
-temporary folder) goes with the last one in it, so a host that is itself a
-kit server leaves nothing in the private runtime folder its harness gave it.
+temporary folder; when that lies in the workspace, as it does on Windows for a
+workspace that is the person's home folder, one of the account's own in the
+folder all accounts share) goes with the last one in it, so a host that is
+itself a kit server leaves nothing in the private runtime folder its harness
+gave it.
 The private folder is not a confinement: a kit that names an absolute path
 still reaches it, unless the host runs the kit under the platform's sandbox
 (below). It keeps what an engine writes by a relative path, or into its home

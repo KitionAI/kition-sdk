@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-catch-up-notes-every-change
+feature: sdk.collab.file-rooms
+intent: >-
+  While the server did not answer a catch-up the client noted the number of every live change it
+  handed on, without an end, and a join that was over dropped what it held when another had begun
+  after it. It keeps where each unbroken row of changes begins and ends, and what one join held goes
+  to the other.
+layer: gate
+dimension: performance
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/sync/test/reconnect.test.ts, -t, 'keeps nothing of the live changes it hands on while the server does not answer'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/sync/test/reconnect.test.ts, -t, 'hands on what a join held that is over'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

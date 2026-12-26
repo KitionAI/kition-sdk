@@ -51,7 +51,8 @@ export type KitFilesClient = {
   print: (source: { bytes: Uint8Array; title: string } | { handle: string; title: string }) => Promise<boolean>
   /**
    * Writes an engine command's outputs (E16) to handles: the one `targets` names for an output, or a
-   * new file `create` makes (in `folder` when given). Answers each written file's stat.
+   * new file `create` makes (in `folder` when given). A file the person picked (`pick`) that changed
+   * since is refused (`conflict`), never replaced. Answers each written file's stat.
    */
   writeOutputs: (outputs: KitEngineOutput[], takeOutput: (id: string) => Uint8Array | Promise<Uint8Array>, options?: { targets?: Record<string, string>; folder?: string }) => Promise<KitFileStat[]>
   /**
@@ -101,6 +102,8 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
     if (!allowExport) throw new KitRpcError(-32000, 'Export is disabled for this document', { reason: 'not-allowed' })
   }
   const stat = (handle: string) => peer.request('files/stat', { handle })
+  /** The version of each file the person picked to replace, by its handle: the one they saw, or the one this client wrote since. */
+  const picked = new Map<string, string>()
   const write: KitFilesClient['write'] = async (handle, bytes, options = {}) => {
     requireExport()
     const size = Math.max(1, options.chunkBytes ?? FILE_CHUNK_BYTES)
@@ -111,7 +114,12 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
       const chunk = toBuffer(bytes.subarray(offset, end))
       const params = final && options.expected !== undefined ? { handle, bytes: chunk, offset, final, expected: options.expected } : { handle, bytes: chunk, offset, final }
       const answer = await peer.request('files/write', params, { transfer: true })
-      if (final) return answer.version ?? ''
+      if (final) {
+        // Of a host that answers no version, what this wrote is not known: the file's own then counts.
+        if (!answer.version) picked.delete(handle)
+        else if (picked.has(handle)) picked.set(handle, answer.version)
+        return answer.version ?? ''
+      }
       offset = end
     }
   }
@@ -123,7 +131,9 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
     canReveal: capabilities.includes('files-reveal'),
     pick: async (params) => {
       if (params.mode === 'save') requireExport()
-      return (await peer.request('files/pick', params)).files
+      const { files } = await peer.request('files/pick', params)
+      if (params.mode === 'save') for (const file of files) if (file.version) picked.set(file.handle, file.version)
+      return files
     },
     create: async (suggestedName, options = {}) => {
       requireExport()
@@ -153,6 +163,7 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
     list: async (folder) => (await peer.request('files/list', { handle: folder })).files,
     write,
     release: async (handles) => {
+      for (const handle of handles) picked.delete(handle)
       if (handles.length) await peer.request('files/release', { handles })
     },
     print: async (source) => {
@@ -167,8 +178,8 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
         const target = options.targets?.[output.id]
         const file = target ? await stat(target) : await client.create(output.suggestedName, { ...(output.mime ? { mime: output.mime } : {}), ...(options.folder ? { folder: options.folder } : {}) })
         const bytes = await takeOutput(output.id)
-        // A target the kit may replace commits over the version it has now (FA9).
-        const version = await write(file.handle, bytes, file.rights.includes('create') || file.version === null ? {} : { expected: file.version })
+        // A target the kit may replace commits over the version the person picked, else the one it has now (FA9).
+        const version = await write(file.handle, bytes, file.rights.includes('create') || file.version === null ? {} : { expected: picked.get(file.handle) ?? file.version })
         written.push({ ...file, version, size: bytes.byteLength })
       }
       return written

@@ -209,6 +209,51 @@ describe('openFileSession', () => {
     expect(decode(disk.get('talks/Old.pdf')!.bytes)).toBe('new')
   })
 
+  describe('files/write: a save refused at its last chunk is taken when it is sent again from the start, and counts once toward the caps', () => {
+    it.each([
+      { refused: 'unsaved-edits', how: 'open with unsaved edits' },
+      { refused: 'conflict', how: 'changed since the kit read it' },
+      { refused: 'conflict', how: 'given no version to replace' },
+      { refused: 'io-error', how: 'not reachable' },
+    ])('$refused: the file is $how', async ({ refused: reason, how }) => {
+      for (const staged of [false, true]) {
+        const { storage, unsaved, files: disk } = workspace({ 'talks/Old.pdf': 'old' })
+        const aborted = vi.fn()
+        let down = how === 'not reachable'
+        const commit: KitFilesStorage['commit'] = async (...args) => {
+          if (down) throw new Error('the disk is full')
+          return storage.commit(...args)
+        }
+        const parts: Uint8Array[] = []
+        const stage: KitFilesStorage['stage'] = (ref, mode) => {
+          parts.length = 0
+          return {
+            append: async (bytes) => void parts.push(bytes),
+            commit: () => commit(ref, new Uint8Array(parts.flatMap((part) => [...part])), mode()),
+            abort: async () => void aborted(),
+          }
+        }
+        const files = session({ ...storage, commit, ...(staged ? { stage } : {}) }, { pick: async () => ['talks/Old.pdf'], quota: { perGrant: 5, perSession: 5 } })
+        const { handle } = (await files.serve('files/pick', { purpose: 'Replace', mode: 'save', accept: ['pdf'] })).files[0]!
+        const write = (text: string, offset: number, expected?: string) => files.serve('files/write', { handle, bytes: encode(text), offset, ...(offset ? { final: true } : {}), ...(expected ? { expected } : {}) })
+        if (how === 'open with unsaved edits') unsaved.add('talks/Old.pdf')
+        for (let time = 0; time < 2; time += 1) {
+          await write('wh', 0)
+          expect(await refused(write('ole', 2, how === 'given no version to replace' ? undefined : how.startsWith('changed') ? 'v0' : 'v1'))).toBe(reason)
+          // Nothing is staged any more: a chunk that goes on has nothing to follow.
+          expect(await refused(write('ole', 2, 'v1'))).toBe(-32602)
+        }
+        if (staged) expect(aborted).toHaveBeenCalledTimes(2)
+        expect(decode(disk.get('talks/Old.pdf')!.bytes)).toBe('old')
+        unsaved.clear()
+        down = false
+        await write('wh', 0)
+        expect(await write('ole', 2, 'v1')).toEqual({ version: 'v2' })
+        expect(decode(disk.get('talks/Old.pdf')!.bytes)).toBe('whole')
+      }
+    })
+  })
+
   it('files/read and files/stat: ranged reads of a read handle; nothing for other rights or handles', async () => {
     const { storage, files: disk } = workspace({ 'in/a.pdf': 'abcdef' })
     const files = session(storage, { pick: async () => ['in/a.pdf'] })
