@@ -202,6 +202,40 @@ describe('check-steps', () => {
     expect(withGit(() => checkSteps(dir)).findings).toEqual([{ file: 'features.yaml', message: 'feature x.a: path made/out.ts matches no file' }])
   })
 
+  it('reads no script, no test target and no included source that git ignores', () => {
+    const dir = repo({
+      ...crate,
+      'crates/eng/Cargo.toml': '[package]\nname = "eng"\n\n[[test]]\nname = "custom"\npath = "made/custom.rs"\n\n[[test]]\nname = "gone"\npath = "tests/not_there.rs"\n\n[[test]]\nname = "flows"\nharness = true\n',
+      'crates/eng/made/custom.rs': '#[test]\nfn made_test() {}\n',
+      'crates/eng/made/more.rs': '#[test]\nfn included_test() {}\n',
+      'crates/eng/tests/more.rs': 'include!("../made/more.rs");\n',
+      'made/package.json': JSON.stringify({ scripts: { check: 'vitest run' } }),
+      '.gitignore': 'made/\n',
+      'features.yaml': features(feature('x.a', { cases: ['x.a/one'] })),
+      'cases/x.a/one/case.yaml': kase('x.a/one', [
+        '{ cargo-test: { package: eng, test: custom, filter: made_test } }',
+        '{ cargo-test: { package: eng, test: custom } }',
+        '{ cargo-test: { package: eng, test: gone } }',
+        '{ cargo-test: { package: eng, test: more, filter: included_test } }',
+        '{ cargo-test: { package: eng, test: flows, filter: an_async_flow } }',
+        '{ exec: { cmd: [pnpm, --dir, made, check] } }',
+      ]),
+    })
+    const findings = () => checkSteps(dir).findings.map(({ message }) => message)
+    const gone = 'cargo test: no test target gone in eng (tests/gone.rs, tests/gone/main.rs or a [[test]])'
+    // Without git the folder's files are the repository's: only the target without a file is missing.
+    expect(findings()).toEqual([gone])
+    expect(spawnSync(git, ['init', '--quiet', dir]).status).toBe(0)
+    const custom = 'cargo test: no test target custom in eng (tests/custom.rs, tests/custom/main.rs or a [[test]])'
+    expect(withGit(findings)).toEqual([
+      custom,
+      custom,
+      gone,
+      'cargo test: filter "included_test" matches no test in eng --test more',
+      'pnpm check: no script check in made/package.json',
+    ])
+  })
+
   it('collects Rust test paths through modules, #[path], macros and nested inline modules', () => {
     const dir = repo(crate)
     expect(rustTests(dir, 'eng').tests.sort()).toEqual(
