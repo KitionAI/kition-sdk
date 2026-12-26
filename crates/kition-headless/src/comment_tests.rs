@@ -171,7 +171,8 @@ fn talk_kit() -> KitInfo {
 
 /// A thread with one comment, written by the agent; its ids.
 fn thread_of_the_agent(kit: &mut Headless<TalkDocument>, id: &str) -> (String, String) {
-    let added = kit.execute(id, "comment.add", Map::from_iter([("body".into(), json!("First"))]), Wire::Agent).unwrap().result.unwrap();
+    let first = Map::from_iter([("anchor".into(), json!({ "ids": ["page"] })), ("body".into(), json!("First"))]);
+    let added = kit.execute(id, "comment.add", first, Wire::Agent).unwrap().result.unwrap();
     let thread = added["id"].as_str().unwrap().to_owned();
     let listed = kit.execute(id, "comment.list", Map::new(), Wire::Agent).unwrap().result.unwrap();
     (thread, listed["threads"][0]["comments"][0]["id"].as_str().unwrap().to_owned())
@@ -297,10 +298,12 @@ fn an_agents_comment_is_written_as_the_agent_with_or_without_its_name() {
         let folder = serve(&mut kit, &root);
         let info = open(&mut kit, &folder, "a.talk");
         let body = |text: &str| Map::from_iter([("body".into(), json!(text))]);
+        let mut add = body("From the agent");
+        add.insert("anchor".into(), json!({ "ids": ["page"] }));
         let added = if labelled {
-            kit.execute_agent(&info.id, "comment.add", body("From the agent"), "claude-code-x3k9").unwrap()
+            kit.execute_agent(&info.id, "comment.add", add, "claude-code-x3k9").unwrap()
         } else {
-            kit.execute(&info.id, "comment.add", body("From the agent"), Wire::Agent).unwrap()
+            kit.execute(&info.id, "comment.add", add, Wire::Agent).unwrap()
         };
         let thread = added.result.unwrap()["id"].as_str().unwrap().to_owned();
         let mut reply = body("From the person");
@@ -439,7 +442,8 @@ fn a_kdm_state_port_document_serves_document_data_through_its_comment_members() 
     let listed = kit.execute(&info.id, "comment.list", Map::new(), Wire::Agent).unwrap().result.unwrap();
     assert_eq!(listed["threads"][0]["comments"][0]["body"], "Kept beside the file", "{listed}");
     // A comment the agent adds after it is in the state the host stores too.
-    kit.execute(&info.id, "comment.add", Map::from_iter([("body".into(), json!("From the agent"))]), Wire::Agent).unwrap();
+    let add = Map::from_iter([("anchor".into(), json!({ "ids": ["page"] })), ("body".into(), json!("From the agent"))]);
+    kit.execute(&info.id, "comment.add", add, Wire::Agent).unwrap();
     let state = kit.model("model.state", json!({ "documentId": info.id })).unwrap();
     let snapshot = state["snapshot"].as_str().and_then(base64::decode).unwrap();
     let stored = KdmState::load(Talk::schema(), &snapshot, ActorId::random()).unwrap();
