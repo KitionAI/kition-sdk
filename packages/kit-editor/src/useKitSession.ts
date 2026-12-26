@@ -350,9 +350,11 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   // The host hears of the engine's changes, keyed on its revision and saved state, not on the
   // editor's own refreshes (a view-only command refreshes the editor without changing the document).
   const revision = doc?.info.revision ?? null
-  const dirty = (doc?.info.dirty ?? false) || session.held === true || session.dataUnkept === true
   const latest = useRef(session)
   latest.current = session
+  /** Whether the document has edits its file does not, the write under way included (`overtaken`). */
+  const unsavedIn = useCallback((open: KitEngine) => open.info.dirty || latest.current.overtaken?.() === true, [])
+  const dirty = (doc ? unsavedIn(doc) : false) || session.held === true || session.dataUnkept === true
 
   /**
    * Each command's menu path, for configuration by menu (`menu:Filter`): loaded once per open
@@ -453,11 +455,12 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   const saveUnsaved = useCallback((began?: () => void): Promise<boolean> => {
     const next = autosaves.current.then(async () => {
       began?.()
-      return latest.current.doc?.info.dirty ? latest.current.save({ auto: true }) : latest.current.dataUnkept !== true
+      const open = latest.current.doc
+      return open && unsavedIn(open) ? latest.current.save({ auto: true }) : latest.current.dataUnkept !== true
     })
     autosaves.current = next.catch(() => undefined)
     return next
-  }, [])
+  }, [unsavedIn])
   /** The one that waits to begin, for all who ask until it does. */
   const waitingSave = useRef<Promise<boolean> | null>(null)
   /**
@@ -611,14 +614,15 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     const { peer } = host
     peer.handle('document/state', () => {
       const open = latest.current.doc
-      return { dirty: (open?.info.dirty ?? false) || latest.current.held === true || latest.current.dataUnkept === true, revision: open?.info.revision ?? 0, title: host.init.document.name }
+      return { dirty: (open ? unsavedIn(open) : false) || latest.current.held === true || latest.current.dataUnkept === true, revision: open?.info.revision ?? 0, title: host.init.document.name }
     })
     peer.handle('document/save', async () => {
       // Of a commenter's document, the comments a write did not keep are all there is to save.
       if (readOnly && latest.current.dataUnkept !== true) throw new KitRpcError(-32000, 'the document is read-only', { reason: READ_ONLY_REASON })
       const kept = (await latest.current.save()) !== false
       if (readOnly) return { saved: kept, version: null }
-      return { saved: kept && !(latest.current.doc?.info.dirty ?? true) && latest.current.held !== true, version: null }
+      const open = latest.current.doc
+      return { saved: kept && open !== null && !unsavedIn(open) && latest.current.held !== true, version: null }
     })
     const opened = () => {
       const open = latest.current.doc
@@ -874,14 +878,14 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       if (lastEdit.current?.edit === by && lastEdit.current.revision === open.info.revision) setEditedBy(by)
       const saveAllowed = !readOnly && !uiState(host.ui.get(), 'action:save').denied
       let kept = latest.current.dataUnkept !== true
-      if (save && saveAllowed && open.info.dirty) {
+      if (save && saveAllowed && unsavedIn(open)) {
         try {
           kept = (await saveUnsaved()) !== false
         } catch (error) {
           throw await unsavedRun(open, completed, error, track, place, by)
         }
       }
-      return open.agentReply({ completed, saved: save && saveAllowed && !open.info.dirty && kept })
+      return open.agentReply({ completed, saved: save && saveAllowed && !unsavedIn(open) && kept })
     }
     /**
      * The failure of a run whose steps all ran and whose save failed (KHP A53). When the file changed
@@ -1295,7 +1299,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       stopFileChanged()
       stopHeld()
     }
-  }, [comments, declaredComments, edited, edits, host, manifest.kitId, menusFor, oneAgentRun, path, readOnly, run, saveUnsaved, skipUnchanged, strings])
+  }, [comments, declaredComments, edited, edits, host, manifest.kitId, menusFor, oneAgentRun, path, readOnly, run, saveUnsaved, skipUnchanged, strings, unsavedIn])
 
   const personRun = useCallback<typeof run>((command, ...args) => {
     if (withheldCommand(command, host.permissions)) return Promise.reject(notAllowed(command))

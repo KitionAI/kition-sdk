@@ -805,6 +805,20 @@ describe('EditorFrame autosave', () => {
     }
   })
 
+  // regressions/issue-undo-while-saving-is-unsaved
+  it('saves as the page goes away during a write only when the document is no longer what is written', () => {
+    const editor = dirtyEditor()
+    const session = editor.session as unknown as { save: ReturnType<typeof vi.fn>; saving: boolean; overtaken: () => boolean }
+    let moved = false
+    Object.assign(session, { saving: true, overtaken: () => moved })
+    render(frame(editor, FILE_ONLY, { autosave: true }))
+    act(() => void window.dispatchEvent(new Event('pagehide')))
+    expect(session.save).not.toHaveBeenCalled()
+    moved = true
+    act(() => void window.dispatchEvent(new Event('pagehide')))
+    expect(session.save).toHaveBeenCalledTimes(1)
+  })
+
   it('waits for the person while the file is gone, and says so with no new version to load', () => {
     vi.useFakeTimers()
     try {

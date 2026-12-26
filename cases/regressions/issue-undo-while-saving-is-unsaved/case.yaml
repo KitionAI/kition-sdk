@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-undo-while-saving-is-unsaved
+feature: sdk.editor.file-follow
+intent: >-
+  While a file is written, a document that is no longer what the file gets is unsaved: in
+  document/state, in document/changed, in the editor, for an agent's run that ends with a save and
+  as the page goes away. Undone back to what the save before had, it read as saved until the write
+  was answered, and a host closed it without asking while the file kept the edit that was taken
+  back.
+layer: gate
+source: { kind: synthetic, from: packages/kit-editor/src/saveAtHost.test.tsx, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/saveAtHost.test.tsx, packages/kit-editor/src/frame/EditorFrame.test.tsx, -t, "a document edited while its file is written|as the page goes away during a write"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60

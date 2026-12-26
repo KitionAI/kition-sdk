@@ -68,10 +68,11 @@ export function Autosave({ delayMs = AUTOSAVE_MS, waiting = false }: AutosaveOpt
   }, [allowed, delayMs, dirty, fileGone, revision, saving, stopped, t, waiting])
 
   // The page goes away (its tab closed, the app quit): save what is unsaved, as far as there is time.
+  // A write under way is enough unless the document changed since its bytes were taken.
   useEffect(() => {
     const flush = () => {
       const now = latest.current
-      if (!off.current && now.allowed && !now.waiting && !now.editor.session.stopped && (now.editor.session.dirty || now.editor.session.held || now.editor.session.dataUnkept) && !now.editor.session.saving) void now.editor.session.save().catch(() => undefined)
+      if (!off.current && now.allowed && !now.waiting && !now.editor.session.stopped && (now.editor.session.dirty || now.editor.session.held || now.editor.session.dataUnkept) && (!now.editor.session.saving || now.editor.session.overtaken())) void now.editor.session.save().catch(() => undefined)
     }
     window.addEventListener('pagehide', flush)
     return () => window.removeEventListener('pagehide', flush)

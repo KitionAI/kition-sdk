@@ -171,6 +171,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - Save during an autosave (the person's, or the host's `document/save`) waits for it and writes what is left. It
   said that the file had changed on the disk. An edit undone while the file was written is written back, and a
   document whose write failed is saved again.
+- A document that is no longer what its file is being given is unsaved: for the host (`document/state`,
+  `document/changed`), an agent's run that saves, and as the page goes away. Undone back to what was saved before, it
+  read as saved until the write was answered, and closing it left the edit in the file.
 - In a document a person may only comment on, their agent's `comment.add` takes `on`, `part` and the agent's own
   selection. They were dropped, and the comment had no place or the person's.
 - What a person types while an agent's step only reads stays theirs: the step answered `changed: true`, and the

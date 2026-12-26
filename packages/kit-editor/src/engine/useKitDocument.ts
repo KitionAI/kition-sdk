@@ -864,6 +864,14 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    */
   const viewStateRef = useRef(options.viewState)
   viewStateRef.current = options.viewState
+  /** The write under way: the document, and the revision whose bytes its file gets. */
+  const outgoing = useRef<{ doc: KitEngine; revision: number } | null>(null)
+  /**
+   * Whether the write under way gives the file another state than the document has now. Until it
+   * ended the document counts as unsaved, whatever the engine says: the engine compares with the
+   * save before, so an edit undone meanwhile reads as saved while the file gets the edit.
+   */
+  const overtaken = useCallback(() => outgoing.current !== null && outgoing.current.doc === docRef.current && outgoing.current.doc.info.revision !== outgoing.current.revision, [])
   /** One save (`saveWith` runs them one after another): the checkpoint recorded, and what the file now holds. */
   const saveNow = useCallback(async (checkpoint?: KitCheckpointRequest): Promise<Saved> => {
     const open = docRef.current
@@ -887,6 +895,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (host.kdmStateWrite && permission.current === 'conflict') pendData(true)
       const saved = await ordered(async () => (keepsKdmState ? open.saveWithKdmState() : { ...(await open.serialize()), kdmState: null }))
       const { bytes, kdmState, revision } = saved
+      outgoing.current = { doc: open, revision }
       if ('kdmStateError' in saved && saved.kdmStateError !== undefined) {
         console.warn('[kit] the engine could not take the document KDM state to store', saved.kdmStateError)
         notRead()
@@ -924,6 +933,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       refresh()
       return { recorded, written: { doc: open, revision } }
     } finally {
+      outgoing.current = null
       busyRef.current = false
       setSaving(false)
     }
@@ -1269,5 +1279,5 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /** Whether commands or tool calls sent to the engine are still waiting for its answer. */
   const pending = useCallback(() => inflight.current.size > 0, [])
 
-  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict: conflict !== false, fileGone: conflict === 'gone', dataChanged, dataProblem, dataUnkept, run, takeBack, tool, commands, disabledCommands, inOrder, pending, held, hold, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
+  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty: dirty || overtaken(), overtaken, failure, openMs, saving, conflict: conflict !== false, fileGone: conflict === 'gone', dataChanged, dataProblem, dataUnkept, run, takeBack, tool, commands, disabledCommands, inOrder, pending, held, hold, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
 }
