@@ -126,7 +126,10 @@ fn the_licence_says_whether_a_file_may_carry_a_face() {
 fn the_host_says_which_families_it_can_lend() {
     let book = Fontbook::new();
     assert!(!book.can_lend("SimSun"));
-    book.set_lendable(vec![Family { name: "SimSun".into(), local_name: Some("宋体".into()) }, Family { name: "Georgia".into(), local_name: None }]);
+    book.set_lendable(vec![
+        Family { name: "SimSun".into(), local_names: vec!["宋体".into()] },
+        Family { name: "Georgia".into(), local_names: Vec::new() },
+    ]);
     assert!(book.can_lend("simsun") && book.can_lend("宋体") && book.can_lend(" Georgia"));
     assert!(!book.can_lend("SimHei"));
     assert_eq!(book.lendable().len(), 2);
