@@ -2814,6 +2814,7 @@ features:
       - packages/kit-editor/src/engine/kitEngine.ts
       - packages/kit-editor/src/engine/kitEngine.worker.ts
       - packages/kit-editor/src/editor.tsx
+      - packages/kit-editor/src/engine/kitEngine.replaces.test.ts
       - packages/kit-editor/src/engine/rasterViewport.pan.test.ts
       - packages/kit-editor/src/engine/rasterViewport.reported.test.ts
       - packages/kit-editor/src/engine/engineTools.quiet.test.tsx
@@ -2834,6 +2835,7 @@ features:
       - regressions/issue-viewport-negative-coordinates
       - regressions/issue-canvas-marks-before-pointer
       - regressions/issue-canvas-picture-lost-linux-webkit
+      - regressions/issue-live-step-replaced-at-once
     since: "2026-11-26"
   - id: sdk.editor.pages-by-hand
     title: "The editor keeps up with a hand on pages: an agent's read that changes nothing leaves the change counter (and the person's selection) alone; a Cmd shortcut the list calls disabled asks the engine while the list may be behind it; a tool's hover can answer its cursor; a wheel over HTML on the canvas scrolls the document; a key the page's body holds reaches the keyboard's home; the kit can say what Fit fits; the tool types are exported"

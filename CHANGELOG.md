@@ -45,6 +45,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `@kition/sdk/protocol` computes it, for attachments, comments, templates and an embed's blob store alike.
 - `ai/commands` with `origin: "system"` (`kit.ai.commands(query, { origin: 'system' })`) lists the person's commands
   with the keys that run each, so a host knows which keys are the kit's when a command cannot run.
+- `KitRunOptions.replaces` runs a command in place of the step the last value of a preview or a drag left
+  (`KitLiveStep`), in one turn of the engine. With Undo and the command sent one after the other, a scroll between
+  them drew the document without either.
 
 ## 0.2.2026122615
 

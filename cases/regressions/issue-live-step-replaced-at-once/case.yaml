@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-live-step-replaced-at-once
+feature: sdk.editor.canvas-by-hand
+intent: >-
+  A dialog's preview or a drag shows its next value in place of the last one
+  (KitRunOptions.replaces). Undo and the command were two requests, and a scroll, a zoom or a
+  panel that asked for pixels between them drew the document without either: in a free transform
+  about half the pictures were the old one. The engine takes the step back and runs the command in
+  one turn; it never takes back a step made since, and a refused value leaves the document without
+  the step and repainted.
+layer: gate
+source: { kind: synthetic, from: packages/kit-editor/src/engine/kitEngine.replaces.test.ts, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.replaces.test.ts, packages/kit-editor/src/engine/useKitDocument.damage.test.tsx, -t, "a run that replaces the step before it"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60

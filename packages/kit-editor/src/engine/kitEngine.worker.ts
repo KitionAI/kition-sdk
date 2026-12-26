@@ -1202,6 +1202,11 @@ async function executeCommand(request: ExecuteRequest): Promise<{ value: unknown
   const system = origin?.kind === 'system'
   if (system && !asOrigin) throw new KitEngineRefusal(UNSUPPORTED_REASON, `\`${request.command}\` was not run: this kit cannot keep a host's change out of the undo history`)
   const execute = asOrigin ? () => executeAs(open, request, origin) : () => open.execute(request.command, JSON.stringify(request.params))
+  // The next value of an edit under way (`KitLiveStep`): the step its last one left is taken back in
+  // this same turn, and only while the document is as that step left it, never somebody else's step.
+  const live = request.replaces
+  if (live && live.revision !== null && !readOnly && Number(open.revision) === live.revision) open.execute(live.takeBack, '{}')
+  const before = open.revision
   const step = () => guarded(open, `\`${request.command}\``, execute)
   if (request.agent) {
     const { value: result, state } = inAgentState(open, request.agent, step)
@@ -1210,7 +1215,7 @@ async function executeCommand(request: ExecuteRequest): Promise<{ value: unknown
   }
   const result = step()
   if (closedResult(result)) return finishClosed(open, result)
-  return { value: { result, info: infoChanged(open, true) } }
+  return { value: { result, info: infoChanged(open, true), ...(live ? { step: open.revision === before ? null : Number(open.revision) } : {}) } }
 }
 
 function closedResult(value: unknown): boolean {

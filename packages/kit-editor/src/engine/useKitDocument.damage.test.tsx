@@ -214,3 +214,30 @@ describe('damage named after the command ran, damageAfter (Stage S2 of PDF every
     expect(painted()).toEqual({ whole: 1, invalidated: 1, patched: [] })
   })
 })
+
+describe('a run that replaces the step before it (KitRunOptions.replaces)', () => {
+  it('repaints everything, not only what the command says it changed: the step taken back changed pixels too', async () => {
+    const { session, engine } = await mount()
+    engine.execute.mockImplementation(async () => {
+      engine.info = { ...engine.info, revision: engine.info.revision + 1 }
+      return JSON.stringify({ damage: A }) as never
+    })
+    const live = { revision: null }
+    await act(async () => void (await session().run('edit.fill', {}, null, { replaces: live, damageAfter: 'answer' })))
+    expect(painted()).toEqual({ whole: 1, invalidated: 1, patched: [] })
+    expect(engine.execute).toHaveBeenLastCalledWith('edit.fill', {}, undefined, undefined, undefined, live)
+    // The area the caller gives covers both.
+    await act(async () => void (await session().run('edit.fill', {}, B, { replaces: live, damageAfter: 'answer' })))
+    expect(painted()).toEqual({ whole: 0, invalidated: 0, patched: [B] })
+  })
+
+  it('repaints when the new value is refused: the step before it is gone', async () => {
+    const { session, engine } = await mount()
+    engine.execute.mockImplementation(async () => {
+      engine.info = { ...engine.info, revision: engine.info.revision + 1 }
+      throw new Error('refused')
+    })
+    await act(async () => expect(session().run('edit.fill', {}, null, { replaces: { revision: 0 } })).rejects.toThrow('refused'))
+    expect(painted()).toEqual({ whole: 1, invalidated: 1, patched: [] })
+  })
+})
