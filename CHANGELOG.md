@@ -29,6 +29,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   own, about four seconds for a document of 350 small pictures.
 - The time fields of a kit's object model are worked out once for a description. Every call worked them out twice,
   about 150 ms of each call on Doc.
+- Agents that share one connection no longer overwrite each other without a word. A write with `basis` is refused as
+  `conflict` when an earlier call on the same connection changed, deleted or moved what it acts on after that
+  revision; a write elsewhere runs. `basis` stays optional.
 - A version of a document is read whole once. Each command read it three times for the history and the check of what
   others changed, two of the 2.4 seconds a command took on a film project of 12,000 objects.
 

@@ -1,5 +1,6 @@
 //! The premise guard: a write that passes `basis` is checked, before anything runs, against
-//! what others changed since (the journal's entries after `basis` by another author).
+//! what others changed since (the journal's entries after `basis` by another author), and then
+//! against what this connection's own earlier calls changed since (`changed_on_this_connection`).
 //!
 //! A write's premises are what it acts on as the agent was told about them: its targets (every id
 //! in a step's `on` and in the parameter a command declares as its `targets`, every object a batch

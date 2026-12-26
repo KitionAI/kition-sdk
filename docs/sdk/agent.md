@@ -554,7 +554,12 @@ object and no write on an untouched shape refused. Only the change set is kept a
 Nothing else: no stable object ids across reads, no kit-side diff.
 
 Changes by others to anything else never refuse: the write runs and its answer carries `others`.
-The agent's own writes never count against it. A `basis` the journal no longer covers (it keeps
+An earlier write of the same connection after `basis` counts too, where it is known to have changed,
+deleted or moved what the write acts on: a connection cannot tell which of the agents that share it
+(a main agent and its sub-agents) made a call. The refusal says so, and `others` still lists only what
+others changed. An agent that passes the latest `revision` is never refused for its own writes. When
+several agents edit one file at a time, give each its own sheet, slide or page, pass `basis`, name
+objects by id, and read again after a refusal. A `basis` the journal no longer covers (it keeps
 256 entries and 20,000 objects of change sets per document by default,
 `KitManager::with_journal_limits`; it drops the oldest entries first and never the newest, so the
 revision handed out before the latest change is always covered, however large that change), or an
@@ -569,7 +574,7 @@ connection (`claude-code-x3k9`), the author of its writes in the journal and the
 server that does not tell connections apart (`mcp::handle_with`) is one agent, `agent-` and a
 suffix drawn per process.
 
-`--guard epoch` refuses any write with `basis` after anyone else's change; `--guard off` disables
+`--guard epoch` refuses any write with `basis` after anyone else's change (not after the connection's own); `--guard off` disables
 staleness refusals, the one after a change made outside included, but still answers `others` and
 `changedOutside`; raw batch declaration and model validation still apply. `--require-basis` refuses `_run` and `_batch` without `basis`
 (`invalid-params`). A call without `basis` still gets the notice of an outside change: after the file changed outside,

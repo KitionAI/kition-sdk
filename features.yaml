@@ -1390,7 +1390,7 @@ features:
       - regressions/issue-c8-fix-13-json-names
     since: "2026-11-16"
   - id: sdk.agent.premise-guard
-    title: Every answer on a document names its revision; a call with `basis` is told what others (agents, edits to the file) changed since, and a write whose targets, part or replaced fields they deleted, relocated or changed is refused as `conflict`, while changes to other objects never refuse
+    title: Every answer on a document names its revision; a call with `basis` is told what others (agents, edits to the file) changed since, and a write whose targets, part or replaced fields they deleted, relocated or changed is refused as `conflict`, while changes to other objects never refuse, and an earlier call on the same connection counts as another's where it touched what the write acts on
     dimension: [ai, collab, data-safety]
     priority: P1
     status: has
@@ -1439,6 +1439,7 @@ features:
       - crates/kition-kit-mock/src/order.rs
       - crates/kition-kit-mock/src/paragraphs.rs
     cases:
+      - regressions/issue-shared-connection-overwrite
       - regressions/issue-30
       - regressions/issue-32-owned-register
       - regressions/issue-32-nested-text-gap

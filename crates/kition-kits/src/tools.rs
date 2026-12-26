@@ -326,11 +326,11 @@ pub(crate) fn path_property(kit: &KitDefinition) -> Value {
 
 /// The argument every tool on a document's contents takes for the revision chain.
 pub(crate) fn basis_property() -> Value {
-    json!({ "type": "string", "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they deleted, moved or changed is refused with `conflict` and runs nothing." })
+    json!({ "type": "string", "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they, or an earlier call on this connection after that revision, deleted, moved or changed is refused with `conflict` and runs nothing." })
 }
 
 /// What a writing tool's description says about `basis` and `conflict`.
-pub(crate) const BASIS: &str = "Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives.";
+pub(crate) const BASIS: &str = "Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others, or an earlier call on this connection after that revision, deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives.";
 
 pub(crate) fn draft_property() -> Value {
     json!({ "type": "boolean", "description": "Work on your draft of the file instead of the live document: the person reviews it and merges or discards it. Defaults to the run's mode." })
@@ -2713,13 +2713,14 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     };
     if writes && let (Some(key), Some(path)) = (&key, &path) {
         let grant = kits.inner.history.grant(kit.id, key, basis.as_deref().unwrap_or_default());
-        let refusal = match history::TOKEN
-            .scope(
-                grant.token.clone(),
-                Box::pin(guarded(kits, kit, action, input, path, key, draft, followed, since.as_ref(), &others, options.guard, agent)),
-            )
-            .await
-        {
+        let check = async {
+            let refused = guarded(kits, kit, action, input, path, key, draft, followed, since.as_ref(), &others, options.guard, agent).await?;
+            if refused.is_some() {
+                return Ok(refused);
+            }
+            Ok(changed_on_this_connection(kits, kit, action, input, path, key, draft, followed, since.as_ref(), options.guard, agent).await)
+        };
+        let refusal = match history::TOKEN.scope(grant.token.clone(), Box::pin(check)).await {
             Ok(None) if action == Action::Run && options.system.is_none() => undo_refusal(kits, key, input, agent),
             Ok(other) => other,
             Err(error) => return Some(Err(error)),
@@ -3577,7 +3578,38 @@ async fn guarded(
     if conflicts.is_empty() || !valid {
         return Ok(None);
     }
-    let listed: Vec<String> = conflicts
+    let listed = listed_conflicts(&conflicts);
+    let message = if conflicts.iter().any(|conflict| conflict.reason == "unknown") {
+        let explanations = conflicts
+            .iter()
+            .filter(|conflict| conflict.reason == "unknown")
+            .map(|conflict| {
+                let detail = conflict.explanation();
+                conflict.id.as_ref().map_or(detail.clone(), |id| format!("`{id}`: {detail}"))
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        let retry = if conflicts.iter().any(guard::Conflict::is_renumbered) {
+            " The revision in this refusal preserves your basis; inspect to obtain a fresh revision."
+        } else {
+            ""
+        };
+        format!(
+            "Cannot establish this write's premises in `{path}`: {explanations}. Nothing was run: call {inspect} to see it as it is now, then pass its `revision` as `basis`.{retry}"
+        )
+    } else {
+        format!(
+            "Others ({}) changed what this write acts on since your basis: {}. Nothing was run. Look at `others` and `conflicts` (`now` says where an object is now), decide again, and pass the `revision` this answer gives as `basis`.",
+            by.join(", "),
+            listed.join(", ")
+        )
+    };
+    Ok(Some((message, conflicts)))
+}
+
+/// Each of `conflicts` in words, for a refusal.
+fn listed_conflicts(conflicts: &[guard::Conflict]) -> Vec<String> {
+    conflicts
         .iter()
         .map(|conflict| {
             let said = match &conflict.id {
@@ -3608,33 +3640,55 @@ async fn guarded(
                 None => said,
             }
         })
-        .collect();
-    let message = if conflicts.iter().any(|conflict| conflict.reason == "unknown") {
-        let explanations = conflicts
-            .iter()
-            .filter(|conflict| conflict.reason == "unknown")
-            .map(|conflict| {
-                let detail = conflict.explanation();
-                conflict.id.as_ref().map_or(detail.clone(), |id| format!("`{id}`: {detail}"))
-            })
-            .collect::<Vec<_>>()
-            .join("; ");
-        let retry = if conflicts.iter().any(guard::Conflict::is_renumbered) {
-            " The revision in this refusal preserves your basis; inspect to obtain a fresh revision."
-        } else {
-            ""
-        };
-        format!(
-            "Cannot establish this write's premises in `{path}`: {explanations}. Nothing was run: call {inspect} to see it as it is now, then pass its `revision` as `basis`.{retry}"
-        )
-    } else {
-        format!(
-            "Others ({}) changed what this write acts on since your basis: {}. Nothing was run. Look at `others` and `conflicts` (`now` says where an object is now), decide again, and pass the `revision` this answer gives as `basis`.",
-            by.join(", "),
-            listed.join(", ")
-        )
-    };
-    Ok(Some((message, conflicts)))
+        .collect()
+}
+
+/// Who a write's own connection is while its earlier writes are read as another's: no caller's name
+/// (`call_as` takes any text a caller gives it), nor one of the journal's own.
+const EVERYONE_IS_ANOTHER: &str = "\u{0}none";
+
+/// The guard once more on a write [`guarded`] let run, when `basis` is older than an earlier write of
+/// this same connection: a connection cannot tell which of the agents that share it (a main agent and
+/// its sub-agents) wrote before, so the place that write changed is refused as another's would be, and
+/// any other place is not. Every change since `basis` is read as another's.
+///
+/// The first check stays as it is, never replaced by this one: a kit tells what the agent added itself
+/// from what others added since `basis`, and a check that calls everything another's loses that.
+///
+/// Only a change it can tell is refused (`changed`, `deleted`, `relocated`). An earlier write whose
+/// changes the kit could not say, or a premise it cannot establish, refuses nothing here: the agent
+/// may be alone, and its own write is then no reason to stop it.
+#[allow(clippy::too_many_arguments)]
+async fn changed_on_this_connection(
+    kits: &KitManager,
+    kit: &'static KitDefinition,
+    action: Action,
+    input: &Value,
+    path: &str,
+    key: &str,
+    draft: bool,
+    editor: Option<&LiveDocument>,
+    since: Option<&journal::Since>,
+    mode: Guard,
+    agent: &str,
+) -> Option<Refusal> {
+    let Some(journal::Since::Covered(entries)) = since else { return None };
+    let own = entries.iter().any(|entry| entry.author == agent);
+    if mode != Guard::Premise || !own || entries.iter().any(|entry| entry.changes.is_none()) {
+        return None;
+    }
+    let found = guarded(kits, kit, action, input, path, key, draft, editor, since, entries, mode, EVERYONE_IS_ANOTHER).await.ok().flatten()?;
+    let conflicts: Vec<guard::Conflict> =
+        found.1.into_iter().filter(|conflict| matches!(conflict.reason, "changed" | "deleted" | "relocated")).collect();
+    if conflicts.is_empty() {
+        return None;
+    }
+    let message = format!(
+        "What this write acts on changed after your `basis`, by an earlier call on this same connection: {}. Nothing was run. Read it again with {} (`conflicts` says where an object is now), decide again, then write with the `revision` that answer gives as `basis`.",
+        listed_conflicts(&conflicts).join(", "),
+        tool_name(kit, Action::Inspect)
+    );
+    Some((message, conflicts))
 }
 
 /// How many steps of the history a step `edit.undo` or `edit.redo` takes: its parameter `steps`, for
