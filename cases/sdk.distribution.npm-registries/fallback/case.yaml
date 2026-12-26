@@ -21,7 +21,7 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-cli, test: registry }
-  - cargo-test: { package: kition-cli, filter: "registry::tests::" }
+  - cargo-test: { package: kition-resources, filter: "registry::tests::" }
 expected:
   - actual: out:exit
     compare: exit
