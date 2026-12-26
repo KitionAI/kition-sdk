@@ -35,6 +35,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   pointer first came to the canvas.
 - In WebKit on Linux the picture stays on the canvas while a person paints. All but the last stroke turned
   transparent until the next whole render.
+- A phrase of a kit's catalog keeps its context: `phrase('Black')` is the plain word wherever its line stands, and
+  `phrase('Black', 'fontWeight')` the one of that context. The last line of a word stood for all its meanings.
 
 ## 0.2.2026122615
 

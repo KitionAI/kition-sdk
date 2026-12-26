@@ -888,6 +888,17 @@ features:
       - regressions/issue-text-tool-takes-every-escape
       - regressions/issue-menu-ribbon-one-group
     since: "2026-11-16"
+  - id: sdk.editor.phrases
+    title: "A kit's English labels are translated from its upstream catalogs and its own words; one word with several meanings has a translation for each context, and the plain one without"
+    dimension: [function]
+    priority: P2
+    status: has
+    paths:
+      - packages/kit-editor/src/phrases.ts
+      - packages/kit-editor/src/phrases.test.ts
+    cases:
+      - regressions/issue-phrases-context
+    since: "2026-12-26"
   - id: sdk.editor.typing-focus
     title: While a tool takes text, typed keys reach the document; pressing a toolbar button does not take keyboard focus
     dimension: [function, data-safety]

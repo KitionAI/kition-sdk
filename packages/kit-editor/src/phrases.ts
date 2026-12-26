@@ -5,18 +5,38 @@
  *   `\\` are escapes);
  * - `*.rs`: a Rust `match` table of `"English" => "translation",` arms.
  * A kit loads them with `import.meta.glob('…/i18n/*.tsv', { query: '?raw', import: 'default' })`.
+ *
+ * One English word may stand in several lines, each with a context of its own: "Black" the colour
+ * has none, "Black" the weight of a typeface has `fontWeight`. Asked with a context, the
+ * translation is that line's; asked without one, it is the line that has no context.
  */
-export type Phrases = (english: string) => string
+export type Phrases = (english: string, context?: string) => string
 
 const unescape = (text: string) => text.replace(/\\(.)/g, (_, next: string) => (next === 'n' ? '\n' : next === 't' ? '\t' : next))
 
-/** One catalog's English → translation table. */
+/** The key of a phrase in one context (U+0004 stands between the two; no phrase holds it). */
+const inContext = (english: string, context: string) => `${context}\u0004${english}`
+
+/** A table's translation of `english`: the one of `context`, else the plain one. */
+const lookUp = (table: Map<string, string>, english: string, context?: string) =>
+  (context ? table.get(inContext(english, context)) : undefined) ?? table.get(english)
+
+/**
+ * One catalog's English → translation table. The English alone finds the line without a context;
+ * a word that has lines with a context only is found by itself too, by the last of them.
+ */
 export function parsePhrases(tsv: string) {
   const table = new Map<string, string>()
+  const plain = new Set<string>()
   for (const line of tsv.split('\n')) {
     if (!line.trim() || line.startsWith('#')) continue
-    const [, source, translation] = line.split('\t')
-    if (source && translation) table.set(unescape(source), unescape(translation.replace(/\r$/, '')))
+    const [context, source, translation] = line.split('\t')
+    if (!source || !translation) continue
+    const english = unescape(source)
+    const translated = unescape(translation.replace(/\r$/, ''))
+    if (context) table.set(inContext(english, context), translated)
+    else plain.add(english)
+    if (!context || !plain.has(english)) table.set(english, translated)
   }
   return table
 }
@@ -50,16 +70,21 @@ export async function loadPhrases(loaders: Record<string, () => Promise<unknown>
   const { path, load } = byName.get(name)!
   const text = String(await load())
   const table = path.endsWith('.rs') ? parseRustPhrases(text) : parsePhrases(text)
-  return (english) => table.get(english) ?? english
+  return (english, context) => lookUp(table, english, context) ?? english
 }
 
 /**
  * `upstream` with a kit's own translations of English labels checked first (`extra[locale]`,
- * with the same locale fallbacks), for labels the upstream catalog lacks.
+ * with the same locale fallbacks), for labels the upstream catalog lacks. A kit's own are plain: a
+ * line the upstream has for the context asked for comes before them.
  */
 export function withPhrases(upstream: Phrases, extra: Record<string, Record<string, string>>, locale: string): Phrases {
   const tag = catalogNames(locale).concat(locale).find((name) => Object.keys(extra).some((key) => key.toLowerCase() === name))
   const table = tag ? Object.entries(extra).find(([key]) => key.toLowerCase() === tag)?.[1] : undefined
   if (!table || locale.toLowerCase().startsWith('en')) return upstream
-  return (english) => table[english] ?? upstream(english)
+  return (english, context) => {
+    const plain = upstream(english)
+    const translated = upstream(english, context)
+    return translated === plain ? (table[english] ?? plain) : translated
+  }
 }
