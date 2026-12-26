@@ -21,6 +21,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A command's parameter notation with a second object that is no form of the parameters (`{…} + {…}`), or with brackets
   that do not close, is a problem of the command (`testing::check_commands`); the object was dropped and nothing said so.
   A note between two forms (`{…} (bisect) | {…}`) no longer hides the forms after it.
+- Undoing a mark on text (`tx.text_mark`) leaves the characters that an agent, the person or an import marked with the
+  same key since, as undo already left a register and a map key. It put the older value over theirs.
 - `kition agent add` run by a `kition` that Kition Desktop put in the Kition home (`desktop/bin/<version>/`) registers
   the path beside the versions, `desktop/bin/kition`, so the agent still starts `kition` when Kition Desktop brings
   another one.

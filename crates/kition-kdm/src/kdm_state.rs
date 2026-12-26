@@ -1185,18 +1185,8 @@ impl KdmState {
                 if self.live.is_some() && crate::stamp::goes_back(&self.store, &schema, &fitted) {
                     continue;
                 }
-                if matches!(fitted, Op::TextMark { .. }) {
-                    let (marks, whole) = self.still_marked(&fitted);
-                    if !whole {
-                        self.note_kept(&fitted, &mut kept);
-                    }
-                    for mark in marks {
-                        applied.extend(self.store.apply(mark, &schema).ok());
-                    }
-                } else if self.holds_what_it_replaces(&fitted) {
-                    applied.extend(self.store.apply(fitted, &schema).ok());
-                } else {
-                    self.note_kept(&fitted, &mut kept);
+                for op in self.where_it_stands(fitted, &mut kept).0 {
+                    applied.extend(self.store.apply(op, &schema).ok());
                 }
             }
             cancelled.push(*seq);
@@ -1231,48 +1221,37 @@ impl KdmState {
         deleted
     }
 
-    /// The parts of a mark about to be written back whose characters still hold what the change
-    /// wrote there (`was`), the others holding a later one; and whether that is all of it.
-    fn still_marked(&self, op: &Op) -> (Vec<Op>, bool) {
-        let Op::TextMark { id, field, start, end, key, value, was } = op else { return (Vec::new(), true) };
-        let runs = match self.store.field(id, field) {
-            Some(Field::Text(text)) => text.runs(),
+    /// What an operation taking a change back writes when it keeps what was written since: all of
+    /// it where the change's own value still stands, a mark on the characters that still hold it.
+    /// `op` is one of [`Ops::backward_naming_marks`], fitted. What it leaves is noted in `kept`;
+    /// answers whether that is nothing.
+    fn where_it_stands(&self, op: Op, kept: &mut Changes) -> (Vec<Op>, bool) {
+        let pieces = match &op {
+            Op::TextMark { id, field, start, end, key, was, .. } => match self.store.field(id, field) {
+                Some(Field::Text(text)) => Some(text.holding(*start, *end, key, was)).filter(|pieces| *pieces != [(*start, *end)]),
+                _ => None,
+            },
+            _ if self.holds_what_it_replaces(&op) => None,
+            _ => Some(Vec::new()),
+        };
+        let Some(pieces) = pieces else { return (vec![op], true) };
+        self.note_kept(&op, kept);
+        let marks = match op {
+            Op::TextMark { id, field, key, value, .. } => pieces
+                .into_iter()
+                .map(|(start, end)| Op::TextMark {
+                    id: id.clone(),
+                    field: field.clone(),
+                    start,
+                    end,
+                    key: key.clone(),
+                    value: value.clone(),
+                    was: Vec::new(),
+                })
+                .collect(),
             _ => Vec::new(),
         };
-        let mut pieces: Vec<(usize, usize)> = Vec::new();
-        let mut from = 0;
-        for run in runs {
-            let to = from + run.insert.chars().count();
-            for (wrote_from, wrote_to, wrote) in was {
-                let first = from.max(*start).max(*wrote_from);
-                let last = to.min(*end).min(*wrote_to);
-                let stands = match run.attributes.get(key) {
-                    Some(now) => now == wrote,
-                    None => wrote.is_null(),
-                };
-                if first < last && stands {
-                    match pieces.last_mut() {
-                        Some(piece) if piece.1 == first => piece.1 = last,
-                        _ => pieces.push((first, last)),
-                    }
-                }
-            }
-            from = to;
-        }
-        let whole = pieces == [(*start, *end)];
-        let marks = pieces
-            .into_iter()
-            .map(|(start, end)| Op::TextMark {
-                id: id.clone(),
-                field: field.clone(),
-                start,
-                end,
-                key: key.clone(),
-                value: value.clone(),
-                was: Vec::new(),
-            })
-            .collect();
-        (marks, whole)
+        (marks, false)
     }
 
     /// Notes in `kept` what `op` is not to write over, with the value it keeps, which is what the
@@ -1296,11 +1275,11 @@ impl KdmState {
 
     /// Takes back the top step of `scope`'s undo (or redo) stack as one new change: its parts'
     /// inverses, last first, carried over the changes made since ([`through`]), each fitted to
-    /// the state ([`Store::fit`]); a register or map key someone else wrote since keeps that
-    /// value. A step that changes nothing that way (its objects gone, or its own changes
-    /// cancelling out) is passed over, and the one below it is taken back in the same call; what
-    /// the passed steps replayed joins that change. Answers the steps passed over and the one
-    /// taken back.
+    /// the state ([`Store::fit`]); a register, a map key or a character's mark someone else wrote
+    /// since keeps that value ([`KdmState::where_it_stands`]). A step that changes nothing that way
+    /// (its objects gone, or its own changes cancelling out) is passed over, and the one below it is
+    /// taken back in the same call; what the passed steps replayed joins that change. Answers the
+    /// steps passed over and the one taken back.
     fn undo_or_redo(&mut self, scope: UndoScope, undo: bool) -> Result<UndoOutcome> {
         self.end_undo_group();
         let schema = Arc::clone(&self.schema);
@@ -1321,7 +1300,7 @@ impl KdmState {
             let mut exact = self.live.is_none() && step.parts.len() == 1;
             let start = applied.len();
             for part in step.parts.iter().rev() {
-                let backward = part.ops.backward();
+                let backward = part.ops.backward_naming_marks();
                 let later = self.carried_over(part.seq, &backward, &cancelled);
                 let (ops, moved) = if self.live.is_some() {
                     crate::store::transform::through_with(backward, &later, crate::store::transform::Tie::Live)
@@ -1340,16 +1319,20 @@ impl KdmState {
                     if self.live.is_some() && crate::stamp::goes_back(&self.store, &schema, &fitted) {
                         continue;
                     }
-                    if self.live.is_none() && !self.holds_what_it_replaces(&fitted) {
-                        self.note_kept(&fitted, &mut kept_changes);
-                        kept = true;
-                        exact = false;
-                        continue;
-                    }
                     exact &= fitted == op;
-                    match self.store.apply(fitted, &schema) {
-                        Ok(done) => applied.push(done),
-                        Err(_) => exact = false,
+                    let writes = if self.live.is_some() {
+                        vec![fitted]
+                    } else {
+                        let (writes, whole) = self.where_it_stands(fitted, &mut kept_changes);
+                        kept |= !whole;
+                        exact &= whole;
+                        writes
+                    };
+                    for op in writes {
+                        match self.store.apply(op, &schema) {
+                            Ok(done) => applied.push(done),
+                            Err(_) => exact = false,
+                        }
                     }
                 }
                 cancelled.push(part.seq);

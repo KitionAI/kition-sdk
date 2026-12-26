@@ -590,31 +590,31 @@ fallen off the engine's line takes a snapshot.
 
 ### 6.5 Undo
 
-Each undo scope (`person`, `agent`, M12a) keeps a stack of at most 100
-steps; a step is one change, or the changes of one undo group. Undo applies
-the step's inverse operations as one new change and moves the step to the
-redo stack; redo does the reverse. Later work is kept (M12): the inverses
-are carried over the changes logged since the step (text, list and tree
-positions move with insertions before them, and a deleted range drops what
-was deleted), except a change and the undo or redo that took it back: the
-two compose to nothing, so they are left out and the changes between them are
+Each undo scope (`person`, `agent`, M12a) keeps a stack of at most 100 steps, or
+as many as the kit sets (M12); a step is one change, or the changes of one undo
+group. Undo applies the step's inverse operations as one new change and moves
+the step to the redo stack; redo does the reverse. Later work is kept (M12): the
+inverses are carried over the changes logged since the step (text, list and tree
+positions move with insertions before them, and a deleted range drops what was
+deleted), except a change and the undo or redo that took it back: the two
+compose to nothing, so they are left out and the changes between them are
 carried back to what they do without them. N undos of one scope's last N steps
-therefore give back the state before them exactly, and N redos the state
-after them. A register or map key someone else wrote since keeps that value,
-and an operation whose object is gone is skipped; a node whose parent is gone
-comes back as a root. A step older than the change log (section 6.7) is
-dropped, since the changes after it are no longer all known. A step that changes
-nothing that way is passed over, and the step below it is taken back in the
-same call. The call answers which steps it took (`UndoOutcome`): the steps
+therefore give back the state before them exactly, and N redos the state after
+them. A register, a map key or a character's mark that someone else wrote since
+keeps that value, and an operation whose object is gone is skipped; a node whose
+parent is gone comes back as a root. A step older than the change log (section
+6.7) is dropped, since the changes after it are no longer all known. A step that
+changes nothing that way is passed over, and the step below it is taken back in
+the same call. The call answers which steps it took (`UndoOutcome`): the steps
 passed over, top first, and the one taken back, each by its footprint. Steps
 passed over leave the stack either way: when none is taken back, nothing
 changed, the call says so, and `can_undo` is false after it as the answer
 implies; when one is, they join it, and one redo brings them all back.
-`undo_step(scope)` answers the number of the scope's last step (0 with none;
-no number is given twice), and `take_back_step(scope, step)` takes back that
-step alone, while it is still the last, and forgets it instead of leaving it to
-redo: a value under the hand whose next value takes its place
-([engine contract](kits/engine.md) E14b).
+`undo_step(scope)` answers the number of the scope's last step (0 with none; no
+number is given twice), and `take_back_step(scope, step)` takes back that step
+alone, while it is still the last, and forgets it instead of leaving it to redo:
+a value under the hand whose next value takes its place ([engine
+contract](kits/engine.md) E14b).
 
 ### 6.6 Drafts
 

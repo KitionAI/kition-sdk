@@ -546,8 +546,8 @@ format page.
   changes to the same object, MUST survive. The inverses are carried over
   the changes logged since the step: text and list positions move with what
   was inserted or deleted before them, and a deleted range drops what is
-  gone. A register or map key someone else wrote since keeps that value, and
-  an operation whose object is gone is skipped. Undo and redo report the
+  gone. A register, a map key or a character's mark that someone else wrote
+  since keeps that value, and an operation whose object is gone is skipped. Undo and redo report the
   objects they change like any other change. Undo groups make several
   transactions one undo step. A step whose changes come to nothing (Enter,
   then Backspace, in one group; a value written and written back) is no

@@ -53,8 +53,10 @@ origin kind labelled `undo`, the inverses of its parts, last part first:
    the end of its text or list is brought within it.
 3. **Later writes kept.** A register or a map key whose value is no longer
    the one the step wrote (another scope or an import wrote it since) keeps
-   that value; the undo does not write it back (M12). The object is still
-   reported as changed.
+   that value; the undo does not write it back (M12). A mark on text is
+   taken back only from the characters that still hold what the step wrote.
+   The object is still reported as changed. While several people edit, rule
+   L8 of the [data model](data-model.md) holds instead.
 
 Redo does the same with the step the undo made, and pushes it back on the
 undo stack.

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use kition_kdm::{ActorId, DocId, Expand, KdmError, KdmState, ObjectId, Schema, TextRun};
+use kition_kdm::{ActorId, DocId, Expand, KdmError, KdmState, ObjectId, Origin, Schema, TextRun, UndoScope};
 use serde_json::{Value, json};
 
 mod common;
@@ -201,6 +201,40 @@ fn unmark_removes_a_mark_from_part_of_a_range() {
     // Unmarking unmarked characters changes nothing.
     kdm_state.transact(&person(), |tx| tx.text_unmark(&para, "text", 3, 8, "italic")).unwrap();
     assert_eq!(delta(&kdm_state).len(), 3);
+}
+
+#[test]
+fn an_undone_mark_leaves_the_characters_someone_else_marked_since() {
+    let mut kdm_state = paragraph(1, "Hello world");
+    let agent = Origin::agent("user:test");
+    let link = |value: &str| json!({ "link": value });
+    kdm_state.transact(&person(), |tx| tx.text_mark(&id("p1"), "text", 0, 5, "link", json!("old"))).unwrap();
+    kdm_state.transact(&person(), |tx| tx.text_mark(&id("p1"), "text", 0, 11, "link", json!("mine"))).unwrap();
+    // The agent's mark, on the characters it moved on by three.
+    kdm_state
+        .transact(&agent, |tx| {
+            tx.text_insert(&id("p1"), "text", 0, "Oh ")?;
+            tx.text_mark(&id("p1"), "text", 7, 10, "link", json!("agent"))
+        })
+        .unwrap();
+    let both = vec![TextRun::new("Oh "), run("Hell", link("mine")), run("o w", link("agent")), run("orld", link("mine"))];
+    assert_eq!(delta(&kdm_state), both);
+    kdm_state.take_changed();
+
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(delta(&kdm_state), vec![TextRun::new("Oh "), run("Hell", link("old")), run("o w", link("agent")), TextRun::new("orld")]);
+    assert!(kdm_state.take_changed().contains(&id("p1")));
+    assert!(kdm_state.redo().unwrap().is_done());
+    assert_eq!(delta(&kdm_state), both);
+
+    // The agent's own undo takes its mark back; what it wrote over is there again.
+    assert!(kdm_state.undo_in(UndoScope::Agent).unwrap().is_done());
+    assert_eq!(delta(&kdm_state), vec![run("Hello world", link("mine"))]);
+
+    // Marked over whole, nothing of the step is written back, and the step is spent.
+    kdm_state.transact(&agent, |tx| tx.text_mark(&id("p1"), "text", 0, 11, "link", json!("agent"))).unwrap();
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(delta(&kdm_state), vec![run("Hello world", link("agent"))]);
 }
 
 #[test]
