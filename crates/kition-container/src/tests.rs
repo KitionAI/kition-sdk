@@ -538,6 +538,29 @@ fn a_save_refuses_what_would_not_open_again() {
     }
 }
 
+/// The limit of `meta.json` is 100:1 itself, not everything below 101:1 (M27), for a save as for a
+/// reader.
+#[test]
+fn a_meta_json_just_over_the_ratio_is_refused() {
+    assert_eq!(packed_fits(META, 10_000, 100), Ok(()));
+    assert_eq!(packed_fits(META, 10_001, 100), Err(ContainerError::Damaged("meta.json is compressed too much".into())));
+    assert_eq!(packed_fits(CONTENT, 10_001, 100), Ok(()), "the limit is that of meta.json alone");
+    let f = FORMATS[0];
+    let mut refused = 0;
+    for length in (8_000..24_000).step_by(16) {
+        let mut document = sample();
+        document.meta.doc_id = "a".repeat(length);
+        let Ok(bytes) = f.write(&document) else {
+            refused += 1;
+            continue;
+        };
+        let mut zip = zip::ZipArchive::new(Cursor::new(&bytes[..])).unwrap();
+        let entry = zip.by_name(META).unwrap();
+        assert!(entry.size() <= entry.compressed_size() * MAX_META_RATIO, "{} bytes packed into {}", entry.size(), entry.compressed_size());
+    }
+    assert!(refused > 0 && refused < 1_000, "both sides of the limit were tried: {refused} refused");
+}
+
 /// Content that does not compress is a little larger packed: at the limit it would not open again.
 #[test]
 fn the_limit_of_an_entry_holds_for_its_packed_size() {

@@ -451,7 +451,7 @@ fn packed_fits(name: &str, size: u64, packed: u64) -> Result<(), ContainerError>
     if size > MAX_ENTRY_BYTES || packed > MAX_ENTRY_BYTES {
         return Err(damaged(format!("{name} is too large")));
     }
-    if name == META && packed > 0 && size / packed > MAX_META_RATIO {
+    if name == META && size > packed.saturating_mul(MAX_META_RATIO) {
         return Err(damaged("meta.json is compressed too much"));
     }
     Ok(())
