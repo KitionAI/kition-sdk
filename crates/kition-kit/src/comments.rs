@@ -760,7 +760,7 @@ pub fn navigation_commands() -> Vec<KitCommand> {
 /// check and relocated anchors. The editor keeps the selection. No history or shared state
 /// changes. A known resolved or orphaned thread is still a valid starting point.
 pub fn navigate(command: &str, params: &Value, listed: &Value) -> Result<Value> {
-    only(command, params, &["id"])?;
+    only(command, params, &["id"], true)?;
     let threads = listed.get("threads").and_then(Value::as_array).ok_or_else(|| invalid("comment.list must answer with threads"))?;
     let start = text(params, "id")?
         .map(|id| {
