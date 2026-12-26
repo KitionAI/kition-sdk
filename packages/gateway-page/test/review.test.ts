@@ -99,6 +99,25 @@ describe('the gateway page: merging a draft (document-data D18)', () => {
     expect(button('draft-merge').hidden).toBe(true)
   })
 
+  it('merges and discards only the draft that was compared, and shows one the agent edited since', async () => {
+    const refused = () => {
+      throw new GatewayError('the draft of `a.ktable` changed since it was compared', 409, 'stale', { reason: 'stale', changed: ['draft'] })
+    }
+    let answer: () => unknown = refused
+    const { container, onDone, button, merges } = reviewing([{ version: 'v1' }, { version: 'v2' }, { version: 'v3' }], () => answer(), refused)
+    await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
+    button('draft-merge').click()
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="draft-changed"]')?.textContent).toContain(t('draftChanged')))
+    expect([button('draft-merge').hidden, button('draft-overwrite').hidden]).toEqual([false, true])
+    button('draft-discard').click()
+    await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
+    expect(onDone).not.toHaveBeenCalled()
+    answer = () => ({ path: 'a.ktable', merged: true, sha256: 'b'.repeat(64) })
+    button('draft-merge').click()
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith('merged'))
+    expect(merges).toMatchObject([{ version: 'v1' }, { version: 'v3' }])
+  })
+
   it('still says the file changed when a merge is refused as stale because it did', async () => {
     const { button } = reviewing([false, true], () => {
       throw new GatewayError('`a.ktable` changed since the draft forked from it', 409, 'stale', { reason: 'stale' })

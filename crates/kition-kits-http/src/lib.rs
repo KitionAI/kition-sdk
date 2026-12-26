@@ -1148,6 +1148,10 @@ struct MergeDraftBody {
     /// is refused as `stale` when either moved since; changed comments are replaced only so.
     #[serde(default)]
     versions: Option<Value>,
+    /// The draft's `version` the comparison answered: the merge is refused as `stale` when the draft
+    /// changed since.
+    #[serde(default)]
+    version: Option<String>,
 }
 
 /// `POST /kits/drafts/merge`: writes the draft of `path` as the file; refused as `stale` (409)
@@ -1160,19 +1164,24 @@ async fn merge_draft(State(state): State<KitsState>, _caller: RequireToken, Json
             ApiError::new(400, 40003, "`versions` is `{ file, data }`, as a comparison answers it").with_data(json!({ "reason": "invalid" }))
         })?),
     };
-    let answer = kition_kits::drafts::merge(&state.kits, path, body.overwrite, reviewed.as_ref()).await.map_err(draft_error)?;
+    let answer = kition_kits::drafts::merge_version(&state.kits, path, body.version.as_deref(), body.overwrite, reviewed.as_ref())
+        .await
+        .map_err(draft_error)?;
     Ok(ok(answer))
 }
 
 #[derive(Deserialize)]
 struct DiscardDraftBody {
     path: String,
+    /// The draft's `version` the comparison answered, as for a merge.
+    #[serde(default)]
+    version: Option<String>,
 }
 
 /// `POST /kits/drafts/discard`: drops the draft of `path`; the file stays as it is.
 async fn discard_draft(State(state): State<KitsState>, _caller: RequireToken, JsonBody(body): JsonBody<DiscardDraftBody>) -> ApiResult<Response> {
     let path = workspace_path(&body.path)?;
-    let answer = kition_kits::drafts::discard(&state.kits, path).await.map_err(draft_error)?;
+    let answer = kition_kits::drafts::discard_version(&state.kits, path, body.version.as_deref()).await.map_err(draft_error)?;
     Ok(ok(answer))
 }
 

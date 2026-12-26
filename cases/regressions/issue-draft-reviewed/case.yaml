@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-draft-reviewed
+feature: sdk.gateway.draft-review
+intent: >-
+  A person merged or discarded a draft the agent had edited since it was compared; a draft made of a
+  document with unsaved edits whose file another program had changed said it was made of the newer
+  file, so its merge put the older content over it; and a draft whose draft.json did not read counted
+  as none, so the next edit replaced it. A merge and a discard name the draft that was compared, a
+  document whose file changed under unsaved edits is not drafted, and a draft that does not read
+  stays until the person discards it.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_draft_edited_since_its_comparison_is_neither_merged_nor_discarded }
+  - cargo-test: { package: kition-kits, filter: a_document_whose_file_changed_under_unsaved_edits_is_not_drafted }
+  - cargo-test: { package: kition-kits, filter: a_draft_that_does_not_read_is_never_replaced }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/gateway-page/test/review.test.ts] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600

@@ -165,3 +165,28 @@ async fn draft_routes_refuse_paths_outside_the_workspace() {
     }
     assert_eq!(std::fs::read(outside.join("secret.mocktext")).unwrap(), b"secret");
 }
+
+/// A merge or a discard that names the draft it compared (`version`) is refused once the agent
+/// edited it, and says that the draft changed.
+#[tokio::test]
+async fn a_merge_and_a_discard_take_only_the_draft_they_name() {
+    let binary = mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = &std::fs::canonicalize(dir.path()).unwrap();
+    write(&workspace.join(FILE), b"hello");
+    make_draft(workspace, FILE, b"hello", b"hello world");
+    let kits = kits(workspace, binary);
+    let app = app(&kits);
+    let version = call(&app, "GET", &api("/kits/drafts"), None).await.data()["drafts"][0]["version"].clone();
+    make_draft(workspace, FILE, b"hello", b"hello again");
+    for route in ["/kits/drafts/merge", "/kits/drafts/discard"] {
+        let refused = call(&app, "POST", &api(route), Some(json!({ "path": FILE, "version": version }))).await;
+        assert_eq!((refused.status, refused.reason()), (StatusCode::CONFLICT, &json!("stale")), "{}", refused.json);
+        assert_eq!(refused.data()["changed"], json!(["draft"]), "{}", refused.json);
+    }
+    let version = call(&app, "GET", &api("/kits/drafts"), None).await.data()["drafts"][0]["version"].clone();
+    let merged = call(&app, "POST", &api("/kits/drafts/merge"), Some(json!({ "path": FILE, "version": version }))).await;
+    assert_eq!(merged.status, StatusCode::OK, "{}", merged.json);
+    assert_eq!(std::fs::read(workspace.join(FILE)).unwrap_or_default(), b"hello again");
+    kits.shutdown().await;
+}
