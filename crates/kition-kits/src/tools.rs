@@ -455,7 +455,7 @@ fn kind_property(kits: &[&KitDefinition]) -> Value {
 }
 
 fn from_property() -> Value {
-    json!({ "type": "string", "description": "Workspace-relative path of a template file to start from: the new file is a document of its own with the template's content, and the template is not changed. Not together with `size`. A kit that makes nothing from that file refuses it with `unsupported`." })
+    json!({ "type": "string", "description": "Workspace-relative path of a template file to start from: the new file is a document of its own with the template's content but not its comments (a copy of the file itself keeps them), and the template is not changed. Not together with `size`. A kit that makes nothing from that file refuses it with `unsupported`." })
 }
 
 fn photo_source_property() -> Value {
