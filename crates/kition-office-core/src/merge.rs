@@ -448,15 +448,16 @@ pub(crate) fn said_ids<'a>(text: &str, ids: impl Iterator<Item = &'a str>) -> BT
         return BTreeSet::new();
     }
     // The file may call the namespace of the relationships otherwise.
-    let mut prefixes = HashSet::from(["r"]);
+    let mut prefixes = vec!["r"];
     let mut out = BTreeSet::new();
     for (_, piece) in Scan::of(text) {
         let Piece::Open { attributes, .. } = piece else { continue };
-        let of_relationships = |one: &Attribute<'_>| one.value.contains("officeDocument") && one.value.ends_with("/relationships");
-        prefixes.extend(Attributes(attributes).filter(of_relationships).filter_map(|one| one.name.strip_prefix("xmlns:")));
+        let declared = Attributes(attributes).filter_map(|one| Some((one.name.strip_prefix("xmlns:")?, one.value)));
+        prefixes
+            .extend(declared.filter(|(_, space)| space.contains("officeDocument") && space.ends_with("/relationships")).map(|(prefix, _)| prefix));
         for one in Attributes(attributes) {
             let (prefix, local) = one.name.split_once(':').unwrap_or(("", one.name));
-            if prefixes.contains(prefix) || local.eq_ignore_ascii_case("relId") {
+            if prefixes.contains(&prefix) || local.eq_ignore_ascii_case("relId") {
                 out.extend(ids.get(&*plain(one.value)).copied());
             }
         }

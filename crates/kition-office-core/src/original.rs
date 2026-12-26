@@ -1041,7 +1041,7 @@ struct Taken {
 /// The parts that the relationships of [`Rules::never`] lead to in `parts`.
 fn never(parts: &Parts, rules: &Rules<'_>) -> BTreeSet<String> {
     let says = |bytes: &[u8]| rules.never.iter().any(|kind| bytes.windows(kind.len().max(1)).any(|there| there == kind.as_bytes()));
-    let owners = parts.list.iter().filter(|(_, bytes)| says(bytes)).filter_map(|(name, _)| owner_of(&key(name)));
+    let owners = parts.list.iter().filter_map(|(name, bytes)| owner_of(&key(name)).filter(|_| says(bytes)));
     let all = owners.filter_map(|owner| relationships(parts, &owner)).flatten();
     all.filter(|one| one.internal() && rules.never.contains(&one.kind.as_str())).map(|one| one.target).collect()
 }
