@@ -5799,6 +5799,53 @@ mod tests {
     }
     use super::*;
 
+    #[test]
+    fn an_append_after_a_root_edit_only_accounts_for_the_new_step() {
+        let schema = Described(Some(json!({"types": {"Scene": {"fields": {
+            "objects": {"kind": "list"}, "keys": {"kind": "map", "perWriter": true}, "physics": {"kind": "json"}
+        }}}})));
+        let range = json!({"field": "physics.frameEnd", "before": 250, "after": 90});
+        let before = json!({"changed": [{
+            "id": "scene", "type": "Scene", "fields": ["physics.frameEnd"], "edits": [range]
+        }]});
+        // The plan reports changes since the start of the batch, grouped by object.
+        let append = |edits: Value| {
+            json!({"created": [{"id": "wind"}], "changed": [{
+                "id": "scene", "type": "Scene", "fields": ["keys.42", "objects", "physics.frameEnd"], "edits": edits
+            }]})
+        };
+        let key = json!({"field": "keys.42", "before": null, "after": 1});
+        let after = append(json!([key, range]));
+        assert!(unheld_changes(&schema, &before, &after).is_empty(), "the range belongs to the earlier step");
+
+        let rewritten = json!({"field": "physics.frameEnd", "before": 250, "after": 120});
+        for changes in [append(json!([key, rewritten])), append(json!([key])), append(json!([key, range, rewritten]))] {
+            assert_eq!(unheld_changes(&schema, &before, &changes), ["scene"]);
+        }
+        assert_eq!(unheld_changes(&schema, &Value::Null, &after), ["scene"]);
+
+        // A second row for the same object must not hide the first row's content.
+        let list = json!({"id": "scene", "type": "Scene", "fields": ["objects"]});
+        let repeated = json!({"changed": [before["changed"][0], list]});
+        assert_eq!(unheld_changes(&schema, &Value::Null, &repeated), ["scene"]);
+
+        // Restoring a value removes it from the cumulative change set.
+        let mut two = before.clone();
+        let steps = json!({"field": "physics.iterations", "before": 10, "after": 5});
+        two["changed"][0]["fields"] = json!(["physics.frameEnd", "physics.iterations"]);
+        two["changed"][0]["edits"] = json!([range, steps]);
+        assert_eq!(unheld_changes(&schema, &two, &after), ["scene"]);
+        assert_eq!(unheld_changes(&schema, &before, &json!({"changed": []})), ["scene"]);
+
+        // A size or excerpt alone cannot establish that content stayed the same.
+        for summary in [json!({"size": 12}), json!({"excerpt": "abc", "length": 500})] {
+            let mut partial = before.clone();
+            partial["changed"][0]["edits"][0]["after"] = summary;
+            let appended = append(json!([key, partial["changed"][0]["edits"][0]]));
+            assert_eq!(unheld_changes(&schema, &partial, &appended), ["scene"]);
+        }
+    }
+
     /// A string inside a `json` or `map` value is asked of the kit (its id may be minted again on
     /// every read) only in a form the object model mints: the compact form of a UUID v7 or v8. A
     /// UUID in hyphenated form is an id a host chose (content C12), the same on every read; a

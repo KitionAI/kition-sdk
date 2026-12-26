@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-kition-scene-12
+feature: sdk.agent.premise-guard
+intent: >-
+  A step that only appends an object and issues its key can follow a guarded edit
+  of the same root. A second write to content still needs a premise, even on a
+  field that the first step changed.
+layer: gate
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition-scene/issues/12
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: an_append_after_a_root_edit }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-26"

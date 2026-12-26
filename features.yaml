@@ -1506,6 +1506,7 @@ features:
       - regressions/issue-reread-renumbered
       - regressions/issue-undo-of-several-steps
       - regressions/issue-editor-basis-unchecked
+      - regressions/issue-kition-scene-12
       - sdk.agent.premise-guard/call-premises
       - regressions/issue-declared-hold-scope
       - regressions/issue-c8-fix-16-batch-places
