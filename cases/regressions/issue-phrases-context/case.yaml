@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-phrases-context
+feature: sdk.editor.phrases
+intent: >-
+  The table of a catalog dropped the context of its lines, so the last line of a word stood for
+  all its meanings: "Black", the weight of a typeface, was shown for the colour. The English alone
+  finds the line without a context, wherever it is, and a phrase asked with a context has that
+  line's translation.
+layer: gate
+source: { kind: synthetic, from: packages/kit-editor/src/phrases.test.ts, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/phrases.test.ts, -t, "one word with several meanings"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60
