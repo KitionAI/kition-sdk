@@ -19,6 +19,7 @@ steps:
   - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_record_both_sides_made }
   - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_value_that_is_no_time_gives_way }
   - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_draft_submitted_twice }
+  - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_record_a_draft_made_anew }
 expected:
   - { actual: "out:exit", compare: exit, value: 0 }
 since: "2026-12-26"

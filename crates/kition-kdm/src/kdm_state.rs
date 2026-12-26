@@ -10,6 +10,7 @@ use crate::content::{self, ContentVersion};
 use crate::ids::new_lineage;
 use crate::merge::MergeConflict;
 use crate::read;
+use crate::settled::settled;
 use crate::store::op::{Change, Op, inverse_all};
 use crate::store::scalar::Scalar;
 use crate::store::transform::{edits_any, exclude, inverse_with_places, sequences_of, through};
@@ -219,6 +220,11 @@ impl Ops {
 
     fn is_empty(&self) -> bool {
         self.ops.is_empty()
+    }
+
+    /// Whether the change makes an object, anew or back.
+    fn makes_objects(&self) -> bool {
+        self.ops.iter().any(|op| if self.inverted { matches!(op, Op::Delete { .. }) } else { matches!(op, Op::Create { .. }) })
     }
 
     /// The operations of [`Ops::forward`] that edit the positions of `fields`, for a transform:
@@ -568,7 +574,7 @@ impl KdmState {
     pub fn transact<R>(&mut self, origin: &Origin, f: impl FnOnce(&mut Tx<'_>) -> Result<R>) -> Result<R> {
         let schema = Arc::clone(&self.schema);
         let (value, ops) = {
-            let mut tx = Tx::new(&self.store, &schema);
+            let mut tx = Tx::new(&self.store, &schema).live(self.live.is_some());
             let value = f(&mut tx)?;
             (value, tx.finish())
         };
@@ -1538,7 +1544,8 @@ impl KdmState {
     }
 
     /// The version a draft's `changes` follow and their operations after it, checked to be of
-    /// this document and line and not ahead of this KDM state.
+    /// this document and line and not ahead of this KDM state, without what an undo in the draft
+    /// took back ([`settled`]): the log, a later undo and the merge know only what the draft did.
     fn draft_ops(&self, changes: &[u8]) -> Result<(u64, Vec<Op>)> {
         let value = content::parse(changes, "KDM changes")?;
         let doc_id =
@@ -1564,19 +1571,28 @@ impl KdmState {
             return Err(KdmError::Stale(format!("the draft follows version {base}; this KDM state is at {}", self.seq)));
         }
         let drafted = list.iter().map(|change| Change::from_json(change, &self.schema)).collect::<Result<Vec<_>>>()?;
-        Ok((base, drafted.into_iter().filter(|change| change.seq > base).flat_map(|change| change.ops).collect()))
+        Ok((base, settled(drafted.into_iter().filter(|change| change.seq > base).flat_map(|change| change.ops).collect())))
     }
 
     /// A draft's operations `ops` (made at `base`) as they apply to this KDM state now (data model
     /// 6.6, rules D1 to D8), or the collisions that refuse them.
     fn merge_plan(&self, base: u64, ops: Vec<Op>) -> Result<std::result::Result<Vec<Op>, Vec<MergeConflict>>> {
+        let planned = self.compared_with_changes_since(base, ops)?;
+        // Accepting a draft is a write like another: while others edit it takes no time back (L5).
+        if self.live.is_none() {
+            return Ok(planned);
+        }
+        Ok(planned.map(|ops| crate::merge::without_earlier_stamps(ops, &self.store, &self.schema)))
+    }
+
+    fn compared_with_changes_since(&self, base: u64, ops: Vec<Op>) -> Result<std::result::Result<Vec<Op>, Vec<MergeConflict>>> {
         if base == self.seq {
             return Ok(Ok(ops));
         }
         if !self.log.covers(base) {
             return Err(KdmError::Stale(BEFORE_LOG.into()));
         }
-        let ours: Vec<Op> = self.log.after(base).flat_map(|entry| entry.ops.forward_placed()).collect();
+        let ours = settled(self.log.after(base).flat_map(|entry| entry.ops.forward_placed()).collect());
         let before = self.store_at(base)?;
         Ok(crate::merge::plan(ops, &ours, &before, &self.store, &self.schema))
     }
@@ -1643,7 +1659,7 @@ impl KdmState {
         }
         let merged = changes_of(&applied).objects().clone();
         let repaired = {
-            let mut tx = Tx::new(&self.store, &schema);
+            let mut tx = Tx::new(&self.store, &schema).live(self.live.is_some());
             repair(&mut tx, &merged).map(|()| tx.finish())
         };
         let mut applied = applied;
@@ -1720,7 +1736,7 @@ impl KdmState {
     pub fn transact_unless_unchanged<R>(&mut self, origin: &Origin, f: impl FnOnce(&mut Tx<'_>) -> Result<R>) -> Result<(R, bool)> {
         let schema = Arc::clone(&self.schema);
         let (value, ops) = {
-            let mut tx = Tx::new(&self.store, &schema);
+            let mut tx = Tx::new(&self.store, &schema).live(self.live.is_some());
             let value = f(&mut tx)?;
             (value, tx.finish())
         };
@@ -1783,7 +1799,7 @@ impl KdmState {
         }
         let schema = Arc::clone(&self.schema);
         let (value, ops) = {
-            let mut tx = Tx::new(&self.store, &schema);
+            let mut tx = Tx::new(&self.store, &schema).live(self.live.is_some());
             let value = f(&mut tx)?;
             (value, tx.finish())
         };
