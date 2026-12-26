@@ -1737,6 +1737,7 @@ features:
       - regressions/issue-export-times-in-seconds
       - sdk.agent.export-outputs/headless
       - sdk.agent.export-outputs/open-editor
+      - regressions/issue-many-unfinished-answers
     since: "2026-12-22"
 
   - id: sdk.agent.manifest-edit-export

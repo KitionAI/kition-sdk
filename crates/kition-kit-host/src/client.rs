@@ -183,6 +183,7 @@ struct Shared {
 #[derive(Clone, Copy)]
 struct PartLimits {
     part: usize,
+    /// Of one answer, and of all of the connection that are not whole yet.
     whole: usize,
 }
 
@@ -375,8 +376,10 @@ fn answer(shared: &Arc<Shared>, service: Option<&Arc<dyn HostService>>, request:
 /// waits for any more is dropped.
 fn take_part(shared: &Shared, part: &AnswerPartParams) {
     let mut pending = shared.pending.lock().unwrap_or_else(PoisonError::into_inner);
+    // Counted anew for each part: whatever ends a request gives back what it kept.
+    let kept: usize = pending.values().map(|waiting| waiting.parts.len()).sum();
     let Some(waiting) = pending.get_mut(&part.id) else { return };
-    let refused = refused(shared, part, waiting.parts.len());
+    let refused = refused(shared, part, waiting.parts.len(), kept);
     if refused.is_none() {
         waiting.parts.push_str(&part.text);
         if !part.done {
@@ -400,8 +403,8 @@ fn unreadable_part(shared: &Shared, params: &Value, why: &serde_json::Error) {
     }
 }
 
-/// Why `part` is not taken when `before` bytes of its answer are here.
-fn refused(shared: &Shared, part: &AnswerPartParams, before: usize) -> Option<RpcError> {
+/// Why `part` is not taken when `before` bytes of its answer are here, of `kept` of all answers.
+fn refused(shared: &Shared, part: &AnswerPartParams, before: usize, kept: usize) -> Option<RpcError> {
     let PartLimits { part: most, whole } = shared.limits;
     let length = part.text.len();
     let why = if !shared.in_parts.load(Ordering::Relaxed) {
@@ -412,6 +415,8 @@ fn refused(shared: &Shared, part: &AnswerPartParams, before: usize) -> Option<Rp
         format!(
             "the kit's answer is longer than {whole} bytes, the most in parts: a kit hands a larger file over as its command's `outputs` (file.takeOutput)"
         )
+    } else if kept.saturating_add(length) > whole {
+        format!("the kit sends several answers in parts at once, which together are longer than {whole} bytes, the most kept for a connection")
     } else {
         return None;
     };
@@ -558,6 +563,39 @@ mod control_tests {
             };
             assert!(error.message.contains(says), "{error:?}");
         }
+    }
+
+    /// A kit that begins many long answers and ends none keeps the host's memory within one answer's limit:
+    /// the part that goes past it fails its own request, and what that one kept is there for the others.
+    #[tokio::test]
+    async fn the_answers_of_a_connection_that_are_not_whole_share_one_limit() {
+        let answer = |id: &Value| json!({ "jsonrpc": "2.0", "id": id, "result": "movie" }).to_string();
+        let (client, mut reader, mut writer) = pair_within(PartLimits { part: 20, whole: answer(&json!(2)).len() });
+        let peer = async {
+            let request = next_request(&mut reader).await;
+            write(&mut writer, json!({ "jsonrpc": "2.0", "id": request["id"], "result": initialized(&[ANSWER_PARTS_FEATURE]) })).await;
+        };
+        let (granted, ()) = tokio::join!(client.request(Initialize::NAME, initialize(), Some(Duration::from_secs(2))), peer);
+        granted.unwrap();
+        let peer = async {
+            let ids = [next_request(&mut reader).await["id"].clone(), next_request(&mut reader).await["id"].clone()];
+            let (first, second) = (answer(&ids[0]), answer(&ids[1]));
+            write_part(&mut writer, json!({ "id": ids[0], "text": first[..20], "done": false })).await;
+            write_part(&mut writer, json!({ "id": ids[1], "text": second[..20], "done": false })).await;
+            // Within the limit of its own answer, and past that of the two.
+            write_part(&mut writer, json!({ "id": ids[0], "text": first[20..40], "done": false })).await;
+            write_part(&mut writer, json!({ "id": ids[1], "text": second[20..40], "done": false })).await;
+            write_part(&mut writer, json!({ "id": ids[1], "text": second[40..], "done": true })).await;
+            ids
+        };
+        let ask = || client.request("file.export", json!({}), Some(Duration::from_secs(2)));
+        let (one, other, ids) = tokio::join!(ask(), ask(), peer);
+        // The requests are sent in either order.
+        let (refused, answered) = if ids[0] == 2 { (one, other) } else { (other, one) };
+        let Err(ClientError::Rpc(error)) = refused else { panic!("the first answer was kept: {refused:?}") };
+        assert!(error.message.contains("together are longer than 41 bytes"), "{error:?}");
+        assert_eq!(answered.unwrap(), "movie", "the other one arrives");
+        assert!(client.pending().is_empty(), "nothing is kept");
     }
 
     /// However the handshake is sent, what the kit grants in it holds for the connection.
