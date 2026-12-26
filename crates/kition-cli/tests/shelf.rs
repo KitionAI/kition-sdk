@@ -268,3 +268,25 @@ fn the_state_is_plain_json() {
         json!({ "kit": "note", "wanted": "0.1.0", "inUse": null, "pinned": false, "size": 0, "downloadSize": size, "state": "absent" })
     );
 }
+
+/// A `kition` that does not know the host's file upgrades the kits, which deletes the version the host
+/// wants: a newer one that came is used, and one that is gone comes again.
+#[test]
+fn a_program_another_kition_deleted_comes_again() {
+    let machine = Machine::new();
+    let shelf = machine.shelf(vec![machine.kit("note", "0.1.0")]);
+    shelf.install("note").unwrap();
+    when(&shelf, |state| kit(state, "note").standing == Standing::Ready);
+    let folder = machine.home.kits().join("note");
+    std::fs::rename(folder.join("0.1.0"), machine.home.tmp().join("aside")).unwrap();
+    machine.shelf(vec![machine.kit("note", "0.2.0")]).install("note").unwrap();
+    let state = when(&shelf, |state| kit(state, "note").in_use.is_some());
+    assert_eq!((kit(&state, "note").standing, kit(&state, "note").in_use.as_deref()), (Standing::Ready, Some("0.2.0")));
+
+    std::fs::remove_dir_all(folder.join("0.2.0")).unwrap();
+    let shelf = machine.shelf(vec![machine.kit("note", "0.1.0")]);
+    assert_eq!(kit(&shelf.state(), "note").standing, Standing::Absent);
+    assert_eq!(shelf.install("note"), Ok(true));
+    let state = when(&shelf, |state| kit(state, "note").standing == Standing::Ready);
+    assert_eq!(kit(&state, "note").in_use.as_deref(), Some("0.1.0"));
+}

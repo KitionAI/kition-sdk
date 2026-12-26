@@ -14,19 +14,29 @@ use serde_json::json;
 use crate::host_pins::HostPins;
 use crate::index::{self, Freshness, Index, IndexKit, Loaded, Source};
 use crate::resources::Resources;
-use crate::store::Store;
+use crate::store::{Installed, Store, StoredKit};
 
 /// How old a kept index `kition mcp` starts with before it reads the index again.
 pub const STARTUP_FRESHNESS: Duration = Duration::from_secs(3600);
 
-/// The kits in use in the store, each with its executable. A version whose `kit.json` declares
-/// no usable kit is skipped, with a warning.
+/// The version of `kit` in use, kept in the store until this process ends ([`Installed::keep`]). Another
+/// program may be moving the kit to its next version: then it is that one.
+fn kept(store: &Store, kit: &StoredKit) -> Option<Installed> {
+    let mut installed = kit.in_use()?.clone();
+    while !installed.keep() {
+        installed = store.kit(&kit.name)?.in_use()?.clone();
+    }
+    Some(installed)
+}
+
+/// The kits in use in the store, each with its executable, for as long as this process runs. A version
+/// whose `kit.json` declares no usable kit is skipped, with a warning.
 pub fn installed(store: &Store) -> Vec<Found> {
     store
         .list()
         .iter()
         .filter_map(|kit| {
-            let installed = kit.in_use()?;
+            let installed = kept(store, kit)?;
             match KitDefinition::from_manifest_in(&installed.manifest, &installed.folder) {
                 Ok(definition) => Some((definition, Some(installed.executable.clone()))),
                 Err(error) => {
@@ -48,12 +58,6 @@ fn placeholder(name: &str, kit: &IndexKit) -> Option<&'static KitDefinition> {
         "agent": { "prefix": name },
     });
     KitDefinition::from_manifest(&manifest).ok()
-}
-
-/// Whether some version of `kit` runs here: it speaks this program's protocol and is built for this
-/// machine.
-fn runs(name: &str, kit: &IndexKit) -> bool {
-    Store::choose(name, kit, None, &crate::home::platform()).is_ok()
 }
 
 /// The kit that opens a kind of file, and what it is installed from.
@@ -100,9 +104,7 @@ impl StoreSupply {
     /// What the desktop app wants of the kits this program can run. It is read each time: the app may have
     /// come or gone while this server runs.
     fn pins(&self) -> Option<HostPins> {
-        let mut pins = HostPins::read(self.store.home()).filter(|_| self.follows_app)?;
-        pins.index.kits.retain(|name, kit| runs(name, kit));
-        Some(pins)
+        self.follows_app.then(|| HostPins::runnable(self.store.home()))?
     }
 
     /// The kit for `extension`. The kit index names it and has its packages; the desktop app says which
@@ -114,14 +116,14 @@ impl StoreSupply {
         let listed = read.as_ref().ok().and_then(|loaded| named(&loaded.index));
         let pinned = self.pins().and_then(|pins| {
             let name = listed.clone().or_else(|| named(&pins.index))?;
-            let wanted = pins.index.kits.get(&name)?.latest()?;
+            let wanted = pins.wanted(&name)?;
             Some((pins, name, wanted))
         });
         let Some((pins, name, wanted)) = pinned else { return Ok(Offer { loaded: read?, name: listed, wanted: None }) };
-        let has = |loaded: &Loaded| {
-            loaded.index.kits.get(&name).is_some_and(|kit| Store::choose(&name, kit, Some(&wanted), &crate::home::platform()).is_ok())
+        let loaded = match pins.stands_in(read.as_ref().ok(), &name, &wanted) {
+            Some(own) => own,
+            None => read?,
         };
-        let loaded = read.ok().filter(has).unwrap_or_else(|| pins.loaded());
         Ok(Offer { loaded, name: Some(name), wanted: Some(wanted) })
     }
 
@@ -213,7 +215,7 @@ impl KitSupply for StoreSupply {
         let Some(stored) = self.store.kit(name) else {
             return Err(SupplyError::new("failed", format!("{} was installed and then not found in the store", kit.name)));
         };
-        let installed = stored.in_use().ok_or_else(|| SupplyError::new("failed", format!("{} has no version in use", kit.name)))?;
+        let installed = kept(&self.store, &stored).ok_or_else(|| SupplyError::new("failed", format!("{} has no version in use", kit.name)))?;
         self.resources.begin(&installed.folder);
         let definition =
             KitDefinition::from_manifest_in(&installed.manifest, &installed.folder).map_err(|error| SupplyError::new("failed", error))?;

@@ -13,15 +13,22 @@
 //!   checks the unpacked `kit.json` against the index, and then renames the finished folder into
 //!   `kits/<kit>/<version>/`. A failed or interrupted install leaves nothing in `kits/`; two
 //!   processes installing the same version both end with the one folder that won the rename.
+//! - A program that runs kits for as long as it runs keeps their versions here ([`Installed::keep`]):
+//!   it holds `kits/<kit>/<version>.use`. An upgrade leaves such a version, and the one Kition Desktop
+//!   wants (`host_pins.rs`), and removing the kit is refused while any is held.
 
+use std::collections::BTreeMap;
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use semver::Version;
 use serde_json::Value;
 
 use crate::home::{Home, executable_name};
+use crate::host_pins::HostPins;
 use crate::index::{IndexKit, Loaded};
 use crate::resources::OWN_FOLDER;
 
@@ -45,6 +52,32 @@ pub struct Installed {
     pub protocol: Option<String>,
 }
 
+/// The file that the programs running `version` of the kit in `folder` hold.
+fn used(folder: &Path, version: &Version) -> PathBuf {
+    folder.join(format!("{version}.use"))
+}
+
+impl Installed {
+    /// Keeps this version here until this process ends, whatever other programs do to the kit; `false`
+    /// when it is gone already. In a home whose disk has no locks nothing is kept.
+    pub fn keep(&self) -> bool {
+        static KEPT: Mutex<BTreeMap<PathBuf, File>> = Mutex::new(BTreeMap::new());
+        let file = used(self.folder.parent().unwrap_or(&self.folder), &self.version);
+        let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+        if !kept.contains_key(&file)
+            && let Some(hold) = crate::home::hold(&file)
+        {
+            kept.insert(file.clone(), hold);
+        }
+        // Another program may have removed it before this one held it.
+        let here = read_version(&self.folder, &self.name).is_some();
+        if !here && kept.remove(&file).is_some() {
+            let _ = std::fs::remove_file(&file);
+        }
+        here
+    }
+}
+
 /// A kit in the store: its installed versions, newest first, and the one in use.
 #[derive(Clone, Debug)]
 pub struct StoredKit {
@@ -57,6 +90,11 @@ impl StoredKit {
     /// The version in use: the pinned one when installed, else the newest.
     pub fn in_use(&self) -> Option<&Installed> {
         self.pinned.as_ref().and_then(|pinned| self.versions.iter().find(|installed| &installed.version == pinned)).or_else(|| self.versions.first())
+    }
+
+    /// The version a person pinned, when it is in use.
+    pub fn chosen(&self) -> Option<&Version> {
+        self.in_use().map(|installed| &installed.version).filter(|version| self.pinned.as_ref() == Some(*version))
     }
 }
 
@@ -509,11 +547,29 @@ impl Held {
         }
     }
 
+    /// The file of `version` that programs which run it hold, locked, so that none starts to; an error
+    /// when one runs it.
+    fn unused(&self, version: &Version) -> Result<Option<File>, String> {
+        let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(used(&self.folder(), version));
+        let Ok(file) = file else { return Ok(None) };
+        match file.try_lock() {
+            Err(TryLockError::WouldBlock) => Err(format!(
+                "{} {version} is in use by a program that is running (an agent's kition, kition gateway): close it and try again",
+                self.name
+            )),
+            _ => Ok(Some(file)),
+        }
+    }
+
     /// Removes every version; answers the versions removed. The kit's folder leaves `kits/` with one
-    /// rename, so no half-removed kit stays behind.
+    /// rename, so no half-removed kit stays behind. Refused while a program runs one of them.
     pub fn remove(&self) -> Result<Vec<Version>, String> {
         let name = &self.name;
         let Some(kit) = self.kit() else { return Err(format!("{name} is not installed")) };
+        for installed in &kit.versions {
+            // Not held on: Windows moves no folder with an open file in it.
+            drop(self.unused(&installed.version)?);
+        }
         std::fs::create_dir_all(self.store.home.tmp()).map_err(|error| error.to_string())?;
         let aside = crate::fetch::scratch(&self.store.home.tmp(), &format!("remove-{name}"));
         std::fs::rename(self.folder(), &aside)
@@ -522,19 +578,22 @@ impl Held {
         Ok(kit.versions.into_iter().map(|installed| installed.version).collect())
     }
 
-    /// Removes the versions other than the one in use; answers those removed. One a running program
-    /// holds (Windows) stays, and goes next time.
+    /// Removes the versions other than the one in use and the one Kition Desktop wants; answers those
+    /// removed. One a running program uses stays, and goes next time.
     pub fn prune(&self) -> Vec<Version> {
         let Some(kit) = self.kit() else { return Vec::new() };
         let tmp = self.store.home.tmp();
-        let keep = kit.in_use().map(|installed| installed.version.clone());
+        let wanted = HostPins::read(&self.store.home).and_then(|app| app.wanted(&self.name));
+        let keep = [kit.in_use().map(|installed| installed.version.clone()), wanted];
         let mut removed = Vec::new();
-        for installed in kit.versions.iter().filter(|installed| Some(&installed.version) != keep.as_ref()) {
+        for installed in kit.versions.iter().filter(|installed| !keep.iter().flatten().any(|version| version == &installed.version)) {
+            let Ok(_unused) = self.unused(&installed.version) else { continue };
             let aside = crate::fetch::scratch(&tmp, &format!("remove-{}-{}", self.name, installed.version));
             if std::fs::create_dir_all(&tmp).and_then(|()| std::fs::rename(&installed.folder, &aside)).is_ok() {
                 let _ = std::fs::remove_dir_all(&aside);
                 removed.push(installed.version.clone());
             }
+            let _ = std::fs::remove_file(used(&self.folder(), &installed.version));
         }
         removed
     }

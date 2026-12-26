@@ -2,8 +2,9 @@
 //! Desktop writes when it starts. It ships every kit's editor, and names here the version of each
 //! kit's program that goes with it, with what is needed to download that program without a kit index. A
 //! kit that is not installed is installed at that version (`supply.rs`), so the app and `kition` have
-//! one version of it and download it once. The kit index has the packages; `program` here is for when
-//! the index cannot be read or has not that version. `kition mcp --index` goes by its index alone.
+//! one version of it and download it once; no upgrade takes it away. The kit index has the packages;
+//! `program` here is for when the index cannot be read or has not that version. `kition mcp --index`
+//! goes by its index alone.
 //!
 //! ```json
 //! {
@@ -26,10 +27,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kition_resources::registry::{self, Scope};
+use semver::Version;
 use serde::Deserialize;
 
 use crate::home::Home;
 use crate::index::{Archive, Index, IndexKit, IndexVersion, Loaded, SCHEMA_VERSION};
+use crate::store::Store;
 
 /// The format this program reads.
 pub const FORMAT: u64 = 1;
@@ -90,8 +93,29 @@ impl HostPins {
         Some(Self { host: file.host, version: file.version, executable: file.executable, index })
     }
 
+    /// The pins in `home` of the kits that this program can run here.
+    pub fn runnable(home: &Home) -> Option<Self> {
+        let mut pins = Self::read(home)?;
+        pins.index.kits.retain(|name, kit| Store::choose(name, kit, None, &crate::home::platform()).is_ok());
+        Some(pins)
+    }
+
+    /// The version of the kit `name` the app wants; `None` when it wants none.
+    pub fn wanted(&self, name: &str) -> Option<Version> {
+        self.index.kits.get(name)?.latest()
+    }
+
+    /// The app's own list as an index to install `version` of the kit `name` from; `None` when the
+    /// kit index `read` has that version for this machine, for it has the packages.
+    pub fn stands_in(&self, read: Option<&Loaded>, name: &str, version: &Version) -> Option<Loaded> {
+        let has = |loaded: &Loaded| {
+            loaded.index.kits.get(name).is_some_and(|kit| Store::choose(name, kit, Some(version), &crate::home::platform()).is_ok())
+        };
+        (!read.is_some_and(has)).then(|| self.loaded())
+    }
+
     /// The pins as an index that was read, which the store installs from.
-    pub fn loaded(&self) -> Loaded {
+    fn loaded(&self) -> Loaded {
         Loaded { index: self.index.clone(), location: format!("{} {}", self.host, self.version), stale: None, registries: registry::configured() }
     }
 }

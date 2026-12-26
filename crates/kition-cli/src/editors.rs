@@ -218,11 +218,14 @@ impl Editors {
         }
     }
 
-    /// Removes the editor versions of the kit `held` other than `keep`; answers those removed.
+    /// Removes the editor versions of the kit `held` other than `keep` and those whose program is
+    /// installed, which a running program may use; answers those removed.
     pub fn prune(&self, held: &Held, keep: Option<&Version>) -> Vec<Version> {
         let name = held.name();
+        let programs = held.kit().map(|kit| kit.versions).unwrap_or_default();
+        let stays = |version: &Version| Some(version) == keep || programs.iter().any(|installed| &installed.version == version);
         let mut removed = Vec::new();
-        for editor in self.installed(name).into_iter().filter(|editor| Some(&editor.version) != keep) {
+        for editor in self.installed(name).into_iter().filter(|editor| !stays(&editor.version)) {
             let aside = crate::fetch::scratch(&self.store.home().tmp(), &format!("remove-editor-{name}-{}", editor.version));
             if std::fs::create_dir_all(self.store.home().tmp()).and_then(|()| std::fs::rename(&editor.root, &aside)).is_ok() {
                 let _ = std::fs::remove_dir_all(&aside);

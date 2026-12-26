@@ -1,0 +1,26 @@
+format: 1
+id: sdk.cli.kit-store/in-use
+feature: sdk.cli.kit-store
+intent: >-
+  A version of a kit that kition mcp, kition gateway or kition serve uses is held until that program
+  ends (kits/<kit>/<version>.use): an upgrade by another program puts the next version beside it and
+  leaves it, removing the kit is refused with what to do, and once the program has ended both go. The
+  version Kition Desktop wants (kits/host.json) is not cleaned up while the app is there. When a kition
+  that knows neither deleted it, Kition Desktop uses the newer version that came, or gets its own again.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/host_pins.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: host_pins, filter: a_version_a_program_uses_stays_until_it_ends }
+  - cargo-test: { package: kition-cli, test: host_pins, filter: the_version_the_app_wants_is_not_cleaned_up }
+  - cargo-test: { package: kition-cli, test: shelf, filter: a_program_another_kition_deleted_comes_again }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

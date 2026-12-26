@@ -10,6 +10,7 @@
 //!                             version to run, and kition, which starts that one; <version>.use is
 //!                             held by each running one ([`Home::hold_command`])
 //!   kits/<kit>/<version>/     an installed kit version: kit.json and kition-<kit> (.exe on Windows)
+//!   kits/<kit>/<version>.use  held by each running program that uses that version (`store.rs`)
 //!   kits/<kit>/pinned         optional: the version to use instead of the newest
 //!   kits/host.json            optional: the kits' versions Kition Desktop wants (`host_pins.rs`)
 //!   resources/                the files the kits bring that not every document needs, once for all of them
@@ -145,7 +146,7 @@ impl Home {
 }
 
 /// Holds the file at `path`, shared with other programs, until the answer is dropped.
-fn hold(path: &Path) -> Option<File> {
+pub(crate) fn hold(path: &Path) -> Option<File> {
     let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path).ok()?;
     file.try_lock_shared().ok()?;
     Some(file)
