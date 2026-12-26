@@ -38,6 +38,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A kit's answer longer than a message of the Kit Process Protocol (64 MiB) arrives, in parts, at a client that asks
   for `answer.parts`, as Kition's host does. A movie of more than 48 MB could not be exported from Scene, Slide,
   Photo, Html and Design, which answer it in `data`; those kits need only this SDK.
+- `kition kit upgrade` removes a kit's older version only when the newer program and its editor are both there; if
+  either does not come, the version in use stays with both of its parts. A failed download of the editor left the kit
+  with none.
 - A version of a document is read whole once. Each command read it three times for the history and the check of what
   others changed, two of the 2.4 seconds a command took on a film project of 12,000 objects.
 

@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use kition_cli::editors::Editors;
 use kition_cli::home::Home;
 use kition_cli::index::{self, Freshness, INDEX_VARIABLE, IndexKit, Loaded, Source};
-use kition_cli::store::{Outcome, Store};
+use kition_cli::store::{Outcome, Store, StoredKit};
 use kition_resources::registry::{self, Registries};
 use semver::Version;
 use serde_json::{Value, json};
@@ -370,44 +370,45 @@ fn upgrade(store: &Store, source: &Source, only: Option<&str>) -> ExitCode {
             println!("{} {held} is newer than the kit index's newest, {offered}: left as it is", kit.name);
             continue;
         }
-        let before = kit.in_use().map(|installed| installed.version.clone());
-        let mut progress = Progress::new(&kit.name);
-        let installed = store.install_reporting(&loaded, &kit.name, None, &mut |done, total| progress.update(done, total));
-        progress.finish();
-        match installed {
-            Ok((name, outcome)) => {
-                if let Err(message) = store.pin(&name, None) {
-                    eprintln!("kition: {message}");
-                    failed = true;
-                    continue;
-                }
-                let removed = store.prune(&name);
-                let now = outcome.version();
-                if let Some(in_use) = store.kit(&name).and_then(|kit| kit.in_use().cloned()) {
-                    super::resources::with_kit(store, &loaded.registries, &name, &in_use.folder);
-                }
-                if let Err(message) = install_editor(store, &loaded, &name, now) {
-                    eprintln!("kition: {message}");
-                    failed = true;
-                }
-                Editors::new(store.clone()).prune(&name, Some(now));
-                match &before {
-                    Some(before) if before == now => println!("{name} {now} is the newest"),
-                    Some(before) => println!("upgraded {name} {before} -> {now}"),
-                    None => println!("installed {name} {now}"),
-                }
-                if !removed.is_empty() {
-                    let removed: Vec<String> = removed.iter().map(Version::to_string).collect();
-                    println!("removed {name} {}", removed.join(", "));
-                }
+        if let Err(message) = upgrade_one(store, &loaded, kit, listed) {
+            eprintln!("kition: {}: {message}", kit.name);
+            if let Some(in_use) = store.kit(&kit.name).and_then(|kit| kit.in_use().cloned()) {
+                eprintln!("kition: {} {} stays in use", kit.name, in_use.version);
             }
-            Err(message) => {
-                eprintln!("kition: {}: {message}", kit.name);
-                failed = true;
-            }
+            failed = true;
         }
     }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+/// Moves `kit` to the newest version of `listed` this machine can run: its editor, then its program,
+/// which is the version in use from the moment it is in the store. The older versions go only when
+/// both are there, so whichever fails, the version in use keeps its program and its editor.
+fn upgrade_one(store: &Store, loaded: &Loaded, kit: &StoredKit, listed: &IndexKit) -> Result<(), String> {
+    let name = &kit.name;
+    let before = kit.in_use().map(|installed| installed.version.clone());
+    let now = Store::choose(name, listed, None, &kition_cli::home::platform())?;
+    install_editor(store, loaded, name, &now)?;
+    let mut progress = Progress::new(name);
+    let installed = store.install_reporting(loaded, name, Some(&now), &mut |done, total| progress.update(done, total));
+    progress.finish();
+    installed?;
+    store.pin(name, None)?;
+    if let Some(in_use) = store.kit(name).and_then(|kit| kit.in_use().cloned()) {
+        super::resources::with_kit(store, &loaded.registries, name, &in_use.folder);
+    }
+    let removed = store.prune(name);
+    Editors::new(store.clone()).prune(name, Some(&now));
+    match &before {
+        Some(before) if before == &now => println!("{name} {now} is the newest"),
+        Some(before) => println!("upgraded {name} {before} -> {now}"),
+        None => println!("installed {name} {now}"),
+    }
+    if !removed.is_empty() {
+        let removed: Vec<String> = removed.iter().map(Version::to_string).collect();
+        println!("removed {name} {}", removed.join(", "));
+    }
+    Ok(())
 }
 
 fn remove(store: &Store, names: &[&str]) -> ExitCode {

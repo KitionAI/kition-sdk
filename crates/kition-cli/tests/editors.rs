@@ -139,6 +139,45 @@ fn install_and_upgrade_bring_the_editor_and_list_info_and_doctor_name_it() {
     assert!(ok && !home.join("kits/fake").exists(), "removing a kit removes its editors");
 }
 
+/// Whichever part of the newer version does not come, the version in use stays with both of its
+/// parts, and the upgrade fails. The older editor went when only the newer one had failed, and the
+/// older program was gone by then, so the kit had no editor at all.
+#[test]
+fn an_upgrade_whose_editor_or_program_does_not_come_leaves_both_older_parts() {
+    let program = format!("@kition/fake-{}", kition_cli::home::platform());
+    for pinned in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let (index, registry) = index(dir.path());
+        let kit = |args: &[&str]| run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).arg("kit").args(args).args(["--index", &index]));
+        let (ok, out, err) = kit(&["install", "fake@0.1.0"]);
+        assert!(ok, "{out}{err}");
+        if !pinned {
+            std::fs::remove_file(home.join("kits/fake/pinned")).unwrap();
+        }
+        for package in ["@kition/fake", &program] {
+            let tarball = dir.path().join(kition_resources::registry::tarball_path(package, "0.2.0"));
+            let bytes = std::fs::read(&tarball).unwrap();
+            std::fs::write(&tarball, b"not that package").unwrap();
+            let (ok, out, err) = kit(&["upgrade", "fake"]);
+            assert!(!ok && !out.contains("upgraded") && !out.contains("removed"), "{package}: {out}{err}");
+            assert!(err.contains("fake 0.1.0 stays in use"), "{package}: {err}");
+            assert!(home.join("kits/fake/0.1.0/kit.json").is_file(), "{package}: the older program");
+            assert!(home.join("kits/fake/ui/0.1.0/index.html").is_file(), "{package}: the older editor");
+            assert!(!home.join("kits/fake/0.2.0").exists(), "{package}: a newer program would be in use");
+            let (_, out, _) = kit(&["list", "--json"]);
+            let fake = json_of(&out)["kits"].as_array().unwrap().iter().find(|row| row["name"] == "fake").unwrap().clone();
+            assert_eq!((&fake["inUse"], &fake["editor"]["inUse"], fake["pinned"].is_null()), (&json!("0.1.0"), &json!(true), !pinned), "{fake}");
+            std::fs::write(&tarball, bytes).unwrap();
+        }
+        let (ok, out, err) = kit(&["upgrade", "fake"]);
+        assert!(ok && out.contains("upgraded fake 0.1.0 -> 0.2.0") && out.contains("removed fake 0.1.0"), "{out}{err}");
+        assert!(home.join("kits/fake/0.2.0/kit.json").is_file() && home.join("kits/fake/ui/0.2.0/index.html").is_file());
+        assert!(!home.join("kits/fake/0.1.0").exists() && !home.join("kits/fake/ui/0.1.0").exists(), "both older parts go");
+        assert!(!home.join("kits/fake/pinned").exists());
+    }
+}
+
 #[test]
 fn an_editor_package_that_is_not_the_one_the_index_gives_is_refused() {
     let cases: [(&str, Box<IndexOf>, &str); 6] =

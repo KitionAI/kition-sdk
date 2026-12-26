@@ -2527,12 +2527,14 @@ features:
       - crates/kition-cli/src/fetch.rs
       - crates/kition-kits/src/tools.rs
       - crates/kition-cli/tests/kits.rs
+      - crates/kition-cli/tests/editors.rs
       - docs/sdk/cli.md
     cases:
       - sdk.cli.kit-commands/several
       - sdk.cli.kit-commands/info
       - sdk.cli.kit-commands/pack-add
       - regressions/issue-kit-newer-than-index
+      - regressions/issue-kit-upgrade-editor-fails
     since: "2026-11-18"
   - id: sdk.cli.shelf
     title: "A host with editors of its own (Kition Desktop) shows and manages the kits' programs in kition's store: each kit's state against its editor's version, downloads with progress a few at a time, updates, removal, disk space, and the shared files with the unlisted ones removed; the programs are the ones the host pins with its editors, so the state needs no network, and a version a person pinned stays"
