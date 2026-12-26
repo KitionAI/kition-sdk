@@ -170,6 +170,14 @@ export interface KitModuleDocument {
    * `check()` and to an agent's inspection.
    */
   invalidValues?(): string
+  /**
+   * The number of the person's last undo step (engine contract E14b): `undefined` for a kit that
+   * cannot tell, `0n` with nothing to undo. A later step has a higher one, none is given twice, and
+   * nothing but the person's own steps moves it.
+   */
+  undoStep?(): bigint | undefined
+  /** Takes back the person's last step when its number is `step`, and leaves nothing of it to redo; answers whether it did (E14b). */
+  takeBackStep?(step: bigint): boolean
   /** The ids of the commands that cannot run now, as JSON; optional in contract 1. */
   disabledCommands?(): string
   /** The document's diagnostics as JSON `{ diagnostics: [...] }` (KHP A21); optional, engines before it have none. */

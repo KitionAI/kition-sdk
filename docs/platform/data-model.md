@@ -610,6 +610,11 @@ passed over, top first, and the one taken back, each by its footprint. Steps
 passed over leave the stack either way: when none is taken back, nothing
 changed, the call says so, and `can_undo` is false after it as the answer
 implies; when one is, they join it, and one redo brings them all back.
+`undo_step(scope)` answers the number of the scope's last step (0 with none;
+no number is given twice), and `take_back_step(scope, step)` takes back that
+step alone, while it is still the last, and forgets it instead of leaving it to
+redo: a value under the hand whose next value takes its place
+([engine contract](kits/engine.md) E14b).
 
 ### 6.6 Drafts
 

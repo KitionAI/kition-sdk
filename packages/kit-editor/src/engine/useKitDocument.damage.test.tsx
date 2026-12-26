@@ -222,7 +222,7 @@ describe('a run that replaces the step before it (KitRunOptions.replaces)', () =
       engine.info = { ...engine.info, revision: engine.info.revision + 1 }
       return JSON.stringify({ damage: A }) as never
     })
-    const live = { revision: null }
+    const live = { step: null }
     await act(async () => void (await session().run('edit.fill', {}, null, { replaces: live, damageAfter: 'answer' })))
     expect(painted()).toEqual({ whole: 1, invalidated: 1, patched: [] })
     expect(engine.execute).toHaveBeenLastCalledWith('edit.fill', {}, undefined, undefined, undefined, undefined, live)
@@ -237,7 +237,22 @@ describe('a run that replaces the step before it (KitRunOptions.replaces)', () =
       engine.info = { ...engine.info, revision: engine.info.revision + 1 }
       throw new Error('refused')
     })
-    await act(async () => expect(session().run('edit.fill', {}, null, { replaces: { revision: 0 } })).rejects.toThrow('refused'))
+    await act(async () => expect(session().run('edit.fill', {}, null, { replaces: { step: 1 } })).rejects.toThrow('refused'))
     expect(painted()).toEqual({ whole: 1, invalidated: 1, patched: [] })
+  })
+
+  it('repaints what a value given up had changed, and nothing when it was not taken back', async () => {
+    const { session, engine } = await mount()
+    const live = { step: 1 }
+    const takeBack = vi.fn(async () => true)
+    Object.assign(engine, { takeBack })
+    await act(async () => expect(await session().takeBack(live)).toBe(true))
+    expect(painted()).toEqual({ whole: 1, invalidated: 1, patched: [] })
+    await act(async () => expect(await session().takeBack(live, B)).toBe(true))
+    expect(painted()).toEqual({ whole: 0, invalidated: 0, patched: [B] })
+    takeBack.mockResolvedValue(false)
+    await act(async () => expect(await session().takeBack(live)).toBe(false))
+    expect(painted()).toEqual({ whole: 0, invalidated: 0, patched: [] })
+    expect(takeBack).toHaveBeenCalledWith(live)
   })
 })

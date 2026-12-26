@@ -1,0 +1,18 @@
+format: 1
+id: sdk.model.take-back-step/kdm-history
+feature: sdk.model.take-back-step
+intent: >-
+  KdmState::undo_step numbers the undo steps of a scope, and take_back_step takes back one of them:
+  only while it is the scope's last, alone (an Undo passes over a step with nothing left to change
+  and takes the one below it), and without leaving it to redo. An agent's step, a host's change and
+  an import move nothing; in live editing a step keeps its number when a peer's change comes in
+  under it or the server agrees to several steps in one batch; no number is given twice.
+layer: gate
+source: { kind: synthetic, from: crates/kition-kdm/tests/take_back_step.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: take_back_step }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

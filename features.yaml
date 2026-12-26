@@ -203,6 +203,14 @@ features:
     paths: [crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/tests/undo_nothing.rs, crates/kition-kit/src/session/mod.rs, crates/kition-kit/tests/session.rs, docs/platform/data-model.md]
     cases: [sdk.model.undo-outcome/steps-taken, sdk.model.undo-outcome/session-steps]
     since: "2026-11-24"
+  - id: sdk.model.take-back-step
+    title: "The person's undo steps are told apart: each has a number of its own, and the last one is taken back alone, without a Redo, for a value under the hand whose next value takes its place (engine contract E14b)"
+    dimension: [function, collab]
+    priority: P1
+    status: has
+    paths: [crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/kdm_state/live.rs, crates/kition-kdm/tests/take_back_step.rs, crates/kition-kit/src/lib.rs, crates/kition-kit/src/testing.rs, crates/kition-kit/src/session/mod.rs, crates/kition-kit/tests/session.rs, examples/grid-kit/tests/contract.rs, docs/platform/kits/engine.md]
+    cases: [sdk.model.take-back-step/kdm-history, sdk.model.take-back-step/session, sdk.model.take-back-step/kit-check]
+    since: "2026-12-26"
   - id: sdk.model.draft-merge
     title: "A draft merges into a document that changed since it was made by field kind (data model 6.6, D1 to D9): registers and map keys by value, texts strictly, lists and trees by item with the draft's positions carried over the document's; a refusal names each collision (KdmState::merge_conflicts)"
     dimension: [function, collab, data-safety]

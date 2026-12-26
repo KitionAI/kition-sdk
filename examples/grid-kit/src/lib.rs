@@ -18,7 +18,10 @@ pub struct GridDocument {
     width: u32,
     height: u32,
     pixels: Vec<u8>,
-    history: Vec<Vec<u8>>,
+    /// The pixels before each step, with the step's number.
+    history: Vec<(u64, Vec<u8>)>,
+    /// How many steps were ever made: the number of the last one.
+    steps: u64,
     revision: u64,
     /// The pixels the file holds. An undo moves `revision` as every change does, so whether something is
     /// unsaved is read from what the grid holds.
@@ -35,6 +38,21 @@ impl GridDocument {
             return 0;
         }
         self.pixels[(y as usize) * self.width as usize + x as usize]
+    }
+
+    /// Puts `pixels` in place of the grid's, as one undo step.
+    fn change(&mut self, pixels: Vec<u8>) {
+        self.steps += 1;
+        self.history.push((self.steps, std::mem::replace(&mut self.pixels, pixels)));
+        self.revision += 1;
+    }
+
+    /// Gives back the pixels before the last step; `false` when there is none.
+    fn undo(&mut self) -> bool {
+        let Some((_, previous)) = self.history.pop() else { return false };
+        self.pixels = previous;
+        self.revision += 1;
+        true
     }
 }
 
@@ -57,7 +75,7 @@ impl KitDocument for GridDocument {
             return Err("truncated grid".into());
         }
         let saved = pixels.clone();
-        Ok(Self { width, height, pixels, history: Vec::new(), revision: 0, saved, outputs: Outputs::default(), box_mean: true })
+        Ok(Self { width, height, pixels, history: Vec::new(), steps: 0, revision: 0, saved, outputs: Outputs::default(), box_mean: true })
     }
 
     fn create(name: &str, width: u32, height: u32) -> Result<Self, String> {
@@ -127,15 +145,15 @@ impl KitDocument for GridDocument {
                 if at >= self.pixels.len() {
                     return Err("outside the grid".into());
                 }
-                self.history.push(self.pixels.clone());
-                self.pixels[at] = grey;
-                self.revision += 1;
+                let mut pixels = self.pixels.clone();
+                pixels[at] = grey;
+                self.change(pixels);
                 Ok(json!({ "changed": true }))
             }
             "edit.undo" => {
-                let previous = self.history.pop().ok_or("nothing to undo")?;
-                self.pixels = previous;
-                self.revision += 1;
+                if !self.undo() {
+                    return Err("nothing to undo".into());
+                }
                 Ok(json!({ "changed": true }))
             }
             "edit.redo" => Err("nothing to redo".into()),
@@ -150,8 +168,7 @@ impl KitDocument for GridDocument {
                 if bytes.len() != self.pixels.len() {
                     return Err(format!("the file has {} bytes; the grid has {} pixels", bytes.len(), self.pixels.len()));
                 }
-                self.history.push(std::mem::replace(&mut self.pixels, bytes));
-                self.revision += 1;
+                self.change(bytes);
                 Ok(json!({ "changed": true }))
             }
             // The grid as a binary PGM image, for the host to write: the engine does no IO.
@@ -162,6 +179,16 @@ impl KitDocument for GridDocument {
             }
             other => Err(format!("unknown command {other}")),
         }
+    }
+
+    // The numbers of the undo steps, for a value under the hand that takes the last one's place
+    // (E14b). The grid keeps no redo, so its Undo leaves none.
+    fn undo_step(&self) -> Option<u64> {
+        Some(self.history.last().map_or(0, |(step, _)| *step))
+    }
+
+    fn take_back_step(&mut self, step: u64) -> Result<bool, String> {
+        Ok(step != 0 && self.undo_step() == Some(step) && self.undo())
     }
 
     fn inspect(&self) -> Result<Value, String> {

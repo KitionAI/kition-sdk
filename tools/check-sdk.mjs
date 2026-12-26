@@ -213,6 +213,24 @@ check('save leaves the document dirty until markSaved, and reopens the same', ()
   reopened.free()
   assert(pixels.length === edited.length && pixels.every((value, index) => value === edited[index]), 'the saved bytes reopened to different pixels')
 })
+check('a value under the hand is taken back alone, with nothing left to redo', () => {
+  // Engine contract E14b, optional: without it a preview's next value cannot take the last one's place.
+  if (typeof doc.undoStep !== 'function' || doc.undoStep() === undefined) return 'the kit does not number its undo steps; no value takes the place of another'
+  const steps = Array.isArray(edit) ? edit : [edit]
+  if (steps.length > 1) return 'not checked: the edit is several steps'
+  const before = doc.undoStep()
+  // The document has this edit already: it is taken back, then made again as a value.
+  assert(before > 0n && doc.takeBackStep(before), `takeBackStep(${before}) did not take back the edit`)
+  const own = doc.undoStep()
+  const pixels = doc.render(0, 0, 1, doc.width, doc.height)
+  assert(pixels.length === full.length && pixels.every((value, index) => value === full[index]), 'the pixels before the edit did not come back')
+  doc.execute(steps[0].command, JSON.stringify(steps[0].params ?? {}))
+  const step = doc.undoStep()
+  assert(step > before, `the step made after ${before} has the number ${step}`)
+  assert(doc.takeBackStep(step) && doc.undoStep() === own, 'takeBackStep took back something else')
+  assert(!doc.takeBackStep(step), 'a step was taken back twice')
+  assert(JSON.parse(doc.inspect()).canRedo === false, 'the step is left to redo')
+})
 doc.free()
 
 for (const result of results) console.log(`${result.ok ? 'PASS' : 'FAIL'} ${result.label}${result.detail ? ` - ${result.detail}` : ''}`)

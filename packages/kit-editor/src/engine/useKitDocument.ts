@@ -84,8 +84,9 @@ export type KitRunOptions = {
   damageAfter?: 'answer' | ((result: string | null) => RasterRect | null | undefined)
   /**
    * The next value of an edit under way (a dialog's preview, a slider): the run takes the place of
-   * the step this one left (`KitLiveStep`), which it updates, and nobody sees the document without
-   * either. For the person's runs, not with `origin`. `damage` covers what the step taken back
+   * the step this one made (`KitLiveStep`), which it updates, and nobody sees the document without
+   * either. For the person's own runs: refused with `origin` or `agent`, and by a kit that does not
+   * tell its undo steps apart (engine contract E14b). `takeBack` gives the value up. `damage` covers what the step taken back
    * changed too, everything by default; `damageAfter` knows only the command's own and is not read.
    */
   replaces?: KitLiveStep
@@ -817,6 +818,23 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   )
 
   /**
+   * Gives up the value an edit under way shows (`KitLiveStep`: a dialog's Cancel, Escape in a
+   * drag), after what was sent before it: the document is as before the first value, and Redo does
+   * not bring the value back. Answers whether it was taken back; a step the person made since
+   * keeps it. `damage` limits the repaint, as for `run`.
+   */
+  const takeBack = useCallback(
+    (live: KitLiveStep, damage: RasterRect | null = null) =>
+      track(ordered(async () => {
+        const open = docRef.current
+        const taken = open ? await open.takeBack(live) : false
+        if (taken && docRef.current === open) refresh(damage)
+        return taken
+      })),
+    [ordered, refresh, track],
+  )
+
+  /**
    * Calls an engine tool method (the engine-tools capability). A call that changed the document
    * repaints it; a settled one that changed nothing (a click that only selects) refreshes the
    * editor's state without repainting.
@@ -1251,5 +1269,5 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /** Whether commands or tool calls sent to the engine are still waiting for its answer. */
   const pending = useCallback(() => inflight.current.size > 0, [])
 
-  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict: conflict !== false, fileGone: conflict === 'gone', dataChanged, dataProblem, dataUnkept, run, tool, commands, disabledCommands, inOrder, pending, held, hold, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
+  return { path, manifest, doc, info, state, change, repaints: repaintView, dirty, failure, openMs, saving, conflict: conflict !== false, fileGone: conflict === 'gone', dataChanged, dataProblem, dataUnkept, run, takeBack, tool, commands, disabledCommands, inOrder, pending, held, hold, save, saveCheckpoint, kdmState, model, draft, reopen, keepMine, checkFile, holdFile }
 }

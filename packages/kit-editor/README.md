@@ -216,9 +216,13 @@ the engine's own.
   `damage` given before the run.
 - **A value under the hand is one step.** A dialog's preview or a drag shows each value by running
   its command in place of the last one: `run(command, params, null, { replaces: live })`, with one
-  `live: KitLiveStep = { revision: null }` for the whole gesture. The engine takes the last step
-  back and runs the command in one turn, so no scroll or panel draws the document without either,
-  and never takes back a step somebody made since.
+  `live: KitLiveStep = { step: null }` for the whole gesture. The engine takes back the step the
+  last value made and runs the command in one turn, so no scroll or panel draws the document
+  without either. Only that step is taken back, by the number the engine gave it: a step the person
+  made since stays, and a view change, a co-editor's change or an agent's step neither goes nor
+  stands in the way. `takeBack(live)` gives the value up (Cancel, Escape). Neither leaves anything
+  to Redo. The kit's engine answers `undoStep()` and `takeBackStep(step)` for it (engine contract
+  E14b); without them `replaces` is refused.
 - **Submenus of other controls.** A `SubMenu` in a `ContextMenu` may hold a `ColorGrid` (a
   Colour submenu): a swatch's click picks it and closes the menu, and the keyboard opening the
   submenu (Right, Enter, Space) moves to the first swatch.

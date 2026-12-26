@@ -148,6 +148,29 @@ fn reads_a_granted_file_by_handle_and_produces_a_file_for_the_host() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A value under the hand takes the place of the last one: that step alone goes, and only while it
+/// is the person's last (E14b; case regressions/issue-live-step-replaced-at-once).
+#[test]
+fn a_value_under_the_hand_is_taken_back_alone() {
+    use kition_kit::testing::check_take_back;
+    let value = |doc: &mut GridDocument| doc.execute("grid.set", json!({ "x": 5, "y": 1, "grey": 200 })).map(|_| ());
+    // Every run changes the pixel it names, so the person's own edit is another pixel each time.
+    let mut row = 0;
+    let own = |doc: &mut GridDocument| {
+        row += 1;
+        doc.execute("grid.set", json!({ "x": 0, "y": row, "grey": 3 })).map(|_| ())
+    };
+    let mut doc = GridDocument::open("x.grid", &fixture()).unwrap();
+    check_take_back(&mut doc, own, value).unwrap();
+
+    // A kit that does not tell its steps apart fails, and a value takes no other's place there.
+    let mut plain = Sampling::open("x.grid", &fixture()).unwrap();
+    assert_eq!(plain.undo_step(), None);
+    let error = check_take_back(&mut plain, |doc| edit(&mut doc.0), |doc| edit(&mut doc.0)).unwrap_err();
+    assert!(error.contains("undo_step answers None"), "{error}");
+    assert!(plain.take_back_step(1).is_err());
+}
+
 /// Every command says what it does, and the read command says what it answers (KitCommand::description, KHP A1).
 #[test]
 fn every_command_says_what_it_does() {

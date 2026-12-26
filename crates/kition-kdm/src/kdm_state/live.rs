@@ -51,7 +51,7 @@ impl KdmState {
             };
         }
         self.end_undo_group();
-        self.undo = Histories::default();
+        self.undo.clear();
         self.live = Some(Live { lineage: self.lineage, agreed: self.seq, server_seq, agreed_schema: self.author_schema });
         self.log.retain_from = Some(self.seq);
         Ok(())
@@ -183,7 +183,7 @@ impl KdmState {
             .filter(|part| part.seq > live.agreed)
             .map(|part| (part.seq, &part.ops))
             .collect();
-        let mut rewritten = BTreeMap::new();
+        let mut rewritten: BTreeMap<u64, Rebased> = BTreeMap::new();
         let mut lives: BTreeMap<ObjectId, Life> = BTreeMap::new();
         // Only a making asks what a deletion took: a large deletion alone keeps no copies.
         let makes = pending.iter().any(|entry| entry.ops.makes_objects());
@@ -280,7 +280,7 @@ impl KdmState {
                     *slot = write;
                 }
             }
-            rewritten.insert(entry.seq, Part { seq: at, ops });
+            rewritten.insert(entry.seq, Rebased { seq: at, ops });
         }
         read::check_projected_storage(&next.store, &next.schema)?;
         next.undo = self.undo.clone();
@@ -292,7 +292,8 @@ impl KdmState {
                             return true;
                         }
                         if let Some(new) = rewritten.get(&part.seq) {
-                            *part = new.clone();
+                            // The step is still the one it was made as.
+                            *part = Part { seq: new.seq, ops: new.ops.clone(), step: part.step };
                             merge_undo_touches(&mut step.touches, &touches_of(&new.ops.ops));
                             true
                         } else {
@@ -374,8 +375,14 @@ fn replayed(op: Op, store: &Store, schema: &Schema, lives: &mut BTreeMap<ObjectI
     }
 }
 
-fn new_seq(seq: u64, agreed: u64, rewritten: &BTreeMap<u64, Part>) -> Option<u64> {
-    if seq <= agreed { Some(seq) } else { rewritten.get(&seq).map(|part| part.seq) }
+/// A pending change carried over an agreed batch: its new number in the log and its operations there.
+struct Rebased {
+    seq: u64,
+    ops: Ops,
+}
+
+fn new_seq(seq: u64, agreed: u64, rewritten: &BTreeMap<u64, Rebased>) -> Option<u64> {
+    if seq <= agreed { Some(seq) } else { rewritten.get(&seq).map(|new| new.seq) }
 }
 
 impl History {
@@ -386,13 +393,6 @@ impl History {
             let boundary = step.parts.partition_point(|p| p.seq <= end);
             if boundary > 0 && boundary < step.parts.len() {
                 let later = step.parts.split_off(boundary);
-                let footprint = |parts: &[Part]| {
-                    let mut touches = Vec::new();
-                    for part in parts {
-                        merge_undo_touches(&mut touches, &touches_of(&part.ops.ops));
-                    }
-                    touches
-                };
                 step.touches = footprint(&step.parts);
                 let touches = footprint(&later);
                 self.undo.insert(i + 1, Step { parts: later, touches });

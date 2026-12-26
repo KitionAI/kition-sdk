@@ -366,7 +366,19 @@ engine keeps a materialised view of its KDM document and
   `redo()`, `canUndo()`, `canRedo()`, and `inspect()`'s `canUndo` and `canRedo` are the
   person's. `kition_kit::session::history_scope(params, origin)` reads the scope and
   `KitSessionDocument::undo_in` and `redo_in` run it (a kit that keeps its own state
-  current in `undo` and `redo` overrides them too).
+  current in `undo` and `redo` overrides them too);
+- **E14b** tells the person's undo steps apart, for a value under the hand (a dialog's preview, a
+  drag) whose next value takes its place or that is given up. `undoStep()` answers the number of
+  the person's last undo step, `0n` with none: every step has a higher one than those before it, no
+  number is given twice, and nothing but the person's own steps moves it (`revision` moves for a
+  view change, a font that came, a co-editor's change and an agent's step too, so it proves no
+  step). `takeBackStep(step)` takes back that step alone, keeping what others changed since, leaves
+  nothing of it to redo, and answers `false`, with nothing changed, when the person's last step is
+  another one. Both are optional: a kit whose editor shows no such value leaves them out, and an
+  editor refuses to replace a value in it (`KitRunOptions.replaces`). A kit whose undo history is its KDM
+  state's answers with `KitSession::undo_step` and `KitSession::take_back_step` of
+  `UndoScope::Person`; one with a history of its own numbers its steps.
+  `kition_kit::testing::check_take_back` checks both in the kit's tests.
 
 Contract 1 members stay available, so 1.1 hosts keep working. The engine's
 class adds the session members: `version()`, `exportChanges(since)`,

@@ -95,15 +95,19 @@ export type KitAgentStep = { state: KitAgentState; set: KitCallContext | null }
  * The step an edit under way has in the person's history: a dialog's preview, a box under the hand,
  * a slider. Its next value is a run with `KitRunOptions.replaces`, which takes the step back and
  * runs the command in one turn of the engine: nobody (a scroll, a panel) reads the document as it
- * is between the two. `revision` is the document's as the step left it, `null` while there is none;
- * each run sets it, `null` when the command changed nothing, so start with `null` and run one value
- * at a time. A step somebody edited after is no longer taken back: it stays, and the run adds one.
+ * is between the two. `takeBack` gives the value up. What is taken back is not left to Redo.
+ *
+ * `step` is the number the engine gave the step (engine contract E14b), `null` while there is none:
+ * each run sets it, `null` when the command made no step (it changed nothing, or only the view), so
+ * start with `null` and run one value at a time. Only that step is taken back, and only while it is
+ * the person's last: a step the person made since stays, and so does this one, under the next value.
+ * A co-editor's change, an agent's step, a view change or a font that came is no step of the
+ * person's: it stays, and does not keep the step from being taken back.
  */
-export type KitLiveStep = {
-  revision: number | null
-  /** The command that takes it back, `edit.undo` by default. It is part of the run and not the person's Undo, so a host that denies them Undo does not stop it. */
-  takeBack?: string
-}
+export type KitLiveStep = { step: number | null }
+
+/** The document each live step was made in (`KitEngine.liveStep`). */
+const LIVE_STEPS = new WeakMap<KitLiveStep, KitEngine>()
 
 /** What `modelChanges` answers: the change set and the version now, or no change set and why. */
 export type KitModelChanges = { changes: StateDiff; version: string } | { changes: null; unavailable: string; version: string }
@@ -121,7 +125,8 @@ export type KitEngineKdmState = { stored: KitModuleKdmState | null; follow: bool
 export type KitEngineRequest =
   | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; kdmState?: KitEngineKdmState | null; readOnly?: boolean; canComment?: boolean; commentName?: string; lendsFonts?: boolean; resources?: string | null }
   | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; readOnly?: boolean; lendsFonts?: boolean; resources?: string | null; creation?: KitModuleCreation }
-  | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null }; published?: boolean; revision?: number; replaces?: { revision: number | null; takeBack: string } }
+  | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null }; published?: boolean; revision?: number; replaces?: { step: number | null } }
+  | { method: 'takeBack'; step: number }
   | { method: 'render'; x: number; y: number; scale: number; width: number; height: number }
   | { method: 'renderArea'; x0: number; y0: number; x1: number; y1: number; width: number; height: number }
   | { method: 'commands' }
@@ -407,17 +412,21 @@ export class KitEngine {
    * (`executeAs`); with `agent`, in the agent's own editor state (`KitAgentStep`), which it
    * updates. `published`: the parameters are in the form the kit's tools list; `revision`: the one
    * the document must be at (`KitRunOptions`).
-   * `replaces`: the live step the run takes the place of, which it updates (`KitLiveStep`).
+   * `replaces`: the live step the run takes the place of, which it updates (`KitLiveStep`); not
+   * with `origin` or `agent`, whose steps are not the person's.
    */
   async execute(command: string, params: Record<string, unknown> = {}, origin?: Origin, agent?: KitAgentStep, published?: boolean, revision?: number, replaces?: KitLiveStep) {
-    const request: KitEngineRequest = { method: 'execute', command, params, ...(origin ? { origin } : {}), ...(agent ? { agent: { state: agent.state.state, set: agent.set } } : {}), ...(published ? { published: true } : {}), ...(revision !== undefined ? { revision } : {}), ...(replaces ? { replaces: { revision: replaces.revision, takeBack: replaces.takeBack ?? 'edit.undo' } } : {}) }
+    const request: KitEngineRequest = { method: 'execute', command, params, ...(origin ? { origin } : {}), ...(agent ? { agent: { state: agent.state.state, set: agent.set } } : {}), ...(published ? { published: true } : {}), ...(revision !== undefined ? { revision } : {}), ...(replaces ? { replaces: { step: this.liveStep(replaces) } } : {}) }
     // `null` when nothing `info` holds changed (a read): the info the page has stays.
     const { result, info, state, closed, step } = (await this.call(request).catch(async (error: unknown) => {
-      // The step it was to replace is gone all the same.
-      if (replaces && (await this.refreshInfo().catch(() => this.info)).revision !== replaces.revision) replaces.revision = null
+      // The value it was to replace may be gone all the same: `step` stays, and is taken back only if it is still there.
+      if (replaces) await this.refreshInfo().catch(() => undefined)
       throw error
     })) as { result: string; info: KitEngineInfo | null; state?: string | null; closed?: boolean; step?: number | null }
-    if (replaces) replaces.revision = step ?? null
+    if (replaces) {
+      replaces.step = step ?? null
+      LIVE_STEPS.set(replaces, this)
+    }
     if (closed) {
       this.closed = true
       this.info = CLOSED_INFO
@@ -425,6 +434,21 @@ export class KitEngine {
     if (info) this.info = info
     if (agent && state !== undefined) agent.state.state = state
     return result
+  }
+
+  /** Gives up the value an edit under way shows, when its step is still the person's last (`KitLiveStep`); answers whether it was taken back. */
+  async takeBack(live: KitLiveStep): Promise<boolean> {
+    const step = this.liveStep(live)
+    if (step === null) return false
+    const { taken, info } = (await this.call({ method: 'takeBack', step })) as { taken: boolean; info: KitEngineInfo | null }
+    live.step = null
+    if (info) this.info = info
+    return taken
+  }
+
+  /** The step of `live` in this document: a step's number says nothing in another one (the file opened again meanwhile). */
+  private liveStep(live: KitLiveStep) {
+    return LIVE_STEPS.get(live) === this ? live.step : null
   }
 
   /** RGBA8 of the area at (`x`, `y`) document pixels shown at `scale` screen pixels per pixel. */

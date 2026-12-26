@@ -1,0 +1,15 @@
+format: 1
+id: sdk.model.take-back-step/session
+feature: sdk.model.take-back-step
+intent: >-
+  KitSession::take_back_step takes the last step of the person back with the view following, also
+  when another session deleted what the step had changed, and leaves the step below it.
+layer: gate
+source: { kind: synthetic, from: crates/kition-kit/tests/session.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, test: session, filter: a_step_taken_back_through_the_session_goes_alone }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

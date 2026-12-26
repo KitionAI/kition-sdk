@@ -635,7 +635,7 @@ function engineCan(open: KitModuleDocument, what: 'undo' | 'redo') {
 const encodeOrigin = (origin: Origin) => JSON.stringify([origin.kind, origin.principal, origin.label ?? null])
 
 /** The shared contract's own methods, which `invoke` must not reach around. */
-const CONTRACT = new Set(['free', 'execute', 'summary', 'agentInspect', 'agentCommands', 'agentCheck', 'invalidValues', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithKdmState', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
+const CONTRACT = new Set(['free', 'execute', 'undoStep', 'takeBackStep', 'summary', 'agentInspect', 'agentCommands', 'agentCheck', 'invalidValues', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithKdmState', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
 
 const diagnosticsOf = (answer: string) => {
   const { diagnostics } = JSON.parse(answer) as { diagnostics?: unknown }
@@ -1190,11 +1190,31 @@ function opened() {
   return doc
 }
 
+/**
+ * The number of the person's last undo step (engine contract E14b), for `what`, a value that takes
+ * the place of another. Refused for an engine that does not tell its steps apart: a revision that
+ * moved is no proof of a step (a view change moves it too), and Undo would take back whatever step is last.
+ */
+function lastStep(open: KitModuleDocument, what: string): number {
+  const step = typeof open.takeBackStep === 'function' ? open.undoStep?.() : undefined
+  if (step == null) throw new KitEngineRefusal(UNSUPPORTED_REASON, `${what} was not run: this kit does not tell its undo steps apart (it answers no undoStep), so one value cannot take the place of another`)
+  return Number(step)
+}
+
+/** Takes back the person's step `step`, when it is still the last one; nothing of it is left to redo. */
+const takeBackStep = (open: KitModuleDocument, step: number | null) => step !== null && open.takeBackStep!(BigInt(step))
+
 /** Runs an engine command (`execute`), as `request.origin` when given. */
 async function executeCommand(request: ExecuteRequest): Promise<{ value: unknown }> {
   const open = opened()
   // Compared here, in order with every edit sent before: the page may not have heard of the last one yet.
   if (request.revision !== undefined && request.revision !== Number(open.revision)) throw new KitEngineRefusal(REVISION_REASON, `\`${request.command}\` was not run: the document changed since`)
+  const live = request.replaces
+  if (live) {
+    // A value's step is the person's own: another origin's goes to another history, and a reader makes none.
+    if (request.origin || request.agent) throw new KitEngineRefusal(UNSUPPORTED_REASON, `\`${request.command}\` was not run: a value that takes the place of another is the person's own step, not one of another origin or an agent`)
+    if (readOnly) throw new ReadOnlyError(`\`${request.command}\``)
+  }
   if (readOnly && commandEdits(open, request.command, request.params as Record<string, unknown> | undefined)) {
     const history = commenterHistory(request.command, comments)
     // A host's own change is no step of the commenter's: a read-only document takes none.
@@ -1215,11 +1235,13 @@ async function executeCommand(request: ExecuteRequest): Promise<{ value: unknown
   const system = origin?.kind === 'system'
   if (system && !asOrigin) throw new KitEngineRefusal(UNSUPPORTED_REASON, `\`${request.command}\` was not run: this kit cannot keep a host's change out of the undo history`)
   const execute = asOrigin ? () => executeAs(open, request, origin) : () => open.execute(request.command, JSON.stringify(request.params))
-  // The next value of an edit under way (`KitLiveStep`): the step its last one left is taken back in
-  // this same turn, and only while the document is as that step left it, never somebody else's step.
-  const live = request.replaces
-  if (live && live.revision !== null && !readOnly && Number(open.revision) === live.revision) open.execute(live.takeBack, '{}')
-  const before = open.revision
+  // The next value of an edit under way (`KitLiveStep`): the step its last one made is taken back in
+  // this same turn. Its number says that it is still the person's last one, whatever else moved the document.
+  let before = 0
+  if (live) {
+    before = lastStep(open, `\`${request.command}\``)
+    if (takeBackStep(open, live.step)) before = lastStep(open, `\`${request.command}\``)
+  }
   const step = () => guarded(open, `\`${request.command}\``, execute)
   if (request.agent) {
     const { value: result, state } = inAgentState(open, request.agent, step)
@@ -1228,7 +1250,10 @@ async function executeCommand(request: ExecuteRequest): Promise<{ value: unknown
   }
   const result = step()
   if (closedResult(result)) return finishClosed(open, result)
-  return { value: { result, info: infoChanged(open, true), ...(live ? { step: open.revision === before ? null : Number(open.revision) } : {}) } }
+  if (!live) return { value: { result, info: infoChanged(open, true) } }
+  // Only a step the command made is the value's: one that changed nothing, or only the view, made none.
+  const last = lastStep(open, `\`${request.command}\``)
+  return { value: { result, info: infoChanged(open, true), step: last > before ? last : null } }
 }
 
 function closedResult(value: unknown): boolean {
@@ -1333,6 +1358,12 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
         // whose reason the kit gave, as its text with the reason beside it.
         throw paramsRefusal(error) ?? commandFailure(error) ?? error
       }
+    case 'takeBack': {
+      if (readOnly) throw new ReadOnlyError('taking back a value')
+      const open = opened()
+      lastStep(open, 'taking back a value')
+      return { value: { taken: takeBackStep(open, request.step), info: infoChanged(open, true) } }
+    }
     case 'render': {
       const rgba = opened().render(request.x, request.y, request.scale, request.width, request.height)
       return { value: rgba.buffer, transfer: [rgba.buffer] }

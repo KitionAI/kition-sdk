@@ -177,9 +177,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `@kition/sdk/protocol` computes it, for attachments, comments, templates and an embed's blob store alike.
 - `ai/commands` with `origin: "system"` (`kit.ai.commands(query, { origin: 'system' })`) lists the person's commands
   with the keys that run each, so a host knows which keys are the kit's when a command cannot run.
-- `KitRunOptions.replaces` runs a command in place of the step the last value of a preview or a drag left
-  (`KitLiveStep`), in one turn of the engine. With Undo and the command sent one after the other, a scroll between
-  them drew the document without either.
+- `KitRunOptions.replaces` runs a command in place of the step the last value of a preview or a drag made
+  (`KitLiveStep`), in one turn of the engine, and `takeBack` gives the value up; neither leaves anything to Redo.
+  With Undo and the command sent one after the other, a scroll between them drew the document without either. The
+  engine says which step is the person's last: `KitDocument::undo_step` and `take_back_step` (engine contract E14b),
+  answered by `KitSession` and `KdmState` for a kit whose history is its KDM state's, and checked by
+  `kition_kit::testing::check_take_back`.
 - Documentation: the object model of an embedded editor needs no option (there is no `model: true`); a merged draft
   is an undo step of the person who merged it; `kition kit upgrade` leaves pinned kits; the embed server and the
   embed do not co-edit; KHP is how an agent uses a kit.

@@ -611,7 +611,7 @@ impl KdmState {
         let ops = Ops::plain(applied);
         let seq = self.commit(origin, ops.clone(), self.schema.schema_version, Vec::new());
         if let (Some(scope), Some(touches)) = (UndoScope::of(origin.kind), touches) {
-            self.undo.record(scope, Part { seq, ops }, touches, self.grouping);
+            self.undo.record(scope, seq, ops, touches, self.grouping);
         }
         Ok(value)
     }
@@ -983,7 +983,7 @@ impl KdmState {
         self.lineage = version.lineage;
         self.seq = version.seq;
         self.log = Log::starting_at(version.seq);
-        self.undo = Histories::default();
+        self.undo.clear();
         self.end_undo_group();
         self.changed.extend(Changes::from(changed.clone()));
         Ok(changed)
@@ -1022,32 +1022,64 @@ impl KdmState {
     /// and list positions follow the changes made since. The objects it changes are reported by
     /// [`KdmState::take_changed`]. The answer says which steps the call took ([`UndoOutcome`]).
     pub fn undo(&mut self) -> Result<UndoOutcome> {
-        self.undo_or_redo(UndoScope::Person, true)
+        self.replay(UndoScope::Person, Way::Undo)
     }
 
     /// Redoes the person's last undone transaction, keeping later changes like [`KdmState::undo`].
     pub fn redo(&mut self) -> Result<UndoOutcome> {
-        self.undo_or_redo(UndoScope::Person, false)
+        self.replay(UndoScope::Person, Way::Redo)
     }
 
     /// Undoes the last transaction of `scope` on this KDM state, like [`KdmState::undo`] for the person.
     pub fn undo_in(&mut self, scope: UndoScope) -> Result<UndoOutcome> {
-        self.undo_or_redo(scope, true)
+        self.replay(scope, Way::Undo)
     }
 
     /// Redoes the last undone transaction of `scope`, like [`KdmState::redo`] for the person.
     pub fn redo_in(&mut self, scope: UndoScope) -> Result<UndoOutcome> {
-        self.undo_or_redo(scope, false)
+        self.replay(scope, Way::Redo)
     }
 
-    /// Takes back the top step of `scope`'s undo (or redo) stack as one new change: its parts'
-    /// inverses, last first, carried over the changes made since ([`through`]), each fitted to
-    /// the state ([`Store::fit`]); a register or map key someone else wrote since keeps that
-    /// value. A step that changes nothing that way (its objects gone, or its own changes
+    /// The number of `scope`'s last undo step, for [`KdmState::take_back_step`]; 0 when there is
+    /// none. Every step gets a number of its own when it is made (a redo makes one too), higher
+    /// than those before it and never given again by this KDM state. A transaction that joins a
+    /// step ([`KdmState::begin_undo_group`], [`KdmState::transact_in_step`]) leaves its number, and
+    /// so does everything that is no step of the scope: an import, a batch received or agreed to in
+    /// live editing, a step of the other scope.
+    pub fn undo_step(&self, scope: UndoScope) -> u64 {
+        self.undo.get(scope).undo.last().map_or(0, Step::number)
+    }
+
+    /// Takes back the step `step` of `scope` ([`KdmState::undo_step`]) as [`KdmState::undo_in`]
+    /// does, keeping the changes made since, and forgets it: it is not left to redo. For an edit
+    /// whose next value takes its place, such as a preview's, or that is given up. Answers whether
+    /// it did: `false`, with nothing changed, when `step` is not the scope's last one any more.
+    ///
+    /// It takes back that step alone. An undo passes over a step with nothing left to change (its
+    /// object deleted since) and goes on to the one below it; this one ends there, and the step is
+    /// gone. And steps that one agreed batch of live editing made into one ([`KdmState::accept_live`])
+    /// are parted again for it.
+    pub fn take_back_step(&mut self, scope: UndoScope, step: u64) -> Result<bool> {
+        if step == 0 || self.undo_step(scope) != step {
+            return Ok(false);
+        }
+        // More than one entry of the stack only for a group the server agreed to in part.
+        while self.undo_step(scope) == step {
+            self.undo.of(scope).part_off(step);
+            self.replay(scope, Way::TakeBack)?;
+        }
+        Ok(true)
+    }
+
+    /// Takes back the top step of `scope`'s undo stack (its redo stack for [`Way::Redo`]) as one
+    /// new change: its parts' inverses, last first, carried over the changes made since
+    /// ([`through`]), each fitted to the state ([`Store::fit`]); a register or map key someone else
+    /// wrote since keeps that value. A step that changes nothing that way (its objects gone, or its own changes
     /// cancelling out) is passed over, and the one below it is taken back in the same call; what
     /// the passed steps replayed joins that change. Answers the steps passed over and the one
-    /// taken back.
-    fn undo_or_redo(&mut self, scope: UndoScope, undo: bool) -> Result<UndoOutcome> {
+    /// taken back. [`Way::TakeBack`] takes the top step alone and leaves nothing to redo.
+    fn replay(&mut self, scope: UndoScope, way: Way) -> Result<UndoOutcome> {
+        let undo = way != Way::Redo;
         self.end_undo_group();
         let schema = Arc::clone(&self.schema);
         let mut applied: Vec<Op> = Vec::new();
@@ -1120,7 +1152,7 @@ impl KdmState {
                 || applied.get(start..).is_some_and(|ops| ops.iter().any(|op| touches_outside(op, &step.touches)));
             if !changed {
                 outcome.passed.push(step.touches.clone());
-                if self.live.is_some() {
+                if self.live.is_some() || way == Way::TakeBack {
                     break;
                 }
             }
@@ -1143,6 +1175,7 @@ impl KdmState {
             Some(ops) => ops,
             None => Ops::plain(applied),
         };
+        let step = self.undo.next_number();
         let parts = if ops.is_empty() {
             Vec::new()
         } else {
@@ -1152,9 +1185,11 @@ impl KdmState {
                 "redo"
             });
             let seq = self.commit(&origin, ops.clone(), self.schema.schema_version, cancelled);
-            vec![Part { seq, ops }]
+            vec![Part { seq, ops, step }]
         };
-        self.undo.of(scope).push_replayed(undo, Step { parts, touches });
+        if way != Way::TakeBack {
+            self.undo.of(scope).push_replayed(undo, Step { parts, touches });
+        }
         Ok(outcome)
     }
 
@@ -1717,7 +1752,7 @@ impl KdmState {
         let ops = Ops::plain(applied);
         let seq = self.commit(origin, ops.clone(), schema.schema_version, Vec::new());
         if let Some(scope) = scope {
-            self.undo.record(scope, Part { seq, ops }, touches, self.grouping);
+            self.undo.record(scope, seq, ops, touches, self.grouping);
         }
         Ok(DraftMerge { objects, scope })
     }
@@ -1777,7 +1812,7 @@ impl KdmState {
         let ops = Ops::plain(applied);
         let seq = self.commit(origin, ops.clone(), schema.schema_version, Vec::new());
         if let (Some(scope), Some(touches)) = (UndoScope::of(origin.kind), touches) {
-            self.undo.record(scope, Part { seq, ops }, touches, self.grouping);
+            self.undo.record(scope, seq, ops, touches, self.grouping);
         }
         Ok((value, true))
     }
@@ -1839,7 +1874,8 @@ impl KdmState {
         let Some(step) = self.undo.of(scope).undo.last_mut().filter(|step| step.parts.last().is_some_and(|part| part.seq == newest)) else {
             return Ok((value, None));
         };
-        step.parts.push(Part { seq, ops });
+        let number = step.number();
+        step.parts.push(Part { seq, ops, step: number });
         merge_undo_touches(&mut step.touches, &touches);
         if self.top_step_changes_nothing(scope) {
             let history = self.undo.of(scope);
@@ -2055,6 +2091,17 @@ fn applying_failed(error: KdmError) -> KdmError {
 struct Histories {
     person: History,
     agent: History,
+    /// How many steps were ever made: the number of the last one ([`KdmState::undo_step`]).
+    made: u64,
+}
+
+/// What a replay of a step does ([`KdmState::replay`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Undo,
+    Redo,
+    /// An undo of the top step alone, which is not left to redo.
+    TakeBack,
 }
 
 /// The undo and redo steps of one scope, last on top.
@@ -2087,14 +2134,44 @@ struct Step {
     touches: Vec<UndoTouch>,
 }
 
+impl Step {
+    /// The number it was made with ([`KdmState::undo_step`]): its last part's, since steps that
+    /// became one in live editing keep each their own.
+    fn number(&self) -> u64 {
+        self.parts.last().map_or(0, |part| part.step)
+    }
+}
+
 /// One change of a step: its number in the log and its operations.
 #[derive(Clone)]
 struct Part {
     seq: u64,
     ops: Ops,
+    /// The number of the step it was made in ([`KdmState::undo_step`]).
+    step: u64,
+}
+
+/// The write footprint of `parts` together.
+fn footprint(parts: &[Part]) -> Vec<UndoTouch> {
+    let mut touches = Vec::new();
+    for part in parts {
+        merge_undo_touches(&mut touches, &touches_of(&part.ops.ops));
+    }
+    touches
 }
 
 impl Histories {
+    /// Forgets every step of both scopes; the numbers go on, so none is given twice.
+    fn clear(&mut self) {
+        *self = Self { made: self.made, ..Self::default() };
+    }
+
+    /// The number of the step being made.
+    fn next_number(&mut self) -> u64 {
+        self.made += 1;
+        self.made
+    }
+
     fn get(&self, scope: UndoScope) -> &History {
         match scope {
             UndoScope::Person => &self.person,
@@ -2140,7 +2217,8 @@ impl Histories {
 
     /// Notes a new transaction of `scope` with its footprint: a new undo step, or the open group's
     /// step of the scope when `grouping`. Clears the scope's redo steps.
-    fn record(&mut self, scope: UndoScope, part: Part, touches: Vec<UndoTouch>, grouping: bool) {
+    fn record(&mut self, scope: UndoScope, seq: u64, ops: Ops, touches: Vec<UndoTouch>, grouping: bool) {
+        let made = self.next_number();
         let history = self.of(scope);
         let redo = mem::take(&mut history.redo);
         if grouping && history.before.is_none() {
@@ -2150,12 +2228,13 @@ impl Histories {
             && history.grouped
             && let Some(step) = history.undo.last_mut()
         {
-            step.parts.push(part);
+            let number = step.number();
+            step.parts.push(Part { seq, ops, step: number });
             merge_undo_touches(&mut step.touches, &touches);
             return;
         }
         history.grouped = grouping;
-        history.push(Step { parts: vec![part], touches });
+        history.push(Step { parts: vec![Part { seq, ops, step: made }], touches });
     }
 }
 
@@ -2178,6 +2257,17 @@ impl History {
         if let Some(oldest) = before.oldest {
             self.undo.insert(0, oldest);
         }
+    }
+
+    /// Makes the step `number` at the end of the top undo step one of its own again, when a batch
+    /// the server agreed to made it one with those before it ([`History::group_submission`]).
+    fn part_off(&mut self, number: u64) {
+        let Some(step) = self.undo.last_mut() else { return };
+        let Some(before) = step.parts.iter().rposition(|part| part.step != number) else { return };
+        let own = step.parts.split_off(before + 1);
+        step.touches = footprint(&step.parts);
+        let touches = footprint(&own);
+        self.undo.push(Step { parts: own, touches });
     }
 
     /// The top undo step (`undo`) or redo step.

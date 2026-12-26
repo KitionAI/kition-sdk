@@ -314,6 +314,37 @@ fn an_undo_through_the_session_answers_the_steps_it_passed_over_and_took_back() 
     assert_view_follows_kdm_state(&a);
 }
 
+/// A value under the hand goes without the step below it and without a Redo, also when another
+/// session deleted what it changed, and the view follows (case
+/// regressions/issue-live-step-replaced-at-once).
+#[test]
+fn a_step_taken_back_through_the_session_goes_alone() {
+    let mut a = first();
+    let (kept, _) = a.execute(&person("a"), |_, tx| add_shape(tx, 10.0, "teal")).unwrap();
+    let own = a.undo_step(UndoScope::Person);
+    let (value, _) = a.execute(&person("a"), |_, tx| add_shape(tx, 20.0, "pink")).unwrap();
+    let step = a.undo_step(UndoScope::Person);
+    assert!(step > own);
+    assert_eq!(a.take_back_step(UndoScope::Person, own).unwrap(), (false, Damage::None), "it is not the last one");
+    let (done, damage) = a.take_back_step(UndoScope::Person, step).unwrap();
+    assert!(done);
+    assert_ne!(damage, Damage::None);
+    assert!(ids(&a).contains(&kept) && !ids(&a).contains(&value));
+    assert_eq!((a.undo_step(UndoScope::Person), a.can_redo()), (own, false));
+    assert_view_follows_kdm_state(&a);
+
+    let (gone, _) = a.execute(&person("a"), |_, tx| add_shape(tx, 30.0, "gray")).unwrap();
+    let step = a.undo_step(UndoScope::Person);
+    let mut b = peer(&a, 2);
+    b.execute(&person("b"), |_, tx| delete_shape(tx, &gone)).unwrap();
+    sync(&mut a, &mut b);
+    assert_eq!(a.undo_step(UndoScope::Person), step, "another session's change is no step of the person's");
+    assert!(a.take_back_step(UndoScope::Person, step).unwrap().0);
+    assert!(ids(&a).contains(&kept), "the step below stays");
+    assert_eq!(a.undo_step(UndoScope::Person), own);
+    assert_view_follows_kdm_state(&a);
+}
+
 #[test]
 fn history_scope_reads_the_scope_parameter_else_the_origin() {
     let agent = Origin::agent("user:a");
