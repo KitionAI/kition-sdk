@@ -123,8 +123,11 @@ object-model batch (`model/batch`) is one transaction of its model operations
 
 One table of objects per document, changed only by transactions; each applied transaction is one
 change with an origin. Undo applies inverses in two scopes: the person's (with the scripts and
-extensions they run) and the agents'; `import` and `system` changes are no undo step
-(`UndoScope` in `crates/kition-kdm/src/origin.rs`). Which agent may undo an agent step is checked
+extensions they run) and the agents'. A host's change (`system`) and an import are no undo step of
+either: after one the person's Undo takes back their own last step, what they can redo is still there,
+and the host's change stays. A kit with a history of its own keeps them out of it too
+(`UndoScope` in `crates/kition-kdm/src/origin.rs`; `kition_headless::agent_ready::check` runs it for
+every kit). Which agent may undo an agent step is checked
 by the agent server's journal, not by the KDM ([KDM](../sdk/kdm.md), [data model](../platform/data-model.md)).
 
 What crosses into layer 6: the document's content as one canonical encoding

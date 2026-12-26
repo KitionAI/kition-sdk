@@ -25,6 +25,12 @@ enum Fault {
     ForgetsAtASave,
     /// A change joins the undo step before it.
     JoinsSteps,
+    /// A host's change is a step of the person's.
+    HostIsThePerson,
+    /// A host's change is a step of the agent's.
+    HostIsTheAgent,
+    /// A host's change drops what the person can redo.
+    HostDropsTheRedo,
 }
 
 thread_local! {
@@ -56,7 +62,11 @@ impl LinesDocument {
     }
 
     fn run(&mut self, command: &str, params: &Value, origin: &Origin) -> Result<Value, String> {
-        let scope = UndoScope::of(origin.kind);
+        let scope = UndoScope::of(origin.kind).or_else(|| match FAULT.get() {
+            Fault::HostIsThePerson => Some(UndoScope::Person),
+            Fault::HostIsTheAgent => Some(UndoScope::Agent),
+            _ => None,
+        });
         match command {
             "line.add" => {
                 let line = (self.next, params["text"].as_str().ok_or("`text` is missing")?.to_owned());
@@ -69,6 +79,8 @@ impl LinesDocument {
                         Some(last) if fault(Fault::JoinsSteps) => last.push(line),
                         _ => undo.push(vec![line]),
                     }
+                } else if fault(Fault::HostDropsTheRedo) {
+                    self.steps.get_mut()[0][1].clear();
                 }
                 self.undone &= fault(Fault::CleanFromThenOn);
             }
@@ -211,6 +223,19 @@ fn an_undo_that_leaves_the_saved_document_unsaved_is_told() {
         (Fault::CleanFromThenOn, "a change after an undo back to the save left no unsaved changes"),
         (Fault::ForgetsAtASave, "takes back nothing"),
         (Fault::JoinsSteps, "undoing the agent's last call took back the call before it too"),
+    ] {
+        let failures = undo_phase(fault, &two_lines()).unwrap_err();
+        assert!(failures.len() == 1 && failures[0].contains(told), "{fault:?}: {failures:#?}");
+    }
+}
+
+// regressions/issue-host-change-in-person-undo
+#[test]
+fn a_hosts_change_that_is_an_undo_step_is_told() {
+    for (fault, told) in [
+        (Fault::HostIsThePerson, "canUndo was false and is true"),
+        (Fault::HostIsTheAgent, "the agent's `edit.undo` took back a host's change"),
+        (Fault::HostDropsTheRedo, "canRedo was true and is false"),
     ] {
         let failures = undo_phase(fault, &two_lines()).unwrap_err();
         assert!(failures.len() == 1 && failures[0].contains(told), "{fault:?}: {failures:#?}");

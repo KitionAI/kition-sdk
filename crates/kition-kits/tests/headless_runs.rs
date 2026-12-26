@@ -29,9 +29,10 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use kition_kit_process_protocol::types::Origin;
 use kition_kits::tools;
 use kition_kits::{Caller, KitDefinition, KitManager};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// A kit `kit.<name>` editing `.<name>` files. Each test names its own kit: the tools find kits
 /// by prefix in one registry per process.
@@ -857,6 +858,26 @@ async fn system_a_hosts_run_writes_as_the_app_and_is_not_refused_after_a_change_
     let again = f.ok_with("hostrun_run", json!({ "path": path, "steps": [append(" again")] }), system("emailsync")).await;
     assert_eq!(again["changedOutside"]["path"], path, "{again}");
     assert_eq!(f.read(path), format!("{theirs} again"));
+    f.shutdown().await;
+}
+
+/// regressions/issue-host-change-in-person-undo: a host's change is no undo step of the person. After it
+/// their undo takes back their own last step, and what the host wrote stays.
+#[tokio::test]
+async fn system_a_hosts_write_leaves_the_persons_undo_their_own_step() {
+    let Some(f) = Fixture::new("hostundo", "", &[("a.hostundo", "hello")]) else { return };
+    let (kit, path) = ("kit.hostundo", "a.hostundo");
+    let id = f.kits.open(Caller::User, path).await.unwrap_or_else(|err| panic!("{err}")).document_id;
+    let text = |text: &str| Map::from_iter([("text".to_owned(), json!(text))]);
+    f.kits.execute(Caller::User, kit, &id, "text.append", text(" mine")).await.unwrap_or_else(|err| panic!("{err}"));
+    f.kits
+        .execute_as(Caller::User, Origin::System, Some("emailsync"), kit, &id, "text.append", text(" synced"))
+        .await
+        .unwrap_or_else(|err| panic!("{err}"));
+    let undone = f.kits.execute(Caller::User, kit, &id, "edit.undo", Map::new()).await.unwrap_or_else(|err| panic!("{err}"));
+    assert!(!undone.document.unwrap_or_else(|| panic!("no document")).can_undo, "the host's change is no step to undo");
+    f.kits.save(Caller::User, kit, &id).await.unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(f.read(path), "hello synced");
     f.shutdown().await;
 }
 
