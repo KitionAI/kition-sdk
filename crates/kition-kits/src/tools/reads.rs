@@ -6,8 +6,12 @@
 //!
 //! What a kit derives from files outside the document moves without the version: a change of those
 //! ([`super::inputs`]) drops the read.
+//!
+//! How often a kit read each document again from its file is counted here ([`Reads::generation`]):
+//! a kit may answer the version it had for a file with other content, so the count, next to the
+//! version, says whether the document is still the one an agent was served.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Map, Value};
@@ -20,18 +24,37 @@ const DOCUMENTS: usize = 4;
 /// How many objects the kept reads hold together; the newest read is kept whatever it holds.
 const OBJECTS: usize = 100_000;
 
-/// The state a read is of: the document as one kit process holds it, and its object model's version.
+/// The state a read is of, and the one an agent was served ([`super::outside::Served`]): the document
+/// as one kit process holds it, how often it was read again, and its object model's version.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct State {
     incarnation: Incarnation,
-    version: String,
+    generation: u64,
+    pub(crate) version: String,
 }
 
 impl State {
     pub(crate) async fn of(kits: &KitManager, kit_id: &str, document_id: &str) -> Option<Self> {
+        // The count before the version: after a reread between the two it is no state the document has.
+        let generation = kits.inner.reads.generation(document_id);
         let version = super::model_version(kits, kit_id, document_id).await?;
-        Some(Self { incarnation: kits.current_incarnation(document_id).await?, version })
+        Some(Self { incarnation: kits.current_incarnation(document_id).await?, generation, version })
     }
+
+    /// Whether the document was neither read again nor opened again between the two: its versions
+    /// are of one history.
+    pub(crate) fn continues(&self, earlier: &Self) -> bool {
+        self.incarnation == earlier.incarnation && self.generation == earlier.generation
+    }
+}
+
+/// What is known of the file a document was read from.
+#[derive(Default)]
+struct Source {
+    /// How often the kit read the document again, or may have.
+    generation: u64,
+    /// The file's stamp when the kit last read or saved it; `None`: not known.
+    stamp: Option<String>,
 }
 
 struct Held {
@@ -41,12 +64,54 @@ struct Held {
 }
 
 #[derive(Default)]
-pub(crate) struct Reads(Mutex<VecDeque<Held>>);
+pub(crate) struct Reads {
+    held: Mutex<VecDeque<Held>>,
+    sources: Mutex<HashMap<String, Source>>,
+}
 
 impl Reads {
+    /// How often the kit read `document` again from its file, or may have.
+    pub(crate) fn generation(&self, document: &str) -> u64 {
+        self.sources.lock().unwrap_or_else(PoisonError::into_inner).get(document).map_or(0, |source| source.generation)
+    }
+
+    /// The kit read `document` again, opened it again or closed it: what was read or served of it is
+    /// of another document from now on. `stamp` is its file's when that is known.
+    pub(crate) fn read_again(&self, document: &str, stamp: Option<String>) {
+        let mut sources = self.sources.lock().unwrap_or_else(PoisonError::into_inner);
+        let source = sources.entry(document.to_owned()).or_default();
+        source.generation += 1;
+        source.stamp = stamp;
+        drop(sources);
+        self.forget(document);
+    }
+
+    /// The kit answered an open of `document`, whose file had the stamps `before` and `after` it. A
+    /// kit reads a clean document (`dirty` false) again there when its file changed, and does not say
+    /// so: it may have, unless the file is the one it last read or saved.
+    pub(crate) fn opened(&self, document: &str, dirty: bool, before: Option<String>, after: Option<String>) {
+        let mut sources = self.sources.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(source) = sources.get_mut(document) else {
+            // Its first open: nothing was served of it. A file that changed meanwhile has no stamp.
+            let stamp = before.filter(|before| after.as_ref() == Some(before));
+            sources.insert(document.to_owned(), Source { generation: 0, stamp });
+            return;
+        };
+        if dirty || (before.is_some() && source.stamp == before && before == after) {
+            return;
+        }
+        drop(sources);
+        self.read_again(document, before.filter(|before| after.as_ref() == Some(before)));
+    }
+
+    /// The kit saved `document` to its file, which has the stamp `stamp` now.
+    pub(crate) fn saved(&self, document: &str, stamp: Option<String>) {
+        self.sources.lock().unwrap_or_else(PoisonError::into_inner).entry(document.to_owned()).or_default().stamp = stamp;
+    }
+
     /// The objects of `document` in `state`, when that is what was read last of it.
     pub(crate) fn at(&self, document: &str, state: &State) -> Option<Map<String, Value>> {
-        let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let objects = held.iter().find(|held| held.document == document && held.state == *state).map(|held| Arc::clone(&held.objects))?;
         drop(held);
         Some(Map::clone(&objects))
@@ -54,7 +119,7 @@ impl Reads {
 
     pub(crate) fn keep(&self, document: &str, state: State, objects: &Map<String, Value>) {
         let new = Held { document: document.to_owned(), state, objects: Arc::new(objects.clone()) };
-        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         held.retain(|held| held.document != document);
         held.push_back(new);
         while held.len() > 1 && (held.len() > DOCUMENTS || held.iter().map(|held| held.objects.len()).sum::<usize>() > OBJECTS) {
@@ -62,8 +127,9 @@ impl Reads {
         }
     }
 
+    /// Drops what was read of `document`, which the kit still holds as it was.
     pub(crate) fn forget(&self, document: &str) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).retain(|held| held.document != document);
+        self.held.lock().unwrap_or_else(PoisonError::into_inner).retain(|held| held.document != document);
     }
 }
 
@@ -77,7 +143,7 @@ mod tests {
     }
 
     fn state(process: &str, version: &str) -> State {
-        State { incarnation: Incarnation { namespace: process.to_owned(), wire: "1".to_owned() }, version: version.to_owned() }
+        State { incarnation: Incarnation { namespace: process.to_owned(), wire: "1".to_owned() }, generation: 0, version: version.to_owned() }
     }
 
     #[test]
@@ -101,5 +167,28 @@ mod tests {
         assert_eq!(reads.at("e", &one), None);
         reads.forget("large");
         assert_eq!(reads.at("large", &one), None);
+    }
+
+    #[test]
+    fn an_open_of_a_changed_file_counts_as_a_reread_and_one_of_the_file_as_it_was_does_not() {
+        let reads = Reads::default();
+        let at = |stamp: &str| Some(stamp.to_owned());
+        reads.opened("a", false, at("1"), at("1"));
+        reads.opened("a", false, at("1"), at("1"));
+        assert_eq!(reads.generation("a"), 0);
+        reads.saved("a", at("2"));
+        reads.opened("a", false, at("2"), at("2"));
+        assert_eq!(reads.generation("a"), 0, "the kit's own save is no reread");
+        reads.opened("a", true, at("3"), at("3"));
+        assert_eq!(reads.generation("a"), 0, "unsaved edits are not read over");
+        reads.opened("a", false, at("3"), at("3"));
+        assert_eq!(reads.generation("a"), 1);
+        reads.opened("a", false, at("3"), at("4"));
+        assert_eq!(reads.generation("a"), 2, "it changed while the kit opened it");
+        reads.opened("a", false, at("4"), at("4"));
+        assert_eq!(reads.generation("a"), 3, "which of the two was read is not known");
+        reads.read_again("a", None);
+        assert_eq!(reads.generation("a"), 4);
+        assert_eq!(reads.generation("b"), 0);
     }
 }

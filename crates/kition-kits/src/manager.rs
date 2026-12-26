@@ -178,6 +178,39 @@ impl KitError {
     }
 }
 
+/// The error of a request on a document. One that failed, where the kit did not refuse or say that it
+/// cannot tell, is noted for the check of a write that asked ([`note_failed`]).
+fn request_error(kit: &'static KitDefinition, error: ClientError) -> KitError {
+    let failed = match &error {
+        ClientError::Rpc(error) => {
+            error.code == kition_kit_process_protocol::RpcError::INTERNAL_ERROR
+                || matches!(error.reason(), Some(ErrorReason::IoError | ErrorReason::RequestCancelled))
+        }
+        _ => true,
+    };
+    let error = KitError::from_client(kit, error);
+    if failed {
+        note_failed(&error);
+    }
+    error
+}
+
+/// Notes that a request on a document failed with `error`, for the check of a write that asked
+/// ([`crate::tools::guard::request_failed`]).
+fn note_failed(error: &KitError) {
+    use crate::tools::{ErrorCode, KitToolError};
+    crate::tools::guard::request_failed(|| {
+        let code = match error {
+            KitError::Timeout { .. } => ErrorCode::Timeout,
+            KitError::MemoryLimit { .. } => ErrorCode::MemoryLimit,
+            KitError::Cancelled => ErrorCode::Cancelled,
+            error if error.unreached() => ErrorCode::Unavailable,
+            _ => ErrorCode::Failed,
+        };
+        KitToolError::new(code, error.to_string())
+    });
+}
+
 /// What a preview asks a kit's `view.screenshot` for (Kit Process Protocol section 7; KHP A39): at most `max_size`
 /// pixels on the longer side, at `scale` (the kit's 1 when `None`), of `target` (the whole
 /// document when `None`).
@@ -875,7 +908,14 @@ impl KitManager {
     /// or closed it: that does not hold for the one under this id from now on.
     fn replaced(&self, document_id: &str) {
         self.held_data().forget(document_id);
-        self.inner.reads.forget(document_id);
+        self.inner.reads.read_again(document_id, None);
+    }
+
+    /// The kit saved the document `document_id` to `path`: its file is the one the kit holds.
+    fn wrote(&self, document_id: &str, path: Option<&str>) {
+        if let Some(path) = path {
+            self.inner.reads.saved(document_id, crate::document_data::stamp_of(self, path));
+        }
     }
 
     /// Whether the kit lists the comments of the open headless document `document_id`
@@ -1081,12 +1121,14 @@ impl KitManager {
             let path = route.path.ok_or(KitError::Stopped { name: kit.name })?;
             let own = path.starts_with(".kition/");
             let handle = self.document_grant(&running, &path, own, true)?.handle;
+            let before = crate::document_data::stamp_of(self, &path);
             let (_, state) = self.open_handle(kit, Caller::User, Arc::clone(&running), handle, None).await?;
             let wire = running.wire_id(&state.document_id);
             running.document_ids.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), wire);
             // The document under this id is a new one (its process was reclaimed or restarted): what
             // the old one read does not hold for it, so it reads the stored data again.
             self.replaced(&id);
+            self.inner.reads.opened(&id, state.dirty, before, crate::document_data::stamp_of(self, &path));
             if !own {
                 crate::document_data::bring_in(self, kit, &running, &path, &id, false).await;
             }
@@ -1298,7 +1340,9 @@ impl KitManager {
         let kit = self.kit_for_path(path).ok_or_else(|| KitError::InvalidPath(format!("no kit opens `{path}`")))?;
         let running = self.running_at(kit, Some(path)).await?;
         let handle = self.document_grant(&running, path, own, true)?.handle;
+        let before = crate::document_data::stamp_of(self, path);
         let (running, state) = self.open_handle(kit, caller, running, handle, None).await?;
+        self.inner.reads.opened(&state.document_id, state.dirty, before, crate::document_data::stamp_of(self, path));
         if !own {
             self.read_document_data(kit, &running, path, &state).await;
         }
@@ -1433,6 +1477,7 @@ impl KitManager {
                 return Err(error);
             }
         };
+        self.wrote(&saved.document_id, running.path_of(&saved.document_id).as_deref());
         let (_, state) = self.state(kit, caller, &saved.document_id).await?;
         self.view(kit, &running, caller, state).await
     }
@@ -1848,11 +1893,11 @@ impl KitManager {
         let kit = self.definition(kit_id)?;
         params.insert("documentId".into(), Value::String(document_id.to_owned()));
         let params = Value::Object(params);
-        let running = self.running_for(kit, &params).await?;
+        let running = self.running_for(kit, &params).await.inspect_err(note_failed)?;
         match running.request(caller, method, params).await {
             Ok(answer) => Ok(Some(answer)),
             Err(ClientError::Rpc(error)) if error.code == -32601 => Ok(None),
-            Err(error) => Err(KitError::from_client(kit, error)),
+            Err(error) => Err(request_error(kit, error)),
         }
     }
 
@@ -1876,7 +1921,7 @@ impl KitManager {
         let inner = document_id;
         params.insert("documentId".into(), Value::String(inner.to_owned()));
         let params = Value::Object(params);
-        let running = self.running_for(kit, &params).await?;
+        let running = self.running_for(kit, &params).await.inspect_err(note_failed)?;
         match running.request(caller, method, params).await {
             Ok(answer) => {
                 if method == "model.describe" {
@@ -1884,7 +1929,7 @@ impl KitManager {
                 }
                 Ok(answer)
             }
-            Err(error) => Err(KitError::from_client(kit, error)),
+            Err(error) => Err(request_error(kit, error)),
         }
     }
 
@@ -1967,6 +2012,7 @@ impl KitManager {
             self.held_data().mark_pending(document_id, &path, &running.incarnation(document_id));
         }
         let (running, _) = self.call::<methods::DocumentSave>(kit, caller, &params).await.map_err(SaveFailure::NotSaved)?;
+        self.wrote(document_id, running.path_of(document_id).as_deref());
         // The file is saved from here on: a failure is no longer "not saved". Its data is kept
         // whether or not the document reads after it.
         // A file Kition keeps itself (a draft's copy under `.kition/`) has no document data.
@@ -2006,6 +2052,7 @@ impl KitManager {
         if let Some(route) = self.inner.routes.lock().unwrap_or_else(PoisonError::into_inner).get_mut(document_id) {
             route.path = Some(path.to_owned());
         }
+        self.wrote(document_id, running.path_of(document_id).as_deref());
         let saved = |error: KitError| KitError::Saved(Box::new(error));
         let mut warnings = Vec::new();
         if let Some(path) = running.path_of(document_id).filter(|path| !path.starts_with(".kition/")) {
@@ -2121,7 +2168,10 @@ impl KitManager {
         let kit = self.definition(kit_id)?;
         // The document is replaced: what it read does not hold for the one read again.
         self.replaced(document_id);
+        let stamp = |running: &RunningKit| running.path_of(document_id).and_then(|path| crate::document_data::stamp_of(self, &path));
+        let before = self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await.ok().and_then(|running| stamp(&running));
         let (running, state) = self.call::<methods::DocumentReload>(kit, Caller::User, &DocumentRef { document_id: document_id.to_owned() }).await?;
+        self.inner.reads.opened(document_id, state.dirty, before, stamp(&running));
         if let Some(path) = running.path_of(document_id).filter(|path| !path.starts_with(".kition/")) {
             crate::document_data::bring_in(self, kit, &running, &path, document_id, false).await;
         }
@@ -2159,8 +2209,13 @@ impl KitManager {
                     );
                     continue;
                 }
+                // A clean document is read again from its file whatever changed in it.
+                if document.dirty {
+                    self.inner.reads.forget(id);
+                } else {
+                    self.inner.reads.read_again(id, None);
+                }
                 let _ = kit.host.notify::<methods::DocumentDidChangeOnDisk>(&DocumentRef { document_id: kit.wire_id(id) }).await;
-                self.inner.reads.forget(id);
                 if let Unkept::Part(part) = unkept {
                     carry_across(self, kit.definition, &kit, path, id, part).await;
                     continue;
@@ -2380,6 +2435,7 @@ impl KitManager {
                 self.held_data().mark_pending(&document.document_id, path, &kit.incarnation(&document.document_id));
             }
             kit.exchange(Caller::User, "file.save", serde_json::json!({ "documentId": document.document_id })).await?;
+            self.wrote(&document.document_id, kit.path_of(&document.document_id).as_deref());
         }
         if let Some(path) = path {
             if let Some(why) = crate::document_data::keep(self, kit.definition, kit, &path, &document.document_id).await {

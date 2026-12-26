@@ -389,6 +389,43 @@ async fn private_content_basis_survives_another_agents_write() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Derived values the kit could not say, or said for some objects only, are in no checkpoint and are no
+/// change: once it says them, a premise on them is as precise as ever.
+#[tokio::test]
+async fn private_content_basis_is_never_an_incomplete_read() {
+    for gap in ["fail", "leave out"] {
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let gaps = dir.path().join("gaps");
+        let env =
+            |more: &str| format!("KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_DERIVED=1 KITION_KIT_MOCK_DERIVED_GAPS='{}' {more}", gaps.display());
+        let mut original = records();
+        original["other"] =
+            json!((0..40).map(|i| json!({"key":format!("marker-{i:02}"),"name":"Marker","data":{"layer":"A"},"extra":0})).collect::<Vec<_>>());
+
+        std::fs::write(&gaps, gap).unwrap_or_else(|err| panic!("{err}"));
+        let f = Fixture::new("privategap", &env(""), &original.to_string()).expect("build mock");
+        let basis = f.revision(ME).await;
+        assert_eq!(f.revision(ME).await, basis, "asked again, still without them");
+        std::fs::remove_file(&gaps).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(f.revision(ME).await, basis);
+        f.ok(OTHER, "batch", json!({"ops":[{"op":"set","target":"marker-39","field":"data","value":{"layer":"B"}}]})).await;
+        let hold = json!({"item":"A","contentField":"~layerItems","contentRegion":0,"write":"name","value":"Agent"});
+        f.ok(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":hold}]})).await;
+        f.shutdown().await;
+
+        let f = Fixture::new("publicgap", &env("KITION_KIT_MOCK_PUBLIC_DERIVED=1"), &original.to_string()).expect("build mock");
+        let basis = f.revision(ME).await;
+        let mut after = original.clone();
+        after["items"][1]["extra"] = json!(9);
+        f.write_outside(&after.to_string());
+        std::fs::write(&gaps, gap).unwrap_or_else(|err| panic!("{err}"));
+        let told = f.ok(ME, "inspect", json!({"basis":basis})).await;
+        assert!(told["others"].to_string().contains("\"B\""), "{gap}: {told}");
+        assert!(!told["others"].to_string().contains("~layerItems"), "{gap}: values that were not said are no change: {told}");
+        f.shutdown().await;
+    }
+}
+
 #[tokio::test]
 async fn conditional_recipients_keep_departed_historical_matches() {
     let mut failures = Vec::new();
@@ -3428,6 +3465,80 @@ async fn own_connection_a_check_that_could_not_be_made_runs_nothing() {
         failed += 1;
     }
     assert!(failed >= 2, "both checks asked the kit: {failed}");
+    f.shutdown().await;
+}
+
+/// Each request the check itself makes (the plan of a later step, the content at a place, a read of
+/// objects) is one it cannot do without: whichever fails, nothing runs.
+#[tokio::test]
+async fn own_connection_a_failed_request_inside_the_check_runs_nothing() {
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let fails = dir.path().join("fails");
+    let mut original = records();
+    original["items"][0]["data"] = json!("0123456789");
+    let env = format!("KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_FAILS_AT='{}'", fails.display());
+    let Some(f) = Fixture::new("gdown9", &env, &original.to_string()) else { return };
+    let basis = f.revision(ME).await;
+    f.ok(ME, "batch", json!({ "ops": [{ "op": "set", "target": "A", "field": "data", "value": "012x456789" }] })).await;
+    let before = f.read();
+    let elsewhere = json!({ "command": "matrix.write", "params": { "item": "B", "hold": ["name"], "write": "name", "value": "Mine" } });
+    let stale = json!({ "command": "matrix.write", "params": { "item": "A", "contentRegion": [2, 5], "value": "Stale" } });
+    for (method, steps, least) in
+        [("context.content", json!([stale]), 1), ("context.plan", json!([elsewhere, stale]), 2), ("model.batch", json!([elsewhere, stale]), 2)]
+    {
+        let mut failed = 0;
+        loop {
+            std::fs::write(&fails, format!("{method} {failed}")).unwrap_or_else(|err| panic!("{err}"));
+            let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": steps })).await;
+            assert_eq!(f.read(), before, "nothing ran when {method} {failed} failed: {refused}");
+            if fails.exists() {
+                assert_own_conflict(&refused);
+                assert_eq!(conflict(&refused, "A")["reason"], "changed", "{refused}");
+                break;
+            }
+            failed += 1;
+        }
+        assert!(failed >= least, "the check asked {method} {failed} times");
+    }
+    f.shutdown().await;
+}
+
+/// Content too long for the history kept cannot be compared with what it was, which refuses nothing
+/// here. It ends no check either: a conflict known in a later step, on another object or on the same
+/// one, is refused.
+#[tokio::test]
+async fn own_connection_an_unknown_premise_hides_no_later_known_conflict() {
+    let mut original = records();
+    let mut text = "a".repeat(1_048_577);
+    original["items"][0]["data"] = json!(text);
+    let Some(f) = Fixture::new("gdown10", "KITION_KIT_MOCK_ORDER=matrix", &original.to_string()) else { return };
+    let basis = f.revision(ME).await;
+    text.replace_range(3..4, "b");
+    let earlier = json!({ "ops": [
+        { "op": "set", "target": "A", "field": "data", "value": text },
+        { "op": "set", "target": "A", "field": "extra", "value": 7 },
+        { "op": "set", "target": "B", "field": "extra", "value": 7 }
+    ] });
+    f.ok(ME, "batch", earlier).await;
+    let before = f.read();
+    let unknown = json!({ "item": "A", "contentRegion": [2, 5], "write": "name", "value": "Mine" });
+    for item in ["A", "B"] {
+        let known = json!({ "item": item, "hold": ["extra"], "value": "Stale" });
+        let step = |params: &Value| json!({ "command": "matrix.write", "params": params });
+        let op = |params: &Value| json!({ "op": "command", "id": "matrix.write", "params": params });
+        let calls = [
+            ("run", json!({ "basis": basis, "steps": [step(&unknown), step(&known)] })),
+            ("batch", json!({ "basis": basis, "ops": [op(&unknown), op(&known)] })),
+            ("batch", json!({ "basis": basis, "ops": [op(&unknown), { "op": "set", "target": item, "field": "extra", "value": "Stale" }] })),
+        ];
+        for (action, call) in calls {
+            let refused = f.refused(ME, action, call).await;
+            assert_own_conflict(&refused);
+            assert_eq!(conflict(&refused, item)["reason"], "changed", "{refused}");
+            assert_eq!(f.read(), before, "nothing ran");
+        }
+    }
+    f.ok(ME, "run", json!({ "basis": basis, "steps": [{ "command": "matrix.write", "params": unknown }] })).await;
     f.shutdown().await;
 }
 

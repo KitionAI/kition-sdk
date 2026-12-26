@@ -117,7 +117,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `@kition/kdm` puts a tree's nodes back in their order when an import is refused.
 - Agents that share one connection no longer overwrite each other without a word. A write with `basis` is refused as
   `conflict` when an earlier call on the same connection changed, deleted or moved what it acts on after that
-  revision; a write elsewhere runs. `basis` stays optional.
+  revision; a write elsewhere runs. `basis` stays optional. A check of which a request failed runs nothing.
 - `<prefix>_check` lists the first ten diagnostics of each code and counts the others (`truncated`); `code` lists one
   code whole, a page at a time (`cursor`, `next`, `total`). An answer is about 6,000 characters at most: one of each
   code is shortened where more does not fit. It listed every one: a template's pictures without descriptions filled
@@ -139,7 +139,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   with none. A kit whose editor is installed does not move to a version without one, and two programs that change one
   kit wait for each other (`~/.kition/locks/`).
 - A version of a document is read whole once. Each command read it three times for the history and the check of what
-  others changed, two of the 2.4 seconds a command took on a film project of 12,000 objects.
+  others changed, two of the 2.4 seconds a command took on a film project of 12,000 objects. A file the kit read
+  again is told from the one before at the same version too, and an answer of `model.derived` that leaves a declared
+  value out counts as a failed one.
 - `kition_headless::agent_ready::check` has a phase `undo`, which every kit runs. A document undone back to its last
   save has no unsaved changes, and each command is an undo step of its own, so after a failed `<prefix>_run` the
   agent's `edit.undo` still takes back the call before it. A kit that compares revisions instead of what it saved

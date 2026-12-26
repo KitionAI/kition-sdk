@@ -23,7 +23,7 @@ pub(crate) use export::free_name;
 mod files;
 mod found;
 mod given;
-mod guard;
+pub(crate) mod guard;
 pub(crate) mod history;
 mod inputs;
 pub mod journal;
@@ -2954,12 +2954,16 @@ async fn told(
     guard::merged(kits, source, described.as_ref(), &others, &first, full).await
 }
 
-/// The document of `path` the kit holds, and its object model's version: what this server served
-/// at the end of a call, so the next one can tell whether the kit still holds that state.
-async fn served(kits: &KitManager, path: &str) -> Option<(String, String)> {
+/// The document of `path` the kit holds, as it is: what this server served at the end of a call,
+/// so the next one can tell whether the kit still holds that state.
+async fn served(kits: &KitManager, path: &str) -> Option<outside::Served> {
     let (kit_id, document_id) = kits.held_id(Caller::Agent, path).await?;
-    let version = model_version(kits, kit_id, &document_id).await?;
-    Some((document_id, version))
+    served_as(kits, kit_id, &document_id).await
+}
+
+/// [`served`] of a document the caller holds.
+async fn served_as(kits: &KitManager, kit_id: &str, document_id: &str) -> Option<outside::Served> {
+    Some(outside::Served { document: document_id.to_owned(), state: reads::State::of(kits, kit_id, document_id).await? })
 }
 
 /// The object model's version of a kit session's document (`model.version`), if it has one.
@@ -2976,9 +2980,9 @@ async fn model_version(kits: &KitManager, kit_id: &str, document_id: &str) -> Op
 /// read from the document the kit holds, before anything asks the kit to open the file (a kit may
 /// read a clean document again when it is opened and its file changed, as kition-headless does,
 /// and the two reads would then be of the new file). It is that state only when the kit holds the
-/// same document at the same object-model version as at the end of the server's last call;
-/// otherwise what changed is unknown, except that an opted-in blob document may have a bounded
-/// latest model checkpoint for a session which has already closed.
+/// same document, not read again since, at the same object-model version as at the end of the
+/// server's last call; otherwise the model checkpoint of the journal's latest revision stands for it
+/// ([`history::Cache::snapshot`]), and with none what changed is unknown.
 /// The two reads are compared by pairing their objects, not by object id (`kition_kdm::reread`):
 /// a kit that builds its KDM state from its file gives new object ids on every read.
 ///
@@ -2992,10 +2996,12 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
     // A local editor transaction can advance the KDM state while the saved file stays put.
     // Preserve its undo history and use that KDM state's change stream before considering a reread.
     if !outside::moved(file)
-        && let (Some(view), Some((document, since)), Some(key)) = (&held, &last, key)
-        && document == &view.document_id
-        && let Ok(found) =
-            kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.changes", Map::from_iter([("since".into(), json!(since))])).await
+        && let (Some(view), Some(last), Some(key)) = (&held, &last, key)
+        && last.document == view.document_id
+        && reads::State::of(kits, view.kit_id, &view.document_id).await.is_some_and(|now| now.continues(&last.state))
+        && let Ok(found) = kits
+            .model(Caller::Agent, view.kit_id, &view.document_id, "model.changes", Map::from_iter([("since".into(), json!(last.state.version))]))
+            .await
         && let Some(mut changes) = found.get("changes").filter(|changes| changes.is_object()).cloned()
     {
         derived::privatize(&mut changes, kits.described(view.kit_id).as_ref());
@@ -3009,7 +3015,7 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
     let (view, before, reread) = match held {
         Some(view) if view.dirty => (Some(view), None, false),
         Some(view) => {
-            let current = model_version(kits, view.kit_id, &view.document_id).await.map(|version| (view.document_id.clone(), version));
+            let current = served_as(kits, view.kit_id, &view.document_id).await;
             let snapshot = key.and_then(|key| kits.inner.history.snapshot(&kits.inner.journals, key));
             let before = if current.is_some() && current == last {
                 if let Some(key) = key {
@@ -3018,9 +3024,8 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
                 let read = guard::objects(kits, &view).await;
                 // The kit may read the file again on its own while these reads run (it handles
                 // `file.didChangeOnDisk` on the host's connection, these come on the agent's):
-                // what they read is the state last served only if the version did not move.
-                let still = model_version(kits, view.kit_id, &view.document_id).await.map(|version| (view.document_id.clone(), version));
-                if still == current {
+                // what they read is the state last served only if the document did not move.
+                if served_as(kits, view.kit_id, &view.document_id).await == current {
                     read
                 } else {
                     if let Some(key) = key {
@@ -3051,15 +3056,12 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
         None => None,
     };
     let changes = match before.zip(after) {
-        Some((before, after)) => {
+        Some((mut before, mut after)) => {
+            // The change set tells the derived values (`~<name>` fields) when both reads carry them.
+            let told = derived::alike(&mut before, &mut after);
             // The root's object id in each read: entries before this one name the parts' list by
             // the first (`guard::conflicts`).
             let roots: Vec<String> = [&before, &after].iter().filter_map(|objects| guard::root_of(kits, &view, objects)).collect();
-            // Both reads carry the derived values (`~<name>` fields): the change set tells them.
-            let derived = |objects: &Map<String, Value>| {
-                objects.values().any(|object| object.as_object().is_some_and(|fields| fields.keys().any(|field| field.starts_with(derived::MARK))))
-            };
-            let told = derived(&before) && derived(&after);
             let objects: Vec<Value> = after.keys().cloned().map(Value::String).collect();
             let mut changes = guard::compared(kits, &view, before, after).await;
             if let Some(pairs) = changes.as_object_mut().and_then(|changes| changes.remove("$references"))
@@ -3385,8 +3387,43 @@ fn journal_write(
 type Refusal = (String, Vec<guard::Conflict>);
 
 /// The guard on a write that passes `basis`: `Ok(None)` when it may run.
+///
+/// A check whose requests failed permits nothing: where it refuses nothing and there is a change it
+/// was to look at, the failure is the call's.
 #[allow(clippy::too_many_arguments)]
 async fn guarded(
+    kits: &KitManager,
+    kit: &'static KitDefinition,
+    action: Action,
+    input: &Value,
+    path: &str,
+    key: &str,
+    draft: bool,
+    editor: Option<&LiveDocument>,
+    since: Option<&journal::Since>,
+    others: &[journal::Entry],
+    mode: Guard,
+    own: journal::Own<'_>,
+) -> Result<Option<Refusal>, KitToolError> {
+    let check = guarded_once(kits, kit, action, input, path, key, draft, editor, since, others, mode, own);
+    let (found, failed) = guard::answered(check).await;
+    let found = found?;
+    let refuses = match own {
+        journal::Own::ThisCall => found.as_ref().is_some_and(|(_, conflicts)| conflicts.iter().any(guard::Conflict::is_proven)),
+        journal::Own::Agent(_) => found.is_some(),
+    };
+    match failed {
+        Some(mut failed) if !refuses && !others.is_empty() && mode != Guard::Off => {
+            failed.retryable |= failed.code != ErrorCode::MemoryLimit;
+            Err(failed.context("What this write acts on could not be checked against the changes since your `basis`, so nothing was run: "))
+        }
+        _ => Ok(found),
+    }
+}
+
+/// [`guarded`], whatever its requests came to.
+#[allow(clippy::too_many_arguments)]
+async fn guarded_once(
     kits: &KitManager,
     kit: &'static KitDefinition,
     action: Action,
@@ -3666,8 +3703,9 @@ fn listed_conflicts(conflicts: &[guard::Conflict]) -> Vec<String> {
 ///
 /// Only a change it can tell is refused (`changed`, `deleted`, `relocated`). An earlier write whose
 /// changes the kit could not say is left out, and hides none of those it could; a premise it cannot
-/// establish refuses nothing here: the agent may be alone, and its own write is then no reason to stop
-/// it. A check that could not be made is an error of the call, never a permission.
+/// establish refuses nothing here, and ends no check of the premises after it: the agent may be alone,
+/// and its own write is then no reason to stop it. A check that could not be made is an error of the
+/// call, never a permission.
 #[allow(clippy::too_many_arguments)]
 async fn changed_on_this_connection(
     kits: &KitManager,
@@ -3689,11 +3727,7 @@ async fn changed_on_this_connection(
     }
     let since = journal::Since::Covered(known.clone());
     let found = guarded(kits, kit, action, input, path, key, draft, editor, Some(&since), &known, mode, journal::Own::ThisCall).await?;
-    let conflicts: Vec<guard::Conflict> = found
-        .into_iter()
-        .flat_map(|(_, conflicts)| conflicts)
-        .filter(|conflict| matches!(conflict.reason, "changed" | "deleted" | "relocated"))
-        .collect();
+    let conflicts: Vec<guard::Conflict> = found.into_iter().flat_map(|(_, conflicts)| conflicts).filter(guard::Conflict::is_proven).collect();
     if conflicts.is_empty() {
         return Ok(None);
     }
