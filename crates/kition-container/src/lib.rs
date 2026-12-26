@@ -445,10 +445,18 @@ pub fn safe_name(name: &str) -> bool {
         && !name.contains('\0')
 }
 
+/// [`MAX_ENTRY_BYTES`], which a test lowers to save an entry over it without half a gigabyte.
+#[cfg(not(test))]
+const fn max_entry_bytes() -> u64 {
+    MAX_ENTRY_BYTES
+}
+#[cfg(test)]
+use tests::max_entry_bytes;
+
 /// Whether an entry of `size` bytes, packed into `packed`, is one a reader opens. Content that does
 /// not compress is larger packed than it is, and very even content can be packed too well.
 fn packed_fits(name: &str, size: u64, packed: u64) -> Result<(), ContainerError> {
-    if size > MAX_ENTRY_BYTES || packed > MAX_ENTRY_BYTES {
+    if size > max_entry_bytes() || packed > max_entry_bytes() {
         return Err(damaged(format!("{name} is too large")));
     }
     if name == META && size > packed.saturating_mul(MAX_META_RATIO) {
@@ -481,7 +489,7 @@ fn fits<'a>(entries: impl Iterator<Item = (&'a str, usize)>) -> Result<(), Conta
             return Err(damaged(format!("{name} appears twice")));
         }
         let size = size as u64;
-        if size > MAX_ENTRY_BYTES {
+        if size > max_entry_bytes() {
             return Err(damaged(format!("{name} is too large")));
         }
         total = total.saturating_add(size);

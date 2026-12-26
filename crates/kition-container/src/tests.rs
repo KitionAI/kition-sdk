@@ -1,13 +1,27 @@
 //! The tests of the kits' copies (kition-board, kition-doc, kition-slide, kition-sheet, kition-cad,
 //! kition-film, kition-layout), run for each kit's format.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use super::*;
 
 thread_local! {
     /// The entries besides the container's own that a write on this thread compressed, by name.
     pub(super) static COMPRESSED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// The largest entry on this thread.
+    static MAX_ENTRY: Cell<u64> = const { Cell::new(MAX_ENTRY_BYTES) };
+}
+
+pub(super) fn max_entry_bytes() -> u64 {
+    MAX_ENTRY.get()
+}
+
+/// What `run` gives while no entry may be larger than `limit`.
+fn with_max_entry<T>(limit: u64, run: impl FnOnce() -> T) -> T {
+    MAX_ENTRY.set(limit);
+    let given = run();
+    MAX_ENTRY.set(MAX_ENTRY_BYTES);
+    given
 }
 
 /// What `write` makes, with the names of the entries it compressed.
@@ -568,6 +582,37 @@ fn the_limit_of_an_entry_holds_for_its_packed_size() {
     assert_eq!(packed_fits(&name, MAX_ENTRY_BYTES, MAX_ENTRY_BYTES), Ok(()));
     for (size, packed) in [(MAX_ENTRY_BYTES, MAX_ENTRY_BYTES + 1), (MAX_ENTRY_BYTES + 1, 10)] {
         assert_eq!(packed_fits(&name, size, packed), Err(ContainerError::Damaged(format!("{name} is too large"))));
+    }
+}
+
+/// A save of an asset of the largest size that does not compress is refused, as a reader refuses the
+/// file: nothing is handed out as saved that does not open again.
+#[test]
+fn a_save_refuses_an_asset_too_large_once_packed() {
+    let limit = 64 * 1024u32;
+    let mut state = 7u32;
+    let noise: Vec<u8> = (0..limit)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            state.to_be_bytes()[0]
+        })
+        .collect();
+    let limit = u64::from(limit);
+    for f in FORMATS {
+        let with = |bytes: Vec<u8>| Container { extra: vec![(asset(1), bytes)], ..sample() };
+        let too_large = ContainerError::Damaged(format!("{} is too large", asset(1)));
+        let elsewhere = f.write(&with(noise.clone())).unwrap();
+        let packed = zip::ZipArchive::new(Cursor::new(&elsewhere[..])).unwrap().by_name(&asset(1)).unwrap().compressed_size();
+        assert!(packed > limit, "it is larger packed: {packed}");
+        with_max_entry(limit, || {
+            assert_eq!(f.write(&with(noise.clone())), Err(too_large.clone()), "a save");
+            let last = f.write_over(&with(b"small".to_vec()), None).unwrap();
+            assert_eq!(f.write_over(&with(noise.clone()), Some(&last)).err(), Some(too_large.clone()), "a later save");
+            assert_eq!(f.read(&elsewhere), Err(too_large.clone()), "a reader");
+            assert_eq!(f.write(&with([&noise[..], b"x"].concat())), Err(too_large.clone()), "one byte more");
+            let less = with(noise[..noise.len() - 1024].to_vec());
+            assert_eq!(f.read(&f.write(&less).unwrap()).unwrap().extra, less.extra, "one that fits");
+        });
     }
 }
 
