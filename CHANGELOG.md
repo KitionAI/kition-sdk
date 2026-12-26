@@ -31,6 +31,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `kition` waits for no program or file without an end: a pipe in the place of a file it keeps counts as a damaged one
   (`kition_cli::home::read_small`), and a program it asks something, `claude` and `codex` among them, is stopped when it
   does not end in its time (`kition_cli::run`).
+- Where a kit is pinned to another version than Kition Desktop wants, the command that `kition` names puts the wanted one
+  in use also when a newer one is installed, and when the kit index does not have it or cannot be read.
 - A failed `<prefix>_run` tells every later step that is wrong too (`alsoWrong`), so one more call corrects them
   all. A step whose `on` or part the document does not take is named with the kit's own reason; the answer was
   "Premise plan unavailable" with advice to split the call.

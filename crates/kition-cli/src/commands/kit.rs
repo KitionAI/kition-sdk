@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use kition_cli::editors::Editors;
 use kition_cli::home::Home;
-use kition_cli::host_pins::HostPins;
+use kition_cli::host_pins::{HostPins, install_command};
 use kition_cli::index::{self, Freshness, INDEX_VARIABLE, IndexKit, Loaded, Source};
 use kition_cli::store::{Held, Outcome, Store, StoredKit};
 use kition_resources::registry::{self, Registries};
@@ -283,6 +283,12 @@ fn manifest_extensions(manifest: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The version of the kit `name` that Kition Desktop (`app`) uses, when that is what is to be installed: no
+/// `version` is given, or that one.
+fn apps_version(app: Option<&HostPins>, name: &str, version: Option<&Version>) -> Option<Version> {
+    app?.wanted(short(name)).filter(|wanted| version.is_none_or(|version| version == wanted))
+}
+
 /// `app`: what Kition Desktop wants of the kits, and a kit named without a version is installed at.
 fn install(store: &Store, source: &Source, app: Option<&HostPins>, targets: &[&str], all: bool) -> ExitCode {
     let path = ["kit", "install"];
@@ -301,7 +307,7 @@ fn install(store: &Store, source: &Source, app: Option<&HostPins>, targets: &[&s
     }
     let loaded = match read_index(store, source) {
         Ok(loaded) => Some(loaded),
-        Err(error) if !all && wanted.iter().all(|(name, version)| version.is_none() && app.is_some_and(|app| app.wanted(short(name)).is_some())) => {
+        Err(error) if !all && wanted.iter().all(|(name, version)| apps_version(app, name, version.as_ref()).is_some()) => {
             eprintln!("kition: {error}; installing what Kition Desktop uses");
             None
         }
@@ -356,10 +362,10 @@ fn hold(store: &Store, name: &str) -> Result<Held, String> {
 }
 
 /// Installs the kit `name` from the index `read` at `version`, which pins it; without one, at the
-/// version Kition Desktop (`app`) uses, else the index's newest.
+/// version Kition Desktop (`app`) uses, else the index's newest. The version the app uses comes from its
+/// own list when the index has it not.
 fn install_one(store: &Store, read: Option<&Loaded>, app: Option<&HostPins>, name: &str, version: Option<&Version>) -> Result<(), String> {
-    let apps = app.filter(|_| version.is_none()).and_then(|app| Some((app, app.wanted(short(name))?)));
-    // The app's own list stands in for an index that has not the version it uses.
+    let apps = app.zip(apps_version(app, name, version));
     let own = apps.as_ref().and_then(|(app, wanted)| app.stands_in(read, short(name), wanted));
     let loaded = own.as_ref().or(read).ok_or("the kit index was not read")?;
     let wanted = version.or(apps.as_ref().map(|(_, wanted)| wanted));
@@ -402,7 +408,7 @@ fn stays(kit: &StoredKit, app: &HostPins, wanted: &Version) -> String {
     match kit.in_use() {
         Some(used) if &used.version < wanted => {
             let pinned = if kit.chosen().is_some() { " (pinned)" } else { "" };
-            format!("{name} stays at {}{pinned}: {host} wants {wanted}, which `kition kit install {name}` installs", used.version)
+            format!("{name} stays at {}{pinned}: {host} wants {wanted}, which `{}` installs", used.version, install_command(kit, wanted))
         }
         Some(used) => format!("{name} stays at {}: {host} uses it. Update {host} to upgrade it", used.version),
         None => format!("{name} stays as it is"),

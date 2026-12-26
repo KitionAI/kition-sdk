@@ -257,10 +257,10 @@ fn check_desktop(home: &Home) -> Vec<Check> {
             Check::new("desktop terminal", Status::Info, detail, None)
         }
     });
-    let overruled = app.map(|app| app.overruled(&Store::new(home.clone()))).unwrap_or_default();
+    let overruled = HostPins::runnable(home).map(|app| app.overruled(&Store::new(home.clone()))).unwrap_or_default();
     checks.extend(overruled.into_iter().map(|kit| {
         let detail = format!("{}, the version you chose, is in use; Kition Desktop wants {}", kit.chosen, kit.wanted);
-        Check::new(format!("desktop {}", kit.name), Status::Warn, detail, Some(kit.fix()))
+        Check::new(format!("desktop {}", kit.name), Status::Warn, detail, Some(kit.fix))
     }));
     checks
 }

@@ -2707,6 +2707,7 @@ features:
     cases:
       - sdk.cli.host-pins/on-demand
       - sdk.cli.host-pins/kit-commands
+      - sdk.cli.host-pins/go-back
     since: "2026-12-26"
   - id: sdk.cli.desktop-command
     title: "The kition that Kition Desktop put in a Kition home (desktop/bin/<version>/) uses that home whatever KITION_HOME says, and says so once when the two differ; it holds its version while it runs (desktop/bin/<version>.use), so the app deletes none that is in use, and one whose version is being deleted says to start it again; kition agent add registers the path that stays when the version changes, however kition was started, and nothing when that path starts no kition"

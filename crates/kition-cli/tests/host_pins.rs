@@ -536,6 +536,41 @@ fn the_kits_of_the_app_are_installed_and_kept_at_its_version() {
     assert_eq!(scene.installed(), ["0.2.0", "0.1.0"], "the app's stays");
 }
 
+/// Whichever versions are there, the command that `kition` names for the app's version puts it in use, also
+/// when the index does not have that version or cannot be read.
+#[test]
+fn the_command_named_for_the_apps_version_puts_it_in_use() {
+    let scene = Scene::new();
+    write(&scene.home, &scene.pins.to_string());
+    let missing = scene.home.join("no-index.json").display().to_string();
+    let without = scene.index_with(|kit| drop(kit["versions"].as_object_mut().unwrap().remove("0.1.0")));
+    let kition =
+        |index: &str, args: &[&str]| run(kition(&scene.home).args(args).env("KITION_INDEX", index).env("KITION_NPM_REGISTRY", scene.server.url("")));
+    let workspace = scene.workspace.display().to_string();
+    let command = "kition kit install fake@0.1.0";
+    for (index, pinned) in [(&missing, "0.0.9"), (&without, "0.0.9"), (&missing, "0.2.0")] {
+        let _ = std::fs::remove_dir_all(scene.home.join("kits/fake"));
+        // One older and one newer than the app's.
+        scene.put("0.0.9");
+        scene.put("0.2.0");
+        Store::new(Home::at(&scene.home)).pin("fake", Some(&Version::parse(pinned).unwrap())).unwrap();
+        let (_, _, said) = kition(index, &["mcp", "--no-relay", "--workspace", &workspace]);
+        assert!(said.contains(&format!("fake is at {pinned}, the version you chose; Kition Desktop wants 0.1.0 (`{command}`)")), "{said}");
+        let (_, out, _) = kition(index, &["doctor"]);
+        assert!(out.contains(command), "{out}");
+        if pinned == "0.0.9" {
+            let (_, out, _) = kition(index, &["kit", "upgrade", "fake"]);
+            assert!(out.contains(&format!("fake stays at 0.0.9 (pinned): Kition Desktop wants 0.1.0, which `{command}` installs")), "{out}");
+        }
+        let (ok, out, err) = kition(index, &command.split(' ').skip(1).collect::<Vec<_>>());
+        assert!(ok, "{out}{err}");
+        assert_eq!(Store::new(Home::at(&scene.home)).kit("fake").unwrap().in_use().unwrap().version, Version::new(0, 1, 0), "{out}");
+    }
+    // Any other version is the index's alone.
+    let (ok, _, err) = kition(&missing, &["kit", "install", "fake@0.2.0"]);
+    assert!(!ok && err.contains("the kit index is needed to install a kit"), "{err}");
+}
+
 /// A pipe in the place of a file that `kition` keeps or reads has nobody at its other end: it counts as a
 /// damaged one, and no command waits for it.
 #[cfg(unix)]

@@ -1,0 +1,23 @@
+format: 1
+id: sdk.cli.host-pins/go-back
+feature: sdk.cli.host-pins
+intent: >-
+  A person pinned a kit to an older or a newer version than Kition Desktop wants. The command that kition
+  mcp, kition doctor and kition kit upgrade name puts the app's version in use, whichever versions are
+  installed, also when the kit index does not have that version or cannot be read; any other version is
+  installed from the index alone.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/host_pins.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: host_pins, filter: the_command_named_for_the_apps_version_puts_it_in_use }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300
