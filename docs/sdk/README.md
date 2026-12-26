@@ -7,7 +7,7 @@ deeper: architecture.md, embed.md, headless.md, cli.md, agent.md
 
 # Kition SDK
 
-Version **0.2.2026122601** (`sdk.json`; changes in [CHANGELOG.md](../../CHANGELOG.md)).
+Version **0.2.2026122615** (`sdk.json`; changes in [CHANGELOG.md](../../CHANGELOG.md)).
 
 Kition is 16 professional editors, called kits. The same kit and the same engine serve a person
 (the editor), an AI agent (commands) and a program (code), so a person in your web app, your
