@@ -354,6 +354,71 @@ fn styles_are_told_apart_by_their_names() {
     assert_eq!(out, styles(&["<w:latent/>", &style("A", "<w:own/><w:rPr><w:sz w:val=\"24\"/></w:rPr>"), &style("N", ""), &style("C", "<w:own/>")]));
 }
 
+/// The rows of the merged sheet of these three.
+fn rows(file: &str, base: &str, now: &str) -> Result<String, Odd> {
+    let grammar = Grammar::new().props("sheet setup").single("setup").sorted("data row", "r").order("sheet", "setup data").order("setup", "own fit");
+    let sheet = |rows: &str| format!("<sheet>{rows}</sheet>");
+    let none = Leads::new();
+    let out = merge(&sheet(file), &sheet(base), &sheet(now), [&none, &none, &none], &grammar)?;
+    Ok(out.text.strip_prefix("<sheet>").and_then(|text| text.strip_suffix("</sheet>")).unwrap_or(&out.text).to_owned())
+}
+
+#[test]
+fn rows_and_cells_stay_in_their_order() {
+    let file = "<data><row r=\"1\" up=\"3\"><c r=\"A1\" own=\"1\"><v>1</v></c><c r=\"Z1\"><v>2</v></c><c r=\"AB1\" own=\"1\"/></row>\n\
+        <row r=\"2\" ht=\"30\"/><row r=\"9\" ht=\"40\"/><row r=\"10\"><c r=\"A10\"><f>1+1</f></c></row></data>";
+    let base = "<data><row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"Z1\"><v>2</v></c></row><row r=\"10\"><c r=\"A10\"><f>1+1</f></c></row></data>";
+    assert_eq!(rows(file, base, base).unwrap(), file);
+    // One cell changed, one new between two others, one new after a cell only the file has.
+    let now = base.replace("<c r=\"Z1\"><v>2</v></c>", "<c r=\"C1\"><v>5</v></c><c r=\"Z1\"><v>3</v></c><c r=\"AC1\"><v>6</v></c>");
+    let wanted = file
+        .replace("<c r=\"Z1\"><v>2</v></c>", "<c r=\"C1\"><v>5</v></c><c r=\"Z1\"><v>3</v></c>")
+        .replace("<c r=\"AB1\" own=\"1\"/>", "<c r=\"AB1\" own=\"1\"/><c r=\"AC1\"><v>6</v></c>");
+    assert_eq!(rows(file, base, &now).unwrap(), wanted);
+    // New rows stand between those only the file has, and one of these takes what is new in it.
+    let now = base.replace("<row r=\"10\">", "<row r=\"3\"><c r=\"A3\"/></row><row r=\"9\" s=\"4\"><c r=\"B9\"/></row><row r=\"10\">");
+    let wanted = file.replace("<row r=\"9\" ht=\"40\"/>", "<row r=\"3\"><c r=\"A3\"/></row><row r=\"9\" ht=\"40\" s=\"4\"><c r=\"B9\"/></row>");
+    assert_eq!(rows(file, base, &now).unwrap(), wanted);
+    // So does what stands after the last of them.
+    let noted = file.replace("</data>", "\n<!-- by hand --></data>");
+    assert_eq!(rows(&noted, base, &now).unwrap(), wanted.replace("</data>", "\n<!-- by hand --></data>"));
+    // A row that went goes with all that is in it.
+    assert_eq!(rows(file, base, "<data><row r=\"10\"><c r=\"A10\"><f>1+1</f></c></row></data>").unwrap(), {
+        let (_, rest) = file.split_once("\n").unwrap();
+        format!("<data>\n{rest}")
+    });
+}
+
+#[test]
+fn rows_out_of_their_order_are_left_to_the_kit() {
+    let base = "<data><row r=\"1\"/><row r=\"2\"/></data>";
+    let now = "<data><row r=\"1\" s=\"1\"/><row r=\"2\"/></data>";
+    for file in ["<data><row/><row r=\"2\"/></data>", "<data><row r=\"2\"/><row r=\"1\"/></data>", "<data><row r=\"1\"/><row r=\"1\"/></data>"] {
+        assert_eq!(rows(file, base, now), Err(Odd::Order), "{file}");
+    }
+    for odd in ["01", "a1", "A", "", "1A", "-1"] {
+        assert_eq!(rows(&format!("<data><row r=\"{odd}\"/></data>"), base, now), Err(Odd::Order), "{odd}");
+    }
+}
+
+#[test]
+fn properties_the_kit_had_nothing_to_say_in_take_what_is_new() {
+    let file = "<setup dpi=\"600\"><own/></setup><data/>";
+    assert_eq!(
+        rows(file, "<data/>", "<setup wide=\"1\"><fit/></setup><data/>").unwrap(),
+        "<setup dpi=\"600\" wide=\"1\"><own/><fit/></setup><data/>"
+    );
+}
+
+#[test]
+fn a_kit_finds_the_elements_of_a_part() {
+    let text = "<a>\n<b c=\"1\"><d/></b><!-- <e/> --><b/></a>";
+    let root = elements_in(text, 0..text.len());
+    let inside = elements_in(text, root[0].inside());
+    assert_eq!(inside.iter().map(|one| &text[one.whole()]).collect::<Vec<_>>(), ["<b c=\"1\"><d/></b>", "<b/>"]);
+    assert_eq!((inside[0].attribute("c"), &text[inside[0].inside()], &text[inside[1].inside()]), (Some("1"), "<d/>", ""));
+}
+
 #[test]
 fn what_does_not_fit_is_left_to_the_kit() {
     let none = Leads::new();

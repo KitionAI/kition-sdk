@@ -65,6 +65,8 @@ pub enum Odd {
     Halves,
     /// What the file knows of a few elements would be written for too many.
     Size,
+    /// Children that stand in the order of an attribute do not: one has none, or two have the same.
+    Order,
 }
 
 /// How the children of an element are merged.
@@ -77,6 +79,8 @@ enum Kind {
     List,
     /// Each by its name and its keys: properties, styles.
     Props,
+    /// Each by this attribute, in whose order they stand: the rows of a sheet.
+    Sorted(&'static str),
 }
 
 /// How an element counts among the words of a part.
@@ -155,6 +159,11 @@ impl Grammar {
     /// properties of a run, the styles.
     pub fn props(self, names: &'static str) -> Self {
         self.each(names, |says| says.kind = Kind::Props)
+    }
+    /// Elements whose children stand in the order of `attribute`, a number (`12`) or an address
+    /// (`AB12`), of which each has another: the rows of a sheet, the cells of a row.
+    pub fn sorted(self, names: &'static str, attribute: &'static str) -> Self {
+        self.each(names, |says| says.kind = Kind::Sorted(attribute))
     }
     /// Elements whose text is the document's.
     pub fn text(self, names: &'static str) -> Self {
@@ -552,10 +561,19 @@ fn prefix(name: &str) -> &str {
     name.split_once(':').map_or("", |(prefix, _)| prefix)
 }
 
+/// A number or an address so that one can tell which of two comes first: the shorter one, and of two
+/// as long the one whose first other letter does. `None` for anything else, and for either written
+/// another way than usual.
+fn place(value: &str) -> Option<(usize, &str)> {
+    let digits = value.trim_start_matches(|c: char| c.is_ascii_uppercase());
+    let usual = !digits.is_empty() && !digits.starts_with('0') && digits.bytes().all(|byte| byte.is_ascii_digit());
+    usual.then_some((value.len(), value))
+}
+
 /// An element where it stands in its text.
 #[derive(Clone, Copy, Debug)]
-struct Tag<'a> {
-    name: &'a str,
+pub struct Tag<'a> {
+    pub name: &'a str,
     attributes: &'a str,
     /// Where the space before it begins.
     lead: usize,
@@ -575,9 +593,24 @@ impl<'a> Tag<'a> {
     fn empty(&self) -> bool {
         self.open == self.end
     }
-    fn attribute(&self, name: &str) -> Option<&'a str> {
+    /// The value of an attribute as it is written, with its escapes.
+    pub fn attribute(&self, name: &str) -> Option<&'a str> {
         Attributes(self.attributes).find(|one| one.name == name).map(|one| one.value)
     }
+    /// Where it stands, from its start tag to its end tag.
+    pub fn whole(&self) -> Range<usize> {
+        self.start..self.end
+    }
+    /// Where what is in it stands.
+    pub fn inside(&self) -> Range<usize> {
+        self.open..self.close
+    }
+}
+
+/// The elements in `place` of a well-formed text, not those in them: for a kit that must look at a
+/// part before it is merged.
+pub fn elements_in(text: &str, place: Range<usize>) -> Vec<Tag<'_>> {
+    elements(text, place.start, place.end)
 }
 
 /// The elements of `text` between two places, not those in them.
@@ -1155,17 +1188,21 @@ impl<'a> Merge<'a> {
     fn children(&mut self, file: &Tag<'a>, base: &Tag<'a>, now: &Tag<'a>, kind: Kind, out: &mut String) {
         let lists = Lists { file: self.file.children(file), base: self.base.children(base), now: self.now.children(now) };
         self.depth += 1;
-        if kind == Kind::List {
-            self.list(&lists, out);
-        } else {
-            self.props(file.name, &lists, out);
+        match kind {
+            Kind::List => self.list(&lists, out),
+            Kind::Sorted(by) => self.sorted(by, &lists, out),
+            Kind::Props | Kind::Whole => self.props(file.name, &lists, out),
         }
         self.depth -= 1;
-        // The space before the end tag, where the file has its elements on lines of their own.
+        // What is before the end tag: a space, where the file has its elements on lines of their own.
         if let Some(last) = lists.file.last() {
-            let space = &self.file.text[last.end..file.close];
-            if space.trim_ascii().is_empty() {
-                out.push_str(space);
+            let mut rest = Scan { text: self.file.text, at: last.end, to: file.close };
+            let says_nothing = |piece: &Piece<'_>| match piece {
+                Piece::Text(text) => text.trim_ascii().is_empty(),
+                piece => matches!(piece, Piece::Other),
+            };
+            if rest.all(|(_, piece)| says_nothing(&piece)) {
+                out.push_str(&self.file.text[last.end..file.close]);
             }
         }
     }
@@ -1199,6 +1236,8 @@ impl<'a> Merge<'a> {
             let to = after.get(key).copied();
             match (before.get(key).and_then(|i| lists.base.get(*i)), to.and_then(|i| lists.now.get(i))) {
                 (Some(was), Some(is)) => self.element(tag, was, is, &mut text),
+                // The kit had nothing to say in them until now.
+                (None, Some(is)) if self.keeps_rest(tag.name) && is.name == tag.name => self.element(tag, &Tag::none(tag.name), is, &mut text),
                 (None, Some(is)) => self.take_all(is, &mut text),
                 // Taken out.
                 (Some(was), None) => self.rest(tag, was, &mut text),
@@ -1232,6 +1271,35 @@ impl<'a> Merge<'a> {
             next = at + 1;
         }
         done.iter().for_each(|(_, _, text)| out.push_str(text));
+    }
+
+    /// Children that stand in the order of the attribute `by`.
+    fn sorted(&mut self, by: &str, lists: &Lists<'a>, out: &mut String) {
+        let places = |list: &[Tag<'a>]| -> Option<Vec<(usize, &'a str)>> {
+            let all = list.iter().map(|tag| tag.attribute(by).and_then(place)).collect::<Option<Vec<_>>>()?;
+            all.is_sorted_by(|a, b| a < b).then_some(all)
+        };
+        let (Some(theirs), Some(was), Some(is)) = (places(&lists.file), places(&lists.base), places(&lists.now)) else {
+            self.odd = Some(Odd::Order);
+            return;
+        };
+        let (mut i, mut j, mut k) = (0, 0, 0);
+        while let Some(next) = [theirs.get(i), was.get(j), is.get(k)].into_iter().flatten().min().copied() {
+            let take = |places: &[(usize, &str)], list: &[Tag<'a>], at: &mut usize| {
+                let here = list.get(*at).copied().filter(|_| places.get(*at) == Some(&next));
+                *at += usize::from(here.is_some());
+                here
+            };
+            let (file, base, now) = (take(&theirs, &lists.file, &mut i), take(&was, &lists.base, &mut j), take(&is, &lists.now, &mut k));
+            match (file, base, now) {
+                (Some(file), base, Some(now)) => self.element(&file, &base.unwrap_or(Tag::none(file.name)), &now, out),
+                (Some(file), None, None) => self.keep(&[file], out),
+                // One the kit writes though the file has none, and did before.
+                (None, Some(base), Some(now)) if self.base.said(&base) == self.now.said(&now) => {}
+                (None, _, Some(now)) => self.take_all(&now, out),
+                (_, _, None) => {}
+            }
+        }
     }
 
     fn single(&self, name: &str) -> bool {
