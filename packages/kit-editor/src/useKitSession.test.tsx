@@ -98,6 +98,52 @@ async function connect(ui?: KitUiConfig, readOnly = false, canComment = false, c
   return { hostPeer, initialized, host: await connection }
 }
 
+/** Lets `engine` say what changed since a version of its KDM state (`info.changes`): `content` is all it holds. */
+function saysWhatChanged(engine: object, content: () => readonly string[]) {
+  const same = (since: string) => since === JSON.stringify(content())
+  const known = engine as { info: object; modelVersion: () => Promise<string>; modelChanges: (since: string) => Promise<unknown> }
+  Object.assign(known.info, { changes: true, kdmState: new Uint8Array([1]) })
+  known.modelVersion = async () => JSON.stringify(content())
+  known.modelChanges = async (since) => ({ version: await known.modelVersion(), changes: { created: [], changed: same(since) ? [] : [{ id: 'page' }], moved: [], deleted: [] } })
+  return { version: () => known.modelVersion(), changes: (since: string) => known.modelChanges(since) }
+}
+
+/**
+ * An engine's commands over a document of the names of what ran, with an undo history of the
+ * agent's: `joins` are the commands the kit joins to the undo step before them, as typing is.
+ * `view.zoomIn` moves the revision alone, and `image.crop` fails.
+ */
+function joining(info: { revision: number }, joins: string[], redoes = true) {
+  const made: string[] = []
+  const history: string[][] = []
+  const undone: string[][] = []
+  const run = async (id: string) => {
+    if (id === 'image.crop') throw new Error('broken')
+    if (id === 'view.zoomIn') {
+      info.revision += 1
+      return null
+    }
+    if (id === 'edit.undo') {
+      const step = history.pop()
+      if (!step) return null
+      made.splice(made.length - step.length)
+      undone.push(step)
+    } else if (id === 'edit.redo') {
+      const step = redoes ? undone.pop() : undefined
+      if (!step) return null
+      made.push(...step)
+      history.push(step)
+    } else {
+      made.push(id)
+      if (joins.includes(id) && history.length) history[history.length - 1] = [...history[history.length - 1]!, id]
+      else history.push([id])
+    }
+    info.revision += 1
+    return null
+  }
+  return { made, run }
+}
+
 const cleanups: Array<() => void> = []
 afterEach(() => {
   while (cleanups.length) cleanups.pop()!()
@@ -719,6 +765,7 @@ describe('useKitSession', () => {
         const { draftEngine, hostPeer } = mounted
         const made: string[] = []
         const fails = { crop: true, undo: false }
+        saysWhatChanged(draftEngine, () => made)
         draftEngine.execute.mockImplementation(async (id: string) => {
           if (id === 'image.crop' && fails.crop) throw new Error('broken')
           if (id === 'edit.undo') {
@@ -759,6 +806,55 @@ describe('useKitSession', () => {
         expect(failure.message).toContain('they stay in the draft')
         expect(failure.data).toMatchObject({ step: 1, completed: [{ command: 'layer.new' }] })
         expect(heard).toEqual(['open', 'open'])
+      })
+
+      // A kit that joins an agent's step to the undo step before it (typing) undoes both at once.
+      it.each([
+        { joined: 'two of its steps', earlier: 'layer.new', steps: ['layer.new', 'filter.blur', 'image.crop'] },
+        { joined: 'its three steps', earlier: 'layer.new', steps: ['layer.new', 'filter.blur', 'filter.blur', 'image.crop'] },
+        { joined: 'nothing of a step that left no undo step and the others', earlier: 'layer.new', steps: ['view.zoomIn', 'image.crop'] },
+      ])('takes back no step of an earlier run when the kit undoes $joined together', async ({ earlier, steps }) => {
+        const { hostPeer, draftEngine } = await mount()
+        const engine = joining(draftEngine.info, ['filter.blur'])
+        saysWhatChanged(draftEngine, () => engine.made)
+        draftEngine.execute.mockImplementation(engine.run as never)
+        const run = (commands: string[]) => hostPeer.request('ai/run', { steps: commands.map((id) => ({ command: id })), save: false, draft: true }).catch((error: unknown) => error)
+        await run([earlier])
+        await hostPeer.request('draft/ready', {})
+        const failure = (await run(steps)) as KitRpcError
+        expect(engine.made).toEqual([earlier])
+        expect(failure.message).toContain('the draft is as it was before the run')
+        expect(failure.data).toMatchObject({ completed: [], rolledBack: steps.slice(0, -1).map((id) => ({ command: id })) })
+        expect(await hostPeer.request('draft/state', {})).toMatchObject({ state: 'ready' })
+      })
+
+      it.each([
+        { redoes: true, holds: ['layer.new', 'filter.blur'], says: 'they stay in the draft' },
+        { redoes: false, holds: [], says: 'is not known' },
+      ])('never says the draft is as it was when the kit undoes its first step together with an earlier run\'s (redone: $redoes)', async ({ redoes, holds, says }) => {
+        const { hostPeer, draftEngine } = await mount()
+        const engine = joining(draftEngine.info, ['filter.blur'], redoes)
+        saysWhatChanged(draftEngine, () => engine.made)
+        draftEngine.execute.mockImplementation(engine.run as never)
+        const run = (commands: string[]) => hostPeer.request('ai/run', { steps: commands.map((id) => ({ command: id })), save: false, draft: true }).catch((error: unknown) => error)
+        await run(['layer.new'])
+        await hostPeer.request('draft/ready', {})
+        const failure = (await run(['filter.blur', 'image.crop'])) as KitRpcError
+        expect(engine.made).toEqual(holds)
+        expect(failure.message).toContain(says)
+        expect(failure.message).not.toContain('as it was before the run.')
+        expect(failure.data).toEqual({ command: 'image.crop', step: 1, ...(redoes ? { completed: [{ command: 'filter.blur', changed: true, result: null }] } : {}) })
+        // The draft changed: it is the agent's again, and the host hears it.
+        expect(await hostPeer.request('draft/state', {})).toMatchObject({ state: 'open' })
+      })
+
+      it('does not say the draft is as it was on an engine that cannot say what changed', async () => {
+        const { hostPeer, draftEngine } = await mount()
+        const engine = joining(draftEngine.info, [])
+        draftEngine.execute.mockImplementation(engine.run as never)
+        const failure = (await hostPeer.request('ai/run', { steps: [{ command: 'layer.new' }, { command: 'image.crop' }], save: false, draft: true }).catch((error: unknown) => error)) as KitRpcError
+        expect(failure.message).toContain('is not known')
+        expect(failure.data).toEqual({ command: 'image.crop', step: 1 })
       })
 
       it('is compared, merged and edited by another call only before it began or after it was taken back', async () => {
@@ -1342,6 +1438,22 @@ describe('useKitSession', () => {
         completed: [{ command: 'layer.new', changed: true, result: null }],
         rolledBack: [{ command: 'filter.blur', changed: true, result: null }],
       })
+    })
+
+    it.each([
+      { joined: 'its steps', steps: ['layer.new', 'filter.blur', 'image.crop'], holds: ['layer.new'], says: 'the document is as it was before the run' },
+      { joined: "its first step and an earlier run's", steps: ['filter.blur', 'image.crop'], holds: ['layer.new', 'filter.blur'], says: 'they stay in the document' },
+    ])('takes back no step of an earlier run when the kit undoes $joined together', async ({ steps, holds, says }) => {
+      const { hostPeer, session, doc } = await mount()
+      const engine = joining(doc.info, ['filter.blur'])
+      Object.assign(session, { model: saysWhatChanged(doc, () => engine.made) })
+      session.run.mockImplementation(engine.run)
+      const run = (commands: string[]) => act(async () => hostPeer.request('ai/run', { steps: commands.map((id) => ({ command: id })), save: false }).catch((error: unknown) => error))
+      await run(['layer.new'])
+      const failure = (await run(steps)) as KitRpcError
+      expect(engine.made).toEqual(holds)
+      expect(failure.message).toContain(says)
+      expect(failure.data).toMatchObject({ completed: holds.slice(1).map((id) => ({ command: id })) })
     })
 
     it("runs one agent run at a time, so one run's rollback never takes back another's steps", async () => {
