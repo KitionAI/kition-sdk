@@ -32,6 +32,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `KITION_DOCUMENT_PASSWORD`, and the error codes are `password_required` and `password_incorrect`. The password stays in
   the memory of the kit and of the program that opened the file. Nothing is kept beside such a file (document data D21):
   it has no version history, draft or live editing, and no comments its format cannot hold.
+- `kition_kit::testing::check_contract` tries bytes that no format takes, so it also holds for a kit whose format
+  takes plain text, such as an HTML page.
 - A change that waits for a font keeps its place in the editor: text typed after a file was placed no longer
   comes before the file's text. Drawing, reading and saving go on meanwhile, and a person's work does not
   wait for an agent's.

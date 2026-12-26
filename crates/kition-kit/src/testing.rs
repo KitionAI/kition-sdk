@@ -31,7 +31,8 @@ pub use nested::{Dispatcher, check_nested_dispatch_is_gated, step_list};
 /// - `save` leaves the document dirty until `mark_saved`, also after `save_dropped`, and its bytes
 ///   reopen to the same pixels.
 pub fn check_contract<D: KitDocument>(fixture: &[u8], name: &str, edit: impl FnOnce(&mut D) -> Result<(), String>) -> Result<(), String> {
-    if D::open(name, b"not a document").is_ok() {
+    // No format takes these: plain text alone is a page of HTML.
+    if D::open(name, b"\x00\xffnot a document").is_ok() {
         return Err("open accepted bytes that are not a document".into());
     }
     let mut doc = D::open(name, fixture)?;
