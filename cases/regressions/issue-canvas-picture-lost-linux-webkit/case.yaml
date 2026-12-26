@@ -6,17 +6,15 @@ intent: >-
   area into the bitmap that holds the rendered picture and draws the bitmap to the screen; WebKit
   on Linux kept that bitmap on the graphics card and lost all but the area written, so the picture
   turned transparent until the next whole render. There the bitmap is kept in memory; other
-  browsers keep it where they like, as before. The second step paints in Chromium and WebKit on
-  Linux and looks at the picture.
+  browsers keep it where they like, as before. The fault shows in a whole editor worked by hand
+  (Kition Photo's test:canvas-gestures) and in no smaller page tried so far, so this holds only how
+  the bitmap is kept.
 layer: gate
 source: { kind: issue, from: Kition Photo's test:canvas-gestures in WebKit on Linux, license: owned }
 input: []
 steps:
   - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/rasterViewport.patch.test.ts] }
-  - exec: { cmd: [pnpm, test:editor:picture] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 since: "2026-12-26"
-tags: [browser]
-requires: [chromium, webkit]
-timeout_s: 300
+timeout_s: 60
