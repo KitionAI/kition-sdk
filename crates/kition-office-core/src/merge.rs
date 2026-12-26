@@ -178,8 +178,11 @@ struct Says {
     /// The property with which it is read as a part of the one before, and the attribute of that with
     /// the value it has in the first of them.
     joins: Option<(&'static str, &'static str, &'static str)>,
-    /// The properties that say how wide it is with those that are read as a part of it.
-    wide: &'static str,
+    /// The property and the attribute of it with a number, one where it is not there, that is the sum
+    /// of those of its parts.
+    counted: Option<(&'static str, &'static str)>,
+    /// The property and the attribute of it with a size that is the sum of those of its parts.
+    summed: Option<(&'static str, &'static str)>,
     /// The property of what it is in that it says itself.
     itself: Option<&'static str>,
     /// It says that what it is told of is not the document's own, and goes once that changed.
@@ -306,9 +309,21 @@ impl Grammar {
     }
     /// Elements the kit reads as a part of the one before where they have `child` among their
     /// properties, but for the first of them, in which `attribute` is `first`: a cell across several
-    /// columns, written as one for each. They stay with it while the properties `wide` are what they were.
-    pub fn joins(self, names: &'static str, child: &'static str, attribute: &'static str, first: &'static str, wide: &'static str) -> Self {
-        self.each(names, |says| (says.joins, says.wide) = (Some((child, attribute, first)), wide))
+    /// columns, written as one for each.
+    pub fn joins(self, names: &'static str, child: &'static str, attribute: &'static str, first: &'static str) -> Self {
+        self.each(names, |says| says.joins = Some((child, attribute, first)))
+    }
+    /// Elements that [`Self::joins`] names, of which the kit reads the numbers that `child` has in
+    /// `attribute` as one, their sum: across how many columns a cell is, one where it does not say. What
+    /// there is more of is the first's; with less of it there than the others have, nothing continues it.
+    pub fn counted(self, names: &'static str, child: &'static str, attribute: &'static str) -> Self {
+        self.each(names, |says| says.counted = Some((child, attribute)))
+    }
+    /// Elements that [`Self::joins`] names, of which the kit reads the sizes that `child` has in
+    /// `attribute`, a number, as one, their sum. Of a new one each has as large a part as it had of the
+    /// old one; those that say none go on saying none, but for the first of them.
+    pub fn summed(self, names: &'static str, child: &'static str, attribute: &'static str) -> Self {
+        self.each(names, |says| says.summed = Some((child, attribute)))
     }
     /// Elements that say `property` themselves, whatever what they are in has for it: a sign with its
     /// font in a run. Where the kit has another there now, they are the kit's.
@@ -837,6 +852,21 @@ fn end_of(text: &str, at: usize, to: usize) -> usize {
         }
     }
     to
+}
+
+/// The property `child` in the `head` of each element of that name in `place`, not of those in them.
+fn properties<'a>(text: &'a str, place: Range<usize>, name: &str, head: &str, child: &str) -> Vec<Option<Tag<'a>>> {
+    let of = |from: usize, to: usize, name: &str| elements(text, from, to).into_iter().find(|one| one.name == name);
+    let (mut out, mut done) = (Vec::new(), place.start);
+    for (at, piece) in (Scan { text, at: place.start, to: place.end }) {
+        if at.start < done || !matches!(piece, Piece::Open { name: own, .. } if own == name) {
+            continue;
+        }
+        done = end_of(text, at.start, place.end);
+        let head = of(at.start, done, name).and_then(|tag| of(tag.open, tag.close, head));
+        out.push(head.and_then(|head| of(head.open, head.close, child)));
+    }
+    out
 }
 
 /// The value of an attribute with its escapes read.
@@ -1819,17 +1849,43 @@ impl<'a> Merge<'a> {
         if further.is_empty() {
             return;
         }
-        let Some((Some(head), wide)) = self.grammar.of(now.name).map(|says| (says.head, says.wide)) else { return };
-        let of = |side: &Side<'a>, tag: &Tag<'a>, name: &str| side.children(tag).into_iter().find(|child| child.name == name);
-        let (was, is) = (of(&self.base, base, head), of(&self.now, now, head));
-        let said = |side: &Side<'a>, head: Option<Tag<'a>>, name: &str| of(side, &head?, name).map(|one| side.said(&one));
-        if wide.split_whitespace().all(|name| said(&self.base, was, name) == said(&self.now, is, name)) && !self.renames(&held, now) {
-            return self.keep(further, out);
+        let Some((Some(head), counted, summed)) = self.grammar.of(now.name).map(|says| (says.head, says.counted, says.summed)) else { return };
+        let of = |text: &'a str, place: Range<usize>, child: &str| properties(text, place, now.name, head, child);
+        let one = |side: &Side<'a>, tag: &Tag<'a>, child: &str| of(side.text, tag.whole(), child).into_iter().next().flatten();
+        // How many there are more of now than the others have, where that changed.
+        let count = |tag: Option<Tag<'a>>, attribute: &str| tag.and_then(|tag| tag.attribute(attribute)?.parse::<usize>().ok()).unwrap_or(1);
+        let own = counted.and_then(|(child, attribute)| {
+            let is = count(one(&self.now, now, child), attribute);
+            (is != count(one(&self.base, base, child), attribute)).then(|| {
+                let others = further.iter().flat_map(|tag| of(self.file.text, tag.whole(), child));
+                is.saturating_sub(others.map(|tag| count(tag, attribute)).sum())
+            })
+        });
+        if own != Some(0) && !self.renames(&held, now) {
+            self.keep(further, out);
+            let same = |child: &str| {
+                let said = |side: &Side<'a>, tag: &Tag<'a>| one(side, tag, child).map(|one| side.said(&one));
+                said(&self.base, base) == said(&self.now, now)
+            };
+            if summed.is_some_and(|(child, _)| !same(child)) {
+                self.parted(theirs, now, begins, out);
+            }
+            if let Some((own, (child, attribute))) = own.zip(counted) {
+                let place = properties(out, begins..out.len(), now.name, head, child).into_iter().next().flatten().and_then(|tag| {
+                    let value = tag.attribute(attribute)?;
+                    let at = value.as_ptr() as usize - out.as_ptr() as usize;
+                    Some(at..at + value.len())
+                });
+                if let Some(place) = place {
+                    out.replace_range(place, &own.to_string());
+                }
+            }
+            return;
         }
-        // It is as wide as it was no more. The kit's properties say how wide it is alone, and nothing
-        // continues it then.
+        // It is across less than those that continue it. The kit's properties say how much that is
+        // alone, and nothing continues it then.
         let mut own = String::new();
-        if let Some(head) = is {
+        if let Some(head) = self.now.children(now).into_iter().find(|child| child.name == head) {
             self.take_all(&head, &mut own);
         }
         let cell = (Scan { text: out, at: begins, to: out.len() })
@@ -1838,6 +1894,54 @@ impl<'a> Merge<'a> {
         if let Some((open, close)) = cell {
             let place = elements(out, open, close).into_iter().find(|child| child.name == head).map_or(open..open, |head| head.start..head.end);
             out.replace_range(place, &own);
+        }
+    }
+
+    /// Gives each of the cells that the kit has as `now`, in `out` from `begins`, its part of the size
+    /// that this has.
+    fn parted(&self, theirs: &[Tag<'a>], now: &Tag<'a>, begins: usize, out: &mut String) {
+        let Some((Some(head), Some((child, attribute)))) = self.grammar.of(now.name).map(|says| (says.head, says.summed)) else { return };
+        let (Some(first), Some(last)) = (theirs.first(), theirs.last()) else { return };
+        let of = |side: &Side<'a>, place: Range<usize>| properties(side.text, place, now.name, head, child);
+        let Some(new) = of(&self.now, now.whole()).into_iter().next().flatten() else { return };
+        let Some((value, all)) = new.attribute(attribute).and_then(|value| Some((value, value.parse::<f64>().ok()?))) else { return };
+        let own = of(&self.file, first.start..last.end);
+        let places: Vec<Option<Range<usize>>> =
+            properties(out, begins..out.len(), now.name, head, child).iter().map(|one| one.as_ref().map(Tag::whole)).collect();
+        // What each of the file's says, and what it counts that in.
+        let size = |tag: &Option<Tag<'a>>| {
+            let tag = tag.as_ref()?;
+            let value = tag.attribute(attribute)?;
+            let number = value.trim_end_matches('%');
+            let size = number.parse::<f64>().ok().filter(|size| size.is_finite() && *size > 0.0)?;
+            let more: Vec<_> = Attributes(tag.attributes).filter(|one| one.name != attribute).map(|one| (one.name, one.value)).collect();
+            Some((size, (number.len() == value.len(), more)))
+        };
+        let said: Vec<_> = own.iter().map(size).collect();
+        let mut kinds = said.iter().flatten().map(|(_, kind)| kind);
+        let first = kinds.next();
+        let alike = kinds.all(|kind| Some(kind) == first);
+        let mut sizes: Vec<f64> = said.iter().map(|one| one.as_ref().map_or(0.0, |(size, _)| if alike { *size } else { 1.0 })).collect();
+        let (sum, count) = (sizes.iter().sum::<f64>(), said.iter().flatten().count());
+        if let Some(first) = sizes.first_mut().filter(|size| **size <= 0.0) {
+            *first = if count == 0 { 1.0 } else { sum / count as f64 };
+        }
+        if places.len() != sizes.len() {
+            return;
+        }
+        let sum: f64 = sizes.iter().sum();
+        let (mut before, mut parts) = (0.0, Vec::new());
+        for size in sizes {
+            let from = (all * before / sum).round();
+            before += size;
+            parts.push((size > 0.0).then(|| (all * before / sum).round() - from));
+        }
+        let text = self.now.text;
+        let at = value.as_ptr() as usize - text.as_ptr() as usize;
+        for (place, part) in places.into_iter().zip(parts).rev() {
+            if let (Some(place), Some(part)) = (place, part) {
+                out.replace_range(place, &format!("{}{part}{}", &text[new.start..at], &text[at + value.len()..new.end]));
+            }
         }
     }
 

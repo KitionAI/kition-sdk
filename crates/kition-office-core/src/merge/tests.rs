@@ -5,7 +5,9 @@ fn grammar() -> Grammar {
     Grammar::new()
         .lists("w:document w:body w:p w:r w:tbl w:tr w:tc w:sdt w:sdtContent")
         .around("w:sdt w:sdtContent", "w:tc")
-        .joins("w:tc", "w:on", "w:val", "first", "w:narrow")
+        .joins("w:tc", "w:on", "w:val", "first")
+        .counted("w:tc", "w:span", "w:val")
+        .summed("w:tc", "w:tcW", "w:w")
         .spent("w:hint")
         .spent_by("w:date", "w:full")
         .last("w:ext")
@@ -25,6 +27,7 @@ fn grammar() -> Grammar {
         .keys("w:style", "w:styleId")
         .order("w:rPr", "w:b w:i w:color w:sz w:lang")
         .order("w:pPr", "w:own w:jc")
+        .order("w:tcPr", "w:tcW w:span w:on w:red")
         .volatile("w:bookmarkStart w:bookmarkEnd", "w:id")
         .identity("w:bookmarkStart", "", "w:name")
         .range("w:bookmarkStart", "w:bookmarkEnd", "w:id")
@@ -744,13 +747,51 @@ fn what_continues_a_cell_goes_with_it() {
         // It moves with it, too.
         let turned = row(&[list(""), around(first("Rent")), around(further.clone()), own_cell("End")]);
         assert_eq!(merged(&file(["Rent", "", "End"]), &base, &kit(["", "Rent", "End"])), turned);
-        // While it is as wide as it was that stays, also when the cell looks otherwise.
+        // It stays also when the cell looks otherwise.
         let red = merged(&file(["Rent", "", "End"]), &base, &base.replacen("<w:tc>", "<w:tc><w:tcPr><w:red/></w:tcPr>", 1));
         assert_eq!((red.matches("<w:red/>").count(), red.replace("<w:red/>", "")), (1, file(["Rent", "", "End"])));
-        // One that is no more as wide says so itself, and nothing continues it.
-        let narrow = base.replacen("<w:tc>", "<w:tc><w:tcPr><w:narrow/></w:tcPr>", 1);
-        let alone = own_cell("Rent").replacen("><w:p>", "><w:tcPr><w:narrow/></w:tcPr><w:p>", 1);
-        assert_eq!(merged(&file(["Rent", "", "End"]), &base, &narrow), row(&[around(alone), list(""), own_cell("End")]));
+        // With a column more in it the first is across that too, and with one less it is one of its own.
+        let across = |span: u32| base.replacen("<w:tc>", &format!("<w:tc><w:tcPr><w:span w:val=\"{span}\"/></w:tcPr>"), 1);
+        let more = file(["Rent", "", "End"]).replacen("<w:tcPr>", "<w:tcPr><w:span w:val=\"2\"/>", 1);
+        assert_eq!(merged(&file(["Rent", "", "End"]), &across(2), &across(3)), more);
+        assert_eq!(merged(&more, &across(3), &across(4)), more.replacen("w:val=\"2\"", "w:val=\"3\"", 1));
+        assert_eq!(merged(&file(["Rent", "", "End"]), &across(2), &base), row(&[around(own_cell("Rent")), list(""), own_cell("End")]));
+    }
+}
+
+#[test]
+fn the_cells_that_are_one_part_its_new_width_among_them() {
+    let wide = |cell: String, width: &str, more: &str| cell.replacen("><w:p>", &format!("><w:tcPr>{width}{more}</w:tcPr><w:p>"), 1);
+    let width = |size: u32, kind: &str| format!("<w:tcW w:w=\"{size}\" w:type=\"{kind}\"/>");
+    let kit = |size: u32, kind: &str| row(&[wide(cell("Rent"), &width(size, kind), ""), cell("End")]);
+    let ways: [fn(String) -> String; 2] = [|cell| cell, |cell| control("", &cell)];
+    for around in ways {
+        // The second has a table of its own, whose cells are none of these.
+        let inner = format!("<w:tbl>{}</w:tbl><w:p>", row(&[wide(cell(""), &width(7, "dxa"), "")]));
+        let file = |first: &str, second: &str| {
+            let further = wide(own_cell(""), second, "<w:on/><w:red/>").replacen("<w:p>", &inner, 1);
+            row(&[around(wide(own_cell("Rent"), first, "<w:on w:val=\"first\"/>")), around(further), own_cell("End")])
+        };
+        let own = file(&width(1000, "dxa"), &width(3000, "dxa"));
+        assert_eq!(merged(&own, &kit(4000, "dxa"), &kit(4404, "dxa")), file(&width(1101, "dxa"), &width(3303, "dxa")));
+        // The kit had another number than they have, and has their sum now.
+        assert_eq!(merged(&own, &kit(1000, "dxa"), &kit(4000, "dxa")), own);
+        let shares = file(&width(10, "pct"), &width(10, "pct"));
+        assert_eq!(merged(&shares, &kit(20, "pct"), &kit(4001, "dxa")), file(&width(2001, "dxa"), &width(2000, "dxa")));
+        // One that says none says none after it, but for the first; two kinds say nothing of their parts.
+        let none = width(0, "auto");
+        for (first, second, new_first, new_second) in [
+            (width(1000, "dxa"), String::new(), width(4404, "dxa"), String::new()),
+            (width(1000, "dxa"), none.clone(), width(4404, "dxa"), none.clone()),
+            (String::new(), String::new(), width(4404, "dxa"), String::new()),
+            (none.clone(), width(3000, "dxa"), width(2202, "dxa"), width(2202, "dxa")),
+            (width(1000, "dxa"), width(10, "pct"), width(2202, "dxa"), width(2202, "dxa")),
+        ] {
+            assert_eq!(merged(&file(&first, &second), &kit(1000, "dxa"), &kit(4404, "dxa")), file(&new_first, &new_second));
+        }
+        let halves = width(25, "pct").replace("25", "25%");
+        assert_eq!(merged(&file(&halves, &halves), &kit(50, "pct"), &kit(4404, "dxa")), file(&width(2202, "dxa"), &width(2202, "dxa")));
+        assert_eq!(merged(&own, &kit(4000, "dxa"), &kit(0, "auto")), file(&none, &none));
     }
 }
 
