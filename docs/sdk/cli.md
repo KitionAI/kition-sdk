@@ -624,7 +624,7 @@ The Kition home is `~/.kition` on every system (`%USERPROFILE%\.kition` on Windo
                               and agent/guide.md and agent/checks.json when the kit has them
   kits/<kit>/pinned           optional: the version to use instead of the newest (one line)
   cache/kits-index-<id>.json  the kit index as last read from each address
-  locks/<kit>.lock            held by the program that installs or upgrades the kit; others wait
+  locks/<kit>.lock            held by the program that changes the kit; others wait
   tmp/                        downloads and unpacking in progress; never read as kits
 ```
 

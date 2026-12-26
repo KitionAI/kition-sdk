@@ -137,8 +137,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   (`kition_kits_http::resources::Resource::Bytes`). `Fetches::here` takes a file's own name and no other path.
 - `kition kit upgrade` removes a kit's older version only when the newer program and its editor are both there; if
   either does not come, the version in use stays with both of its parts. A failed download of the editor left the kit
-  with none. A kit whose editor is installed does not move to a version without one, and two programs that change one
-  kit wait for each other (`~/.kition/locks/`).
+  with none. A kit whose editor is installed does not move to a version without one, and programs that change one kit
+  wait for each other, whatever they change (`~/.kition/locks/`, `kition_cli::store::Held`).
 - A version of a document is read whole once. Each command read it three times for the history and the check of what
   others changed, two of the 2.4 seconds a command took on a film project of 12,000 objects. A file the kit read
   again is told from the one before at the same version too, and an answer of `model.derived` that leaves a declared
