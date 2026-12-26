@@ -1584,8 +1584,8 @@ async fn live_rendered_preview(
 
 /// The objects of one slide or page, through the kit's `slide.inspect` or `page.inspect` query
 /// (`{index}` counted from 0) when it has one: what an agent needs to find the object to edit.
-/// What a spreadsheet or document holds, through the kit's own readers (`sheet.read`,
-/// `file.inspect {text}`), cut to a size an agent can read: the content an inspect answer
+/// What a spreadsheet or document holds, through the kit's own readers (`file.inspect {text}`,
+/// `sheet.read`), cut to a size an agent can read: the content an inspect answer
 /// lists, so cells and paragraphs need not be read through the object model. None for kits
 /// without them, and for a slide or page target (listed as objects).
 async fn part_content(kits: &KitManager, view: &DocumentView, input: &Value) -> Option<Value> {
@@ -1593,28 +1593,23 @@ async fn part_content(kits: &KitManager, view: &DocumentView, input: &Value) -> 
     if target.and_then(|t| t.get("slide").or_else(|| t.get("page"))).is_some() {
         return None;
     }
-    let (params, asked) = content_params(target);
-    if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, "sheet.read", params).await
-        && let Some(result) = executed.result
-    {
-        return Some(sheet_content(&result, asked));
-    }
-    let mut params = Map::new();
-    params.insert("text".into(), json!(true));
-    if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, "file.inspect", params).await
+    if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, "file.inspect", text_params(target)).await
         && let Some(content) = executed.result.and_then(|read| read_content(read, target))
     {
         return Some(content);
     }
-    None
+    let (params, asked) = content_params(target);
+    let executed = kits.execute(Caller::User, view.kit_id, &view.document_id, "sheet.read", params).await.ok()?;
+    Some(sheet_content(&executed.result?, asked))
 }
 
 /// [`part_content`] from the file's open editor (A7), unsaved edits and all, or from the agent's
 /// draft in it: what the editor's `inspect` (`answer`, asked with `inspection`) goes with. The
 /// readers run through its `ai/run` in the part the inspect named and are never saved. They run
 /// only for a document whose details say it has such content, so the inspect of any other kit
-/// makes no call more: `blocks`, a document's paragraphs, and `sheets`, a workbook's, whose kit
-/// must also list `sheet.read` (`file.inspect` is not offered to agents, so it is in no list).
+/// makes no call more: `blocks`, a document's paragraphs, and `sheets`, a workbook's. A workbook
+/// whose kit gives no content of its own is read with `sheet.read`, which that kit must list
+/// (`file.inspect` is not offered to agents, so it is in no list).
 async fn live_content(kits: &KitManager, document: &LiveDocument, inspection: &Value, answer: &Value, input: &Value) -> Option<Value> {
     let target = input.get("target");
     if target.and_then(|t| t.get("slide").or_else(|| t.get("page"))).is_some() {
@@ -1632,11 +1627,17 @@ async fn live_content(kits: &KitManager, document: &LiveDocument, inspection: &V
         };
         export::first_result(&ran.ok()?).cloned()
     };
-    if answer["document"]["details"]["blocks"].is_array() {
-        return read_content(read("file.inspect", Map::from_iter([("text".to_owned(), json!(true))])).await?, target);
-    }
-    if !answer["document"]["details"]["sheets"].is_array() {
+    let details = &answer["document"]["details"];
+    let written = details["blocks"].is_array();
+    if !written && !details["sheets"].is_array() {
         return None;
+    }
+    // A kit that lists its sheets by their ids gives a workbook's content itself.
+    if written || details["workbook"]["sheets"].is_array() {
+        let own = read("file.inspect", text_params(target)).await.and_then(|own| read_content(own, target));
+        if written || own.is_some() {
+            return own;
+        }
     }
     let listed = kits.bridge().call(document, "commands", json!({ "query": "sheet.read" })).await.ok()?;
     if !listed["commands"].as_array()?.iter().any(|command| command["id"] == "sheet.read") {
@@ -1652,8 +1653,17 @@ fn paragraph_span(target: Option<&Value>) -> Option<(usize, Option<usize>)> {
     Some((asked.first().and_then(Value::as_u64).unwrap_or(0) as usize, asked.get(1).and_then(Value::as_u64).map(|n| n as usize)))
 }
 
-/// The parameters of the kit's `sheet.read` for an inspect's `target` (`range`, or the `cell` of a
-/// diagnostic's target, and `sheet`), and whether a range was asked for.
+/// The parameters of a kit's `file.inspect` that reads the document's content: `text`, and the sheet
+/// and range of a workbook an inspect's `target` names ([`content_params`]).
+fn text_params(target: Option<&Value>) -> Map<String, Value> {
+    let (mut params, _) = content_params(target);
+    params.insert("text".into(), json!(true));
+    params
+}
+
+/// The sheet and the range an inspect's `target` asks for, as a kit's `sheet.read` takes them
+/// (`range`, or the `cell` of a diagnostic's target, and `sheet`, or a sheet's `id`), and whether a
+/// range was asked for.
 fn content_params(target: Option<&Value>) -> (Map<String, Value>, bool) {
     let mut params = Map::new();
     let asked = target.and_then(|t| t.get("range").or_else(|| t.get("cell"))).and_then(Value::as_str).map(str::to_owned);
@@ -1661,7 +1671,8 @@ fn content_params(target: Option<&Value>) -> (Map<String, Value>, bool) {
         params.insert("range".into(), json!(range));
     }
     // A part noun's value is the part's id as the kit lists it: a string or a whole number.
-    if let Some(sheet) = target.and_then(|t| t.get("sheet")).filter(|sheet| sheet.is_string() || sheet.is_u64()) {
+    let by_id = target.and_then(|t| t.get("id")).filter(|id| id.as_str().is_some_and(|id| id.starts_with("sheet:")));
+    if let Some(sheet) = target.and_then(|t| t.get("sheet")).filter(|sheet| sheet.is_string() || sheet.is_u64()).or(by_id) {
         params.insert("sheet".into(), sheet.clone());
     }
     (params, asked.is_some())
@@ -1726,14 +1737,20 @@ fn sheet_content(read: &Value, asked: bool) -> Value {
     content
 }
 
-/// What `file.inspect` answered (`read`) as an inspect's `content`, cut to a size an agent reads: the
-/// kit's own `content` when it gives one, `paragraphs` and `formats` ([`cut_content`]), else its `blocks` as paragraphs.
+/// What `file.inspect` answered (`read`) as an inspect's `content`: the kit's own `content` when it
+/// gives one, a document's `paragraphs` and their `formats` cut to a size an agent reads
+/// ([`cut_content`]), a sheet's `rows` and theirs as the kit cut them; else the document's `blocks` as
+/// paragraphs.
 fn read_content(mut read: Value, target: Option<&Value>) -> Option<Value> {
     if let Some(Value::Object(content)) = read.get_mut("content").map(Value::take)
-        && content.get("paragraphs").is_some_and(Value::is_array)
         && content.get("formats").is_some_and(Value::is_object)
     {
-        return Some(cut_content(content, target));
+        if content.get("paragraphs").is_some_and(Value::is_array) {
+            return Some(cut_content(content, target));
+        }
+        if content.get("rows").is_some_and(Value::is_array) {
+            return Some(Value::Object(content));
+        }
     }
     Some(document_content(read["blocks"].as_array()?, paragraph_span(target)))
 }
@@ -7565,6 +7582,25 @@ mod tests {
         assert!(!asked);
         let (params, asked) = content_params(Some(&json!({ "sheet": "Data", "range": "A1:B2" })));
         assert_eq!((params.get("sheet"), params.get("range"), asked), (Some(&json!("Data")), Some(&json!("A1:B2")), true));
+    }
+
+    /// A workbook's kit gives its own content, cut by its rows: the whole of it is the inspect's, for
+    /// the sheet and the range the `target` names, a sheet by its id too.
+    #[test]
+    fn a_workbooks_own_content_is_the_inspects() {
+        let target = json!({ "id": "sheet:2", "range": "A101:F180" });
+        assert_eq!(Value::Object(text_params(Some(&target))), json!({ "text": true, "sheet": "sheet:2", "range": "A101:F180" }));
+        assert_eq!(Value::Object(text_params(Some(&json!({ "id": "para:1" })))), json!({ "text": true }));
+        let content = json!({
+            "id": "sheet:2", "name": "Data", "rows": [[1, "Region", "2027-04-18"]], "formulas": { "C2:C9": "=A2*B2" },
+            "ranges": [{ "range": "A1:C1", "format": "f1" }], "otherSheets": [{ "id": "sheet:1", "name": "Notes", "rows": [] }],
+            "formats": { "f1": { "font": { "bold": true } } }
+        });
+        assert_eq!(read_content(json!({ "content": content }), Some(&target)), Some(content.clone()));
+        let mut answer = json!({ "details": { "workbook": { "sheets": [] } } });
+        with_content(&mut answer, content.clone());
+        assert_eq!(answer, json!({ "details": { "workbook": { "sheets": [] } }, "content": content }));
+        assert_eq!(read_content(json!({ "content": { "rows": [] } }), None), None, "no content without its formats");
     }
 
     #[test]

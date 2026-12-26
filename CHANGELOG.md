@@ -10,6 +10,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   "Premise plan unavailable" with advice to split the call.
 - `<prefix>_inspect` passes on the `content` a kit's `file.inspect` answers (every object with its id, the formatting
   in effect, the named fields) in place of `details.blocks`, and cuts it where it is long.
+  An open workbook's `content` is the kit's own too, where its inspect lists the sheets; it was the plain values of
+  one sheet.
+- `drawing.text` takes `cells`, a list for each row, and writes the words of a whole table in one step
+  (`DrawingOp::Cells`). A paragraph without a `level` keeps the one it has: `Paragraph.level` is an `Option<u8>`.
 - One query of `<prefix>_commands` asks for several commands: ids are each answered in full, phrases between commas
   are each a search of their own. A file that is not there yet is no error.
 - A command id that stops short, such as `table.delete`, is answered with the commands that go on from it
