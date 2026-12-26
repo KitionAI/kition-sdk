@@ -29,6 +29,10 @@ sha2 = "0.10"
 tar = { version = "0.4", default-features = false, optional = true }
 ureq = { version = "3", default-features = false, features = ["platform-verifier", "rustls", "socks-proxy"], optional = true }
 
+# Opening a file of the shared folder without waiting for a pipe that took its place.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 # Whether a Linux system has certificates at all: a small container image may have none.
 [target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
 rustls-native-certs = { version = "0.8", optional = true }

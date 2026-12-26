@@ -1999,6 +1999,7 @@ version = "0.2.2026122615"
 dependencies = [
  "flate2",
  "hex",
+ "rustix",
  "rustls-native-certs",
  "semver",
  "serde",

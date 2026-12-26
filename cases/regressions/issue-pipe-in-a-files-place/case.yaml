@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-pipe-in-a-files-place
+feature: sdk.resources.shared
+intent: >-
+  Another program that may write to the folder of the kits' shared files puts a pipe, or a link, in
+  a file's place just after it was looked at and before it is opened. Opening it neither waits for
+  the pipe's writer nor follows the link; it held up one of the gateway's few threads until somebody
+  wrote.
+layer: gate
+dimension: robustness
+source: { kind: issue, from: "a review of the shared files", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-resources, filter: sound::tests::what_took_a_files_place_is_opened_without_waiting }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"
