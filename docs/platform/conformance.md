@@ -143,7 +143,11 @@ Each kit keeps its fixtures in a `conformance/` folder of its repository:
 `basic.<ext>` (opens, edits, saves), one `check-<code>.<ext>` per catalogue
 code (A38), `overflow.<ext>` for a layout kit (A40), `links-outside.<ext>`
 for a kit that declares `agent.links` (KHP K21, A42), `expected/` previews,
-and `edit.json` (a command and params that change the document).
+and `edit.json` (`steps`: a command and params that change the document).
+`kition_headless::agent_ready::check` needs a second edit to tell whose step an
+undo takes back. It tries `steps` with one text or number another. A kit where
+that writes over the first edit, or changes nothing, gives `other` in
+`edit.json`: steps that write something else than `steps` do.
 
 | Phase | Checks | Passes when |
 | --- | --- | --- |

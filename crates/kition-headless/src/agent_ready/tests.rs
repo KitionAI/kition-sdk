@@ -310,6 +310,21 @@ fn phases_that_need_a_missing_file_say_they_did_not_run() {
     let _ = std::fs::remove_dir_all(repo);
 }
 
+// regressions/issue-failed-run-loses-agent-undo: `other` is the second edit of the undo phase.
+#[test]
+fn another_edit_without_steps_is_told() {
+    let _turn = lent_turn();
+    BLANK.set(Severity::Info);
+    let repo = repo("other-edit");
+    let set = |x: u32| json!([{ "command": "grid.set", "params": { "x": x, "y": 0, "grey": 77 } }]);
+    let edit = |other: Value| std::fs::write(repo.join("conformance/edit.json"), json!({ "steps": set(0), "other": other }).to_string()).unwrap();
+    edit(set(1));
+    assert_eq!(check(&repo), Ok(()));
+    edit(json!([]));
+    assert_eq!(check(&repo), Err(vec!["package: conformance/edit.json has an `other` without steps".to_owned()]));
+    let _ = std::fs::remove_dir_all(repo);
+}
+
 // regressions/issue-agent-ready-export-command: `<prefix>_export` runs `agent.export.command` for
 // every extension in `exports` (Kition platform K21, kit.schema.json; KHP K5 gives an export entry
 // no command), and answers the file in the field `agent.export.data`. The self-test ran

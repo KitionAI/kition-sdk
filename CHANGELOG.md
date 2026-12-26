@@ -151,7 +151,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   lost those steps with every failed call and fails the check now.
 - The same phase checks that a host's change (origin `system`) is no undo step: the person's Undo and Redo offer what
   they offered before it and take and put back the person's own step, and the host's change stays. Kits that counted
-  it as the person's, or whose undo puts back a whole earlier document, fail the check now.
+  it as the person's, or whose undo puts back a whole earlier document, fail the check now, and so do an undo that
+  takes back nothing after a host's change and one that leaves something of the person's step. The second edit both
+  checks need is `edit.json`'s `steps` with another text or number, or its new `other` steps. Where neither can be
+  told from the first, the check says `not exercised` and fails.
 
 ## 0.2.2026122615
 
