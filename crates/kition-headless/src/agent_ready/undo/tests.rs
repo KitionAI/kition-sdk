@@ -31,6 +31,14 @@ enum Fault {
     HostIsTheAgent,
     /// A host's change drops what the person can redo.
     HostDropsTheRedo,
+    /// The undo steps are gone once an undo is back at the save.
+    ForgetsBackAtTheSave,
+    /// An undo leaves the document as it was before the step, without what others did since.
+    UndoesToASnapshot,
+    /// A redo leaves the document as it was after the step, without what others did since.
+    RedoesToASnapshot,
+    /// An undo takes back the last lines there are, whoever added them.
+    UndoesTheLast,
 }
 
 thread_local! {
@@ -43,6 +51,14 @@ fn fault(is: Fault) -> bool {
 
 type Line = (u64, String);
 
+/// The lines a step added, and all there were before and after it.
+#[derive(Clone)]
+struct Step {
+    lines: Vec<Line>,
+    before: Vec<Line>,
+    after: Vec<Line>,
+}
+
 /// A text file that grows a line at a time. An undo takes back the lines of its own author's last
 /// step and leaves the others'.
 struct LinesDocument {
@@ -52,7 +68,7 @@ struct LinesDocument {
     /// The lines the file holds, and the revision that had them.
     saved: RefCell<(Vec<String>, u64)>,
     /// The person's undo and redo steps, then the agent's.
-    steps: RefCell<[[Vec<Vec<Line>>; 2]; 2]>,
+    steps: RefCell<[[Vec<Step>; 2]; 2]>,
     undone: bool,
 }
 
@@ -68,16 +84,21 @@ impl LinesDocument {
             _ => None,
         });
         match command {
-            "line.add" => {
+            "line.add" | "line.put" => {
                 let line = (self.next, params["text"].as_str().ok_or("`text` is missing")?.to_owned());
+                // `line.put` adds no line that is there.
+                if command == "line.put" && self.lines.iter().any(|(_, text)| *text == line.1) {
+                    return Ok(json!({}));
+                }
                 self.next += 1;
+                let before = self.lines.clone();
                 self.lines.push(line.clone());
                 if let Some(scope) = scope {
                     let [undo, redo] = &mut self.steps.get_mut()[usize::from(scope == UndoScope::Agent)];
                     redo.clear();
                     match undo.last_mut() {
-                        Some(last) if fault(Fault::JoinsSteps) => last.push(line),
-                        _ => undo.push(vec![line]),
+                        Some(last) if fault(Fault::JoinsSteps) => last.lines.push(line),
+                        _ => undo.push(Step { lines: vec![line], before, after: self.lines.clone() }),
                     }
                 } else if fault(Fault::HostDropsTheRedo) {
                     self.steps.get_mut()[0][1].clear();
@@ -88,13 +109,21 @@ impl LinesDocument {
                 let [undo, redo] = &mut self.steps.get_mut()[usize::from(scope == Some(UndoScope::Agent))];
                 let (from, to) = if command == "edit.undo" { (undo, redo) } else { (redo, undo) };
                 let step = from.pop().ok_or("there is no step to take back")?;
-                if command == "edit.undo" {
-                    self.lines.retain(|line| !step.contains(line));
-                } else {
-                    self.lines.extend(step.iter().cloned());
+                match (command, FAULT.get()) {
+                    ("edit.undo", Fault::UndoesToASnapshot) => self.lines.clone_from(&step.before),
+                    ("edit.undo", Fault::UndoesTheLast) => self.lines.truncate(self.lines.len() - step.lines.len()),
+                    ("edit.undo", _) => self.lines.retain(|line| !step.lines.contains(line)),
+                    (_, Fault::RedoesToASnapshot) => self.lines.clone_from(&step.after),
+                    _ => {
+                        self.lines.extend(step.lines.iter().cloned());
+                        self.lines.sort();
+                    }
                 }
                 to.push(step);
                 self.undone = true;
+                if fault(Fault::ForgetsBackAtTheSave) && self.texts() == self.saved.borrow().0 {
+                    *self.steps.get_mut() = Default::default();
+                }
             }
             _ => return Err(format!("unknown command `{command}`")),
         }
@@ -159,6 +188,7 @@ impl KitDocument for LinesDocument {
         };
         vec![
             command("line.add", json!({ "text": { "type": "string", "required": true } })),
+            command("line.put", json!({ "text": { "type": "string", "required": true } })),
             command("edit.undo", json!({})),
             command("edit.redo", json!({})),
         ]
@@ -207,10 +237,16 @@ fn two_lines() -> Value {
     json!([{ "command": "line.add", "params": { "text": "two" } }, { "command": "line.add", "params": { "text": "three" } }])
 }
 
+/// An edit that changes nothing when it runs again.
+fn one_line() -> Value {
+    json!([{ "command": "line.put", "params": { "text": "two" } }])
+}
+
 // regressions/issue-failed-run-loses-agent-undo
 #[test]
 fn a_kit_that_compares_with_what_it_saved_passes() {
     assert_eq!(undo_phase(Fault::None, &two_lines()), Ok(()));
+    assert_eq!(undo_phase(Fault::None, &one_line()), Ok(()));
 }
 
 // regressions/issue-failed-run-loses-agent-undo
@@ -223,6 +259,7 @@ fn an_undo_that_leaves_the_saved_document_unsaved_is_told() {
         (Fault::CleanFromThenOn, "a change after an undo back to the save left no unsaved changes"),
         (Fault::ForgetsAtASave, "takes back nothing"),
         (Fault::JoinsSteps, "undoing the agent's last call took back the call before it too"),
+        (Fault::ForgetsBackAtTheSave, "undone back to the save, `edit.undo` did not take back the call before it"),
     ] {
         let failures = undo_phase(fault, &two_lines()).unwrap_err();
         assert!(failures.len() == 1 && failures[0].contains(told), "{fault:?}: {failures:#?}");
@@ -236,10 +273,45 @@ fn a_hosts_change_that_is_an_undo_step_is_told() {
         (Fault::HostIsThePerson, "canUndo was false and is true"),
         (Fault::HostIsTheAgent, "the agent's `edit.undo` took back a host's change"),
         (Fault::HostDropsTheRedo, "canRedo was true and is false"),
+        (Fault::UndoesToASnapshot, "took a host's change (origin `system`) back with their own step"),
+        (Fault::UndoesTheLast, "took back a host's change (origin `system`) in place of their own step"),
+        (Fault::RedoesToASnapshot, "`edit.redo` did not put back what their `edit.undo` took"),
     ] {
         let failures = undo_phase(fault, &two_lines()).unwrap_err();
         assert!(failures.len() == 1 && failures[0].contains(told), "{fault:?}: {failures:#?}");
     }
+}
+
+/// An edit that changes nothing when it runs again hides none of this: the second one has another text.
+// regressions/issue-failed-run-loses-agent-undo
+#[test]
+fn an_edit_that_can_run_once_is_followed_by_another() {
+    for (fault, told) in [
+        (Fault::JoinsSteps, "undoing the agent's last call took back the call before it too"),
+        (Fault::ForgetsBackAtTheSave, "undone back to the save, `edit.undo` did not take back the call before it"),
+        (Fault::UndoesToASnapshot, "took a host's change (origin `system`) back with their own step"),
+        (Fault::UndoesTheLast, "took back a host's change (origin `system`) in place of their own step"),
+    ] {
+        let failures = undo_phase(fault, &one_line()).unwrap_err();
+        assert!(failures.len() == 1 && failures[0].contains(told), "{fault:?}: {failures:#?}");
+    }
+}
+
+#[test]
+fn another_edit_has_one_text_or_number_that_is_not_the_first_ones() {
+    let Value::Object(params) = json!({ "at": [{ "x": 1.5 }, "a"], "on": true, "size": 4 }) else { panic!("an object") };
+    let others = super::others(&[("shape.add".to_owned(), params)]);
+    let params: Vec<Value> = others.iter().map(|steps| Value::Object(steps[0].1.clone())).collect();
+    assert_eq!(
+        params,
+        [
+            json!({ "at": [{ "x": 1.5 }, "a 2"], "on": true, "size": 4 }),
+            json!({ "at": [{ "x": 2.5 }, "a"], "on": true, "size": 4 }),
+            json!({ "at": [{ "x": 3.0 }, "a"], "on": true, "size": 4 }),
+            json!({ "at": [{ "x": 1.5 }, "a"], "on": true, "size": 5 }),
+            json!({ "at": [{ "x": 1.5 }, "a"], "on": true, "size": 8 }),
+        ]
+    );
 }
 
 /// An edit that is missing, is refused or changes nothing is what `act` tells of.
