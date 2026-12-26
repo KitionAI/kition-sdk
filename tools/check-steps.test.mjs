@@ -8,8 +8,20 @@ import { checkSteps, cleanRust, globToRegExp, rustTests, shellWords } from './ch
 
 const tool = path.join(path.dirname(fileURLToPath(import.meta.url)), 'check-steps.mjs')
 const dirs = []
+const git = process.env.GIT ?? 'git'
 // The fixtures are not git checkouts: the tool reads their files from the folder.
 process.env.GIT = 'git-not-installed'
+
+/** What `check` returns with git's list of the files, as the tool reads a repository. */
+function withGit(check) {
+  const none = process.env.GIT
+  process.env.GIT = git
+  try {
+    return check()
+  } finally {
+    process.env.GIT = none
+  }
+}
 
 afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
@@ -178,8 +190,17 @@ describe('check-steps', () => {
 
   it('resolves every reference of this repository, so a test that moves takes its case along', () => {
     const own = path.resolve(path.dirname(tool), '..')
-    expect(checkSteps(own).findings).toEqual([])
+    // Git's files, as a clean checkout has them: one that is only left in the folder resolves nothing.
+    expect(spawnSync(git, ['-C', own, 'ls-files', 'package.json'], { encoding: 'utf8' }).stdout).toBe('package.json\n')
+    expect(withGit(() => checkSteps(own)).findings).toEqual([])
   }, 60_000)
+
+  it('does not resolve a reference with a file that git ignores', () => {
+    const dir = repo({ 'features.yaml': features(feature('x.a', { paths: ['made/out.ts'] })), '.gitignore': 'made/\n', 'made/out.ts': '' })
+    expect(checkSteps(dir).findings).toEqual([])
+    expect(spawnSync(git, ['init', '--quiet', dir]).status).toBe(0)
+    expect(withGit(() => checkSteps(dir)).findings).toEqual([{ file: 'features.yaml', message: 'feature x.a: path made/out.ts matches no file' }])
+  })
 
   it('collects Rust test paths through modules, #[path], macros and nested inline modules', () => {
     const dir = repo(crate)

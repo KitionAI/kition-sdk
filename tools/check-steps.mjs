@@ -62,13 +62,19 @@ function usage(message) {
 // ---------------------------------------------------------------------------------------------
 // Files
 
-/** The repository's files: tracked ones from git, else every file but build output. */
-export function listFiles(repo) {
+/** The repository's files as git lists them, without the ignored ones; null without git. */
+function gitFiles(repo) {
   const git = spawnSync(process.env.GIT ?? 'git', ['-C', repo, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
     encoding: 'utf8',
     maxBuffer: 1 << 30,
   })
-  if (git.status === 0 && git.stdout) return git.stdout.split('\0').filter(Boolean)
+  return git.status === 0 && git.stdout ? git.stdout.split('\0').filter(Boolean) : null
+}
+
+/** The repository's files: git's, else every file but build output. */
+export function listFiles(repo) {
+  const listed = gitFiles(repo)
+  if (listed) return listed
   const skip = new Set(['.git', 'node_modules', 'target', 'dist'])
   const out = []
   const walk = (dir) => {
@@ -112,7 +118,10 @@ export function globToRegExp(glob) {
 class Repo {
   constructor(dir) {
     this.dir = dir
-    this.files = listFiles(dir)
+    const listed = gitFiles(dir)
+    // With git's list a file that git ignores resolves nothing: a clean checkout does not have it.
+    this.listed = listed !== null
+    this.files = listed ?? listFiles(dir)
     this.fileSet = new Set(this.files)
     this.texts = new Map()
   }
@@ -129,12 +138,13 @@ class Repo {
     if (this.fileSet.has(rel)) return true
     const prefix = `${rel}/`
     if (this.files.some((file) => file.startsWith(prefix))) return true
-    return fs.existsSync(path.join(this.dir, rel))
+    return !this.listed && fs.existsSync(path.join(this.dir, rel))
   }
 
   isFile(rel) {
     if (rel === null) return false
     if (this.fileSet.has(rel)) return true
+    if (this.listed) return false
     try {
       return fs.statSync(path.join(this.dir, rel)).isFile()
     } catch {
