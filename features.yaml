@@ -1994,6 +1994,7 @@ features:
       - sdk.ui.view-state/host-rules
       - sdk.ui.view-state/gateway-store
       - regressions/issue-view-state-outside-content
+      - regressions/issue-view-states-at-once
     since: "2026-11-23"
   - id: sdk.embed.url
     title: Single-user URL embedding through the embed server

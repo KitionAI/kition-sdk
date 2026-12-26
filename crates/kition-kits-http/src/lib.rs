@@ -40,6 +40,7 @@ pub mod page;
 pub mod resources;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::Router;
 use axum::extract::{FromRequestParts, Path, Query, State};
@@ -791,9 +792,12 @@ async fn write_view_state(
     let written = (|| {
         let dir = file.parent().ok_or_else(|| std::io::Error::other("no folder"))?;
         std::fs::create_dir_all(dir)?;
-        let scratch = dir.join(format!(".view-{}.tmp", std::process::id()));
-        std::fs::write(&scratch, frame(head.as_bytes(), &body))?;
-        std::fs::rename(&scratch, &file)
+        // One of its own for every write: editors store at the same time.
+        static WRITES: AtomicU64 = AtomicU64::new(0);
+        let scratch = dir.join(format!(".view-{}-{}.tmp", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed)));
+        std::fs::write(&scratch, frame(head.as_bytes(), &body)).and_then(|()| std::fs::rename(&scratch, &file)).inspect_err(|_| {
+            let _ = std::fs::remove_file(&scratch);
+        })
     })();
     written.map_err(|error| ApiError::new(500, 50012, format!("could not keep the view state of `{path}`: {}", error.kind())))?;
     Ok(ok(json!({ "path": path, "bytes": body.len() })))

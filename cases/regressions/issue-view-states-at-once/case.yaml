@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-view-states-at-once
+feature: sdk.ui.view-state
+intent: >-
+  Editors of several documents store their view states on the gateway at the same time: every store
+  succeeds and every document reads back its own.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits-http, test: page_routes, filter: editors_store_their_view_states_at_the_same_time }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

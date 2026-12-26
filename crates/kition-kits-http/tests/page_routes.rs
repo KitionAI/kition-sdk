@@ -838,6 +838,36 @@ async fn an_editor_keeps_the_view_state_outside_the_workspace() {
     assert_eq!(call(&f.app, "DELETE", &uri, None).await.status, StatusCode::OK);
 }
 
+/// regressions/issue-view-states-at-once: editors of several documents store at the same time, and each
+/// document keeps its own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn editors_store_their_view_states_at_the_same_time() {
+    let f = fixture();
+    let uri = |document: usize| api(&format!("/kits/view-state?path=art/{document}.mocktext&kit=kit.mock"));
+    let body =
+        |document: usize, round: usize| view_state(format!(r#"{{"of":{document},"round":{round}}}"#).as_bytes(), &vec![document as u8; 200_000]);
+    for document in 0..8 {
+        write(&f.root.join(format!("art/{document}.mocktext")), b"hello");
+    }
+    for round in 0..20 {
+        let stores: Vec<_> = (0..8)
+            .map(|document| {
+                let (app, request) =
+                    (f.app.clone(), Request::builder().method("PUT").uri(uri(document)).body(Body::from(body(document, round))).unwrap());
+                tokio::spawn(async move { send(&app, request).await })
+            })
+            .collect();
+        for (document, store) in stores.into_iter().enumerate() {
+            let answer = store.await.unwrap();
+            assert_eq!(answer.status, StatusCode::OK, "document {document}, round {round}: {}", answer.json);
+        }
+        for document in 0..8 {
+            assert!(call(&f.app, "GET", &uri(document), None).await.bytes == body(document, round), "document {document}, round {round}");
+        }
+    }
+    assert_eq!(files_under(&f.data.join("view-state")).len(), 8, "no temporary file stays");
+}
+
 #[tokio::test]
 async fn a_gateway_without_a_data_folder_keeps_no_view_state() {
     let dir = tempfile::tempdir().unwrap();
