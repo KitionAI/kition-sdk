@@ -336,12 +336,6 @@ struct WriteFileQuery {
     expected: Option<String>,
 }
 
-/// The version stamp of the workspace file at `path` now, `None` when there is none.
-fn current_stamp(kits: &KitManager, path: &str) -> Option<String> {
-    let file = kits.resolve(path).ok()?;
-    std::fs::metadata(file).ok().filter(std::fs::Metadata::is_file).map(|metadata| kit_files::stamp(&metadata))
-}
-
 async fn write_file(
     State(state): State<KitsState>,
     _caller: RequireToken,
