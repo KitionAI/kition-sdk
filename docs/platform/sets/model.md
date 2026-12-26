@@ -866,9 +866,10 @@ format (`Format { media_type, name, kit, product, not_ours, too_new }`,
 
 A self-contained file's assets are usually far larger than its content. A kit
 that writes such files saves with `Format::write_over`, which is given what
-the last save wrote while the document is open (`Written`): an asset in it is
-copied as it is packed there, and only a new one is compressed. The file is the
-one `Format::write` writes. Nothing is copied from a file that was read, since
+the last save wrote while the document is open (`Written`): an asset in it with
+the same content is copied as it is packed there, and only another one is
+compressed. The contents are compared, not the names and checksums alone. The
+file is the one `Format::write` writes. Nothing is copied from a file that was read, since
 it does not say how its entries were packed: the first save after an open
 compresses every asset.
 

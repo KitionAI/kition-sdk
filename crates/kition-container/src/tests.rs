@@ -458,6 +458,25 @@ fn another_content_under_an_assets_name_is_packed_anew() {
     }
 }
 
+/// Two contents can have one length and one CRC-32; the file holds the one that was given.
+#[test]
+fn another_content_of_the_same_length_and_crc_is_packed_anew() {
+    let f = FORMATS[0];
+    let document = Container { extra: vec![(asset(1), recording(1, 50_000))], ..sample() };
+    let mut other = document.clone();
+    // The bits of the CRC-32 polynomial itself: a difference its remainder does not show.
+    for (byte, difference) in other.extra[0].1[1_000..].iter_mut().zip([0x41, 0x06, 0x71, 0xdb, 0x01]) {
+        *byte ^= difference;
+    }
+    assert_ne!(other, document);
+    assert_eq!(crc32fast::hash(&other.extra[0].1), crc32fast::hash(&document.extra[0].1));
+    let last = f.write_over(&other, None).unwrap();
+    let (written, compressed) = compressed_by(|| f.write_over(&document, Some(&last)).unwrap());
+    assert_eq!(compressed, [asset(1)]);
+    assert_eq!(f.read(written.bytes()).unwrap().extra, document.extra);
+    assert_eq!(written.bytes(), f.write(&document).unwrap());
+}
+
 /// What does not read again is not written: two entries of one name, or parts past the limits.
 #[test]
 fn a_file_that_would_not_open_again_is_not_written() {

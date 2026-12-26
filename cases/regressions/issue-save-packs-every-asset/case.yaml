@@ -16,6 +16,7 @@ steps:
   - cargo-test: { package: kition-container, filter: a_document_is_the_same_bytes_whatever_file_it_came_from }
   - cargo-test: { package: kition-container, filter: a_damaged_packed_byte_is_not_carried_into_the_next_file }
   - cargo-test: { package: kition-container, filter: another_content_under_an_assets_name_is_packed_anew }
+  - cargo-test: { package: kition-container, filter: another_content_of_the_same_length_and_crc_is_packed_anew }
 expected:
   - { actual: "out:exit", compare: exit, value: 0 }
 since: "2026-12-26"
