@@ -29,6 +29,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   own, about four seconds for a document of 350 small pictures.
 - The time fields of a kit's object model are worked out once for a description. Every call worked them out twice,
   about 150 ms of each call on Doc.
+- The canvas maps a point left of or above the document, or of the canvas, like any other: a layer dragged past the
+  picture's left edge is drawn where its frame is, and a zoom about a point there keeps it still.
 
 ## 0.2.2026122615
 

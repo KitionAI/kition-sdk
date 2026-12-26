@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-viewport-negative-coordinates
+feature: sdk.editor.canvas-by-hand
+intent: >-
+  A point left of or above the document, or of the canvas, maps like any other. toScreen and
+  toImage took every negative coordinate for one in a pinned band, also without one, and did not
+  subtract the view: a layer moved past the picture's left or top edge was drawn apart from its
+  frame, a pointer dragged out of the canvas jumped, and a zoom about a point there moved it. Only
+  a band that is there stays put.
+layer: gate
+source: { kind: synthetic, from: packages/kit-editor/src/engine/rasterViewport.reported.test.ts, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/rasterViewport.reported.test.ts] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60
