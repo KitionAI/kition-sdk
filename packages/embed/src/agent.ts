@@ -324,7 +324,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
   /** The agent's steps in the editor's form, each checked before any runs (`carriedStep`). */
   async function carried(connection: KitConnection, given: readonly unknown[]): Promise<AiStep[]> {
     // What a command acts on is read for a run that names objects (`on`) only.
-    const names = given.some((step) => (step as Args | null)?.on !== undefined)
+    const names = given.some((step) => (step as Args | null)?.on != null)
     const catalogue = names ? await connection.ai.commands('').catch((error) => Promise.reject(fromKit(error, ''))) : []
     const listed = new Map(catalogue.map((command) => [command.id, command]))
     return given.map((step, index) => {

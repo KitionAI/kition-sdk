@@ -301,6 +301,13 @@ describe('KitEmbed 1.3', () => {
       ])
     })
 
+    it('takes a member of a step given as `null` as left out', async () => {
+      const { port, run } = await stepping({ draft: false }, ['ai', 'kdm-state', 'draft'])
+      const ran = await call(port, 'note_run', { path, steps: [{ command: 'page.count', params: null, on: null, at: null, as: null }, { command: 'layer.delete', params: null, on: ['layer:B'] }] })
+      expect(ran.structuredContent.error).toBeUndefined()
+      expect(run.mock.calls[0]![0]).toEqual([{ command: 'page.count' }, { command: 'layer.delete', params: { layers: ['layer:B'] } }])
+    })
+
     it.each([
       [{ command: 'edit.delete', ids: ['layer:B'] }, 'invalid-params', 'a step has no `ids`'],
       [{ command: 'edit.delete', context: { on: ['layer:B'] } }, 'invalid-params', 'a step has no `context`'],

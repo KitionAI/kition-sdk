@@ -63,7 +63,9 @@ export function carriedStep(given: unknown, capabilities: readonly string[], com
   if (!isMembers(given)) throw new StepRefusal('invalid-params', `a step is an object, ${FORM}`)
   const other = Object.keys(given).find((member) => !MEMBERS.includes(member))
   if (other !== undefined) throw new StepRefusal('invalid-params', `a step has no \`${other}\`: it is ${FORM}`)
-  const { command: id, params, on, at, as } = given
+  // `null` is a member left out.
+  const { command: id, on, at, as } = given
+  const params = given.params ?? undefined
   if (typeof id !== 'string' || !id) throw new StepRefusal('invalid-params', 'it has no `command`')
   if (params !== undefined && !isMembers(params)) throw new StepRefusal('invalid-params', `\`params\` is an object, not ${JSON.stringify(params)}`)
   const step: AiStep = { command: id, ...(params ? { params } : {}) }
@@ -78,7 +80,7 @@ export function carriedStep(given: unknown, capabilities: readonly string[], com
       context.part = at.part
     }
   }
-  if (on !== undefined) {
+  if (on != null) {
     if (!Array.isArray(on) || !on.length || !on.every((item) => typeof item === 'string' || Number.isSafeInteger(item) || isMembers(item))) {
       throw new StepRefusal('invalid-params', `\`on\` is a non-empty list of the ids the inspect tool lists, not ${JSON.stringify(on)}`)
     }
