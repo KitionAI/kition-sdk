@@ -10,16 +10,16 @@
  * has none, "Black" the weight of a typeface has `fontWeight`. Asked with a context, the
  * translation is that line's; asked without one, it is the line that has no context.
  */
-export type Phrases = (english: string, context?: string) => string
+export type Phrases = {
+  (english: string, context?: string): string
+  /** The translation of the line that stands in exactly this context, for `withPhrases`; none for a word whose translation is another line's. */
+  only?(english: string, context: string): string | undefined
+}
 
 const unescape = (text: string) => text.replace(/\\(.)/g, (_, next: string) => (next === 'n' ? '\n' : next === 't' ? '\t' : next))
 
 /** The key of a phrase in one context (U+0004 stands between the two; no phrase holds it). */
 const inContext = (english: string, context: string) => `${context}\u0004${english}`
-
-/** A table's translation of `english`: the one of `context`, else the plain one. */
-const lookUp = (table: Map<string, string>, english: string, context?: string) =>
-  (context ? table.get(inContext(english, context)) : undefined) ?? table.get(english)
 
 /**
  * One catalog's English → translation table. The English alone finds the line without a context;
@@ -70,7 +70,8 @@ export async function loadPhrases(loaders: Record<string, () => Promise<unknown>
   const { path, load } = byName.get(name)!
   const text = String(await load())
   const table = path.endsWith('.rs') ? parseRustPhrases(text) : parsePhrases(text)
-  return (english, context) => lookUp(table, english, context) ?? english
+  const only = (english: string, context: string) => table.get(inContext(english, context))
+  return Object.assign((english: string, context?: string) => (context ? only(english, context) : undefined) ?? table.get(english) ?? english, { only })
 }
 
 /**
@@ -82,9 +83,6 @@ export function withPhrases(upstream: Phrases, extra: Record<string, Record<stri
   const tag = catalogNames(locale).concat(locale).find((name) => Object.keys(extra).some((key) => key.toLowerCase() === name))
   const table = tag ? Object.entries(extra).find(([key]) => key.toLowerCase() === tag)?.[1] : undefined
   if (!table || locale.toLowerCase().startsWith('en')) return upstream
-  return (english, context) => {
-    const plain = upstream(english)
-    const translated = upstream(english, context)
-    return translated === plain ? (table[english] ?? plain) : translated
-  }
+  const only = upstream.only ?? (() => undefined)
+  return Object.assign((english: string, context?: string) => (context ? only(english, context) : undefined) ?? table[english] ?? upstream(english, context), { only })
 }

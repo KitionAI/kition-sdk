@@ -33,6 +33,17 @@ describe('one word with several meanings', () => {
     const phrase = withPhrases(upstream, { 'zh-CN': { Black: '黑', Delete: '删去' } }, 'zh-CN')
     expect([phrase('Black'), phrase('Black', 'fontWeight'), phrase('Black', 'key'), phrase('Delete', 'key')]).toEqual(['黑', '特粗', '黑', 'Delete 键'])
   })
+
+  it('keeps the line of a context before a kit’s own plain word, whatever else the catalog says', async () => {
+    const { withPhrases } = await import('./phrases')
+    // "Thin" stands in the context alone, so the plain word borrows its translation; "Auto" has the same one in both lines.
+    const upstream = await loadPhrases({ 'zh-hans.tsv': async () => `${catalog}\tAuto\t自动\nleading\tAuto\t自动\n` }, 'zh-CN')
+    const phrase = withPhrases(upstream, { 'zh-CN': { Thin: '薄', Auto: '自动挡' } }, 'zh-CN')
+    expect([phrase('Thin', 'fontWeight'), phrase('Thin'), phrase('Thin', 'line')]).toEqual(['极细', '薄', '薄'])
+    expect([phrase('Auto', 'leading'), phrase('Auto'), phrase('Auto', 'gear')]).toEqual(['自动', '自动挡', '自动挡'])
+    // The same with a second set of a kit's own on top.
+    expect(withPhrases(phrase, { 'zh-CN': { Thin: '细薄' } }, 'zh-CN')('Thin', 'fontWeight')).toBe('极细')
+  })
 })
 
 describe('a kit’s own phrases', () => {
