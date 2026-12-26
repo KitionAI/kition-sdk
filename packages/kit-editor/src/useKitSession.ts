@@ -665,11 +665,18 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
           throw new KitRpcError(error.code, error.message, resultsInSeconds(error.data, timed))
         }
       }
-      // On the draft: the live document, its undo history, and its file are left alone.
-      if (onDraft === true) return inSeconds(runOnDraft(await draftEngine(true), given, agentOrigin(), names))
       // A context the engine cannot set apart from the person's state is refused, never ignored.
-      const contextless = open.info.context === true ? -1 : given.findIndex((step) => step.context != null)
-      if (contextless >= 0) throw noAgentState(given[contextless].command, contextless)
+      const refuseContext = (engine: KitEngine) => {
+        const contextless = engine.info.context === true ? -1 : given.findIndex((step) => step.context != null)
+        if (contextless >= 0) throw noAgentState(given[contextless].command, contextless)
+      }
+      // On the draft: the live document, its undo history, and its file are left alone.
+      if (onDraft === true) {
+        const engine = await draftEngine(true)
+        refuseContext(engine)
+        return inSeconds(runOnDraft(engine, given, agentOrigin(), names))
+      }
+      refuseContext(open)
       return inSeconds(oneAgentRun(() => runLive(open, given, save, by, names, published)))
     })
     /**

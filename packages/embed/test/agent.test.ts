@@ -265,6 +265,81 @@ describe('KitEmbed 1.3', () => {
     expect(await files.storage.read('f1')).toEqual(stored)
   })
 
+  describe("a run's steps (KitAgent section 1.1)", () => {
+    const path = 'Notes.note'
+    /** The open editor lists these commands, and `run` hears what reaches it. */
+    async function stepping(options: { draft?: boolean } = {}, capabilities = ['ai', 'kdm-state', 'draft', 'check', 'context', 'step-names']) {
+      const { editor, kit } = setUp({}, capabilities)
+      const opened = await editor
+      await opened.ready()
+      const { ai } = kit.last().connection
+      vi.spyOn(ai, 'commands').mockResolvedValue([
+        { id: 'edit.delete', mutates: true, schema: { type: 'object', properties: {}, 'x-khp-reads': ['selection'] } },
+        { id: 'layer.delete', mutates: true, schema: { type: 'object', properties: { layers: { type: 'array', items: { type: 'string' }, 'x-khp-role': 'targets' } } } },
+        { id: 'layer.rename', mutates: true, schema: { type: 'object', properties: { id: { type: 'integer', 'x-khp-role': 'targets' }, name: { type: 'string' } } } },
+        { id: 'page.count', mutates: false, schema: { type: 'object', properties: {} } },
+      ])
+      const run = vi.spyOn(ai, 'run').mockResolvedValue({ completed: [], saved: false })
+      return { port: opened.agentPort(options), run, kit }
+    }
+
+    it.each([true, false])('carries what a step acts on, its part and its name to the editor (draft: %s)', async (draft) => {
+      const { port, run } = await stepping({ draft })
+      const steps = [
+        { command: 'edit.delete', on: ['layer:B'], at: { part: { id: 'comp:2' } } },
+        { command: 'layer.delete', on: ['layer:B', 'layer:C'] },
+        { command: 'layer.rename', on: ['12'], params: { name: 'Title' }, as: 'title' },
+        { command: 'edit.delete', on: ['$title'] },
+      ]
+      expect((await call(port, 'note_run', { path, steps })).isError).toBe(false)
+      expect(run.mock.calls[0]![0]).toEqual([
+        // A command that acts on the selection: the agent's own selection, never the person's.
+        { command: 'edit.delete', context: { on: ['layer:B'], part: { id: 'comp:2' } } },
+        { command: 'layer.delete', params: { layers: ['layer:B', 'layer:C'] } },
+        { command: 'layer.rename', params: { name: 'Title', id: 12 }, as: 'title' },
+        { command: 'edit.delete', context: { on: ['$title'] } },
+      ])
+    })
+
+    it.each([
+      [{ command: 'edit.delete', ids: ['layer:B'] }, 'invalid-params', 'a step has no `ids`'],
+      [{ command: 'edit.delete', context: { on: ['layer:B'] } }, 'invalid-params', 'a step has no `context`'],
+      [{ command: 'edit.delete', on: 'layer:B' }, 'invalid-params', '`on`'],
+      [{ command: 'edit.delete', on: [] }, 'invalid-params', '`on`'],
+      [{ command: 'edit.delete', at: { time: 2 } }, 'invalid-params', '`at.time`'],
+      [{ command: 'edit.delete', at: { page: 2 } }, 'invalid-params', '`at` has no `page`'],
+      [{ command: 'edit.delete', params: 'layer:B' }, 'invalid-params', '`params`'],
+      [{ command: 'layer.delete', on: ['layer:B'], params: { layers: ['layer:A'] } }, 'invalid-params', '`layers`'],
+      [{ command: 'layer.rename', on: ['1', '2'] }, 'invalid-params', 'one object'],
+      [{ command: 'page.count', on: ['layer:B'] }, 'invalid-params', 'acts on no object'],
+    ])('refuses %j before anything runs', async (step, code, why) => {
+      const { port, run } = await stepping({ draft: false })
+      const refused = await call(port, 'note_run', { path, steps: [{ command: 'page.count' }, step] })
+      expect(refused.structuredContent.error).toMatchObject({ code, index: 1, message: expect.stringContaining(why) })
+      expect(run).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      [{ command: 'edit.delete', on: ['layer:B'] }, '`on`'],
+      [{ command: 'layer.delete', params: { layers: ['layer:B'] }, at: { part: { id: 'comp:2' } } }, '`at.part`'],
+      [{ command: 'layer.rename', as: 'title' }, '`as`'],
+    ])('refuses %j on an editor that cannot carry it', async (step, why) => {
+      const { port, run } = await stepping({ draft: false }, ['ai', 'kdm-state', 'draft'])
+      expect((await call(port, 'note_run', { path, steps: [step] })).structuredContent.error).toMatchObject({ code: 'unsupported', index: 0, message: expect.stringContaining(why) })
+      expect(run).not.toHaveBeenCalled()
+      // Objects a command takes in its own parameter need nothing of the editor.
+      expect((await call(port, 'note_run', { path, steps: [{ command: 'layer.delete', on: ['layer:B'] }] })).isError).toBe(false)
+      expect(run.mock.calls[0]![0]).toEqual([{ command: 'layer.delete', params: { layers: ['layer:B'] } }])
+    })
+
+    it('lists every member a step takes, and no other', async () => {
+      const { port } = await stepping()
+      const { items } = ((await port.tools()).find((tool) => tool.name === 'note_run')!.inputSchema.properties as any).steps
+      expect(Object.keys(items.properties)).toEqual(['command', 'params', 'on', 'at', 'as'])
+      expect(items.additionalProperties).toBe(false)
+    })
+  })
+
   it('refuses a batch that runs a command among other operations before anything runs (KHP A16, A18)', async () => {
     const { editor, kit } = setUp({}, ['ai', 'kdm-state', 'draft', 'check', 'model'])
     const opened = await editor

@@ -1343,6 +1343,13 @@ describe('useKitSession', () => {
       expect(session.run).not.toHaveBeenCalled()
     })
 
+    it("refuses a step with a context on a draft whose engine cannot hold the agent's own state, before any step runs", async () => {
+      const { hostPeer, draftEngine } = await mount()
+      const failure = await hostPeer.request('ai/run', { steps: [{ command: 'layer.new' }, { command: 'image.crop', context: { on: ['s1'] } }], save: false, draft: true }).catch((error: unknown) => error)
+      expect((failure as KitRpcError).data).toEqual({ reason: 'unsupported', command: 'image.crop', step: 1 })
+      expect(draftEngine.execute).not.toHaveBeenCalled()
+    })
+
     it("rolls a failed run back in the agent's own editor state too", async () => {
       const { hostPeer, session, doc } = await mount()
       Object.assign(doc.info, { context: true, origins: true })

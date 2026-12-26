@@ -12,6 +12,7 @@
  */
 import { KitRpcError, type KitConnection } from '@kition/kit-host'
 import type { AiStep, DraftInfo, KitDiagnostic } from '@kition/kit-ui-protocol'
+import { carriedStep, StepRefusal, stepSchema } from './agentStep'
 
 /** One JSON-RPC 2.0 message (MCP). */
 export type JsonRpcMessage = {
@@ -181,7 +182,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
         editable ? `Edit the document by running commands in order; each step is one undoable command. With \`draft\`, the steps edit your draft (never saved); call ${name('draft_ready')} when it is done.`
           : `Read the open document with commands from ${name('commands')}. Each step returns its result. Writes answer \`read-only\`.`,
         {
-          steps: { type: 'array', minItems: 1, maxItems: MAX_STEPS, items: { type: 'object', properties: { command: { type: 'string', description: `A command id from ${name('commands')}.` }, params: { type: 'object', description: 'Command parameters.' } }, required: ['command'] } },
+          steps: { type: 'array', minItems: 1, maxItems: MAX_STEPS, items: stepSchema(name('commands'), name('inspect')) },
           ...(editable ? { save: { type: 'boolean', description: 'Save the file after the steps. Defaults to true; a draft is never saved.' }, draft: draftProperty } : {}),
         },
         ['steps'],
@@ -302,6 +303,21 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
     if (index >= 0) throw new ToolError('read-only', `Step ${index} has no available reading command in the kit's catalogue.`, index)
   }
 
+  /** The agent's steps in the editor's form, each checked before any runs (`carriedStep`). */
+  async function carried(connection: KitConnection, given: readonly unknown[]): Promise<AiStep[]> {
+    // What a command acts on is read for a run that names objects (`on`) only.
+    const names = given.some((step) => (step as Args | null)?.on !== undefined)
+    const catalogue = names ? await connection.ai.commands('').catch((error) => Promise.reject(fromKit(error, ''))) : []
+    const listed = new Map(catalogue.map((command) => [command.id, command]))
+    return given.map((step, index) => {
+      try {
+        return carriedStep(step, connection.capabilities, (id) => listed.get(id))
+      } catch (error) {
+        throw error instanceof StepRefusal ? new ToolError(error.code, `step ${index}: ${error.message}. Nothing was run.`, index) : error
+      }
+    })
+  }
+
   async function preview(connection: KitConnection, draft: boolean, path: string) {
     try {
       const { png } = await connection.ai.preview(PREVIEW_SIZE, draft ? { draft: true } : undefined)
@@ -386,18 +402,16 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
     },
     async run(args) {
       const path = checkPath(args)
-      const steps = Array.isArray(args.steps) ? (args.steps as Array<{ command?: unknown; params?: unknown }>) : []
-      if (!steps.length) throw new ToolError('invalid-params', '`steps` must be a non-empty array')
-      if (steps.length > MAX_STEPS) throw new ToolError('invalid-params', `at most ${MAX_STEPS} steps`)
-      const index = steps.findIndex((step) => typeof step?.command !== 'string' || !step.command)
-      if (index >= 0) throw new ToolError('invalid-params', `step ${index} has no \`command\``, index)
-      const plain = steps.map((step) => ({ command: String(step.command), ...(step.params && typeof step.params === 'object' ? { params: step.params as Args } : {}) }))
+      const given: unknown[] = Array.isArray(args.steps) ? args.steps : []
+      if (!given.length) throw new ToolError('invalid-params', '`steps` must be a non-empty array')
+      if (given.length > MAX_STEPS) throw new ToolError('invalid-params', `at most ${MAX_STEPS} steps`)
       const connection = await host.opened()
+      const steps = await carried(connection, given)
       const editable = host.editable()
-      if (!editable) await requireReads(connection, plain.map((step) => step.command))
+      if (!editable) await requireReads(connection, steps.map((step) => step.command))
       if (editable && wantsDraft(args)) {
         await draftEditor(connection)
-        const answer = await connection.ai.run(plain, false, { draft: true }).catch((error) => Promise.reject(fromKit(error, 'on the draft: ', 'command-failed')))
+        const answer = await connection.ai.run(steps, false, { draft: true }).catch((error) => Promise.reject(fromKit(error, 'on the draft: ', 'command-failed')))
         return {
           summary: `Ran ${answer.completed.length} commands on your draft of \`${path}\`; the document is unchanged until the person merges the draft. Call ${name('draft_ready')} when it is done.`,
           output: { ...answer, live: true, ...(await draftSaid(connection, true)) },
@@ -405,7 +419,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
         }
       }
       const save = editable && args.save !== false
-      const answer = await connection.ai.run(plain, save).catch((error) => Promise.reject(fromKit(error, 'in the page\'s editor: ', 'command-failed')))
+      const answer = await connection.ai.run(steps, save).catch((error) => Promise.reject(fromKit(error, 'in the page\'s editor: ', 'command-failed')))
       return { summary: `Ran ${answer.completed.length} commands on \`${path}\` in the page's editor (${answer.saved ? 'saved' : 'not saved'}).`, output: { ...answer, live: true }, previews: await preview(connection, false, path) }
     },
     async draft_ready(args) {
