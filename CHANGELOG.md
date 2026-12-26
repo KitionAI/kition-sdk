@@ -29,12 +29,6 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   own, about four seconds for a document of 350 small pictures.
 - The time fields of a kit's object model are worked out once for a description. Every call worked them out twice,
   about 150 ms of each call on Doc.
-
-## 0.2.2026122615
-
-- `kition_cli::shelf`: a program with editors of its own lists, downloads, updates and removes the kits' programs in
-  the store `kition` uses, each at its editor's version ([cli.md](docs/sdk/cli.md#the-store-in-another-program)).
-  `kition-cli` builds as that library alone without its feature `program`.
 - A save reaches the disk before it takes the document's name, keeps the file's permissions and never mixes with
   another; exports made at once to one name each get a file.
 - `kition gateway --drafts`, `--guard` and `--require-basis` hold for the agents of the gateway.
@@ -61,22 +55,29 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A photo stands as its camera was held (EXIF orientation), alone and in a numbered sequence.
 - The embed's agent port refuses an argument whose value its tool's schema does not take (`draft: "true"`), and hands on
   a step with its `on`, `at` and `as` (`editor.agentPort()`).
-- Autosave waits for an agent's run to end, two minutes at most. A run on the agent's draft in an open editor that
-  fails is taken back whole.
+- Autosave waits for an agent's run to end, two minutes at most, and then writes once at a time. A run on the agent's
+  draft in an open editor that fails is taken back whole.
 - With an engine that says what changed, a failed run takes back its own steps alone. Where the kit undoes one together
-  with an earlier run's, the steps stay and the answer says so.
+  with an earlier run's, the steps stay and the answer says so. An edit the person makes while a run is taken back is
+  not undone with it: with an engine that has no undo of the agent's own, the steps not yet undone stay, and the
+  answer names them.
 - Document data a save did not keep is unsaved work while a save can still keep it: the editor offers Save, a
-  commenter's too, and the page is told (`document/state`, `document/changed`).
+  commenter's too, and the page is told (`document/state`, `document/changed`). What the engine did not give for a save
+  counts so for three saves, and the person is told the first time.
 - The editor of a new document closes after its first save only when nothing is in it alone, and a script's document
-  (`editor.document()`) stays the one it was opened for.
+  (`editor.document()`) stays the one it was opened for. The saved file opens with a kit that answers slowly too.
 - When the page answers after that save that the person may not edit the new file, nothing more of it is written, at
   once, and what is unsaved stays in the editor to be copied. The page's own save after it holds no part of an agent's
   run. Comments and history the store did not take go to the file with a later save.
 - A co-editing client whose catch-up broke off asks for it again whole, and hears changes in order. A server that does
-  not answer the catch-up holds back no live change for longer than ten seconds.
-- A command writes over the file a person picked only while it holds what they picked. An export whose name was changed
-  makes a new file, and one of a range of pages left blank asks for the pages where another choice is the whole
-  document.
+  not answer the catch-up holds back no live change for longer than ten seconds. A change that came while nobody
+  listened comes again with the next join.
+- An open document whose file was moved or deleted says so and saves no more by itself; it made the file again unasked.
+  Keep my edits writes the file anew and replaces none that came there meanwhile (`FileChangedError`, the session's
+  `fileGone`).
+- A command writes over the file a person picked only while it holds what they picked, or what the command itself wrote
+  there last, also where the host tells no version of a write. An export whose name was changed makes a new file, and
+  one of a range of pages left blank asks for the pages where another choice is the whole document.
 - `@kition/kdm` puts a tree's nodes back in their order when an import is refused.
 
 ## 0.2.2026122615
