@@ -313,6 +313,25 @@ fn in_live_editing_a_value_that_comes_during_a_preview_is_there_when_it_ends() {
     both.converge(2, "theirs", "all agreed");
 }
 
+/// The log keeps the last 10,000 changes, and beyond them the step that a pending taking back names:
+/// what others wrote over it is known however much they write.
+#[test]
+fn a_value_that_comes_after_very_many_changes_stays_too() {
+    let mut both = both();
+    let step = both.write(true, "mine");
+    submit(&mut both.mine, &mut both.peer, 1);
+    assert!(both.mine.take_back_step(PERSON, step).unwrap());
+    for x in 0..10_000 {
+        set(&mut both.peer, &person(), &both.shape, "x", json!(x));
+    }
+    submit(&mut both.peer, &mut both.mine, 2);
+    both.assert_mine("before", "still taken back");
+    both.write(false, "theirs");
+    submit(&mut both.peer, &mut both.mine, 3);
+    both.assert_mine("theirs", "written over the step");
+    both.converge(4, "theirs", "all agreed");
+}
+
 #[test]
 fn a_mark_another_editor_wrote_over_a_part_of_the_step_stays_there() {
     let Both { mut mine, mut peer, shape, .. } = both();

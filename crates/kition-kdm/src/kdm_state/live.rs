@@ -115,6 +115,7 @@ impl KdmState {
         for history in [&mut self.undo.person, &mut self.undo.agent] {
             history.group_submission(live.agreed, end);
         }
+        self.log.keep_named_after(end);
         self.set_agreed(live, seq, end);
         Ok(())
     }
@@ -230,9 +231,7 @@ impl KdmState {
             let mut personal_writes = Vec::new();
             // A step given up is given up again here: what lies under it may have come only now,
             // and an agreed value over it stays.
-            let given_up =
-                if entry.taken_back { next.logged(entry.cancels.iter().filter_map(|seq| new_seq(*seq, live.agreed, &rewritten))) } else { None };
-            let ops = if let Some(own) = given_up {
+            let ops = if entry.taken_back {
                 // The makings it takes back are taken back for a later undo too.
                 for op in &ops {
                     if let Op::Delete { id, undo: true, .. } = op
@@ -241,7 +240,13 @@ impl KdmState {
                         life.made.pop();
                     }
                 }
-                applied = next.take_out_of_state(&own).0;
+                // The log keeps the step ([`Log::named`]). Without it nobody can tell what others wrote
+                // over it, so the step stays rather than their values go, and the positions after it
+                // are carried over its return.
+                match next.logged(entry.cancels.iter().filter_map(|seq| new_seq(*seq, live.agreed, &rewritten))) {
+                    Some(own) => applied = next.take_out_of_state(&own).0,
+                    None => remote.extend(inverse_with_places(ops.iter())),
+                }
                 Vec::new()
             } else {
                 ops
@@ -321,6 +326,8 @@ impl KdmState {
                 stack.retain(|s| !s.parts.is_empty());
             }
         }
+        next.log.keep_named_after(end);
+        next.log.trim();
         next.undo.drop_before(next.log.base);
         next.grouping = self.grouping;
         let objects = next.changed.objects().clone();

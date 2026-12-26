@@ -309,6 +309,9 @@ struct Log {
     bytes: usize,
     /// Earliest record needed by a live export or a rebase in progress.
     retain_from: Option<u64>,
+    /// The lowest change that a pending taking back names ([`Entry::taken_back`]): each agreed batch
+    /// reads it again, also when the server agreed to it long before.
+    named: Option<u64>,
     /// Whether nothing is dropped, for the open undo group: the group may be taken back whole, and
     /// with it come the steps its first transactions took off the histories
     /// ([`KdmState::cancel_undo_group`]), which need the changes before it.
@@ -317,7 +320,7 @@ struct Log {
 
 impl Log {
     fn starting_at(base: u64) -> Self {
-        Self { base, entries: VecDeque::new(), bytes: 0, retain_from: None, held: false }
+        Self { base, entries: VecDeque::new(), bytes: 0, retain_from: None, named: None, held: false }
     }
 
     fn push(&mut self, entry: Entry) {
@@ -330,14 +333,20 @@ impl Log {
         if self.held {
             return;
         }
+        let needed = self.retain_from.into_iter().chain(self.named).min();
         while self.entries.len() > LOG_CHANGES || (self.bytes > LOG_BYTES && self.entries.len() > 1) {
-            if self.retain_from.is_some_and(|seq| self.entries.front().is_some_and(|entry| entry.seq >= seq)) {
+            if needed.is_some_and(|seq| self.entries.front().is_some_and(|entry| entry.seq >= seq)) {
                 break;
             }
             let Some(first) = self.entries.pop_front() else { break };
             self.bytes -= first.size;
             self.base = first.seq;
         }
+    }
+
+    /// Keeps what the takings back after `agreed`, which are pending, name, and no more than that.
+    fn keep_named_after(&mut self, agreed: u64) {
+        self.named = self.after(agreed).filter(|entry| entry.taken_back).flat_map(|entry| entry.cancels.iter().copied()).min();
     }
 
     /// Whether the log holds every change after `seq`.
@@ -1124,7 +1133,10 @@ impl KdmState {
         if !applied.is_empty() {
             let kind = if scope == UndoScope::Agent { OriginKind::Agent } else { OriginKind::Person };
             let origin = Origin::new(kind, "kdm").with_label("undo");
-            let cancels = own.iter().map(|(seq, _)| *seq).collect();
+            let cancels: Vec<u64> = own.iter().map(|(seq, _)| *seq).collect();
+            if self.live.is_some() {
+                self.log.named = self.log.named.into_iter().chain(cancels.iter().copied()).min();
+            }
             self.commit(&origin, Ops::plain(applied), self.schema.schema_version, cancels);
             if let Some(entry) = self.log.entries.back_mut() {
                 entry.taken_back = true;
@@ -2559,6 +2571,56 @@ mod tests {
         mine.import_changes(&theirs.export_changes(&mine.version()).unwrap()).unwrap();
         assert!(mine.undo().unwrap().is_done());
         assert_eq!(mine.map_get(&sheet, "cells", "c1").unwrap(), json!("theirs"));
+    }
+
+    /// The log keeps the step a pending taking back names. Were it gone all the same, the step stays and
+    /// what others wrote over it too, and the author's changes after it are where they belong.
+    #[test]
+    fn a_taking_back_without_its_step_in_the_log_applies_nothing() {
+        let person = Origin::person("user:test");
+        let mut line = kdm_state();
+        let (page, shape) = line
+            .transact(&person, |tx| {
+                let page = tx.create("Page", json!({ "title": "before" }).as_object().unwrap().clone())?;
+                let shape = tx.create("Shape", json!({ "kind": "rect", "x": 0, "y": 0 }).as_object().unwrap().clone())?;
+                tx.text_insert(&shape, "label", 0, "abc")?;
+                Ok((page, shape))
+            })
+            .unwrap();
+        let editor = |id: u64| {
+            let mut state = line.fork(ActorId::from_u64(id).unwrap()).unwrap();
+            state.start_live(0).unwrap();
+            state
+        };
+        let agree = |author: &mut KdmState, other: &mut KdmState, seq: u64| {
+            let batch = author.export_live().unwrap();
+            author.accept_live(seq, &batch).unwrap();
+            other.receive_live(seq, &batch).unwrap();
+        };
+        for lost in [false, true] {
+            let (mut mine, mut peer) = (editor(2), editor(3));
+            mine.transact(&person, |tx| {
+                tx.set(&page, "title", json!("mine"))?;
+                tx.text_delete(&shape, "label", 0, 1)
+            })
+            .unwrap();
+            agree(&mut mine, &mut peer, 1);
+            assert!(mine.take_back_step(UndoScope::Person, mine.undo_step(UndoScope::Person)).unwrap());
+            assert_eq!((mine.get(&page, "title").unwrap(), mine.text(&shape, "label").unwrap()), (json!("before"), "abc".to_owned()));
+            assert_eq!(mine.log.named, mine.log.entries.front().map(|step| step.seq));
+            mine.transact(&person, |tx| tx.text_delete(&shape, "label", 1, 1)).unwrap();
+            if lost {
+                mine.log.named = None;
+                mine.log.base = mine.log.entries.pop_front().unwrap().seq;
+            }
+            peer.transact(&person, |tx| tx.set(&page, "title", json!("theirs"))).unwrap();
+            agree(&mut peer, &mut mine, 2);
+            assert_eq!(mine.get(&page, "title").unwrap(), json!("theirs"));
+            assert_eq!(mine.text(&shape, "label").unwrap(), if lost { "c" } else { "ac" });
+            agree(&mut mine, &mut peer, 3);
+            assert_eq!(mine.snapshot().unwrap(), peer.snapshot().unwrap());
+            assert_eq!(mine.log.named, None);
+        }
     }
 
     /// The log keeps at most its number of changes: older versions answer a snapshot and
