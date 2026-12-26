@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-company-certificates
+feature: sdk.cli.kit-commands
+intent: >-
+  A company's proxy signs HTTPS with a certificate of the company's own, which the system trusts:
+  kition reads the kit index and installs a kit over it, without a setting of its own; a certificate
+  the system does not trust is refused.
+layer: gate
+dimension: platform
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: certificates, filter: downloads_trust_the_certificates_the_system_trusts }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

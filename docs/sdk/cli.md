@@ -784,8 +784,10 @@ it uses. Proxies come from `HTTPS_PROXY` and the others below; no token is sent,
 | `KITION_KIT_<KIT>_BINARY` | A kit executable to use instead of the store's (development builds) |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` | Proxies for reading the index and downloading kits and editors (lowercase forms too). `ALL_PROXY` comes first, and may name a SOCKS proxy (`socks5://127.0.0.1:1080`; `socks5h://` has the proxy look names up) |
 
-Downloads use HTTPS with the Mozilla root certificates built into `kition` (rustls); nothing
-depends on the system's TLS library.
+Downloads use HTTPS (rustls) and trust the certificates the system trusts, among them a company's own
+that its proxy signs with: on macOS the keychain, on Windows the certificate store, on Linux the
+system's certificate files, or the ones `SSL_CERT_FILE` and `SSL_CERT_DIR` name. A Linux system
+without any, as a small container image, gets the Mozilla ones built into `kition`.
 
 ## Building it
 

@@ -19,6 +19,7 @@
 
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use sha2::{Digest, Sha512};
@@ -268,8 +269,28 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
+/// Whom a download trusts: the certificates the system trusts, among them a company's own that its
+/// proxy signs with. A Linux system without any (a small container image) has the Mozilla ones built
+/// in here.
+pub fn tls() -> ureq::tls::TlsConfig {
+    static SYSTEM: LazyLock<bool> = LazyLock::new(has_certificates);
+    let roots = if *SYSTEM { ureq::tls::RootCerts::PlatformVerifier } else { ureq::tls::RootCerts::WebPki };
+    ureq::tls::TlsConfig::builder().root_certs(roots).build()
+}
+
+#[cfg(all(unix, not(target_vendor = "apple")))]
+fn has_certificates() -> bool {
+    !rustls_native_certs::load_native_certs().certs.is_empty()
+}
+
+#[cfg(not(all(unix, not(target_vendor = "apple"))))]
+fn has_certificates() -> bool {
+    true
+}
+
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
+        .tls_config(tls())
         .user_agent(concat!("kition/", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_recv_response(Some(Duration::from_secs(30)))
