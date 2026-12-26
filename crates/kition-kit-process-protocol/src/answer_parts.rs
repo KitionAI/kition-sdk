@@ -12,13 +12,20 @@ use crate::jsonrpc::{Message, Notification, RequestId};
 use crate::methods::{AnswerPart, NotificationMethod as _};
 use crate::types::{AnswerPartParams, FILE_CHUNK};
 
+/// The most bytes of an answer's text in one part.
+pub const MAX_PART_BYTES: usize = FILE_CHUNK;
+
+/// The most bytes of an answer's text in all its parts: sixteen messages.
+pub const MAX_ANSWER_BYTES: usize = 16 * framing::MAX_MESSAGE_BYTES;
+
 /// The parts of `frame`, an encoded answer of more than `limit` bytes, each a whole frame; `None`
-/// for a message that fits and for one that is no answer to a request.
+/// for a message that fits, for one that is no answer to a request, and for an answer longer than
+/// parts hold ([`MAX_ANSWER_BYTES`]).
 pub fn split(frame: &[u8], limit: usize) -> Option<Parts<'_>> {
-    split_at_most(frame, limit, FILE_CHUNK)
+    split_at_most(frame, limit, MAX_PART_BYTES, MAX_ANSWER_BYTES)
 }
 
-fn split_at_most(frame: &[u8], limit: usize, most: usize) -> Option<Parts<'_>> {
+fn split_at_most(frame: &[u8], limit: usize, most: usize, whole: usize) -> Option<Parts<'_>> {
     #[derive(Deserialize)]
     struct Envelope {
         id: Option<RequestId>,
@@ -26,7 +33,7 @@ fn split_at_most(frame: &[u8], limit: usize, most: usize) -> Option<Parts<'_>> {
     }
     // The newline at the end is no part of the message.
     let text = frame.strip_suffix(b"\n").unwrap_or(frame);
-    if text.len() <= limit {
+    if text.len() <= limit || text.len() > whole {
         return None;
     }
     let Envelope { id, method } = serde_json::from_slice(text).ok()?;
@@ -83,7 +90,7 @@ mod tests {
 
     /// The parts of `frame` as a client reads them.
     fn parts(frame: &[u8], limit: usize, most: usize) -> Vec<AnswerPartParams> {
-        let parts = split_at_most(frame, limit, most).unwrap_or_else(|| panic!("not in parts"));
+        let parts = split_at_most(frame, limit, most, usize::MAX).unwrap_or_else(|| panic!("not in parts"));
         parts
             .map(|frame| match Message::parse(std::str::from_utf8(&frame).unwrap_or_default()) {
                 Ok(Message::Notification(part)) => {
@@ -122,6 +129,8 @@ mod tests {
         let answer = framing::encode(&Response { id: Some(1.into()), outcome: Ok(json!(long)) }.to_value()).unwrap_or_default();
         assert!(split(&answer, answer.len() - 1).is_none(), "the newline does not count");
         assert!(split(&answer, answer.len() - 2).is_some());
+        assert!(split_at_most(&answer, 10, 20, answer.len() - 1).is_some(), "as long as parts hold");
+        assert!(split_at_most(&answer, 10, 20, answer.len() - 2).is_none(), "longer than parts hold");
         let request = Request { id: 1.into(), method: "storage.write".into(), params: Some(json!({ "data": long })) };
         let notification = Notification::new("kit.log", Some(json!({ "level": "info", "message": long })));
         let unread = Response { id: None, outcome: Err(RpcError::internal(long)) };

@@ -275,6 +275,13 @@ cut between two characters), and `done` is true on the last. The texts joined
 in the order they came are the whole answer, result or error, and end the
 request. A client drops the parts of a request it no longer waits for.
 
+An answer in parts is at most 1 GiB of JSON text (sixteen messages): a kit
+answers a longer one with `-32603`, saying so, and hands such a file over as
+its command's output (`file.takeOutput`, section 5.7). A client fails the
+request with `-32603`, and keeps nothing of the answer, at a part longer than
+8 MiB, at an answer longer than 1 GiB, and at parts on a connection without
+the feature.
+
 The feature is the connection's, as `time.seconds` is: a kit that grants it
 lists it in that connection's `capabilities.features`, not in its manifest.
 Kition's client asks for it itself and puts the answer together, so a host on
