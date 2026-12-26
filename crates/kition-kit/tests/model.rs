@@ -319,6 +319,13 @@ impl KdmStatePort for NotesDocument {
     fn model_open_kdm_state(_name: &str, snapshot: &[u8], _blobs: &[u8]) -> Result<Self, String> {
         Ok(Self(KitSession::open_snapshot(snapshot, Box::new(MemoryBlobs::default()), ActorId::random())?, Vec::new(), Value::Null))
     }
+    /// A file that starts with `foreign` is another program's: this kit makes no draft of it.
+    fn model_open_draft(name: &str, file: &dyn Fn() -> Result<Vec<u8>, String>, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
+        if file()?.starts_with(b"foreign") {
+            return Err("another program made this file".into());
+        }
+        Self::model_open_kdm_state(name, snapshot, blobs)
+    }
 }
 
 #[test]

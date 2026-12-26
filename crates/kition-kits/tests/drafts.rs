@@ -237,6 +237,58 @@ async fn a_draft_merged_by_another_process_leaves_room_for_the_next() {
     let _ = child.kill().await;
 }
 
+/// regressions/issue-draft-over-anothers-file: a kit does not write over a file another program made,
+/// as it cannot write back all the file holds. A draft of one keeps to that: the agent's edit is
+/// refused there as in the file, and a draft that has edits already (made before the kit was told
+/// which file it is of) does not go over the file when the person merges it.
+#[tokio::test]
+async fn a_draft_does_not_go_over_a_file_the_kit_would_not_write() {
+    let (kit, before) = kdm_state_kit();
+    let (_kit, executable) = kdm_state_kit();
+    let launcher = std::fs::read_to_string(&executable).unwrap();
+    std::fs::write(&executable, launcher.replace("KITION_KIT_MOCK_AS=", "KITION_KIT_MOCK_FOREIGN='made elsewhere' KITION_KIT_MOCK_AS=")).unwrap();
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let workspace = dir.path();
+    let (path, own) = ("Theirs.example", "Plan.example");
+    let file = workspace.join(path);
+    let bytes = b"made elsewhere, with content no kit reads";
+    std::fs::write(&file, bytes).unwrap();
+    std::fs::copy(kit.path().join(own), workspace.join(own)).unwrap();
+    let step = || json!({ "command": "text.append", "params": { "text": " and more" } });
+
+    // An edited draft from before.
+    let (mut server, mut child) = start(workspace, &before).await;
+    let ran = server.tool("example_run", json!({ "path": path, "draft": true, "steps": [step()] })).await;
+    assert_eq!(ran["isError"], false, "{ran}");
+    drop(server);
+    let _ = child.kill().await;
+    let (refused, ok) = drafts(workspace, &executable, &["merge", path]).await;
+    assert!(!ok, "{refused}");
+    assert!(refused["error"]["message"].as_str().unwrap_or_default().contains("another program made this file"), "{refused}");
+    assert_eq!(std::fs::read(&file).unwrap(), bytes, "the file is as it was, byte for byte");
+    let (listed, _) = drafts(workspace, &executable, &["list"]).await;
+    assert_eq!(listed["drafts"][0]["path"], path, "the draft is still there to look at: {listed}");
+    let (discarded, ok) = drafts(workspace, &executable, &["discard", path]).await;
+    assert!(ok, "{discarded}");
+
+    // A new one takes no edit, as the file takes none.
+    let (mut server, mut child) = start(workspace, &executable).await;
+    for draft in [false, true] {
+        let ran = server.tool("example_run", json!({ "path": path, "draft": draft, "steps": [step()] })).await;
+        assert_eq!(ran["isError"], true, "draft {draft}: {ran}");
+        assert!(ran.to_string().contains("another program made this file"), "draft {draft}: {ran}");
+    }
+    // The kit's own files are drafted and merged as before.
+    let ran = server.tool("example_run", json!({ "path": own, "draft": true, "steps": [step()] })).await;
+    assert_eq!(ran["isError"], false, "{ran}");
+    drop(server);
+    let _ = child.kill().await;
+    let (merged, ok) = drafts(workspace, &executable, &["merge", own]).await;
+    assert!(ok, "{merged}");
+    assert_eq!(std::fs::read(workspace.join(own)).unwrap(), b"plan and more");
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+}
+
 #[path = "support/binary.rs"]
 mod binary;
 use binary::mock_binary;

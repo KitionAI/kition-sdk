@@ -194,7 +194,9 @@ data, `.kition/data/<fileId>/drafts/` (`crates/kition-kits/src/drafts.rs`): a fo
 state (`model.export`, reopened with `model.open`), or a copy of the file when the fork fails. The
 person reviews it through `kition gateway`'s `/api/v1/kits/drafts`, `/api/v1/kits/drafts/compare`,
 `/merge` and `/discard`, or `kition mcp drafts`, never through an agent's tool. A merge writes the
-draft's saved bytes (`model.save`, or the copy) over the file. A merge of a KDM-state fork then
+draft's saved bytes (`model.save`, or the copy) over the file. Each state of a draft opens with a
+handle on the file as it is then, so a kit that does not write over what another program made
+refuses the agent's edits in the draft and the merge, as in the file. A merge of a KDM-state fork then
 keeps the draft's comments part beside the file as a save does, over the generation the fork read
 (`draft.json` `dataRead`, `dataGeneration`). When it could not, the file is merged, the draft is
 kept, and the answer carries `warnings` and `draftKept: true`; a fork that did not read the data,

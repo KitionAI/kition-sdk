@@ -5,6 +5,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A draft of a file another program made no longer goes over it. `model.open` takes `file`, a handle on the file the
+  state is a draft of, when a draft opens and when it is merged; a kit that does not write over every file reads it in
+  `KdmStatePort::model_open_draft` and refuses an agent's edit and the save as it does in the file. A kit that does not
+  have the member opens a draft as before.
 - `kition agent add` run by a `kition` that Kition Desktop put in the Kition home (`desktop/bin/<version>/`) registers
   the path beside the versions, `desktop/bin/kition`, so the agent still starts `kition` when Kition Desktop brings
   another one.

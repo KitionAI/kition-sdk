@@ -148,6 +148,20 @@ pub trait KdmStatePort {
     {
         Err("this kit cannot open a document from its KDM state yet".into())
     }
+    /// Opens the KDM state of a draft of the file `name` (KHP A12), as
+    /// [`KdmStatePort::model_open_kdm_state`] opens one with no file. `file` reads that file as it is
+    /// now, the one a merge of the draft writes over: a kit that does not write over every file it
+    /// opens (one another program made) reads it, and refuses an agent's edit and a save here as it
+    /// does in the open file. The document is still the KDM state's alone: nothing of the file is
+    /// brought into it, or the draft would lose what the agent changed. By default the file is not
+    /// read, and a draft opens as any other KDM state: right for a kit that writes over whatever it
+    /// opens.
+    fn model_open_draft(name: &str, _file: &dyn Fn() -> Result<Vec<u8>, String>, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String>
+    where
+        Self: Sized,
+    {
+        Self::model_open_kdm_state(name, snapshot, blobs)
+    }
 }
 
 /// The host's side of the object model over a [`KdmStatePort`]: a scratch KDM state of one document.

@@ -193,7 +193,7 @@ strings.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `model.open` | `{ name, snapshot, blobs?, readOnly? }` | `{ documentId, title, format, readOnly }` |
+| `model.open` | `{ name, snapshot, blobs?, readOnly?, file? }` | `{ documentId, title, format, readOnly }` |
 | `model.import` | `{ documentId, changes, blobs? }` | `{}` |
 | `model.export` | `{ documentId, since? }` | `{ changes, blobs? }` |
 | `model.save` | `{ documentId, format? }` | `{ data, format, name }` |
@@ -203,7 +203,12 @@ strings.
   the kit's formats). `blobs` are the media it references, encoded as
   `(64-char hex SHA-256, u64 LE length, bytes) * N`. Nothing is written; the
   document is never saved to a file. A kit that cannot open a KDM state
-  answers `unsupported_format`.
+  answers `unsupported_format`. `file` is a read handle on the file the KDM
+  state is a draft of, as it is now: a kit that does not write over every file
+  it opens (one another program made) reads it
+  (`KdmStatePort::model_open_draft`), and refuses an agent's edits and
+  `model.save` as in the open file. Nothing of the file is brought into the
+  document, which is the KDM state's alone. Other kits ignore it.
 - `model.import` applies changes that follow the document's version, in
   order (a change list another KDM state of the document exported). When the
   kit refuses them (they do not follow its version, `stale`, or an

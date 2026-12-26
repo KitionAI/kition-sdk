@@ -618,7 +618,7 @@ A kit built on the Kit Data Model lists these features in `kit.initialize`'s
 | --- | --- | --- | --- |
 | `model.describe` | `model.describe` | `documentId` | The document's object types |
 | `model.batch` | `model.batch` | `documentId`, a batch | The batch's result |
-| `model.open` | `model.open` | `name`, `snapshot`, optional `blobs`, `readOnly` | `{ documentId, title, format, readOnly }` |
+| `model.open` | `model.open` | `name`, `snapshot`, optional `blobs`, `readOnly`, `file` (a read handle on the file it is a draft of) | `{ documentId, title, format, readOnly }` |
 | `model.import` | `model.import` | `documentId`, `changes`, optional `blobs` | `{}` |
 | `model.export` | `model.export` | `documentId`, optional `since` | `{ changes, blobs? }` |
 | `model.save` | `model.save` | `documentId`, optional `format` | `{ data, format, name }` |

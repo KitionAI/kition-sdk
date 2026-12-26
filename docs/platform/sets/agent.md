@@ -420,7 +420,10 @@ trusting that its commands did what it meant.
   hash when the draft began. A draft of a kit whose headless executable keeps
   a KDM state (`model.open`) holds KDM states and compares as A13; any other draft
   holds the file's bytes and compares by the two sides' summaries and
-  renderings. Merging writes the draft over the file only while the file's
+  renderings. The kit is given the file with the draft, when it opens and when
+  it is merged: what it refuses in the file (an edit or a save of a file
+  another program made, which it cannot write back whole) it refuses in the
+  draft. Merging writes the draft over the file only while the file's
   hash is still the one the draft began from, else it is refused as `stale`
   unless the person overwrites. The same holds for the file's document data:
   the draft records whether it read it and at which commit generation, a

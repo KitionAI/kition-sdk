@@ -136,6 +136,21 @@ static KDM_STATE: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_
 /// found", as a kit that has not declared the feature does.
 static FILE_KDM_STATE: LazyLock<bool> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_FILE_KDM_STATE").is_some_and(|value| value == "1"));
 
+/// `KITION_KIT_MOCK_FOREIGN=<mark>`: a file that starts with the mark was made by another program. As a
+/// kit that cannot write such a file back whole, the mock takes no edit of an agent in it and does not
+/// write over it, in a draft of it either: it reads the file `model.open` names (`file`). A state that
+/// comes without one is a new document.
+static FOREIGN: LazyLock<Option<String>> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_FOREIGN").ok().filter(|mark| !mark.is_empty()));
+
+/// Whether another program made the file that holds `text` ([`FOREIGN`]).
+fn is_foreign(text: &str) -> bool {
+    FOREIGN.as_deref().is_some_and(|mark| text.starts_with(mark))
+}
+
+fn foreign_refusal() -> RpcError {
+    RpcError::kit_detail(ErrorReason::IoError, "another program made this file, and it is not written over")
+}
+
 /// `KITION_KIT_MOCK_TEMPLATES=1`: the kit serves `template.instantiate` (feature
 /// `template.instantiate`, `KitTemplates 1.0`) with code of its own, as a second kit side beside
 /// `kition-kit-server`'s. Its template format is `.mocktpl` (`mock.template`), written as the kit's
@@ -537,6 +552,9 @@ struct Document {
     grid_view: Value,
     /// The files `file.export` made and nobody took yet ([`outputs`]).
     outputs: kition_kit::outputs::Outputs,
+    /// Another program made the file the document is, or is a draft of ([`FOREIGN`]): it takes no
+    /// edit of an agent and is not written over.
+    foreign: bool,
 }
 
 /// A document's KDM state as a batch runs on it: no commands, and no writes when read-only.
@@ -1333,6 +1351,10 @@ impl Kit {
                     let root = batch::root_id(&kdm_state).ok_or_else(|| RpcError::internal("no root"))?;
                     kdm_state.text(&root, "text").map_err(|error| RpcError::internal(error.to_string()))?
                 };
+                let foreign = match params["file"].as_str() {
+                    Some(file) if FOREIGN.is_some() => is_foreign(&self.read_file(file)?.0),
+                    _ => false,
+                };
                 let mut state = self.state();
                 state.next_document += 1;
                 let document = Document {
@@ -1353,6 +1375,7 @@ impl Kit {
                     mode: "normal".to_owned(),
                     grid_view: Value::Null,
                     outputs: Default::default(),
+                    foreign,
                 };
                 let answer = json!({ "documentId": document.id });
                 state.documents.push(document);
@@ -1360,7 +1383,12 @@ impl Kit {
             }
             "model.save" if KDM_STATE.as_str() == "full" => {
                 let id = document_param(&params)?;
-                self.with_document(&id, |document| Ok(json!({ "data": base64::encode(document.text.as_bytes()) })))
+                self.with_document(&id, |document| {
+                    if document.foreign {
+                        return Err(foreign_refusal());
+                    }
+                    Ok(json!({ "data": base64::encode(document.text.as_bytes()) }))
+                })
             }
             "model.reconcileComments" if crate::threads::on() => {
                 let id = document_param(&params)?;
@@ -1694,6 +1722,7 @@ impl Kit {
         let created = params.create.is_some() && stat.version.is_none();
         let (text, version) =
             if created { (String::new(), None) } else { self.read_file(&params.file).map(|(text, version)| (text, Some(version)))? };
+        let foreign = is_foreign(&text);
         let (text, embedded) = split_file(text)?;
         let (text, current) = editor_line(text);
         let mut state = self.state();
@@ -1716,6 +1745,7 @@ impl Kit {
             mode: "normal".to_owned(),
             grid_view: Value::Null,
             outputs: Default::default(),
+            foreign,
         };
         let document_state = document.state();
         state.documents.push(document);
@@ -1814,6 +1844,9 @@ impl Kit {
         let (text, current, handle, name, expected, kdm_state) = self.with_document(document_id, |document| {
             if document.read_only && target.is_none() {
                 return Err(RpcError::kit_detail(ErrorReason::IoError, "the document is read-only"));
+            }
+            if document.foreign && target.is_none() {
+                return Err(foreign_refusal());
             }
             let kdm_state = if *FILE_KDM_STATE {
                 Some(document.model()?.content_snapshot().map_err(|error| RpcError::internal(error.to_string()))?)
@@ -2210,6 +2243,9 @@ impl Kit {
         let state = self.with_document(&params.document_id, |document| {
             if document.read_only {
                 return Err(RpcError::kit(ErrorReason::CommandDisabled));
+            }
+            if document.foreign && params.origin == kition_kit_process_protocol::types::Origin::Agent {
+                return Err(foreign_refusal());
             }
             if system && params.command == "edit.undo" {
                 return Err(RpcError::kit_detail(ErrorReason::CommandDisabled, "the host does not undo the person's steps"));
@@ -2763,6 +2799,7 @@ impl Kit {
                                 mode: source.mode.clone(),
                                 grid_view: source.grid_view.clone(),
                                 outputs: Default::default(),
+                                foreign: source.foreign,
                             },
                             before,
                         ))

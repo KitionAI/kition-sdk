@@ -196,6 +196,17 @@ fn request_error(kit: &'static KitDefinition, error: ClientError) -> KitError {
     error
 }
 
+/// A grant the host's own files refused a kit, as the kit's error with its reason.
+fn granted_error(error: &kition_kit_host::files::FileError) -> KitError {
+    let error = file_error(error);
+    KitError::Kit {
+        reason: error.reason(),
+        message: error.data.as_ref().and_then(|data| data["detail"].as_str()).unwrap_or(&error.message).to_owned(),
+        errors: Vec::new(),
+        step: None,
+    }
+}
+
 /// Notes that a request on a document failed with `error`, for the check of a write that asked
 /// ([`crate::tools::guard::request_failed`]).
 fn note_failed(error: &KitError) {
@@ -905,10 +916,31 @@ impl KitManager {
     }
 
     /// A Kit Process Protocol request to the kit's headless executable that names no document (or names
-    /// it in `params`): `model.open`, `model.export`, `model.save`.
+    /// it in `params`): `model.export`, `model.save`.
     pub(crate) async fn headless_request(&self, caller: Caller, kit: &'static KitDefinition, method: &str, params: Value) -> Result<Value, KitError> {
         let running = self.running_for(kit, &params).await?;
         running.request(caller, method, params).await.map_err(|error| KitError::from_client(kit, error))
+    }
+
+    /// `model.open` of a draft of the workspace file `path`, with a handle to read that file by as it is
+    /// now: the kit keeps the file's rules in the draft, and when the draft is written over it. The
+    /// handle writes nothing. None goes with it when the file is gone: a merge writes nothing then.
+    pub(crate) async fn open_draft_state(
+        &self,
+        caller: Caller,
+        kit: &'static KitDefinition,
+        path: &str,
+        mut params: Value,
+    ) -> Result<Value, KitError> {
+        let running = self.running(kit).await?;
+        let file = self.resolve(path)?;
+        if file.is_file()
+            && let Some(relative) = self.relative(&file)
+        {
+            let granted = running.files.document(&relative, true, false).map_err(|error| granted_error(&error))?;
+            params["file"] = Value::String(granted.handle);
+        }
+        running.request(caller, "model.open", params).await.map_err(|error| KitError::from_client(kit, error))
     }
 
     /// What the open headless document `document_id` read of the document data of `path` this
@@ -1396,15 +1428,7 @@ impl KitManager {
             absolute = self.resolve_in(path, own)?;
         }
         let relative = self.relative(&absolute).ok_or_else(|| KitError::NotAllowed(format!("`{path}` is outside the workspace")))?;
-        running.files.document(&relative, false, own).map_err(|error| {
-            let error = file_error(&error);
-            KitError::Kit {
-                reason: error.reason(),
-                message: error.data.as_ref().and_then(|data| data["detail"].as_str()).unwrap_or(&error.message).to_owned(),
-                errors: Vec::new(),
-                step: None,
-            }
-        })
+        running.files.document(&relative, false, own).map_err(|error| granted_error(&error))
     }
 
     /// `file.open` of the file of `handle`, remembered as that document's file.
@@ -2260,17 +2284,7 @@ impl KitManager {
                 step: None,
             });
         }
-        let granted = |stat: Result<FileStat, kition_kit_host::files::FileError>| {
-            stat.map(|stat| stat.handle).map_err(|error| {
-                let error = file_error(&error);
-                KitError::Kit {
-                    reason: error.reason(),
-                    message: error.data.as_ref().and_then(|data| data["detail"].as_str()).unwrap_or(&error.message).to_owned(),
-                    errors: Vec::new(),
-                    step: None,
-                }
-            })
-        };
+        let granted = |stat: Result<FileStat, kition_kit_host::files::FileError>| stat.map(|stat| stat.handle).map_err(|error| granted_error(&error));
         let assets = match request.assets.as_deref() {
             Some(assets) => Some(granted(running.files.document(&inside(assets)?, true, false))?),
             None => None,

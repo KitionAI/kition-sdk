@@ -1445,6 +1445,35 @@ fn a_kdm_state_under_a_files_name_never_stands_in_for_the_file() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// regressions/issue-draft-over-anothers-file: a KDM state that comes with a handle on the file it is a
+/// draft of opens through the kit's `model_open_draft`, which reads that file as it is. It is still no
+/// document of the file.
+#[test]
+fn a_draft_opens_with_the_file_it_is_of() {
+    let _turn = lent_turn();
+    use kition_kit::session::KitSessionDocument as _;
+
+    let root = workspace("draft-of-a-file");
+    std::fs::write(root.join("ideas.notes"), "first").unwrap();
+    std::fs::write(root.join("theirs.notes"), "foreign first").unwrap();
+    let mut kit = Headless::<notes::NotesDocument>::with_kdm_state_port(notes_kit());
+    let folder = serve(&mut kit, &root);
+    let draft = <notes::NotesDocument as KitDocument>::create("ideas.notes", 1, 1).unwrap();
+    let snapshot = base64::encode(&draft.session().snapshot().unwrap());
+
+    let ours = json!({ "name": "ideas.notes", "snapshot": snapshot, "file": folder.file("ideas.notes").unwrap() });
+    let opened = kit.model("model.open", ours).unwrap();
+    let id = opened["documentId"].as_str().unwrap().to_owned();
+    assert_eq!(kit.save(&id, None, None).unwrap_err().code, ErrorReason::IoError.code(), "a draft of a file is not that file");
+    assert_eq!(std::fs::read(root.join("ideas.notes")).unwrap(), b"first");
+
+    let theirs = json!({ "name": "theirs.notes", "snapshot": snapshot, "file": folder.file("theirs.notes").unwrap() });
+    let refused = kit.model("model.open", theirs).unwrap_err();
+    assert!(refused.data.unwrap()["detail"].as_str().unwrap().contains("another program made this file"));
+    assert!(kit.model("model.open", json!({ "name": "theirs.notes", "snapshot": snapshot })).is_ok(), "a state with no file has none to ask about");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// The agent reads the kit's own description of a command, never its parameter notation.
 #[test]
 fn lists_the_kits_own_command_descriptions() {

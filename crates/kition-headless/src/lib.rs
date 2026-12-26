@@ -349,6 +349,8 @@ struct ModelHooks<D> {
     kdm_state: for<'a> fn(&'a mut D, &'a mut Exchange) -> Result<&'a kition_kit::kdm::KdmState, ModelError>,
     /// [`KdmStatePort::model_open_kdm_state`]; `None` when `D` has no way to open a KDM state.
     open: Option<OpenKdmState<D>>,
+    /// [`KdmStatePort::model_open_draft`], for a KDM state that comes with the file it is a draft of.
+    open_draft: OpenDraft<D>,
     import: fn(&mut D, &[u8]) -> Result<(), String>,
     export: fn(&mut D, &[u8]) -> Result<Vec<u8>, String>,
     /// [`KdmStatePort::model_add_blobs`] and [`KdmStatePort::model_blobs_since`]: the media that
@@ -359,6 +361,9 @@ struct ModelHooks<D> {
 
 /// Opens a document from a KDM state: name, snapshot, blobs.
 type OpenKdmState<D> = fn(&str, &[u8], &[u8]) -> Result<D, String>;
+
+/// Opens the KDM state of a draft: name, what reads the file it is a draft of, snapshot, blobs.
+type OpenDraft<D> = fn(&str, &dyn Fn() -> Result<Vec<u8>, String>, &[u8], &[u8]) -> Result<D, String>;
 
 /// How a [`Headless`] serves the document data a host keeps beside a file (document-data standard
 /// section 5; review fix R2), for a document on a KDM session ([`Headless::with_document_data`]) or
@@ -1225,12 +1230,13 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             return Err(RpcError::new(RpcError::METHOD_NOT_FOUND, format!("{} has no object model", self.kit.id)));
         };
         let (describe, batch, open_kdm_state, import, export) = (hooks.describe, hooks.batch, hooks.open, hooks.import, hooks.export);
+        let open_draft = hooks.open_draft;
         let kdm_state = hooks.kdm_state;
         let (add_blobs, blobs_since) = (hooks.add_blobs, hooks.blobs_since);
         if method == "model.open" {
             let open_kdm_state = open_kdm_state
                 .ok_or_else(|| RpcError::kit_detail(ErrorReason::UnsupportedFormat, "this kit cannot open a document from its KDM state"))?;
-            return self.open_kdm_state(open_kdm_state, &params);
+            return self.open_kdm_state(open_kdm_state, open_draft, &params);
         }
         let id = params.get("documentId").and_then(Value::as_str).ok_or_else(|| RpcError::invalid_params("`documentId` is a string"))?;
         let index = self.position(id)?;
@@ -1458,7 +1464,9 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
 
     /// `model.open`: a document from a KDM state (`snapshot`, `blobs`, base64), with no file. It is
     /// named `name` (a file name in one of the kit's formats) and is never written unless saved.
-    fn open_kdm_state(&mut self, open: OpenKdmState<D>, params: &Value) -> Result<Value, RpcError> {
+    /// `file` is a handle on the file it is a draft of: the engine reads it to keep the file's rules
+    /// ([`KdmStatePort::model_open_draft`]), and the document still has no file.
+    fn open_kdm_state(&mut self, open: OpenKdmState<D>, open_draft: OpenDraft<D>, params: &Value) -> Result<Value, RpcError> {
         let name = params.get("name").and_then(Value::as_str).ok_or_else(|| RpcError::invalid_params("`name` is the document's file name"))?;
         if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
             return Err(RpcError::invalid_params("`name` is a plain file name"));
@@ -1469,7 +1477,15 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         let snapshot = base64_param(params, "snapshot")?.ok_or_else(|| RpcError::invalid_params("`snapshot` is a base64 KDM snapshot"))?;
         let blobs = base64_param(params, "blobs")?.unwrap_or_default();
         self.lend_for(None);
-        let doc = open(name, &snapshot, &blobs).map(hosted).map_err(|message| RpcError::kit_detail(ErrorReason::UnsupportedFormat, message))?;
+        let opened = match params.get("file") {
+            None | Some(Value::Null) => open(name, &snapshot, &blobs),
+            Some(file) => {
+                let file = file.as_str().ok_or_else(|| RpcError::invalid_params("`file` is a handle"))?;
+                let host = self.host()?;
+                open_draft(name, &|| host.read(file).map(|read| read.bytes).map_err(|error| error.to_string()), &snapshot, &blobs)
+            }
+        };
+        let doc = opened.map(hosted).map_err(|message| RpcError::kit_detail(ErrorReason::UnsupportedFormat, message))?;
         let id = self.next;
         self.next += 1;
         let read_only = params.get("readOnly") == Some(&Value::Bool(true));
@@ -1704,6 +1720,7 @@ impl<D: KitDocument + KdmStatePort + Send + 'static> Headless<D> {
             batch: |doc, exchange, request, read_only| exchange.batch(doc, request, read_only),
             kdm_state: |doc, exchange| exchange.kdm_state(doc),
             open: Some(D::model_open_kdm_state),
+            open_draft: D::model_open_draft,
             import: |doc, bytes| doc.model_import(bytes),
             export: |doc, since| doc.model_export(since),
             add_blobs: |doc, blobs| doc.model_add_blobs(blobs),
@@ -1762,6 +1779,7 @@ impl<D: KitSessionDocument + Send + 'static> Headless<D> {
             batch: |doc, _, request, read_only| model::session_batch(doc, request, read_only),
             kdm_state: |doc, _| Ok(doc.session().kdm_state()),
             open: None,
+            open_draft: |_, _, _, _| Err("this kit cannot open a document from its KDM state".into()),
             import: |doc, bytes| KitSessionDocument::import_changes(doc, bytes).map(|_| ()),
             export: |doc, since| kition_kit::session::__export_changes(doc, since),
             add_blobs: |_, blobs| if blobs.is_empty() { Ok(()) } else { Err("this kit's changes carry no blobs".into()) },

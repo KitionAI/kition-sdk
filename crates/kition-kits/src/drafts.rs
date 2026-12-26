@@ -50,7 +50,10 @@
 //! stored, `null` when its manifest does not read; read from the manifest alone, as a list polls it).
 //! A merge that is `stale` says the same in its refusal; one with overwrite names the versions the
 //! person reviewed and is refused as `stale` again when either moved since. Comments committed while
-//! the merge runs are looked for once more just before the file is written. A merge answers the
+//! the merge runs are looked for once more just before the file is written. The kit has the last word on
+//! the file: each KDM state of a draft opens with a handle on the file as it is then (`model.open`
+//! `file`), so a kit that does not write over what another program made refuses an agent's edits in the
+//! draft as in the file, and the merge of a draft made before it could. A merge answers the
 //! versions it left (`versions`: the merged file's SHA-256, and the data's version after it, its own
 //! commit or what it found), so a comparison of a draft it kept whose versions are those shows only
 //! the merge's own changes. A merge refuses while the file's headless document holds work not kept yet
@@ -443,6 +446,8 @@ async fn keep_copy_comments(kits: &KitManager, kit: &'static KitDefinition, path
     replace_part(&folder.dir, COMMENTS, part.to_string().as_bytes()).map_err(|error| io(path, &error))
 }
 
+/// Opens a KDM state of the draft of `path` as a document of its own. The kit is given the file as it
+/// is now, so that what it refuses in the file it refuses here.
 async fn open_kdm_state(
     kits: &KitManager,
     kit: &'static KitDefinition,
@@ -454,7 +459,7 @@ async fn open_kdm_state(
     if let Some(blobs) = blobs.filter(|blobs| !blobs.is_empty()) {
         params["blobs"] = encode(blobs);
     }
-    let opened = kits.headless_request(Caller::Agent, kit, "model.open", params).await?;
+    let opened = kits.open_draft_state(Caller::Agent, kit, path, params).await?;
     opened["documentId"].as_str().map(str::to_owned).ok_or_else(|| KitToolError::new(ErrorCode::Failed, "the kit opened no draft"))
 }
 
