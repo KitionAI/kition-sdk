@@ -279,8 +279,8 @@ An answer in parts is at most 1 GiB of JSON text (sixteen messages): a kit
 answers a longer one with `-32603`, saying so, and hands such a file over as
 its command's output (`file.takeOutput`, section 5.7). A client fails the
 request with `-32603`, and keeps nothing of the answer, at a part longer than
-8 MiB, at an answer longer than 1 GiB, and at parts on a connection without
-the feature.
+8 MiB, at an answer longer than 1 GiB, at a part it cannot read that names the
+request, and at parts on a connection without the feature.
 
 The feature is the connection's, as `time.seconds` is: a kit that grants it
 lists it in that connection's `capabilities.features`, not in its manifest.

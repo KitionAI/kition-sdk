@@ -245,22 +245,31 @@ async fn handle_connection(kit: Arc<Kit>, reader: BoxReader, writer: BoxWriter) 
 }
 
 /// Sends the answer to a request: in parts when it is longer than a message and the client asked
-/// for them. Longer than a message otherwise, the client skips it.
+/// for them, else as [`whole`] has it.
 async fn answer(writer: &Writer, reply: &Response, in_parts: bool) {
     let Ok(frame) = framing::encode(&reply.to_value()) else {
         return;
     };
     let mut writer = writer.lock().await;
-    match answer_parts::split(&frame, framing::MAX_MESSAGE_BYTES).filter(|_| in_parts) {
-        Some(parts) => {
-            for part in parts {
-                let _ = write_frame_async(&mut *writer, &part).await;
-            }
+    if let Some(parts) = answer_parts::split(&frame, framing::MAX_MESSAGE_BYTES).filter(|_| in_parts) {
+        for part in parts {
+            let _ = write_frame_async(&mut *writer, &part).await;
         }
-        None => {
-            let _ = write_frame_async(&mut *writer, &frame).await;
-        }
+        return;
     }
+    let _ = write_frame_async(&mut *writer, &whole(frame, reply, framing::MAX_MESSAGE_BYTES)).await;
+}
+
+/// The `frame` of `reply`, or, when it is longer than a message of `limit` bytes, which the client
+/// skips, the error that says so.
+fn whole(frame: Vec<u8>, reply: &Response, limit: usize) -> Vec<u8> {
+    // The newline at the end is no part of the message.
+    let size = frame.len().saturating_sub(1);
+    if size <= limit {
+        return frame;
+    }
+    let too_long = Response { id: reply.id.clone(), outcome: Err(answer_parts::too_long("the answer", size, limit)) };
+    framing::encode(&too_long.to_value()).unwrap_or_default()
 }
 
 async fn send(writer: &Writer, message: &Value) {
@@ -269,4 +278,22 @@ async fn send(writer: &Writer, message: &Value) {
     };
     let mut writer = writer.lock().await;
     let _ = write_frame_async(&mut *writer, &frame).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An answer that neither a message nor its parts hold ends the request with an error.
+    #[test]
+    fn an_answer_too_long_to_send_is_sent_as_an_error() {
+        let reply = Response { id: Some(7.into()), outcome: Ok(serde_json::json!("a movie")) };
+        let frame = framing::encode(&reply.to_value()).unwrap_or_default();
+        let length = frame.len() - 1;
+        assert_eq!(whole(frame.clone(), &reply, length), frame);
+        let sent = whole(frame, &reply, length - 1);
+        let Ok(Message::Response(sent)) = Message::parse(std::str::from_utf8(&sent).unwrap_or_default()) else { panic!("no answer") };
+        assert_eq!(sent.id, reply.id);
+        assert!(sent.outcome.is_err_and(|error| error.message.contains("a message holds")));
+    }
 }

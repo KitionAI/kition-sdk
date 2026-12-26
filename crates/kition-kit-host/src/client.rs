@@ -13,6 +13,7 @@ use kition_kit_process_protocol::methods::{AnswerPart, CancelRequest, Initialize
 use kition_kit_process_protocol::transport::{BoxReader, BoxWriter};
 use kition_kit_process_protocol::types::{ANSWER_PARTS_FEATURE, AnswerPartParams, Empty, InitializeParams, InitializeResult};
 use kition_kit_process_protocol::{Message, Notification, NotificationMethod, Request, RequestId, RequestMethod, RpcError, answer_parts};
+use serde::Deserialize as _;
 use serde_json::Value;
 use tokio::io::BufReader;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -74,6 +75,22 @@ struct Waiting {
     progress: Option<mpsc::Sender<kition_kit_process_protocol::types::ProgressParams>>,
     /// The text so far of an answer that arrives in parts (`answer.parts`).
     parts: String,
+    /// The request is `kit.initialize`: its answer says whether later ones may come in parts.
+    initializes: bool,
+}
+
+impl Waiting {
+    /// Ends the request with `outcome`. What the kit granted holds from here on, before the next
+    /// message is read.
+    fn end(self, shared: &Shared, outcome: Result<Value, RpcError>) {
+        if self.initializes
+            && let Ok(result) = &outcome
+        {
+            let granted = result["capabilities"]["features"].as_array().is_some_and(|granted| granted.iter().any(|one| one == ANSWER_PARTS_FEATURE));
+            shared.in_parts.store(granted, Ordering::Relaxed);
+        }
+        let _ = self.answer.send(outcome);
+    }
 }
 
 type Pending = Mutex<HashMap<RequestId, Waiting>>;
@@ -214,7 +231,7 @@ impl KitClient {
         let id = RequestId::Number(self.request_ids.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = oneshot::channel();
         let progress = control.as_ref().and_then(|control| control.progress.clone());
-        self.pending().insert(id.clone(), Waiting { answer: tx, progress, parts: String::new() });
+        self.pending().insert(id.clone(), Waiting { answer: tx, progress, parts: String::new(), initializes: method == Initialize::NAME });
         let mut pending = PendingRequest { shared: Arc::clone(&self.shared), id: id.clone(), complete: false };
         let request = Message::Request(Request { id: id.clone(), method: method.to_owned(), params: Some(params) });
         let exchange = async {
@@ -282,7 +299,6 @@ impl KitClient {
             asking.features.push(ANSWER_PARTS_FEATURE.to_owned());
         }
         let mut result = self.call::<Initialize>(&asking).await?;
-        self.shared.in_parts.store(result.capabilities.features.iter().any(own), Ordering::Relaxed);
         if !params.features.iter().any(own) {
             result.capabilities.features.retain(|feature| !own(feature));
         }
@@ -350,7 +366,19 @@ fn take_part(shared: &Shared, part: &AnswerPartParams) {
     }
     let Some(waiting) = pending.remove(&part.id) else { return };
     drop(pending);
-    let _ = waiting.answer.send(refused.map_or_else(|| answer_parts::read(&part.id, &waiting.parts), Err));
+    let outcome = refused.map_or_else(|| answer_parts::read(&part.id, &waiting.parts), Err);
+    waiting.end(shared, outcome);
+}
+
+/// Fails the request that `params`, a part that cannot be read, names: the kit takes it for sent, so
+/// nothing else would end a request without a deadline.
+fn unreadable_part(shared: &Shared, params: &Value, why: &serde_json::Error) {
+    tracing::warn!(target: "kition_kit", "dropped a part of an answer from a kit: {why}");
+    let Ok(id) = serde_json::from_value::<RequestId>(params["id"].clone()) else { return };
+    let waiting = shared.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+    if let Some(waiting) = waiting {
+        waiting.end(shared, Err(RpcError::internal(format!("the kit sent a part of its answer that cannot be read: {why}"))));
+    }
 }
 
 /// Why `part` is not taken when `before` bytes of its answer are here.
@@ -393,14 +421,16 @@ async fn read_loop(
         match Message::parse(&frame) {
             Ok(Message::Response(response)) => {
                 let Some(id) = response.id else { continue };
-                let sender = shared.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
-                if let Some(sender) = sender {
-                    let _ = sender.answer.send(response.outcome);
+                let waiting = shared.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+                if let Some(waiting) = waiting {
+                    waiting.end(&shared, response.outcome);
                 }
             }
             Ok(Message::Notification(notification)) if notification.method == AnswerPart::NAME => {
-                if let Some(Ok(part)) = notification.params.map(serde_json::from_value::<AnswerPartParams>) {
-                    take_part(&shared, &part);
+                let params = notification.params.unwrap_or_default();
+                match AnswerPartParams::deserialize(&params) {
+                    Ok(part) => take_part(&shared, &part),
+                    Err(why) => unreadable_part(&shared, &params, &why),
                 }
             }
             Ok(Message::Notification(notification)) => {
@@ -445,18 +475,44 @@ mod control_tests {
         (Arc::new(KitClient::within(Box::new(reader), Box::new(writer), None, limits)), BufReader::new(peer_reader), peer_writer)
     }
 
-    /// The answer to one request of a kit that sends `parts`, `done` with the last when `whole`.
+    async fn next_request(reader: &mut PeerReader) -> Value {
+        serde_json::from_str(&read_frame_async(reader, &mut Vec::new()).await.unwrap().unwrap()).unwrap()
+    }
+
+    async fn write(writer: &mut PeerWriter, message: Value) {
+        write_frame_async(writer, &framing::encode(&message).unwrap()).await.unwrap();
+    }
+
+    async fn write_part(writer: &mut PeerWriter, params: Value) {
+        write(writer, json!({ "jsonrpc": "2.0", "method": "kit.answerPart", "params": params })).await;
+    }
+
+    /// What a kit that grants `features` answers `kit.initialize`.
+    fn initialized(features: &[&str]) -> Value {
+        let capabilities = json!({ "surfaces": [], "formats": { "open": [], "save": [], "export": [] }, "features": features });
+        json!({ "protocolVersion": 1, "kit": { "id": "kit.fake", "version": "1.0.0" }, "capabilities": capabilities })
+    }
+
+    fn initialize() -> Value {
+        let client = json!({ "name": "test", "version": "1.0.0" });
+        json!({ "protocolVersion": 1, "token": "", "role": "agent", "client": client, "features": [ANSWER_PARTS_FEATURE] })
+    }
+
+    /// The answer to one request of a kit that sends `parts`, `done` with the last when `whole`, after a
+    /// handshake in which it grants them or not.
     async fn answered_in_parts(granted: bool, limits: PartLimits, parts: &[&str], whole: bool) -> Result<Value, ClientError> {
         let (client, mut reader, mut writer) = pair_within(limits);
-        client.shared.in_parts.store(granted, Ordering::Relaxed);
+        let features: &[&str] = if granted { &[ANSWER_PARTS_FEATURE] } else { &[] };
         let peer = async {
-            let request = read_frame_async(&mut reader, &mut Vec::new()).await.unwrap().unwrap();
-            let request: Value = serde_json::from_str(&request).unwrap();
-            assert_eq!(request["id"], 1);
+            let request = next_request(&mut reader).await;
+            write(&mut writer, json!({ "jsonrpc": "2.0", "id": request["id"], "result": initialized(features) })).await;
+        };
+        let (answer, ()) = tokio::join!(client.request(Initialize::NAME, initialize(), Some(Duration::from_secs(2))), peer);
+        answer.unwrap();
+        let peer = async {
+            assert_eq!(next_request(&mut reader).await["id"], 2);
             for (at, text) in parts.iter().enumerate() {
-                let part = json!({ "id": 1, "text": text, "done": whole && at + 1 == parts.len() });
-                let frame = framing::encode(&json!({ "jsonrpc": "2.0", "method": "kit.answerPart", "params": part })).unwrap();
-                write_frame_async(&mut writer, &frame).await.unwrap();
+                write_part(&mut writer, json!({ "id": 2, "text": text, "done": whole && at + 1 == parts.len() })).await;
             }
         };
         let (answer, ()) = tokio::join!(client.request("file.export", json!({}), Some(Duration::from_secs(2))), peer);
@@ -466,7 +522,7 @@ mod control_tests {
 
     #[tokio::test]
     async fn an_answer_in_parts_past_its_limits_or_not_asked_for_fails_at_once() {
-        let text = r#"{"jsonrpc":"2.0","id":1,"result":"movie"}"#;
+        let text = r#"{"jsonrpc":"2.0","id":2,"result":"movie"}"#;
         let limits = PartLimits { part: 20, whole: text.len() };
         let (first, rest) = text.split_at(20);
         let (second, last) = rest.split_at(20);
@@ -482,6 +538,60 @@ mod control_tests {
                 panic!("{says}: the request went on waiting")
             };
             assert!(error.message.contains(says), "{error:?}");
+        }
+    }
+
+    /// However the handshake is sent, what the kit grants in it holds for the connection.
+    #[tokio::test]
+    async fn answers_come_in_parts_after_any_handshake_that_grants_them() {
+        for handshake in ["initialize", "call", "request"] {
+            let (client, mut reader, mut writer) = pair();
+            let peer = async {
+                let request = next_request(&mut reader).await;
+                assert_eq!(request["params"]["features"], json!([ANSWER_PARTS_FEATURE]), "{handshake}");
+                write(&mut writer, json!({ "jsonrpc": "2.0", "id": request["id"], "result": initialized(&[ANSWER_PARTS_FEATURE]) })).await;
+                let mut request = next_request(&mut reader).await;
+                if request["method"] == Initialized::NAME {
+                    request = next_request(&mut reader).await;
+                }
+                let answer = json!({ "jsonrpc": "2.0", "id": request["id"], "result": "movie" }).to_string();
+                let (first, last) = answer.split_at(10);
+                write_part(&mut writer, json!({ "id": request["id"], "text": first, "done": false })).await;
+                write_part(&mut writer, json!({ "id": request["id"], "text": last, "done": true })).await;
+            };
+            let calls = async {
+                let params: InitializeParams = serde_json::from_value(initialize()).unwrap();
+                match handshake {
+                    "initialize" => drop(client.initialize(&params).await.unwrap()),
+                    "call" => drop(client.call::<Initialize>(&params).await.unwrap()),
+                    _ => drop(client.request(Initialize::NAME, initialize(), None).await.unwrap()),
+                }
+                tokio::time::timeout(Duration::from_secs(5), client.request("file.export", json!({}), None)).await.unwrap()
+            };
+            let (answer, ()) = tokio::join!(calls, peer);
+            assert_eq!(answer.unwrap(), "movie", "{handshake}");
+        }
+    }
+
+    /// A part that is none ends the request it names, which has no deadline of its own, and the
+    /// connection goes on.
+    #[tokio::test]
+    async fn a_part_that_cannot_be_read_fails_the_request_it_names() {
+        let (client, mut reader, mut writer) = pair();
+        for (nth, part) in [json!({ "text": "{" }), json!({ "text": 5, "done": true }), json!({ "done": "yes" })].into_iter().enumerate() {
+            let peer = async {
+                let id = next_request(&mut reader).await["id"].clone();
+                // One that names no request ends none.
+                write_part(&mut writer, json!({ "id": { "of": id }, "text": "", "done": true })).await;
+                let mut part = part;
+                part["id"] = id;
+                write_part(&mut writer, part).await;
+            };
+            let request = tokio::time::timeout(Duration::from_secs(5), client.request("file.export", json!({}), None));
+            let (answer, ()) = tokio::join!(request, peer);
+            let Err(ClientError::Rpc(error)) = answer.expect("the request went on waiting") else { panic!("part {nth} was taken") };
+            assert!(error.message.contains("cannot be read"), "{error:?}");
+            assert!(client.pending().is_empty() && !client.is_closed());
         }
     }
 

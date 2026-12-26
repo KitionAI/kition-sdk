@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-large-movie-in-one-message
 feature: sdk.agent.export-outputs
 intent: >-
-  An agent exports a movie of more than 48 MB from a kit that answers it in `data`, as five kits do. In base64 it is longer than a message (64 MiB) and the export failed, or waited for ever before that. The kit's server sends an answer longer than a message in parts to a client that asked for `answer.parts`, Kition's client puts it together, and the file written is byte for byte the kit's. No kit has to change for it, whatever it named the member. An answer in parts is at most 1 GiB, a part 8 MiB: past either, or on a connection that did not ask for parts, the request fails at once and what came is let go.
+  An agent exports a movie of more than 48 MB from a kit that answers it in `data`, as five kits do. In base64 it is longer than a message (64 MiB) and the export failed, or waited for ever before that. The kit's server sends an answer longer than a message in parts to a client that asked for `answer.parts`, Kition's client puts it together, and the file written is byte for byte the kit's. No kit has to change for it, whatever it named the member. An answer in parts is at most 1 GiB, a part 8 MiB: past either, or on a connection whose handshake granted no parts, the request fails at once and what came is let go; so it does at a part that cannot be read, and an answer neither a message nor its parts hold comes as an error.
 layer: gate
 dimension: ai
 source: { kind: probe, from: "a review of the kits that export movies: five answer the whole movie in one message", license: owned }
@@ -13,6 +13,9 @@ steps:
   - cargo-test: { package: kition-kit-server, filter: an_answer_longer_than_a_message_comes_in_parts_when_the_client_asked }
   - cargo-test: { package: kition-kit-process-protocol, filter: "answer_parts::tests::" }
   - cargo-test: { package: kition-kit-host, filter: "client::control_tests::an_answer_in_parts_past_its_limits_or_not_asked_for_fails_at_once" }
+  - cargo-test: { package: kition-kit-host, filter: "client::control_tests::answers_come_in_parts_after_any_handshake_that_grants_them" }
+  - cargo-test: { package: kition-kit-host, filter: "client::control_tests::a_part_that_cannot_be_read_fails_the_request_it_names" }
+  - cargo-test: { package: kition-kit-mock, filter: "tests::an_answer_too_long_to_send_is_sent_as_an_error" }
 expected:
   - { actual: "out:cargo-test", compare: exit, value: 0 }
 since: "2026-12-26"

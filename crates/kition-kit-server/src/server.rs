@@ -372,12 +372,8 @@ fn within_limit(frame: Vec<u8>, limit: usize, requests: &Mutex<HostRequests>) ->
         method: Option<String>,
     }
     let Envelope { id, method } = serde_json::from_slice(&frame).ok()?;
-    let error = RpcError::internal(format!(
-        "{} is {} MB and a message holds {} MB: a kit hands a large file over in parts, as its command's `outputs` (file.takeOutput)",
-        method.as_deref().map_or_else(|| "the answer".to_owned(), |method| format!("`{method}`")),
-        size.div_ceil(1024 * 1024),
-        limit / (1024 * 1024)
-    ));
+    let what = method.as_deref().map_or_else(|| "the answer".to_owned(), |method| format!("`{method}`"));
+    let error = answer_parts::too_long(&what, size, limit);
     match (method, id) {
         (None, id) => framing::encode(&reply::error_response(id.as_ref(), &error)).ok(),
         (Some(_), Some(RequestId::Number(id))) => {
