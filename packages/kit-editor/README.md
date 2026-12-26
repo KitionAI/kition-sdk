@@ -214,6 +214,11 @@ the engine's own.
   ran: `'answer'` reads the answer's `damage` (`{ x0, y0, x1, y1 }`, the empty area at the origin
   for none), or a function of the answer gives the area; an answer naming none repaints the
   `damage` given before the run.
+- **A value under the hand is one step.** A dialog's preview or a drag shows each value by running
+  its command in place of the last one: `run(command, params, null, { replaces: live })`, with one
+  `live: KitLiveStep = { revision: null }` for the whole gesture. The engine takes the last step
+  back and runs the command in one turn, so no scroll or panel draws the document without either,
+  and never takes back a step somebody made since.
 - **Submenus of other controls.** A `SubMenu` in a `ContextMenu` may hold a `ColorGrid` (a
   Colour submenu): a swatch's click picks it and closes the menu, and the keyboard opening the
   submenu (Right, Enter, Space) moves to the first swatch.

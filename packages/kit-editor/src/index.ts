@@ -148,7 +148,7 @@ export { catalogMenuTree, type CatalogMenu, type CatalogNode } from './catalogMe
 export type { MenuRow } from './uiCatalog'
 export { KitCanvas, type KitCanvasHandle, type KitCanvasView, type KitEdgePast, type KitEdgeScroll, type KitWheelPan } from './engine/KitCanvas'
 export { canvasColor, useEngineBackdrop, type EngineBackdropOptions } from './engine/backdrop'
-export { KitEngine, type KitEngineInfo, type KitEngineSchema, type KitFonts } from './engine/kitEngine'
+export { KitEngine, type KitEngineInfo, type KitEngineSchema, type KitFonts, type KitLiveStep } from './engine/kitEngine'
 export { useEngineTools, type EngineToolAnswers, type EngineToolCaret, type EngineToolChoice, type EngineToolInfo, type EngineToolResponse } from './engine/engineTools'
 export { MAX_CLICKS, WHEEL_NOTCH_ZOOM, defaultWheelZoom, wheelNotches, type KitWheelZoom } from './engine/KitCanvas'
 export {

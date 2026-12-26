@@ -91,6 +91,20 @@ export type KitAgentState = { state: string | null }
  */
 export type KitAgentStep = { state: KitAgentState; set: KitCallContext | null }
 
+/**
+ * The step an edit under way has in the person's history: a dialog's preview, a box under the hand,
+ * a slider. Its next value is a run with `KitRunOptions.replaces`, which takes the step back and
+ * runs the command in one turn of the engine: nobody (a scroll, a panel) reads the document as it
+ * is between the two. `revision` is the document's as the step left it, `null` while there is none;
+ * each run sets it, `null` when the command changed nothing, so start with `null` and run one value
+ * at a time. A step somebody edited after is no longer taken back: it stays, and the run adds one.
+ */
+export type KitLiveStep = {
+  revision: number | null
+  /** The command that takes it back, `edit.undo` by default. It is part of the run and not the person's Undo, so a host that denies them Undo does not stop it. */
+  takeBack?: string
+}
+
 /** What `modelChanges` answers: the change set and the version now, or no change set and why. */
 export type KitModelChanges = { changes: StateDiff; version: string } | { changes: null; unavailable: string; version: string }
 
@@ -107,7 +121,7 @@ export type KitEngineKdmState = { stored: KitModuleKdmState | null; follow: bool
 export type KitEngineRequest =
   | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; kdmState?: KitEngineKdmState | null; readOnly?: boolean; canComment?: boolean; commentName?: string; lendsFonts?: boolean; resources?: string | null }
   | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; readOnly?: boolean; lendsFonts?: boolean; resources?: string | null; creation?: KitModuleCreation }
-  | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null }; published?: boolean; revision?: number }
+  | { method: 'execute'; command: string; params: Record<string, unknown>; origin?: Origin; agent?: { state: string | null; set: KitCallContext | null }; published?: boolean; revision?: number; replaces?: { revision: number | null; takeBack: string } }
   | { method: 'render'; x: number; y: number; scale: number; width: number; height: number }
   | { method: 'renderArea'; x0: number; y0: number; x1: number; y1: number; width: number; height: number }
   | { method: 'commands' }
@@ -393,11 +407,17 @@ export class KitEngine {
    * (`executeAs`); with `agent`, in the agent's own editor state (`KitAgentStep`), which it
    * updates. `published`: the parameters are in the form the kit's tools list; `revision`: the one
    * the document must be at (`KitRunOptions`).
+   * `replaces`: the live step the run takes the place of, which it updates (`KitLiveStep`).
    */
-  async execute(command: string, params: Record<string, unknown> = {}, origin?: Origin, agent?: KitAgentStep, published?: boolean, revision?: number) {
-    const request: KitEngineRequest = { method: 'execute', command, params, ...(origin ? { origin } : {}), ...(agent ? { agent: { state: agent.state.state, set: agent.set } } : {}), ...(published ? { published: true } : {}), ...(revision !== undefined ? { revision } : {}) }
+  async execute(command: string, params: Record<string, unknown> = {}, origin?: Origin, agent?: KitAgentStep, published?: boolean, revision?: number, replaces?: KitLiveStep) {
+    const request: KitEngineRequest = { method: 'execute', command, params, ...(origin ? { origin } : {}), ...(agent ? { agent: { state: agent.state.state, set: agent.set } } : {}), ...(published ? { published: true } : {}), ...(revision !== undefined ? { revision } : {}), ...(replaces ? { replaces: { revision: replaces.revision, takeBack: replaces.takeBack ?? 'edit.undo' } } : {}) }
     // `null` when nothing `info` holds changed (a read): the info the page has stays.
-    const { result, info, state, closed } = (await this.call(request)) as { result: string; info: KitEngineInfo | null; state?: string | null; closed?: boolean }
+    const { result, info, state, closed, step } = (await this.call(request).catch(async (error: unknown) => {
+      // The step it was to replace is gone all the same.
+      if (replaces && (await this.refreshInfo().catch(() => this.info)).revision !== replaces.revision) replaces.revision = null
+      throw error
+    })) as { result: string; info: KitEngineInfo | null; state?: string | null; closed?: boolean; step?: number | null }
+    if (replaces) replaces.revision = step ?? null
     if (closed) {
       this.closed = true
       this.info = CLOSED_INFO
