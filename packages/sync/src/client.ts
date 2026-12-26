@@ -249,7 +249,7 @@ export class SyncClient {
    * `seq` until `more` is `false`, combining every page's `changes` into the one result this
    * resolves with. `presence` and `role` are from the last page. A change another member makes
    * meanwhile arrives live before the pages it follows: it is held back, and is the last of `changes`.
-   * A document in use hears it all the same once the server answered nothing for `LIVE_HOLD_MS`.
+   * A document in use hears it all the same (`onChanges`) once the server answered nothing for `LIVE_HOLD_MS`.
    *
    * A join with `since: null` (a client with no KDM state yet) may start from a shallow snapshot
    * (protocol 1.8): `start` (else the client's `start` option) asks for one. The result then says
@@ -277,14 +277,18 @@ export class SyncClient {
     }
   }
 
-  /** Holds `docId`'s live changes back for a catch-up; `limited`, for `LIVE_HOLD_MS` from the first of them and from each page. */
+  /** Holds `docId`'s live changes back for a catch-up; `limited`, for `LIVE_HOLD_MS` from the first of them and from each page while somebody hears them. */
   private holdLive(docId: string, limited: boolean): CatchUp {
     const catchUp: CatchUp = {
       live: [],
       wait: () => {
         if (!limited || !catchUp.live.length) return
         if (catchUp.timer !== undefined) this.timers.clearTimeout(catchUp.timer)
-        catchUp.timer = this.timers.setTimeout(() => this.letGo(docId, catchUp, true), LIVE_HOLD_MS)
+        catchUp.timer = this.timers.setTimeout(() => {
+          catchUp.timer = undefined
+          if (this.heard(docId)) this.letGo(docId, catchUp, true)
+          else catchUp.wait()
+        }, LIVE_HOLD_MS)
       },
     }
     const catchUps = this.catchUps.get(docId) ?? new Set()
@@ -292,7 +296,7 @@ export class SyncClient {
     return catchUp
   }
 
-  /** `catchUp` holds nothing back any more; `handOn`: its live changes are handed on, unless another catch-up holds them too. */
+  /** `catchUp` holds nothing back any more; `handOn`: its live changes are handed on, unless another catch-up holds them too. With nobody to hear them they do not count as received. */
   private letGo(docId: string, catchUp: CatchUp, handOn: boolean): void {
     if (catchUp.timer !== undefined) this.timers.clearTimeout(catchUp.timer)
     const catchUps = this.catchUps.get(docId)
@@ -300,7 +304,7 @@ export class SyncClient {
     const live = catchUp.live.splice(0)
     if (!catchUps.size) this.catchUps.delete(docId)
     if (!handOn) return
-    if (!catchUps.size) for (const notice of live) this.handOn(docId, notice)
+    if (!catchUps.size && this.heard(docId)) for (const notice of live) this.handOn(docId, notice)
     // Another one holds them from here on, also those from before it began.
     for (const other of catchUps) {
       other.live.unshift(...live.filter((notice) => !other.live.includes(notice)))
@@ -826,6 +830,11 @@ export class SyncClient {
       const docId = params.docId as string
       for (const listener of this.presenceListeners.get(docId) ?? []) listener(params.peers as Presence[])
     }
+  }
+
+  /** Whether anybody listens to `docId`'s changes. */
+  private heard(docId: string): boolean {
+    return Boolean(this.changesListeners.get(docId)?.size)
   }
 
   private emitChanges(docId: string, notice: ChangeNotice): void {

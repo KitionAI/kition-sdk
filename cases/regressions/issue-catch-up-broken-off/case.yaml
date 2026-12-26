@@ -5,7 +5,8 @@ intent: >-
   When the connection dropped during a catch-up, the client asked next time from the newest change
   it had heard, so the changes between never arrived, and a live change reached the document before
   the ones it follows. The client asks from the last change up to which it has every one, and hands
-  changes on in order.
+  changes on in order. A change nobody listened for when the wait for a catch-up was over does not
+  count as received either.
 layer: gate
 dimension: data-safety
 source: { kind: probe, from: review before the launch 2026-12-25, license: owned }

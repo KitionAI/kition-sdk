@@ -27,13 +27,15 @@ async function room() {
   await a.createRoom(DOC, new Uint8Array(), 'Note', 'kit.note')
   await a.join(DOC, null)
   const heard: number[] = []
-  b.onChanges(DOC, ({ changes }) => heard.push(changes[0]))
+  const deafen = b.onChanges(DOC, ({ changes }) => heard.push(changes[0]))
   let made = 0
   return {
     server,
     a,
     b,
     heard,
+    /** Bo's listener is gone. */
+    deafen,
     change: async (count: number) => {
       for (let n = 0; n < count; n += 1) await a.push(DOC, new Uint8Array([(made += 1)]))
     },
@@ -231,6 +233,54 @@ describe('SyncClient catching up', () => {
     await drop()
     reconnect()
     await vi.waitFor(() => expect(joins().at(-1)).toBe(66))
+  })
+
+  it('counts no change as received that nobody listened for', async () => {
+    for (const ends of ['drops', 'is refused'] as const) {
+      const { server, b, heard, deafen, change, drop, reconnect, holdJoin, waited, joins } = await room()
+      await b.join(DOC, null)
+      await change(1)
+      await vi.waitFor(() => expect(heard).toEqual([1]))
+      // Joined again, to listen once that is answered.
+      deafen()
+      const page = holdJoin(1)
+      const joined = b.join(DOC).catch((error: unknown) => error)
+      await page.reached
+      await change(1)
+      await settled()
+      waited()
+      const stored = server.rooms.get(DOC)!
+      if (ends === 'drops') {
+        await drop()
+        b.leave(DOC)
+      } else server.rooms.delete(DOC)
+      page.release()
+      expect(await joined, ends).toBeInstanceOf(Error)
+      server.rooms.set(DOC, stored)
+      if (ends === 'drops') reconnect()
+      await vi.waitFor(() => expect(b.state).toBe('online'))
+      const again = await b.join(DOC)
+      expect(joins().at(-1), ends).toBe(1)
+      expect(again.changes.map((bytes) => bytes[0]), ends).toEqual([2])
+    }
+  })
+
+  it('hands on what a join held once somebody listens, though nobody did when its time was over', async () => {
+    const { b, heard, deafen, change, holdJoin, waited } = await room()
+    await b.join(DOC, null)
+    deafen()
+    const page = holdJoin(0)
+    const joined = b.join(DOC)
+    await page.reached
+    await change(1)
+    await settled()
+    waited()
+    b.onChanges(DOC, ({ changes }) => heard.push(changes[0]))
+    expect(heard).toEqual([])
+    waited()
+    expect(heard).toEqual([1])
+    page.release()
+    await joined
   })
 
   it('hands on what a join held that is over, also when another one began after it', async () => {
