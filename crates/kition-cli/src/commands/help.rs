@@ -276,7 +276,8 @@ its lockfile.
                          an editor package folder (index.html, kit.json) or a kit repository
                          with its editor built in web/dist/
   --unified, --drafts, --guard, --require-basis, --kit, --kits-dir, --sandbox,
-  --no-system-fonts, --index, --no-install, --call-timeout-secs, --idle-timeout-secs, --memory-limit-mib
+  --fonts, --no-system-fonts, --index, --no-install, --call-timeout-secs, --idle-timeout-secs,
+  --memory-limit-mib
                          as kition mcp takes them (kition mcp --help)
 
 kition gateway url prints such an address for the gateway already serving the folder; --review

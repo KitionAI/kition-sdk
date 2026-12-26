@@ -50,6 +50,7 @@ ureq = { version = "3", default-features = false, features = ["rustls", "socks-p
 url = { version = "2", optional = true }
 
 [dev-dependencies]
+kition-fontbook = { path = "../kition-fontbook", features = ["testing"] }
 kition-package = { path = "../kition-package" }
 jsonschema = { version = "0.58", default-features = false }
 
