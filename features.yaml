@@ -2388,6 +2388,7 @@ features:
       - regressions/issue-viewer-shell-edits
       - regressions/issue-agent-draft-only
       - regressions/issue-embed-failed-run
+      - regressions/issue-embed-agent-seconds
     since: "2026-12-01"
   - id: sdk.host.original-files
     title: A person's file is kept as it was before Kition writes over it

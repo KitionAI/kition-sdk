@@ -93,6 +93,9 @@ export type AgentErrorCode =
 
 const CODES: ReadonlySet<string> = new Set<AgentErrorCode>(['invalid-op', 'not-found', 'invalid-value', 'read-only', 'command-failed', 'invalid-params', 'not-open', 'draft-required', 'unknown-command', 'not-allowed', 'unsupported', 'unavailable', 'conflict', 'failed'])
 
+/** An agent speaks seconds where a kit stores ticks: the editor converts (Kit UI protocol section 2, `times`). */
+const TIMES = { times: 'seconds' } as const
+
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
 const PREVIEW_SIZE = 1024
 const MAX_COMMANDS = 40
@@ -396,7 +399,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
   async function load(connection: KitConnection, draft: boolean, entries: Args[]) {
     try {
       const schema = await host.schema?.()
-      const answer = await connection.model.batch({ origin, ops: [], load: entries, ...(draft ? { draft: true } : {}), ...(schema ? { schema } : {}) })
+      const answer = await connection.model.batch({ ...TIMES, origin, ops: [], load: entries, ...(draft ? { draft: true } : {}), ...(schema ? { schema } : {}) })
       return answer.loaded
     } catch (error) {
       throw fromKit(error, '')
@@ -415,7 +418,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       ...(op.params === undefined ? {} : { params: op.params as Args }),
       ...(Object.keys(context).length ? { context } : {}),
     }
-    const answer = await connection.ai.run([step], false).catch((error) => {
+    const answer = await connection.ai.run([step], false, TIMES).catch((error) => {
       const failure = fromKit(error, '', 'command-failed')
       throw new ToolError(failure.code, failure.message, 0)
     })
@@ -443,7 +446,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
         draft = false
       }
       // The document says its draft too, for the host: the answer says it once.
-      const { draft: _said, ...document } = await connection.ai.inspect({ ...(draft ? { draft: true } : {}),
+      const { draft: _said, ...document } = await connection.ai.inspect({ ...TIMES, ...(draft ? { draft: true } : {}),
         ...(args.context ? { context: args.context as AiStep['context'] } : {}),
         ...(args.part == null ? {} : { part: args.part as number }),
       }).catch((error) => Promise.reject(fromKit(error, '')))
@@ -454,7 +457,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
     async commands(args) {
       checkPath(args)
       const query = String(args.query ?? '')
-      const catalogue = await (await host.opened()).ai.commands(query).catch((error) => Promise.reject(fromKit(error, '')))
+      const catalogue = await (await host.opened()).ai.commands(query, TIMES).catch((error) => Promise.reject(fromKit(error, '')))
       const found = host.editable() ? catalogue : catalogue.filter(readingCommand)
       const listed = found.slice(0, MAX_COMMANDS)
       const summary = found.length > listed.length ? `${found.length} commands match \`${query}\`; showing ${listed.length}. Use more specific keywords.` : `${found.length} commands match \`${query}\``
@@ -470,7 +473,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       if (!editable) await requireReads(connection, steps.map((step) => step.command))
       if (editable && editsDraft(args)) {
         await draftEditor(connection)
-        const answer = await connection.ai.run(steps, false, { draft: true }).catch((error) => Promise.reject(failedRun(error, 'on the draft: ', steps.length)))
+        const answer = await connection.ai.run(steps, false, { ...TIMES, draft: true }).catch((error) => Promise.reject(failedRun(error, 'on the draft: ', steps.length)))
         return {
           summary: `Ran ${answer.completed.length} commands on your draft of \`${path}\`; the document is unchanged until the person merges the draft. Call ${name('draft_ready')} when it is done.`,
           output: { ...answer, live: true, ...(await draftSaid(connection, true)) },
@@ -478,7 +481,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
         }
       }
       const save = editable && args.save !== false
-      const answer = await connection.ai.run(steps, save).catch((error) => Promise.reject(failedRun(error, 'in the page\'s editor: ', steps.length)))
+      const answer = await connection.ai.run(steps, save, TIMES).catch((error) => Promise.reject(failedRun(error, 'in the page\'s editor: ', steps.length)))
       return { summary: `Ran ${answer.completed.length} commands on \`${path}\` in the page's editor (${answer.saved ? 'saved' : 'not saved'}).`, output: { ...answer, live: true }, previews: await preview(connection, false, path) }
     },
     async draft_ready(args) {
@@ -563,7 +566,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       let answer
       try {
         const schema = await host.schema?.()
-        answer = await connection.model.batch({ origin, ops, load: loads, ...(draft ? { draft: true } : {}), ...(schema ? { schema } : {}) })
+        answer = await connection.model.batch({ ...TIMES, origin, ops, load: loads, ...(draft ? { draft: true } : {}), ...(schema ? { schema } : {}) })
       } catch (error) {
         const failure = fromKit(error, '')
         throw failure.index !== null ? new ToolError(failure.code, `op ${failure.index}: ${failure.message}`, failure.index) : failure
@@ -584,7 +587,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       let draft = wantsDraft(args) && connection.capabilities.includes('draft') && (await draftState(connection)).state !== 'none'
       if (explicit && !draft) throw new ToolError('draft-required', `\`${path}\` has no draft yet: edit it with \`draft: true\` first.`)
       if (args.draft === false) draft = false
-      const diagnostics = await connection.check(draft ? { draft: true } : undefined).catch((error) => Promise.reject(fromKit(error, '')))
+      const diagnostics = await connection.check({ ...TIMES, ...(draft ? { draft: true } : {}) }).catch((error) => Promise.reject(fromKit(error, '')))
       return { summary: diagnosticsSummary(draft ? `your draft of \`${path}\`` : `\`${path}\``, diagnostics), output: { diagnostics, ...(await draftSaid(connection, draft)) } }
     },
   }

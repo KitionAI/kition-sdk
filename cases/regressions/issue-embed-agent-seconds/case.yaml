@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-embed-agent-seconds
+feature: sdk.embed.viewer
+intent: >-
+  The agent of an embedding page writes and reads every time in seconds, as its tools say and as
+  every other agent of Kition does: the port asks the editor for it on its runs, reads, batches,
+  checks and command lists, on the document and on the draft, while the page's own calls keep the
+  kit's ticks.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/agent.test.ts, -t, 'speaks seconds to the editor for the agent''s runs, reads, batches and checks'] }
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

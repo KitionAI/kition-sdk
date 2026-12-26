@@ -113,7 +113,7 @@ describe('KitEmbed 1.3', () => {
     const run = vi.spyOn(kit.last().connection.ai, 'run')
     const steps = [{ command: 'note.append', params: { text: '!' } }]
     expect((await call(opened.agentPort({ draft: false }), 'note_run', { path: 'Notes.note', steps, origin: 'system', originLabel: 'emailsync' })).isError).toBe(false)
-    expect(run.mock.calls).toEqual([[steps, true]])
+    expect(run.mock.calls).toEqual([[steps, true, { times: 'seconds' }]])
   })
 
   it('refuses an argument a tool does not take, names the ones it takes, and runs nothing (KitAgent A1a)', async () => {
@@ -138,7 +138,7 @@ describe('KitEmbed 1.3', () => {
     // The context and the part a call reads the document in are its own arguments, and listed.
     const inspect = vi.spyOn(kit.last().connection.ai, 'inspect')
     expect((await call(port, 'note_inspect', { path: 'Notes.note', preview: false, part: 2, context: { time: 1 } })).isError).toBe(false)
-    expect(inspect).toHaveBeenCalledWith({ part: 2, context: { time: 1 } })
+    expect(inspect).toHaveBeenCalledWith({ times: 'seconds', part: 2, context: { time: 1 } })
   })
 
   it('has no tool that merges or discards, and refuses a merge with no draft', async () => {
@@ -180,6 +180,38 @@ describe('KitEmbed 1.3', () => {
     const failing = await call(port, 'note_run', { path: 'Notes.note', steps: [{ command: 'note.nothing' }] })
     expect(failing.structuredContent.error.code).toBe('command-failed')
     expect((await call(port, 'note_run', { path: 'Notes.note', steps: [] })).structuredContent.error.code).toBe('invalid-params')
+  })
+
+  it("speaks seconds to the editor for the agent's runs, reads, batches and checks, on the document and on the draft (the page's own calls stay the kit's)", async () => {
+    const { editor, kit } = setUp({}, ['ai', 'kdm-state', 'draft', 'draft-model', 'model', 'check'])
+    const opened = await editor
+    await opened.ready()
+    const { connection } = kit.last()
+    const [run, inspect, commands, check, batch] = [vi.spyOn(connection.ai, 'run'), vi.spyOn(connection.ai, 'inspect'), vi.spyOn(connection.ai, 'commands'), vi.spyOn(connection, 'check'), vi.spyOn(connection.model, 'batch')]
+    const path = 'Notes.note'
+    const steps = [{ command: 'note.append', params: { text: '!' } }]
+    for (const draft of [false, true]) {
+      const spoken = { times: 'seconds', ...(draft ? { draft: true } : {}) }
+      const port = opened.agentPort({ draft })
+      await call(port, 'note_run', { path, steps })
+      await call(port, 'note_inspect', { path, preview: false })
+      await call(port, 'note_check', { path })
+      await call(port, 'note_commands', { path, query: 'note' })
+      expect(run.mock.lastCall![2]).toEqual(spoken)
+      expect(inspect.mock.lastCall![0]).toEqual(spoken)
+      expect(check.mock.lastCall![0]).toEqual(spoken)
+      expect(commands.mock.lastCall).toEqual(['note', { times: 'seconds' }])
+      await call(port, 'note_query', { path })
+      expect(batch.mock.lastCall![0]).toMatchObject({ ops: [], ...spoken })
+      await call(port, 'note_batch', { path, ops: [{ op: 'text.set', target: 'root', field: 'body', value: 'A' }] })
+      expect(batch.mock.lastCall![0]).toMatchObject({ ops: [{ op: 'text.set' }], ...spoken })
+    }
+    await opened.commands.run('note.append', { text: '?' })
+    expect(run.mock.lastCall).toHaveLength(2)
+    await opened.check()
+    expect(check.mock.lastCall![0]).toBeUndefined()
+    await opened.commands.list('note')
+    expect(commands.mock.lastCall).toEqual(['note'])
   })
 
   it('answers a failed run with its step, what was taken back and what stayed, as every agent tool does', async () => {
@@ -301,10 +333,10 @@ describe('KitEmbed 1.3', () => {
     }
     const ran = await call(port, 'note_run', { path, steps: [step], draft: true, save: true })
     expect(ran.structuredContent).toMatchObject({ completed: [{ command: read.id, changed: false, result }], saved: false })
-    expect(run).toHaveBeenCalledWith([step], false)
+    expect(run).toHaveBeenCalledWith([step], false, { times: 'seconds' })
     const batch = await call(port, 'note_batch', { path, ops: [{ op: 'command', id: read.id, ref: '$note', on: [result.id], at: { time: 0 }, params: step.params }], load: [{ target: '$note' }] })
     expect(batch.structuredContent).toMatchObject({ results: [result], loaded: [{ fields: { body: result.text } }], refs: { $note: result.id }, saved: false })
-    expect(run).toHaveBeenLastCalledWith([{ ...step, context: { on: [result.id], time: 0 } }], false)
+    expect(run).toHaveBeenLastCalledWith([{ ...step, context: { on: [result.id], time: 0 } }], false, { times: 'seconds' })
     expect(note.batches.every((batch) => (batch.ops as unknown[]).length === 0)).toBe(true)
     run.mockClear()
     for (const id of ['note.append', 'note.legacy', 'file.hidden', 'edit.undo', 'file.unknown']) {
