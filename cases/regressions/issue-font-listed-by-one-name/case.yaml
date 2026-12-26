@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-font-listed-by-one-name
+feature: sdk.engine.lent-fonts
+intent: >-
+  A font family is in the host's list (`fonts.list`, `host/listFonts`) by every name its font gives it, so
+  a kit that asks the list whether a font is there gets the answer `fonts.match` gives. The list held the
+  first name in another language alone: macOS's Songti SC has its Traditional Chinese name before its
+  Simplified Chinese one, and text in the latter was reported as drawn with another font while it was drawn
+  with the right one.
+layer: gate
+dimension: function
+source: { kind: probe, from: "a text box in Slide with a system font named in Simplified Chinese, 2026-12-26", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit-host, filter: "fonts::tests::a_family_is_listed_by_every_name_its_font_gives_it" }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 600
+since: "2026-12-26"

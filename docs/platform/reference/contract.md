@@ -127,7 +127,7 @@ runs and the engine has not got, and two statics on the class:
 one after another, with each file's length and each file's face indices in
 turn, every list ended by `-1` (`[-1]` alone: every face of the file), all in
 one call; and `setFontFamilies(json)`, the families the
-host can lend (`[{ fontFamily, localName? }]`). `export_kit_document!` adds all
+host can lend (`[{ fontFamily, localNames? }]`). `export_kit_document!` adds all
 four from `KitDocument::font_families`, `command_fonts`, `add_fonts` and
 `set_font_families`.
 
