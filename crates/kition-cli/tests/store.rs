@@ -7,6 +7,7 @@ mod support;
 
 use std::path::Path;
 
+use kition_cli::editors::Editors;
 use kition_cli::home::Home;
 use kition_cli::index::{self, Freshness, Loaded, Source};
 use kition_cli::store::{Outcome, Store};
@@ -80,6 +81,62 @@ fn installs_upgrades_and_removes_over_http() {
     assert!(store.kit("fake").is_none() && contents(&home.kits()).is_empty());
     assert!(contents(&home.tmp()).is_empty(), "nothing is left in tmp/: {:?}", contents(&home.tmp()));
     assert!(store.remove("fake").unwrap_err().contains("not installed"));
+}
+
+/// Whatever changes a kit's versions, its pin or its editors waits for the program that holds the kit.
+#[test]
+fn every_change_of_a_kit_waits_for_the_program_that_holds_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let served = dir.path().join("served");
+    std::fs::create_dir_all(&served).unwrap();
+    let program = |version: &str| kit_archive("fake", version, P, "kfake", "kition-fake", version.as_bytes());
+    IndexBuilder::new()
+        .kit(&served, "fake", "kfake", &[("0.1.0", P, program("0.1.0")), ("0.2.0", P, program("0.2.0"))])
+        .editor(&served, "fake", "0.2.0", &support::editor_archive("fake", "0.2.0"), None)
+        .write(&served);
+    let server = Server::start(&served);
+    let added = dir.path().join("added");
+    std::fs::create_dir_all(&added).unwrap();
+    std::fs::write(added.join("kit.json"), manifest("fake", "0.3.0", P, "kfake", "kition-fake").to_string()).unwrap();
+    std::fs::write(added.join(kition_cli::home::executable_name("kition-fake")), b"three").unwrap();
+    let home = Home::at(dir.path().join("home"));
+    let loaded = std::sync::Arc::new(load(&home, server.url("kits-index.json"), &server));
+    let (one, two) = (Version::new(0, 1, 0), Version::new(0, 2, 0));
+    let store = Store::new(home);
+    store.install(&loaded, "fake", Some(&one)).unwrap();
+
+    type Change = (&'static str, Box<dyn FnOnce(&Store) -> Result<(), String> + Send>);
+    let (install, editor) = (std::sync::Arc::clone(&loaded), std::sync::Arc::clone(&loaded));
+    let (newer, its_editor) = (two.clone(), two.clone());
+    let changes: Vec<Change> = vec![
+        ("install", Box::new(move |store: &Store| store.install(&install, "fake", Some(&newer)).map(|_| ()))),
+        ("editor", Box::new(move |store: &Store| Editors::new(store.clone()).install(&editor, "fake", &its_editor, &mut |_, _| {}).map(|_| ()))),
+        ("add", Box::new(move |store: &Store| store.add(&added).map(|_| ()))),
+        ("pin", Box::new(move |store: &Store| store.pin("fake", Some(&two)))),
+        ("prune", Box::new(|store: &Store| if store.prune("fake").len() == 2 { Ok(()) } else { Err("0.1.0 and 0.3.0 go".to_owned()) })),
+        ("remove", Box::new(|store: &Store| store.remove("fake").map(|_| ()))),
+    ];
+    for (name, change) in changes {
+        let held = store.hold("fake", &mut || panic!("nobody else holds it")).unwrap();
+        let (ended, waits) = std::sync::mpsc::channel();
+        let other = store.clone();
+        std::thread::spawn(move || ended.send(change(&other)));
+        assert!(waits.recv_timeout(std::time::Duration::from_millis(400)).is_err(), "{name} did not wait");
+        drop(held);
+        waits.recv_timeout(std::time::Duration::from_secs(60)).unwrap().unwrap_or_else(|why| panic!("{name}: {why}"));
+    }
+    assert!(store.kit("fake").is_none());
+}
+
+/// What is held is a kit: a name that is a path makes no file elsewhere.
+#[test]
+fn only_a_kits_name_is_held() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(Home::at(dir.path().join("home")));
+    for name in ["../../outside", "", "a/b", "Fake", ".."] {
+        assert!(store.hold(name, &mut || {}).unwrap_err().contains("no kit's name"), "{name}");
+    }
+    assert!(contents(dir.path()).is_empty(), "{:?}", contents(dir.path()));
 }
 
 /// Each bad archive is refused, and leaves no version in `kits/` and nothing in `tmp/`.

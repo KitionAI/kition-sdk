@@ -23,7 +23,7 @@ use semver::Version;
 use serde_json::Value;
 
 use crate::index::Loaded;
-use crate::store::{Outcome, Store};
+use crate::store::{Held, Outcome, Store};
 
 /// The folder in a kit's store folder that holds its editor packages.
 pub const UI_FOLDER: &str = "ui";
@@ -153,13 +153,19 @@ impl Editors {
         self.installed(name).into_iter().next().map(|editor| editor.version)
     }
 
-    /// Installs the editor package of `name` at `version` from the index `loaded`; `progress`
-    /// hears the bytes downloaded and the package's size.
+    /// [`Editors::install_held`] of the kit `name`, held for that ([`Store::hold`]).
     pub fn install(&self, loaded: &Loaded, name: &str, version: &Version, progress: &mut dyn FnMut(u64, u64)) -> Result<Outcome, String> {
-        if read_installed(&self.folder(name).join(version.to_string()), name).is_some() {
+        let (name, _) = Store::listed(loaded, name)?;
+        self.install_held(&self.store.hold(name, &mut || {})?, loaded, version, progress)
+    }
+
+    /// Installs the editor package of the kit `held` at `version` from the index `loaded`; `progress`
+    /// hears the bytes downloaded and the package's size.
+    pub fn install_held(&self, held: &Held, loaded: &Loaded, version: &Version, progress: &mut dyn FnMut(u64, u64)) -> Result<Outcome, String> {
+        if read_installed(&self.folder(held.name()).join(version.to_string()), held.name()).is_some() {
             return Ok(Outcome::Present(version.clone()));
         }
-        let Some((name, kit)) = loaded.index.kit(name) else { return Err(format!("no kit named `{name}` is in the kit index")) };
+        let (name, kit) = Store::listed(loaded, held.name())?;
         let entry = kit.versions.get(&version.to_string()).ok_or_else(|| format!("{name} {version} is not in the kit index"))?;
         let package = entry.ui.as_ref().ok_or_else(|| format!("the kit index lists no editor package for {name} {version}"))?;
         let location = format!("{}@{version}", package.package);
@@ -212,8 +218,9 @@ impl Editors {
         }
     }
 
-    /// Removes the editor versions of `name` other than `keep`; answers those removed. Under [`Store::hold`].
-    pub fn prune(&self, name: &str, keep: Option<&Version>) -> Vec<Version> {
+    /// Removes the editor versions of the kit `held` other than `keep`; answers those removed.
+    pub fn prune(&self, held: &Held, keep: Option<&Version>) -> Vec<Version> {
+        let name = held.name();
         let mut removed = Vec::new();
         for editor in self.installed(name).into_iter().filter(|editor| Some(&editor.version) != keep) {
             let aside = crate::fetch::scratch(&self.store.home().tmp(), &format!("remove-editor-{name}-{}", editor.version));

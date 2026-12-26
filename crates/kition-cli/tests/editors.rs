@@ -16,7 +16,9 @@ use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use support::{Entry, IndexBuilder, Server, archive, editor_archive, editor_archive_as, integrity, kit_archive, kition, package_json, run, sha256};
+use support::{
+    Entry, IndexBuilder, Server, archive, editor_archive, editor_archive_as, integrity, kit_archive, kition, manifest, package_json, run, sha256,
+};
 
 const P: &str = "kition-kit/1";
 
@@ -207,6 +209,53 @@ fn an_upgrade_to_a_version_without_an_editor_leaves_a_kit_that_has_one() {
             assert!(home.join("kits/fake/ui/0.1.0/index.html").is_file(), "the editor stays");
             assert!(err.contains("lists no editor for 0.2.0") && err.contains("fake 0.1.0 stays in use"), "{err}");
         }
+    }
+}
+
+/// The version in use keeps its editor on the paths of an upgrade that install nothing too: a pin that
+/// holds it is not taken off for a newer program added here without one, and an older editor stays while
+/// the version in use has none and the index lists none for it.
+#[test]
+fn an_upgrade_takes_no_editor_away_where_it_installs_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = |version: &str| kit_archive("fake", version, P, "kfake", "kition-fake", version.as_bytes());
+    let index = IndexBuilder::new()
+        .kit(dir.path(), "fake", "kfake", &[("0.1.0", P, program("0.1.0")), ("0.2.0", P, program("0.2.0"))])
+        .editor(dir.path(), "fake", "0.1.0", &editor_archive("fake", "0.1.0"), None)
+        .write(dir.path())
+        .display()
+        .to_string();
+    let registry = Server::start(dir.path());
+    let added = dir.path().join("added");
+    std::fs::create_dir_all(&added).unwrap();
+    std::fs::write(added.join("kit.json"), manifest("fake", "0.3.0", P, "kfake", "kition-fake").to_string()).unwrap();
+    std::fs::write(added.join(kition_cli::home::executable_name("kition-fake")), b"three").unwrap();
+    for ahead in [true, false] {
+        let home = dir.path().join(format!("home-{ahead}"));
+        let kit = |args: &[&str]| run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).arg("kit").args(args));
+        let fake = || {
+            let (_, out, _) = kit(&["list", "--json", "--index", &index]);
+            json_of(&out)["kits"].as_array().unwrap().iter().find(|row| row["name"] == "fake").unwrap().clone()
+        };
+        let (ok, out, err) = kit(&["install", "fake@0.1.0", "--index", &index]);
+        assert!(ok && out.contains("installed the editor of fake 0.1.0"), "{out}{err}");
+        if ahead {
+            let (ok, out, err) = kit(&["add", &added.display().to_string()]);
+            assert!(ok, "{out}{err}");
+            let (ok, out, err) = kit(&["upgrade", "fake", "--index", &index]);
+            assert!(!ok && err.contains("no editor for 0.3.0") && err.contains("fake 0.1.0 stays in use"), "{out}{err}");
+            let fake = fake();
+            assert_eq!((&fake["inUse"], &fake["pinned"], &fake["editor"]["inUse"]), (&json!("0.1.0"), &json!("0.1.0"), &json!(true)), "{fake}");
+        } else {
+            let (ok, out, err) = kit(&["install", "fake@0.2.0", "--index", &index]);
+            assert!(ok, "{out}{err}");
+            std::fs::remove_file(home.join("kits/fake/pinned")).unwrap();
+            let (ok, out, err) = kit(&["upgrade", "fake", "--index", &index]);
+            assert!(ok && out.contains("fake 0.2.0 is the newest"), "{out}{err}");
+            assert_eq!(fake()["inUse"], "0.2.0");
+            assert!(home.join("kits/fake/0.1.0/kit.json").is_file(), "its program stays with it: {out}");
+        }
+        assert!(home.join("kits/fake/ui/0.1.0/index.html").is_file(), "the editor stays: {out}{err}");
     }
 }
 
