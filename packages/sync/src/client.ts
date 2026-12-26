@@ -94,9 +94,13 @@ export class SyncClient {
   private pending = new Map<string, PendingRequest>()
   private pushQueue: QueuedPush[] = []
   private joined = new Set<string>()
-  /** The highest server `seq` seen for each joined doc (join, pull, or push ack), for re-joining
-   * after a reconnect without a KDM version of its own. */
+  /** The server `seq` up to which every change of a doc was received and handed on without a gap,
+   * for re-joining after a reconnect without a KDM version of its own. */
   private lastSeq = new Map<string, number>()
+  /** Changes received past a gap after `lastSeq`: they count once what is missing arrives. */
+  private aheadSeqs = new Map<string, Set<number>>()
+  /** The live changes held back for each catch-up under way (`join`), per doc: they follow what it answers. */
+  private catchUps = new Map<string, Set<ChangeNotice[]>>()
   private changesListeners = new Map<string, Set<(notice: ChangeNotice) => void>>()
   private presenceListeners = new Map<string, Set<(peers: Presence[]) => void>>()
   private accessListeners = new Map<string, Set<(role: Role | null) => void>>()
@@ -223,20 +227,50 @@ export class SyncClient {
 
   /**
    * Joins `docId`'s room, or re-joins it after a reconnect. `since` is the server seq the caller
-   * already has every change up to (omitted: the highest `seq` this client has itself seen for
-   * `docId`, or `null` with none yet, which asks for everything from the room's snapshot).
+   * already has every change up to (omitted: the `seq` up to which this client itself handed on
+   * every change of `docId`, or `null` with none yet, which asks for everything from the room's
+   * snapshot).
    *
    * A busy room's catch-up does not fit in one `room/join` reply, so the server pages it (`more`,
    * Kition platform `docs/platform/reference/sync-protocol.md` section 3); this repeats `room/join` with `since` set to each page's
    * `seq` until `more` is `false`, combining every page's `changes` into the one result this
-   * resolves with. `presence` and `role` are from the last page.
+   * resolves with. `presence` and `role` are from the last page. A change another member makes
+   * meanwhile arrives live before the pages it follows: it is held back, and is the last of `changes`.
    *
    * A join with `since: null` (a client with no KDM state yet) may start from a shallow snapshot
    * (protocol 1.8): `start` (else the client's `start` option) asks for one. The result then says
    * `snapshot` and `shallow`, and `changes[0]` is the shallow snapshot to load as a new KDM state.
    */
   async join(docId: string, since?: number | null, start: SnapshotStart = this.options.start ?? {}): Promise<RoomJoinResult> {
-    let nextSince = since === undefined ? this.lastSeq.get(docId) ?? null : since
+    const live: ChangeNotice[] = []
+    const catchUps = this.catchUps.get(docId) ?? new Set()
+    this.catchUps.set(docId, catchUps.add(live))
+    let caughtUp = false
+    try {
+      const result = await this.joinPages(docId, since === undefined ? this.lastSeq.get(docId) ?? null : since, start)
+      this.joined.add(docId)
+      this.roles.set(docId, result.role)
+      this.receivedUpTo(docId, result.seq)
+      for (const { changes, seq } of live) {
+        if (seq === undefined || seq <= result.seq) continue
+        result.changes.push(changes)
+        this.received(docId, seq)
+      }
+      caughtUp = true
+      return { ...result, seq: this.lastSeq.get(docId) ?? result.seq }
+    } finally {
+      catchUps.delete(live)
+      if (!catchUps.size) {
+        this.catchUps.delete(docId)
+        // A join the server refused, on a connection that stands: what arrived live is still news.
+        if (!caughtUp && this.connectionState === 'online') for (const notice of live) this.handOn(docId, notice)
+      }
+    }
+  }
+
+  /** `join`'s round trips: every page after `since`, combined. */
+  private async joinPages(docId: string, since: number | null, start: SnapshotStart): Promise<RoomJoinResult> {
+    let nextSince = since
     const changes: Uint8Array[] = []
     let snapshot = false
     let shallow = false
@@ -258,11 +292,7 @@ export class SyncClient {
       changes.push(...page.changes)
       nextSince = page.seq
     } while (page.more)
-    const result: RoomJoinResult = { ...page, changes, ...(snapshot ? { snapshot } : {}), ...(shallow ? { shallow } : {}) }
-    this.joined.add(docId)
-    this.roles.set(docId, result.role)
-    this.bumpSeq(docId, result.seq)
-    return result
+    return { ...page, changes, ...(snapshot ? { snapshot } : {}), ...(shallow ? { shallow } : {}) }
   }
 
   leave(docId: string): void {
@@ -505,10 +535,12 @@ export class SyncClient {
         /* onclose follows; nothing else to do here */
       }
       transport.onclose = () => {
-        this.handleDisconnect()
+        if (this.transport === transport) this.handleDisconnect()
         reject(disconnected())
       }
-      transport.onmessage = (event) => this.handleFrame(event.data)
+      transport.onmessage = (event) => {
+        if (this.transport === transport) this.handleFrame(event.data)
+      }
     })
   }
 
@@ -528,16 +560,19 @@ export class SyncClient {
       () => ({ protocol: SYNC_PROTOCOL, token, client: this.options.client ?? { name: '@kition/sdk/sync', version: '0.2.2026122615' }, capabilities: this.options.capabilities ?? [] }),
       (value) => value as HelloResult,
     )
+    if (this.transport !== transport) throw disconnected()
     this.hello = result
     this.reconnectAttempt = 0
     this.setState('online')
     await this.rejoinAll()
+    // The connection dropped while the rooms were joined again: the queue is the next one's.
+    if (this.transport !== transport) throw disconnected()
     this.readyForPushes = true
-    await this.flushQueue()
+    await this.flushQueue(transport)
     return result
   }
 
-  /** Re-joins every room this client had joined, each with the highest `seq` it last saw for it
+  /** Re-joins every room this client had joined, each with the `seq` it has every change up to
    * (never re-fetching history it already has), and delivers whatever catch-up changes come back.
    * A role that changed while the connection was down (a host's new open token, an owner's change
    * whose `room/access` notice could not arrive) is reported to `onAccess` listeners. */
@@ -555,10 +590,10 @@ export class SyncClient {
     )
   }
 
-  /** Sends every queued push, in order, waiting for each one to settle (or be requeued by a
-   * disconnect) before sending the next. */
-  private async flushQueue(): Promise<void> {
-    while (this.readyForPushes) {
+  /** Sends every queued push over `transport`, in order, waiting for each one to settle (or be
+   * requeued by a disconnect) before sending the next; what is left when it drops waits for the next. */
+  private async flushQueue(transport: SyncTransport | undefined): Promise<void> {
+    while (this.readyForPushes && this.transport === transport) {
       const item = this.pushQueue.shift()
       if (!item) return
       await this.sendPush(item)
@@ -567,6 +602,7 @@ export class SyncClient {
 
   private handleDisconnect(): void {
     if (this.closed) return
+    this.transport = undefined
     this.readyForPushes = false
     this.setState('offline')
     this.leases.disconnected()
@@ -635,7 +671,7 @@ export class SyncClient {
         push: item,
         resolve: (result) => {
           const pushResult = result as ChangesPushResult
-          this.bumpSeq(item.docId, pushResult.seq)
+          this.received(item.docId, pushResult.seq)
           item.resolve(pushResult)
           settled()
         },
@@ -700,9 +736,10 @@ export class SyncClient {
   private handleNotification(method: string, params: Record<string, unknown>, bins: Uint8Array[]): void {
     if (method === 'changes/pull') {
       const docId = params.docId as string
-      const seq = params.seq as number
-      this.bumpSeq(docId, seq)
-      this.emitChanges(docId, { changes: readBin(params.changes, bins), seq, from: params.from as string })
+      const notice = { changes: readBin(params.changes, bins), seq: params.seq as number, from: params.from as string }
+      const catchUps = this.catchUps.get(docId)
+      if (catchUps) for (const live of catchUps) live.push(notice)
+      else this.handOn(docId, notice)
       return
     }
     if (method === 'lease/changed') {
@@ -751,10 +788,32 @@ export class SyncClient {
     for (const listener of this.changesListeners.get(docId) ?? []) listener(notice)
   }
 
-  /** Keeps the highest server `seq` seen for `docId`, across joins, pulls, and push acks. */
-  private bumpSeq(docId: string, seq: number): void {
-    const current = this.lastSeq.get(docId)
-    if (current === undefined || seq > current) this.lastSeq.set(docId, seq)
+  /** Hands a live change on, and counts it as received. */
+  private handOn(docId: string, notice: ChangeNotice): void {
+    this.emitChanges(docId, notice)
+    if (notice.seq !== undefined) this.received(docId, notice.seq)
+  }
+
+  /** The client has `docId`'s change `seq` (a live one, or its own the server took): `lastSeq` follows as far as nothing is missing before it. */
+  private received(docId: string, seq: number): void {
+    const last = this.lastSeq.get(docId)
+    // Before a first join nothing says what the changes before it were.
+    if (last === undefined || seq <= last) return
+    const ahead = this.aheadSeqs.get(docId) ?? new Set<number>()
+    this.aheadSeqs.set(docId, ahead.add(seq))
+    this.receivedUpTo(docId, last)
+  }
+
+  /** The client has every change of `docId` up to `seq`, and those received past it (`aheadSeqs`) as far as they follow on. */
+  private receivedUpTo(docId: string, seq: number): void {
+    const before = this.lastSeq.get(docId)
+    let last = Math.max(before ?? seq, seq)
+    const ahead = this.aheadSeqs.get(docId)
+    while (ahead?.has(last + 1)) last += 1
+    if (last === before) return
+    this.lastSeq.set(docId, last)
+    for (const at of ahead ?? []) if (at <= last) ahead!.delete(at)
+    if (ahead && !ahead.size) this.aheadSeqs.delete(docId)
   }
 
   private subscribe<T>(map: Map<string, Set<T>>, docId: string, listener: T): () => void {
