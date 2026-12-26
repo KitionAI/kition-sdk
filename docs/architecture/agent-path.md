@@ -101,7 +101,8 @@ to change anything. The main checks, in the order the code meets them:
 | `target` part and `basis` shape | `check_target_part`, `call_as_inner` | `invalid-params` |
 | A write without `basis` under `--require-basis`, when the document has a journal (below) | `call_as_inner` | `invalid-params` |
 | The file changed outside the server since the agent last read it, and the write has no `basis` (not with `--guard off` or a system write) | `outside::take_refusal` | `failed`, retryable, `changedOutside` |
-| The write's premises, and an undo or redo that would take back another agent's step | `guarded`, `undo_refusal` | `conflict`, retryable (below) |
+| `edit.undo` or `edit.redo` as an operation of `<prefix>_batch` | `refuse_undo_in_batch` | `invalid-params`: a step of `<prefix>_run` |
+| The write's premises, and an undo or redo that would take back another agent's step | `guarded`, `undo_refusal`; `takes_own` before the step itself, once the steps before it ran | `conflict`, retryable (below) |
 | `path` is a file of this kit | `kit_path` | `invalid-params`, naming the kit that opens the extension when one is known |
 | `path` stays in the workspace: no `..`, no hidden segment, no link out | `KitManager::resolve` | `not-allowed` |
 | An export command or export path in a run | `refuse_export_command`, `refuse_export_path` | refused; `<prefix>_export` is the way |

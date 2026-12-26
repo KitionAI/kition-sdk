@@ -5,7 +5,8 @@
 //! which threads exist (a `home` part). Each thread is kept as a tag of the note's object model
 //! whose `name` is the thread's JSON, so the threads travel with the document's KDM state (a
 //! draft's fork and merge). `KITION_KIT_MOCK_THREADS=fail-list` lists none: `comment.list` fails,
-//! as a kit whose listing breaks does; `fail-list:<file>` fails while that file exists.
+//! as a kit whose listing breaks does; `fail-list:<file>` fails while that file exists. `0` is a kit
+//! without comments, whatever it edits: `comment.list` is no command of it.
 use std::sync::LazyLock;
 
 use kition_kdm::batch;
@@ -17,6 +18,11 @@ static MODE: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_
 /// Whether documents keep comment threads.
 pub fn on() -> bool {
     matches!(MODE.trim(), "1" | "fail-list") || fails_while().is_some()
+}
+
+/// Whether the kit has no comments at all.
+pub fn never() -> bool {
+    MODE.trim() == "0"
 }
 
 /// The file whose presence makes the listing fail.

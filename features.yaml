@@ -1592,6 +1592,7 @@ features:
       - regressions/issue-invalid-step-on-first
       - regressions/issue-invalid-raw-value-first
       - regressions/issue-create-basis-others
+      - regressions/issue-undo-after-an-idle-step
     since: "2026-11-16"
   - id: sdk.agent.live-editor
     title: A document open in its editor gets the headless path's agent guarantees through the Kit AI bridge, without moving the person's selection, part or playhead

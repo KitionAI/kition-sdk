@@ -566,7 +566,10 @@ revision handed out before the latest change is always covered, however large th
 entry since that cannot be told object by object (a kit without an object model, a file changed
 while the document had unsaved edits), is refused with `unknown`: inspect again. An agent's undo
 (`edit.undo`, which the tools run in the agents' scope) is refused as `conflict` when the agents' last step is another
-agent's, so an agent never takes back another's edit.
+agent's, so an agent never takes back another's edit. A step that changed nothing is none to undo: `edit.undo` after it
+in one run is refused as it is reached, and the run taken back. For a file in its open editor, which takes the steps of
+a run together, the steps before an undo are taken to have changed nothing: give the undo in a call of its own.
+`<prefix>_batch` takes no `edit.undo` or `edit.redo`.
 
 Each MCP connection is its own agent: the client's `clientInfo.name` and a suffix drawn for the
 connection (`claude-code-x3k9`), the author of its writes in the journal and the label of the

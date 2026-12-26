@@ -2522,6 +2522,9 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             ),
         )));
     }
+    if let Err(refused) = refuse_undo_in_batch(kit, action, input) {
+        return Some(Err(refused));
+    }
     // A kit that takes no run context and has no parts refuses a run's `target` in its own
     // words, naming the command's parameter, whatever shape the target has: before the shape is
     // checked (a step's `on` and `at` are refused later, with the command's declarations).
@@ -2734,7 +2737,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             changed_on_this_connection(kits, kit, action, input, path, key, draft, followed, since.as_ref(), options.guard, agent).await
         };
         let refusal = match history::TOKEN.scope(grant.token.clone(), Box::pin(check)).await {
-            Ok(None) if action == Action::Run && options.system.is_none() => undo_refusal(kits, key, input, agent),
+            Ok(None) if action == Action::Run && options.system.is_none() => undo_refusal(kits, key, input, agent, in_editor),
             Ok(other) => other,
             Err(error) => return Some(Err(error)),
         };
@@ -2779,6 +2782,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         recorded: std::sync::Mutex::new(None),
         version: std::sync::Mutex::new(None),
         version_before,
+        turns: std::sync::Mutex::new(key.as_ref().filter(|_| options.system.is_none()).map(|key| kits.inner.journals.turns(key))),
     });
     let answer = CALL
         .scope(std::sync::Arc::clone(&call), async {
@@ -2827,7 +2831,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                     inputs::observe(kits, key, &view).await;
                 }
                 let revision = if writes {
-                    journal_write(kits, key, action, input, &out.output, recorded, agent, options.system.is_none())
+                    journal_write(kits, kit, key, action, input, &out.output, recorded, agent, options.system.is_none())
                 } else {
                     Some(kits.inner.journals.revision(key))
                 };
@@ -2915,7 +2919,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 && let Some(output) = &failure.output
                 && (output["completed"].as_array().is_some_and(|completed| !completed.is_empty()) || output["saved"] == true)
             {
-                journal_write(kits, key, action, input, output, Some(receipts::Recorded::Unknown), agent, options.system.is_none());
+                journal_write(kits, kit, key, action, input, output, Some(receipts::Recorded::Unknown), agent, options.system.is_none());
             }
             if let Some(told) = told {
                 let mut output = match failure.output.take() {
@@ -3123,6 +3127,9 @@ pub(crate) struct CallContext {
     pub(crate) version: std::sync::Mutex<Option<String>>,
     /// The open editor's KDM state version the journal was brought up to before the call (C3b).
     pub(crate) version_before: Option<String>,
+    /// Whose the steps of the agents' undo history are, as the call's own steps on the headless kit
+    /// leave it ([`takes_own`]); none for a host's system write, which has no undo.
+    turns: std::sync::Mutex<Option<journal::Turns>>,
 }
 
 tokio::task_local! {
@@ -3144,6 +3151,33 @@ pub(crate) fn saw_version(version: String) {
     let _ = CALL.try_with(|call| {
         if let Ok(mut slot) = call.version.lock() {
             *slot = Some(version);
+        }
+    });
+}
+
+/// Before the running call's step `command` runs on the headless kit: refused when it is an undo or a
+/// redo that would take back another agent's step, now that what the steps before it changed is known
+/// ([`undo_refusal`] looks before the call, when it is not).
+fn takes_own(command: &str, params: &Map<String, Value>) -> Result<(), KitToolError> {
+    let Some(redo) = history_move(command, Some(params)) else { return Ok(()) };
+    let taken = CALL.try_with(|call| {
+        let mut turns = call.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        turns.as_mut().map_or(Ok(()), |turns| turns.take(&call.agent, redo, history_steps(Some(params))))
+    });
+    match taken {
+        Ok(Err(other)) => Err(KitToolError::new(ErrorCode::Conflict, not_own(&other, redo))),
+        _ => Ok(()),
+    }
+}
+
+/// After the running call's step `command` ran on the headless kit: an edit is this agent's step.
+fn stepped(command: &str, params: &Map<String, Value>, changed: bool) {
+    if !changed || history_move(command, Some(params)).is_some() {
+        return;
+    }
+    let _ = CALL.try_with(|call| {
+        if let Some(turns) = call.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
+            turns.edited(&call.agent, 1);
         }
     });
 }
@@ -3341,6 +3375,7 @@ fn others_summary(told: &Value) -> String {
 #[allow(clippy::too_many_arguments)]
 fn journal_write(
     kits: &KitManager,
+    kit: &KitDefinition,
     key: &str,
     action: Action,
     input: &Value,
@@ -3364,14 +3399,16 @@ fn journal_write(
                     Some("edit.redo") => Some(false),
                     _ => None,
                 };
-                let taken = if undo.is_some() { history_steps(&input["steps"][index]) } else { 1 };
+                let taken = if undo.is_some() { history_steps(input["steps"][index]["params"].as_object()) } else { 1 };
                 (undo, step["changed"] != false, taken)
             })
             .collect()
     } else {
-        vec![(None, true, 1)]
+        vec![(None, true, batch_steps(kits, kit, input))]
     };
     let changed_any = steps.iter().any(|(_, changed, _)| *changed);
+    // What a run changed in all can be nothing while its steps moved the history: an edit and its undo.
+    let moved = recorded.is_some() && steps.iter().any(|(undo, ..)| undo.is_some());
     let (changes, revision) = match recorded {
         Some(receipts::Recorded::Changes(changes)) => {
             let empty = ["created", "changed", "moved", "deleted"].iter().all(|list| changes[*list].as_array().is_none_or(Vec::is_empty));
@@ -3381,10 +3418,13 @@ fn journal_write(
         Some(receipts::Recorded::NoModel) => (changed_any.then_some(None), false),
         None => (None, true),
     };
+    let changed = changes.is_some();
     if let Some(changes) = changes {
         journals.append(key, agent, changes);
+    }
+    if steps_undo && (changed || moved) {
         for (undo, changed, taken) in steps {
-            if steps_undo && (undo.is_some() || changed) {
+            if undo.is_some() || changed {
                 journals.note_step(key, agent, undo, taken);
             }
         }
@@ -3748,56 +3788,90 @@ async fn changed_on_this_connection(
     Ok(Some((message, conflicts)))
 }
 
+/// Whether a step is an undo (`Some(false)`) or a redo (`Some(true)`) in the agents' undo scope.
+fn history_move(command: &str, params: Option<&Map<String, Value>>) -> Option<bool> {
+    let scoped = params.and_then(|params| params.get("scope")).and_then(Value::as_str).is_none_or(|scope| scope == "agent");
+    match command {
+        "edit.undo" if scoped => Some(false),
+        "edit.redo" if scoped => Some(true),
+        _ => None,
+    }
+}
+
 /// How many steps of the history a step `edit.undo` or `edit.redo` takes: its parameter `steps`, for
 /// a kit that has one, else one.
-fn history_steps(step: &Value) -> usize {
-    step["params"]["steps"].as_u64().map_or(1, |steps| usize::try_from(steps).unwrap_or(usize::MAX)).max(1)
+fn history_steps(params: Option<&Map<String, Value>>) -> usize {
+    let steps = params.and_then(|params| params.get("steps")).and_then(Value::as_u64);
+    steps.map_or(1, |steps| usize::try_from(steps).unwrap_or(usize::MAX)).max(1)
+}
+
+/// At most how many undo steps a batch makes: each command in it is a change of its own beside its
+/// runs of operations (KitObjectModel OM4), and so is an operation a kit runs as a command (a type
+/// its object model shows and does not store).
+fn batch_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> usize {
+    let ops = input["ops"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let commands = ops.iter().any(|op| op["op"] == "command");
+    let shown =
+        || kits.described(kit.id).is_some_and(|model| model["types"].as_object().into_iter().flatten().any(|(_, def)| def["projected"] == true));
+    if ops.len() > 1 && (commands || shown()) { ops.len() } else { 1 }
+}
+
+/// Why an undo or a redo is refused.
+fn not_own(other: &journal::NotOwn, redo: bool) -> String {
+    let what = if redo { "a redo" } else { "an undo" };
+    let whose = match other.taken {
+        0 => format!("The agents' last step is `{}`'s, not yours: {what} now", other.author),
+        taken => format!("The step {taken} before the agents' last is `{}`'s, not yours: {what} of so many `steps`", other.author),
+    };
+    format!("{whose} would take back another agent's edit. Undo your own edit with a command that changes it back.")
 }
 
 /// An agent's undo or redo in the agents' undo scope takes back the agents' last step whoever
 /// made it (the scope is the agents', not one agent's): refused when that step is another
-/// agent's, so an agent never takes back another's edit.
-fn undo_refusal(kits: &KitManager, key: &str, input: &Value, agent: &str) -> Option<Refusal> {
+/// agent's, so an agent never takes back another's edit. This is looked at before the run, as if
+/// every other step made one: a step that changed nothing makes none, so the headless kit's steps
+/// are looked at again as they run ([`takes_own`]). An open editor takes the run's steps in one
+/// request (`together`): there the others are looked at as if they changed nothing.
+fn undo_refusal(kits: &KitManager, key: &str, input: &Value, agent: &str, together: bool) -> Option<Refusal> {
     let steps = input.get("steps").and_then(Value::as_array)?;
-    let scoped = |step: &Value| step["params"]["scope"].as_str().is_none_or(|scope| scope == "agent");
-    if !steps.iter().any(|step| matches!(step["command"].as_str(), Some("edit.undo" | "edit.redo")) && scoped(step)) {
-        return None;
-    }
-    let journals = &kits.inner.journals;
-    let mut undo: Vec<String> = journals.undo_authors(key, false, usize::MAX).into_iter().rev().collect();
-    let mut undone: Vec<String> = journals.undo_authors(key, true, usize::MAX).into_iter().rev().collect();
+    let mut turns = kits.inner.journals.turns(key);
+    let mut others = 0;
     for step in steps {
-        let (from, to) = match step["command"].as_str() {
-            Some("edit.undo") if scoped(step) => (&mut undo, &mut undone),
-            Some("edit.redo") if scoped(step) => (&mut undone, &mut undo),
-            _ => {
-                undo.push(agent.to_owned());
-                undone.clear();
-                continue;
+        let params = step["params"].as_object();
+        let Some(redo) = history_move(step["command"].as_str().unwrap_or_default(), params) else {
+            others += 1;
+            if !together {
+                turns.edited(agent, 1);
             }
+            continue;
         };
-        for number in 0..history_steps(step) {
-            match from.pop() {
-                Some(author) if author != agent => {
-                    let what = if step["command"] == "edit.undo" { "undo" } else { "redo" };
-                    let whose = if number == 0 {
-                        format!("The agents' last step is `{author}`'s, not yours: an {what} now")
-                    } else {
-                        format!("The step {number} before the agents' last is `{author}`'s, not yours: an {what} of so many `steps`")
-                    };
-                    return Some((
-                        format!(
-                            "{whose} would take back another agent's edit. Nothing was run; undo your own edit with a command that changes it back."
-                        ),
-                        vec![guard::Conflict::of(None, "changed", None)],
-                    ));
-                }
-                Some(author) => to.push(author),
-                None => break,
+        if let Err(other) = turns.take(agent, redo, history_steps(params)) {
+            let mut message = not_own(&other, redo);
+            if together && others > 0 {
+                message.push_str(" Whether the steps before it in this call change anything is known only once they ran, so give it in a call of its own after them.");
             }
+            message.push_str(" Nothing was run.");
+            return Some((message, vec![guard::Conflict::of(None, "changed", None)]));
         }
     }
     None
+}
+
+/// Refuses an undo or a redo among a batch's operations: whose step it would take back is looked at
+/// as a run's steps go ([`takes_own`]), which a batch, one request to the kit, does not let.
+fn refuse_undo_in_batch(kit: &KitDefinition, action: Action, input: &Value) -> Result<(), KitToolError> {
+    if action != Action::Batch {
+        return Ok(());
+    }
+    let undoes = |op: &&Value| op["op"] == "command" && matches!(op["id"].as_str(), Some("edit.undo" | "edit.redo"));
+    let ops = input["ops"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let Some((index, op)) = ops.iter().enumerate().find(|(_, op)| undoes(op)) else { return Ok(()) };
+    let command = op["id"].as_str().unwrap_or_default();
+    Err(KitToolError::invalid(format!(
+        "op {index}: `{command}` is no operation of a batch: run it as a step of {}. Nothing was run.",
+        tool_name(kit, Action::Run)
+    ))
+    .at(Some(index)))
 }
 
 /// The open editor of `path`, which a draft needs: drafts live in the person's editor (standard
@@ -4112,7 +4186,11 @@ async fn run_on_headless_draft(
                 break;
             }
         };
-        if let Err(error) = prepare(kits, &view, step, path).await {
+        let ready = match takes_own(&step.command, &step.params) {
+            Ok(()) => prepare(kits, &view, step, path).await,
+            Err(refused) => Err(refused),
+        };
+        if let Err(error) = ready {
             failure = Some(error.at(Some(index)).context(&format!("step {index} (`{}`): ", step.command)));
             break;
         }
@@ -4132,6 +4210,7 @@ async fn run_on_headless_draft(
         };
         match executed {
             Ok(executed) => {
+                stepped(&step.command, &step.params, executed.changed);
                 let created = named_created(kits, kit.id, id, step, executed.result.as_ref(), since.as_deref()).await;
                 bound.bind(index, step, executed.result.as_ref(), created);
                 done.push(named_entry(step_entry(&step.command, executed.changed, executed.result), step, &bound));
@@ -5827,7 +5906,11 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
             Ok(step) => step,
             Err(failure) => return Err(rolled_back(kits, &path, &view, &was, done, &saved, failure).await),
         };
-        if let Err(failure) = prepare(kits, &view, step, &path).await {
+        let ready = match takes_own(&step.command, &step.params) {
+            Ok(()) => prepare(kits, &view, step, &path).await,
+            Err(refused) => Err(refused),
+        };
+        if let Err(failure) = ready {
             let failure = failure.at(Some(index)).context(&format!("step {index} (`{}`): ", step.command));
             return Err(rolled_back(kits, &path, &view, &was, done, &saved, failure).await);
         }
@@ -5864,6 +5947,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         };
         match executed {
             Ok(executed) => {
+                stepped(&step.command, &step.params, executed.changed);
                 let created = named_created(kits, view.kit_id, &view.document_id, step, executed.result.as_ref(), since.as_deref()).await;
                 bound.bind(index, step, executed.result.as_ref(), created);
                 done.push(named_entry(step_entry(&step.command, executed.changed, executed.result), step, &bound));

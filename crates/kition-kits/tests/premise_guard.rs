@@ -5074,6 +5074,73 @@ async fn principals_an_undo_of_several_steps_takes_back_no_other_agents_among_th
     f.shutdown().await;
 }
 
+/// A step that changed nothing is no step to undo, so the undo after it in one run would take back the
+/// step before the call, another agent's: refused once that is known, with the run taken back. An open
+/// editor takes the steps of a run in one request, so there such an undo is given in a call of its own.
+#[tokio::test]
+async fn principals_an_undo_after_a_step_that_changed_nothing_takes_back_no_other_agents() {
+    let Some(f) = Fixture::deck("gdidle") else { return };
+    let editor = std::env::var("KITION_TEST_READER").as_deref() == Ok("editor");
+    let look = || json!({ "command": "slide.go", "params": { "index": 1 } });
+    let undo = || json!({ "command": "edit.undo" });
+    f.ok(OTHER, "run", json!({ "steps": [text_of("shape:3", "Theirs")] })).await;
+    let before = f.read();
+    let refused = f.refused(ME, "run", json!({ "steps": [look(), undo()] })).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(f.read(), before, "their edit stays: {refused}");
+    // After a step that changed something the undo is of that step, and a second one is not.
+    let mine = f.call(ME, "run", json!({ "steps": [text_of("shape:1", "Mine"), look(), undo()] })).await;
+    assert_eq!(mine.is_err(), editor, "{mine:?}");
+    let refused = f.refused(ME, "run", json!({ "steps": [text_of("shape:1", "Mine"), undo(), undo()] })).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(f.read(), before);
+    // The step they made is still theirs to take back, after a run of mine that changed nothing in all.
+    f.ok(OTHER, "run", json!({ "steps": [undo()] })).await;
+    assert_eq!(f.read(), DECK, "their own edit alone");
+    f.shutdown().await;
+}
+
+/// A batch takes no undo: whose step it would take back is not looked at there. The steps of a batch
+/// that ran a command among its operations are not counted, so past the last of them nobody takes one
+/// back that may be another agent's.
+#[tokio::test]
+async fn principals_a_batch_undoes_nothing_and_its_own_steps_are_not_mistaken_for_anothers() {
+    // Its save is whole: a batch with a command among its operations runs on a document that has nothing
+    // unsaved, so it can be taken back.
+    let env = "KITION_KIT_MOCK_PARTS=deck KITION_KIT_MOCK_BATCH=commands KITION_KIT_MOCK_THREADS=0";
+    let Some(f) = Fixture::new("gdbatch", env, DECK) else { return };
+    f.ok(OTHER, "run", json!({ "steps": [text_of("shape:3", "Theirs")] })).await;
+    let before = f.read();
+    for command in ["edit.undo", "edit.redo"] {
+        let refused = f.refused(ME, "batch", json!({ "ops": [{ "op": "command", "id": command }] })).await;
+        assert_eq!((&refused["error"]["code"], &refused["error"]["index"]), (&json!("invalid-params"), &json!(0)), "{refused}");
+        assert!(refused["error"]["message"].as_str().is_some_and(|message| message.contains("gdbatch_run")), "{refused}");
+    }
+    assert_eq!(f.read(), before);
+    if std::env::var("KITION_TEST_READER").as_deref() == Ok("editor") {
+        // An open editor takes no command among operations.
+        return f.shutdown().await;
+    }
+    f.ok(
+        ME,
+        "batch",
+        json!({ "ops": [
+            { "op": "set", "target": "shape:1", "field": "text", "value": "Mine" },
+            { "op": "command", "id": "shape.text", "params": { "id": "shape:2", "text": "Mine too" } }
+        ] }),
+    )
+    .await;
+    let undo = json!({ "steps": [{ "command": "edit.undo" }] });
+    f.ok(ME, "run", undo.clone()).await;
+    assert_eq!(f.read(), "1:1=Mine|2=Body|3=Theirs\n2:4=Second|5=More", "the last of its two steps");
+    for agent in [OTHER, ME] {
+        let refused = f.refused(agent, "run", undo.clone()).await;
+        assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    }
+    assert_eq!(f.read(), "1:1=Mine|2=Body|3=Theirs\n2:4=Second|5=More");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn principals_a_server_without_sessions_still_names_its_agent_and_the_editor_path_says_the_guard_is_unavailable() {
     let live = kit("gdlive");

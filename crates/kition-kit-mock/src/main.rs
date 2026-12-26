@@ -54,7 +54,7 @@
 //! launch environment can be tested. `KITION_KIT_MOCK_THREADS=1` gives documents comment threads kept in
 //! their object model (`comment.add`, `comment.list`, `model.reconcileComments`, `threads.rs`), so a
 //! host that keeps a document's comments part can be tested; `fail-list` makes `comment.list` fail
-//! (`fail-list:<file>` while that file exists). `KITION_KIT_MOCK_MEDIA=1` adds the commands a motion kit
+//! (`fail-list:<file>` while that file exists), and with `0` it has none and no `comment.list`. `KITION_KIT_MOCK_MEDIA=1` adds the commands a motion kit
 //! reads a media file with, their times in ticks (`media.rs`). `KITION_KIT_MOCK_LATE=<file>`: the start that
 //! finds the file takes it away and never reports ready, so a launch that passes the host's limit can be tested.
 //! `KITION_KIT_MOCK_UNDO` (`leave`, `grouped`), `KITION_KIT_MOCK_CHANGES` (`unavailable`, `malformed`)

@@ -2105,6 +2105,9 @@ impl Kit {
         if *TIMELINE && params.command == "sequence.append" {
             return self.append_to_sequence(&params, step);
         }
+        if crate::threads::never() && params.command == "comment.list" {
+            return Err(RpcError::kit(ErrorReason::CommandNotFound));
+        }
         if *DECK {
             return self.execute_on_deck(&params, step);
         }

@@ -217,6 +217,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - Comments a save could not keep beside a file (another app held the document data) stay in the document when an
   agent's call, an open or a reload finds the file changed and reads it again. They were dropped, and the next save
   then deleted the stored ones too. A document whose comments cannot be listed is not read again, and says why.
+- An agent's `edit.undo` in a run no longer takes back another agent's edit when the steps before it changed nothing:
+  it is refused as it is reached, and the run is taken back. For a file open in its editor, give the undo in a call of
+  its own. `<prefix>_batch` takes no `edit.undo` or `edit.redo`.
 
 ## 0.2.2026122615
 
