@@ -12,6 +12,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   in effect, the named fields) in place of `details.blocks`, and cuts it where it is long.
 - One query of `<prefix>_commands` asks for several commands: ids are each answered in full, phrases between commas
   are each a search of their own. A file that is not there yet is no error.
+- A command id that stops short, such as `table.delete`, is answered with the commands that go on from it
+  (`table.deleteRow`, `table.deleteTable`). It named others that are spelled alike and not these.
 - The revision `<prefix>_create` answers is the one the next call starts from. The next call said that others had
   changed the document just made.
 - The time fields of a kit's object model are worked out once for a description. Every call worked them out twice,

@@ -1390,6 +1390,19 @@ fn an_unknown_command_suggests_the_command_its_words_are_keywords_of() {
     assert!(!detail.contains("edit.delete"), "{detail}");
 }
 
+/// An id that stops short names the commands that go on from it, before ones that are only spelled
+/// alike.
+#[test]
+fn an_unknown_command_suggests_the_commands_that_go_on_from_it() {
+    let commands = ["style.delete", "table.merge", "table.deleteColumn", "table.deleteRow", "table.deleteTable", "table.select"]
+        .map(|id| KitCommand { id: id.into(), title: id.into(), ..Default::default() });
+    let offered: Vec<&KitCommand> = commands.iter().collect();
+    assert_eq!(
+        unknown_command("table.delete", &offered),
+        "no command `table.delete`; did you mean `table.deleteColumn`, `table.deleteRow`, `table.deleteTable`?"
+    );
+}
+
 /// KHP A12: a KDM state opened with `model.open` under a file's own name is not that file. Opening
 /// the file gives its own document, the KDM state reports no path, and saving the KDM state without a
 /// target is refused, so a draft can never be read or written as the file (regression: cases

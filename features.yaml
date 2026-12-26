@@ -3310,7 +3310,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kition-kits/src/manager.rs, crates/kition-kits/src/tools.rs]
-    cases: [regressions/issue-commands-one-at-a-time]
+    cases: [regressions/issue-commands-one-at-a-time, regressions/issue-short-command-id]
     since: "2026-12-25"
   - id: sdk.agent.person-commands
     title: What a kit keeps for a person (`agent.editorOnly`) is refused with what an agent uses instead, or that there is nothing, and a search that finds only such commands names them

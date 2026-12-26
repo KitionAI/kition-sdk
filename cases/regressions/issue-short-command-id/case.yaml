@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-short-command-id
+feature: sdk.agent.command-search
+intent: >-
+  A command id that stops short is answered with the commands that go on from it: for
+  `table.delete`, `table.deleteColumn`, `table.deleteRow` and `table.deleteTable`. The answer
+  named `style.delete`, `table.deleteRow` and `table.merge`, and the one meant was missing.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: an_unknown_command_suggests }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

@@ -967,7 +967,7 @@ fn base64_param(params: &Value, key: &str) -> Result<Option<Vec<u8>>, RpcError> 
 /// An engine's error message as a protocol error.
 /// `CommandNotFound`'s detail, at most three ids: the commands with a keyword holding every word
 /// of the id first (`layer.delete` finds the command whose keywords say "delete layers"), then the
-/// closest listed ids by edit distance and the commands whose title holds a word of the id (KHP
+/// ids that go on from it (`table.delete`: `table.deleteTable`), then the closest listed ids by edit distance and the commands whose title holds a word of the id (KHP
 /// A18).
 fn unknown_command(command: &str, offered: &[&KitCommand]) -> String {
     let wanted = command.to_ascii_lowercase();
@@ -980,8 +980,9 @@ fn unknown_command(command: &str, offered: &[&KitCommand]) -> String {
         .map(|candidate| candidate.id.as_str())
         .take(3)
         .collect();
+    let distance = |id: &str| if id.starts_with(&wanted) { 0 } else { edit_distance(&wanted, id) };
     let mut scored: Vec<(usize, &str)> =
-        offered.iter().map(|candidate| (edit_distance(&wanted, &candidate.id.to_ascii_lowercase()), candidate.id.as_str())).collect();
+        offered.iter().map(|candidate| (distance(&candidate.id.to_ascii_lowercase()), candidate.id.as_str())).collect();
     scored.sort_unstable();
     let limit = wanted.len().max(4) / 2;
     for (_, id) in scored.iter().filter(|(distance, _)| *distance <= limit) {
