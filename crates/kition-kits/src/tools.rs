@@ -19,6 +19,7 @@ mod context;
 pub(crate) mod derived;
 mod errors;
 mod export;
+pub(crate) use export::free_name;
 mod files;
 mod given;
 mod guard;
@@ -2257,7 +2258,7 @@ type Timed = std::sync::Arc<std::collections::HashMap<String, (Value, Option<Val
 /// become seconds after.
 async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
     let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
-    if let Err(refused) = refuse_unknown_arguments(kit, name, action, input) {
+    if let Err(refused) = refuse_unknown_arguments(kit, name, action, input).and_then(|()| refuse_malformed_arguments(kit, action, input)) {
         return Some(Err(refused));
     }
     // An export's times are in its `options`; one without options asks the kit for nothing here (a
@@ -5870,6 +5871,29 @@ fn refuse_unknown_arguments(kit: &'static KitDefinition, name: &str, action: Act
     let required = |name: &str| spec.input_schema["required"].as_array().is_some_and(|names| names.iter().any(|required| required == name));
     let taken: Vec<(&str, bool)> = taken.keys().map(|name| (name.as_str(), required(name))).collect();
     Err(KitToolError::invalid(format!("{}. Nothing was run.", kition_kit::schema::unoffered_member(name, unknown, &taken, None))))
+}
+
+/// Refuses, before anything runs, a value the call would read as left out or as another document:
+/// a yes or no that is neither (`"draft": "true"` edited the file itself, `"save": "false"` saved it),
+/// and a path with a `.` or `..` part, which the open editor's document was found by though the
+/// document's queue, its required `basis` and its undo owners are kept by its workspace path.
+fn refuse_malformed_arguments(kit: &'static KitDefinition, action: Action, input: &Value) -> Result<(), KitToolError> {
+    let path = text_field(input, "path");
+    if path.split(['/', '\\']).any(|part| matches!(part, "." | "..")) {
+        return Err(KitToolError::invalid(format!(
+            "`path` is the file's path from the workspace folder, with no `.` or `..` part, not `{path}`. Nothing was run."
+        )));
+    }
+    let Some(spec) = specs_of(kit).into_iter().find(|spec| spec.name == tool_name(kit, action)) else { return Ok(()) };
+    let wrong = input
+        .as_object()
+        .into_iter()
+        .flatten()
+        .find(|(name, value)| spec.input_schema["properties"][name.as_str()]["type"] == "boolean" && !value.is_boolean() && !given::empty(value));
+    match wrong {
+        Some((name, value)) => Err(KitToolError::invalid(format!("`{name}` is `true` or `false` (a JSON boolean), not {value}. Nothing was run."))),
+        None => Ok(()),
+    }
 }
 
 /// The capability of an editor whose `ai/run` honours a step's `as` and a later step's `$name` as

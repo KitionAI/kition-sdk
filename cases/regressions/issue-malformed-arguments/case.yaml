@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-malformed-arguments
+feature: sdk.agent.unknown-arguments
+intent: >-
+  A yes or no given as another value was read as left out: `"draft": "true"` edited the person's
+  file and `"save": "false"` saved it. And a path with a `.` or `..` part reached the open
+  document while the guards of its edits were kept by another path. Both are refused before
+  anything runs.
+layer: gate
+dimension: ai
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: unknown_arguments, filter: a_misspelt_argument_changes_and_reads_nothing }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600

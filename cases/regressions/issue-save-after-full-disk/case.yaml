@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-save-after-full-disk
+feature: sdk.gateway.security
+intent: >-
+  A chunk of a save that the disk took only in part stayed in the staged file while the count of
+  staged bytes did not grow, so the kit's next write, from 0, went after that part and the
+  document was replaced with damaged bytes, answered as saved. A chunk that fails drops all that
+  was staged: the document stays as it was, and the next write makes a new file.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit-host, filter: a_chunk_that_fails_is_dropped_with_all_staged_before_it }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600

@@ -906,8 +906,14 @@ impl GrantStore {
             if grant.staging.is_none() {
                 grant.staging = Some(stage(&workspace, &grant.path, grant.own)?);
             }
-            if let Some(staging) = grant.staging.as_mut() {
-                staging.file.write_all(chunk.bytes).map_err(io)?;
+            if let Some(staging) = grant.staging.as_mut()
+                && let Err(error) = staging.file.write_all(chunk.bytes)
+            {
+                // Part of the chunk may be in the file already (a full disk): drop it all, so the
+                // kit's next write, from 0, goes to a new file and never after that part.
+                grant.staging = None;
+                grant.staged = 0;
+                return Err(io(error));
             }
             grant.staged += size;
             grant.written += size;
@@ -1338,9 +1344,60 @@ fn free_name(session: &Session, folder: &Path, suggested: &str) -> Result<String
 fn stage(workspace: &Path, target: &Path, own: bool) -> Result<Staging, FileError> {
     let parent = target.parent().ok_or(FileError::Io)?;
     let parent = reach(workspace, parent, own).ok_or_else(unavailable)?;
-    let temp = parent.join(format!(".{}.kition-{}.part", display_name(target), hex::encode(rand::random::<[u8; 8]>())));
-    let file = OpenOptions::new().write(true).create_new(true).open(&temp).map_err(io)?;
-    Ok(Staging { temp, file })
+    scratch(&parent, target).map_err(io)
+}
+
+/// A new hidden file in `folder` for the bytes of `target`, with the permissions of the file it
+/// replaces: a document only its owner may read is never readable by others, not even meanwhile.
+fn scratch(folder: &Path, target: &Path) -> std::io::Result<Staging> {
+    let temp = folder.join(format!(".{}.kition-{}.part", display_name(target), hex::encode(rand::random::<[u8; 8]>())));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    let kept = {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let kept = std::fs::metadata(target).ok().map(|metadata| metadata.permissions().mode() & 0o777);
+        if let Some(mode) = kept {
+            options.mode(mode);
+        }
+        kept
+    };
+    let staging = Staging { file: options.open(&temp)?, temp };
+    #[cfg(unix)]
+    if let Some(mode) = kept {
+        // `open` takes the umask off the mode.
+        use std::os::unix::fs::PermissionsExt;
+        staging.file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+    }
+    Ok(staging)
+}
+
+/// Writes `bytes` as the file `target`, whole or not at all: to a hidden file beside it, synced to
+/// the disk and then moved into place, so neither a crash nor another write of the same file
+/// leaves a part of either. With `new`, a file that is there is never replaced, not even one made
+/// meanwhile (`AlreadyExists`).
+pub fn write_whole(target: &Path, bytes: &[u8], new: bool) -> std::io::Result<()> {
+    let folder = target.parent().unwrap_or(Path::new("."));
+    let mut staging = scratch(folder, target)?;
+    staging.file.write_all(bytes)?;
+    staging.file.sync_all()?;
+    if new {
+        place_new(&staging.temp, target)?
+    } else {
+        std::fs::rename(&staging.temp, target)?
+    }
+    sync_folder(folder);
+    Ok(())
+}
+
+/// Keeps a rename in `folder` across a crash, where the system can.
+fn sync_folder(folder: &Path) {
+    #[cfg(unix)]
+    if let Ok(folder) = File::open(folder) {
+        let _ = folder.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = folder;
 }
 
 /// Commits a staged write. A `create` handle's file never replaces one: when its name was taken
@@ -1357,6 +1414,7 @@ fn commit(workspace: &Path, grant: &mut Grant, mut staging: Staging, expected: O
             return Err(FileError::Conflict("the file changed since the version the kit read".into()));
         }
         std::fs::rename(&staging.temp, &real).map_err(io)?;
+        real.parent().into_iter().for_each(sync_folder);
         return finish(grant, &real);
     }
     for _ in 0..8 {
@@ -1390,7 +1448,9 @@ fn place_new(temp: &Path, target: &Path) -> std::io::Result<()> {
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(error),
         Err(_) => {
             OpenOptions::new().write(true).create_new(true).open(target)?;
-            std::fs::rename(temp, target)
+            std::fs::rename(temp, target).inspect_err(|_| {
+                let _ = std::fs::remove_file(target);
+            })
         }
     }
 }
@@ -1421,6 +1481,85 @@ mod tests {
         let cut = sanitize_file_name(&long);
         assert_eq!(cut.chars().count(), 255);
         assert!(cut.ends_with(".pdf"));
+    }
+
+    /// regressions/issue-save-after-full-disk: a chunk the disk took only in part stayed in the
+    /// staged file while the count of staged bytes did not grow, so the retry went after that part
+    /// and the document was replaced with damaged bytes. The write starts again from 0 instead.
+    #[test]
+    fn a_chunk_that_fails_is_dropped_with_all_staged_before_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::write(root.join("a.grid"), b"before").unwrap();
+        let store = GrantStore::new(Some(root.clone()));
+        let session = store
+            .open_session(SessionRequest {
+                kit: "kit.grid",
+                principal: "person:local",
+                document: None,
+                manifest: FilesManifest::default(),
+                read_only: false,
+            })
+            .unwrap();
+        let stat = store.grant_document(&session, "person:local", "a.grid", &[Right::Read, Right::Write], false).unwrap();
+        let version = stat.version;
+        let write = |bytes: &[u8], offset, last| {
+            let chunk = WriteChunk { bytes, offset, last, expected: version.as_deref().filter(|_| last) };
+            store.write(&session, "person:local", &stat.handle, chunk, false)
+        };
+        write(b"one", 0, false).unwrap();
+        // The disk refuses the next chunk: the staged file is open for reading only.
+        {
+            let mut sessions = store.sessions();
+            let staging = sessions.get_mut(&session).unwrap().grants.get_mut(&stat.handle).unwrap().staging.as_mut().unwrap();
+            staging.file = File::open(&staging.temp).unwrap();
+        }
+        assert!(matches!(write(b"two", 3, true), Err(FileError::Io)));
+        assert_eq!(std::fs::read(root.join("a.grid")).unwrap(), b"before");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1, "nothing staged is left");
+        assert!(matches!(write(b"two", 3, true), Err(FileError::BadParams(_))), "the bytes before it are gone");
+        write(b"whole", 0, true).unwrap();
+        assert_eq!(std::fs::read(root.join("a.grid")).unwrap(), b"whole");
+    }
+
+    /// regressions/issue-save-whole: a save goes through a file of its own name, keeps who may read
+    /// the document, and a new file never takes the place of one another write made meanwhile.
+    #[test]
+    fn a_whole_write_keeps_the_permissions_and_a_new_file_replaces_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("a.grid");
+        write_whole(&target, b"one", true).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for mode in [0o600, 0o666] {
+                std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode)).unwrap();
+                write_whole(&target, b"two", false).unwrap();
+                assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, mode);
+            }
+        }
+        write_whole(&target, b"two", false).unwrap();
+        assert_eq!(write_whole(&target, b"three", true).unwrap_err().kind(), ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"two");
+
+        // Many at once: one of them makes the file, each save is whole, and nothing is left beside it.
+        let new = dir.path().join("b.grid");
+        let made = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..16u8)
+                .map(|byte| {
+                    let (new, target) = (&new, &target);
+                    scope.spawn(move || {
+                        write_whole(target, &vec![byte; 50_000], false).unwrap();
+                        write_whole(new, &[byte], true).is_ok()
+                    })
+                })
+                .collect();
+            threads.into_iter().map(|thread| thread.join().unwrap()).filter(|made| *made).count()
+        });
+        assert_eq!(made, 1);
+        let saved = std::fs::read(&target).unwrap();
+        assert!(saved.len() == 50_000 && saved.iter().all(|byte| *byte == saved[0]));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
     #[test]

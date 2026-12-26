@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-save-whole
+feature: sdk.gateway.security
+intent: >-
+  A save of an open editor through the host, a merged draft and an export went through one
+  temporary file per process without waiting for the disk: two at once could mix, a power cut
+  could leave an empty document, a new file could take the place of one made meanwhile, and a
+  private document became readable by everyone. Each write has a file of its own, reaches the disk
+  before it takes the document's name, keeps the permissions of the file it replaces, and a new
+  file replaces none: exports made at once to one name each get a file, and each answer names its
+  own.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit-host, filter: a_whole_write_keeps_the_permissions_and_a_new_file_replaces_none }
+  - cargo-test: { package: kition-kits, test: export_own_format }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600

@@ -24,6 +24,11 @@ use serde_json::{Map, Value};
 
 pub use crate::definitions::{KitAgent, KitDefinition, KitExport, KitSources};
 
+/// The refusal of a new file where one is.
+fn taken(path: &str) -> KitError {
+    KitError::InvalidPath(format!("`{path}` exists; a new file never replaces one"))
+}
+
 /// What [`KitManager::write_file`] may do to its target.
 #[derive(Debug, Clone, Copy)]
 pub enum FileWrite<'a> {
@@ -2147,8 +2152,8 @@ impl KitManager {
         Ok(())
     }
 
-    /// Writes `bytes` to the workspace file `path`, crash-safely: the bytes go to a temporary file
-    /// beside the target, which is then renamed over it. `write` says what the write may do: a
+    /// Writes `bytes` to the workspace file `path`, whole or not at all
+    /// ([`kition_kit_host::files::write_whole`]). `write` says what the write may do: a
     /// save replaces only the document it names, which some kit edits; any other write makes a new
     /// file and never replaces one (the in-page editors' `host/write` modes, Kit UI protocol). So
     /// one kit's editor never overwrites another file, its own kind or another kit's.
@@ -2171,7 +2176,7 @@ impl KitManager {
                     return Err(KitError::InvalidPath(format!("no kit edits `{path}`")));
                 }
                 if target.exists() {
-                    return Err(KitError::InvalidPath(format!("`{path}` exists; a new file never replaces one")));
+                    return Err(taken(path));
                 }
             }
         }
@@ -2185,19 +2190,29 @@ impl KitManager {
                 FileWrite::Save { .. } => return Err(missing()),
             }
         }
-        let name = target.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let temporary = parent.join(format!(".{name}.kition-{}.tmp", std::process::id()));
-        let written = std::fs::write(&temporary, bytes).and_then(|()| std::fs::rename(&temporary, &target));
-        if let Err(error) = written {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(KitError::Kit {
+        let new = matches!(write, FileWrite::New);
+        kition_kit_host::files::write_whole(&target, bytes, new).map_err(|error| match error.kind() {
+            std::io::ErrorKind::AlreadyExists if new => taken(path),
+            kind => KitError::Kit {
                 reason: Some(ErrorReason::IoError),
-                message: format!("could not save `{path}`: {}", error.kind()),
+                message: format!("could not save `{path}`: {kind}"),
                 errors: Vec::new(),
                 step: None,
-            });
+            },
+        })
+    }
+
+    /// Writes `bytes` as a new workspace file: at `path`, or under the next name no file has, also
+    /// when another write takes a name meanwhile. Answers the path written.
+    pub(crate) fn write_new_file(&self, path: &str, bytes: &[u8]) -> Result<String, KitError> {
+        let exists = |candidate: &str| self.resolve(candidate).is_ok_and(|real| real.exists());
+        loop {
+            let free = crate::tools::free_name(path, exists);
+            match self.write_file(&free, bytes, FileWrite::New) {
+                Err(KitError::InvalidPath(_)) if exists(&free) => {}
+                written => return written.map(|()| free),
+            }
         }
-        Ok(())
     }
 
     /// Makes the missing folders of a new file at `path` (`folder`, inside the workspace): never
