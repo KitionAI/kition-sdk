@@ -159,7 +159,7 @@ fn list(store: &Store, source: &Source, app: Option<&HostPins>, json: bool) -> E
         .collect();
     let index_state = match &loaded {
         Ok(loaded) => json!({ "location": loaded.location, "read": true, "stale": loaded.stale }),
-        Err(error) => json!({ "location": source.location, "read": false, "error": error }),
+        Err(error) => json!({ "location": source.shown(), "read": false, "error": error }),
     };
     if json {
         let app = app.map(|app| json!({ "name": app.host, "version": app.version }));

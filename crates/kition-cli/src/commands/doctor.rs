@@ -267,7 +267,7 @@ fn check_desktop(home: &Home) -> Vec<Check> {
 
 /// Whether the index can be read now; else how old the copy kept from the last read is.
 fn check_index(home: &Home, source: &Source) -> Check {
-    let location = &source.location;
+    let location = source.shown();
     let fix = Some(format!(
         "check the network (and HTTPS_PROXY), name a registry that answers (export {}=<address>, such as https://registry.npmmirror.com), or another index ({INDEX_VARIABLE}=<address or file>); then kition doctor",
         kition_resources::registry::REGISTRY_VARIABLE

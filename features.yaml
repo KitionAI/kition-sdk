@@ -773,6 +773,7 @@ features:
       - docs/sdk/distribution.md
     cases:
       - sdk.distribution.npm-registries/fallback
+      - sdk.distribution.npm-registries/no-secrets
       - sdk.distribution.npm-registries/packages
       - regressions/issue-registry-credentials
       - regressions/issue-socks-proxy

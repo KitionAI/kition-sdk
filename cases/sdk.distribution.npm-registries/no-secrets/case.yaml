@@ -1,0 +1,23 @@
+format: 1
+id: sdk.distribution.npm-registries/no-secrets
+feature: sdk.distribution.npm-registries
+intent: >-
+  A company's kit index or registry may be named with a password or a signature in its address (KITION_INDEX,
+  KITION_NPM_REGISTRY). kition kit list, info, install and upgrade and kition doctor, as text and as
+  JSON, say the address without them, whether the index is read, is not there or its server does not answer,
+  and kits are still installed from it.
+layer: gate
+dimension: security
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/registry.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: registry, filter: an_address_is_shown_without_what_is_secret_in_it }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

@@ -208,6 +208,43 @@ fn the_index_is_the_npm_package_kits_index_at_its_latest() {
     assert!(ok && listed["index"]["read"] == false && listed["index"]["error"].as_str().unwrap_or_default().contains(&tampered.url("")), "{listed}");
 }
 
+/// An index or a registry may be named with a password or a signature in its address: it is asked with
+/// them, and no command says them.
+#[test]
+fn an_address_is_shown_without_what_is_secret_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let served = dir.path().join("served");
+    std::fs::create_dir_all(&served).unwrap();
+    let index: Value = serde_json::from_str(&std::fs::read_to_string(index_with_fake(&served)).unwrap()).unwrap();
+    publish_index(&served, &index, "0.1.7", None);
+    let server = Server::start(&served);
+    let at = |port: u16, path: &str| format!("http://me:p4ss@127.0.0.1:{port}/{path}");
+    for (index, read, shown) in [
+        (Some(at(server.port, "kits-index.json?sig=p4ss")), true, server.url("kits-index.json")),
+        (Some(at(server.port, "no-index.json?sig=p4ss")), false, server.url("no-index.json")),
+        (Some(at(9, "kits-index.json?sig=p4ss")), false, "http://127.0.0.1:9/kits-index.json".to_owned()),
+        (None, true, format!("npm:@kition/kits@0.1.7 from {}", server.url(""))),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let said = |args: &[&str]| {
+            let mut command = kition(home.path());
+            command.args(args).env("KITION_NPM_REGISTRY", at(server.port, "")).env("PATH", "").env("HOME", home.path());
+            let (_, out, err) = run(command.envs(index.as_ref().map(|index| ("KITION_INDEX", index))));
+            assert!(!format!("{out}{err}").contains("p4ss"), "{args:?}: {out}{err}");
+            (out, err)
+        };
+        let listed: Value = serde_json::from_str(&said(&["kit", "list", "--json"]).0).unwrap();
+        assert_eq!((&listed["index"]["location"], &listed["index"]["read"]), (&json!(shown), &json!(read)), "{listed}");
+        // Both say what they asked, by an address that is right but for that.
+        assert_eq!(said(&["kit", "list"]).1.contains(&shown), !read, "{shown}");
+        assert!(read || said(&["doctor"]).0.contains(&shown), "{shown}");
+        for args in [&["kit", "info", "fake"][..], &["kit", "install", "fake", "other"], &["kit", "upgrade"], &["doctor", "--json"]] {
+            said(args);
+        }
+        assert_eq!(installed(home.path()).is_empty(), !read, "{shown}");
+    }
+}
+
 #[test]
 fn a_registry_or_mirror_named_by_npms_settings_is_tried_before_the_public_ones() {
     let dir = tempfile::tempdir().unwrap();
