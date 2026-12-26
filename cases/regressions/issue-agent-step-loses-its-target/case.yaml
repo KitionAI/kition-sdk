@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-agent-step-loses-its-target
+feature: sdk.agent.unknown-arguments
+intent: >-
+  The embed's agent port handed the editor a step's command and params only, so a step's `on`, its
+  part and its name were left out without a word and the command ran on whatever the person had
+  selected. Every member of a step is carried to the editor, on the document and on the draft, or
+  the run is refused before any step.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/agent.test.ts, -t, 'a run''s steps \(KitAgent section 1.1\)'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'refuses a step with a context on a draft'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-export-over-the-old-pick
+feature: sdk.editor.export
+intent: >-
+  An export whose name was changed after its file was picked still wrote over the picked file. A
+  change of the name or the format lets go of the picked file.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useExport.test.tsx, -t, 'a file picked before the name or the format changes'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-document-data-counted-saved
+feature: sdk.host.comments-part
+intent: >-
+  A save whose document data the host did not keep left the document saved, so the page let it close
+  and the comments were gone. Data that was not kept is unsaved work until a save keeps it, and
+  Saved is said only then.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/documentDataCommit.test.tsx, -t, 'document data a commit did not keep is unsaved work'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/unkeptData.test.tsx] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'document data a commit did not keep is nowhere'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'answers an agent''s run as not saved when its save did not keep the document data'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

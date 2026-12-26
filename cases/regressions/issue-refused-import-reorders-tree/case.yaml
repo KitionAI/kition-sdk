@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-refused-import-reorders-tree
+feature: sdk.model.plain-store
+intent: >-
+  An import refused as a whole left a tree's nodes in another order when it had moved a node and
+  then emptied the tree. Taking the import back puts every node where it was.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kdm/test/cross-language.test.ts, -t, 'are refused whole with a node moved in a tree that is emptied after'] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

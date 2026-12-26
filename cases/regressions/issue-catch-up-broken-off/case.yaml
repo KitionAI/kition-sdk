@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-catch-up-broken-off
+feature: sdk.collab.file-rooms
+intent: >-
+  When the connection dropped during a catch-up, the client asked next time from the newest change
+  it had heard, so the changes between never arrived, and a live change reached the document before
+  the ones it follows. The client asks from the last change up to which it has every one, and hands
+  changes on in order.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/sync/test/reconnect.test.ts] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 120

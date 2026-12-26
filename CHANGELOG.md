@@ -58,6 +58,18 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   pause between fragments stays.
 - AAC with more than two channels comes in WAV order (L R C LFE Ls Rs), 7.1 with all its channels.
 - A photo stands as its camera was held (EXIF orientation), alone and in a numbered sequence.
+- The embed's agent port refuses an argument whose value its tool's schema does not take (`draft: "true"`), and hands on
+  a step with its `on`, `at` and `as` (`editor.agentPort()`).
+- Autosave writes no part of an agent's run, and a run on the agent's draft in an open editor that fails is taken back
+  whole.
+- Document data a save did not keep is unsaved work: the editor offers Save until a save keeps it, and the page is told
+  (`document/state`, `document/changed`).
+- The editor of a new document closes after its first save only when nothing is in it alone, and a script's document
+  (`editor.document()`) stays the one it was opened for.
+- A co-editing client whose catch-up broke off asks for it again whole, and hears changes in order.
+- A command writes over the file a person picked only while it holds what they picked. An export whose name was changed
+  makes a new file, and one of a range of pages left blank asks for the pages.
+- `@kition/kdm` puts a tree's nodes back in their order when an import is refused.
 
 ## 0.2.2026122601
 
