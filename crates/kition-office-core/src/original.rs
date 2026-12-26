@@ -274,6 +274,12 @@ impl Parts {
         self.list.iter().map(|(name, _)| name.as_str())
     }
 
+    /// Whether a part may be called `name`: no other is, or stands in a folder of that name.
+    fn free(&self, name: &str) -> bool {
+        let (name, folder) = (key(name), format!("{}/", key(name)));
+        self.names().map(key).all(|own| own != name && !own.starts_with(&folder))
+    }
+
     /// These parts under other names: `names` gives the new ones by the old. What leads to a part
     /// follows it, and so does what the package says it is. `None` where two parts would have one
     /// name, or what leads to them cannot be read.
@@ -542,7 +548,7 @@ impl Restored {
                     continue;
                 };
                 *others -= 1;
-                let copy = free_name(&data, |name| self.parts.get(name).is_none());
+                let copy = free_name(&data, |name| self.parts.free(name));
                 if let Some(further) = self.parts.get(&relationships_of(&data)).cloned() {
                     self.parts.put(&relationships_of(&copy), further);
                 }

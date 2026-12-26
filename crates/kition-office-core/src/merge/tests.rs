@@ -7,14 +7,15 @@ fn grammar() -> Grammar {
         .around("w:sdt w:sdtContent", "w:tc")
         .spent("w:hint")
         .last("w:ext")
-        .props("w:styles w:style w:pPr w:rPr w:sectPr")
+        .props("w:styles w:style w:pPr w:rPr w:trPr w:sectPr")
         .text("w:t")
-        .signs("w:tab")
+        .signs("w:tab w:sym")
+        .itself("w:sym", "w:sz")
         .signs_like("w:ptab", "w:tab")
         .objects("w:drawing")
         .ends("w:p w:tr w:tc")
-        .silent("w:pPr w:rPr w:sdtPr")
-        .single("w:body w:pPr w:rPr w:sectPr")
+        .silent("w:pPr w:rPr w:trPr w:sdtPr")
+        .single("w:body w:pPr w:rPr w:trPr w:sectPr")
         .goes("w:sectPr")
         .head("w:p", "w:pPr")
         .head("w:r", "w:rPr")
@@ -645,10 +646,6 @@ fn nothing_is_put_around_a_cell_that_did_not_stand_in_it() {
     let own = rows(&["A", "A"]).replacen("<w:tr>", "<w:sdt><w:sdtContent><w:tr>", 1).replacen("</w:tr>", "</w:tr></w:sdtContent></w:sdt>", 1);
     let bold = |text: &str| text.replacen("<w:t>", "<w:rPr><w:b/></w:rPr><w:t>", 1);
     assert_eq!(merged(&own, &own, &bold(&own)), bold(&own));
-    // The file has one more, which the kit joined with the first: which is which is not certain.
-    let joined = row(&[own_cell("A1"), control("", &own_cell("")), control("", &own_cell(""))]);
-    let out = merged(&joined, &kit(&["A1", ""]), &kit(&["A1", "1200"]));
-    assert!(!out.contains(&control("", &own_cell("1200"))) && out.contains(&cell("1200")), "{out}");
     // It is around two cells, or brings a namespace.
     let two = row(&[control("", &(own_cell("A1") + &own_cell("B2"))), own_cell("C3")]);
     let other = file.replace("<w:sdtPr>", "<w:sdtPr xmlns:q=\"W\">");
@@ -688,6 +685,52 @@ fn a_cell_among_others_like_it_is_told_by_its_place() {
     let kit = |name: &str| row(&[sign(cell(""), name), cell("End")]);
     let filled = row(&[control("", &sign(own_cell(""), "tab w:to=\"9\"")), own_cell("End")]);
     assert_eq!(merged(&file, &kit("tab"), &kit("tab w:to=\"9\"")), filled);
+}
+
+#[test]
+fn a_row_with_a_cell_the_kit_has_not_is_left_to_it() {
+    let kit = |texts: [&str; 2]| row(&texts.map(cell));
+    // The kit joined the second with the first, and the third says the same as that.
+    let ways: [fn(String) -> String; 2] = [|cell| cell, |cell| control("", &cell)];
+    for around in ways {
+        let file = row(&[own_cell("A1"), around(own_cell("")), around(own_cell(""))]);
+        assert_eq!(merged(&file, &kit(["A1", ""]), &kit(["A1", "1200"])), kit(["A1", "1200"]));
+        // What is said of the row alone changes nothing in its cells.
+        let tall = |row: &str| row.replace("<w:tr>", "<w:tr><w:trPr><w:tall/></w:trPr>");
+        assert_eq!(merged(&file, &kit(["A1", ""]), &tall(&kit(["A1", ""]))), tall(&file));
+    }
+    // The same where what they say is a sign the kit writes as another.
+    let sign = |cell: String, name: &str| cell.replace("<w:t>", &format!("<w:{name}/><w:t>"));
+    let file = row(&[own_cell("A1"), sign(own_cell(""), "ptab"), sign(own_cell(""), "ptab")]);
+    let kit = |text: &str| row(&[cell("A1"), sign(cell(text), "tab")]);
+    assert_eq!(merged(&file, &kit(""), &kit("1200")), kit("1200"));
+}
+
+#[test]
+fn a_cell_that_reads_otherwise_in_the_file_leaves_the_others_where_they_are() {
+    // The last cell of the file has one sign, and what the kit writes for it has several.
+    let last = own_cell("").replace("<w:t></w:t>", "<w:drawing/>");
+    let file = |text: &str| row(&[control("", &own_cell("A")), own_cell("A"), control("", &own_cell(text)), last.clone()]);
+    let kit = |text: &str| row(&["A", "A", text, "page"].map(cell));
+    assert_eq!(merged(&file("A"), &kit("A"), &kit("B")), file("B"));
+}
+
+#[test]
+fn a_sign_the_kit_has_one_more_of_stands_there_once_as_the_file_has_it() {
+    let own = "<w:p><w:r><w:ptab w:to=\"margin\"/><w:t>End</w:t></w:r></w:p>";
+    let base = "<w:p><w:r><w:tab/><w:t>End</w:t></w:r></w:p>";
+    let bold = "<w:p><w:r><w:rPr><w:b/></w:rPr><w:tab/></w:r>";
+    assert_eq!(merged(own, base, &base.replacen("<w:p>", bold, 1)), own.replacen("<w:p>", bold, 1));
+}
+
+#[test]
+fn a_sign_that_says_a_property_itself_is_the_kits_once_that_changed() {
+    let run = |size: &str, more: &str, sign: &str| format!("<w:p><w:r><w:rPr>{more}<w:sz w:val=\"{size}\"/></w:rPr>{sign}</w:r></w:p>");
+    let sign = "<w:sym w:sz=\"20\" w:char=\"41\"/>";
+    let (file, base) = (run("10", "<w:own/>", sign), run("20", "", "<w:t>A</w:t>"));
+    assert_eq!(merged(&file, &base, &run("20", "<w:b/>", "<w:t>A</w:t>")).matches(sign).count(), 1);
+    let out = merged(&file, &base, &run("30", "", "<w:t>A</w:t>"));
+    assert!(out.contains("<w:sz w:val=\"30\"/>") && out.contains("<w:t>A</w:t>") && out.contains("<w:own/>") && !out.contains("w:sym"), "{out}");
 }
 
 #[test]

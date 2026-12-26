@@ -1092,6 +1092,16 @@ fn a_copy_of_a_slide_with_a_diagram_has_data_of_its_own() {
     assert_eq!(diagram_of(&out.parts, copy), ("diagrams/data2.xml".to_owned(), true));
     assert!(sound(&out.parts));
     assert_eq!(Types::read(&out.parts).unwrap().of("diagrams/data2.xml"), Some("app/data+xml"));
+    // A name that the file has as that of a folder is not free.
+    let notes = "diagrams/data2.xml/notes.xml";
+    let mut old = old;
+    put(&mut old, notes, "<notes>Keep me</notes>");
+    put(&mut old, "_rels/.rels", &rels(&[("rId1", "officeDocument", "deck.xml"), ("rId9", "notes", notes)]));
+    let types = text(&old, CONTENT_TYPES).replace("</Types>", &format!("<Override PartName=\"/{notes}\" ContentType=\"app/notes+xml\"/></Types>"));
+    put(&mut old, CONTENT_TYPES, &types);
+    let out = merging(&old, &base, &now);
+    assert!(same(&out.parts, &old, notes) && sound(&out.parts));
+    assert_eq!(diagram_of(&out.parts, copy), ("diagrams/data3.xml".to_owned(), true));
 }
 
 #[test]
