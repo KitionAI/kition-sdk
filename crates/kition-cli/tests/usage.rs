@@ -52,7 +52,9 @@ fn each_command_has_its_own_usage_and_a_mistake_names_the_closest() {
 #[test]
 fn mcp_serves_the_folder_it_starts_in_and_says_so() {
     let dir = tempfile::tempdir().unwrap();
-    let workspace = std::fs::canonicalize(dir.path()).unwrap().join("workspace");
+    // As the system names the folder a program is in: on Windows without the `\\?\` that `canonicalize` puts first.
+    let real = std::fs::canonicalize(dir.path()).unwrap().display().to_string();
+    let workspace = std::path::PathBuf::from(real.strip_prefix(r"\\?\").unwrap_or(&real)).join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
     let missing = dir.path().join("no-index.json").display().to_string();
     let home = dir.path().join("home");
