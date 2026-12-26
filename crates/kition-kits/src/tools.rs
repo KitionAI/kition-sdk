@@ -4623,7 +4623,7 @@ fn checked_code(
         };
         return none(found::most(found.codes(), |named| fits(&none(named))));
     }
-    let after = |at: usize| Some(found::Place { at, from: 0 }).filter(|_| at < total);
+    let after = |at: usize| (at < total).then_some(found::Place { at, from: 0 });
     let page = |count: usize| {
         let end = place.at + count;
         let summary = format!("Checked {what}: `{name}` {} to {end} of {total}.", place.at + 1);
