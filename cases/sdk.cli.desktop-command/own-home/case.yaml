@@ -1,0 +1,25 @@
+format: 1
+id: sdk.cli.desktop-command/own-home
+feature: sdk.cli.desktop-command
+intent: >-
+  The kition in <home>/desktop/bin/<version>/, where Kition Desktop puts it, uses <home> although
+  KITION_HOME names another folder, and says so once; one elsewhere goes by the variable, whose
+  folder may be a relative one. While it runs it holds desktop/bin/<version>.use, which nobody else
+  can lock, and lets go when it ends. kition agent add gives the agent desktop/bin/kition, also when
+  npm's launcher started it, and registers nothing when no kition is at that path.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/desktop_command.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: desktop_command }
+  - cargo-test: { package: kition-cli, filter: "launcher::tests::" }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

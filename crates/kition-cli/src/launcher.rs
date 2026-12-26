@@ -3,7 +3,8 @@
 //!
 //! Run directly (installed by `install.sh`, or a build), that command is this executable's own
 //! path. Kition Desktop puts it in a folder of its version, which goes when another version comes: the
-//! command is then the path beside those folders, which starts whichever version is there. Started
+//! command is then the path beside those folders, which starts whichever version is there, however
+//! this process was started. Started
 //! by the npm package `@kition/cli`, a Node launcher, the executable lives inside `node_modules`,
 //! and for `npx` inside npm's cache, which npm may clear. The launcher says how it was started in
 //! `KITION_LAUNCHER`, a JSON object (packages/kition/src/resolve.ts):
@@ -67,9 +68,12 @@ impl Started {
     /// the launcher's JSON, or that names another executable, is not taken: `exe` was started
     /// itself.
     pub fn from_launcher(value: Option<&str>, exe: &Path) -> Self {
-        let itself = || {
-            Self::Itself(Home::of_desktop_command(exe).map_or_else(|| exe.to_path_buf(), |home| home.desktop_bin().join(executable_name("kition"))))
-        };
+        // npm's launcher runs this one only while its KITION_BINARY names it, which the command npm
+        // gives does not say.
+        if let Some(home) = Home::of_desktop_command(exe) {
+            return Self::Itself(home.desktop_bin().join(executable_name("kition")));
+        }
+        let itself = || Self::Itself(exe.to_path_buf());
         let Some(launcher) = value.and_then(|value| serde_json::from_str::<Launcher>(value).ok()) else { return itself() };
         if !same_file(&launcher.executable, exe) || launcher.command.iter().any(String::is_empty) {
             return itself();
@@ -78,6 +82,18 @@ impl Started {
             ("npx", [program, ..]) if program == "npx" => Self::Npx { command: launcher.command },
             ("npm", [command]) if Path::new(command).is_absolute() => Self::Npm { command: PathBuf::from(command) },
             _ => itself(),
+        }
+    }
+
+    /// Why the command that starts this kition again does not work, when it does not: the path that
+    /// Kition Desktop keeps beside the versions is gone, or was never made.
+    pub fn problem(&self) -> Option<String> {
+        match self {
+            Self::Itself(exe) if !exe.is_file() => Some(format!(
+                "there is no kition at {}, where Kition Desktop puts it: open Kition, which puts it back, then run this again",
+                exe.display()
+            )),
+            _ => None,
         }
     }
 

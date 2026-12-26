@@ -1,0 +1,154 @@
+//! The `kition` that Kition Desktop put in a Kition home (`desktop/bin/<version>/`), on every system: it uses that
+//! home, holds its version while it runs, and gives an agent the path that stays only when one is there.
+
+mod support;
+
+use std::fs::File;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde_json::{Value, json};
+use support::{isolate, kition, run};
+
+/// A home that Kition Desktop put this `kition` in, as version 1.0.0.
+struct Scene {
+    dir: tempfile::TempDir,
+    bin: PathBuf,
+}
+
+impl Scene {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("Ana Li").join("desktop").join("bin");
+        let scene = Self { dir, bin };
+        put(&scene.program());
+        std::fs::write(scene.bin.join("current"), "1.0.0\n").unwrap();
+        scene
+    }
+
+    fn home(&self) -> PathBuf {
+        self.dir.path().join("Ana Li")
+    }
+
+    fn program(&self) -> PathBuf {
+        self.bin.join("1.0.0").join(name())
+    }
+
+    /// The path that stays.
+    fn entry(&self) -> PathBuf {
+        self.bin.join(name())
+    }
+
+    fn command(&self, home: &Path) -> Command {
+        let mut command = Command::new(self.program());
+        command.env("KITION_HOME", home).env_remove("KITION_LAUNCHER");
+        isolate(&mut command, home);
+        command.env("KITION_INDEX", self.dir.path().join("no-index.json"));
+        command
+    }
+
+    /// The home `command` says that it uses, and what it wrote to stderr.
+    fn used(&self, command: &mut Command) -> (PathBuf, String) {
+        let (ok, out, err) = run(command.args(["kit", "list", "--json"]));
+        assert!(ok, "{out}{err}");
+        let listed: Value = serde_json::from_str(&out).unwrap();
+        (std::fs::canonicalize(listed["home"].as_str().unwrap()).unwrap(), err)
+    }
+}
+
+fn name() -> String {
+    format!("kition{}", std::env::consts::EXE_SUFFIX)
+}
+
+fn put(program: &Path) {
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    let built = env!("CARGO_BIN_EXE_kition");
+    std::fs::hard_link(built, program).or_else(|_| std::fs::copy(built, program).map(|_| ())).unwrap();
+}
+
+#[test]
+fn it_uses_the_home_it_is_in() {
+    let scene = Scene::new();
+    let other = scene.dir.path().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let own = std::fs::canonicalize(scene.home()).unwrap();
+
+    let (home, said) = scene.used(&mut scene.command(&other));
+    assert_eq!(home, own);
+    assert_eq!(said.matches("not the one KITION_HOME names").count(), 1, "{said}");
+    let (home, said) = scene.used(scene.command(&other).env_remove("KITION_HOME"));
+    assert!(home == own && !said.contains("KITION_HOME"), "{said}");
+    let (home, said) = scene.used(&mut scene.command(&scene.home()));
+    assert!(home == own && !said.contains("KITION_HOME"), "{said}");
+
+    // Any other kition goes by the variable, whose folder may be given from where it is started.
+    std::fs::remove_file(scene.bin.join("current")).unwrap();
+    let mut command = scene.command(Path::new("other"));
+    let (home, said) = scene.used(command.current_dir(scene.dir.path()));
+    assert!(home == std::fs::canonicalize(&other).unwrap() && !said.contains("KITION_HOME"), "{said}");
+}
+
+#[test]
+fn it_holds_its_version_while_it_runs() {
+    let scene = Scene::new();
+    let mut child = scene
+        .command(&scene.home())
+        .args(["mcp", "--no-relay", "--workspace"])
+        .arg(scene.dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(stdin, "{}", json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })).unwrap();
+    let mut answer = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut answer).unwrap();
+    assert!(answer.contains("\"id\":1"), "{answer}");
+
+    let used = File::options().read(true).write(true).open(scene.bin.join("1.0.0.use")).unwrap();
+    assert!(used.try_lock().is_err(), "the app would delete a version that runs");
+    // Another one beside it holds it too.
+    let (ok, out, err) = run(scene.command(&scene.home()).arg("--version"));
+    assert!(ok, "{out}{err}");
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+    used.try_lock().unwrap();
+}
+
+/// An agent is never given a path that starts nothing.
+#[test]
+fn the_path_that_stays_is_registered_only_when_it_is_there() {
+    let scene = Scene::new();
+    let person = scene.dir.path().join("person");
+    std::fs::create_dir_all(&person).unwrap();
+    let file = person.join(".cursor").join("mcp.json");
+    let add = |launcher: Option<&Value>| {
+        let mut command = scene.command(&scene.home());
+        if let Some(launcher) = launcher {
+            command.env("KITION_LAUNCHER", launcher.to_string());
+        }
+        run(command.args(["agent", "add", "cursor", "--scope", "user"]).env("HOME", &person).env("USERPROFILE", &person))
+    };
+    let (ok, _, err) = add(None);
+    assert!(!ok && err.contains("there is no kition at") && err.contains("open Kition"), "{err}");
+    assert!(!file.exists(), "nothing was registered");
+
+    put(&scene.entry());
+    let npx = json!({ "via": "npx", "command": ["npx", "-y", "@kition/cli"], "executable": scene.program() });
+    for launcher in [None, Some(&npx)] {
+        let (ok, out, err) = add(launcher);
+        assert!(ok, "{out}{err}");
+        let config: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let command = PathBuf::from(config["mcpServers"]["kition"]["command"].as_str().unwrap());
+        assert_eq!(command.file_name(), scene.entry().file_name());
+        assert_eq!(std::fs::canonicalize(command.parent().unwrap()).unwrap(), std::fs::canonicalize(&scene.bin).unwrap());
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    // A kition elsewhere is still registered by its own path.
+    let (ok, out, err) =
+        run(kition(&scene.home()).args(["agent", "add", "cursor", "--scope", "user"]).env("HOME", &person).env("USERPROFILE", &person));
+    assert!(ok, "{out}{err}");
+}
