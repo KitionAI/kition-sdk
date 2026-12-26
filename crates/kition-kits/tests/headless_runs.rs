@@ -873,6 +873,74 @@ async fn a_read_without_its_derived_values_is_not_kept() {
     f.shutdown().await;
 }
 
+/// Nor is one whose derived values leave an object out, however often: the read after it is whole.
+#[tokio::test]
+async fn a_read_whose_derived_values_leave_an_object_out_is_not_kept() {
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let (requests, gaps) = (dir.path().join("requests"), dir.path().join("gaps"));
+    let env = format!(
+        "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_DERIVED=1 KITION_KIT_MOCK_REQUESTS='{}' KITION_KIT_MOCK_DERIVED_GAPS='{}'",
+        requests.display(),
+        gaps.display()
+    );
+    let file = json!({ "items": [{ "key": "A", "name": "Anchor", "data": {}, "extra": 0 }], "other": [] }).to_string();
+    let Some(f) = Fixture::new("readgaps", &env, &[("a.readgaps", &file)]) else { return };
+    let whole = || {
+        let asked = std::fs::read_to_string(&requests).unwrap_or_default();
+        std::fs::write(&requests, "").unwrap_or_else(|err| panic!("{err}"));
+        asked.lines().filter(|line| *line == "model.batch objects").count()
+    };
+    std::fs::write(&gaps, "leave out").unwrap_or_else(|err| panic!("{err}"));
+    for _ in 0..2 {
+        f.ok("readgaps_inspect", json!({ "path": "a.readgaps" })).await;
+        assert!(whole() > 0, "asked again as long as they are not all there");
+    }
+    std::fs::remove_file(&gaps).unwrap_or_else(|err| panic!("{err}"));
+    f.ok("readgaps_inspect", json!({ "path": "a.readgaps" })).await;
+    assert_eq!(whole(), 1, "read whole, and kept");
+    f.ok("readgaps_inspect", json!({ "path": "a.readgaps" })).await;
+    assert_eq!(whole(), 0);
+    f.shutdown().await;
+}
+
+/// The kit reads a file that changed again when a person opens it, or when the server tells it of the
+/// change, and may answer the version it had. The agent's next call still finds the change; and when
+/// what the agent saw before it is no longer known, a stale write is refused, never let through as if
+/// nothing had changed.
+#[tokio::test]
+async fn a_change_read_at_the_same_version_before_the_agents_next_call_is_found() {
+    for notified in [false, true] {
+        for known in [true, false] {
+            let path = "a.sameversion";
+            let Some(mut f) = Fixture::new("sameversion", "KITION_KIT_MOCK_SAME_VERSION=1", &[(path, "hello")]) else { return };
+            if !known {
+                // No history is kept: what the document held before is not known after the reread.
+                f.kits = f.kits.with_history_blob_limit(1);
+            }
+            let seen = f.ok("sameversion_inspect", json!({ "path": path })).await;
+            f.write_outside(path, "someone else's text", earlier(&f, path));
+            if notified {
+                f.kits.changed_on_disk(path).await;
+            } else {
+                f.kits.open(Caller::User, path).await.expect("opens");
+            }
+            if known {
+                let told = f.ok("sameversion_inspect", json!({ "path": path, "basis": seen["revision"] })).await;
+                assert_eq!(told["others"]["unnamed"], json!({ "Note": { "changed": 1 } }), "{told}");
+            } else {
+                let stale = json!({ "path": path, "basis": seen["revision"], "steps": [append(" stale")] });
+                let refused = f.refused("sameversion_run", stale).await;
+                assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+                assert_eq!(refused["conflicts"][0]["reason"], "unknown", "{refused}");
+                assert_eq!(f.read(path), "someone else's text", "nothing ran");
+            }
+            let now = f.ok("sameversion_inspect", json!({ "path": path })).await;
+            assert_eq!(now["details"]["text"], "someone else's text", "{now}");
+            f.shutdown().await;
+        }
+    }
+}
+
 // ---- `<prefix>_commands`: several searches in one ----
 
 /// regressions/issue-commands-one-at-a-time

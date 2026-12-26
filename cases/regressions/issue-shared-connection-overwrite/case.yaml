@@ -5,7 +5,8 @@ intent: >-
   Agents that share one connection (a main agent and its sub-agents) do not overwrite each other
   without a word: a write whose `basis` is older than an earlier call that changed, deleted or moved
   what it acts on is refused as `conflict`, whoever made the call, and nothing runs. Another call whose
-  changes are not known hides no known one, and a check that could not be made refuses the write. A write
+  changes are not known, or a premise that cannot be established, hides no known one, in the same step or
+  a later one, and a check of which a request failed runs nothing. A write
   elsewhere, also on an object that only slid, one with the latest revision, one without `basis`, and the
   modes `epoch` and `off` are as before.
 layer: gate
