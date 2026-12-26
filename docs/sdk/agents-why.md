@@ -250,8 +250,8 @@ and a step that names one is refused with that text before anything runs
 **The mechanism.** The closing is enforced by the server and the kit's own gate, not by the
 agent's instructions. Some reads are closed in every kit because a tool already does them:
 `file.inspect` (use `<prefix>_inspect`), `file.render` (`<prefix>_inspect` with `preview: true`)
-and `file.export` (`<prefix>_export`). A comment an agent writes is its caller's: `author` and
-`created` of `comment.add` are closed to agents.
+and `file.export` (`<prefix>_export`). A comment an agent writes is its caller's: `author`,
+`name` and `created` of `comment.add` are closed to agents.
 
 **Example.** An entry of the Slide kit's `agent.editorOnly` (`kit.json` in kition-slide): the
 person's `shape.insert` points the agent at the one form that creates every kind of drawing.

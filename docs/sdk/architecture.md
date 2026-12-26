@@ -173,8 +173,8 @@ rule across the 16 kits, and a value has one name and one unit wherever it is re
 - *Testable.* A command takes a document and parameters and gives a changed document and an
   answer, so each one can be tested headless, without a browser.
 - *Learnable.* A shared action has one id in every kit (`edit.delete`, `comment.add`), so what you
-  wrote for one kit works in the next. The comment commands' parameters are the exception in nine
-  kits, which have comment commands of their own ([Comments](comments.md#commands)).
+  wrote for one kit works in the next. The comment commands have one form in every kit too; the
+  kits whose packages do not have it yet are listed with them ([Comments](comments.md#commands)).
 
 **For you.** Read commands from the kit's catalogue (`editor.commands.list`, `command.list`, the
 [generated reference](integration-reference.md)) rather than from the menus.

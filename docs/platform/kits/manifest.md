@@ -333,10 +333,11 @@ Requirements:
   Three reads the tools already do are closed to agents in every kit without a
   declaration: `file.inspect` (use `<prefix>_inspect`), `file.render` (`<prefix>_inspect` with `preview: true`) and `file.export`
   (`<prefix>_export`, for a kit with `agent.export`). `file.properties` is not
-  among them: it also writes a document's title and metadata. A comment's author
-  and time are closed the same way: `comment.add#author`, `comment.add#created`,
-  `comment.reply#author`, `comment.reply#created`, `comment.edit#author`,
-  `comment.move#author` and `comment.delete#author`. The
+  among them: it also writes a document's title and metadata. A comment's author,
+  name and time are closed the same way: `comment.add#author`, `comment.add#name`,
+  `comment.add#created`, `comment.reply#author`, `comment.reply#name`,
+  `comment.reply#created`, `comment.edit#author`, `comment.move#author` and
+  `comment.delete#author`. The
   kit writes, moves and deletes an agent's comment as its caller (the agent's origin) at the kit's
   clock, as it does a person's comment written without them, so a kit needs no
   change for it. So is the undo scope, `edit.undo#scope` and `edit.redo#scope`:
