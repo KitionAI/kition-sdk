@@ -1,0 +1,22 @@
+format: 1
+id: sdk.office.unchanged-parts/properties
+feature: sdk.office.unchanged-parts
+intent: >-
+  A new title changes the title alone in the file's own properties part: a language or a version the kit does not know
+  stays, a custom property keeps its number and a new one takes a free one. All other parts are the file's; the first
+  property of a kind brings its part, a relationship and a type. Properties that cannot be told apart are left to the
+  kit.
+layer: gate
+dimension: data-safety
+source: { kind: synthetic, from: task lossless-save-1226, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-office-core, filter: "original::tests::a_new_title_leaves_the_properties_the_kit_does_not_know" }
+  - cargo-test: { package: kition-office-core, filter: "original::tests::a_custom_property_keeps_its_number_and_a_new_one_takes_a_free_one" }
+  - cargo-test: { package: kition-office-core, filter: "original::tests::properties_that_cannot_be_told_apart_are_left_to_the_kit" }
+  - cargo-test: { package: kition-office-core, filter: "original::tests::a_property_of_another_namespace_is_another_property" }
+  - cargo-test: { package: kition-office-core, filter: "original::tests::new_properties_alone_change_nothing_but_their_part" }
+  - cargo-test: { package: kition-office-core, filter: "original::tests::the_first_custom_property_brings_its_part_a_relationship_and_a_type" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-26"

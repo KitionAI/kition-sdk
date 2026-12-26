@@ -3327,6 +3327,16 @@ features:
     cases: [regressions/issue-chart-data-not-described]
     since: "2026-12-25"
 
+  - id: sdk.office.unchanged-parts
+    title: A saved Office file keeps the parts nobody changed as the opened file had them
+    dimension: [conversion, data-safety]
+    priority: P0
+    status: partial
+    gap: The shared code alone; no kit writes its files with it yet.
+    paths: [crates/kition-office-core/src/original.rs, crates/kition-office-core/src/original/tests.rs]
+    cases: [sdk.office.unchanged-parts/restore, sdk.office.unchanged-parts/properties]
+    since: "2026-12-26"
+
   - id: sdk.office.stored-chart
     title: One stored JSON form for a chart in the Office kits, with inline values or workbook references
     dimension: [conversion, data-safety]
