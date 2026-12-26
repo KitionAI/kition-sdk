@@ -334,10 +334,13 @@ fn a_namespace_may_have_another_name_where_the_file_does_not_use_it() {
     let kits = " xmlns:mc=\"M\" xmlns:v=\"V\" mc:Ignorable=\"v\"";
     let (base, now) = (root(kits, "<w:t>A</w:t>"), root(kits, "<w:t v:n=\"1\">B</w:t>"));
     let out = |file: &str| merge(file, &base, &now, [&none, &none, &none], &grammar()).map(|out| out.text);
-    let file = root(" xmlns:ve=\"M\" ve:Ignorable=\"\"", "<w:t>A</w:t>");
-    let there = " xmlns:ve=\"M\" ve:Ignorable=\"v\" xmlns:v=\"V\"";
+    let file = root(" xmlns:ve=\"M\" ve:Ignorable=\"\" ve:PreserveAttributes=\"v:*\"", "<w:t>A</w:t>");
+    let there = " xmlns:ve=\"M\" ve:Ignorable=\"v\" ve:PreserveAttributes=\"v:*\" xmlns:v=\"V\"";
     assert_eq!(out(&file), Ok(root(there, "<w:t v:n=\"1\">B</w:t>")));
     let file = root(" xmlns:ve=\"M\"", "<w:t>A</w:t><ve:AlternateContent/>");
+    assert_eq!(out(&file), Err(Odd::Namespaces));
+    // One namespace under two names, of which the kit has one.
+    let file = root(" xmlns:x=\"W\"", "<w:t>A</w:t><x:tab/>");
     assert_eq!(out(&file), Err(Odd::Namespaces));
 }
 
@@ -375,6 +378,58 @@ fn anchored_objects_are_told_apart_by_the_number_deep_in_them() {
     // One in another anchor there is the kit's once it changed.
     let now = [object("cell", 3, "", 6), base[1].clone(), base[2].clone()];
     assert_eq!(out(&theirs, &base, &now), all(&[theirs[0].clone(), object("cell", 3, "", 6), theirs[2].clone()]));
+}
+
+/// The inside of a list of styles merged from these three.
+fn style(file: &str, base: &str, now: &str) -> Result<String, Odd> {
+    let grammar = Grammar::new()
+        .props("w:styles w:borders")
+        .lists("w:p w:link w:r")
+        .text("w:t")
+        .signs_by("w:note", "w:id")
+        .refers("w:note", "w:id")
+        .choice("w:start w:left")
+        .choice("w:hidden w:semiHidden")
+        .together("w:link", "r:id w:anchor");
+    let whole = |inside: &str| format!("<w:styles xmlns:w=\"W\" xmlns:r=\"R\" xmlns:mc=\"M\">{inside}</w:styles>");
+    let leads = |own: &[(&str, &str)]| own.iter().map(|(id, to)| ((*id).to_owned(), (*to).to_owned())).collect::<Leads>();
+    let (theirs, own) = (leads(&[("rId7", "a.example")]), leads(&[("rId1", "a.example#old"), ("rId2", "b.example")]));
+    let out = merge(&whole(file), &whole(base), &whole(now), [&theirs, &own, &own], &grammar)?;
+    Ok(out.text.split_once("mc=\"M\">").and_then(|(_, rest)| rest.strip_suffix("</w:styles>")).unwrap().to_owned())
+}
+
+#[test]
+fn two_words_for_one_thing_never_both_stay() {
+    let red = "<w:borders><w:start w:color=\"red\" w:own=\"1\"/><w:own/></w:borders>";
+    let [was, is] = ["red", "blue"].map(|color| format!("<w:borders><w:left w:color=\"{color}\"/></w:borders>"));
+    assert_eq!(style(red, &was, &was).unwrap(), red);
+    assert_eq!(style(red, &was, &is).unwrap(), "<w:borders><w:left w:color=\"blue\"/><w:own/></w:borders>");
+    assert_eq!(style(red, &was, "<w:borders/>").unwrap(), "<w:borders><w:own/></w:borders>");
+    // Said twice in the file.
+    let hidden = "<w:hidden/><w:own/><w:semiHidden/>";
+    assert_eq!(style(hidden, "<w:semiHidden/>", "<w:semiHidden/><w:b/>").unwrap(), "<w:hidden/><w:b/><w:own/><w:semiHidden/>");
+    assert_eq!(style(hidden, "<w:semiHidden/>", "<w:b/>").unwrap(), "<w:b/><w:own/>");
+}
+
+#[test]
+fn attributes_that_say_one_thing_change_together() {
+    let link = |attributes: &str, text: &str| format!("<w:p><w:link {attributes}><w:r><w:t>{text}</w:t></w:r></w:link></w:p>");
+    let file = link("r:id=\"rId7\" w:anchor=\"old\" w:tip=\"Here\"", "Site");
+    let base = link("r:id=\"rId1\"", "Site");
+    assert_eq!(style(&file, &base, &link("r:id=\"rId1\"", "Sites")).unwrap(), file.replace("Site", "Sites"));
+    let away = style(&file, &base, &link("r:id=\"rId2\"", "Site")).unwrap();
+    assert!(away.contains("w:tip") && !away.contains("w:anchor") && !away.contains("rId7"), "{away}");
+}
+
+#[test]
+fn what_was_taken_out_is_not_pointed_at_again() {
+    let notes = |ids: [&str; 2]| ids.map(|id| if id.is_empty() { String::new() } else { format!("<w:r><w:note w:id=\"{id}\"/></w:r>") }).concat();
+    let part = |ids: [&str; 2]| format!("<w:p><w:r><w:t>One</w:t></w:r>{}</w:p>", notes(ids));
+    // In the order of the file the note goes.
+    assert_eq!(style(&part(["1", "2"]), &part(["1", "2"]), &part(["1", ""])).unwrap(), part(["1", ""]));
+    // In another it may not be found.
+    let out = style(&part(["2", "1"]), &part(["1", "2"]), &part(["1", ""]));
+    assert!(out == Err(Odd::Gone) || out == Ok(part(["1", ""])), "{out:?}");
 }
 
 /// The rows of the merged sheet of these three.
