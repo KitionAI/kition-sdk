@@ -102,7 +102,7 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
     if (!allowExport) throw new KitRpcError(-32000, 'Export is disabled for this document', { reason: 'not-allowed' })
   }
   const stat = (handle: string) => peer.request('files/stat', { handle })
-  /** The version of each file the person picked to replace, by its handle: the one they saw, or the one this client wrote since. */
+  /** The version of each file the person picked to replace, by its handle: the one they saw, or the one this client wrote since ('' when the host did not say). */
   const picked = new Map<string, string>()
   const write: KitFilesClient['write'] = async (handle, bytes, options = {}) => {
     requireExport()
@@ -115,10 +115,11 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
       const params = final && options.expected !== undefined ? { handle, bytes: chunk, offset, final, expected: options.expected } : { handle, bytes: chunk, offset, final }
       const answer = await peer.request('files/write', params, { transfer: true })
       if (final) {
-        // Of a host that answers no version, what this wrote is not known: the file's own then counts.
-        if (!answer.version) picked.delete(handle)
-        else if (picked.has(handle)) picked.set(handle, answer.version)
-        return answer.version ?? ''
+        if (!picked.has(handle)) return answer.version ?? ''
+        // A host that answers no version is asked for it at once: a later look may find what another program wrote since.
+        const version = answer.version || (await stat(handle).catch(() => null))?.version || ''
+        picked.set(handle, version)
+        return version
       }
       offset = end
     }
@@ -178,6 +179,7 @@ export function createFilesClient(peer: KitSidePeer, capabilities: readonly stri
         const target = options.targets?.[output.id]
         const file = target ? await stat(target) : await client.create(output.suggestedName, { ...(output.mime ? { mime: output.mime } : {}), ...(options.folder ? { folder: options.folder } : {}) })
         const bytes = await takeOutput(output.id)
+        if (picked.get(file.handle) === '') throw new KitRpcError(-32000, `What "${file.name}" holds since it was last written is not known: choose the file again`, { reason: 'conflict' })
         // A target the kit may replace commits over the version the person picked, else the one it has now (FA9).
         const version = await write(file.handle, bytes, file.rights.includes('create') || file.version === null ? {} : { expected: picked.get(file.handle) ?? file.version })
         written.push({ ...file, version, size: bytes.byteLength })

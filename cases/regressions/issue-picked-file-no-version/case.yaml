@@ -3,7 +3,9 @@ id: regressions/issue-picked-file-no-version
 feature: sdk.editor.files-by-hand
 intent: >-
   On a host whose writes answer no version, the second output to a file the person picked was
-  refused as changed by another program. A version that is not known is not compared.
+  refused as changed by another program. The host is asked for the version once the file is
+  written, and the next output goes over that one alone; when it does not say, the person chooses
+  the file again.
 layer: gate
 dimension: function
 source: { kind: probe, from: review before the launch 2026-12-25, license: owned }

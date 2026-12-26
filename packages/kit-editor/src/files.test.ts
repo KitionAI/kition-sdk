@@ -117,8 +117,12 @@ describe('createFilesClient', () => {
   it('writes an output again over the file the person picked on a host whose writes answer no version', async () => {
     const { files, host, stored } = connected()
     let version = 'v1'
+    let asked: () => void = () => undefined
     host.handle('files/pick', () => ({ files: [{ handle: 'fh_report', name: 'Report.pdf', kind: 'file', version, rights: ['write'] }] }))
-    host.handle('files/stat', ({ handle }) => ({ handle, name: 'Report.pdf', kind: 'file', version, rights: ['write'] }))
+    host.handle('files/stat', ({ handle }) => {
+      asked()
+      return { handle, name: 'Report.pdf', kind: 'file', version, rights: ['write'] }
+    })
     host.handle('files/write', ({ handle, bytes, expected }) => {
       if (expected !== version) throw new KitRpcError(-32000, 'the file changed', { reason: 'conflict' })
       stored.set(handle, decode(bytes))
@@ -126,10 +130,31 @@ describe('createFilesClient', () => {
       return {} as { version: string }
     })
     const make = (text: string) => files.writeOutputs([{ id: 'o1', suggestedName: 'Report.pdf' }], () => encode(text), { targets: { o1: 'fh_report' } })
-    await files.pick({ purpose: 'Extract', mode: 'save', accept: ['pdf'] })
+    const pick = () => files.pick({ purpose: 'Extract', mode: 'save', accept: ['pdf'] })
+    const refused = async (text: string) => fileErrorReason(await make(text).catch((error: unknown) => error))
+    await pick()
     await make('mine')
     await make('mine again')
     expect(stored.get('fh_report')).toBe('mine again')
+
+    // Only over what this wrote: not over what another program saved since.
+    stored.set('fh_report', "another program's")
+    version = 'theirs'
+    expect(await refused('mine after theirs')).toBe('conflict')
+    expect(stored.get('fh_report')).toBe("another program's")
+
+    // A host that does not say it even when asked: the person chooses the file again.
+    await pick()
+    let stats = 0
+    asked = () => {
+      if (++stats === 2) throw new Error('the connection is gone')
+    }
+    await make('mine once more')
+    expect(await refused('unasked')).toBe('conflict')
+    expect(stored.get('fh_report')).toBe('mine once more')
+    await pick()
+    await make('chosen again')
+    expect(stored.get('fh_report')).toBe('chosen again')
   })
 
   it('prints, surfaces a refusal\'s reason, and hears revoked handles', async () => {
