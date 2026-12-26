@@ -115,6 +115,7 @@ editor's and naming `drawing.insert {kind: "shape", frame}`; nothing runs. A clo
 | R2 (Film) | kition-film `agent/guide.md` | An effect is named by its place in the clip's `effects`, from 0. |
 | R2 (Slide) | kition-slide `agent/guide.md` | A comment anchor's `page` is a slide's place from 0, as a string; an animation is named by its `index`. |
 | R2 (PDF) | kition-pdf `bindings/wasm/src/agent.rs` | Page content without an id in the file is `paragraph:<page>/<n>` and the like, `<n>` its place, which changes when the page does. |
+| R1, R5, R9 (comments) | the kits [KitCommon lists](../platform/sets/common.md#111-departures-today) | Design, Doc, Film, Layout, Motion, PDF, Photo, Sheet and Slide take or answer the comment commands in forms of their own; Doc, Sheet and Slide take the selection for an `anchor` left out, Doc and Sheet for an `id` left out. |
 | R12 (Photo) | kition-photo `agent/guide.md` | The table of symptoms and fixes follows the start section's end marker. |
 | R13 (Doc) | kition-doc `bindings/wasm/src/commands.json` | `drawing.transform`'s description does not say that `frame` takes one object. |
 | R15 (PDF) | kition-pdf `crates/engine/automation/src/lib.rs` (`bookmark_listing`) | A page of `bookmark.list` is as many bookmarks as `limit` says (100 when left out, at most 1,000), however long. |

@@ -107,7 +107,9 @@ offered follows [agent interface](../standards/agent-interface.md).
 Checks: `kition_kit::testing::check_commands` from each kit's `bindings/wasm/tests/commands.rs`
 (F rules: a description for every command, an output schema for each offered read command or the
 reason it answers nothing), `tools/check-common.mjs` (the
-shared commands of [`KitCommon`](../platform/sets/common.md)), and `tools/vocabulary.mjs`.
+shared commands of [`KitCommon`](../platform/sets/common.md)), `tools/vocabulary.mjs`, and in a kit
+with comments `kition_headless::comments_ready::check`, which runs the comment commands as an agent
+does.
 
 ## The agent settings
 

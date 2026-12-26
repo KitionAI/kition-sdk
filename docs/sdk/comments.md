@@ -21,8 +21,8 @@ permissions, anchors and stored data, the commands, the errors, and a reference 
 involved. [Architecture](architecture.md) has the pieces this page builds on;
 [Embed](embed.md) has the embed itself. In the document, a thread and a comment are objects of two
 types every kit shares, `CommentThread` and `Comment` ([KDM](kdm.md#one-table-of-objects)); the
-comment commands have one id in every kit ([KCA](kca.md#commands)), and seven kits also share
-their parameters ([Commands](#commands)).
+comment commands have one id, one set of parameters and one answer in every kit
+([Commands](#commands); the kits that do not have it yet are named there).
 
 **Versions.** The examples need SDK 0.2.9 or later: `storage.documentData`, the comments part and
 the `thread:…` and `comment:…` ids of the events came in 0.2.9. From 0.2.0 to 0.2.8 the store was
@@ -485,41 +485,42 @@ A thread is part of the document, not of your page. Where it is stored depends o
 
 ## Commands
 
-Every kit runs its comments through named commands with the same ids (`comment.list`,
-`comment.add`, ...), for the comments panel, your page, an agent and `kition` headless. Seven kits
-run the shared comment commands, whose parameters and answers the table gives: Board, CAD, HTML,
-Note, Scene, Table and Vector. The other nine have comment commands of their own, with their own
-parameters and answers: Design, Doc, Film, Layout, Motion, PDF, Photo, Sheet and Slide.
+Every kit runs its comments through named commands with the same ids, for the comments panel, your
+page, an agent and `kition` headless. Your page and an agent run them in one form, the same in every
+kit ([KitCommon, CM-C2a](../platform/sets/common.md#11-one-form-of-the-comment-commands-cm-c2a)):
 
-| Command | Does | Answers |
-| --- | --- | --- |
-| `comment.list` | the threads; `resolved` and `author` filter them | `{ threads: [{ id, anchor, resolved, comments: [{ id, author, name?, body, created?, mentions? }] }] }` |
-| `comment.add` | starts a thread at `anchor` with `body` | `{ id }`, the new thread's |
-| `comment.reply` | adds `body` to thread `id` | `{ id }`, the new comment's |
-| `comment.edit` | replaces the text and mentions of comment `id` (its author only) | `{}` |
-| `comment.resolve` | resolves thread `id` (`resolved: false` reopens it) | `{}` |
-| `comment.move` | moves thread `id` to `anchor` | `{}` |
-| `comment.delete` | deletes comment `id`, or thread `id` with its comments | `{}` |
-| `comment.goto`, `comment.next`, `comment.previous` | shows a thread in the editor (all kits but Table) | `{ id, anchor }`; `{}` when Next or Previous finds no open thread |
+| Command | Does | Parameters | Answers |
+| --- | --- | --- | --- |
+| `comment.list` | the threads | `resolved`, `author` (threads with a comment by this principal) and one filter of the kit's own by place | `{ threads: [{ id, anchor, resolved, orphaned?, comments: [{ id, author, name?, body, created?, mentions? }] }] }` |
+| `comment.add` | starts a thread at `anchor` | `anchor`, `body`, `mentions?` | `{ id }`, the new thread's |
+| `comment.reply` | adds a comment to thread `id` | `id`, `body`, `mentions?` | `{ id }`, the new comment's |
+| `comment.edit` | replaces the text and mentions of comment `id` (its author only) | `id`, `body`, `mentions?` | `{}` |
+| `comment.resolve` | resolves thread `id`; `resolved: false` reopens it | `id`, `resolved?` | `{}` |
+| `comment.move` | moves thread `id` to `anchor` | `id`, `anchor` | `{}` |
+| `comment.delete` | deletes comment `id`, or thread `id` with its comments | `id` | `{}` |
+| `comment.goto`, `comment.next`, `comment.previous` | shows a thread in the editor (all kits but Table) | `id` (`comment.goto`) | `{ id, anchor }`; `{}` when Next or Previous finds no open thread |
 
-- Ids are tokens too: use them exactly as the kit's `comment.list` gives them. In the shared
-  commands they are `thread:…` and `comment:…`, the same strings as the `comments` and
-  `commentChanged` events and the comments part.
-- In the shared commands, `comment.edit`, `comment.move` and `comment.delete` follow the
-  [permission rule](#permissions) and take `author` alike.
-- In the kits with their own commands, check the kit's catalogue (`editor.commands.list`, the kit's
-  page below) before you edit or delete. Their `comment.edit` and `comment.delete` name the thread
-  as `id` and the comment as `comment`, and `comment.delete` without `comment` deletes the whole
-  thread (Sheet's also with `comment: "0"`). Sheet's `comment.list` answers a bare list of threads
-  named by their cells (`Sheet1!B4`), Layout's takes no filter, PDF's adds a `count`, and their
-  Go to, Next and Previous answer their own forms (Doc a selection, PDF the thread, Sheet its id).
-- A comment is written as its caller and dated when it is written. `author` and `created` are for
-  the editor's own person; an agent cannot give them.
-- Some kits keep some of these commands for the person: an agent's tools do not offer them, and
-  each kit's page marks them. Table and Vector keep all of them, `comment.list` included, so an
-  agent has no comment commands there. All other kits keep `comment.goto`, `comment.next` and
-  `comment.previous`; Board, CAD, Design, Film, HTML, Layout, Note, Photo and Scene also keep
-  `comment.move` and `comment.delete`.
+- Ids are tokens too: use them exactly as the kit's `comment.list` gives them. They are `thread:…`
+  and `comment:…`, the same strings as the `comments` and `commentChanged` events and the comments
+  part.
+- `comment.add` always takes its `anchor`: a call without one is refused, and what the person has
+  selected is never used in its place.
+- `comment.delete` with the id of a comment deletes that comment and leaves the others, the thread's
+  first comment included; the thread goes with its last comment. With the id of a thread it deletes
+  the thread and every comment in it.
+- `comment.edit`, `comment.move` and `comment.delete` follow the [permission rule](#permissions).
+- A comment is written as its caller, with the caller's own name, and dated when it is written.
+  `author`, `name` and `created` of a write are for the editor's own person; an agent cannot give
+  them.
+- The kits' packages are being brought to this form. Until a kit's package has it, the kit's own
+  page has what it takes and answers, and the
+  [list of departures](../platform/sets/common.md#111-departures-today) says how each one differs:
+  Doc, Sheet and Slide answer `comment.list` with the bare list of threads, some kits name a comment
+  as `comment` beside the thread's `id`, some answer a write with the ids it touched, and Table and
+  Vector offer an agent no comment commands. Check the kit's catalogue (`editor.commands.list`)
+  before you edit or delete.
+- `comment.goto`, `comment.next` and `comment.previous` move the person's view, and every kit keeps
+  them for the person: an agent's tools do not offer them.
 - Some kits add their own: Doc's `comment.accept` and `comment.reject` (suggested changes), Sheet's
   notes (`comment.addNote`, `comment.showNote`, `comment.convertNotes`), PDF's markup kinds and review
   states. Each kit's page lists its commands and their parameters:
@@ -535,7 +536,7 @@ With `origin: 'system'` it is no undo step at all.
 
 ```ts
 const { result } = await editor.commands.run('comment.list', { resolved: false })
-// The shared commands answer { threads }; some kits answer the bare list.
+// The one form is { threads }; the packages of Doc, Sheet and Slide still answer the bare list.
 const threads = (Array.isArray(result) ? result : ((result as { threads?: unknown[] } | null)?.threads ?? [])) as Array<{ id: string }>
 if (threads.length) await editor.commands.run('comment.reply', { id: threads[0].id, body: 'Approved by legal.' })
 ```
@@ -545,7 +546,8 @@ Headless, the same commands run on the file with `kition serve` (`command.execut
 
 ## Errors
 
-A shared comment command that refuses says why: its message starts with a code
+Seven kits run the SDK's shared comment commands: Board, CAD, HTML, Note, Scene, Table and Vector.
+A shared command that refuses says why: its message starts with a code
 (`invalid-params: …`). Through `editor.commands.run` the message names the step first
 (``step 0 (`comment.edit`) failed: invalid-params: …``); the agent tools give the code as `code`. The table
 is the shared commands': the kits with comment commands of their own word their refusals their own
@@ -553,7 +555,7 @@ way.
 
 | Code | When |
 | --- | --- |
-| `invalid-params` | `id` missing, or not a thread's (`thread:…`) or comment's (`comment:…`) id where one is expected; a parameter the command does not take; `body` empty or longer than 10,000 characters; `name` longer than 200; an `author` other than the caller's own given by an agent or by `editor.commands.run` (the editor's own person may name one), or `created` given by an agent or not ISO 8601 UTC; an anchor not in the kit's form (the message gives the form); a change of someone else's comment that the [permission rule](#permissions) does not allow (`… only its author …`); `mentions` outside the body, inside a character, overlapping, or not covering `@` and the name, or given to a kit whose `Comment` does not declare them |
+| `invalid-params` | `id` missing, or not a thread's (`thread:…`) or comment's (`comment:…`) id where one is expected; `anchor` missing; a parameter the command does not take (the message names the ones it takes); `body` empty or longer than 10,000 characters; `name` longer than 200; an `author` or a `name` other than the caller's own given by an agent or by `editor.commands.run` (the editor's own person may name one), or `created` given by an agent or not ISO 8601 UTC; an anchor not in the kit's form (the message gives the form); a change of someone else's comment that the [permission rule](#permissions) does not allow (`… only its author …`); `mentions` outside the body, inside a character, overlapping, or not covering `@` and the name, or given to a kit whose `Comment` does not declare them |
 | `not-found` | no thread or comment with that id ("`comment.list` gives the ids"); an anchor naming an object or page the document does not have; `comment.goto` of a thread whose place is gone; (experimental) a quoted text the document does not have, with nearby text of the document when there is some |
 | `invalid-value` | (experimental) a quoted text found in several places and not told apart, with up to ten of the places; an `occurrence` past the last |
 | `read-only` | a person in `comment` mode ran a command that changes more than comments; a person in `view` mode changed anything; your agent in the open editor wrote anything in `comment` or `view` mode |

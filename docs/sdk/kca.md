@@ -44,7 +44,8 @@ A command id is `namespace.action`: two or three segments, each in lower camel c
   `clip`, `comment`. `file` is the file as a whole, in every kit.
 - **A shared action has one id in every kit.** A kit that can export answers `file.export`; a kit
   with comments answers `comment.add`, `comment.reply`, `comment.resolve`, ... with the same
-  parameters (`body`, `anchor`, `id`). The [`KitCommon`](../platform/sets/common.md#3-common-commands)
+  parameters (`body`, `anchor`, `id`) and the same answers
+  ([departures today](../platform/sets/common.md#111-departures-today)). The [`KitCommon`](../platform/sets/common.md#3-common-commands)
   set lists them; a kit that conforms to it offers none of these actions under another id.
 - **No aliases.** A command has one id. When an id is renamed, the old one is gone.
 - **Every command an agent may run has a schema.** A command without one is not offered to agents
@@ -65,7 +66,7 @@ in full with `detail: true`.
 Some commands are for a person only. A kit lists them in its manifest's `agent.editorOnly`, each with
 what an agent uses instead; `<prefix>_commands` does not list them and a step that names one is
 refused with that text. In every kit an agent reads a document with `<prefix>_inspect`, not
-`file.inspect`, and cannot set the author or date of a comment: a comment an agent writes is its
+`file.inspect`, and cannot set the author, name or date of a comment: a comment an agent writes is its
 caller's.
 
 ## Objects
@@ -123,7 +124,9 @@ The rules are kept by checks, not by memory.
   shorter, and a new finding fails the kit's CI (the `Vocabulary` job) and the SDK's nightly run
   ([development.md](https://github.com/KitionAI/kition-sdk/blob/main/docs/development.md#the-vocabulary-gate)).
 - **The shared commands.** `tools/check-common.mjs` checks that a kit answers each shared action by
-  its one id and parameter names, and keeps no replaced id.
+  its one id and parameter names, and keeps no replaced id. It compares the seven comment commands
+  as each kit offers them to an agent with their one form, parameter by parameter and answer by
+  answer.
 - **The schemas.** `<prefix>_run` refuses a step whose parameters do not match the command's
   schema; a model write by an agent stores only values whose shape the kit's schema declares; a
   kit's conformance test asserts that its schema describes every value it stores.
