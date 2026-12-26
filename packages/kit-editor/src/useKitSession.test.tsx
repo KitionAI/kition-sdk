@@ -455,6 +455,17 @@ describe('useKitSession', () => {
       expect(session.run).not.toHaveBeenCalled()
     })
 
+    it("has a commenter's comments that were not kept written again by the host's document/save", async () => {
+      const { hostPeer, session, rerender } = await mount(undefined, false, true, {}, { canComment: true, commentCommands: ['layer.new'] })
+      fake.session = { ...session, dataUnkept: true }
+      await rerender()
+      expect(await hostPeer.request('document/state', {})).toMatchObject({ dirty: true })
+      ;(session.save as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false)
+      expect(await hostPeer.request('document/save', {})).toEqual({ saved: false, version: null })
+      ;(session.save as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
+      expect(await hostPeer.request('document/save', {})).toEqual({ saved: true, version: null })
+    })
+
     it('does not save for the agent, and refuses the host\'s document/save', async () => {
       const { hostPeer, session } = await mount(undefined, false, true)
       let answer: { saved: boolean } | null = null

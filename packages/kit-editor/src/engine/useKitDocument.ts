@@ -291,7 +291,7 @@ function errorText(error: unknown) {
  * `options.canComment` (a commenter) lets the manifest's `commentCommands` through all the same.
  * `dataProblem` says the host's KDM state could not be read or kept (`KitDataProblem`): the editor
  * tells the person; it moves only to a problem not told yet in the session (the path).
- * `dataUnkept` says the document holds document data a commit did not keep: unsaved work, though
+ * `dataUnkept` says the document holds document data a commit did not keep and a save can: unsaved work, though
  * the file is saved and `dirty` (the engine's) is false; Save tries again.
  * See `KitDocumentOptions` for the rest.
  */
@@ -326,14 +326,26 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /**
    * The document holds work a commit did not keep (the host refused it as a conflict, or failed to
    * store it, or it was not tried while the conflict stood): until a commit succeeds or a reload
-   * the person chose completes, a changed file never replaces the document unseen (`checkFile`),
-   * and it counts as unsaved (`dataUnkept`) though the file is saved (`dirty` is the engine's).
+   * the person chose completes, a changed file never replaces the document unseen (`checkFile`).
    */
   const dataPending = useRef(false)
+  /**
+   * Of that work, what a save can still keep: it counts as unsaved (`dataUnkept`) though the file is
+   * saved (`dirty` is the engine's). Not what the engine cannot give, nor any once nothing may be
+   * committed in this session (`forbid`): no save would ever end it.
+   */
+  const unkeptNow = useRef(false)
   const [dataUnkept, setDataUnkept] = useState(false)
-  const pendData = useCallback((pends: boolean) => {
+  const pendData = useCallback((pends: boolean, keepable = true) => {
     dataPending.current = pends
-    setDataUnkept(pends)
+    unkeptNow.current = pends && keepable && permission.current !== 'none'
+    setDataUnkept(unkeptNow.current)
+  }, [])
+  /** Nothing is committed over the stored data in this session any more; what protects the document stays. */
+  const forbid = useCallback(() => {
+    permission.current = 'none'
+    unkeptNow.current = false
+    setDataUnkept(false)
   }, [])
   /** Work of the person's that is not in the document yet (`hold`): what brings each in. */
   const holds = useRef(new Set<() => Promise<void>>())
@@ -376,9 +388,9 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   }, [pendData])
   /** The person answered the data question (`dataChanged`); what protects the document stays (`dataPending`). */
   const dataResolved = useCallback(() => setDataChanged(false), [])
-  /** The host could not keep the document data a commit gave it: the work stays protected. */
-  const notKept = useCallback(() => {
-    pendData(true)
+  /** The host could not keep the document data a commit gave it, or the engine could not give it (`keepable` false): the work stays protected. */
+  const notKept = useCallback((keepable = true) => {
+    pendData(true, keepable)
     unkept()
   }, [pendData, unkept])
   const repaintsRef = useRef<ReturnType<typeof repaintStore> | null>(null)
@@ -475,7 +487,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     const settle = () => {
       if (!readable) {
         if (next?.storedUnread) console.warn('[kit] the stored document data did not come in; it is not overwritten in this session:', next.storedUnread)
-        permission.current = 'none'
+        forbid()
         setDataProblem('unreadable')
       } else if (next?.partUnread) {
         console.warn("[kit] the stored comments part did not come in (the kit's engine cannot reconcile it); it is not overwritten in this session")
@@ -486,7 +498,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       return readable
     }
     return { next, settle, readable }
-  }, [canComment, commentName, host, manifest, path, readInTurn, readOnly])
+  }, [canComment, commentName, forbid, host, manifest, path, readInTurn, readOnly])
 
   /**
    * A read of the latest opening did not end in a verdict (a step on the way threw after the host
@@ -496,9 +508,9 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    */
   const readFailed = useCallback((error?: unknown) => {
     if (error !== undefined) console.warn('[kit] reading the stored document data failed; it is not overwritten in this session', error)
-    permission.current = 'none'
+    forbid()
     setDataProblem('unreadable')
-  }, [])
+  }, [forbid])
 
   /** Commands, tool calls and an agent's changes sent and not answered yet: a changed file waits for them before it reads `dirty`. */
   const inflight = useRef(new Set<Promise<unknown>>())
@@ -819,7 +831,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       const { bytes, kdmState, revision } = saved
       if ('kdmStateError' in saved && saved.kdmStateError !== undefined) {
         console.warn('[kit] the engine could not take the document KDM state to store', saved.kdmStateError)
-        notKept()
+        notKept(false)
       }
       let recorded: KitCheckpoint | null = null
       // The document data refused because it changed elsewhere: the conflict this raises stays
@@ -829,7 +841,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       stampRef.current = await writeWithKdmState(host, path, bytes, kdmState && !partRead.current ? withoutUnreadPart(kdmState) : kdmState, known, {
         ...(checkpoint ? { checkpoint, recorded: (answer: KitCheckpoint | null) => void (recorded = answer) } : {}),
         ...(view !== undefined ? { viewState: view } : {}),
-        unkept: notKept,
+        unkept: () => notKept(),
         kept: () => {
           if (docRef.current === open) pendData(false)
         },
@@ -853,13 +865,18 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   /**
    * Writes the document back to its workspace file, with what is held (`hold`). A save nobody asked
    * for (`auto`) leaves that as it is. Answers whether the document data is kept too: false while a
-   * commit did not keep it (`dataUnkept`), which the next save tries again.
+   * commit did not keep it (`dataUnkept`), which the next save tries again. Of a commenter's
+   * document, which is not saved, it writes the comments a write did not keep.
    */
   const save = useCallback(async ({ auto = false }: { auto?: boolean } = {}): Promise<boolean> => {
+    if (keepsComments && unkeptNow.current) {
+      await commentsWritten.current()
+      return !unkeptNow.current
+    }
     if (!auto) await Promise.all([...holds.current].map((finish) => finish().catch((error: unknown) => console.warn('[kit] what was held is not in the document', error))))
     await saveWith()
-    return !dataPending.current
-  }, [saveWith])
+    return !unkeptNow.current
+  }, [keepsComments, saveWith])
   /**
    * Saves and records a checkpoint of the version saved (a "saved version" the person named), in
    * the same KDM state write (Kit UI protocol section 7m), at the version taken with the saved bytes
@@ -892,7 +909,11 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     }
     held.running = (async () => {
       try {
-        const kdmState = await ordered(() => open.kdmStateSnapshot())
+        const kdmState = await ordered(() => open.kdmStateSnapshot()).catch((error: unknown) => {
+          console.warn("[kit] the engine could not take the commenter's comments to store", error)
+          if (docRef.current === open) notKept(false)
+          return null
+        })
         const stamp = stampRef.current ?? (await host.stamp(path).catch(() => null))
         if (!kdmState || !stamp || docRef.current !== open) return
         // The permission may have gone while the snapshot was taken (a conflict, a read again).
@@ -921,6 +942,21 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       }
     })()
   }, [dataConflict, host, notKept, ordered, path, pendData])
+  /** Writes the commenter's comments now, after a write under way. */
+  const commentsWritten = useRef<() => Promise<void>>(async () => undefined)
+  commentsWritten.current = async () => {
+    keepComments()
+    while (writing.current.running) await writing.current.running
+  }
+  // The page goes away: comments a write did not keep are tried once more, as far as there is time.
+  useEffect(() => {
+    if (!keepsComments) return undefined
+    const flush = () => {
+      if (unkeptNow.current) keepComments()
+    }
+    window.addEventListener('pagehide', flush)
+    return () => window.removeEventListener('pagehide', flush)
+  }, [keepComments, keepsComments])
   useEffect(() => {
     if (!keepsComments || kdmStateNow === null || kdmStateNow === kept.current.version) return
     keepComments()

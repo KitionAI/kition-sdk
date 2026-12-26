@@ -561,8 +561,10 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       return { dirty: (open?.info.dirty ?? false) || latest.current.held === true || latest.current.dataUnkept === true, revision: open?.info.revision ?? 0, title: host.init.document.name }
     })
     peer.handle('document/save', async () => {
-      if (readOnly) throw new KitRpcError(-32000, 'the document is read-only', { reason: READ_ONLY_REASON })
+      // Of a commenter's document, the comments a write did not keep are all there is to save.
+      if (readOnly && latest.current.dataUnkept !== true) throw new KitRpcError(-32000, 'the document is read-only', { reason: READ_ONLY_REASON })
       const kept = (await latest.current.save()) !== false
+      if (readOnly) return { saved: kept, version: null }
       return { saved: kept && !(latest.current.doc?.info.dirty ?? true) && latest.current.held !== true, version: null }
     })
     const opened = () => {

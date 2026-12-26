@@ -698,6 +698,97 @@ describe('document data a commit did not keep is unsaved work', () => {
       warn.mockRestore()
     }
   })
+
+  /** The file is changed on disk by another program: whether the document gave way to it by itself. */
+  async function followed(current: Awaited<ReturnType<typeof openDocument>>, file: { stamp: string }) {
+    file.stamp = 'changed elsewhere'
+    await act(async () => void (await current.session.checkFile()))
+    await act(async () => undefined)
+    return !current.session.conflict
+  }
+
+  it('is no unsaved work when the engine cannot give it: no save keeps it, and the document is not replaced by itself', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const open = engine()
+      const { host, file } = storeHost()
+      open.saveWithKdmState.mockImplementation(async () => ({ ...(await open.serialize()), kdmState: null, kdmStateError: 'the history is damaged' }) as never)
+      const current = await openDocument(host)
+      await act(async () => void (await current.session.run('comment.add', {})))
+      for (let saves = 0; saves < 2; saves += 1) {
+        await act(async () => void expect(await current.session.save()).toBe(true))
+        expect(current.session.dirty).toBe(false)
+        expect(current.session.dataUnkept).toBe(false)
+        // The person hears once that it was not kept.
+        expect(current.session.dataProblem).toBe('unkept')
+      }
+      expect(await followed(current, file)).toBe(false)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('is no unsaved work once nothing may be committed any more, and the document is not replaced by itself', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const { current, save, data, file } = await commented(() => undefined)
+      data.version += 1
+      expect(await save()).toBe(false)
+      expect(current.session.dataUnkept).toBe(true)
+      // The person keeps their edits, and the data read again does not read: it is not written over.
+      data.answer = () => {
+        throw unreadableDocumentData('the stored comments part is not a kition-comments/1 part')
+      }
+      await act(async () => void (await current.session.keepMine()))
+      expect(current.session.dataProblem).toBe('unreadable')
+      expect(current.session.dataUnkept).toBe(false)
+      expect(await save()).toBe(true)
+      expect(await followed(current, file)).toBe(false)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it.each([
+    { ask: 'a save is asked for', again: async (current: Awaited<ReturnType<typeof openDocument>>) => void expect(await current.session.save()).toBe(true) },
+    { ask: 'the page goes away', again: async () => void window.dispatchEvent(new Event('pagehide')) },
+  ])("in a commenter's document, is tried again when $ask", async ({ again }) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      let failing = true
+      const { current, writes, file } = await commented(() => {
+        if (failing) throw new Error('the store is not reachable')
+      }, { readOnly: true, canComment: true })
+      await act(async () => undefined)
+      expect(current.session.dataUnkept).toBe(true)
+      expect(await current.session.save()).toBe(false)
+      failing = false
+      await act(async () => again(current))
+      await act(async () => undefined)
+      expect(writes).toHaveLength(1)
+      expect(current.session.dataUnkept).toBe(false)
+      // The document itself stays unwritten: a commenter may not save it.
+      expect(file.writes).toBe(0)
+      await expect(current.session.save()).rejects.toThrow('read-only')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("in a commenter's document, is no unsaved work when the engine cannot give it", async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const open = engine()
+      open.kdmStateSnapshot.mockRejectedValue(new Error('the history is damaged'))
+      const current = await openDocument(storeHost().host, { readOnly: true, canComment: true })
+      await act(async () => void (await current.session.run('comment.add', {})))
+      await act(async () => undefined)
+      expect(current.session.dataProblem).toBe('unkept')
+      expect(current.session.dataUnkept).toBe(false)
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })
 
 describe('work done while a changed file opens by itself (checkFile) keeps the document and its permission', () => {
