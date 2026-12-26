@@ -16,7 +16,7 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!() })
 
 it('asks for the disabled commands after a change, not after a drag’s steps', async () => {
   const disabledCommands = vi.fn(async () => [] as string[])
-  const doc = { commands: async () => [], disabledCommands }
+  const doc = { commandList: [], disabledCommands }
   const host = { ui: createUiStore(EMPTY_UI_CONFIG, null, () => undefined) } as unknown as HostConnection
   let change: KitChange = { revision: 0, damage: null }
   function Probe() {
@@ -42,7 +42,7 @@ it('asks for the disabled commands after a change, not after a drag’s steps', 
 it('says the list of disabled commands is behind until it was read for the last change, and while work is on its way', async () => {
   let answer: (off: string[]) => void = () => undefined
   const disabledCommands = vi.fn(() => new Promise<string[]>((resolve) => { answer = resolve }))
-  const doc = { commands: async () => [], disabledCommands }
+  const doc = { commandList: [], disabledCommands }
   const host = { ui: createUiStore(EMPTY_UI_CONFIG, null, () => undefined) } as unknown as HostConnection
   let change: KitChange = { revision: 0, damage: null }
   let sending = false

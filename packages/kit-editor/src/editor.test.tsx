@@ -973,7 +973,7 @@ describe('useKitEditorState', () => {
     const edits = command('fill', ['Edit'])
     const reads = { ...command('format.state', ['Format']), mutates: false }
     const execute = vi.fn(async () => '{"ok":true}')
-    const session = { doc: { commands: async () => [edits, reads], disabledCommands: async () => [], execute }, change: { revision: 0 } } as unknown as KitSession<unknown>
+    const session = { doc: { commandList: [edits, reads], disabledCommands: async () => [], execute }, change: { revision: 0 } } as unknown as KitSession<unknown>
     const host = { ui: store({ disable: ['command:fill', 'command:format.state'] }) } as unknown as HostConnection
     let editor!: KitEditor
     function Probe() {
@@ -991,7 +991,7 @@ describe('useKitEditorState', () => {
     const run = vi.fn(async () => {
       throw new Error('the engine refused')
     })
-    const session = { doc: { commands: async () => [command('fill', ['Edit'])], disabledCommands: async () => [] }, change: { revision: 0 }, run } as unknown as KitSession<unknown>
+    const session = { doc: { commandList: [command('fill', ['Edit'])], disabledCommands: async () => [] }, change: { revision: 0 }, run } as unknown as KitSession<unknown>
     const host = { ui: store() } as unknown as HostConnection
     const report = vi.fn()
     let editor!: KitEditor
@@ -1011,7 +1011,7 @@ describe('useKitEditorState', () => {
     const run = vi.fn(async () => {
       throw new Error('invalid: a `drawing.*` command names its objects in `ids`, a list, not `id`')
     })
-    const session = { doc: { commands: async () => [command('drawing.chart', ['Chart'])], disabledCommands: async () => [] }, change: { revision: 0 }, run } as unknown as KitSession<unknown>
+    const session = { doc: { commandList: [command('drawing.chart', ['Chart'])], disabledCommands: async () => [] }, change: { revision: 0 }, run } as unknown as KitSession<unknown>
     const host = { ui: store() } as unknown as HostConnection
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     let editor!: KitEditor
@@ -1036,7 +1036,7 @@ describe('useKitEditorState', () => {
     const run = vi.fn(async (id: string) => {
       throw notAllowed(id)
     })
-    const session = { doc: { commands: async () => [needs], disabledCommands: async () => [] }, change: { revision: 0 }, run } as unknown as KitSession<unknown>
+    const session = { doc: { commandList: [needs], disabledCommands: async () => [] }, change: { revision: 0 }, run } as unknown as KitSession<unknown>
     const host = { ui } as unknown as HostConnection
     let editor!: KitEditor
     function Probe() {
@@ -1088,7 +1088,7 @@ describe('a kit’s own undo history (KitEditorOptions.history)', () => {
     // The engine has nothing to undo and says so; the kit's history does.
     const commands = [command('edit.undo', ['Edit']), command('edit.redo', ['Edit']), command('x', ['Edit'])]
     const session = {
-      doc: { info: { canUndo: false, canRedo: false, dirty: false, revision: 1 }, commands: async () => commands, disabledCommands: async () => ['edit.undo', 'edit.redo'] },
+      doc: { info: { canUndo: false, canRedo: false, dirty: false, revision: 1 }, commandList: commands, disabledCommands: async () => ['edit.undo', 'edit.redo'] },
       change: { revision: 0 },
       dirty: false,
       saving: false,

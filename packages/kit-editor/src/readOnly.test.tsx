@@ -71,7 +71,7 @@ function host(readOnly: boolean) {
 function session(run = vi.fn(async () => null), comments?: ReadonlySet<string>, history = { canUndo: true, canRedo: true }) {
   return {
     comments,
-    doc: { info: { ...history, dirty: true, revision: 1 }, commands: async () => COMMANDS, disabledCommands: async () => [], execute: vi.fn(async () => '{"ok":true}') },
+    doc: { info: { ...history, dirty: true, revision: 1 }, commandList: COMMANDS, disabledCommands: async () => [], execute: vi.fn(async () => '{"ok":true}') },
     change: { revision: 0, damage: null },
     dirty: true,
     saving: false,
@@ -242,7 +242,7 @@ it('refuses the person’s withheld commands before any opener, query or engine 
   connection.permissions = { export: false, download: false, copy: false, share: true }
   const ids = ['edit.copy', 'edit.cut', 'file.download', 'file.export', 'file.print', 'file.saveCopy']
   const opened = session()
-  opened.doc!.commands = async () => ids.map(id => command(id, false))
+  opened.doc!.commandList = ids.map(id => command(id, false))
   let editor!: KitEditor
   function Probe() {
     editor = useKitEditorState(opened, connection, t, 'k')
@@ -275,7 +275,7 @@ describe('what a read-only document offers in the shell (sdk-v3)', () => {
   /** A frame over `commands`, read-only unless `editable`, with Customize when `customize`. */
   async function frameWith(commands: KitCommand[], { comments, editable = false, customize = false, tabs = [], run, children = null }: { comments?: ReadonlySet<string>; editable?: boolean; customize?: boolean; tabs?: readonly FrameTab[]; run?: ReturnType<typeof vi.fn>; children?: ReactNode } = {}) {
     const opened = session(run as never, comments)
-    opened.doc!.commands = async () => commands
+    opened.doc!.commandList = commands
     const connection = host(!editable)
     if (customize) {
       ;(connection as { ui: unknown }).ui = createUiStore(EMPTY_UI_CONFIG, async () => undefined, () => undefined)

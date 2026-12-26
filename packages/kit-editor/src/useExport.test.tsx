@@ -382,7 +382,7 @@ describe('fileMenu (CM-S1)', () => {
 describe('openers (CM-F7)', () => {
   it('opens the registered dialog for a command run without parameters, and runs it with them', async () => {
     const run = vi.fn(async () => '{}')
-    const session = { doc: { commands: async () => [EXPORT], disabledCommands: async () => [] }, change: { revision: 0 }, run } as unknown as KitSession<unknown>
+    const session = { doc: { commandList: [EXPORT], disabledCommands: async () => [] }, change: { revision: 0 }, run } as unknown as KitSession<unknown>
     const host = { ui: createUiStore(EMPTY_UI_CONFIG, null, () => undefined) } as unknown as HostConnection
     let editor!: KitEditor
     function Probe() {

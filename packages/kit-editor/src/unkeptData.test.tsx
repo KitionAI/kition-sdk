@@ -32,7 +32,7 @@ const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-test
 /** An editor whose file is saved and whose document data is not; `save` answers whether its commit kept it. */
 async function shell(save: () => Promise<boolean>, dataProblem: 'unkept' | null = 'unkept') {
   const session = {
-    doc: { info: { canUndo: false, canRedo: false, dirty: false, revision: 1 }, commands: async () => [], disabledCommands: async () => [] },
+    doc: { info: { canUndo: false, canRedo: false, dirty: false, revision: 1 }, commandList: [], disabledCommands: async () => [] },
     change: { revision: 1, damage: null },
     dirty: false, held: false, dataUnkept: true, dataProblem, saving: false, editedBy: null, run: vi.fn(), save: vi.fn(save),
   }

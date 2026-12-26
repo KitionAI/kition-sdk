@@ -264,6 +264,8 @@ export class KitEngine {
   storedUnread: string | null = null
   /** A comments part was given to `open` and the engine could not take it in (no `reconcileComments`): it counts as not read. */
   partUnread = false
+  /** The person's commands as the document opened: they came with it, so an editor's menus and shortcuts are never without them. */
+  commandList: KitCommand[] = []
 
   private fonts: KitFonts | null = null
 
@@ -286,9 +288,10 @@ export class KitEngine {
     worker.onerror = (event) => engine.stop(event.message || 'the worker failed')
     try {
       const stored = kdmState?.stored
-      const answer = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, commentName, lendsFonts: fonts !== null, resources: sharedResources() }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo & { storedUnread?: string; partUnread?: boolean }
-      const { storedUnread, partUnread, ...info } = answer
+      const answer = (await engine.call({ method: 'open', manifest, name, bytes, lent, kdmState, readOnly, canComment, commentName, lendsFonts: fonts !== null, resources: sharedResources() }, stored ? [bytes, stored.snapshot, stored.blobs] : [bytes])) as KitEngineInfo & { commandList: KitCommand[]; storedUnread?: string; partUnread?: boolean }
+      const { commandList, storedUnread, partUnread, ...info } = answer
       engine.info = info
+      engine.commandList = commandList
       engine.storedUnread = storedUnread ?? null
       engine.partUnread = partUnread === true
       return engine
@@ -310,7 +313,9 @@ export class KitEngine {
     worker.onmessage = (event: MessageEvent<KitEngineResponse | KitEngineEvent>) => engine.settle(event.data)
     worker.onerror = (event) => engine.stop(event.message || 'the worker failed')
     try {
-      engine.info = (await engine.call({ method: 'create', manifest, name, width, height, lent, readOnly, lendsFonts: fonts !== null, resources: sharedResources(), creation })) as KitEngineInfo
+      const { commandList, ...info } = (await engine.call({ method: 'create', manifest, name, width, height, lent, readOnly, lendsFonts: fonts !== null, resources: sharedResources(), creation })) as KitEngineInfo & { commandList: KitCommand[] }
+      engine.info = info
+      engine.commandList = commandList
       return engine
     } catch (error) {
       engine.dispose()
@@ -462,6 +467,7 @@ export class KitEngine {
     return new Uint8Array((await this.call({ method: 'renderArea', x0, y0, x1, y1, width, height })) as ArrayBuffer)
   }
 
+  /** The person's commands as they are now; `commandList` has the list, which does not change, and whether each could run when the document opened. */
   async commands() {
     return (await this.call({ method: 'commands' })) as KitCommand[]
   }

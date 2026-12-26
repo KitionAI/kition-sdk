@@ -140,7 +140,7 @@ describe('a command with a file parameter in the editor', () => {
   function editorWith(files: KitFilesClient, commands: KitCommand[]) {
     const doc = engine()
     const run = vi.fn(async (id: string, params: Record<string, unknown>) => JSON.stringify({ id, params, lent: doc.lent.get(String(params.file)) ?? null }))
-    const session = { doc: { ...doc, commands: async () => commands, disabledCommands: async () => [] }, change: { revision: 0 }, run } as unknown as KitSession<unknown>
+    const session = { doc: { ...doc, commandList: commands, disabledCommands: async () => [] }, change: { revision: 0 }, run } as unknown as KitSession<unknown>
     const host = { ui: createUiStore(EMPTY_UI_CONFIG, null, () => undefined), kitFiles: files } as unknown as HostConnection
     const state: { editor: KitEditor | null } = { editor: null }
     function Probe() {

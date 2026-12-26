@@ -872,7 +872,11 @@ export function useKitEditorState<T>(
     return latestReport.current ? latestReport.current(title, error) : toast('error', title, errorText(error))
   }, [])
   const { doc, change } = session
-  const [commands, setCommands] = useState<KitCommand[]>([])
+  // The list came with the document, so menus and shortcuts have it from the first picture on; while
+  // the document is opened again they keep the one they had.
+  const commandList = useRef<KitCommand[]>([])
+  if (doc) commandList.current = doc.commandList
+  const commands = commandList.current
   const [disabled, setDisabled] = useState<ReadonlySet<string>>(new Set())
   const [dialog, setDialogState] = useState<{ command: KitCommand; values: Record<string, unknown> } | null>(null)
   const latestDefaults = useRef(defaults)
@@ -898,10 +902,6 @@ export function useKitEditorState<T>(
   const comments = session.comments ?? NO_COMMENTS
   /** Whether the read-only rules refuse `command` here (never in an editable document). */
   const refused = useCallback((command: KitCommand) => readOnly && refusedReadOnly(command, comments), [comments, readOnly])
-
-  useEffect(() => {
-    if (doc) void doc.commands().then(setCommands)
-  }, [doc])
 
   // The host's data of the document could not be read or kept (`KitDataProblem`): told once per
   // problem in the document session, since the session's `dataProblem` moves only to a new one.

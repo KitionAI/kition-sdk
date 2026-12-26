@@ -429,7 +429,7 @@ describe('queries before the engine is ready (Stage S of slide usable by hand)',
     const kit = await editorWith()
     const early = kit.editor.query<{ presets: number }>('shape.presets')
     const execute = vi.fn(async () => '{"presets":170}')
-    await kit.open({ doc: { commands: async () => [], disabledCommands: async () => [], execute } as unknown as KitSession<unknown>['doc'] })
+    await kit.open({ doc: { commandList: [], disabledCommands: async () => [], execute } as unknown as KitSession<unknown>['doc'] })
     expect(await early).toEqual({ presets: 170 })
     expect(execute).toHaveBeenCalledWith('shape.presets', {})
     const failing = await editorWith()

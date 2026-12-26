@@ -1322,7 +1322,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       setup(doc, request.manifest)
       start(request.readOnly === true, request.canComment === true, request.manifest, request.commentName ?? '')
       await settleFontsOnOpen()
-      const value = sent(info(doc))
+      const value = { ...sent(info(doc)), commandList: kitModuleCommands(doc.commands()) }
       return { value: unread.length || partUnread ? { ...value, ...(unread.length ? { storedUnread: unread.join('; ') } : {}), ...(partUnread ? { partUnread } : {}) } : value }
     }
     case 'create': {
@@ -1348,7 +1348,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       setup(doc, request.manifest)
       start(request.readOnly === true, false, request.manifest)
       await settleFontsOnOpen()
-      return { value: sent(info(doc)) }
+      return { value: { ...sent(info(doc)), commandList: kitModuleCommands(doc.commands()) } }
     }
     case 'execute':
       try {
