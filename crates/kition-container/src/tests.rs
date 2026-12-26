@@ -1,10 +1,10 @@
 //! The tests of the kits' copies (kition-board, kition-doc, kition-slide, kition-sheet, kition-cad,
-//! kition-film, kition-layout), run for each kit's format.
+//! kition-film, kition-layout, kition-table), run for each kit's format.
 
 use super::*;
 
 /// The formats of the kits that write a Kition document file today, with their own error codes.
-const FORMATS: [Format; 7] = [
+const FORMATS: [Format; 8] = [
     Format {
         media_type: "application/vnd.kition.board+zip",
         name: "kition.board",
@@ -61,6 +61,14 @@ const FORMATS: [Format; 7] = [
         not_ours: "not-a-slide",
         too_new: "too-new",
     },
+    Format {
+        media_type: "application/vnd.kition.table+zip",
+        name: "kition.table",
+        kit: "kit.table",
+        product: "Kition Table",
+        not_ours: "not-a-table",
+        too_new: "too-new",
+    },
 ];
 
 fn sample() -> Container {
@@ -77,6 +85,18 @@ fn not_ours(result: Result<Container, ContainerError>) -> bool {
 
 fn damaged(result: Result<Container, ContainerError>) -> bool {
     matches!(result, Err(ContainerError::Damaged(_)))
+}
+
+#[test]
+fn every_entry_uses_the_same_creator_system_on_all_platforms() {
+    for format in FORMATS {
+        let bytes = format.write(&sample()).unwrap();
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        for index in 0..archive.len() {
+            let entry = archive.by_index(index).unwrap();
+            assert_eq!(entry.system(), zip::System::Unix, "{} entry {index}", format.name);
+        }
+    }
 }
 
 #[test]

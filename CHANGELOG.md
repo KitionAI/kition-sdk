@@ -5,6 +5,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- Kition document containers now use the same ZIP creator system on Windows, macOS and
+  Linux. Saving a Table sample on Windows used to change one byte per entry even when
+  nothing in the document had changed.
+
 ## 0.2.2026122615
 
 - `kition_cli::shelf`: a program with editors of its own lists, downloads, updates and removes the kits' programs in

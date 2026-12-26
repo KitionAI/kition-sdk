@@ -283,9 +283,9 @@ impl Format {
         let mut out = Cursor::new(Vec::new());
         {
             let mut zip = zip::ZipWriter::new(&mut out);
-            // The fixed date whatever features the zip crate is built with: the same parts are
-            // the same bytes.
-            let fixed = zip::write::SimpleFileOptions::default().last_modified_time(zip::DateTime::default());
+            // Fix both the timestamp and the creator system so the same parts have the
+            // same bytes on Windows as on macOS and Linux.
+            let fixed = zip::write::SimpleFileOptions::default().last_modified_time(zip::DateTime::default()).system(zip::System::Unix);
             let stored = fixed.compression_method(zip::CompressionMethod::Stored);
             let deflate = fixed.compression_method(zip::CompressionMethod::Deflated);
             zip.start_file(MIMETYPE, stored).map_err(zip_io)?;

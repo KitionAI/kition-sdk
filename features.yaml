@@ -3135,7 +3135,7 @@ features:
     priority: P0
     status: has
     paths: [crates/kition-container/**, docs/platform/sets/model.md]
-    cases: [sdk.file.container/layout]
+    cases: [sdk.file.container/layout, regressions/issue-container-creator-system]
     since: "2026-12-05"
 
   - id: sdk.links.stored-link
