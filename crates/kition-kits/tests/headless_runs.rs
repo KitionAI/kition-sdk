@@ -743,6 +743,40 @@ async fn a_check_lists_the_first_of_each_code_and_one_code_whole_when_asked() {
     f.shutdown().await;
 }
 
+/// Many codes whose messages are long: the answer as an agent is sent it keeps to its size, names every
+/// code, and each is read whole when it is named.
+/// regressions/issue-check-lists-every-old-fault
+#[tokio::test]
+async fn a_check_of_many_codes_with_long_messages_keeps_to_its_size_and_names_each() {
+    for (kit, codes, of_each) in [("manycodes", 30, 2), ("morecodes", 120, 1)] {
+        let env = format!("KITION_KIT_MOCK_FAULTS={} KITION_KIT_MOCK_FAULT_CODES={codes}", codes * of_each);
+        let path = format!("a.{kit}");
+        let Some(f) = Fixture::new(kit, &env, &[(&path, "hello")]) else { return };
+        let sent = async |arguments: Value| {
+            let request =
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": format!("{kit}_check"), "arguments": arguments } });
+            let answer = kition_kits::mcp::handle(&f.kits, &request).await.expect("a request is answered")["result"].clone();
+            (answer["content"][0]["text"].as_str().unwrap_or_default().to_owned(), answer["structuredContent"].clone())
+        };
+        let (text, checked) = sent(json!({ "path": path })).await;
+        assert!(text.chars().count() <= 6_000, "{} characters: {text}", text.chars().count());
+        let mut named: std::collections::BTreeSet<&str> =
+            checked["truncated"].as_object().into_iter().flatten().map(|(code, _)| code.as_str()).collect();
+        let listed = checked["diagnostics"].as_array().expect("a list");
+        assert!(!listed.is_empty(), "{checked}");
+        named.extend(listed.iter().filter_map(|found| found["code"].as_str()));
+        assert_eq!(named.len(), codes, "every code is there: {checked}");
+        assert!(listed.iter().all(|found| found["message"].as_str().is_some_and(|message| message.ends_with('\u{2026}'))), "{checked}");
+        assert!(text.contains("shortened"), "and the summary says so: {text}");
+
+        let (text, one) = sent(json!({ "path": path, "code": "mock.fault-7" })).await;
+        assert_eq!(one["total"], of_each, "{one}");
+        assert!(one["diagnostics"][0]["message"].as_str().is_some_and(|message| message.chars().count() > 1_000), "whole: {one}");
+        assert!(text.chars().count() <= 6_000);
+        f.shutdown().await;
+    }
+}
+
 // ---- One version of a document is read whole once ----
 
 /// regressions/issue-run-reads-document-three-times
@@ -777,6 +811,65 @@ async fn a_document_is_read_whole_once_a_version() {
     assert_eq!(told["details"]["text"], "someone else's text", "{told}");
     assert_eq!(told["others"]["unnamed"], json!({ "Note": { "changed": 1 } }), "{told}");
     assert_eq!(whole(), 1, "a file read again from the disk is read whole again");
+    f.shutdown().await;
+}
+
+/// A document read again, or opened again in another process under the same id, is read whole again,
+/// also when its version is the one it had.
+#[tokio::test]
+async fn a_document_read_or_opened_again_at_its_version_is_read_whole_again() {
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let requests = dir.path().join("requests");
+    let env = format!("KITION_KIT_MOCK_REQUESTS='{}' KITION_KIT_MOCK_SAME_VERSION=1", requests.display());
+    let Some(f) = Fixture::new("readagain", &env, &[("a.readagain", "hello")]) else { return };
+    let path = "a.readagain";
+    let inspected = |asked: &str| {
+        let whole = asked.lines().filter(|line| *line == "model.batch objects").count();
+        std::fs::write(&requests, "").unwrap_or_else(|err| panic!("{err}"));
+        whole
+    };
+    let read = || std::fs::read_to_string(&requests).unwrap_or_default();
+
+    f.ok("readagain_inspect", json!({ "path": path })).await;
+    assert_eq!(inspected(&read()), 1);
+    f.ok("readagain_inspect", json!({ "path": path })).await;
+    assert_eq!(inspected(&read()), 0, "nothing happened to it");
+    let view = f.kits.open(Caller::User, path).await.expect("opens");
+    f.kits.reload(view.kit_id, &view.document_id).await.expect("reads its file again");
+    f.ok("readagain_inspect", json!({ "path": path })).await;
+    assert_eq!(inspected(&read()), 1, "read again from its file");
+    f.kits.close_file(path).await;
+    f.ok("readagain_inspect", json!({ "path": path })).await;
+    assert_eq!(inspected(&read()), 1, "opened again");
+    let opened = f.kits.open(Caller::User, path).await.expect("opens");
+    assert_eq!(opened.document_id, view.document_id, "the host's id is kept");
+    f.shutdown().await;
+}
+
+/// A read whose derived values the kit could not say is not kept: the next one asks again.
+#[tokio::test]
+async fn a_read_without_its_derived_values_is_not_kept() {
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let (requests, fails) = (dir.path().join("requests"), dir.path().join("fails"));
+    let env = format!(
+        "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_DERIVED=1 KITION_KIT_MOCK_REQUESTS='{}' KITION_KIT_MOCK_FAILS_AT='{}'",
+        requests.display(),
+        fails.display()
+    );
+    let file = json!({ "items": [{ "key": "A", "name": "Anchor", "data": {}, "extra": 0 }], "other": [] }).to_string();
+    let Some(f) = Fixture::new("readfacts", &env, &[("a.readfacts", &file)]) else { return };
+    let path = "a.readfacts";
+    let whole = || {
+        let asked = std::fs::read_to_string(&requests).unwrap_or_default();
+        std::fs::write(&requests, "").unwrap_or_else(|err| panic!("{err}"));
+        asked.lines().filter(|line| *line == "model.batch objects").count()
+    };
+    std::fs::write(&fails, "model.derived 0").unwrap_or_else(|err| panic!("{err}"));
+    f.ok("readfacts_inspect", json!({ "path": path })).await;
+    assert!(!fails.exists(), "the kit was asked for the derived values");
+    assert_eq!(whole(), 2, "the first read had none of them, so the document was read once more");
+    f.ok("readfacts_inspect", json!({ "path": path })).await;
+    assert_eq!(whole(), 0, "the second was whole");
     f.shutdown().await;
 }
 
@@ -878,6 +971,41 @@ async fn system_a_hosts_write_leaves_the_persons_undo_their_own_step() {
     assert!(!undone.document.unwrap_or_else(|| panic!("no document")).can_undo, "the host's change is no step to undo");
     f.kits.save(Caller::User, kit, &id).await.unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(f.read(path), "hello synced");
+    f.shutdown().await;
+}
+
+/// regressions/issue-host-change-in-person-undo: what a host puts into the text stays at its place when the
+/// person takes back what they put before it, behind it or around it.
+#[tokio::test]
+async fn system_a_hosts_text_stays_at_its_place_when_the_person_takes_theirs_back() {
+    let Some(f) = Fixture::new("hostplace", "KITION_KIT_MOCK_TEXT_INSERT=1", &[("a.hostplace", "abc")]) else { return };
+    let (kit, path) = ("kit.hostplace", "a.hostplace");
+    let id = f.kits.open(Caller::User, path).await.unwrap_or_else(|err| panic!("{err}")).document_id;
+    let insert = |at: usize, text: &str| Map::from_iter([("at".to_owned(), json!(at)), ("text".to_owned(), json!(text))]);
+    let whole = || Map::from_iter([("text".to_owned(), json!("abc"))]);
+    // The person's steps, then where the host puts its `!`, then the text without the person's.
+    let cases: [(&[(usize, &str)], usize, &str); 5] = [
+        (&[(0, "X")], 2, "a!bc"),
+        (&[(3, "X")], 1, "a!bc"),
+        (&[(1, "XYZ")], 2, "a!bc"),
+        (&[(0, "X"), (3, "YZ")], 5, "ab!c"),
+        (&[(3, "X")], 4, "abc!"),
+    ];
+    for (persons, at, left) in cases {
+        for (at, text) in persons {
+            f.kits.execute(Caller::User, kit, &id, "text.insert", insert(*at, text)).await.unwrap_or_else(|err| panic!("{err}"));
+        }
+        let host = f.kits.execute_as(Caller::User, Origin::System, Some("emailsync"), kit, &id, "text.insert", insert(at, "!")).await;
+        host.unwrap_or_else(|err| panic!("{err}"));
+        for _ in persons {
+            f.kits.execute(Caller::User, kit, &id, "edit.undo", Map::new()).await.unwrap_or_else(|err| panic!("{err}"));
+        }
+        f.kits.save(Caller::User, kit, &id).await.unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(f.read(path), left, "{persons:?}, `!` at {at}");
+        // Back to where it began, for the next.
+        f.kits.execute_as(Caller::User, Origin::System, None, kit, &id, "text.clear", Map::new()).await.unwrap_or_else(|err| panic!("{err}"));
+        f.kits.execute_as(Caller::User, Origin::System, None, kit, &id, "text.append", whole()).await.unwrap_or_else(|err| panic!("{err}"));
+    }
     f.shutdown().await;
 }
 

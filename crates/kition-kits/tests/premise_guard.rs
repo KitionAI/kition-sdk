@@ -3378,6 +3378,92 @@ async fn own_connection_of_two_writes_at_once_on_one_place_one_is_refused() {
     f.shutdown().await;
 }
 
+/// A deck whose kit fails one request when the file this answers beside it says which.
+fn failing_deck(name: &str) -> Option<(Fixture, tempfile::TempDir, PathBuf)> {
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let fails = dir.path().join("fails");
+    let env = format!("KITION_KIT_MOCK_PARTS=deck KITION_KIT_MOCK_FAILS_AT='{}'", fails.display());
+    Some((Fixture::new(name, &env, DECK)?, dir, fails))
+}
+
+/// A later write whose changes the kit could not say does not hide an earlier one it did say.
+#[tokio::test]
+async fn own_connection_a_write_whose_changes_are_not_known_hides_no_known_one() {
+    let Some((f, _dir, fails)) = failing_deck("gdown5") else { return };
+    let basis = f.revision(ME).await;
+    f.ok(ME, "run", json!({ "steps": [text_of("shape:1", "First")] })).await;
+    // A call asks what changed before it, then what it changed itself: the second fails.
+    std::fs::write(&fails, "model.changes 1").unwrap_or_else(|err| panic!("{err}"));
+    let ran = f.ok(ME, "run", json!({ "steps": [text_of("shape:4", "Not said")] })).await;
+    assert!(ran["changesUnavailable"].is_string() && !fails.exists(), "{ran}");
+    let unsaid = f.refused(OTHER, "run", json!({ "basis": basis, "steps": [text_of("shape:3", "Theirs")] })).await;
+    assert_eq!(unsaid["conflicts"][0]["reason"], "unknown", "one of the two entries has no change set: {unsaid}");
+
+    let before = f.read();
+    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:1", "Stale")] })).await;
+    assert_own_conflict(&refused);
+    assert_eq!(conflict(&refused, "shape:1")["reason"], "changed", "{refused}");
+    assert_eq!(f.read(), before, "nothing ran");
+    f.ok(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:3", "Elsewhere")] })).await;
+    f.shutdown().await;
+}
+
+/// The write is checked twice, and each check asks the kit for its commands. Whichever of these
+/// requests fails, the call fails and nothing runs: a check that was not made permits nothing.
+#[tokio::test]
+async fn own_connection_a_check_that_could_not_be_made_runs_nothing() {
+    let Some((f, _dir, fails)) = failing_deck("gdown6") else { return };
+    let basis = f.revision(ME).await;
+    f.ok(ME, "run", json!({ "steps": [text_of("shape:1", "First")] })).await;
+    let before = f.read();
+    let mut failed = 0;
+    loop {
+        std::fs::write(&fails, format!("commands.list {failed}")).unwrap_or_else(|err| panic!("{err}"));
+        let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:1", "Stale")] })).await;
+        assert_eq!(f.read(), before, "nothing ran when request {failed} failed: {refused}");
+        if fails.exists() {
+            assert_own_conflict(&refused);
+            break;
+        }
+        failed += 1;
+    }
+    assert!(failed >= 2, "both checks asked the kit: {failed}");
+    f.shutdown().await;
+}
+
+/// Whatever text a caller of the library names its agent by, its earlier calls are checked.
+#[tokio::test]
+async fn own_connection_no_callers_name_passes_the_second_check() {
+    let Some(f) = Fixture::deck("gdown7") else { return };
+    for name in ["\u{0}none", "", "this call"] {
+        let basis = f.revision(name).await;
+        f.ok(name, "run", json!({ "basis": basis, "steps": [text_of("shape:1", &format!("First of {name:?}"))] })).await;
+        let refused = f.refused(name, "run", json!({ "basis": basis, "steps": [text_of("shape:1", "Stale")] })).await;
+        assert_own_conflict(&refused);
+        assert_eq!(conflict(&refused, "shape:1")["reason"], "changed", "{refused}");
+    }
+    f.shutdown().await;
+}
+
+/// An object named by its id that only slid along its list, because an earlier call deleted the one
+/// before it, is where the agent left it; one an earlier call moved to another slide is not.
+#[tokio::test]
+async fn own_connection_an_object_that_only_slid_is_not_refused() {
+    let Some(f) = Fixture::deck("gdown8") else { return };
+    let basis = f.revision(ME).await;
+    f.ok(ME, "run", json!({ "steps": [{ "command": "shape.delete", "on": ["shape:1"] }] })).await;
+    f.ok(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:2", "Slid")] })).await;
+    let set = json!({ "basis": basis, "ops": [{ "op": "set", "target": "shape:3", "field": "text", "value": "Slid too" }] });
+    f.ok(ME, "batch", set).await;
+    assert_eq!(f.read(), "1:2=Slid|3=Slid too\n2:4=Second|5=More");
+    let basis = f.revision(ME).await;
+    f.ok(ME, "run", json!({ "steps": [{ "command": "shape.move", "on": ["shape:2"], "params": { "slideId": 2 } }] })).await;
+    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:2", "Stale")] })).await;
+    assert_own_conflict(&refused);
+    assert_eq!(conflict(&refused, "shape:2")["reason"], "relocated", "{refused}");
+    f.shutdown().await;
+}
+
 // ---- Conflicts ----
 
 #[tokio::test]

@@ -868,7 +868,14 @@ impl KitManager {
     /// Forgets the document `document_id`, whose kit stopped: nothing opens it again under this id.
     pub(crate) fn forget_document(&self, document_id: &str) {
         self.inner.routes.lock().unwrap_or_else(PoisonError::into_inner).remove(document_id);
+        self.replaced(document_id);
+    }
+
+    /// Forgets what was read of the document `document_id`, whose kit reads it again, opens it again
+    /// or closed it: that does not hold for the one under this id from now on.
+    fn replaced(&self, document_id: &str) {
         self.held_data().forget(document_id);
+        self.inner.reads.forget(document_id);
     }
 
     /// Whether the kit lists the comments of the open headless document `document_id`
@@ -1079,7 +1086,7 @@ impl KitManager {
             running.document_ids.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), wire);
             // The document under this id is a new one (its process was reclaimed or restarted): what
             // the old one read does not hold for it, so it reads the stored data again.
-            self.held_data().forget(&id);
+            self.replaced(&id);
             if !own {
                 crate::document_data::bring_in(self, kit, &running, &path, &id, false).await;
             }
@@ -1902,7 +1909,7 @@ impl KitManager {
                     let params = DocumentCloseParams { document_id: document.document_id.clone(), discard_changes: Some(true) };
                     if kit.call::<methods::DocumentClose>(Caller::User, &params).await.is_ok() {
                         kit.files.closed(&kit.wire_id(&document.document_id));
-                        self.held_data().forget(&document.document_id);
+                        self.replaced(&document.document_id);
                         continue;
                     }
                 }
@@ -2113,7 +2120,7 @@ impl KitManager {
     async fn reload_inner(&self, kit_id: &str, document_id: &str) -> Result<DocumentView, KitError> {
         let kit = self.definition(kit_id)?;
         // The document is replaced: what it read does not hold for the one read again.
-        self.held_data().forget(document_id);
+        self.replaced(document_id);
         let (running, state) = self.call::<methods::DocumentReload>(kit, Caller::User, &DocumentRef { document_id: document_id.to_owned() }).await?;
         if let Some(path) = running.path_of(document_id).filter(|path| !path.starts_with(".kition/")) {
             crate::document_data::bring_in(self, kit, &running, &path, document_id, false).await;
@@ -2153,6 +2160,7 @@ impl KitManager {
                     continue;
                 }
                 let _ = kit.host.notify::<methods::DocumentDidChangeOnDisk>(&DocumentRef { document_id: kit.wire_id(id) }).await;
+                self.inner.reads.forget(id);
                 if let Unkept::Part(part) = unkept {
                     carry_across(self, kit.definition, &kit, path, id, part).await;
                     continue;
@@ -2185,7 +2193,7 @@ impl KitManager {
         let (running, _) = self.call::<methods::DocumentClose>(kit, Caller::User, &params).await?;
         running.files.closed(&running.wire_id(inner));
         self.inner.routes.lock().unwrap_or_else(PoisonError::into_inner).remove(inner);
-        self.held_data().forget(inner);
+        self.replaced(inner);
         Ok(())
     }
 

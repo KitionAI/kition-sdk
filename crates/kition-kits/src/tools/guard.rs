@@ -49,7 +49,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use serde_json::{Map, Value, json};
 
 use super::context::Acts;
-use super::journal::Entry;
+use super::journal::{Entry, Own};
 use super::model::agent_origin;
 use super::receipts;
 use crate::bridge::LiveDocument;
@@ -1009,7 +1009,7 @@ fn window_membership(
     Some(found)
 }
 
-async fn relative_order(kits: &KitManager, view: Reader<'_>, order: &Value, entries: &[Entry], agent: &str) -> Vec<Conflict> {
+async fn relative_order(kits: &KitManager, view: Reader<'_>, order: &Value, entries: &[Entry], own: Own<'_>) -> Vec<Conflict> {
     let unknown = || vec![Conflict::unknown().because(Unavailable::Place)];
     let (Some(parent), Some(field), Some(objects)) = (id_text(&order["parent"]), order["field"].as_str(), order["objects"].as_array()) else {
         return unknown();
@@ -1024,7 +1024,7 @@ async fn relative_order(kits: &KitManager, view: Reader<'_>, order: &Value, entr
     let mut found = Vec::new();
     for entry in entries.iter().rev() {
         let Some(before) = entry.changes.as_ref().and_then(|changes| previous_list(&now, &place, changes)) else { return unknown() };
-        if entry.author != agent && project(&before) != project(&now) {
+        if !own.wrote(entry) && project(&before) != project(&now) {
             for id in &held {
                 let reason =
                     if entry.changes.as_ref().and_then(|changes| listed(changes, "deleted", id)).is_some() { "deleted" } else { "relocated" };
@@ -1691,7 +1691,8 @@ async fn batch_windows(kits: &KitManager, view: Reader<'_>, premises: &mut Premi
 }
 
 /// Compare a numeric text gap/range against each recorded replacement in scalar offsets.
-fn text_range_reason(range: &TextRange, entries: &[Entry], agent: &str) -> Option<&'static str> {
+fn text_range_reason<'a>(range: &TextRange, entries: &[Entry], own: impl Into<Own<'a>>) -> Option<&'static str> {
+    let own = own.into();
     let mut reason = None;
     let (mut from, mut to) = (range.from, range.to);
     // A planned prefix can shift the range past an earlier outside edit.
@@ -1737,7 +1738,7 @@ fn text_range_reason(range: &TextRange, entries: &[Entry], agent: &str) -> Optio
             let Some(replacements) = replacements else { return Some("unknown") };
             for (at, removed, inserted) in replacements.into_iter().rev() {
                 let end = at.saturating_add(inserted);
-                if entry.author != agent {
+                if !own.wrote(entry) {
                     if (removed == 0 && inserted > 0 && at == from) || (at < from && (end > from || removed != inserted)) {
                         reason = Some("relocated");
                     } else if from < to && at < to && (end > from || removed > 0 && at >= from) && reason.is_none() {
@@ -2234,7 +2235,7 @@ async fn json_window(
     place: &Place,
     span: &Span,
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
 ) -> Option<Option<&'static str>> {
     let mut owner = place.0.clone();
     let mut path = place.1.as_str();
@@ -2281,7 +2282,7 @@ async fn json_window(
         for entry in entries.iter().rev() {
             let Some(change) = entry.changes.as_ref().and_then(|changes| listed(changes, "changed", &owner)) else { continue };
             let Some(before) = super::selector::before_value(field, &after, change) else { return Some(Some("unknown")) };
-            if entry.author != agent {
+            if !own.wrote(entry) {
                 let (Some(was), Some(now)) = (project(&before), project(&after)) else { return Some(Some("unknown")) };
                 if was != now {
                     return Some(Some("relocated"));
@@ -2307,7 +2308,7 @@ async fn covering(
     span: &Span,
     listed: &[String],
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
 ) -> Vec<(String, &'static str)> {
     let fields = span.fields();
     let at_place = |position: &Value| place_of_position(position).is_some_and(|(was, _)| was == *place);
@@ -2399,7 +2400,7 @@ async fn covering(
                 members.remove(id);
             }
         }
-        if entry.author == agent {
+        if own.wrote(entry) {
             continue;
         }
         let state = |members: &BTreeSet<String>, values: &HashMap<String, Map<String, Value>>, id: &str| {
@@ -2458,7 +2459,7 @@ async fn covered_by(
     now_under: &[String],
     covers: &[String],
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
 ) -> Result<Vec<(String, &'static str)>, String> {
     let relevant = |ty: &str, field: &str| described.position(ty, field) || covers.iter().any(|wanted| overlaps(field, wanted));
     let mut touched: BTreeMap<String, Touched> = BTreeMap::new();
@@ -2467,7 +2468,7 @@ async fn covered_by(
     let mut new: BTreeSet<String> = BTreeSet::new();
     for entry in entries {
         let Some(changes) = &entry.changes else { return Err("a change since your basis is not known".to_owned()) };
-        let others = entry.author != agent;
+        let others = !own.wrote(entry);
         for item in changes["created"].as_array().into_iter().flatten() {
             let Some(id) = id_text(&item["id"]) else { continue };
             new.insert(id.clone());
@@ -2702,7 +2703,7 @@ fn set_path(fields: &mut Map<String, Value>, path: &str, value: Value) {
 }
 
 /// The conflicts of `premises` with the entries after `basis` (`entries`, oldest first) by
-/// authors other than `agent`, on the document `view` reads. Empty: the write may run.
+/// authors that are not its `own`, on the document `view` reads. Empty: the write may run.
 /// A missing contract stays a conflict; an invalid input keeps the model's error.
 pub(crate) enum ContractError {
     Missing,
@@ -3026,7 +3027,7 @@ pub(crate) async fn batch_conflicts(
     view: Reader<'_>,
     batch: (&[Value], &HashMap<String, Acts>),
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
 ) -> Result<Vec<Conflict>, super::KitToolError> {
@@ -3035,7 +3036,7 @@ pub(crate) async fn batch_conflicts(
         && let Ok(contract) = batch_contract(kits, view, ops).await
         && contract.iter().all(|op| op["op"] != "command")
     {
-        return checked_at(kits, view, &Premises::of_batch(&contract, acts), entries, agent, inputs, basis_model).await.map(|(found, _)| found);
+        return checked_at(kits, view, &Premises::of_batch(&contract, acts), entries, own, inputs, basis_model).await.map(|(found, _)| found);
     }
     let mut found = BTreeMap::new();
     let mut active: Option<String> = None;
@@ -3062,11 +3063,7 @@ pub(crate) async fn batch_conflicts(
         let reader = token.map(|token| Reader::Plan { source: &view, token }).unwrap_or(view);
         let mut history = entries.to_vec();
         if let Some(plan) = &plan {
-            history.push(Entry {
-                seq: history.last().map_or(1, |entry| entry.seq + 1),
-                author: agent.to_owned(),
-                changes: Some(plan["changes"].clone()),
-            });
+            history.push(Entry::planned(plan["changes"].clone()));
         }
         let references = plan
             .as_ref()
@@ -3085,7 +3082,7 @@ pub(crate) async fn batch_conflicts(
             for step in &mut one.steps {
                 step.ask.step = index;
             }
-            let here = match checked_at(kits, reader, &one, &history, agent, inputs, basis_model).await {
+            let here = match checked_at(kits, reader, &one, &history, own, inputs, basis_model).await {
                 Ok((here, _)) => here,
                 Err(error) => {
                     end_plan(kits, view, active).await;
@@ -3118,12 +3115,12 @@ pub(crate) async fn conflicts(
     view: Reader<'_>,
     premises: &Premises,
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
 ) -> Result<Vec<Conflict>, super::KitToolError> {
     if premises.steps.len() < 2 || premises.raw_values.is_some() {
-        let (found, unheld) = checked_at(kits, view, premises, entries, agent, inputs, basis_model).await?;
+        let (found, unheld) = checked_at(kits, view, premises, entries, own, inputs, basis_model).await?;
         if found.is_empty()
             && premises.raw_values.is_none()
             && unheld.contains(&0)
@@ -3185,11 +3182,7 @@ pub(crate) async fn conflicts(
         if let Some(plan) = &plan {
             one.steps[0].later_time = None;
             one.state.retain(|field| plan["beforeState"].get(field) == plan["state"].get(field));
-            history.push(Entry {
-                seq: history.last().map_or(1, |entry| entry.seq + 1),
-                author: agent.to_owned(),
-                changes: Some(plan["changes"].clone()),
-            });
+            history.push(Entry::planned(plan["changes"].clone()));
         }
         // The step before held nothing: what it changed of existing objects, from the plan.
         if let (Some(before), Some(plan)) = (&unheld_before, &plan) {
@@ -3199,7 +3192,7 @@ pub(crate) async fn conflicts(
                 return Err(unheld_fault(&before.0, &touched));
             }
         }
-        let (here, unheld) = match checked_at(kits, planned, &one, &history, agent, inputs, basis_model).await {
+        let (here, unheld) = match checked_at(kits, planned, &one, &history, own, inputs, basis_model).await {
             Ok(checked) => checked,
             Err(error) => {
                 end_plan(kits, view, active).await;
@@ -3577,7 +3570,7 @@ async fn checked_at(
     view: Reader<'_>,
     premises: &Premises,
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
 ) -> Result<(Vec<Conflict>, Vec<usize>), super::KitToolError> {
@@ -3589,7 +3582,7 @@ async fn checked_at(
             unheld.push(number);
         }
     }
-    let found = conflicts_at(kits, view, premises, entries, agent, inputs, basis_model, answers).await;
+    let found = conflicts_at(kits, view, premises, entries, own, inputs, basis_model, answers).await;
     Ok((found, unheld))
 }
 
@@ -3616,7 +3609,7 @@ async fn conflicts_at(
     view: Reader<'_>,
     premises: &Premises,
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
     mut answers: Vec<Option<Value>>,
@@ -3696,7 +3689,7 @@ async fn conflicts_at(
         })
         .collect();
     let entries = entries.as_slice();
-    let others: Vec<&Entry> = entries.iter().filter(|entry| entry.author != agent).collect();
+    let others: Vec<&Entry> = entries.iter().filter(|entry| !own.wrote(entry)).collect();
     if others.is_empty() {
         return found.into_values().collect();
     }
@@ -3714,9 +3707,9 @@ async fn conflicts_at(
     }
     let premises = &expanded;
     let described = Described(view.described(kits).await);
-    let by_others = |entry: &Entry| entry.author != agent;
+    let by_others = |entry: &Entry| !own.wrote(entry);
     for range in &premises.text_ranges {
-        if let Some(reason) = text_range_reason(range, entries, agent) {
+        if let Some(reason) = text_range_reason(range, entries, own) {
             add_to(&mut found, Conflict::of(Some(range.owner.clone()), reason, None));
         }
     }
@@ -3823,7 +3816,7 @@ async fn conflicts_at(
     }
     let premises = &windowed;
     for order in answers.iter().flatten().flat_map(|under| under["orders"].as_array().into_iter().flatten()) {
-        for conflict in relative_order(kits, view, order, entries, agent).await {
+        for conflict in relative_order(kits, view, order, entries, own).await {
             add_to(&mut found, conflict);
         }
     }
@@ -4137,7 +4130,7 @@ async fn conflicts_at(
             // under it at `basis`, from their values then.
             if let Some(covers) = under.get("covers").filter(|covers| covers.is_object()) {
                 let fields: Vec<String> = covers["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
-                match covered_by(kits, view, &described, &premises.steps[step.step].ask, &objects, &fields, entries, agent).await {
+                match covered_by(kits, view, &described, &premises.steps[step.step].ask, &objects, &fields, entries, own).await {
                     Ok(found_here) => {
                         for (id, reason) in found_here {
                             let now = Some(placed_now(&id, json!({}))).filter(|now| now.as_object().is_some_and(|now| !now.is_empty()));
@@ -4262,14 +4255,14 @@ async fn conflicts_at(
             };
             for (place, _, _, span) in &windows {
                 let Some(span) = span else { continue };
-                if let Some(reason) = json_window(kits, view, &described, place, span, entries, agent).await {
+                if let Some(reason) = json_window(kits, view, &described, place, span, entries, own).await {
                     if let Some(reason) = reason {
                         add_to(&mut found, conflict(&place.0, reason));
                     }
                     continue;
                 }
                 let listed = lists.get(place).cloned().unwrap_or_default();
-                for (id, reason) in covering(kits, view, place, span, &listed, entries, agent).await {
+                for (id, reason) in covering(kits, view, place, span, &listed, entries, own).await {
                     add_to(&mut found, conflict(&id, reason));
                 }
             }
@@ -4691,6 +4684,11 @@ async fn conflicts_at(
                 .map(|(place, _)| place.1)
         });
         let list_matters = list_field.as_deref().map_or(need.positions.is_none(), |field| need.position(field));
+        // A place that slid because something beside it, or what holds it, was moved, created or
+        // deleted. For another's change it counts unless the step says it needs no position; for an
+        // earlier call of the same connection only when the step says it needs one or names the
+        // object by its place: an object named by its id is where the agent left it.
+        let slides = matches!(own, Own::Agent(_)) || need.positions.is_some() || placed.contains_key(id);
         if moved_for(id, need, list_matters) {
             add_to(&mut found, with_place(Conflict::of(Some(id.clone()), "relocated", now_at)));
             continue;
@@ -4701,7 +4699,7 @@ async fn conflicts_at(
             continue;
         }
         // An index others shifted, followed back from now through every entry since `basis`.
-        if let Some((place, index)) = here.as_ref().filter(|_| list_matters) {
+        if let Some((place, index)) = here.as_ref().filter(|_| list_matters && slides) {
             let mut index = *index;
             let mut shifted = false;
             for entry in entries.iter().rev() {
@@ -4736,7 +4734,7 @@ async fn conflicts_at(
             .filter_map(|moved| moved["id"].as_str())
             .filter(|holder| *holder != id)
             .collect();
-        if need.any_position() && !holders.is_empty() {
+        if slides && need.any_position() && !holders.is_empty() {
             let mut moved_holder = false;
             let mut unread = None;
             for holder in holders {
@@ -4791,7 +4789,7 @@ async fn conflicts_at(
                     all = normalized.iter().collect();
                 }
             }
-            if !super::selector::others_touch(&all, id, &wanted, agent) {
+            if !super::selector::others_touch(&all, id, &wanted, own) {
                 // The kit's words, not followed to a path: an edit by others with no words of the
                 // kit's under the object may be in the list.
                 let unnamed = list.is_none()
@@ -4821,10 +4819,10 @@ async fn conflicts_at(
                         Some(list) => list_members(kits, view, &described, id, list, key).await,
                         None => None,
                     };
-                    super::selector::named_reason(selector, key, &wanted, now, identities, &all, id, agent, described.0.as_ref())
+                    super::selector::named_reason(selector, key, &wanted, now, identities, &all, id, own, described.0.as_ref())
                 }
                 Some(_) => Some("unknown"),
-                None => super::selector::touched(selector, &wanted, now, &all, id, agent, described.0.as_ref()).then_some("changed"),
+                None => super::selector::touched(selector, &wanted, now, &all, id, own, described.0.as_ref()).then_some("changed"),
             };
             if let Some(reason) = reason {
                 by_selector = Some((reason, selector));
@@ -4847,7 +4845,7 @@ async fn conflicts_at(
                 let Some(indexed) = super::selector::Indexed::parse(&path) else { continue };
                 let object = view.object(kits, id).await;
                 let now = object.as_ref().and_then(|object| super::selector::value_at(&object["fields"], &indexed.list)).cloned();
-                let reason = if keys.len() == 1 { indexed.reason(keys.first().unwrap(), now, entries, id, agent) } else { Some("unknown") };
+                let reason = if keys.len() == 1 { indexed.reason(keys.first().unwrap(), now, entries, id, own) } else { Some("unknown") };
                 fields.remove(&path);
                 if let Some(reason) = reason {
                     if indexed_conflict.is_none() || reason == "relocated" {
@@ -5395,23 +5393,26 @@ pub(crate) async fn objects(kits: &KitManager, view: &DocumentView) -> Option<Ma
 
 /// [`objects`] through any reader. A kit session's document is read once a version ([`super::reads`]).
 pub(crate) async fn objects_from(kits: &KitManager, reader: Reader<'_>) -> Option<Map<String, Value>> {
-    let Reader::Kit(view) = reader else { return read_whole(kits, reader).await };
+    let Reader::Kit(view) = reader else { return Some(read_whole(kits, reader).await?.0) };
     let id = &view.document_id;
-    let version = super::model_version(kits, view.kit_id, id).await;
-    if let Some(held) = version.as_deref().and_then(|version| kits.inner.reads.at(id, version)) {
+    let state = super::reads::State::of(kits, view.kit_id, id).await;
+    if let Some(held) = state.as_ref().and_then(|state| kits.inner.reads.at(id, state)) {
         return Some(held);
     }
-    let objects = read_whole(kits, reader).await?;
+    let (objects, complete) = read_whole(kits, reader).await?;
     // A kit may read its file again on its own between two requests of one read.
-    if let Some(version) = version
-        && super::model_version(kits, view.kit_id, id).await.as_ref() == Some(&version)
+    if complete
+        && let Some(state) = state
+        && super::reads::State::of(kits, view.kit_id, id).await.as_ref() == Some(&state)
     {
-        kits.inner.reads.keep(id, version, &objects);
+        kits.inner.reads.keep(id, state, &objects);
     }
     Some(objects)
 }
 
-async fn read_whole(kits: &KitManager, reader: Reader<'_>) -> Option<Map<String, Value>> {
+/// Every object of the document, and whether that is all of it: `false` when the kit declares derived
+/// values and could not say them this time.
+async fn read_whole(kits: &KitManager, reader: Reader<'_>) -> Option<(Map<String, Value>, bool)> {
     let described = Described(Some(reader.described(kits).await?));
     let mut found = Map::new();
     let inventory = reader.model(kits, "model.batch", json!({"origin":agent_origin(),"ops":[],"objects":true})).await?;
@@ -5476,13 +5477,14 @@ async fn read_whole(kits: &KitManager, reader: Reader<'_>) -> Option<Map<String,
         candidates.retain(|id| !found.contains_key(id));
     }
     named_inside(kits, reader, &described, &mut found).await;
+    let mut complete = true;
     // Derived values as `~<name>` fields, so two reads compare them too.
     if !super::derived::declared(described.0.as_ref()).is_empty() {
         match reader {
             Reader::Kit(view) => {
                 let version = reader.model(kits, "model.version", json!({})).await;
                 let version = version.as_ref().and_then(|answer| answer["version"].as_str());
-                super::derived::into_objects(kits, view.kit_id, &view.document_id, described.0.as_ref(), version, &mut found).await;
+                complete = super::derived::into_objects(kits, view.kit_id, &view.document_id, described.0.as_ref(), version, &mut found).await;
             }
             Reader::Editor(_) | Reader::Plan { .. } => {
                 let names: BTreeSet<_> = super::derived::declared(described.0.as_ref()).into_values().flatten().collect();
@@ -5506,7 +5508,7 @@ async fn read_whole(kits: &KitManager, reader: Reader<'_>) -> Option<Map<String,
             }
         }
     }
-    Some(found)
+    Some((found, complete))
 }
 
 /// A tree as a load answers it (`[{ object, parent }]`, pre-order) as the canonical state holds

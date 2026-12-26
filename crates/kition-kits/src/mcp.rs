@@ -201,8 +201,7 @@ fn tool_list(kits: &KitManager) -> Value {
 fn tool_result(outcome: tools::KitToolResult) -> Value {
     match outcome {
         Ok(output) => {
-            // The answer's times as their exact seconds (`tools::time`).
-            let mut content = vec![json!({ "type": "text", "text": format!("{}\n{}", output.summary, tools::time::to_string(&output.output)) })];
+            let mut content = vec![json!({ "type": "text", "text": output.text() })];
             for preview in &output.previews {
                 content.push(json!({ "type": "text", "text": preview.caption }));
                 content.push(

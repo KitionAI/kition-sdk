@@ -203,12 +203,34 @@ static SAVE_FAILS: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT
 const TODO: &str = "TODO";
 const TODO_CODE: &str = "mock.todo";
 
-/// The faults of one kind every document has (`KITION_KIT_MOCK_FAULTS=<how many>`), as a file made
-/// from a template has the same fault on every picture: `mock.fault`, each on an object of its own.
+/// Where a character that goes to `at` in the text `after` a step goes in the text `before` it. A step
+/// changes one run of characters: what comes behind the run stays as far from the end, and what is put
+/// into the run goes where it begins.
+fn carried_back(at: usize, before: &[char], after: &[char]) -> usize {
+    let same_start = before.iter().zip(after).take_while(|(before, after)| before == after).count();
+    let rest = before.len().min(after.len()) - same_start;
+    let same_end = before.iter().rev().zip(after.iter().rev()).take(rest).take_while(|(before, after)| before == after).count();
+    let from_end = after.len() - at.min(after.len());
+    if from_end <= same_end { before.len() - from_end } else { at.min(same_start) }
+}
+
+/// The faults every document has (`KITION_KIT_MOCK_FAULTS=<how many>`), as a file made from a template
+/// has the same fault on every picture: `mock.fault`, each on an object of its own. With
+/// `KITION_KIT_MOCK_FAULT_CODES=<how many>` they are of so many codes in turn (`mock.fault-1`, …), and
+/// what each says is 1,000 characters long.
 fn faults() -> Vec<Value> {
-    let count: usize = std::env::var("KITION_KIT_MOCK_FAULTS").ok().and_then(|value| value.trim().parse().ok()).unwrap_or(0);
-    let fault = |at: usize| json!({ "code": "mock.fault", "severity": "info", "target": { "objectId": format!("picture:{at}") }, "message": "The picture has no description." });
-    (1..=count).map(fault).collect()
+    let number = |name: &str| std::env::var(name).ok().and_then(|value| value.trim().parse::<usize>().ok());
+    let codes = number("KITION_KIT_MOCK_FAULT_CODES").filter(|codes| *codes > 0);
+    let fault = |at: usize| {
+        let (code, message) = match codes {
+            Some(codes) => {
+                (format!("mock.fault-{}", (at - 1) % codes + 1), format!("The picture {at} has no description.{}", " Give it one.".repeat(80)))
+            }
+            None => ("mock.fault".to_owned(), "The picture has no description.".to_owned()),
+        };
+        json!({ "code": code, "severity": "info", "target": { "objectId": format!("picture:{at}") }, "message": message })
+    };
+    (1..=number("KITION_KIT_MOCK_FAULTS").unwrap_or(0)).map(fault).collect()
 }
 
 /// The schema documents answer with: [`SCHEMA`], [`SCHEMA_EVERY_KIND`] when
@@ -323,6 +345,21 @@ fn note_request(method: &str, params: &Value) {
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
         let _ = writeln!(file, "{method}{whole}");
     }
+}
+
+/// Whether this request fails, once: the file `KITION_KIT_MOCK_FAILS_AT` names holds a method and how
+/// many more of its requests are answered first (`commands.list 1`), and goes when one has failed.
+fn told_to_fail(method: &str) -> bool {
+    static FAILS_AT: LazyLock<Option<std::ffi::OsString>> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_FAILS_AT"));
+    let Some(file) = FAILS_AT.as_ref() else { return false };
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let Some(left) = text.trim().strip_prefix(method).and_then(|left| left.trim().parse::<usize>().ok()) else { return false };
+    if left == 0 {
+        let _ = std::fs::remove_file(file);
+        return true;
+    }
+    let _ = std::fs::write(file, format!("{method} {}", left - 1));
+    false
 }
 
 /// Whether the kit answers `context.*` (`KITION_KIT_MOCK_CONTEXT=none` stands in for a kit
@@ -926,6 +963,7 @@ impl Kit {
             Some(Role::Agent) if request.method == "model.batch" && params["origin"]["kind"] != "agent" => {
                 Err(RpcError::kit_detail(ErrorReason::RoleForbidden, "an agent's connection sends batches with origin { kind: agent, principal }"))
             }
+            Some(_) if told_to_fail(&request.method) => Err(RpcError::kit_detail(ErrorReason::IoError, "told to fail this request")),
             Some(role) => self.dispatch(role, &request.method, params, &mut step),
         };
         step.reply = Some(Response { id: Some(request.id), outcome });
@@ -1271,6 +1309,11 @@ impl Kit {
             }
             "model.version" => {
                 let id = document_param(&params)?;
+                // `KITION_KIT_MOCK_SAME_VERSION=1`: one version for whatever the kit holds, as of a
+                // file that keeps its KDM state with its version, read or opened again.
+                if std::env::var_os("KITION_KIT_MOCK_SAME_VERSION").is_some() {
+                    return self.with_document(&id, |_| Ok(json!({ "version": base64::encode(&[1; 24]) })));
+                }
                 self.with_document(&id, |document| Ok(json!({ "version": base64::encode(&document.model()?.version().encode()) })))
             }
             "model.changes" => {
@@ -2095,7 +2138,8 @@ impl Kit {
             _ => None,
         };
         // A host's change (origin system) is no undo step. This kit keeps whole texts as its undo
-        // steps, so the change is made in each of them too: an undo of the person's then keeps it.
+        // steps, so the change is made in each of them too, where it belongs there ([`carried_back`]): an
+        // undo of the person's then keeps it.
         let system = params.origin == kition_kit_process_protocol::types::Origin::System;
         let state = self.with_document(&params.document_id, |document| {
             if document.read_only {
@@ -2153,17 +2197,20 @@ impl Kit {
                 _ => return Err(RpcError::kit(ErrorReason::CommandDisabled)),
             }
             if system {
-                document.history.pop();
-                let (at, text) = (params.params.get("at").and_then(Value::as_u64), appended.as_deref().unwrap_or_default());
-                for kept in &mut document.history {
-                    match (params.command.as_str(), at.and_then(|at| usize::try_from(at).ok())) {
-                        ("text.clear", _) => kept.clear(),
-                        ("text.insert", Some(at)) => {
-                            let byte = kept.char_indices().nth(at).map_or(kept.len(), |(byte, _)| byte);
-                            kept.insert_str(byte, text);
-                        }
-                        _ => kept.push_str(text),
+                // Its own record goes again: it is the text the person's last step left.
+                let mut after: Vec<char> = document.history.pop().unwrap_or_default().chars().collect();
+                let at = params.params.get("at").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok());
+                let (mut at, text) = (at.unwrap_or(after.len()), appended.as_deref().unwrap_or_default());
+                for kept in document.history.iter_mut().rev() {
+                    if params.command == "text.clear" {
+                        kept.clear();
+                        continue;
                     }
+                    let before: Vec<char> = kept.chars().collect();
+                    at = carried_back(at, &before, &after);
+                    let byte = kept.char_indices().nth(at).map_or(kept.len(), |(byte, _)| byte);
+                    kept.insert_str(byte, text);
+                    after = before;
                 }
             }
             // An undo back to the text the file holds leaves the document clean.
