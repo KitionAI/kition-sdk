@@ -3511,7 +3511,7 @@ async fn own_connection_an_unknown_premise_hides_no_later_known_conflict() {
     let mut original = records();
     let mut text = "a".repeat(1_048_577);
     original["items"][0]["data"] = json!(text);
-    let Some(f) = Fixture::new("gdown10", "KITION_KIT_MOCK_ORDER=matrix", &original.to_string()) else { return };
+    let Some(f) = Fixture::new("gdown10", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_BATCH=commands", &original.to_string()) else { return };
     let basis = f.revision(ME).await;
     text.replace_range(3..4, "b");
     let earlier = json!({ "ops": [

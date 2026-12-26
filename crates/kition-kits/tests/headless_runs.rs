@@ -27,6 +27,7 @@
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use kition_kit_process_protocol::types::Origin;
@@ -779,7 +780,10 @@ async fn a_check_of_many_codes_with_long_messages_keeps_to_its_size_and_names_ea
 
 /// The check of `arguments` as an agent is sent it: its text, no longer than it may be, and its output.
 async fn sent_check(f: &Fixture, kit: &str, arguments: Value) -> (String, Value) {
-    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": format!("{kit}_check"), "arguments": arguments } });
+    // The tests of this file are one connection, which has one request of an id in flight.
+    static NEXT: AtomicU64 = AtomicU64::new(1_000);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let request = json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": format!("{kit}_check"), "arguments": arguments } });
     let answer = kition_kits::mcp::handle(&f.kits, &request).await.expect("a request is answered")["result"].clone();
     assert_eq!(answer["isError"], false, "{answer}");
     let text = answer["content"][0]["text"].as_str().unwrap_or_default().to_owned();
