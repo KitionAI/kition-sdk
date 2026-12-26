@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-run-kit-stopped
+feature: sdk.agent.headless-runs
+intent: >-
+  A kit that stopped after a run's steps and before its save opened the file again under the same
+  document id. The host saved that document, and answered the steps as completed and saved while the
+  file held none of them. The host now checks that the document it saves is the one the run began on.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_run_whose_kit_stopped_before_the_save_does_not_say_saved }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600

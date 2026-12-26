@@ -927,3 +927,22 @@ async fn the_file_an_agent_first_saves_over_is_kept() {
     assert_eq!(f.read("copy.original"), "hello");
     f.shutdown().await;
 }
+
+// ---- A kit that stops between a run's steps and its save ----
+
+#[tokio::test]
+async fn a_run_whose_kit_stopped_before_the_save_does_not_say_saved() {
+    let Some(f) = Fixture::new("stops", "KITION_KIT_MOCK_PARTS=slides KITION_KIT_MOCK_CONTEXT=stop-restore", &[("a.stops", "hello")]) else {
+        return;
+    };
+    let path = "a.stops";
+    let failed = f.refused("stops_run", json!({ "path": path, "steps": [append(" one")] })).await;
+    assert_eq!(failed["saved"], false, "{failed}");
+    assert_eq!(failed["completed"], json!([]), "{failed}");
+    assert_eq!(commands(&failed["rolledBack"]), ["text.append"], "the step went with the process: {failed}");
+    assert_eq!(f.read(path), "hello");
+    // With `save: false` the steps are gone as well, and the answer says so.
+    let failed = f.refused("stops_run", json!({ "path": path, "steps": [append(" one")], "save": false })).await;
+    assert_eq!(commands(&failed["rolledBack"]), ["text.append"], "{failed}");
+    f.shutdown().await;
+}

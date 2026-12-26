@@ -44,6 +44,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   change (`originals/` in the document's data; `kition_document_store::Originals`).
 - An engine that trapped is asked nothing more: the editor stops saving and offers to open the document again
   (`KitEngine.stopped`, `KitEngine.onStop`).
+- A run whose kit stopped before the save is an error, not `saved`.
 - A kit tool refuses `draft` or `save` that is not `true` or `false`, and a path with a `.` or `..` part.
 
 ## 0.2.2026122601

@@ -1224,6 +1224,7 @@ features:
       - regressions/issue-refused-params-code
       - regressions/issue-failed-step-code
       - regressions/issue-one-error-a-call
+      - regressions/issue-run-kit-stopped
     since: "2026-11-16"
   - id: sdk.agent.call-context
     title: Every run step says what it acts on (`on`) and where (`at`, the run's `target`); the server sets the kit's editor state for the call and puts it back, so no call leaves hidden state behind
