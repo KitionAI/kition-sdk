@@ -4185,7 +4185,9 @@ async fn conflicts_at(
                 }
             }
         }
-        Err(unread) => add_to(&mut found, unread.conflict(None, None)),
+        Err(unread) => {
+            add_to(&mut found, unread.conflict(None, None));
+        }
     }
     // The steps that name what they act on by a place: the objects under it now are those that
     // were there at `basis`, told exactly for a place in time.
@@ -4394,13 +4396,11 @@ async fn conflicts_at(
                     match window_membership(place, *from, *to, lists.get(place).map(Vec::as_slice), entries, &edits, by_others, positional) {
                         Some(changed) => {
                             for (id, reason) in changed {
-                                match id {
-                                    Some(id) => add_to(&mut found, conflict(&id, reason)),
-                                    None => add_to(
-                                        &mut found,
-                                        Conflict { id: None, reason, now: None, place: Some(place_of.clone()), ty: None, cause: None },
-                                    ),
-                                }
+                                let changed = match id {
+                                    Some(id) => conflict(&id, reason),
+                                    None => Conflict { id: None, reason, now: None, place: Some(place_of.clone()), ty: None, cause: None },
+                                };
+                                add_to(&mut found, changed);
                             }
                         }
                         None => {
