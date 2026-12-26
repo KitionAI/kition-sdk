@@ -33,6 +33,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           ffmpeg -version | head -1
           cargo test -p kition-media-isobmff --test oracle_demux --test oracle_mux
+      - name: Trial of every media comparison
+        continue-on-error: true
+        env:
+          KITION_MEDIA_REQUIRE_ORACLES: '1'
+        run: cargo test -p 'kition-media-*' --no-fail-fast
       # A kit without its own wasm-bindgen must build: the export macro brings it.
       - run: cargo build -p grid-kit --target wasm32-unknown-unknown
       # The KDM runs inside kits' WebAssembly engines in the browser.
