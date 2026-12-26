@@ -41,9 +41,11 @@ An encoder or a container writer that names itself in what it writes adds a numb
 `OUTPUT_REVISION`, never the package's version: the same input and settings then give the same
 bytes from one release to the next. The commit that changes those bytes raises the number by one;
 a release, a faster way to the same bytes or a change of the API does not. A test of the crate
-holds the number with a hash of what is written at it. `h264enc` and `mxf` have one; `matroska`
-writes a name alone and the other crates write none. `tools/media-output.test.mjs` finds a crate
-that reads its package's version.
+compares a few short files with the hashes kept for the number in a file of its own
+(`tests/expected/output-revision-<n>.txt`). That file does not change once it is there: other
+output is a new number with a new file. `h264enc` and `mxf` have one; `matroska` writes a name
+alone and the other crates write none. `tools/media-output.test.mjs` finds a crate that reads its
+package's version.
 
 Pin all SDK dependencies to the same commit. Each Rust type then has one definition throughout
 the dependency graph.

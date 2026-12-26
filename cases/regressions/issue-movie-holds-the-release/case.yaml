@@ -2,10 +2,10 @@ format: 1
 id: regressions/issue-movie-holds-the-release
 feature: sdk.media.codecs
 intent: >-
-  The same pictures and settings give the same movie from one release of the SDK to the next. The H.264
-  encoder and the MXF writer wrote their package's version into the file, so a release alone changed every
+  A release of the SDK alone does not change the movie that the same pictures and settings give. The H.264
+  encoder and the MXF writer wrote their package's version into the file, so each release changed every
   movie. They write a number of their own now (OUTPUT_REVISION), which goes up when their output changes: a
-  test of each holds what is written at the number.
+  test of each compares a few short files with the hashes kept for the number.
 layer: gate
 dimension: conversion
 source: { kind: probe, from: "two releases of the SDK that failed a byte comparison of an exported movie", license: owned }

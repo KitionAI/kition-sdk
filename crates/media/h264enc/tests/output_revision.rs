@@ -5,8 +5,13 @@ use kition_media_h264enc::{Encoder, EncoderConfig, OUTPUT_REVISION, Preset, Prof
 const W: usize = 96;
 const H: usize = 64;
 
-/// The revision, and the FNV-1a hash of what each of [`streams`] is written as at that revision.
-const WRITTEN: (u32, [u64; 3]) = (1, [5_285_143_639_913_308_136, 18_263_969_265_137_685_387, 5_812_462_587_001_777_118]);
+/// The FNV-1a hashes of what [`streams`] are written as at a revision, on Linux, where CI runs. A
+/// revision's file is an expected result: it is never changed, other output is another revision.
+fn written_at(revision: u32) -> Vec<u64> {
+    let file = format!("{}/tests/expected/output-revision-{revision}.txt", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{file}, the hashes at revision {revision}: {error}"));
+    text.lines().map(|line| line.parse().unwrap()).collect()
+}
 
 /// Picture `t`, in whole numbers only: a moving slope, noise and a hard-edged moving square, and
 /// another scene from picture 8 on.
@@ -66,10 +71,15 @@ fn a_stream_names_the_encoder_and_its_revision_never_the_packages_version() {
 
 #[test]
 fn the_revision_goes_up_when_the_output_changes() {
-    let written = streams().map(|stream| fnv1a(&stream));
+    let revisions: Vec<Vec<u64>> = (1..=OUTPUT_REVISION).map(written_at).collect();
+    let written: Vec<u64> = streams().iter().map(|stream| fnv1a(stream)).collect();
     assert_eq!(
-        (OUTPUT_REVISION, written),
-        WRITTEN,
-        "the encoder writes other bytes than before for the same pictures: raise OUTPUT_REVISION by one, then write the left side in WRITTEN"
+        Some(&written),
+        revisions.last(),
+        "the encoder writes other bytes than at revision {OUTPUT_REVISION} for the same pictures: raise OUTPUT_REVISION by one and \
+         write the left side to that revision's file, a new one; the file of an earlier revision stays as it is"
     );
+    for (i, hashes) in revisions.iter().enumerate() {
+        assert!(!revisions[..i].contains(hashes), "revision {} writes what an earlier one wrote", i + 1);
+    }
 }
