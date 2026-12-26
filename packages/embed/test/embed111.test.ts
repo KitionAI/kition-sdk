@@ -242,6 +242,43 @@ describe('KitEmbed 1.11: a new document from a template (EM35)', () => {
       warn.mockRestore()
     })
 
+    describe('stays in its editor while the engine does not give its comments', () => {
+      it.each([
+        { gives: 'the second save gets them', saves: 2 },
+        { gives: 'the third gets them', saves: 3 },
+        { gives: 'none of three does, and the kit counts them as unsaved no more', saves: null },
+      ])('$gives', async ({ saves }) => {
+        const { kit, data, files, saved, release } = await saving()
+        const [editor] = kit.editors
+        editor!.comment('check the dates')
+        // As kit-editor does: the file is saved without them, which stay unsaved work for three saves.
+        const given = editor!.connection.save
+        let asked = 1
+        const { handlers } = editor!.options
+        const write = handlers.kdmStateWrite!
+        handlers.kdmStateWrite = async (params) => (asked === saves ? write(params) : undefined)
+        const reported = (dirty: boolean) => (editor!.dirty = dirty, handlers.changed({ dirty, revision: 2, title: 'Trip.knote', by: 'person' }))
+        const settle = () => (reported(saves === null ? asked < 3 : asked < saves), !editor!.dirty)
+        vi.spyOn(editor!.connection, 'save').mockImplementation(async () => {
+          asked += 1
+          const { version } = await given()
+          return { saved: settle(), version }
+        })
+        release()
+        await saved
+        settle()
+        await passes(HANDOVER_TIMEOUT_MS + HANDOVER_SETTLE_MS)
+        expect(files.text('new-1')).toBe('One.')
+        expect(kit.editors).toHaveLength(1)
+        expect(editor!.closed).toBe(false)
+        await passes(HANDOVER_RESAVE_MS * 4 + HANDOVER_SETTLE_MS * 5)
+        expect(asked).toBe(saves ?? 3)
+        expect(kit.editors).toHaveLength(2)
+        expect(data.calls.filter((call) => call.startsWith('commit'))).toHaveLength(saves ? 1 : 0)
+        expect(kit.last().ensure().threads.map((thread) => thread.comments[0]!.body)).toEqual(saves ? ['check the dates'] : [])
+      })
+    })
+
     it('takes input again when the kit does not say in time whether anything is unsaved, and opens the saved file once it does', async () => {
       const { kit, saved, release, frame } = await saving()
       const { connection } = kit.last()

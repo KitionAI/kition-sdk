@@ -11,7 +11,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { KitHost, KitWrittenKdmState } from './kitHost'
 import type { KitModuleManifest } from './kitModule'
-import { isFileChangedError, useKitDocument } from './useKitDocument'
+import { isFileChangedError, READ_OUT_TRIES, useKitDocument } from './useKitDocument'
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -707,22 +707,37 @@ describe('document data a commit did not keep is unsaved work', () => {
     return !current.session.conflict
   }
 
-  it('is no unsaved work when the engine cannot give it: no save keeps it, and the document is not replaced by itself', async () => {
+  it('until a save gets it from the engine, for three saves: then no save keeps it, and the document is not replaced by itself', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
-      const open = engine()
-      const { host, file } = storeHost()
-      open.saveWithKdmState.mockImplementation(async () => ({ ...(await open.serialize()), kdmState: null, kdmStateError: 'the history is damaged' }) as never)
-      const current = await openDocument(host)
-      await act(async () => void (await current.session.run('comment.add', {})))
-      for (let saves = 0; saves < 2; saves += 1) {
-        await act(async () => void expect(await current.session.save()).toBe(true))
-        expect(current.session.dirty).toBe(false)
-        expect(current.session.dataUnkept).toBe(false)
-        // The person hears once that it was not kept.
-        expect(current.session.dataProblem).toBe('unkept')
+      for (const recovers of [true, false]) {
+        const open = engine()
+        const { host, file, writes } = storeHost()
+        const saves = open.saveWithKdmState.getMockImplementation()!
+        const fails = async () => ({ ...(await open.serialize()), kdmState: null, kdmStateError: 'the history is damaged' }) as never
+        open.saveWithKdmState.mockImplementation(fails)
+        const current = await openDocument(host)
+        await act(async () => void (await current.session.run('comment.add', {})))
+        const save = async () => {
+          let kept: unknown
+          await act(async () => void (kept = await current.session.save()))
+          return kept
+        }
+        for (let tries = 1; tries < READ_OUT_TRIES; tries += 1) {
+          expect(await save()).toBe(false)
+          expect(current.session.dirty).toBe(false)
+          expect(current.session.dataUnkept).toBe(true)
+          // The person hears once that it was not kept.
+          expect(current.session.dataProblem).toBe('unkept')
+        }
+        if (recovers) open.saveWithKdmState.mockImplementation(saves)
+        for (let more = 0; more < 2; more += 1) {
+          expect(await save()).toBe(true)
+          expect(current.session.dataUnkept).toBe(false)
+        }
+        expect(writes).toHaveLength(recovers ? 2 : 0)
+        if (!recovers) expect(await followed(current, file)).toBe(false)
       }
-      expect(await followed(current, file)).toBe(false)
     } finally {
       warn.mockRestore()
     }
@@ -777,7 +792,7 @@ describe('document data a commit did not keep is unsaved work', () => {
     })
   })
 
-  it("in a commenter's document, is no unsaved work when the engine cannot give it", async () => {
+  it("in a commenter's document, until the engine gave it to none of three writes", async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
       const open = engine()
@@ -786,6 +801,9 @@ describe('document data a commit did not keep is unsaved work', () => {
       await act(async () => void (await current.session.run('comment.add', {})))
       await act(async () => undefined)
       expect(current.session.dataProblem).toBe('unkept')
+      expect(current.session.dataUnkept).toBe(true)
+      for (const kept of [false, true]) await act(async () => void expect(await current.session.save()).toBe(kept))
+      expect(open.kdmStateSnapshot).toHaveBeenCalledTimes(READ_OUT_TRIES)
       expect(current.session.dataUnkept).toBe(false)
     } finally {
       warn.mockRestore()

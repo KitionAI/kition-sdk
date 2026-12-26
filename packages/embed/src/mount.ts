@@ -547,6 +547,8 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       await open(mode).catch((error) => console.error('[kition-embed] could not open the saved document again', error))
     }
     let told = false
+    // A kit whose engine did not give the comments and history the first time may get them with one more save.
+    let again = true
     while (!gone()) {
       const heard = stirs
       if (late) {
@@ -577,11 +579,12 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         await version.committing
         if (gone() || refused() || !(await unsavedEdits()) || late || calls) continue
         const before = stirs
-        const saved = from.save().catch(() => ({ saved: false }))
+        const saved = from.save().catch(() => null)
         saving = within(saved, HANDOVER_HOLD_MS)
-        const { saved: whole } = await saved
+        const answer = await saved
         // Edits made meanwhile, or a save the storage refused: the kit's next report says when to look again.
-        if (!whole) await until(() => gone() || stirs !== before)
+        if (!answer?.saved) await until(() => gone() || stirs !== before, answer && again ? HANDOVER_RESAVE_MS : undefined)
+        again = false
       }
     }
   }

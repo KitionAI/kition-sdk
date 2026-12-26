@@ -260,6 +260,9 @@ export type KitDataProblem = 'unreadable' | 'unkept'
  */
 type DataPermission = 'none' | 'reading' | 'consumed' | 'conflict'
 
+/** How many saves in a row the engine may fail to give the document data before it counts as unsaved work no more. */
+export const READ_OUT_TRIES = 3
+
 /** How often an active tab checks whether something else (the agent) replaced the file. */
 const FILE_CHECK_MS = 2000
 
@@ -331,12 +334,15 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const dataPending = useRef(false)
   /**
    * Of that work, what a save can still keep: it counts as unsaved (`dataUnkept`) though the file is
-   * saved (`dirty` is the engine's). Not what the engine cannot give, nor any once nothing may be
-   * committed in this session (`forbid`): no save would ever end it.
+   * saved (`dirty` is the engine's). Not what the engine failed to give `READ_OUT_TRIES` times, nor any
+   * once nothing may be committed in this session (`forbid`): no save would ever end it.
    */
   const unkeptNow = useRef(false)
   const [dataUnkept, setDataUnkept] = useState(false)
+  /** The saves in a row whose document data the engine could not give. */
+  const unread = useRef(0)
   const pendData = useCallback((pends: boolean, keepable = true) => {
+    if (!pends) unread.current = 0
     dataPending.current = pends
     unkeptNow.current = pends && keepable && permission.current !== 'none'
     setDataUnkept(unkeptNow.current)
@@ -388,9 +394,15 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   }, [pendData])
   /** The person answered the data question (`dataChanged`); what protects the document stays (`dataPending`). */
   const dataResolved = useCallback(() => setDataChanged(false), [])
-  /** The host could not keep the document data a commit gave it, or the engine could not give it (`keepable` false): the work stays protected. */
-  const notKept = useCallback((keepable = true) => {
-    pendData(true, keepable)
+  /** The host could not keep the document data a commit gave it: the work stays protected. */
+  const notKept = useCallback(() => {
+    pendData(true)
+    unkept()
+  }, [pendData, unkept])
+  /** The engine could not give a save the document data: the next save may get it, until `READ_OUT_TRIES` did not. */
+  const notRead = useCallback(() => {
+    unread.current += 1
+    pendData(true, unread.current < READ_OUT_TRIES)
     unkept()
   }, [pendData, unkept])
   const repaintsRef = useRef<ReturnType<typeof repaintStore> | null>(null)
@@ -831,7 +843,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       const { bytes, kdmState, revision } = saved
       if ('kdmStateError' in saved && saved.kdmStateError !== undefined) {
         console.warn('[kit] the engine could not take the document KDM state to store', saved.kdmStateError)
-        notKept(false)
+        notRead()
       }
       let recorded: KitCheckpoint | null = null
       // The document data refused because it changed elsewhere: the conflict this raises stays
@@ -861,7 +873,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       busyRef.current = false
       setSaving(false)
     }
-  }, [dataConflict, host, notKept, ordered, path, pendData, readOnly, refresh])
+  }, [dataConflict, host, notKept, notRead, ordered, path, pendData, readOnly, refresh])
   /**
    * Writes the document back to its workspace file, with what is held (`hold`). A save nobody asked
    * for (`auto`) leaves that as it is. Answers whether the document data is kept too: false while a
@@ -911,7 +923,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       try {
         const kdmState = await ordered(() => open.kdmStateSnapshot()).catch((error: unknown) => {
           console.warn("[kit] the engine could not take the commenter's comments to store", error)
-          if (docRef.current === open) notKept(false)
+          if (docRef.current === open) notRead()
           return null
         })
         const stamp = stampRef.current ?? (await host.stamp(path).catch(() => null))
@@ -941,7 +953,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         }
       }
     })()
-  }, [dataConflict, host, notKept, ordered, path, pendData])
+  }, [dataConflict, host, notKept, notRead, ordered, path, pendData])
   /** Writes the commenter's comments now, after a write under way. */
   const commentsWritten = useRef<() => Promise<void>>(async () => undefined)
   commentsWritten.current = async () => {

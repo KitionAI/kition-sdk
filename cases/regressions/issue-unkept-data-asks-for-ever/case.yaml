@@ -5,13 +5,18 @@ intent: >-
   Document data that no save could keep (the engine could not give it, or nothing may be saved any
   more) counted as unsaved work for ever, so the page never let the document close. And a
   commenter's comments that were not kept once were never written again. Only what a save can still
-  keep is unsaved, and a commenter's save or leaving the page writes the comments again.
+  keep is unsaved, and a commenter's save or leaving the page writes the comments again. One failure
+  of the engine says nothing of the next save: three in a row do, and until then the editor of a new
+  document stays open with what it alone holds.
 layer: gate
 dimension: function
 source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
 input: []
 steps:
   - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/documentDataCommit.test.tsx, -t, 'is no unsaved work'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/documentDataCommit.test.tsx, -t, 'until a save gets it from the engine, for three saves'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/documentDataCommit.test.tsx, -t, 'until the engine gave it to none of three writes'] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, 'stays in its editor while the engine does not give its comments'] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/documentDataCommit.test.tsx, -t, 'in a commenter''s document, is tried again when'] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'has a commenter''s comments that were not kept written again by the host''s document/save'] }
 expected:
