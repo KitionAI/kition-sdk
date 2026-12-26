@@ -920,6 +920,24 @@ fn a_new_address_of_a_link_leaves_the_slide_the_files() {
 }
 
 #[test]
+fn a_slide_that_leads_nowhere_any_more_has_no_relationships() {
+    let links = rels(&[("rId4", "hyperlink", "https://example.org/")]);
+    let linked = |mut parts: Parts, slide: &str| {
+        put(&mut parts, "slides/slide2.xml", slide);
+        put(&mut parts, "slides/_rels/slide2.xml.rels", &links);
+        parts
+    };
+    let old = linked(file(), "<slide xmlns:r=\"R\" dirty=\"0\"><t lang=\"en\">Two</t><a r:id=\"rId4\"/></slide>");
+    let base = linked(written(), "<slide xmlns:r=\"R\"><t>Two</t><a r:id=\"rId4\"/></slide>");
+    let mut now = written();
+    put(&mut now, "slides/slide2.xml", "<slide xmlns:r=\"R\"><t>Two</t></slide>");
+    now.take("slides/_rels/slide2.xml.rels");
+    let out = merging(&old, &base, &now);
+    assert_eq!(text(&out.parts, "slides/slide2.xml"), "<slide xmlns:r=\"R\" dirty=\"0\"><t lang=\"en\">Two</t></slide>");
+    assert!(out.parts.get("slides/_rels/slide2.xml.rels").is_none());
+}
+
+#[test]
 fn another_picture_under_its_old_name_is_the_kits_picture() {
     let shown = |mut parts: Parts, slide: &str| {
         put(&mut parts, "slides/slide1.xml", slide);

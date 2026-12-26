@@ -24,6 +24,9 @@ use crate::original::well_formed;
 
 /// Deepest nesting followed; what is deeper is taken as a whole.
 const MAX_DEPTH: usize = 120;
+/// How far below an element what tells it from others is looked for: the number of a shape is in its
+/// first child, that of an anchored one is in the child of a child of what a choice of forms holds.
+const MAX_IDENTITY: usize = 5;
 /// How many children may be new and gone before two lists are compared by what they have once.
 const MAX_EDITS: usize = 1500;
 /// Most pairs of children compared with each other for the most alike.
@@ -115,7 +118,7 @@ struct Says {
     /// Attributes whose values say nothing (a number that is only unlike the others).
     volatile: Vec<&'static str>,
     /// What tells it from others of its name: an attribute, of the element itself or of the first
-    /// child or grandchild of this name.
+    /// element of this name in it.
     identity: Option<(&'static str, &'static str)>,
     /// The child with its properties.
     head: Option<&'static str>,
@@ -206,8 +209,8 @@ impl Grammar {
     pub fn volatile(self, names: &'static str, attributes: &'static str) -> Self {
         self.each(names, |says| says.volatile = attributes.split_ascii_whitespace().collect())
     }
-    /// The attribute that tells one of these from another; `child` names the child or grandchild
-    /// that has it, or is empty.
+    /// The attribute that tells one of these from another; `child` names the element in it that has
+    /// it, the first of that name, or is empty. Among the children of [`Self::props`] it is a key.
     pub fn identity(self, names: &'static str, child: &'static str, attribute: &'static str) -> Self {
         self.each(names, |says| says.identity = Some((child, attribute)))
     }
@@ -724,7 +727,7 @@ impl<'a> Side<'a> {
         let mut depth = 0;
         for (_, piece) in (Scan { text: self.text, at: tag.open, to: tag.close }) {
             match piece {
-                Piece::Open { name, attributes, .. } if name == child && depth < 2 => {
+                Piece::Open { name, attributes, .. } if name == child && depth < MAX_IDENTITY => {
                     return Attributes(attributes).find(|one| one.name == attribute).map(|one| plain(one.value));
                 }
                 Piece::Open { empty, .. } => depth += usize::from(!empty),
@@ -1209,14 +1212,15 @@ impl<'a> Merge<'a> {
 
     /// The names of `list` with what tells those of one name apart. Those there is one at most of
     /// together have one name.
-    fn keyed(&self, list: &[Tag<'a>]) -> Vec<Key<'a>> {
+    fn keyed(&self, side: &Side<'a>, list: &[Tag<'a>]) -> Vec<Key<'a>> {
         let mut seen: HashMap<(&str, Vec<Cow<'a, str>>), usize> = HashMap::new();
         let mut out = Vec::with_capacity(list.len());
         for tag in list {
             let says = self.grammar.of(tag.name);
             let name = says.and_then(|says| says.choice).unwrap_or(tag.name);
             let keys = says.map_or(&[][..], |says| says.keys.as_slice());
-            let key: Vec<Cow<'a, str>> = keys.iter().map(|name| tag.attribute(name).map(plain).unwrap_or_default()).collect();
+            let keys = keys.iter().map(|name| tag.attribute(name).map(plain).unwrap_or_default());
+            let key: Vec<Cow<'a, str>> = keys.chain(side.identity(tag)).collect();
             let nth = seen.entry((name, key.clone())).or_default();
             out.push((name, key, *nth));
             *nth += 1;
@@ -1226,7 +1230,8 @@ impl<'a> Merge<'a> {
 
     /// Children that each stand for themselves.
     fn props(&mut self, parent: &str, lists: &Lists<'a>, out: &mut String) {
-        let [theirs, was, is] = [&lists.file, &lists.base, &lists.now].map(|list| self.keyed(list));
+        let [theirs, was, is] =
+            [(&self.file, &lists.file), (&self.base, &lists.base), (&self.now, &lists.now)].map(|(side, list)| self.keyed(side, list));
         let find = |keys: &[Key<'a>]| keys.iter().cloned().enumerate().map(|(i, key)| (key, i)).collect::<HashMap<_, _>>();
         let (there, before, after) = (find(&theirs), find(&was), find(&is));
         // Each with its name, for the order, and its place in `now`.

@@ -354,6 +354,29 @@ fn styles_are_told_apart_by_their_names() {
     assert_eq!(out, styles(&["<w:latent/>", &style("A", "<w:own/><w:rPr><w:sz w:val=\"24\"/></w:rPr>"), &style("N", ""), &style("C", "<w:own/>")]));
 }
 
+#[test]
+fn anchored_objects_are_told_apart_by_the_number_deep_in_them() {
+    let grammar =
+        Grammar::new().props("x:all x:cell x:page x:sp").identity("x:cell x:page", "x:nr", "id").choice("x:cell x:page").order("x:cell", "x:at x:sp");
+    let none = Leads::new();
+    let object = |anchor: &str, id: u32, own: &str, at: u32| {
+        format!("<x:{anchor}{own}><x:at>{at}</x:at><x:sp><x:nv><x:nr id=\"{id}\"/></x:nv></x:sp></x:{anchor}>")
+    };
+    let all = |objects: &[String]| format!("<x:all xmlns:x=\"X\">{}</x:all>", objects.concat());
+    let out =
+        |file: &[String], base: &[String], now: &[String]| merge(&all(file), &all(base), &all(now), [&none, &none, &none], &grammar).unwrap().text;
+    let theirs = [object("cell", 7, " own=\"1\"", 1), object("page", 3, " own=\"2\"", 2), object("cell", 5, " own=\"3\"", 3)];
+    // The kit has them in an order of its own, and knows one kind of anchor.
+    let base = [object("cell", 3, "", 2), object("cell", 5, "", 3), object("cell", 7, "", 1)];
+    let now = [object("cell", 3, "", 2), object("cell", 7, "", 9), object("cell", 8, "", 4)];
+    assert_eq!(out(&theirs, &base, &base), all(&theirs));
+    let wanted = [object("cell", 7, " own=\"1\"", 9), object("cell", 8, "", 4), theirs[1].clone()];
+    assert_eq!(out(&theirs, &base, &now), all(&wanted));
+    // One in another anchor there is the kit's once it changed.
+    let now = [object("cell", 3, "", 6), base[1].clone(), base[2].clone()];
+    assert_eq!(out(&theirs, &base, &now), all(&[theirs[0].clone(), object("cell", 3, "", 6), theirs[2].clone()]));
+}
+
 /// The rows of the merged sheet of these three.
 fn rows(file: &str, base: &str, now: &str) -> Result<String, Odd> {
     let grammar = Grammar::new().props("sheet setup").single("setup").sorted("data row", "r").order("sheet", "setup data").order("setup", "own fit");

@@ -1239,7 +1239,7 @@ impl Package<'_> {
     }
 
     /// The relationships of the file's `part`, without those whose ids are `gone` and with those
-    /// `added`: under their own ids where these are free.
+    /// `added`: under their own ids where these are free. No part for them where none is left.
     fn related(&self, part: &str, gone: &[String], added: &[Relationship]) -> Result<Option<Bytes>, Why> {
         let bytes = self.original.get(&relationships_of(part));
         if gone.is_empty() && added.is_empty() {
@@ -1253,7 +1253,7 @@ impl Package<'_> {
             relate(&mut document, own, dir, self.now);
         }
         without(&mut document, |id| gone.iter().any(|one| one == id));
-        Ok(Some(rewritten(&document, bytes).into()))
+        Ok(document.root.elements().next().is_some().then(|| rewritten(&document, bytes).into()))
     }
 
     /// The file's part called `name`, first of all, with only what changed in it as the kit writes
