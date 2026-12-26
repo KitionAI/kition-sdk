@@ -20,7 +20,7 @@ import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, 
 import { KitDraft, previewPng } from './engine/kitDraft'
 import type { DraftOrigin, DraftSummary } from '@kition/kit-ui-protocol'
 import { useResourceNotices } from './resourceNotices'
-import { useEngineStopped } from './engine/engineStopped'
+import { useEngineStopped } from './engine/useEngineStopped'
 import { kitLeases, notifyLeaseRefusal, type KitLeases, type LeaseOptions, type LeaseOutcome } from './lease'
 import { KIT_UI_CATALOGS } from './editor'
 import { createStrings } from './strings'

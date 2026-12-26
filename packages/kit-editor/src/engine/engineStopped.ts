@@ -3,9 +3,9 @@
  * or stack overflow), the call ends in the middle of its work, and what the instance holds may be half
  * changed. So nothing more is asked of it, a save included: the worker answers no request, the page's
  * `KitEngine` fails (`KitEngineStopped`), and the person opens the document again from its file.
+ *
+ * The worker loads this file, so nothing of the page belongs here (`useEngineStopped.ts`).
  */
-import { useSyncExternalStore } from 'react'
-import type { KitEngine } from './kitEngine'
 
 /** What every call answers once the document's engine stopped. */
 export class KitEngineStopped extends Error {
@@ -51,12 +51,4 @@ export function watched<T extends object>(target: T, trapped: (error: unknown) =
     },
     set: (_, key, value) => Reflect.set(target, key, value, target),
   })
-}
-
-/** Whether the engine of `doc` stopped. */
-export function useEngineStopped(doc: Pick<KitEngine, 'stopped' | 'onStop'> | null): boolean {
-  return useSyncExternalStore(
-    (listener) => doc?.onStop(listener) ?? (() => undefined),
-    () => doc?.stopped ?? false,
-  )
 }
