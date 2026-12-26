@@ -36,6 +36,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `kition agent add` keeps what a person put in the entry that is there (its `env`, other options of `kition mcp`), and
   leaves a server named `kition` that is not one of its own as it is. When Claude Code does not take the new entry, the
   old one comes back. On Windows the folder of `--workspace` is written as it is given, without `\\?\`.
+- `kition kit list --index` goes by that index alone, as `kit install --index` does, and `state` is `unavailable` for a kit
+  of which no version runs on this machine. It was `available`.
 - A failed `<prefix>_run` tells every later step that is wrong too (`alsoWrong`), so one more call corrects them
   all. A step whose `on` or part the document does not take is named with the kit's own reason; the answer was
   "Premise plan unavailable" with advice to split the call.

@@ -79,8 +79,9 @@ Where Kition Desktop keeps its kits in this home, each kit it uses is listed as 
 available; one you pinned to another version says which one Kition Desktop wants.
 
   --json    the same as JSON: home, platform, index (location, read, stale or error), host (Kition
-            Desktop's name and version, or null) and kits, each with its state and the version
-            Kition Desktop wants
+            Desktop's name and version, or null) and kits, each with its state (downloaded,
+            available, or unavailable: no version of it runs here) and the version Kition Desktop
+            wants
 ";
 
 const KIT_INSTALL: &str = "\

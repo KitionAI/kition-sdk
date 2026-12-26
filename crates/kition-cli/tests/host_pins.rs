@@ -571,6 +571,32 @@ fn the_command_named_for_the_apps_version_puts_it_in_use() {
     assert!(!ok && err.contains("the kit index is needed to install a kit"), "{err}");
 }
 
+/// `available` is what an install would bring here, and an index that a person names is all there is to
+/// say of a kit, for the list as for an install.
+#[test]
+fn a_kit_that_cannot_be_had_is_not_listed_as_available() {
+    let scene = Scene::new();
+    write(&scene.home, &scene.pins.to_string());
+    let index = scene.index_with(|kit| {
+        for version in ["0.1.0", "0.2.0"] {
+            kit["versions"][version]["protocol"] = json!("kition-kit/99");
+        }
+    });
+    let state = |args: &[&str]| {
+        let (ok, out, err) = run(kition(&scene.home).args(["kit", "list", "--json"]).args(args).env("KITION_INDEX", &index));
+        assert!(ok, "{err}");
+        let listed: Value = serde_json::from_str(&out).unwrap();
+        json!([listed["host"]["name"], listed["kits"][0]["state"], listed["kits"][0]["wanted"], listed["kits"][0]["latest"]])
+    };
+    assert_eq!(state(&[]), json!(["Kition Desktop", "available", "0.1.0", null]), "the app's list has it");
+    assert_eq!(state(&["--index", &index]), json!([null, "unavailable", null, null]));
+    assert_eq!(state(&["--index", &scene.index]), json!([null, "available", null, "0.2.0"]));
+    std::fs::remove_file(scene.home.join("kits/host.json")).unwrap();
+    assert_eq!(state(&[]), json!([null, "unavailable", null, null]), "no version of it runs here");
+    scene.put("0.1.0");
+    assert_eq!(state(&[]), json!([null, "downloaded", null, null]));
+}
+
 /// A pipe in the place of a file that `kition` keeps or reads has nobody at its other end: it counts as a
 /// damaged one, and no command waits for it.
 #[cfg(unix)]
