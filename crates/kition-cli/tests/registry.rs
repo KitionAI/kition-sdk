@@ -5,8 +5,8 @@
 
 mod support;
 
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -285,4 +285,72 @@ fn an_index_package_npm_still_shows_as_its_placeholder_is_being_published() {
     let (ok, out, err) = run(kition(&home).env("KITION_NPM_REGISTRY", server.url("")).args(["kit", "list", "--json"]));
     let listed: Value = serde_json::from_str(&out).unwrap();
     assert!(ok && listed["index"]["stale"] == message("@kition/kits") && listed["kits"][0]["name"] == "fake", "{listed}{err}");
+}
+
+/// A SOCKS5 proxy on loopback that takes every host to `port`: its address, and the hosts it was asked for.
+fn socks_proxy(port: u16) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    // With the `h` the proxy looks names up; `socks5://` sends it the address looked up here.
+    let address = format!("socks5h://{}", listener.local_addr().unwrap());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&asked);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let log = Arc::clone(&log);
+            std::thread::spawn(move || serve_socks(stream, port, &log));
+        }
+    });
+    (address, asked)
+}
+
+fn serve_socks(mut client: TcpStream, port: u16, asked: &Mutex<Vec<String>>) -> Option<()> {
+    let mut read = |count: usize| {
+        let mut bytes = vec![0u8; count];
+        client.read_exact(&mut bytes).ok().map(|()| bytes)
+    };
+    let methods = read(2)?[1];
+    read(methods.into())?;
+    client.write_all(&[5, 0]).ok()?;
+    let mut read = |count: usize| {
+        let mut bytes = vec![0u8; count];
+        client.read_exact(&mut bytes).ok().map(|()| bytes)
+    };
+    let host = match read(4)?[3] {
+        3 => {
+            let length = read(1)?[0];
+            String::from_utf8_lossy(&read(length.into())?).into_owned()
+        }
+        kind => format!("an address of kind {kind}"),
+    };
+    read(2)?;
+    asked.lock().unwrap().push(host);
+    client.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).ok()?;
+    let mut server = TcpStream::connect(("127.0.0.1", port)).ok()?;
+    let (mut from, mut to) = (client.try_clone().ok()?, server.try_clone().ok()?);
+    std::thread::spawn(move || std::io::copy(&mut from, &mut to));
+    std::io::copy(&mut server, &mut client).ok()?;
+    let _ = client.shutdown(std::net::Shutdown::Both);
+    Some(())
+}
+
+/// What a proxy program gives a person to paste into a terminal often names a SOCKS proxy in
+/// `ALL_PROXY` beside the others: downloads go through it, not past it.
+#[test]
+fn downloads_go_through_a_socks_proxy() {
+    let dir = tempfile::tempdir().unwrap();
+    let served = dir.path().join("served");
+    std::fs::create_dir_all(&served).unwrap();
+    let index = index_with_fake(&served);
+    let server = Server::start(&served);
+    let port = server.url("").trim_end_matches('/').rsplit(':').next().and_then(|port| port.parse().ok()).unwrap();
+    let (proxy, asked) = socks_proxy(port);
+    let home = dir.path().join("home");
+    let (ok, out, err) = run(kition(&home)
+        .env("KITION_NPM_REGISTRY", "http://registry.invalid/")
+        .env("ALL_PROXY", &proxy)
+        .args(["kit", "install", "fake", "--index", &index]));
+    assert!(ok && out.contains("installed fake 0.1.0"), "{out}{err}");
+    assert_eq!(installed(&home), b"the real one");
+    let asked = asked.lock().unwrap();
+    assert!(!asked.is_empty() && asked.iter().all(|host| host == "registry.invalid"), "{asked:?}");
 }

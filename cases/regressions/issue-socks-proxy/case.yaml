@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-socks-proxy
+feature: sdk.distribution.npm-registries
+intent: >-
+  What a proxy program gives a person to paste into a terminal often sets ALL_PROXY to a SOCKS proxy
+  beside HTTPS_PROXY. `kition` could not speak SOCKS and then connected directly, past both, without
+  a word: where only the proxy reaches npm, no kit could be installed. Downloads now go through it.
+layer: gate
+dimension: platform
+source: { kind: probe, from: review before the launch 2026-12-25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: registry, filter: downloads_go_through_a_socks_proxy }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 300

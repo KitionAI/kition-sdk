@@ -757,6 +757,7 @@ features:
       - sdk.distribution.npm-registries/fallback
       - sdk.distribution.npm-registries/packages
       - regressions/issue-registry-credentials
+      - regressions/issue-socks-proxy
     since: "2026-11-20"
   - id: sdk.docs.integration
     title: Deterministic agent integration reference from every kit command catalogue, with read-only stale-output checking
