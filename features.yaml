@@ -2724,6 +2724,7 @@ features:
       - regressions/issue-link-swap-read
       - regressions/issue-hidden-link-write
       - regressions/issue-save-after-full-disk
+      - regressions/issue-refused-save-starts-again
       - regressions/issue-save-whole
     since: "2026-11-19"
   - id: sdk.gateway.editor-packages

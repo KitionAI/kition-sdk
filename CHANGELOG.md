@@ -38,6 +38,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A save reaches the disk before it takes the document's name, keeps the file's permissions and never mixes with
   another; exports made at once to one name each get a file.
 - `kition gateway --drafts`, `--guard` and `--require-basis` hold for the agents of the gateway.
+- A save through a file handle that is refused at its last chunk drops the chunks before it, and can be sent again.
 - Kits start in a workspace that is the person's home folder on Windows.
 - An editor that is busy keeps its document: an agent waits for it, and edits it did not answer are not made twice.
 - A person's file is kept as it was before Kition first writes over it, and before it writes over another program's
