@@ -17,9 +17,10 @@
 //! }
 //! ```
 //!
-//! `program` is the npm package for this machine. The file counts while the app is there: one that
-//! cannot be read, is of another format, names a package that is not the kit's, or whose
-//! `executable` is gone is as no file.
+//! Every field shown is required, and the app may add others. `name` is what a person calls the kit,
+//! `program` the npm package for this machine, and a kit without one for it is left out. The file
+//! counts while the app is there: one that cannot be read, is of another format, names a package that
+//! is not the kit's, or whose `executable` is not a program's file any more is as no file.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -74,7 +75,7 @@ impl HostPins {
     pub fn read(home: &Home) -> Option<Self> {
         let text = std::fs::read_to_string(home.kits().join(FILE_NAME)).ok()?;
         let file: File = serde_json::from_str(&text).ok()?;
-        if file.format != FORMAT || !file.executable.exists() {
+        if file.format != FORMAT || !file.executable.is_file() {
             return None;
         }
         let platform = crate::home::platform();

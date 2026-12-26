@@ -60,6 +60,10 @@ fn the_apps_file_is_read_while_the_app_is_there() {
     }
     write(dir.path(), "{ \"format\": 1");
     assert_eq!(HostPins::read(&Home::at(dir.path())), None, "half a file");
+    assert_eq!(read(&sample(dir.path())), None, "a folder is no program");
+    let mut newer = sample(&app);
+    newer["kits"]["sheet"]["since"] = json!("2026");
+    assert!(read(&newer).is_some(), "a field this kition does not know");
 }
 
 /// The kit `fake` in versions 0.1.0 and 0.2.0, in a registry and an index of its own, a home, and an app that
