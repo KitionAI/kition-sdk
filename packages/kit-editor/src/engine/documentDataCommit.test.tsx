@@ -749,30 +749,32 @@ describe('document data a commit did not keep is unsaved work', () => {
     }
   })
 
-  it.each([
-    { ask: 'a save is asked for', again: async (current: Awaited<ReturnType<typeof openDocument>>) => void expect(await current.session.save()).toBe(true) },
-    { ask: 'the page goes away', again: async () => void window.dispatchEvent(new Event('pagehide')) },
-  ])("in a commenter's document, is tried again when $ask", async ({ again }) => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    try {
-      let failing = true
-      const { current, writes, file } = await commented(() => {
-        if (failing) throw new Error('the store is not reachable')
-      }, { readOnly: true, canComment: true })
-      await act(async () => undefined)
-      expect(current.session.dataUnkept).toBe(true)
-      expect(await current.session.save()).toBe(false)
-      failing = false
-      await act(async () => again(current))
-      await act(async () => undefined)
-      expect(writes).toHaveLength(1)
-      expect(current.session.dataUnkept).toBe(false)
-      // The document itself stays unwritten: a commenter may not save it.
-      expect(file.writes).toBe(0)
-      await expect(current.session.save()).rejects.toThrow('read-only')
-    } finally {
-      warn.mockRestore()
-    }
+  describe("in a commenter's document, is tried again when", () => {
+    it.each([
+      { ask: 'a save is asked for', again: async (current: Awaited<ReturnType<typeof openDocument>>) => void expect(await current.session.save()).toBe(true) },
+      { ask: 'the page goes away', again: async () => void window.dispatchEvent(new Event('pagehide')) },
+    ])('$ask', async ({ again }) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      try {
+        let failing = true
+        const { current, writes, file } = await commented(() => {
+          if (failing) throw new Error('the store is not reachable')
+        }, { readOnly: true, canComment: true })
+        await act(async () => undefined)
+        expect(current.session.dataUnkept).toBe(true)
+        expect(await current.session.save()).toBe(false)
+        failing = false
+        await act(async () => again(current))
+        await act(async () => undefined)
+        expect(writes).toHaveLength(1)
+        expect(current.session.dataUnkept).toBe(false)
+        // The document itself stays unwritten: a commenter may not save it.
+        expect(file.writes).toBe(0)
+        await expect(current.session.save()).rejects.toThrow('read-only')
+      } finally {
+        warn.mockRestore()
+      }
+    })
   })
 
   it("in a commenter's document, is no unsaved work when the engine cannot give it", async () => {
