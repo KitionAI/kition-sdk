@@ -1142,7 +1142,7 @@ pub fn __command_fonts<D: KitDocument>(document: &D, command: &str, params: &str
 #[doc(hidden)]
 pub fn __set_font_families<D: KitDocument>(families: &str) -> Result<(), String> {
     let families: Vec<fonts::FontFamilyEntry> =
-        serde_json::from_str(families).map_err(|error| format!("setFontFamilies takes [{{fontFamily, localName?}}]: {error}"))?;
+        serde_json::from_str(families).map_err(|error| format!("setFontFamilies takes [{{fontFamily, localNames?}}]: {error}"))?;
     D::set_font_families(&families);
     Ok(())
 }
@@ -1580,7 +1580,7 @@ macro_rules! __export_kit_document_paste {
                     $crate::KitDocument::resources_came(&mut self.0);
                 }
 
-                /// The families the host can lend, as JSON `[{fontFamily, localName?}]`
+                /// The families the host can lend, as JSON `[{fontFamily, localNames?}]`
                 /// (`KitDocument::set_font_families`, E9b).
                 #[wasm_bindgen(js_name = setFontFamilies)]
                 pub fn set_font_families(families: &str) -> Result<(), JsError> {
