@@ -246,15 +246,10 @@ impl Format {
                 return Err(damaged(format!("{name} is encrypted")));
             }
             let size = file.size();
-            if size > MAX_ENTRY_BYTES || file.compressed_size() > MAX_ENTRY_BYTES || size > u64::from(u32::MAX) {
-                return Err(damaged(format!("{name} is too large")));
-            }
+            packed_fits(&name, size, file.compressed_size())?;
             total = total.saturating_add(size);
             if total > MAX_TOTAL_BYTES {
                 return Err(damaged("the archive is too large"));
-            }
-            if name == META && file.compressed_size() > 0 && size / file.compressed_size().max(1) > MAX_META_RATIO {
-                return Err(damaged("meta.json is compressed too much"));
             }
             if file.is_dir() {
                 continue;
@@ -303,8 +298,8 @@ impl Format {
     /// order (an unsafe name, or one of the three entries above, is left out). `meta.format`,
     /// `meta.formatVersion` and `meta.kit` are set here. The same parts give the same bytes: every
     /// entry carries the ZIP's fixed date (1980-01-01). Parts over the limits a reader keeps
-    /// ([`MAX_ENTRY_BYTES`], [`MAX_TOTAL_BYTES`], and the 65,534 entries that need no ZIP64) or two
-    /// under one name are an error: the file would not open again.
+    /// ([`MAX_ENTRY_BYTES`], also once packed, [`MAX_TOTAL_BYTES`], [`MAX_META_RATIO`], and the 65,534
+    /// entries that need no ZIP64) or two under one name are an error: the file would not open again.
     pub fn write(&self, container: &Container) -> Result<Vec<u8>, ContainerError> {
         self.write_over(container, None).map(Written::into_bytes)
     }
@@ -353,7 +348,9 @@ impl Format {
             }
             zip.finish().map_err(zip_io)?;
         }
-        Ok(Written { bytes: out.into_inner() })
+        let bytes = out.into_inner();
+        opens_again(&bytes)?;
+        Ok(Written { bytes })
     }
 }
 
@@ -412,7 +409,9 @@ fn uses_zip64(bytes: &[u8]) -> bool {
     }
     let mut at = usize::try_from(offset).unwrap_or(usize::MAX);
     for _ in 0..count {
-        if bytes.get(at..at + 4) != Some(b"PK\x01\x02") {
+        // The offset is the file's own word. On a 32-bit target (a kit's engine in the browser) the
+        // sum may be past the largest address.
+        if bytes.get(at..at.saturating_add(4)) != Some(b"PK\x01\x02") {
             return false;
         }
         let (name, extra, comment) = (u16_at(at + 28).unwrap_or(0), u16_at(at + 30).unwrap_or(0), u16_at(at + 32).unwrap_or(0));
@@ -447,6 +446,33 @@ pub fn safe_name(name: &str) -> bool {
         && !name.split('/').any(|part| part == ".." || part == ".")
         && name.as_bytes().get(1).is_none_or(|b| *b != b':')
         && !name.contains('\0')
+}
+
+/// Whether an entry of `size` bytes, packed into `packed`, is one a reader opens. Content that does
+/// not compress is larger packed than it is, and very even content can be packed too well.
+fn packed_fits(name: &str, size: u64, packed: u64) -> Result<(), ContainerError> {
+    if size > MAX_ENTRY_BYTES || packed > MAX_ENTRY_BYTES {
+        return Err(damaged(format!("{name} is too large")));
+    }
+    if name == META && packed > 0 && size / packed > MAX_META_RATIO {
+        return Err(damaged("meta.json is compressed too much"));
+    }
+    Ok(())
+}
+
+/// Whether the file just written keeps the limits a reader has on what was packed, which cannot be
+/// told before: one it would refuse is never handed out as saved.
+fn opens_again(bytes: &[u8]) -> Result<(), ContainerError> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| damaged(error.to_string()))?;
+    for index in 0..zip.len() {
+        let entry = zip.by_index_raw(index).map_err(|error| damaged(error.to_string()))?;
+        let name = entry.name().map_err(|error| damaged(error.to_string()))?;
+        packed_fits(&name, entry.size(), entry.compressed_size())?;
+    }
+    if uses_zip64(bytes) {
+        return Err(damaged("ZIP64 archives are not read"));
+    }
+    Ok(())
 }
 
 /// Whether entries of these names and uncompressed sizes make a file that reads again.
