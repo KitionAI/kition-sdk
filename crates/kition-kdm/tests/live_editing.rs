@@ -21,6 +21,7 @@ struct Document {
 fn document() -> Document {
     let mut schema: Value = serde_json::from_str(include_str!("fixtures/test-schema.json")).unwrap();
     schema["types"]["Shape"]["fields"]["label"]["marks"] = json!({"color":{"expand":"none"}});
+    schema["types"]["Page"]["fields"]["cover"] = json!({"kind":"ref","of":"Shape","optional":true});
     let schema = Arc::new(Schema::parse(&schema.to_string()).unwrap());
     let (line, (shape, page, sheet)) = KdmState::create_with(schema, DocId::new(), actor(1), &person(), |tx| {
         let page = tx.create("Page", fields(json!({"title":"old"})))?;
@@ -637,12 +638,13 @@ fn what_follows_a_dropped_insertion_in_a_list_keeps_its_place() {
 
 /// Two editors make objects of different types under one id: the one the server agreed to first
 /// stays, the other is left out with what its author wrote to it and the places it had, whichever
-/// type came first. Both go on, and what its author did elsewhere is there. (It was refused whole,
-/// and nothing of the others reached that editor again.)
+/// type came first. Both go on, and what its author did elsewhere is there, also a text that is the
+/// same as the id: a field that holds ids alone refers to the object. (It was refused whole, and nothing
+/// of the others reached that editor again.)
 #[test]
 fn an_id_others_gave_an_object_of_another_type_does_not_stop_an_editor() {
-    for shape_first in [false, true] {
-        let Document { mut line, shape, page, .. } = document();
+    for (shape_first, text) in [(false, "second"), (true, "second"), (false, "one-id"), (true, "one-id")] {
+        let Document { mut line, shape, page, sheet } = document();
         line.transact(&person(), |tx| tx.list_insert(&page, "shapes", 0, &shape)).unwrap();
         let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
         let id = ObjectId::from_string("one-id");
@@ -651,9 +653,11 @@ fn an_id_others_gave_an_object_of_another_type_does_not_stop_an_editor() {
                 if ty == "Shape" {
                     tx.create_with_id("Shape", &id, fields(json!({"kind":"rect","x":0,"y":0})))?;
                     tx.list_insert(&page, "shapes", 0, &id)?;
+                    tx.set(&page, "cover", json!("one-id"))?;
                 } else {
                     tx.create_with_id("Sheet", &id, fields(json!({})))?;
                 }
+                tx.map_set(&sheet, "cells", "k", json!(title))?;
                 tx.set(&page, "title", json!(title))
             })
             .unwrap();
@@ -670,14 +674,16 @@ fn an_id_others_gave_an_object_of_another_type_does_not_stop_an_editor() {
         };
         let (first, second) = if shape_first { ("Shape", "Sheet") } else { ("Sheet", "Shape") };
         make(&mut a, first, "first");
-        make(&mut b, second, "second");
+        make(&mut b, second, text);
         line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
         for r in [&a, &b] {
             assert_eq!(r.object_type(&id).unwrap(), first);
             let listed = if shape_first { vec![shape.clone(), id.clone()] } else { vec![shape.clone()] };
             assert_eq!(r.list(&page, "shapes").unwrap(), listed, "{first}");
+            assert_eq!(r.get(&page, "cover").unwrap(), if shape_first { json!("one-id") } else { Value::Null }, "{first}");
         }
-        assert_eq!(b.get(&page, "title").unwrap(), json!("second"));
+        assert_eq!(b.get(&page, "title").unwrap(), json!(text));
+        assert_eq!(b.map_get(&sheet, "cells", "k").unwrap(), json!(text));
         submit_and_check_replay(&mut b, &mut a, 2, &mut line);
         // Both write on, the second editor to the object that is there too.
         b.transact(&person(), |tx| tx.delete(&id)).unwrap();

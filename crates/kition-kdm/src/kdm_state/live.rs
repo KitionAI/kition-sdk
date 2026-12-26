@@ -280,7 +280,7 @@ impl KdmState {
                 for op in replayed(op, &next.store, &next.schema, &mut lives, makes) {
                     // Others deleted the object; one the author did not have yet is not missing.
                     let missing = matches!(&op, Op::ListInsert { item, .. } if !next.store.contains(item) && !unmade.contains(item));
-                    if missing || is_on(&op, &theirs) {
+                    if missing || is_on(&op, &theirs, &next.store, &next.schema) {
                         if matches!(op, Op::ListInsert { .. }) {
                             // What the author did after it was placed with the item there: it is carried
                             // over the item's leaving, in this change and in the ones that follow.
@@ -385,13 +385,17 @@ impl KdmState {
 }
 
 /// Whether `op` changes, places or refers to one of `theirs`: the author's object under that id was
-/// another one, and is not there.
-fn is_on(op: &Op, theirs: &HashSet<ObjectId>) -> bool {
-    let named = |value: &Value| value.as_str().is_some_and(|id| theirs.contains(&ObjectId::from_string(id)));
+/// another one, and is not there. Only a field that `schema` says holds ids refers to an object: any
+/// other may hold the same text.
+fn is_on(op: &Op, theirs: &HashSet<ObjectId>, store: &Store, schema: &Schema) -> bool {
+    let refers = |id: &ObjectId, field: &str, value: &Value| {
+        value.as_str().is_some_and(|named| theirs.contains(&ObjectId::from_string(named)))
+            && store.object(id).is_some_and(|object| schema.field(object.ty(), field).is_ok_and(crate::schema::FieldDef::holds_ids))
+    };
     !theirs.is_empty()
         && (op.object().is_some_and(|id| theirs.contains(id))
             || op.placement().is_some_and(|(_, _, item)| theirs.contains(item))
-            || matches!(op, Op::Set { value, .. } | Op::MapSet { value: Some(value), .. } if named(value)))
+            || matches!(op, Op::Set { id, field, value, .. } | Op::MapSet { id, field, value: Some(value), .. } if refers(id, field, value)))
 }
 
 /// What a pending operation does on the agreed document, where it makes or deletes an object that
