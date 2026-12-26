@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::safety::{assert_safe, read_confined, write_atomically};
+use crate::safety::{assert_safe, read_confined, write_atomically, write_together};
 use crate::{is_hash, sha256_hex};
 
 pub(crate) const BLOBS_DIR: &str = "blobs";
@@ -61,15 +61,14 @@ fn blob_path(dir: &Path, hash: &str) -> PathBuf {
     dir.join(BLOBS_DIR).join(hash)
 }
 
-/// Writes `bytes` as the blob file `hash` unless a file holding them is there: a blob file is never
-/// changed once written, and a damaged one is written again.
-fn put(root: &Path, dir: &Path, hash: &str, bytes: &[u8]) -> io::Result<()> {
+/// Whether the blob file `hash` holds `bytes`: a blob file is never changed once written, and a
+/// damaged one is written again.
+fn holds(root: &Path, dir: &Path, hash: &str, bytes: &[u8]) -> io::Result<bool> {
     let path = blob_path(dir, hash);
     assert_safe(root, &path, true)?;
     match fs::symlink_metadata(&path) {
-        Ok(metadata) if metadata.is_file() && metadata.len() == bytes.len() as u64 && get(root, dir, hash)?.is_some() => Ok(()),
-        Ok(_) => write_atomically(&path, bytes),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => write_atomically(&path, bytes),
+        Ok(metadata) => Ok(metadata.is_file() && metadata.len() == bytes.len() as u64 && get(root, dir, hash)?.is_some()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
     }
 }
@@ -78,17 +77,21 @@ fn put(root: &Path, dir: &Path, hash: &str, bytes: &[u8]) -> io::Result<()> {
 pub(crate) fn store(root: &Path, dir: &Path, bundle: &[u8]) -> io::Result<BlobRecord> {
     match split(bundle) {
         Some(blobs) => {
-            let mut written = BTreeSet::new();
+            let mut seen = BTreeSet::new();
+            let mut missing = Vec::new();
             for (hash, data) in &blobs {
-                if written.insert(hash.as_str()) {
-                    put(root, dir, hash, data)?;
+                if seen.insert(hash.as_str()) && !holds(root, dir, hash, data)? {
+                    missing.push((blob_path(dir, hash), *data));
                 }
             }
+            write_together(&missing)?;
             Ok(BlobRecord { hashes: Some(blobs.into_iter().map(|(hash, _)| hash).collect()), bundle: None })
         }
         None => {
             let hash = sha256_hex(bundle);
-            put(root, dir, &hash, bundle)?;
+            if !holds(root, dir, &hash, bundle)? {
+                write_atomically(&blob_path(dir, &hash), bundle)?;
+            }
             Ok(BlobRecord { hashes: None, bundle: Some(hash) })
         }
     }
@@ -171,6 +174,26 @@ mod tests {
             .unwrap_or_default();
         names.sort();
         names
+    }
+
+    #[test]
+    fn many_blobs_are_written_together_and_leave_nothing_behind() {
+        let temp = ok(tempfile::tempdir());
+        let root = temp.path().to_path_buf();
+        let dir = root.join("doc");
+        let blobs: Vec<Vec<u8>> = (0..150u32).map(|n| n.to_le_bytes().repeat(40)).collect();
+        let whole = bundle(&blobs.iter().map(Vec::as_slice).collect::<Vec<_>>());
+        let record = ok(store(&root, &dir, &whole));
+        assert_eq!(names(&dir).len(), 150);
+        assert!(names(&dir).iter().all(|name| is_hash(name)), "no temporary file is left");
+        assert_eq!(ok(load(&root, &dir, &record)), Some(whole));
+
+        // One that cannot take its place: an error, and no temporary file of the ones after it.
+        let dir = root.join("other");
+        let (blocked, after) = (vec![1u8; 9], vec![2u8; 9]);
+        ok(fs::create_dir_all(dir.join(BLOBS_DIR).join(sha256_hex(&blocked)).join("in the way")));
+        assert!(store(&root, &dir, &bundle(&[&blocked, &after])).is_err());
+        assert_eq!(names(&dir), [sha256_hex(&blocked)]);
     }
 
     #[test]

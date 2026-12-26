@@ -20,6 +20,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   (`table.deleteRow`, `table.deleteTable`). It named others that are spelled alike and not these.
 - The revision `<prefix>_create` answers is the one the next call starts from. The next call said that others had
   changed the document just made.
+- The first edit of a document with many pictures keeps them beside it in one go. Each was flushed to the disk on its
+  own, about four seconds for a document of 350 small pictures.
 - The time fields of a kit's object model are worked out once for a description. Every call worked them out twice,
   about 150 ms of each call on Doc.
 

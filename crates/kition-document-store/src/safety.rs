@@ -130,11 +130,49 @@ pub(crate) fn write_atomically(path: &Path, content: &[u8]) -> io::Result<()> {
 
 /// [`write_atomically`], the file in place having the modification time `modified` from the start.
 pub(crate) fn write_atomically_at(path: &Path, content: &[u8], modified: Option<std::time::SystemTime>) -> io::Result<()> {
-    let directory = path.parent().unwrap_or(Path::new("."));
-    fs::create_dir_all(directory)?;
-    let filename = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let temporary = directory.join(format!(".{filename}.{}.{}.tmp", std::process::id(), uuid::Uuid::new_v4()));
-    let result = (|| {
+    let staged = Staged::write(path, content, modified)?;
+    staged.sync()?;
+    staged.place()?;
+    sync_directory(folder_of(path));
+    Ok(())
+}
+
+/// [`write_atomically`] for many files of one folder. They are all written and closed before the
+/// first is synced, so the system flushes them together and each sync after the first finds little
+/// left to do: 350 small pictures took four seconds one by one, two with all of them held open, and
+/// a tenth of one so.
+pub(crate) fn write_together(files: &[(PathBuf, &[u8])]) -> io::Result<()> {
+    let mut staged = Vec::with_capacity(files.len());
+    for (path, content) in files {
+        let mut file = Staged::write(path, content, None)?;
+        file.file = None;
+        staged.push(file);
+    }
+    staged.iter().try_for_each(Staged::sync)?;
+    staged.into_iter().try_for_each(Staged::place)?;
+    if let Some((path, _)) = files.first() {
+        sync_directory(folder_of(path));
+    }
+    Ok(())
+}
+
+fn folder_of(path: &Path) -> &Path {
+    path.parent().unwrap_or(Path::new("."))
+}
+
+/// A file written beside `path` and not in its place yet; dropped before that, it is removed.
+struct Staged<'a> {
+    path: &'a Path,
+    temporary: PathBuf,
+    file: Option<fs::File>,
+}
+
+impl<'a> Staged<'a> {
+    fn write(path: &'a Path, content: &[u8], modified: Option<std::time::SystemTime>) -> io::Result<Self> {
+        let directory = folder_of(path);
+        fs::create_dir_all(directory)?;
+        let filename = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let temporary = directory.join(format!(".{filename}.{}.{}.tmp", std::process::id(), uuid::Uuid::new_v4()));
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -150,6 +188,8 @@ pub(crate) fn write_atomically_at(path: &Path, content: &[u8], modified: Option<
             mode
         };
         let mut file = options.open(&temporary)?;
+        // Its own from here on: what fails below removes the file.
+        let mut staged = Staged { path, temporary, file: None };
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -160,16 +200,34 @@ pub(crate) fn write_atomically_at(path: &Path, content: &[u8], modified: Option<
         if let Some(modified) = modified {
             file.set_modified(modified)?;
         }
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temporary, path)?;
-        sync_directory(directory);
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
+        staged.file = Some(file);
+        Ok(staged)
     }
-    result
+
+    fn sync(&self) -> io::Result<()> {
+        match &self.file {
+            Some(file) => file.sync_all(),
+            // Windows syncs only a file open for writing; elsewhere its mode may refuse that.
+            None => fs::OpenOptions::new().read(true).write(cfg!(windows)).open(&self.temporary)?.sync_all(),
+        }
+    }
+
+    fn place(mut self) -> io::Result<()> {
+        // Closed first: Windows renames no open file.
+        self.file = None;
+        fs::rename(&self.temporary, self.path)?;
+        self.temporary = PathBuf::new();
+        Ok(())
+    }
+}
+
+impl Drop for Staged<'_> {
+    fn drop(&mut self) {
+        self.file = None;
+        if !self.temporary.as_os_str().is_empty() {
+            let _ = fs::remove_file(&self.temporary);
+        }
+    }
 }
 
 #[cfg(unix)]
