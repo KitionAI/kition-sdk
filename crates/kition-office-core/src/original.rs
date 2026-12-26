@@ -1412,14 +1412,20 @@ pub fn well_formed(text: &str) -> bool {
     let mut open: Vec<&str> = Vec::new();
     let mut roots = 0;
     let mut rest = text;
+    let mut attributes = Vec::new();
+    // Nearly no part has one, and nearly every element has nothing before it.
+    let closes = text.contains("]]>");
     while let Some(at) = rest.find('<') {
         let before = &rest[..at];
-        let blank = before.trim_matches(['\u{feff}', ' ', '\t', '\r', '\n']).is_empty();
-        if (open.is_empty() && !blank) || !references(before) || before.contains("]]>") {
-            return false;
+        if !before.is_empty() {
+            let blank = || before.trim_matches(['\u{feff}', ' ', '\t', '\r', '\n']).is_empty();
+            if (open.is_empty() && !blank()) || !references(before) || (closes && before.contains("]]>")) {
+                return false;
+            }
         }
         rest = &rest[at..];
-        let skipped = [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")].into_iter().find(|(start, _)| rest.starts_with(start));
+        let marks = if matches!(rest.as_bytes().get(1), Some(b'!' | b'?')) { &MARKS[..] } else { &[] };
+        let skipped = marks.iter().copied().find(|(start, _)| rest.starts_with(start));
         if let Some((start, end)) = skipped {
             // Characters stand inside an element alone.
             if start == "<![CDATA[" && open.is_empty() {
@@ -1458,7 +1464,7 @@ pub fn well_formed(text: &str) -> bool {
         });
         let Some(end) = end else { return false };
         let inside = &tag[..end];
-        let Some(name) = start_tag(inside.strip_suffix('/').unwrap_or(inside)) else { return false };
+        let Some(name) = start_tag(inside.strip_suffix('/').unwrap_or(inside), &mut attributes) else { return false };
         roots += usize::from(open.is_empty());
         if !inside.ends_with('/') {
             open.push(name);
@@ -1468,14 +1474,17 @@ pub fn well_formed(text: &str) -> bool {
     open.is_empty() && roots == 1 && rest.trim().is_empty()
 }
 
+/// What begins and ends a comment, characters as they are, and an instruction.
+const MARKS: [(&str, &str); 3] = [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")];
+
 /// The name in `inside`, what a start tag has between its brackets; `None` where that is not a name
-/// and attributes.
-fn start_tag(inside: &str) -> Option<&str> {
+/// and attributes. `seen` is room for the names of those.
+fn start_tag<'a>(inside: &'a str, seen: &mut Vec<&'a str>) -> Option<&'a str> {
     let (name, mut rest) = inside.split_at(inside.find(|c: char| c.is_ascii_whitespace()).unwrap_or(inside.len()));
     if !is_name(name) {
         return None;
     }
-    let mut seen: Vec<&str> = Vec::new();
+    seen.clear();
     while !rest.trim_start().is_empty() {
         let (attribute, value) = rest.split_once('=')?;
         // A space stands before each attribute.

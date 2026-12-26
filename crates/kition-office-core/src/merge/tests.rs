@@ -520,6 +520,41 @@ fn an_element_that_gives_a_prefix_another_meaning_is_taken_whole() {
     assert_eq!(merged(&file, &base, &now), paragraph("", "Once") + &paragraph(" xmlns:q=\"Q\" own=\"2\"", "Twice"));
 }
 
+/// A long part is looked into without asking first whether it changed at all, and there an id may
+/// lead somewhere else than it did.
+#[test]
+fn a_long_part_whose_ids_were_given_anew_is_the_files_but_for_what_changed() {
+    let leads = |all: &[(&str, &str)]| all.iter().map(|(id, to)| ((*id).to_owned(), (*to).to_owned())).collect::<Leads>();
+    let part = |more: &str, id: &dyn Fn(usize) -> &'static str| {
+        let paragraph = |i: usize| format!("<w:p{more}><w:r{more}><w:drawing r:embed=\"{}\"/><w:t>Picture {i}</w:t></w:r></w:p >", id(i));
+        document(&(0..600).map(paragraph).collect::<String>())
+    };
+    let (theirs, was) = (leads(&[("rId7", "old.png")]), leads(&[("rId1", "old.png")]));
+    let (file, base) = (part(" w:rsid=\"1\"", &|_| "rId7"), part("", &|_| "rId1"));
+    assert!(base.len() > 2 * LONG);
+
+    // Each picture is the one it was, under another id.
+    let out = merge(&file, &base, &part("", &|_| "rId2"), [&theirs, &was, &leads(&[("rId2", "old.png")])], &grammar()).unwrap();
+    assert_eq!((out.text, out.new.len()), (file.clone(), 0));
+
+    // One is new and has the id the others had: they are written otherwise and say the same, it is
+    // written the same as before and does not.
+    let is = leads(&[("rId1", "new.png"), ("rId2", "old.png")]);
+    let out = merge(&file, &base, &part("", &|i| if i == 5 { "rId1" } else { "rId2" }), [&theirs, &was, &is], &grammar()).unwrap();
+    assert_eq!(out.text, part(" w:rsid=\"1\"", &|i| if i == 5 { "rId1" } else { "rId7" }));
+    assert_eq!(out.new, BTreeMap::from([("rId1".to_owned(), "rId1".to_owned())]));
+}
+
+#[test]
+fn a_new_value_leaves_what_else_is_said_of_it() {
+    let grammar = grammar().values("w:name");
+    let part = |more: &str, value: &str| format!("<w:styles xmlns:w=\"W\"><w:name w:id=\"1\"{more}>{value}</w:name></w:styles>");
+    let none = Leads::new();
+    let merged = |now: &str| merge(&part(" w:note=\"Ours\"", "A&amp;B"), &part(" w:on=\"0\"", "A&amp;B"), now, [&none; 3], &grammar).unwrap().text;
+    assert_eq!(merged(&part(" w:on=\"0\"", "A")), part(" w:note=\"Ours\"", "A"));
+    assert_eq!(merged(&part(" w:on=\"1\"", "A&amp;B")), part(" w:note=\"Ours\" w:on=\"1\"", "A&amp;B"));
+}
+
 /// How long the longest list is that stands in both, in order.
 fn longest(a: &[u32], b: &[u32]) -> usize {
     let mut best = vec![vec![0; b.len() + 1]; a.len() + 1];
