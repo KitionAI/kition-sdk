@@ -52,8 +52,14 @@ describe('check-readme-formats', () => {
     expect(checkFormats(readme(right).replace('| --- | --- | --- |', '| --- | --- |'), manifest)).toEqual(noLine)
     expect(checkFormats(readme(right).replace('| --- | --- | --- |', '|:---|:-:|--:|'), manifest)).toEqual([])
     const shown = ['````md', '```', readme(right), '````'].join('\n')
-    expect(checkFormats(shown, manifest)).toEqual(['no table "| Opens | Creates | Exports |" under "### Formats"'])
+    for (const text of [shown, shown.replaceAll('\n', '\r\n')]) expect(checkFormats(text, manifest)).toEqual(['no table "| Opens | Creates | Exports |" under "### Formats"'])
     expect(checkFormats(['```md', 'a fence with words after it closes nothing', '```js', '```', readme(right)].join('\n'), manifest)).toEqual([])
+  })
+
+  it('ends the table at a heading, with or without an empty line before it', () => {
+    const next = (heading, row = right) => readme(row).replace('\n\nNothing else', `\n${heading}\n\nNothing else`)
+    expect(checkFormats(next('## Build'), manifest)).toEqual([])
+    expect(checkFormats(next('## Notes | audio | `.wav`', right.replace('<br />Sound: `.wav`', '')), manifest)).toEqual(["the formats table's Exports column lacks .wav (kit.json's exports)"])
   })
 
   it('reads a row without the bars at its ends, and every piece of code', () => {

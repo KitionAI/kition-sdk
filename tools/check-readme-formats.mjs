@@ -18,7 +18,7 @@ import { parseArgs } from 'node:util'
 export function prose(text) {
   let fence = null
   let comment = false
-  return text.split('\n').map((line) => {
+  return text.split(/\r?\n/).map((line) => {
     if (!comment) {
       const marker = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line)
       if (fence === null && marker) {
@@ -57,10 +57,10 @@ const COLUMNS = {
 /** The cells of a table's row; the bars at its ends may be left out. */
 const cellsOf = (line) => line.trim().replace(/^\||\|$/g, '').split('|')
 
-/** The cells of each row of the table whose head is line `head`: a table goes on to an empty line. */
+/** The cells of each row of the table whose head is line `head`: a table goes on to an empty line or a heading. */
 function rows(lines, head) {
   const after = lines.slice(head + 2)
-  const end = after.findIndex((line) => !line.trim())
+  const end = after.findIndex((line) => !line.trim() || /^ {0,3}#{1,6}(\s|$)/.test(line))
   return after.slice(0, end < 0 ? undefined : end).map(cellsOf)
 }
 
