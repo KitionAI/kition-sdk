@@ -292,6 +292,9 @@ async fn serve(
         unified: prepared.unified,
         started: now(),
     };
+    // From here a signal is a reason to stop, not the end: whoever reads the lockfile or the
+    // announcement can send one at once, and the lockfile goes with the gateway.
+    let signals = stop_signals();
     match gateway::write_new(&path, &lock) {
         Ok(true) => {}
         Ok(false) => {
@@ -340,7 +343,7 @@ async fn serve(
     }
 
     let (stop, stopped) = tokio::sync::watch::channel(false);
-    let reason = tokio::spawn(stop_reason(options.stdin_lifetime, options.idle, activity, kits.clone()));
+    let reason = tokio::spawn(stop_reason(signals, options.stdin_lifetime, options.idle, activity, kits.clone()));
     let server = tokio::spawn({
         let mut stopped = stopped.clone();
         async move {
@@ -362,7 +365,13 @@ async fn serve(
 }
 
 /// Waits for a reason to stop: a signal, stdin closing (`--stdin-lifetime`), or being idle.
-async fn stop_reason(stdin_lifetime: bool, idle: Option<Duration>, activity: Activity, kits: kition_kits::KitManager) -> &'static str {
+async fn stop_reason(
+    signal: impl Future<Output = &'static str>,
+    stdin_lifetime: bool,
+    idle: Option<Duration>,
+    activity: Activity,
+    kits: kition_kits::KitManager,
+) -> &'static str {
     let stdin = async {
         if !stdin_lifetime {
             return std::future::pending::<()>().await;
@@ -381,31 +390,38 @@ async fn stop_reason(stdin_lifetime: bool, idle: Option<Duration>, activity: Act
         }
     };
     tokio::select! {
-        signal = signal() => signal,
+        signal = signal => signal,
         () = stdin => "stdin closed",
         () = idle => "idle",
     }
 }
 
+/// Listens for the signals that stop the gateway, from this call on; what it answers waits for one.
 #[cfg(unix)]
-async fn signal() -> &'static str {
+fn stop_signals() -> impl Future<Output = &'static str> {
     use tokio::signal::unix::{SignalKind, signal};
-    let (Ok(mut interrupt), Ok(mut terminate), Ok(mut hangup)) =
-        (signal(SignalKind::interrupt()), signal(SignalKind::terminate()), signal(SignalKind::hangup()))
-    else {
-        return std::future::pending().await;
-    };
-    tokio::select! {
-        _ = interrupt.recv() => "SIGINT",
-        _ = terminate.recv() => "SIGTERM",
-        _ = hangup.recv() => "SIGHUP",
+    let listeners = (signal(SignalKind::interrupt()), signal(SignalKind::terminate()), signal(SignalKind::hangup()));
+    async move {
+        let (Ok(mut interrupt), Ok(mut terminate), Ok(mut hangup)) = listeners else {
+            return std::future::pending().await;
+        };
+        tokio::select! {
+            _ = interrupt.recv() => "SIGINT",
+            _ = terminate.recv() => "SIGTERM",
+            _ = hangup.recv() => "SIGHUP",
+        }
     }
 }
 
-#[cfg(not(unix))]
-async fn signal() -> &'static str {
-    let _ = tokio::signal::ctrl_c().await;
-    "interrupted"
+/// As on Unix: Ctrl+C from this call on.
+#[cfg(windows)]
+fn stop_signals() -> impl Future<Output = &'static str> {
+    let listener = tokio::signal::windows::ctrl_c();
+    async move {
+        let Ok(mut interrupt) = listener else { return std::future::pending().await };
+        interrupt.recv().await;
+        "interrupted"
+    }
 }
 
 #[cfg(test)]
