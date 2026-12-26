@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -438,9 +438,20 @@ impl Session {
     }
 }
 
+/// What a host does about the workspace files its kits' commits write (`files/write`).
+pub trait Commits: Send + Sync {
+    /// The kit is about to replace `file`, which is still as it was.
+    fn replacing(&self, file: &Path);
+    /// The kit replaced `file`.
+    fn replaced(&self, file: &Path);
+    /// The kit made the new file `file`.
+    fn made(&self, file: &Path);
+}
+
 /// The grant table of one workspace. Its sessions end with the runtime.
 pub struct GrantStore {
     workspace: Option<PathBuf>,
+    commits: Option<Arc<dyn Commits>>,
     limits: Mutex<GrantLimits>,
     sessions: Mutex<HashMap<String, Session>>,
 }
@@ -452,7 +463,14 @@ fn unavailable() -> FileError {
 
 impl GrantStore {
     pub fn new(workspace: Option<PathBuf>) -> Self {
-        Self { workspace, limits: Mutex::new(GrantLimits::default()), sessions: Mutex::default() }
+        Self { workspace, commits: None, limits: Mutex::new(GrantLimits::default()), sessions: Mutex::default() }
+    }
+
+    /// Tells `commits` of every file a kit's commit replaces or makes.
+    #[must_use]
+    pub fn with_commits(mut self, commits: Arc<dyn Commits>) -> Self {
+        self.commits = Some(commits);
+        self
     }
 
     /// Changes the caps and lifetimes for grants made from now on and sessions still open.
@@ -929,7 +947,7 @@ impl GrantStore {
             let Some(staging) = staging else {
                 return Err(FileError::Io);
             };
-            let version = commit(&workspace, grant, staging, expected.as_deref())?;
+            let version = commit(&workspace, grant, staging, expected.as_deref(), self.commits.as_deref())?;
             if creating {
                 grant.committed = true;
             }
@@ -1404,7 +1422,13 @@ fn sync_folder(folder: &Path) {
 /// since it was granted, a `files/create` handle moves on to the next unused name, and any other
 /// answers `conflict` (FA7, FA9, H5). A `write` handle replaces the file only while its version
 /// is still `expected`. A failed commit drops the staged bytes; the kit writes again from 0.
-fn commit(workspace: &Path, grant: &mut Grant, mut staging: Staging, expected: Option<&str>) -> Result<String, FileError> {
+fn commit(
+    workspace: &Path,
+    grant: &mut Grant,
+    mut staging: Staging,
+    expected: Option<&str>,
+    commits: Option<&dyn Commits>,
+) -> Result<String, FileError> {
     staging.file.flush().map_err(io)?;
     staging.file.sync_all().map_err(io)?;
     if let Some(expected) = expected {
@@ -1413,14 +1437,23 @@ fn commit(workspace: &Path, grant: &mut Grant, mut staging: Staging, expected: O
         if version_of(&metadata) != expected {
             return Err(FileError::Conflict("the file changed since the version the kit read".into()));
         }
+        if let Some(commits) = commits {
+            commits.replacing(&real);
+        }
         std::fs::rename(&staging.temp, &real).map_err(io)?;
         real.parent().into_iter().for_each(sync_folder);
+        if let Some(commits) = commits {
+            commits.replaced(&real);
+        }
         return finish(grant, &real);
     }
     for _ in 0..8 {
         match place_new(&staging.temp, &grant.path) {
             Ok(()) => {
                 let path = grant.path.clone();
+                if let Some(commits) = commits {
+                    commits.made(&path);
+                }
                 return finish(grant, &path);
             }
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {

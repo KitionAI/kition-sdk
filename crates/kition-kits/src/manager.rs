@@ -498,6 +498,8 @@ pub(crate) struct Inner {
     /// The workspace's document data (`.kition/data/`), where the drafts and the headless
     /// documents' comments parts are kept (`document_data.rs`).
     store: Option<kition_document_store::DocumentStore>,
+    /// Keeps a person's file as it was before a save replaces it.
+    originals: Option<Arc<crate::originals::Keeper>>,
     /// The workspace paths whose stored document data did not read this session.
     held_data: crate::document_data::Held,
     /// The store's writer lock this process holds for its whole life (`kition serve`'s editor
@@ -543,9 +545,15 @@ impl KitManager {
     pub fn new(workspace: Option<PathBuf>, kits: Vec<(&'static KitDefinition, Option<PathBuf>)>) -> Self {
         crate::definitions::register(kits.iter().map(|(kit, _)| kit));
         let workspace = workspace.map(|dir| std::fs::canonicalize(&dir).unwrap_or(dir));
+        let originals = workspace.as_deref().map(|workspace| Arc::new(crate::originals::Keeper::new(workspace)));
+        let mut grants = GrantStore::new(workspace.clone());
+        if let Some(originals) = &originals {
+            grants = grants.with_commits(Arc::clone(originals) as Arc<dyn kition_kit_host::files::Commits>);
+        }
         Self {
             inner: Arc::new(Inner {
-                grants: Arc::new(GrantStore::new(workspace.clone())),
+                grants: Arc::new(grants),
+                originals,
                 store: workspace.clone().map(kition_document_store::DocumentStore::new),
                 held_data: crate::document_data::Held::default(),
                 store_lock: OnceLock::new(),
@@ -2156,7 +2164,8 @@ impl KitManager {
     /// ([`kition_kit_host::files::write_whole`]). `write` says what the write may do: a
     /// save replaces only the document it names, which some kit edits; any other write makes a new
     /// file and never replaces one (the in-page editors' `host/write` modes, Kit UI protocol). So
-    /// one kit's editor never overwrites another file, its own kind or another kit's.
+    /// one kit's editor never overwrites another file, its own kind or another kit's. The file a
+    /// save replaces is kept unless Kition wrote it (document-data standard, D20).
     pub fn write_file(&self, path: &str, bytes: &[u8], write: FileWrite<'_>) -> Result<(), KitError> {
         let edited = self.editor_for_path(path).is_some();
         let target = self.resolve(path)?;
@@ -2191,6 +2200,10 @@ impl KitManager {
             }
         }
         let new = matches!(write, FileWrite::New);
+        let commits = self.inner.originals.as_deref().map(|originals| originals as &dyn kition_kit_host::files::Commits);
+        if let Some(commits) = commits.filter(|_| !new) {
+            commits.replacing(&target);
+        }
         kition_kit_host::files::write_whole(&target, bytes, new).map_err(|error| match error.kind() {
             std::io::ErrorKind::AlreadyExists if new => taken(path),
             kind => KitError::Kit {
@@ -2199,7 +2212,11 @@ impl KitManager {
                 errors: Vec::new(),
                 step: None,
             },
-        })
+        })?;
+        if let Some(commits) = commits {
+            if new { commits.made(&target) } else { commits.replaced(&target) }
+        }
+        Ok(())
     }
 
     /// Writes `bytes` as a new workspace file: at `path`, or under the next name no file has, also

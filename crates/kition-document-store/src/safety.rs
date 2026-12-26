@@ -231,14 +231,14 @@ impl Drop for Staged<'_> {
 }
 
 #[cfg(unix)]
-fn sync_directory(directory: &Path) {
+pub(crate) fn sync_directory(directory: &Path) {
     if let Ok(handle) = fs::File::open(directory) {
         let _ = handle.sync_all();
     }
 }
 
 #[cfg(not(unix))]
-fn sync_directory(_directory: &Path) {}
+pub(crate) fn sync_directory(_directory: &Path) {}
 
 /// Removes a folder and what it holds; one that is not there is no failure.
 pub(crate) fn remove_folder(root: &Path, dir: &Path) -> io::Result<()> {

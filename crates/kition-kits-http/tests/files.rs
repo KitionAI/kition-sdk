@@ -132,3 +132,43 @@ async fn an_in_page_save_writes_only_the_document_it_names() {
     assert_eq!(put("/kits/files?path=missing/x.mocktext&document=missing/x.mocktext", "x").await, StatusCode::BAD_REQUEST);
     assert!(!dir.path().join("missing").exists());
 }
+
+/// An editor saves by itself, over a file another program wrote: that file is kept as it was, once,
+/// and a document made here has nothing to keep (document-data standard, D20).
+#[tokio::test]
+async fn the_file_an_editor_first_saves_over_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("art/note.mocktext"), b"as another program wrote it");
+    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(&MOCK, None)]);
+    let app = support::app(&kits);
+    let put = |uri: &str, body: &'static str| {
+        let (app, uri) = (app.clone(), api(uri));
+        async move { send(&app, Request::builder().method("PUT").uri(&uri).body(Body::from(body)).unwrap()).await.status }
+    };
+    assert_eq!(put("/kits/files?path=art/note.mocktext&document=art/note.mocktext", "saved").await, StatusCode::OK);
+    assert_eq!(put("/kits/files?path=art/note.mocktext&document=art/note.mocktext", "saved again").await, StatusCode::OK);
+    assert_eq!(put("/kits/files?path=art/new.mocktext", "made").await, StatusCode::OK);
+    assert_eq!(put("/kits/files?path=art/new.mocktext&document=art/new.mocktext", "changed").await, StatusCode::OK);
+
+    let store = kition_document_store::DocumentStore::new(dir.path().canonicalize().unwrap());
+    let originals = store.originals("art/note.mocktext").unwrap();
+    let kept = originals.list().unwrap();
+    assert_eq!(kept.iter().map(|kept| kept.name.as_str()).collect::<Vec<_>>(), ["note.mocktext"]);
+    let copy = dir.path().join("copy.mocktext");
+    originals.copy_to(&kept[0].sha256, &copy).unwrap();
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "as another program wrote it");
+    assert_eq!(store.originals("art/new.mocktext").unwrap().list().unwrap(), []);
+}
+
+/// A save that cannot keep the file as it was still saves: the work in the editor is the person's
+/// newest.
+#[tokio::test]
+async fn a_save_goes_on_when_the_original_cannot_be_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("note.mocktext"), b"original");
+    write(&dir.path().join(".kition"), b"a file where the store's folder would be");
+    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(&MOCK, None)]);
+    let saved = Request::builder().method("PUT").uri(api("/kits/files?path=note.mocktext&document=note.mocktext")).body(Body::from("saved")).unwrap();
+    assert_eq!(send(&support::app(&kits), saved).await.status, StatusCode::OK);
+    assert_eq!(std::fs::read_to_string(dir.path().join("note.mocktext")).unwrap(), "saved");
+}

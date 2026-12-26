@@ -12,6 +12,7 @@ mod document_data;
 pub mod drafts;
 pub mod manager;
 pub mod mcp;
+mod originals;
 pub mod outline;
 pub mod resources;
 pub mod serve;

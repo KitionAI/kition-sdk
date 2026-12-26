@@ -907,3 +907,23 @@ async fn files_are_named_by_their_workspace_path_whatever_the_documents_folder()
     }
     f.shutdown().await;
 }
+
+// ---- The file as it was before Kition (document-data standard, D20) ----
+
+#[tokio::test]
+async fn the_file_an_agent_first_saves_over_is_kept() {
+    let Some(f) = Fixture::new("original", "", &[("a.original", "hello")]) else { return };
+    let path = "a.original";
+    f.ok("original_run", json!({ "path": path, "steps": [append(" one")] })).await;
+    f.ok("original_run", json!({ "path": path, "steps": [append(" two")] })).await;
+    assert_eq!(f.read(path), "hello one two");
+
+    let root = f.workspace.path().canonicalize().unwrap_or_else(|err| panic!("{err}"));
+    let store = kition_document_store::DocumentStore::new(&root);
+    let originals = store.originals(path).unwrap_or_else(|err| panic!("{err}"));
+    let kept = originals.list().unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(kept.len(), 1, "one file, as it was before the first save: {kept:?}");
+    originals.copy_to(&kept[0].sha256, &root.join("copy.original")).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(f.read("copy.original"), "hello");
+    f.shutdown().await;
+}

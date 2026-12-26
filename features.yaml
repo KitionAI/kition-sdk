@@ -2250,6 +2250,20 @@ features:
       - regressions/issue-viewer-read-commands
       - regressions/issue-viewer-shell-edits
     since: "2026-12-01"
+  - id: sdk.host.original-files
+    title: A person's file is kept as it was before Kition writes over it
+    dimension: [data-safety]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-document-store/src/originals.rs
+      - crates/kition-kits/src/originals.rs
+      - crates/kition-kits/src/manager.rs
+      - crates/kition-kit-host/src/files.rs
+      - crates/kition-kits-http/tests/files.rs
+      - docs/standards/document-data.md
+    cases: [regressions/issue-original-file-kept]
+    since: "2026-12-25"
   - id: sdk.host.document-text
     title: Kits answer file.text with their words in reading order within a limit, so hosts index words outside the object model (KitText 1.0)
     dimension: [function, ai]

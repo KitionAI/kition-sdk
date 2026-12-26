@@ -1,9 +1,9 @@
 ---
 layer: standard
-summary: Where a document's data lives: its file, its document data kept by the host's fileId, and the workspace's attachment store. Rules D1-D19.
+summary: Where a document's data lives: its file, its document data kept by the host's fileId, and the workspace's attachment store. Rules D1-D20.
 read-when: You store anything for a document that its file does not hold, add a kind of document data, or write a host's store for it.
-rules: D1-D19
-checked-by: crates/kition-document-store/src/tests.rs; crates/kition-document-store/src/entry.rs; crates/kition-kits-http/tests/page_routes.rs; crates/kition-kits/tests/document_data.rs; crates/kition-kits/tests/drafts.rs; packages/kit-ui-protocol/src/index.test.ts; packages/kit-editor/src/engine/documentDataCommit.test.tsx; crates/kition-kdm/src/comments_part.rs; crates/kition-kit/src/comments.rs; crates/kition-package/src/tests.rs; packages/kit-editor/src/engine/unreadableKdmState.test.tsx; packages/embed/test/embed111.test.ts; crates/kition-kit-host/tests/template_instantiate.rs; crates/kition-headless/src/template_ready.rs
+rules: D1-D20
+checked-by: crates/kition-document-store/src/tests.rs; crates/kition-document-store/src/entry.rs; crates/kition-document-store/src/originals.rs; crates/kition-kits-http/tests/files.rs; crates/kition-kits-http/tests/page_routes.rs; crates/kition-kits/tests/document_data.rs; crates/kition-kits/tests/drafts.rs; packages/kit-ui-protocol/src/index.test.ts; packages/kit-editor/src/engine/documentDataCommit.test.tsx; crates/kition-kdm/src/comments_part.rs; crates/kition-kit/src/comments.rs; crates/kition-package/src/tests.rs; packages/kit-editor/src/engine/unreadableKdmState.test.tsx; packages/embed/test/embed111.test.ts; crates/kition-kit-host/tests/template_instantiate.rs; crates/kition-headless/src/template_ready.rs
 deeper: ../sdk/document-data.md, ../sdk/comments.md, kit-assets.md, ../platform/reference/ui-protocol.md#7-kdm-state-capability-kdm-state
 ---
 
@@ -21,7 +21,7 @@ and [Comments](../sdk/comments.md).
 | Place | What it holds | What wins |
 | --- | --- | --- |
 | **The file** | the document, and everything its format can hold | the file |
-| **The document data** `.kition/data/<fileId>/` | what belongs to this one document and the file cannot hold: the KDM state, comments, checkpoints, drafts | each part says (below) |
+| **The document data** `.kition/data/<fileId>/` | what belongs to this one document and the file cannot hold: the KDM state, comments, checkpoints, drafts, the file as it was before Kition | each part says (below) |
 | **The attachment store** `.kition/objects/sha256/` | attachment bytes, shared by the workspace, by SHA-256 ([kit-assets.md](kit-assets.md)) | the hash |
 
 A person's view state (scroll position, zoom, open panels) is in none of them: the host keeps it
@@ -45,6 +45,8 @@ per person and per device.
       history.json           the checkpoints
       states/<sha256>        each checkpoint's snapshot, stored once
       drafts/                an agent's drafts not merged yet
+      originals.json         the file as Kition last wrote it, and the files kept from before it wrote over them
+      originals/<sha256>     their bytes
   objects/
     sha256/<first two hex>/<hash>        attachment bytes
     sha256/<first two hex>/<hash>.json   { "mime", "size" }
@@ -67,6 +69,7 @@ An embedding page keeps the KDM state and the comments part through `storage.doc
 | `comments.json` | the comments part: `comment.list`'s threads in the `kition-comments/1` envelope | `mirror` when the file holds comments; user data (`home`) when it cannot | `mirror`: written again at the next save. `home`: the comments are lost |
 | `history.json`, `states/` | checkpoints: time, origin, label, version, snapshot | user data | the version history; the document itself is whole |
 | `drafts/` | an agent's drafts not merged yet; a draft that is a copy of a file that cannot hold comments keeps them beside the copy | user data | the drafts |
+| `originals.json`, `originals/` | the person's file as it was before Kition first wrote over it, and before it wrote over another program's later change: SHA-256, size, name, time, bytes; and the hash, size and stamp of the file Kition last wrote (D20) | user data | what a kit could not read of the file and did not write back; the document itself is whole |
 
 A comments part's `role` follows the file's format: `home` for the extensions a kit lists in
 `kit.json` `collaboration.comments.home` (`.md`, `.html`, `.dxf`, `.svg`, ...), `mirror` for every
@@ -96,6 +99,7 @@ product (`.png`, `.mp4`, `.glb`) carries no comments.
 | D17 | **The file's identity is the host's `fileId`.** Embedding: the integrator's file id; Kition Desktop, `kition gateway` and headless: the workspace index's id, kept on rename and move, new for a copy; Kition One: its server's. The document data is kept by `fileId`. The `docId` in a KDM state is an internal id only: never a file identity, never in a link, and written only into a `.k*` file (`KitModel` M7). | `crates/kition-document-store/src/tests.rs` (workspace ids, recognition, copies); `crates/kition-kdm/src/link.rs` (links); `packages/embed/test/embed111.test.ts` (embedding file ids); review of other hosts |
 | D18 | **What is not kept is said.** When a host cannot read or store a document's data, the kit tells the person; a save never lets them believe comments or history were kept (Kit UI protocol UI-R2). A headless save that kept nothing (another writer committed since its document read, the store failed or is held) says why in `warnings`. A draft merge whose comments were not kept merges the file, keeps the draft and says so (`draftKept`, `warnings`); a draft that could not be removed is reported. A step after a commit that failed (a checkpoint not recorded, an unused blob not removed) does not undo the commit: the write is answered as done, and the document and its comments are kept. A checkpoint that was not recorded is answered as none; its name and note are not kept, so the person can save the version again. The host logs the rest. A data conflict is told once: by the kit's editor when it lists the `data-conflict` capability, otherwise by the host. | `packages/kit-editor/src/engine/kdmState.test.ts`; `packages/kit-editor/src/engine/unreadableKdmState.test.tsx`; `crates/kition-kits/src/document_data.rs` (a headless save's `warnings`, a held store included); `crates/kition-kits/tests/drafts.rs` (`a_merge_whose_comments_were_not_kept_keeps_the_draft`, `a_removal_that_failed_is_reported`); `packages/gateway-page/test/review.test.ts`; `packages/gateway-page/test/editor.test.ts` (the page's conflict notice); review of `packages/kit-editor/src/editor.tsx` for the visible warning |
 | D19 | **The comments part is reconciled on every open.** Its `file.sha256` is the SHA-256 of the file it was written with. On open the kit reconciles the part into the KDM state, also when the stored state did not read (a host's read that fails as `unreadable` still gives a part that checks on its own); a headless document reused open with unsaved work is not reconciled again. A `home` part decides which threads and comments exist and what they say; for a `mirror` part the file decides, and the part only gives back what the file has no place for (the author's and the mentioned people's user ids, matched by comment id; for a `.psd`, whose note holds one text at a point, also the layers, area, quote and label of the anchor, `resolved` and the replies apart, of each thread whose note still says what the part says). A thread whose place is not found is kept and marked `orphaned`. | `crates/kition-kit/src/comments.rs`; `crates/kition-kdm/src/comments_part.rs`; `packages/kit-editor/src/engine/documentDataCommit.test.tsx` (the part a failed read gives); `crates/kition-kits-http/tests/page_routes.rs` (`an_io_error_reading_the_state_still_answers_its_comments_part`); `crates/kition-kits/tests/document_data.rs` (`an_open_that_reuses_a_document_with_unsaved_comments_does_not_reconcile_over_them`) |
+| D20 | **A person's file is kept as it was before Kition writes over it.** A kit writes a file again as its model holds it, and an editor saves by itself. So a workspace host that replaces a file (an editor's save, a headless save, a draft's merge) first keeps the one that is there, unless Kition wrote it: the first one of a document and the two newest. A file made here has none until another program changes it. A save goes on when the file cannot be kept, and the host's log says so: a save that is refused loses the newer work. No kit reads an original and no package carries one; the host offers it to the person as a copy, never over the document. | `crates/kition-document-store/src/originals.rs`; `crates/kition-kits-http/tests/files.rs` (an editor's save); `crates/kition-kits/tests/headless_runs.rs` (`the_file_an_agent_first_saves_over_is_kept`); review of a host that saves a file of no workspace |
 
 ## Why
 
@@ -120,6 +124,9 @@ written into the file would be a second identity that copies duplicate and other
 **D10, D11, D18.** Data that is not registered as a part is not backed up, packed or moved with the
 file. A store treated as a cache gets deleted to save space, taking the only copy of a `.md` file's
 comments with it.
+
+**D20.** A format holds more than any program that reads it knows. Checkpoints begin with the kit's
+own state, after the first save, so what the kit did not read is in none of them.
 
 **D12-D16.** A template is not a new kind of data, so it reuses the file and the package. An
 instance that kept the template's history, internal ids or reviewer notes would leak them into
@@ -178,3 +185,4 @@ overwritten.
 | 2026-12-22 | D7: a read's content and generation are of one commit while another process commits. |
 | 2026-12-22 | The layout: one process moves an older `.kition/docs/` at a time, and what a move left there is not taken again. D17: a host gives a copy or an instance of a template its id when it makes it. |
 | 2026-12-23 | D19: what the comments part gives back to a thread of a `.psd`. The CAD departure of D2 is narrower: a drawing of which only the comments changed keeps its bytes. |
+| 2026-12-25 | D20 and the part `originals.json`, `originals/`: the person's file as it was before Kition wrote over it. |
