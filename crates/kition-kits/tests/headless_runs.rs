@@ -775,7 +775,7 @@ async fn a_document_is_read_whole_once_a_version() {
     f.write_outside(path, "someone else's text", earlier(&f, path));
     let told = f.ok("readonce_inspect", json!({ "path": path, "basis": first["revision"] })).await;
     assert_eq!(told["details"]["text"], "someone else's text", "{told}");
-    assert!(told["others"]["changed"].as_array().is_some_and(|changed| !changed.is_empty()), "{told}");
+    assert_eq!(told["others"]["unnamed"], json!({ "Note": { "changed": 1 } }), "{told}");
     assert_eq!(whole(), 1, "a file read again from the disk is read whole again");
     f.shutdown().await;
 }
