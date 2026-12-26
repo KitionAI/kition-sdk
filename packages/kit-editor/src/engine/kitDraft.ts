@@ -88,6 +88,14 @@ export class KitDraft {
    * back to the agent (`open`).
    */
   engine(create: boolean): Promise<KitEngine> {
+    return this.work(create, async (engine) => engine)
+  }
+
+  /**
+   * `call` on the draft's engine (opened as `engine` opens it), after the calls made before it and
+   * before those made later: no comparison, review, merge or other run meets part of an agent's run.
+   */
+  work<T>(create: boolean, call: (engine: KitEngine) => Promise<T>): Promise<T> {
     return this.serial(async () => {
       if (this.closed) throw new Error('the document was closed')
       if (!this.current) {
@@ -100,7 +108,7 @@ export class KitDraft {
         this.current = { id: hex(crypto.getRandomValues(new Uint8Array(8))), engine, base, state: 'open' }
         this.tell()
       }
-      return this.current.engine
+      return call(this.current.engine)
     })
   }
 

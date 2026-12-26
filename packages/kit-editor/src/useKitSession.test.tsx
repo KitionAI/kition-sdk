@@ -681,6 +681,72 @@ describe('useKitSession', () => {
       expect(draftEngine.execute).toHaveBeenNthCalledWith(1, 'layer.new', {}, expect.anything(), expect.objectContaining({ set: { part: { id: 'p2' } } }))
     })
 
+    describe('a run on it that fails (KHP A53)', () => {
+      /** A draft that keeps what each command made in `made`; `image.crop` fails, and undo takes the last one back while there is one. */
+      async function drafting() {
+        const mounted = await mount()
+        const { draftEngine, hostPeer } = mounted
+        const made: string[] = []
+        const fails = { crop: true, undo: false }
+        draftEngine.execute.mockImplementation(async (id: string) => {
+          if (id === 'image.crop' && fails.crop) throw new Error('broken')
+          if (id === 'edit.undo') {
+            if (fails.undo || !made.pop()) return '{}'
+          } else made.push(id)
+          draftEngine.info.revision += 1
+          return '{}'
+        })
+        const heard: string[] = []
+        hostPeer.on('draft/changed', (info) => heard.push(info.state))
+        const run = (...commands: string[]) => hostPeer.request('ai/run', { steps: commands.map((id) => ({ command: id })), save: false, draft: true }).catch((error: unknown) => error)
+        return { ...mounted, made, heard, run, fails }
+      }
+
+      it('leaves the draft as it was, so the run can be made again whole', async () => {
+        const { hostPeer, draftEngine, made, heard, run, fails } = await drafting()
+        await run('filter.blur')
+        await hostPeer.request('draft/ready', {})
+        const failure = (await run('layer.new', 'filter.blur', 'image.crop')) as KitRpcError
+        expect(made).toEqual(['filter.blur'])
+        expect(failure.message).toBe('step 2 (`image.crop`) failed on the draft: broken The 2 step(s) before it were rolled back: the draft is as it was before the run.')
+        const step = (id: string) => ({ command: id, changed: true, result: {} })
+        expect(failure.data).toEqual({ command: 'image.crop', step: 2, completed: [], rolledBack: [step('layer.new'), step('filter.blur')] })
+        // Each step is undone as the agent's own, and a draft that did not change keeps its state.
+        expect(draftEngine.execute).toHaveBeenLastCalledWith('edit.undo', { scope: 'agent' }, expect.objectContaining({ kind: 'agent', label: 'ai/run' }))
+        expect(await hostPeer.request('draft/state', {})).toMatchObject({ state: 'ready' })
+        expect(heard).toEqual(['open', 'open', 'ready'])
+        fails.crop = false
+        await run('layer.new', 'filter.blur', 'image.crop')
+        expect(made).toEqual(['filter.blur', 'layer.new', 'filter.blur', 'image.crop'])
+      })
+
+      it('says which steps stay when they cannot be taken back, and that the draft changed', async () => {
+        const { made, heard, run, fails } = await drafting()
+        fails.undo = true
+        const failure = (await run('layer.new', 'image.crop')) as KitRpcError
+        expect(made).toEqual(['layer.new'])
+        expect(failure.message).toContain('they stay in the draft')
+        expect(failure.data).toMatchObject({ step: 1, completed: [{ command: 'layer.new' }] })
+        expect(heard).toEqual(['open', 'open'])
+      })
+
+      it('is compared, merged and edited by another call only before it began or after it was taken back', async () => {
+        const { hostPeer, draftEngine, made, run, session } = await drafting()
+        await run('filter.blur')
+        const seen: string[][] = []
+        draftEngine.kdmStateExport.mockImplementation(async () => {
+          seen.push([...made])
+          return { changes: new ArrayBuffer(0), blobs: new ArrayBuffer(0) }
+        })
+        const failing = run('layer.new', 'image.crop')
+        const next = run('filter.blur')
+        const merged = act(async () => hostPeer.request('draft/merge', { origin: { kind: 'agent', principal: 'user:a' } }))
+        await Promise.all([failing, next, merged])
+        expect(seen).toEqual([['filter.blur', 'filter.blur']])
+        expect(session.draft.merge).toHaveBeenCalledTimes(1)
+      })
+    })
+
     it('tells the kit of a merged draft (draftMerged), and of none when the merge is refused', async () => {
       const draftMerged = vi.fn()
       const { hostPeer } = await mount(undefined, false, false, { draftMerged })
