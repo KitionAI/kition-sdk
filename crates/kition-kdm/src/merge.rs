@@ -7,18 +7,18 @@
 //! map key both changed to different values, a text both changed, an item of a list or a node of
 //! a tree both moved or removed, and an object one side deleted while the other changed it
 //! collide; anything else merges. A bookkeeping field (`KitModel` M4d) never collides: of two
-//! times the later one stays. The draft's operations on a list or tree the document also
+//! times the later one stays, also of those two sides made one object with, and of an object the
+//! draft deleted and made again. The draft's operations on a list or tree the document also
 //! changed are carried over the document's operations on it ([`through_with`]): list and tree
 //! operations address items by id and position, so its inserts land among the same neighbours,
 //! after the document's items at one position (rule D6).
 
-use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde_json::Value;
 
-use crate::stamp::{is_stamp, order, same_but_stamps};
+use crate::stamp::{as_writes, is_before, is_stamp, same_but_stamps};
 use crate::store::op::{Name, Op, TreePlace};
 use crate::store::scalar::Scalar;
 use crate::store::transform::{Tie, through_with};
@@ -259,20 +259,75 @@ fn tree_of<'a>(store: &'a Store, key: &FieldKey) -> Option<&'a Tree> {
     }
 }
 
+/// The objects both sides have that the draft deleted and made again, as undoing a deletion does.
+fn remade_by(theirs: &[Op], before: &Store, now: &Store) -> BTreeSet<ObjectId> {
+    let mut out = BTreeSet::new();
+    for op in theirs {
+        match op {
+            Op::Create { id, .. } if before.contains(id) && now.contains(id) => {
+                out.insert(id.clone());
+            }
+            Op::Delete { id, .. } => {
+                out.remove(id);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `ops`, with the bookkeeping values that each object in `made` is made with as writes of their
+/// own after its creation, so that they merge as the later writes to it do.
+fn with_stamps_written(ops: Vec<Op>, made: impl Fn(&ObjectId) -> bool, schema: &Schema) -> Vec<Op> {
+    if !schema.has_bookkeeping() {
+        return ops;
+    }
+    let mut out = Vec::with_capacity(ops.len());
+    for op in ops {
+        let stamps = match &op {
+            Op::Create { id, object, .. } if made(id) => as_writes(id, object, schema),
+            _ => Vec::new(),
+        };
+        out.push(op);
+        out.extend(stamps);
+    }
+    out
+}
+
+/// `object`, which the draft deleted and made again, with the bookkeeping fields the document has
+/// it with now (`held`); the draft's writes to them follow it. A text the document did not change
+/// since version v (`was`) stays the draft's, whose edits count in it.
+fn stamped_as(mut object: Object, held: Option<&Object>, was: Option<&Object>, schema: &Schema) -> Object {
+    let Some(held) = held else { return object };
+    let names: BTreeSet<Name> =
+        object.fields().chain(held.fields()).filter(|(name, _)| schema.is_bookkeeping(object.ty(), name)).map(|(name, _)| name.clone()).collect();
+    for name in names {
+        let now = held.get(&name);
+        let text = matches!(object.get(&name).or(now), Some(Field::Text(_)));
+        if text && was.and_then(|was| was.get(&name)) == now {
+            continue;
+        }
+        object.put(name, now.cloned().unwrap_or(Field::Value(Scalar::Null)));
+    }
+    object
+}
+
 /// The draft's operations `theirs` (made on the state at version v) as they apply to `now`, the
 /// document after `ours` (its changes since v, applied in order to `before`, the state at v,
 /// each naming the positions it frees or takes); or every collision (rules D2 to D8). A field
 /// `schema` declares bookkeeping collides by none of them.
 pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store, schema: &Schema) -> Result<Vec<Op>, Vec<MergeConflict>> {
     let stamp = |id: &ObjectId, field: &str| is_stamp(now, schema, id, field) || is_stamp(before, schema, id, field);
-    let draft = Side::of(&theirs, stamp);
     let doc = Side::of(ours, stamp);
+    let remade = remade_by(&theirs, before, now);
+    let theirs = with_stamps_written(theirs, |id| remade.contains(id) || doc.created.contains(id), schema);
+    let draft = Side::of(&theirs, stamp);
     let mut conflicts = Vec::new();
     // D8: objects both created. The same creation (one id made with one type and the same
     // fields, in no tree) is the same change, as two KDM states that derive an object's id from
     // its place make it: the draft's creation does nothing, and its later writes to the object
-    // merge as writes to an object both sides had, from the object as made (rules D3 to D7).
-    // Different creations collide.
+    // merge as writes to an object both sides had, from the object as made (rules D3 to D7); the
+    // bookkeeping values it was made with merge as such writes too. Different creations collide.
     let made_by_doc: BTreeMap<&ObjectId, (&Object, bool)> = ours
         .iter()
         .filter_map(|op| match op {
@@ -313,7 +368,8 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store, sc
     }
 
     // D3 to D7: fields both sides changed. A bookkeeping field collides by none of them: the
-    // draft's value stays when it is the later one, else the document's.
+    // draft's value stays when it is the later one, else the document's. That holds for an object
+    // both made (neither had a value at v) and for one the draft deleted and made again.
     let mut drop_fields: BTreeSet<FieldKey> = BTreeSet::new();
     let mut drop_keys: BTreeSet<(FieldKey, String)> = BTreeSet::new();
     let mut carried: BTreeMap<FieldKey, Kind> = BTreeMap::new();
@@ -322,32 +378,37 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store, sc
         // A field of an object the draft made (not the same as the document did), deleted, or
         // the document deleted (D8).
         let made = made_by_both.get(id);
-        if (made.is_none() && (draft.created.contains(id) || !before.contains(id))) || draft.deleted.contains(id) || !now.contains(id) {
+        let stamped = stamp(id, field);
+        let again = stamped && remade.contains(id);
+        let apart = (made.is_none() && (draft.created.contains(id) || !before.contains(id))) || draft.deleted.contains(id);
+        if (apart && !again) || !now.contains(id) {
             continue;
         }
-        if !doc.fields.contains_key(key) && !doc.deleted.contains(id) {
+        if !doc.fields.contains_key(key) && !doc.deleted.contains(id) && !(stamped && made.is_some()) && !again {
             continue;
         }
         let was = match made {
+            Some(_) if stamped && *kind != Kind::Text => None,
             Some(object) => object.get(field),
             None => before.field(id, field),
         };
         let held = now.field(id, field);
-        let stamped = stamp(id, field);
         match kind {
             Kind::Register => {
                 let Some(value) = last_set(&theirs, key) else { continue };
-                if was == held {
+                // An object made again has the document's value: the draft's own is no write when it is the same.
+                let same = same_register(held, value);
+                if was == held && !(again && same) {
                     continue;
                 }
-                if same_register(held, value) || same_register(was, value) {
+                if same || same_register(was, value) {
                     drop_fields.insert(key.clone());
                 } else if stamped {
                     let now_v = match held {
                         Some(Field::Value(scalar)) => scalar.to_value(),
                         _ => Value::Null,
                     };
-                    if order(&now_v, value) != Some(Ordering::Less) {
+                    if !is_before(&now_v, value) {
                         drop_fields.insert(key.clone());
                     }
                 } else {
@@ -358,15 +419,16 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store, sc
                 let Some(names) = draft.keys.get(key) else { continue };
                 for name in names {
                     let (at_v, now_v) = (entry(was, name), entry(held, name));
-                    if at_v == now_v {
+                    let Some(value) = last_entry(&theirs, key, name) else { continue };
+                    let same = same_entry(now_v, value);
+                    if at_v == now_v && !(again && same) {
                         continue;
                     }
-                    let Some(value) = last_entry(&theirs, key, name) else { continue };
-                    if same_entry(now_v, value) || same_entry(at_v, value) {
+                    if same || same_entry(at_v, value) {
                         drop_keys.insert((key.clone(), name.clone()));
                     } else if stamped {
                         let (now_v, value) = (now_v.map_or(Value::Null, Scalar::to_value), value.unwrap_or(&Value::Null));
-                        if order(&now_v, value) != Some(Ordering::Less) {
+                        if !is_before(&now_v, value) {
                             drop_keys.insert((key.clone(), name.clone()));
                         }
                     } else {
@@ -453,7 +515,7 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store, sc
         return Err(conflicts);
     }
 
-    let kept: Vec<Op> = if drop_fields.is_empty() && drop_keys.is_empty() && made_by_both.is_empty() {
+    let kept: Vec<Op> = if drop_fields.is_empty() && drop_keys.is_empty() && made_by_both.is_empty() && remade.is_empty() {
         theirs
     } else {
         theirs
@@ -465,6 +527,13 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store, sc
                 Op::MapSet { id, field, key, .. } => !drop_keys.contains(&((id.clone(), field.clone()), key.clone())),
                 Op::Create { id, .. } => !made_by_both.contains_key(id),
                 _ => true,
+            })
+            .map(|op| match op {
+                Op::Create { id, object, trees } if remade.contains(&id) => {
+                    let object = Box::new(stamped_as(*object, now.object(&id), before.object(&id), schema));
+                    Op::Create { id, object, trees }
+                }
+                op => op,
             })
             .collect()
     };

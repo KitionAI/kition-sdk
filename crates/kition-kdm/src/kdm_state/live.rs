@@ -1,7 +1,8 @@
 //! Ordered batches and the local suffix that follows the last agreed version.
 
 use super::*;
-use crate::stamp::goes_back;
+use crate::stamp::{goes_back, later_writes};
+use crate::store::Object;
 use crate::store::transform::live_pair;
 
 #[derive(Clone, Copy)]
@@ -10,6 +11,14 @@ pub(super) struct Live {
     pub(super) agreed: u64,
     server_seq: u64,
     agreed_schema: Option<u32>,
+}
+
+/// An object a pending change deleted: as its author had it, and as the deletion took it from the
+/// agreed document (none where the object is gone there).
+struct Taken {
+    entry: u64,
+    was: Box<Object>,
+    now: Option<Box<Object>>,
 }
 
 impl KdmState {
@@ -156,30 +165,49 @@ impl KdmState {
             .map(|part| (part.seq, &part.ops))
             .collect();
         let mut rewritten = BTreeMap::new();
+        // What the pending deletions took, for a pending undo or redo of one.
+        let mut taken: BTreeMap<ObjectId, Vec<Taken>> = BTreeMap::new();
+        let takes_back = pending.iter().any(|entry| !entry.cancels.is_empty());
         for entry in pending {
             let authored = personal.get(&entry.seq).copied();
-            let (ops, shifted) = live_pair(authored.unwrap_or(&entry.ops).forward_placed(), remote);
+            let local = authored.unwrap_or(&entry.ops).forward_placed();
+            if takes_back {
+                for op in &local {
+                    if let Op::Delete { id, was: Some(was), .. } = op {
+                        taken.entry(id.clone()).or_default().push(Taken { entry: entry.seq, was: was.clone(), now: None });
+                    }
+                }
+            }
+            let (ops, shifted) = live_pair(local, remote);
             remote = shifted;
             let mut applied = Vec::new();
             let mut personal_writes = Vec::new();
             for op in ops {
-                next.promote_live_children(&op, &mut applied)?;
-                if let Op::ListInsert { item, .. } = &op
-                    && !next.store.contains(item)
-                {
-                    continue;
-                }
-                // A stamp a slower clock gave stays out where the agreed one is later (rule L5).
-                if let Some(op) = next.store.fit(op).filter(|op| !goes_back(&next.store, &next.schema, op)) {
-                    let property = authored.is_some() && matches!(op, Op::Set { .. } | Op::MapSet { .. } | Op::TextMark { .. });
-                    let personal_write = property.then(|| op.clone());
-                    let logged = next.store.apply_checked(op, &next.schema)?;
-                    if let Some(write) = personal_write
-                        && write != logged
+                for op in pending_creation(op, &next.store, &next.schema, &taken) {
+                    next.promote_live_children(&op, &mut applied)?;
+                    if let Op::ListInsert { item, .. } = &op
+                        && !next.store.contains(item)
                     {
-                        personal_writes.push((applied.len(), write));
+                        continue;
                     }
-                    applied.push(logged);
+                    // A stamp a slower clock gave stays out where the agreed one is later (rule L5).
+                    if let Some(op) = next.store.fit(op).filter(|op| !goes_back(&next.store, &next.schema, op)) {
+                        let property = authored.is_some() && matches!(op, Op::Set { .. } | Op::MapSet { .. } | Op::TextMark { .. });
+                        let personal_write = property.then(|| op.clone());
+                        let logged = next.store.apply_checked(op, &next.schema)?;
+                        if let Op::Delete { id, was: Some(now), .. } = &logged
+                            && let Some(open) =
+                                taken.get_mut(id).and_then(|all| all.iter_mut().find(|one| one.entry == entry.seq && one.now.is_none()))
+                        {
+                            open.now = Some(now.clone());
+                        }
+                        if let Some(write) = personal_write
+                            && write != logged
+                        {
+                            personal_writes.push((applied.len(), write));
+                        }
+                        applied.push(logged);
+                    }
                 }
             }
             if applied.is_empty() {
@@ -249,6 +277,27 @@ impl KdmState {
             }
         }
         Ok(())
+    }
+}
+
+/// What a pending operation does on the agreed document when it makes an object. Where others made
+/// the object too, theirs stays, with the later times of both (rule L5). An undo or a redo of a
+/// pending deletion gives back the object the deletion took there, with what others wrote to it
+/// before (rule L8); where it took none, nothing (rule L6).
+fn pending_creation(op: Op, store: &Store, schema: &Schema, taken: &BTreeMap<ObjectId, Vec<Taken>>) -> Vec<Op> {
+    match op {
+        Op::Create { id, object, trees } => {
+            if let Some(held) = store.object(&id) {
+                return later_writes(&id, held, &object, schema);
+            }
+            let object = match taken.get(&id).and_then(|all| all.iter().rev().find(|one| one.was == object)) {
+                Some(Taken { now: Some(now), .. }) => now.clone(),
+                Some(_) => return Vec::new(),
+                None => object,
+            };
+            vec![Op::Create { id, object, trees }]
+        }
+        op => vec![op],
     }
 }
 

@@ -117,18 +117,22 @@ A kit on the KDM ships `model/schema.json`:
   stamps on every write (`createdAt`, `updatedAt`) in the same transaction:
 
   ```json
-  "updatedAt": { "kind": "string", "format": "date", "optional": true, "bookkeeping": true }
+  "updatedAt": { "kind": "string", "optional": true, "bookkeeping": true }
   ```
 
   A bookkeeping field is stored, validated, synced, undone and saved like any
   other field, but it is no content: change sets leave it out, and it refuses
   no merge. Of two values that stand in time, dates in UTC or numbers, the later
-  one stays: when a draft's merge finds that both sides stamped an object (data
-  model 6.6, D3), and in live editing (L5), where neither a co-editor whose
-  clock is slow nor an undo takes a time back. A kit writes such a field with
-  `Tx::stamp`, which leaves a later one as it is, and in live editing stamps an
-  undo and a redo as writes of their own. Outside live editing an undo gives
-  back the state before the step, the stamp included. Every change set an
+  one stays, and one that stands in time over one that does not: when a draft's
+  merge finds that both sides stamped an object (data model 6.6, D3), and in
+  live editing (L5), where neither a co-editor whose clock is slow nor an undo
+  takes a time back. So such a number only grows, and after a stamp from a clock
+  that is fast the writes of the others do not move the time until their clocks
+  have passed it. A kit writes such a field with `Tx::stamp`, which leaves a
+  later one as it is. The KDM stamps nothing by itself: in live editing a kit
+  that wants the time of an undo or a redo stamps it as a write of its own.
+  Outside live editing an undo gives back the state before the step, the stamp
+  included. Every change set an
   implementation answers (a write's receipt, `changes_since` and the Kit
   Process Protocol's `model.changes`; a draft's comparison, `compare_changes`;
   a merge's summary, `diff_since`; two reads of a file compared,
