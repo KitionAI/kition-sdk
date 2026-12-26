@@ -41,7 +41,11 @@ The engine contract is specified member by member in
   below 1:1 a raster engine averages its pixels exactly, and a
   resolution-independent one may draw at the reduced scale.
 - **E4** `save` MUST NOT mark the document saved; `markSaved` does, after
-  the host wrote the bytes. `save` changes nothing in the document. The
+  the host wrote the bytes. When they did not reach the document's file (a
+  write that failed, a copy for a template or a draft), the host calls
+  `saveDropped` once instead, for an engine that has it, and the document is
+  as unsaved as before. Neither is called for bytes that were written while
+  the document changed. `save` changes nothing in the document. The
   document has unsaved changes while it is not what was last marked saved: an
   undo back to that leaves none, although it moves the revision, and the next
   change leaves some again. Kition takes a failed agent call back by undo and

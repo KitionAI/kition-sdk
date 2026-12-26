@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-save-dropped
+feature: sdk.editor.file-follow
+intent: >-
+  A kit keeps what it gave for a save until it hears that the file was written. After a write that
+  failed, and after a copy made for a template or a draft, it heard nothing, so it still compared the
+  document with bytes no file held, and an undo showed "not saved" once too often. It is told once
+  now (KitDocument::save_dropped, saveDropped in the page) that they did not reach the file.
+layer: gate
+source: { kind: issue, from: "a review of Kition Motion and Kition Film", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/saveOrder.test.tsx, packages/kit-editor/src/engine/kitEngine.save.test.ts, -t, "did not reach the file"] }
+  - cargo-test: { package: kition-headless, filter: tests::a_prepared_save_that_does_not_reach_the_file_is_told_once }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 900

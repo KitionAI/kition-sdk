@@ -28,7 +28,8 @@ pub use nested::{Dispatcher, check_nested_dispatch_is_gated, step_list};
 /// - `disabled_commands` names exactly the commands `commands` reports disabled, before and after
 ///   the edit;
 /// - unknown commands are errors, and so is taking an output the document never made;
-/// - `save` leaves the document dirty until `mark_saved`, and its bytes reopen to the same pixels.
+/// - `save` leaves the document dirty until `mark_saved`, also after `save_dropped`, and its bytes
+///   reopen to the same pixels.
 pub fn check_contract<D: KitDocument>(fixture: &[u8], name: &str, edit: impl FnOnce(&mut D) -> Result<(), String>) -> Result<(), String> {
     if D::open(name, b"not a document").is_ok() {
         return Err("open accepted bytes that are not a document".into());
@@ -83,10 +84,16 @@ pub fn check_contract<D: KitDocument>(fixture: &[u8], name: &str, edit: impl FnO
         return Err("the edit did not change the render".into());
     }
 
-    let bytes = doc.save(None)?;
+    doc.save(None)?;
     if !doc.dirty() {
         return Err("save marked the document saved; only mark_saved may".into());
     }
+    // Its bytes did not reach the file: the document is as unsaved as before, and saves again.
+    doc.save_dropped();
+    if !doc.dirty() {
+        return Err("save_dropped marked the document saved; only mark_saved may".into());
+    }
+    let bytes = doc.save(None)?;
     doc.mark_saved();
     if doc.dirty() {
         return Err("mark_saved left the document dirty".into());

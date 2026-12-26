@@ -188,6 +188,8 @@ export interface KitModuleDocument {
   save(name?: string): Uint8Array
   /** Records that the bytes from the last `save` reached the file. */
   markSaved(): void
+  /** Told once when the bytes from the last `save` did not reach the file (a write that failed, a copy); optional, engines before it are told nothing. */
+  saveDropped?(): void
   free(): void
   // Engine contract 2's KDM state members (optional): the document as a KDM state.
   /** Whether the document has made its KDM state yet (it makes one lazily); absent: it always has one. */
@@ -489,7 +491,9 @@ export function forkKitModuleKdmState(module: KitModuleExports, manifest: KitMod
     scratch = reopen(new Uint8Array())
   } catch {
     // Some engines require the original file as well. Verify that path identically.
-    scratch = reopen(source.save(name))
+    const bytes = source.save(name)
+    source.saveDropped?.()
+    scratch = reopen(bytes)
   }
   try {
     const state = source.editorState?.()

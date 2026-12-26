@@ -21,7 +21,7 @@ export async function createKitFile(
   const engine = await KitEngine.create(manifest, name, size.width, size.height, host.lend?.(path) ?? null, false, host.fonts ?? null, creation)
   try {
     if (prepare) await prepare(engine)
-    await host.write(path, await engine.save())
+    await host.write(path, (await engine.serialize()).bytes)
   } finally {
     engine.dispose()
   }

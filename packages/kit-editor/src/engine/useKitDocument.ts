@@ -881,6 +881,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     const stays = () => docRef.current === open
     setSaving(true)
     busyRef.current = true
+    /** Whether the engine gave bytes for the file which did not reach it yet: it is told when they never do. */
+    let prepared = false
     try {
       // A file changed on disk since it was read or written is never replaced unseen (an autosave
       // could otherwise run before the check that follows the file): the person decides first.
@@ -898,6 +900,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       const saved = await ordered(async () => (keepsKdmState ? open.saveWithKdmState() : { ...(await open.serialize()), kdmState: null }))
       const { bytes, kdmState, revision } = saved
       outgoing.current = { doc: open, revision }
+      prepared = true
       if ('kdmStateError' in saved && saved.kdmStateError !== undefined) {
         console.warn('[kit] the engine could not take the document KDM state to store', saved.kdmStateError)
         notRead()
@@ -928,6 +931,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         if (stays()) setConflict(there ? true : 'gone')
         throw new FileChangedError(path, !there)
       })
+      prepared = false
       if (!stays()) return { recorded, written: null }
       stampRef.current = left
       anew.current = false
@@ -939,6 +943,13 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (!dataRefused && permission.current !== 'conflict') setConflict(false)
       refresh()
       return { recorded, written: { doc: open, revision } }
+    } catch (error) {
+      // One opened meanwhile took this document's place, and its engine is gone.
+      if (prepared && stays()) {
+        await open.saveDropped().catch((why: unknown) => console.warn('[kit] the engine was not told that a save was not written', why))
+        if (stays()) refresh(NOTHING)
+      }
+      throw error
     } finally {
       outgoing.current = null
       busyRef.current = false
@@ -1168,7 +1179,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     }
     /** A second engine on the document as it is now, from its file and KDM state. */
     const fork = async (open: KitEngine) => {
-      const { bytes, kdmState } = await open.saveWithKdmState()
+      const { bytes, kdmState } = await open.saveWithKdmState(true)
       if (!kdmState) throw new Error("the kit's engine keeps no KDM state to draft on")
       const name = path.split('/').filter(Boolean).pop() || path
       const owned = bytes.slice().buffer as ArrayBuffer
@@ -1268,7 +1279,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     try {
       // The document's own bytes for the scratch engine: reading the file again would make it the
       // version the host saves over, and accept a file changed on disk unseen.
-      const { next, settle } = await openStored(async () => (await ordered(() => open.serialize())).bytes.slice().buffer as ArrayBuffer, stampRef.current, latest, true)
+      const { next, settle } = await openStored(async () => (await ordered(() => open.serialize(true))).bytes.slice().buffer as ArrayBuffer, stampRef.current, latest, true)
       next?.dispose()
       if (!latest()) return
       readable = settle()

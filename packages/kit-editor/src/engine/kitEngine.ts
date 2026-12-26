@@ -138,12 +138,13 @@ export type KitEngineRequest =
   | { method: 'invalidValues' }
   | { method: 'lendHandle'; handle: string; bytes: ArrayBuffer | null }
   | { method: 'takeOutput'; id: string; max?: number }
-  | { method: 'save' }
+  | { method: 'save'; copy?: true }
   | { method: 'markSaved'; revision?: number }
+  | { method: 'saveDropped' }
   | { method: 'info' }
   | { method: 'invoke'; name: string; args: unknown[] }
   | { method: 'tool'; name: KitToolMethod; args: unknown[]; settled: boolean; quiet?: boolean }
-  | { method: 'saveWithKdmState' }
+  | { method: 'saveWithKdmState'; copy?: true }
   | { method: 'kdmStateSnapshot' }
   | { method: 'kdmStateVersion' }
   | { method: 'kdmStateExport'; since: ArrayBuffer }
@@ -521,17 +522,19 @@ export class KitEngine {
     return new Uint8Array((await this.call({ method: 'takeOutput', id, ...(max === undefined ? {} : { max }) })) as ArrayBuffer)
   }
 
-  /** The document as file bytes; it stays unsaved until `markSaved`. */
+  /** The document as file bytes for something other than its file (a template, another file): a copy, which leaves it as unsaved as it is. */
   async save() {
-    return (await this.serialize()).bytes
+    return (await this.serialize(true)).bytes
   }
 
   /**
-   * The document as file bytes and the revision they hold, which may be later than `info`'s when
-   * commands were still on their way to the engine: give it to `markSaved`.
+   * The document as file bytes to write to its file, and the revision they hold, which may be later
+   * than `info`'s when commands were still on their way to the engine: give it to `markSaved` once
+   * they are written, or call `saveDropped` when they are not. With `copy` they are not for the
+   * file (`save`), and neither is called.
    */
-  async serialize() {
-    const saved = (await this.call({ method: 'save' })) as { bytes: ArrayBuffer; revision: number }
+  async serialize(copy = false) {
+    const saved = (await this.call({ method: 'save', ...(copy ? { copy } : {}) })) as { bytes: ArrayBuffer; revision: number }
     return { bytes: new Uint8Array(saved.bytes), revision: saved.revision }
   }
 
@@ -540,10 +543,10 @@ export class KitEngine {
    * moment (null when the engine has none to give), so the stored KDM state holds exactly what the
    * file does and a checkpoint names exactly that version (UI-R6), and the revision they hold (see
    * `serialize`). `kdmStateError` when the engine keeps a KDM state but failed to take it: the bytes
-   * still save, and no KDM state is kept with them.
+   * still save, and no KDM state is kept with them. With `copy` as for `serialize`.
    */
-  async saveWithKdmState() {
-    const saved = (await this.call({ method: 'saveWithKdmState' })) as { bytes: ArrayBuffer; kdmState: KitSavedKdmState | null; revision: number; kdmStateError?: string }
+  async saveWithKdmState(copy = false) {
+    const saved = (await this.call({ method: 'saveWithKdmState', ...(copy ? { copy } : {}) })) as { bytes: ArrayBuffer; kdmState: KitSavedKdmState | null; revision: number; kdmStateError?: string }
     return { bytes: new Uint8Array(saved.bytes), kdmState: saved.kdmState, revision: saved.revision, ...(saved.kdmStateError !== undefined ? { kdmStateError: saved.kdmStateError } : {}) }
   }
 
@@ -675,6 +678,11 @@ export class KitEngine {
    */
   async markSaved(revision?: number) {
     this.info = (await this.call({ method: 'markSaved', revision })) as KitEngineInfo
+  }
+
+  /** Tells the engine that the bytes `serialize` or `saveWithKdmState` gave did not reach the file. */
+  async saveDropped() {
+    this.info = (await this.call({ method: 'saveDropped' })) as KitEngineInfo
   }
 
   /**

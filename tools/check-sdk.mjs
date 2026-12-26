@@ -204,8 +204,12 @@ check('the edit moves revision, sets dirty, and changes pixels', () => {
   assert(edited.some((value, index) => value !== full[index]), 'the render did not change')
 })
 check('save leaves the document dirty until markSaved, and reopens the same', () => {
-  const bytes = doc.save()
+  doc.save()
   assert(doc.dirty, 'save marked the document saved; only markSaved may')
+  // Engine contract E4, optional: the bytes did not reach the file.
+  doc.saveDropped?.()
+  assert(doc.dirty, 'saveDropped marked the document saved; only markSaved may')
+  const bytes = doc.save()
   doc.markSaved()
   assert(!doc.dirty, 'markSaved left the document dirty')
   const reopened = Document.open(name, bytes)

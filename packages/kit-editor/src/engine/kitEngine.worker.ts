@@ -635,7 +635,7 @@ function engineCan(open: KitModuleDocument, what: 'undo' | 'redo') {
 const encodeOrigin = (origin: Origin) => JSON.stringify([origin.kind, origin.principal, origin.label ?? null])
 
 /** The shared contract's own methods, which `invoke` must not reach around. */
-const CONTRACT = new Set(['free', 'execute', 'undoStep', 'takeBackStep', 'summary', 'agentInspect', 'agentCommands', 'agentCheck', 'invalidValues', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithKdmState', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
+const CONTRACT = new Set(['free', 'execute', 'undoStep', 'takeBackStep', 'summary', 'agentInspect', 'agentCommands', 'agentCheck', 'invalidValues', 'save', 'markSaved', 'saveDropped', 'constructor', 'open', 'create', 'openWithKdmState', 'takeOutput', 'touchedObjects', 'startLive', 'exportLive', 'exportLiveBatch', 'remoteAxisMoves', 'receiveLive', 'acceptLive'])
 
 const diagnosticsOf = (answer: string) => {
   const { diagnostics } = JSON.parse(answer) as { diagnostics?: unknown }
@@ -1441,6 +1441,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     case 'save': {
       const open = opened()
       const bytes = open.save(docName)
+      if (request.copy) open.saveDropped?.()
       return { value: { bytes: bytes.buffer, revision: Number(open.revision) }, transfer: [bytes.buffer] }
     }
     case 'invoke': {
@@ -1478,11 +1479,17 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       if (!fileMovedOn) open.markSaved()
       return { value: sent(info(open)) }
     }
+    case 'saveDropped': {
+      const open = opened()
+      open.saveDropped?.()
+      return { value: sent(info(open)) }
+    }
     case 'saveWithKdmState': {
       const open = opened()
       // The file's bytes, then the store's snapshot, its blobs and the version it holds, all in this
       // one step: a checkpoint keeps exactly the saved state (UI-R6), never a later one.
       const bytes = open.save(docName)
+      if (request.copy) open.saveDropped?.()
       let kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; version: ArrayBuffer; comments?: KitionComments | null } | null = null
       let kdmStateError: string | undefined
       if (keepsKdmState(open)) {

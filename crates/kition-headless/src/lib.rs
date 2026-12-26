@@ -1549,7 +1549,10 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         let stem = open.name.rsplit_once('.').map_or(open.name.as_str(), |(stem, _)| stem);
         let name = format!("{stem}.{extension}");
         self.lend_for(open.file.as_deref());
+        let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         let bytes = open.doc.save(Some(&name)).map_err(|message| RpcError::kit_detail(ErrorReason::IoError, message))?;
+        // They are the caller's: the document's own file is not written with them.
+        open.doc.save_dropped();
         Ok(json!({ "data": base64::encode(&bytes), "format": format, "name": name }))
     }
 
@@ -1947,12 +1950,10 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         let version = match host.write(&handle, &bytes, expected.as_deref()) {
             Ok(version) => version,
             Err(error) => {
-                // The file is not the version the document was read from: it is in conflict.
-                if error.reason() == Some(ErrorReason::FileConflict)
-                    && target.is_none()
-                    && let Some(open) = self.docs.get_mut(index)
-                {
-                    open.conflict = true;
+                if let Some(open) = self.docs.get_mut(index) {
+                    open.doc.save_dropped();
+                    // The file is not the version the document was read from: it is in conflict.
+                    open.conflict |= error.reason() == Some(ErrorReason::FileConflict) && target.is_none();
                 }
                 return Err(error);
             }

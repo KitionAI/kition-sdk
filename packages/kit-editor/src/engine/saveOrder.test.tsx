@@ -70,6 +70,7 @@ function workerEngine(delay: number) {
         return snapshot()
       })
     }),
+    saveDropped: vi.fn(async () => void (await answer(() => undefined))),
     dispose: vi.fn(),
   }
   fake.engine = engine
@@ -131,6 +132,28 @@ describe('useKitDocument save order', () => {
     })
     expect(fake.written).toEqual(['edit.one'])
     expect(session().dirty).toBe(true)
+  })
+
+  it('tells the engine once that bytes it gave did not reach the file, and never of those that did', async () => {
+    fake.stamp = 'stamp 0'
+    const { session, engine } = await mount()
+    await act(async () => void (await session().run('edit.one', {})))
+    fake.failing = new Error('the disk is full')
+    await act(async () => void (await expect(session().save()).rejects.toThrow('the disk is full')))
+    expect(engine.serialize).toHaveBeenCalledTimes(1)
+    expect(engine.saveDropped).toHaveBeenCalledTimes(1)
+    expect(engine.markSaved).not.toHaveBeenCalled()
+    expect(session().dirty).toBe(true)
+
+    await act(async () => void (await session().save()))
+    expect(engine.markSaved).toHaveBeenCalledTimes(1)
+    expect(engine.saveDropped).toHaveBeenCalledTimes(1)
+
+    // Refused before the engine gave any bytes: nothing was prepared.
+    fake.stamp = 'of another program'
+    await act(async () => void (await expect(session().save()).rejects.toThrow()))
+    expect(engine.serialize).toHaveBeenCalledTimes(2)
+    expect(engine.saveDropped).toHaveBeenCalledTimes(1)
   })
 
   it('refuses to save a read-only document', async () => {

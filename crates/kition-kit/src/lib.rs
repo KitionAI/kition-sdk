@@ -777,10 +777,16 @@ pub trait KitDocument: Sized {
         self.commands().into_iter().filter(|command| !command.enabled).map(|command| command.id).collect()
     }
     /// The document as file bytes, in `name`'s format or the document's own. It must not mark the
-    /// document saved: the host writes the bytes and then calls [`KitDocument::mark_saved`].
+    /// document saved: the host writes the bytes and then calls [`KitDocument::mark_saved`], or
+    /// [`KitDocument::save_dropped`] when they did not reach the file.
     fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String>;
     /// Records that the bytes from the last [`KitDocument::save`] reached the file.
     fn mark_saved(&mut self);
+    /// Told once when the bytes from the last [`KitDocument::save`] did not reach the document's
+    /// file: the write failed, or they were for something else (a copy, a template, a draft). The
+    /// file is as it was, and so is whether the document is saved: a kit that keeps what `save`
+    /// gave until `mark_saved` forgets it here. Nothing by default.
+    fn save_dropped(&mut self) {}
     /// The document exported as file bytes in `format`, an extension of the manifest's `exports`
     /// (Kit Process Protocol `file.export`, KHP A41), for example `mp4` from a motion graphics
     /// project. It must not change the document. The host writes the bytes to a new file. None
@@ -1363,7 +1369,7 @@ macro_rules! __export_live_kdm_state {
 
 /// Exports a [`KitDocument`] to JavaScript as the class Kition loads, with exactly the members of
 /// the kit engine contract: `open`, `create`, `width`, `height`, `revision`, `dirty`, `render`,
-/// `renderArea`, `execute`, `inspect`, `commands`, `save`, `markSaved`, `check`, `takeOutput`,
+/// `renderArea`, `execute`, `inspect`, `commands`, `save`, `markSaved`, `saveDropped`, `check`, `takeOutput`,
 /// `contractVersion`, the static `instantiateFormat` (engine rule E23, manifest rule K3b), which
 /// answers an `InstantiatedFormat` (`bytes`, `report`), and the static `forkFile`
 /// ([`KitDocument::fork_file`], `KitTemplates 1.0` TI1).
@@ -1523,6 +1529,11 @@ macro_rules! __export_kit_document_paste {
                 #[wasm_bindgen(js_name = markSaved)]
                 pub fn mark_saved(&mut self) {
                     $crate::KitDocument::mark_saved(&mut self.0);
+                }
+
+                #[wasm_bindgen(js_name = saveDropped)]
+                pub fn save_dropped(&mut self) {
+                    $crate::KitDocument::save_dropped(&mut self.0);
                 }
 
                 /// `{ "diagnostics": [...] }` as JSON (standard 2.0 A21).

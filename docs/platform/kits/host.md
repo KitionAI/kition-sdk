@@ -26,7 +26,8 @@ What a host that runs kit engines guarantees. `@kition/sdk/embed` implements it 
   handle ([`KitLinks 1.0`](../sets/links.md) LR1, FA18).
 - **H4** A host MUST save in place atomically (temporary file, then rename)
   and MUST call `markSaved` only after the write succeeded and only if the
-  document did not change meanwhile. A host that keeps the document's
+  document did not change meanwhile, and `saveDropped` once when it failed
+  ([engine contract](engine.md) E4). A host that keeps the document's
   history takes the KDM state's `snapshot` together with the saved bytes (Kit
   UI protocol UI-R2, UI-R6).
 - **H5** A host MUST write exports, and every file a kit creates

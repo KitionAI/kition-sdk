@@ -51,6 +51,11 @@ fn numeric_command_limits_reach_the_mcp_schema() {
     assert_eq!(schema["properties"]["value"]["multipleOf"], 0.1);
 }
 
+thread_local! {
+    /// The saves [`Grid`] prepared, and how each ended.
+    static SAVES: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// The reference grid kit, plus one command that would write a file wherever it is told.
 struct Grid(GridDocument);
 
@@ -230,10 +235,15 @@ impl KitDocument for Grid {
         commands
     }
     fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String> {
+        SAVES.with_borrow_mut(|saves| saves.push("save"));
         self.0.save(name)
     }
     fn mark_saved(&mut self) {
+        SAVES.with_borrow_mut(|saves| saves.push("written"));
         self.0.mark_saved();
+    }
+    fn save_dropped(&mut self) {
+        SAVES.with_borrow_mut(|saves| saves.push("dropped"));
     }
     fn exports() -> Vec<&'static str> {
         vec!["txt"]
@@ -554,6 +564,42 @@ fn a_save_never_replaces_a_file_changed_since_it_was_read() {
 
     let read_only = kit.open(OpenRequest { file: &folder.read_only("a.grid").unwrap(), read_only: true, create: None }).unwrap();
     assert!(read_only.read_only);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// regressions/issue-save-dropped: each save a kit prepares ends once: its bytes reached the file
+/// (`mark_saved`), or they did not (`save_dropped`), be it a write that failed or a copy handed out.
+#[test]
+fn a_prepared_save_that_does_not_reach_the_file_is_told_once() {
+    let _turn = lent_turn();
+    let root = workspace("save-dropped");
+    let file = root.join("a.grid");
+    std::fs::write(&file, GridDocument::create("a.grid", 2, 2).unwrap().save(None).unwrap()).unwrap();
+    let mut kit = Headless::<Grid>::new(kit());
+    let folder = serve(&mut kit, &root);
+    let info = open(&mut kit, &folder, "a.grid");
+    kit.execute(&info.id, "grid.set", Map::from_iter([("x".into(), json!(1)), ("y".into(), json!(1)), ("grey".into(), json!(0))]), Origin::User)
+        .unwrap();
+    let ended = || SAVES.with_borrow_mut(std::mem::take);
+    ended();
+
+    // The bytes alone, as `model.save` answers them: the file is not written.
+    let index = kit.position(&info.id).unwrap();
+    kit.save_bytes(index, None).unwrap();
+    assert_eq!(ended(), ["save", "dropped"]);
+    assert!(kit.document(&info.id).unwrap().dirty);
+
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    std::fs::write(&file, b"GRID 1 1\n\x07").unwrap();
+    kit.save(&info.id, None, None).unwrap_err();
+    assert_eq!(ended(), ["save", "dropped"], "the file is another's: the write is refused");
+    assert!(kit.document(&info.id).unwrap().dirty);
+
+    kit.save(&info.id, None, Some("pdf")).unwrap_err();
+    assert!(ended().is_empty(), "nothing was prepared, so nothing is dropped");
+
+    kit.save(&info.id, Some(&folder.file("copy.grid").unwrap()), None).unwrap();
+    assert_eq!(ended(), ["save", "written"]);
     let _ = std::fs::remove_dir_all(root);
 }
 

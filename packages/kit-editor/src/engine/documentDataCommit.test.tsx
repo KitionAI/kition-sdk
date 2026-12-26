@@ -73,6 +73,7 @@ function engine(comments?: KitionComments | null, took: { storedUnread?: string;
       saved = revision
       open.info = snapshot()
     }),
+    saveDropped: vi.fn(async () => undefined),
     refreshInfo: vi.fn(async () => undefined),
     liveUpdate: vi.fn(async () => null),
     dispose: vi.fn(),

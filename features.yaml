@@ -1038,6 +1038,7 @@ features:
       - regressions/issue-host-save-always-writes
       - regressions/issue-save-after-unanswered-view-state
       - regressions/issue-save-of-a-closed-opening
+      - regressions/issue-save-dropped
     since: "2026-11-16"
   - id: sdk.editor.engine-stopped
     title: An engine that trapped is asked nothing more, and the editor offers to open the document again

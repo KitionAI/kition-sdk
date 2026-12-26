@@ -76,6 +76,38 @@ describe('the engine worker saving', () => {
     }
   })
 
+  // regressions/issue-save-dropped
+  it('tells the document that a save did not reach the file: a copy at once, the file when the page says so', async () => {
+    fakeDocument()
+    const told: string[] = []
+    const doc = fake.doc as { save: () => Uint8Array; markSaved: () => void; saveDropped?: () => void }
+    const { save, markSaved } = doc
+    Object.assign(doc, {
+      save: () => (told.push('save'), save()),
+      markSaved: () => (told.push('written'), markSaved()),
+      saveDropped: () => told.push('dropped'),
+    })
+    await open()
+    await edit()
+    await handle({ method: 'save', copy: true })
+    expect(told.splice(0)).toEqual(['save', 'dropped'])
+    await handle({ method: 'saveWithKdmState', copy: true })
+    expect(told.splice(0)).toEqual(['save', 'dropped'])
+
+    await handle({ method: 'save' })
+    expect((await handle({ method: 'saveDropped' })).value).toMatchObject({ dirty: true })
+    expect(told.splice(0)).toEqual(['save', 'dropped'])
+    await handle({ method: 'saveWithKdmState' })
+    expect((await handle({ method: 'markSaved' })).value).toMatchObject({ dirty: false })
+    expect(told.splice(0)).toEqual(['save', 'written'])
+
+    // An engine built before the call has nothing to be told.
+    delete doc.saveDropped
+    await handle({ method: 'save', copy: true })
+    await handle({ method: 'saveDropped' })
+    expect(told).toEqual(['save'])
+  })
+
   it('marks the document saved only at the revision it was saved at', async () => {
     const state = fakeDocument()
     await open()

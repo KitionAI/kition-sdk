@@ -141,7 +141,7 @@ any other.
    names (moved aside by the next write); it answers `409 read-only` while another process holds
    `store.lock`.
 5. **Saved.** `markSaved` with the revision taken with the bytes, so an edit made meanwhile stays
-   unsaved.
+   unsaved. When step 3 failed, `saveDropped` instead: the engine forgets the bytes it gave.
 
 **Headless.** `file.save` makes the kit write the file with staged `storage.write` on its handle,
 with the version it read as `expected`. Then `document_data::keep` writes the comments part
