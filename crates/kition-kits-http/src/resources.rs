@@ -24,6 +24,9 @@ pub const PREFIX: &str = "/resources";
 pub enum Resource {
     /// The file, whole.
     Here(PathBuf),
+    /// The file's bytes: the folder does not have it and cannot take it, or it is one a kit's build
+    /// brought.
+    Bytes(Vec<u8>),
     /// It cannot be had now, and why.
     Unavailable(String),
     /// No kit lists it.
@@ -52,22 +55,38 @@ fn plain(kind: &str, file: &str) -> bool {
     })
 }
 
+/// A file as it is answered.
+enum Found {
+    File(std::fs::File, PathBuf, std::fs::Metadata),
+    Bytes(Vec<u8>),
+}
+
 async fn serve(State(store): State<Arc<dyn ResourceStore>>, Path((kind, file)): Path<(String, String)>, request: Request) -> Response {
     if !plain(&kind, &file) {
         return crate::editors::status(StatusCode::NOT_FOUND);
     }
+    let mime = crate::editors::content_type(file.as_ref());
     let found = tokio::task::spawn_blocking(move || match store.get(&format!("{kind}/{file}")) {
         Resource::Here(path) => {
             let opened = std::fs::File::open(&path).and_then(|file| file.metadata().map(|metadata| (file, metadata)));
-            opened.map(|(file, metadata)| Some((file, path, metadata))).map_err(|error| error.to_string())
+            opened.map(|(file, metadata)| Some(Found::File(file, path, metadata))).map_err(|error| error.to_string())
         }
+        Resource::Bytes(bytes) => Ok(Some(Found::Bytes(bytes))),
         Resource::Unavailable(why) => Err(why),
         Resource::Unlisted => Ok(None),
     })
     .await
     .unwrap_or_else(|error| Err(error.to_string()));
     match found {
-        Ok(Some((file, path, metadata))) => crate::editors::answer(request.method(), request.headers(), file, &path, &metadata, false),
+        Ok(Some(Found::File(file, path, metadata))) => crate::editors::answer(request.method(), request.headers(), file, &path, &metadata, false),
+        Ok(Some(Found::Bytes(bytes))) => {
+            let headers = [
+                (header::CONTENT_TYPE, mime),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            ];
+            (headers, bytes).into_response()
+        }
         Ok(None) => crate::editors::status(StatusCode::NOT_FOUND),
         Err(why) => {
             let mut response = (StatusCode::SERVICE_UNAVAILABLE, why).into_response();
@@ -79,7 +98,31 @@ async fn serve(State(store): State<Arc<dyn ResourceStore>>, Path((kind, file)): 
 
 #[cfg(test)]
 mod tests {
+    use http_body_util::BodyExt as _;
+    use tower::ServiceExt as _;
+
     use super::*;
+
+    /// A store that has no file on a disk, only its bytes.
+    struct Held;
+
+    impl ResourceStore for Held {
+        fn get(&self, name: &str) -> Resource {
+            Resource::Bytes(name.as_bytes().to_vec())
+        }
+    }
+
+    #[tokio::test]
+    async fn bytes_are_answered_as_a_file_that_never_changes() {
+        let name = format!("fonts/{}.ttf", "0f".repeat(32));
+        let request = http::Request::get(format!("/{name}")).body(axum::body::Body::empty()).unwrap();
+        let answer = router(Arc::new(Held)).oneshot(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.headers()[header::CONTENT_TYPE], "font/ttf");
+        assert_eq!(answer.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(answer.headers()[header::CACHE_CONTROL], "public, max-age=31536000, immutable");
+        assert_eq!(answer.into_body().collect().await.unwrap().to_bytes(), name.as_bytes());
+    }
 
     #[test]
     fn only_a_kind_with_a_hash_and_an_extension_is_looked_for() {
