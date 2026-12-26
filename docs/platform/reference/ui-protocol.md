@@ -249,7 +249,7 @@ so an agent edits the live document the person sees:
 | Method | Params | Result |
 | --- | --- | --- |
 | `ai/inspect` | `{ draft?, context?, part?, origin?, times? }` | `{ path, kit, dirty, revision, summary, details, diagnostics? }`; `diagnostics`, for an agent and only when there are any, the stored values the schema does not allow (A21a) |
-| `ai/commands` | `{ query }` | `[{ id, title, description, enabled, schema }]` |
+| `ai/commands` | `{ query, origin? }` | `[{ id, title, description, enabled, schema, shortcut?, moreShortcuts? }]` |
 | `ai/run` | `{ steps: [{ command, params, context?, as? }], save, draft?, origin?, originLabel?, form?, times? }` | `{ completed: [{ command, changed, result, as?, id? }], saved }` |
 | `ai/preview` | `{ maxSize, draft? }` | `{ png: <base64> }`, at most `maxSize` pixels on the longer side |
 | `ai/takeOutput` | `{ output, max?, draft? }` | (capability `outputs`) `{ bytes }`, an ArrayBuffer: the next chunk of a file a run answered |
@@ -297,6 +297,14 @@ absent; any other value, and `origin: "system"` with `draft: true` (the
 host's read is of the person's document, not the agent's draft), are refused
 with `-32602`. As for `ai/run`, only the host sends it, never for a model's
 or an agent's call (UI-H5).
+
+`ai/commands` with `origin: "system"` is the host's own list: every command of
+the person's editor, those the kit offers no agent too, each with `shortcut`
+(the key its menu shows, `null` for none) and `moreShortcuts` when it has more.
+A host that takes the keys a kit left alone (a shortcut of its own pressed in
+the kit's frame) reads there which keys are the kit's: a kit leaves the key of a
+command that cannot run now alone too, and the host MUST NOT take it. An
+agent's list has no keys.
 
 **An agent's times.** An agent writes and reads every time and duration as one
 JSON number of seconds; a kit stores ticks (`kdm.Tick`, 254,016,000,000 a

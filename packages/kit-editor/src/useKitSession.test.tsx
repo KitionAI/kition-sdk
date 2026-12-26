@@ -256,6 +256,24 @@ describe('useKitSession', () => {
     expect((await hostPeer.request('ai/commands', { query: '' })).map((item) => item.id)).toEqual(['layer.add'])
   })
 
+  it("answers the host's own list (`origin: 'system'`) with the person's commands and their keys, and an agent's with neither", async () => {
+    const { doc, hostPeer } = await mount({ hide: ['command:layer.new'] })
+    const agentCommands = vi.fn(async () => [{ ...command('image.crop', ['Image']), shortcut: 'Mod+K' }])
+    Object.assign(doc, { agentCommands })
+    Object.assign(doc.info, { agentFace: true })
+    // One only the person has (`agent.editorOnly`), which cannot run now, with two keys.
+    doc.commands.mockResolvedValue([command('image.crop', ['Image']), { ...command('format.alignRight', ['Format']), enabled: false, shortcut: 'Mod+R', moreShortcuts: ['Mod+Alt+R'] }, command('layer.new', ['Layer'])])
+    const own = await hostPeer.request('ai/commands', { query: '', origin: 'system' })
+    expect(own.map(({ id, enabled, shortcut, moreShortcuts }) => ({ id, enabled, shortcut, moreShortcuts }))).toEqual([
+      { id: 'image.crop', enabled: true, shortcut: null, moreShortcuts: undefined },
+      { id: 'format.alignRight', enabled: false, shortcut: 'Mod+R', moreShortcuts: ['Mod+Alt+R'] },
+    ])
+    const [offered, ...others] = await hostPeer.request('ai/commands', { query: '' })
+    expect([offered.id, others.length, 'shortcut' in offered]).toEqual(['image.crop', 0, false])
+    const refused = await hostPeer.request('ai/commands', { query: '', origin: 'agent' as 'system' }).catch((error: unknown) => error)
+    expect(refused).toMatchObject({ code: -32602 })
+  })
+
   // regressions/issue-open-summary-is-the-kits
   it("sums the document up in the engine's own words (summary), as its closed file is, and by its size without them", async () => {
     const plain = await mount()

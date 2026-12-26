@@ -1517,7 +1517,8 @@ export type HostToKit = {
    * `ai/inspect` with `origin: 'system'` is the host's own read: `details` is the person's editor state (the engine's `inspect()`), not the kit's agent face (`agentInspect()`).
    */
   'ai/inspect': [{ draft?: boolean; context?: AiStep['context']; part?: number; origin?: 'system'; times?: AiTimes }, Record<string, unknown>]
-  'ai/commands': [{ query: string }, Array<Record<string, unknown>>]
+  /** `origin: 'system'` is the host's own read: the person's commands, each with the keys that run it (`shortcut`, `moreShortcuts`), rather than those the kit offers an agent. */
+  'ai/commands': [{ query: string; origin?: 'system' }, Array<Record<string, unknown>>]
   'ai/run': [AiRunParams, AiRunResult]
   /** (2.9, capability `changes`) The KDM state's version, base64, as Kit Process Protocol's `model.version`. */
   'ai/version': [Record<string, never>, { version: string }]

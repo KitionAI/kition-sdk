@@ -1848,6 +1848,7 @@ features:
     cases:
       - sdk.ui.host-services/handshake-origin
       - sdk.ui.host-services/permissions
+      - regressions/issue-host-list-command-keys
     since: "2026-11-16"
   - id: sdk.ui.fetch-image
     title: Kits keep a pasted picture given by its web address through the host, which downloads public addresses only (Kit UI protocol section 7l)

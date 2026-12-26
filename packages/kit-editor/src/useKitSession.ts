@@ -57,8 +57,8 @@ function errorText(error: unknown) {
 export type KitEditedBy = Exclude<DocumentChangeBy, { by: 'person' }>
 
 /**
- * Whether an `ai/inspect` is the host's own read (`origin: "system"`), which answers the person's
- * editor state, rather than an agent's, which answers the kit's agent face. A malformed origin,
+ * Whether an `ai/inspect` (or `ai/commands`) is the host's own read (`origin: "system"`), which answers
+ * the person's editor state, rather than an agent's, which answers the kit's agent face. A malformed origin,
  * and the host's read of the agent's draft, are refused (`-32602`).
  */
 function readAs(params: { origin?: unknown; draft?: boolean }): boolean {
@@ -203,8 +203,8 @@ function noAgentState(command: string, step: number) {
   )
 }
 
-/** Commands whose id, title, or parameter notes hold every keyword, as Kition's runtime matches them. */
-function matching(commands: readonly KitCommand[], query: string) {
+/** Commands whose id, title, or parameter notes hold every keyword, as Kition's runtime matches them; with their `keys`, when asked. */
+function matching(commands: readonly KitCommand[], query: string, keys = false) {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
   return commands
     .filter((command) => {
@@ -218,6 +218,8 @@ function matching(commands: readonly KitCommand[], query: string) {
       enabled: command.enabled,
       mutates: command.mutates,
       schema: command.paramsSchema ?? command.schema ?? null,
+      // The keys that run it, which only the person has (the host's own list).
+      ...(keys ? { shortcut: command.shortcut, ...(command.moreShortcuts?.length ? { moreShortcuts: command.moreShortcuts } : {}) } : {}),
     }))
 }
 
@@ -590,12 +592,14 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const timed = await timedCommands(opened(), personCatalogue)
       return open.agentReply({ diagnostics: diagnosticsOut(diagnostics, (command) => timed.get(command)?.paramsSchema) })
     })
-    peer.handle('ai/commands', async ({ query }) => {
+    peer.handle('ai/commands', async (params) => {
+      // The host's own list (`origin: "system"`) is the person's, with the keys that run each
+      // command; an agent's has the commands in its forms (`agentCommands`) when the kit has an agent face.
+      const hostRead = readAs(params)
       const open = opened()
-      // The commands in the agent's forms (`agentCommands`) when the kit has an agent face.
-      const listed = agentCommands(host.ui.get(), open.info.agentFace === true ? await open.agentCommands() : await open.commands())
+      const listed = agentCommands(host.ui.get(), !hostRead && open.info.agentFace === true ? await open.agentCommands() : await open.commands())
       // A read-only document lists its editing commands as not enabled.
-      return matching(readOnly ? listed.map((command) => (refusedReadOnly(command, comments) ? { ...command, enabled: false } : command)) : listed, query)
+      return matching(readOnly ? listed.map((command) => (refusedReadOnly(command, comments) ? { ...command, enabled: false } : command)) : listed, params.query, hostRead)
     })
     /** The outputs (E16) the agent's last run on an engine answered: the next run drops them. */
     const untaken = new WeakMap<KitEngine, string[]>()

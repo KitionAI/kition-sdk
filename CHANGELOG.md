@@ -43,6 +43,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   selection. They were dropped, and the comment had no place or the person's.
 - An editor opens at a network address without HTTPS, where the browser has no Web Crypto: `sha256Hex` of
   `@kition/sdk/protocol` computes it, for attachments, comments, templates and an embed's blob store alike.
+- `ai/commands` with `origin: "system"` (`kit.ai.commands(query, { origin: 'system' })`) lists the person's commands
+  with the keys that run each, so a host knows which keys are the kit's when a command cannot run.
 
 ## 0.2.2026122615
 
