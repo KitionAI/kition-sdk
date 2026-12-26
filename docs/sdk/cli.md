@@ -100,7 +100,7 @@ own: run the installer again, or `npm install -g @kition/cli`.
 # kits
 kition kit list [--json]                  # the kits in the index and those installed
 kition kit install <kit>[@<version>]...   # install kits; --all: every kit the index has for here
-kition kit upgrade [<kit>]                # move a kit, or every kit, to its newest version
+kition kit upgrade [<kit>]                # move a kit, or every kit not pinned, to its newest version
 kition kit remove <kit>...                # remove every version of kits
 kition kit info <kit> [--json]            # a kit's versions, files, folder, protocol and tools
 kition kit add <path>                     # put a kit built or copied here into the store

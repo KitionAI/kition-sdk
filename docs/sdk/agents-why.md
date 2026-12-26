@@ -195,7 +195,7 @@ editor.on('draft', async ({ state }) => {
   const { summary, before, after } = await editor.draft.compare({ maxSize: 640 })
   showReview(summary, before, after) // created / changed / deleted objects, and PNGs of both sides
 })
-mergeButton.onclick = () => editor.draft.merge()     // one undo step, recorded as the agent's
+mergeButton.onclick = () => editor.draft.merge()     // one undo step of the person's, with the agent as its author
 discardButton.onclick = () => editor.draft.discard() // the document stays as it is
 ```
 
