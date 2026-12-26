@@ -9,7 +9,7 @@ use std::time::Duration;
 use kition_cli::home::{Home, executable_name};
 use kition_cli::host_pins::HostPins;
 use kition_cli::index::{self, Freshness, INDEX_VARIABLE, Source};
-use kition_cli::launcher::Started;
+use kition_cli::launcher::{self, Started};
 use kition_cli::store::Store;
 use kition_kit_host::{HeadlessKit, LaunchOptions};
 use serde_json::{Value, json};
@@ -236,10 +236,10 @@ fn check_desktop(home: &Home) -> Vec<Check> {
         return Vec::new();
     }
     let name = app.as_ref().map_or_else(|| "Kition Desktop".to_owned(), |app| format!("{} {}", app.host, app.version));
-    let mut checks = vec![match brought.filter(|_| entry.is_file()) {
-        Some(version) => Check::new("desktop", Status::Ok, format!("{name} brings kition {version} ({})", entry.display()), None),
-        None => {
-            let detail = format!("the kition that {name} brings is not at {}", entry.display());
+    let mut checks = vec![match (brought, launcher::desktop_problem(&home.desktop_bin())) {
+        (Some(version), None) => Check::new("desktop", Status::Ok, format!("{name} brings kition {version} ({})", entry.display()), None),
+        (_, problem) => {
+            let detail = problem.unwrap_or_else(|| format!("nothing says of which version the kition at {} is", entry.display()));
             Check::new("desktop", Status::Warn, detail, Some("open Kition, then Settings, AI apps".to_owned()))
         }
     }];

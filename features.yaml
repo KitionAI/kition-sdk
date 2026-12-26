@@ -2708,7 +2708,7 @@ features:
       - sdk.cli.host-pins/kit-commands
     since: "2026-12-26"
   - id: sdk.cli.desktop-command
-    title: "The kition that Kition Desktop put in a Kition home (desktop/bin/<version>/) uses that home whatever KITION_HOME says, and says so once when the two differ; it holds its version while it runs (desktop/bin/<version>.use), so the app deletes none that is in use, and one whose version is being deleted says to start it again; kition agent add registers the path that stays when the version changes, however kition was started, and nothing when no kition is there"
+    title: "The kition that Kition Desktop put in a Kition home (desktop/bin/<version>/) uses that home whatever KITION_HOME says, and says so once when the two differ; it holds its version while it runs (desktop/bin/<version>.use), so the app deletes none that is in use, and one whose version is being deleted says to start it again; kition agent add registers the path that stays when the version changes, however kition was started, and nothing when that path starts no kition"
     dimension: [platform, ai]
     priority: P1
     status: has
@@ -2719,6 +2719,7 @@ features:
     cases:
       - sdk.cli.desktop-command/own-home
       - sdk.cli.desktop-command/being-deleted
+      - sdk.cli.desktop-command/starts
     since: "2026-12-26"
   - id: sdk.cli.agents
     title: "kition agent add/remove/list registers kition mcp, by the running kition's absolute path (installed with npm: npm's kition command, or npx -y @kition/cli; put in the Kition home by Kition Desktop: the path there that stays when the version changes), as the MCP server kition with Claude Code and Codex through their own commands and with Cursor by merging its mcp.json through a temporary file and a rename, printing what it ran or wrote"

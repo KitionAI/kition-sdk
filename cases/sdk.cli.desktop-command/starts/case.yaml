@@ -1,0 +1,26 @@
+format: 1
+id: sdk.cli.desktop-command/starts
+feature: sdk.cli.desktop-command
+intent: >-
+  kition agent add gives an app the path that stays only when it starts a kition: on Windows
+  desktop/bin/current names a version whose program is there, elsewhere the program the path leads to may
+  be run. Otherwise the app's registration, which may work, stays as it is, and the message says to
+  open Kition. The doctor says the same. A kition that is not Kition Desktop's and whose file went is not
+  said to be Kition Desktop's.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/desktop_command.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: desktop_command, filter: a_path_that_starts_nothing_is_not_registered }
+  - cargo-test: { package: kition-cli, test: doctor, filter: doctor_names_the_kition_a_terminal_starts_beside_kition_desktop }
+  - cargo-test: { package: kition-cli, filter: "launcher::tests::" }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300

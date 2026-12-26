@@ -203,6 +203,49 @@ fn the_path_that_stays_is_registered_only_when_it_is_there() {
     assert!(ok, "{out}{err}");
 }
 
+/// The path that stays is there and starts nothing: on Windows it is a program that starts the version
+/// `current` names, elsewhere a link. The registration the app has, which works, stays.
+#[test]
+fn a_path_that_starts_nothing_is_not_registered() {
+    let scene = Scene::new();
+    let file = scene.dir.path().join(".cursor").join("mcp.json");
+    let works = json!({ "mcpServers": { "kition": { "command": "npx", "args": ["-y", "@kition/cli", "mcp"] } } }).to_string();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, &works).unwrap();
+    let add = || {
+        let mut command = scene.command(&scene.home());
+        run(command.args(["agent", "add", "cursor", "--scope", "user"]).env("HOME", scene.dir.path()).env("USERPROFILE", scene.dir.path()))
+    };
+    let refused = || {
+        let (ok, _, err) = add();
+        assert!(!ok && err.contains("does not start: open Kition"), "{err}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), works);
+    };
+    let next = scene.bin.join("2.0.0").join(name());
+    if cfg!(windows) {
+        put(&scene.entry());
+        for current in ["", "..\\1.0.0\n", "2.0.0\n"] {
+            std::fs::write(scene.bin.join("current"), current).unwrap();
+            refused();
+        }
+        put(&next);
+    } else {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{PermissionsExt, symlink};
+            std::fs::create_dir_all(next.parent().unwrap()).unwrap();
+            std::fs::write(&next, "").unwrap();
+            symlink(&next, scene.entry()).unwrap();
+            refused();
+            std::fs::set_permissions(&next, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let (ok, out, err) = add();
+    assert!(ok, "{out}{err}");
+    let config: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert!(config["mcpServers"]["kition"]["command"].as_str().unwrap().ends_with(&name()), "{config}");
+}
+
 /// Its folder is not on the PATH, and is not to be: other apps have its path.
 #[test]
 fn the_doctor_does_not_want_it_on_the_path() {

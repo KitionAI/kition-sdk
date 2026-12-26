@@ -190,6 +190,10 @@ fn doctor_names_the_kition_a_terminal_starts_beside_kition_desktop() {
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("current"), "1.0.0\n").unwrap();
     std::fs::write(bin.join("kition"), "").unwrap();
+    let (ok, report, _) = doctor(&home, &person, &path, &index);
+    let brought = check(&report, "desktop");
+    assert!(ok && brought["status"] == "warn" && brought["detail"].as_str().unwrap().contains("does not start"), "{brought}");
+    std::fs::set_permissions(bin.join("kition"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     // A kit that answers, at a version of the person's.
     let mock = workspace_binary("kition-kit-mock").expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
     let manifest: Value =

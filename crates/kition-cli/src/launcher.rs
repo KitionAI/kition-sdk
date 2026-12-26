@@ -56,6 +56,37 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Why the path that stays in `bin`, Kition Desktop's folder in a home, starts no kition, when it does
+/// not. On Windows it is a program that starts the version `current` names, elsewhere a link to one.
+pub fn desktop_problem(bin: &Path) -> Option<String> {
+    let name = executable_name("kition");
+    let entry = bin.join(&name);
+    if !entry.is_file() {
+        return Some(format!("there is no kition at {}, where Kition Desktop puts it", entry.display()));
+    }
+    let starts = if cfg!(windows) { current_is_there(bin, &name) } else { may_run(&entry) };
+    (!starts).then(|| format!("the kition at {}, where Kition Desktop puts it, does not start", entry.display()))
+}
+
+/// Whether `current` in `bin` names a version whose program, `name`, is there.
+fn current_is_there(bin: &Path, name: &str) -> bool {
+    let current = std::fs::read_to_string(bin.join("current")).unwrap_or_default();
+    semver::Version::parse(current.trim()).is_ok_and(|version| bin.join(version.to_string()).join(name).is_file())
+}
+
+/// Whether the system lets a person run the file at `path`, which on Windows it does by its name.
+fn may_run(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).is_ok_and(|file| file.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
+}
+
 impl Started {
     /// This process: `KITION_LAUNCHER` read against its own executable.
     pub fn detect() -> Result<Self, String> {
@@ -85,16 +116,15 @@ impl Started {
         }
     }
 
-    /// Why the command that starts this kition again does not work, when it does not: the path that
-    /// Kition Desktop keeps beside the versions is gone, or was never made.
+    /// Why the command that starts this kition again does not work, when it does not: its file went, or
+    /// the path that Kition Desktop keeps beside the versions starts none.
     pub fn problem(&self) -> Option<String> {
-        match self {
-            Self::Itself(exe) if !exe.is_file() => Some(format!(
-                "there is no kition at {}, where Kition Desktop puts it: open Kition, which puts it back, then run this again",
-                exe.display()
-            )),
-            _ => None,
+        let Self::Itself(exe) = self else { return None };
+        if let Some(bin) = exe.parent().filter(|bin| bin.ends_with("desktop/bin") && bin.join("current").is_file()) {
+            return desktop_problem(bin).map(|problem| format!("{problem}: open Kition, which puts it back, then run this again"));
         }
+        (!exe.is_file())
+            .then(|| format!("this kition was started from {}, which is gone: run this again with the kition there is now", exe.display()))
     }
 
     /// The command that starts this kition again (its arguments follow), as an agent is to run it:
@@ -177,6 +207,38 @@ mod tests {
             std::os::unix::fs::symlink(program("1.0.0"), &entry).unwrap();
             let real = Home::at(std::fs::canonicalize(dir.path()).unwrap()).desktop_bin().join("kition");
             assert_eq!(Started::from_launcher(None, &entry), itself(real));
+        }
+    }
+
+    #[test]
+    fn a_kition_that_is_gone_is_the_desktop_apps_only_in_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("build").join(executable_name("kition"));
+        let problem = Started::Itself(exe.clone()).problem().unwrap();
+        assert!(problem.contains("is gone") && !problem.contains("Desktop"), "{problem}");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, "").unwrap();
+        assert_eq!(Started::Itself(exe).problem(), None);
+
+        let bin = Home::at(dir.path()).desktop_bin();
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("current"), "1.0.0\n").unwrap();
+        let problem = Started::Itself(bin.join(executable_name("kition"))).problem().unwrap();
+        assert!(problem.contains("where Kition Desktop puts it") && problem.contains("open Kition"), "{problem}");
+        assert_eq!(Started::Npx { command: vec!["npx".into()] }.problem(), None);
+    }
+
+    /// What Windows' path that stays starts, looked at on every system.
+    #[test]
+    fn current_names_a_version_that_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path();
+        std::fs::create_dir_all(bin.join("1.0.0")).unwrap();
+        std::fs::write(bin.join("1.0.0").join("kition.exe"), "").unwrap();
+        assert!(!current_is_there(bin, "kition.exe"), "no file");
+        for (current, there) in [("", false), ("./1.0.0", false), ("1.0", false), ("2.0.0\n", false), ("1.0.0\r\n", true), ("1.0.0", true)] {
+            std::fs::write(bin.join("current"), current).unwrap();
+            assert_eq!(current_is_there(bin, "kition.exe"), there, "{current:?}");
         }
     }
 
