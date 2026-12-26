@@ -17,7 +17,7 @@ features:
     priority: P1
     status: has
     paths: [crates/media/**]
-    cases: [sdk.media.codecs/roundtrip, sdk.media.codecs/overflow, sdk.media.codecs/header]
+    cases: [sdk.media.codecs/roundtrip, sdk.media.codecs/overflow, sdk.media.codecs/header, regressions/issue-movie-holds-the-release]
     since: "2026-12-13"
   - id: sdk.media.music
     title: Rendering music, notes played by instruments and recordings through a stereo mix, the same however it is asked for and on every platform

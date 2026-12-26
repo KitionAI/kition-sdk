@@ -50,6 +50,13 @@ use slice::{Band, EncParams, FrameEnc, Lambdas, SliceEnc, SliceOut};
 use tables::NUM_CTX;
 use transform::QuantTables;
 
+/// The number of what the encoder writes, named in the stream's identification SEI after the
+/// encoder's name. It goes up by one in the commit that changes the bytes the encoder writes for
+/// the same pictures and settings, and for nothing else: the package's version is not in the
+/// stream, so a release alone changes no movie. `tests/output_revision.rs` holds what is written
+/// at this number.
+pub const OUTPUT_REVISION: u32 = 1;
+
 /// Encoder errors.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -844,7 +851,7 @@ impl Encoder {
             }
             if !self.sei_sent {
                 self.sei_sent = true;
-                let text = format!("kition-media-h264enc {} - Kition H.264 encoder", env!("CARGO_PKG_VERSION"));
+                let text = format!("kition-media-h264enc {OUTPUT_REVISION} - Kition H.264 encoder");
                 nals.push(nal::nal(0, NAL_SEI, &nal::sei_user_data_rbsp(&text)));
                 if self.cfg.mastering_display.is_some() || self.cfg.content_light.is_some() {
                     nals.push(nal::nal(0, NAL_SEI, &nal::sei_hdr_rbsp(self.cfg.mastering_display.as_ref(), self.cfg.content_light)));

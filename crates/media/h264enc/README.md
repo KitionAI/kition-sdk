@@ -80,6 +80,15 @@ Development tool: `cargo run --release -p kition-media-h264enc --example h264enc
 ffmpeg and reports speed, bitrate, PSNR and any encoder/decoder mismatch (`MAP=1` prints a per-MB mismatch map,
 `PERF=k` cycles k source pictures for speed runs).
 
+## What the stream says of the encoder
+
+The first picture carries an identification SEI, `kition-media-h264enc <OUTPUT_REVISION> - Kition H.264 encoder`.
+`OUTPUT_REVISION` is a number of its own, not the package's version, so the same pictures and settings give the
+same bytes from one release to the next. The commit that changes those bytes (mode decisions, rate control,
+headers, the text itself) raises it by one; a faster way to the same bytes, or a change of the API, does not.
+`tests/output_revision.rs` compares three short streams with what was written at the current number and fails
+until both are written again.
+
 ## Limitations / not yet implemented
 
 - Single reference frame per list; no B-pyramid, no weighted prediction, no interlaced/MBAFF, no 4:2:2/4:4:4 or

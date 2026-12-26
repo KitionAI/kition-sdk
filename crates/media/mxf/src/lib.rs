@@ -33,8 +33,8 @@ pub use index::{IndexEntry, IndexSegment};
 pub use klv::{Rational, Ul};
 pub use source::ByteSource;
 pub use write::{
-    CodedKind, ColorSpace, FrameInfo, MxfWriter, OpAtomPcm, PackageIds, Pattern, PictureCoding, PictureDesc, SoundDesc, StartTimecode, Timestamp,
-    Umid, WriterConfig, encode_pcm, write_opatom_pcm,
+    CodedKind, ColorSpace, FrameInfo, MxfWriter, OUTPUT_REVISION, OpAtomPcm, PackageIds, Pattern, PictureCoding, PictureDesc, SoundDesc,
+    StartTimecode, Timestamp, Umid, WriterConfig, encode_pcm, write_opatom_pcm,
 };
 
 use std::fmt;
