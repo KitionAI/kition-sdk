@@ -25,11 +25,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use kition_resources::file_hash;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::entry::{Found, Stored, read_manifest};
-use crate::hashes::file_hash;
 use crate::safety::{assert_safe, join_relative};
 use crate::{normalize_relative, now_ms};
 

@@ -562,7 +562,7 @@ fn write(
 }
 
 fn file_sha256(path: &Path) -> Option<String> {
-    kition_document_store::file_hash(path).ok().map(|(sha256, _)| sha256)
+    kition_resources::file_hash(path).ok().map(|(sha256, _)| sha256)
 }
 
 #[cfg(test)]

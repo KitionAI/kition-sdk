@@ -1325,6 +1325,7 @@ version = "0.2.2026122615"
 dependencies = [
  "hex",
  "kition-kdm",
+ "kition-resources",
  "rustix",
  "serde",
  "serde_json",

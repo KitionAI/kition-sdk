@@ -273,8 +273,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   seconds.
 - The agent of a page that embeds an editor (`agentPort`) writes and reads times in seconds, as its tools say and as
   an agent on files does. Its times were the kit's ticks.
-- A run that saves a large file no longer reads it whole four or five times for its hash: what a kit read and what a
-  save wrote is known from the bytes as they pass.
+- A run that saves a large file no longer reads it whole four or five times for its hash: what a kit read is known
+  from the bytes as they pass, and what a save wrote is read once. A hash is kept only for a file that is still in the
+  state it was read in, so a change another program makes right after a save, at the same size and with the same time,
+  is seen (`regressions/issue-same-size-and-time`).
 - Co-editing: after someone else deleted an object another person had just put in a list, that person's later moves in
   the list stay (one could be lost, and an undo could take out another item), and two objects of different types made
   under one id at once no longer stop the second editor.

@@ -1,6 +1,7 @@
-//! How often a run on a file reads it whole for its hash. The history of versions, the check of a
-//! failed save, the comments beside the file and the store's record of it all ask what the file holds:
-//! what its kit read and what a save wrote is known from the bytes as they passed.
+//! How often a run on a file reads it whole for its hash. The version its kit is given, the history of
+//! versions, the check of a failed save, the comments beside the file and the store's record of it all ask
+//! what the file holds, through one function (`kition_resources::file_hash`), which counts its reads. What
+//! the kit read is known from the bytes as they passed, and what a save wrote is read once.
 //!
 //! The count is the process's, so this is the only test here. The kit is the mock through a shell
 //! script, so it runs on Unix.
@@ -8,8 +9,9 @@
 
 use std::os::unix::fs::PermissionsExt;
 
-use kition_document_store::{DocumentStore, files_hashed};
+use kition_document_store::DocumentStore;
 use kition_kits::{KitDefinition, KitManager};
+use kition_resources::files_hashed;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -19,7 +21,7 @@ mod binary;
 const FILE: &str = "Plan.example";
 
 #[tokio::test]
-async fn a_run_that_saves_reads_the_file_for_its_hash_once_at_most() {
+async fn a_run_that_saves_reads_the_file_for_its_hash_once() {
     let mut manifest: Value = serde_json::from_str(include_str!("support/example.json")).unwrap();
     manifest["collaboration"] = json!({ "comments": { "home": [".example"] } });
     let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
@@ -31,7 +33,11 @@ async fn a_run_that_saves_reads_the_file_for_its_hash_once_at_most() {
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(workspace.path()).unwrap();
-    std::fs::write(root.join(FILE), "plan").unwrap();
+    // Of many chunks, and large enough to be read once only.
+    let text = "0123456789abcde\n".repeat((1 << 16) + 100);
+    std::fs::write(root.join(FILE), &text).unwrap();
+    // A hash is kept of a file that is older than a tick of the system's clock.
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     let kits = KitManager::new(Some(root.clone()), vec![(kit, Some(executable))]);
 
     let run = async |text: &str| {
@@ -50,14 +56,14 @@ async fn a_run_that_saves_reads_the_file_for_its_hash_once_at_most() {
         (comments["file"]["sha256"].clone(), json!(hex::encode(Sha256::digest(std::fs::read(root.join(FILE)).unwrap()))))
     };
 
-    // The person's own file is kept before the first save, and its copy is read back.
-    assert_eq!(run(" one").await, 1);
+    // The person's own file is kept before the first save, and its copy is read back; and the save's.
+    assert_eq!(run(" one").await, 2);
     let (stored, there) = recorded();
     assert_eq!(stored, there);
     // From then on the file is Kition's.
-    assert_eq!(run(" two").await, 0);
+    assert_eq!(run(" two").await, 1);
     let (stored, there) = recorded();
     assert_eq!(stored, there);
-    assert_eq!(std::fs::read_to_string(root.join(FILE)).unwrap(), "plan one two");
+    assert_eq!(std::fs::read_to_string(root.join(FILE)).unwrap(), text + " one two");
     kits.shutdown().await;
 }

@@ -23,10 +23,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use kition_resources::file_hash;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::hashes::file_hash;
 use crate::lock::FileLock;
 use crate::safety::{assert_safe, invalid, read_confined, sync_directory, write_atomically};
 use crate::{damaged, file_stamp, now_ms};

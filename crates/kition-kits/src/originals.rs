@@ -7,8 +7,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, Once, PoisonError};
 
-use kition_document_store::{DocumentStore, Originals, file_stamp, remember_hash};
-use kition_kit_host::files::{Commits, Wrote};
+use kition_document_store::{DocumentStore, Originals, file_stamp};
+use kition_kit_host::files::Commits;
 
 /// The originals of one workspace's files.
 pub(crate) struct Keeper {
@@ -60,15 +60,13 @@ impl Commits for Keeper {
         }
     }
 
-    fn replaced(&self, file: &Path, wrote: &Wrote) {
-        remember_hash(file, &wrote.file, &wrote.sha256);
+    fn replaced(&self, file: &Path) {
         if let Err(error) = self.of(file).and_then(|originals| originals.map_or(Ok(()), |originals| originals.written(file))) {
             eprintln!("[kition] {} was saved, and not recorded as Kition's own: {error}", file.display());
         }
     }
 
-    fn made(&self, file: &Path, wrote: &Wrote) {
-        remember_hash(file, &wrote.file, &wrote.sha256);
+    fn made(&self, file: &Path) {
         if let Some(stamp) = stamp(file) {
             self.made.lock().unwrap_or_else(PoisonError::into_inner).insert(file.to_path_buf(), stamp);
         }

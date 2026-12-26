@@ -164,7 +164,7 @@ kition-cli ──► kition-kits-http ──► kition-kits ──► kition-kit
     │               │                   │  │  │                └─(feature session)──────────────────► kition-kdm
     │               │                   │  │  └──► kition-office-core ──► kition-kdm
     │               │                   │  └─────► kition-package ──► kition-kdm
-    │               ├──► kition-document-store ──► kition-kdm
+    │               ├──► kition-document-store ──► kition-kdm, kition-resources
     │               └──► kition-http-guard
     ├──► kition-kit-host ──► kition-kit-process-protocol
     ├──► kition-resources

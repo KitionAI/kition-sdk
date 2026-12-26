@@ -954,7 +954,7 @@ impl KitManager {
         if let Some((_, Some(content))) = self.document_now(path).await {
             return Some(content.sha256);
         }
-        kition_document_store::file_hash(&self.resolve(path).ok()?).ok().map(|(sha256, _)| sha256)
+        kition_resources::file_hash(&self.resolve(path).ok()?).ok().map(|(sha256, _)| sha256)
     }
 
     /// The document file `path` as its running kit has it now ([`kition_kit_host::kit_files::KitFiles::document_now`]).
@@ -2444,8 +2444,7 @@ impl KitManager {
             return Err(changed());
         };
         if let Some(commits) = commits {
-            let wrote = kition_kit_host::files::Wrote { file: written.clone(), sha256: crate::drafts::sha256(bytes) };
-            if new { commits.made(&target, &wrote) } else { commits.replaced(&target, &wrote) }
+            if new { commits.made(&target) } else { commits.replaced(&target) }
         }
         Ok(written)
     }

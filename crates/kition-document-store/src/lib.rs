@@ -60,7 +60,6 @@
 
 mod blobs;
 mod entry;
-mod hashes;
 mod history;
 pub mod lock;
 mod migrate;
@@ -80,9 +79,6 @@ use sha2::{Digest, Sha256};
 
 pub use blobs::BlobRecord;
 pub use entry::{Entry, FORMAT as MANIFEST_FORMAT, Generation, Write, Written};
-#[doc(hidden)]
-pub use hashes::files_hashed;
-pub use hashes::{file_hash, remember_hash};
 pub use history::{
     CHECKPOINT_NOT_FOUND, CHECKPOINT_READ_ONLY, CHECKPOINT_TOO_LONG, Checkpoint, CheckpointInput, Edit, HISTORY_FORMAT, KIT_ORIGIN, MAX_CHECKPOINTS,
     MAX_LABELLED_CHECKPOINTS, Page,
