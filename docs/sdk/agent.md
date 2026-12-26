@@ -168,8 +168,8 @@ Each kit whose executable is set adds its tools (prefix = the kit, such as `note
 
 | Tool | Does |
 | --- | --- |
-| `<prefix>_inspect` | the document as JSON, with a rendered preview with `preview: true`; `target` is the part to list and, for a kit with a render command (`agent.render`), the view drawn (`{ time }`, `{ range, frames }`, `{ sequence }`, …), and `preview` in the answer says what the picture shows |
-| `<prefix>_commands` | search the kit's commands by keywords |
+| `<prefix>_inspect` | the document as JSON, with a rendered preview with `preview: true`; all an agent needs to write in it, in one answer (**One read, then one run**, below); `target` is the part to list and, for a kit with a render command (`agent.render`), the view drawn (`{ time }`, `{ range, frames }`, `{ sequence }`, …), and `preview` in the answer says what the picture shows |
+| `<prefix>_commands` | search the kit's commands by keywords; phrases between commas are each a search of their own, and several command ids are each answered in full, so one call asks for all a task needs |
 | `<prefix>_run` | run command steps in order, then save (`{ path, target?, steps: [{ command, params?, on?, at?, as? }] }`: `on` the ids a step acts on, `at` `{ part? }` the part it acts in (a time is the command's own parameter, in seconds; `at.time` is refused), `as` a name a later step of the run writes as `"$name"` for the object this step creates; the kit's selection and current part are put back after the call; `preview: true` with `view` draws the after-picture at that view through the kit's render command) |
 | `<prefix>_query`, `<prefix>_batch` | read and edit objects through the object model (`_batch` only for a kit that declares `agent.batch`; an agent's call of it is refused otherwise, `unsupported`) |
 | `<prefix>_draft_ready`, `<prefix>_draft_reopen` | drafts a person reviews; `{ path, state, version }` |
@@ -192,13 +192,41 @@ open editor answered (`live: true`) the same members are under `document` (`docu
 agent's step, and always false for a host's system call, which has no undo. What the person can
 undo in the editor is not told.
 
+**One read, then one run.** An inspection without a `target` answers all an agent needs to write in the
+document, in the form the commands take, so that filling in a template or changing a file is one
+read and one run:
+
+- **Every place words go**, by its id or its address, with the words there now: a document's
+  paragraphs, table cells, headers and footers (`content.paragraphs`, …), a workbook's cells and
+  formulas (`content.rows`, `content.formulas`, and the other sheets in `content.otherSheets`), a
+  presentation's shapes, tables, charts and notes (`details.slides[].shapes`).
+- **How it looks**, listed once in `formats` and named from there (`"format": "f3"`): what is in
+  effect, in the members the kit's formatting commands take, without those at their default.
+- **What limits a write:** the named fields, the cells a protected sheet takes (`unlocked`), what a
+  protected document takes (`protection`), and what each layout holds (`placeholders`).
+
+A value reads as it is written: a cell's date is `"2027-04-18"`, a formula begins with `=`. A kit gives
+this as `content` of its `file.inspect {"text": true}`, which takes the `sheet` and `range` of a target, or
+where its `details` already list the objects, there. What is too long for one answer is cut at a whole
+paragraph, row or slide, and the answer says how to read the rest (`more`, `shapeCount`). A document says which
+paragraphs each page holds (`content.pages`), so a `target` of `page:3` lists that page's alone. Keep the whole
+answer, counted in the bytes of its JSON, at about 42,000: a client puts a longer one in a file, and the
+agent then reads it piece by piece. Leave out a value that is the default, and say in the guide what the
+default is.
+
+The writes match the read: new words take the look of the words they replace, and a whole table or
+range is written in one step (`range.setValues`, `drawing.text {ids, cells}`), new rows of a table with their
+words in the look of the row beside them (`table.insertRowBelow {id, row, cells}`).
+
 **Long answers.** A step's `result` over 8,000 characters is cut: the longest list keeps its first
 items and the step's entry says so in `truncated` (`path`, `shown`, `total`, `hint`). What a page
 says of its end (`next`, `nextOffset`, `to`, `returned`) is left out of a page that was cut, since
 to go on from there would skip the items cut off; the hint gives the `limit` that fits.
 
 **When a run fails.** The first failing step stops the run, and the steps before it are taken back
-([`KitAgent` Recover](../platform/sets/agent.md#6-recover)). The error's output says only what was
+([`KitAgent` Recover](../platform/sets/agent.md#6-recover)). `alsoWrong` lists the later steps that
+are wrong too (`index`, `message`; at most 8), so that one more call corrects them all; a step on an
+object a failing step was to make or change is not judged. The error's output says only what was
 verified: `rolledBack` lists them when the document is as it was before the call (its changes since
 then a valid, empty change set, or a clean document back over its unchanged file) or was closed
 without saving (`closed: true`); `completed` lists them when they are known to stay, unsaved; when
