@@ -348,7 +348,7 @@ fn note_request(method: &str, params: &Value) {
 }
 
 /// Whether this request fails, once: the file `KITION_KIT_MOCK_FAILS_AT` names holds a method and how
-/// many more of its requests are answered first (`commands.list 1`), and goes when one has failed.
+/// many more of its requests are answered first (`command.list 1`), and goes when one has failed.
 fn told_to_fail(method: &str) -> bool {
     static FAILS_AT: LazyLock<Option<std::ffi::OsString>> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_FAILS_AT"));
     let Some(file) = FAILS_AT.as_ref() else { return false };
