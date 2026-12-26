@@ -82,7 +82,7 @@ it if your language likes them.
 | `documents.changedOnDisk` | `path` | `{}`; tell the kits a file changed outside them: a clean document is read again, one with unsaved edits gets `conflict: true` |
 | `documents.close` | `kit`, `documentId`, optional `discardChanges` | `{}` |
 | `documents.preview` | `kit`, `documentId`, optional `maxSize` | `{ mimeType, data }`, a base64 PNG |
-| `documents.check` | `kit`, `documentId` | `{ diagnostics }` |
+| `documents.check` | `kit`, `documentId` | `{ diagnostics }`, every one the kit found |
 | `command.list` | `kit`, optional `documentId`, optional `query` | `{ commands }` |
 | `command.execute` | `kit`, `documentId`, `command`, `params`, `origin` (`user`, `agent` or `system`), optional `originLabel` | `{ changed, result, document }` |
 | `model.describe`, `model.batch` | `kit`, `documentId`, and the batch | as in the [object model](../platform/reference/object-model.md) |

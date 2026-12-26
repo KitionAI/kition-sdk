@@ -1164,12 +1164,20 @@
       "writes": true
     },
     "<prefix>_check": {
-      "description": "Check a document in <Kit>: lists what the kit finds wrong with it (broken references, overflowing text, formula errors), each with a stable `code`, a `severity` (error, warning, info), its `target` (object id, slide, page, sheet, cell), a message, and sometimes a `fix` command for <prefix>_run. Call it after editing and fix the errors it reports. Changes nothing.",
+      "description": "Check a document in <Kit>: lists what the kit finds wrong with it (broken references, overflowing text, formula errors), each with a stable `code`, a `severity` (error, warning, info), its `target` (object id, slide, page, sheet, cell), a message, and sometimes a `fix` command for <prefix>_run. Lists the first 10 of each code and counts the others (`truncated`); `code` lists one code whole. Call it after editing and fix the errors it reports. Changes nothing.",
       "input": {
         "additionalProperties": false,
         "properties": {
           "basis": {
             "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they, or an earlier call on this connection after that revision, deleted, moved or changed is refused with `conflict` and runs nothing.",
+            "type": "string"
+          },
+          "code": {
+            "description": "List every diagnostic of this code alone, a page at a time.",
+            "type": "string"
+          },
+          "cursor": {
+            "description": "With `code`: the `next` of the previous page.",
             "type": "string"
           },
           "draft": {
@@ -1189,7 +1197,7 @@
       "output": {
         "properties": {
           "diagnostics": {
-            "description": "Errors first.",
+            "description": "Errors first; the first 10 of each code, fewer when they are long.",
             "items": {
               "$ref": "#/$defs/diagnostic"
             },
@@ -1223,6 +1231,22 @@
           "live": {
             "description": "Edited or read in the file's open editor.",
             "type": "boolean"
+          },
+          "next": {
+            "description": "With `code`: the `cursor` of the next page, while there is one.",
+            "type": "string"
+          },
+          "total": {
+            "description": "With `code`: how many there are of it.",
+            "type": "integer"
+          },
+          "truncated": {
+            "additionalProperties": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "description": "How many of each code were left out.",
+            "type": "object"
           }
         },
         "required": [
