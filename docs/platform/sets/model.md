@@ -861,10 +861,12 @@ format (`Format { media_type, name, kit, product, not_ours, too_new }`,
 `Format::read`, `Format::write`, `Format::is_container`).
 
 A self-contained file's assets are usually far larger than its content. A kit
-that writes such files saves with `Format::write_over`, which is given the
-file as it is now (the bytes the document was opened from or last saved to):
-an asset it holds is copied as it is packed there, and only a new one is
-compressed. The file is the one `Format::write` writes.
+that writes such files saves with `Format::write_over`, which is given what
+the last save wrote while the document is open (`Written`): an asset in it is
+copied as it is packed there, and only a new one is compressed. The file is the
+one `Format::write` writes. Nothing is copied from a file that was read, since
+it does not say how its entries were packed: the first save after an open
+compresses every asset.
 
 A copy sent to someone else is a **package**: the document file with the
 assets it references (the asset standard's package). It is not part of this

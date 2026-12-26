@@ -11,10 +11,10 @@ thread_local! {
 }
 
 /// What `write` makes, with the names of the entries it compressed.
-fn compressed_by(write: impl FnOnce() -> Vec<u8>) -> (Vec<u8>, Vec<String>) {
+fn compressed_by<T>(write: impl FnOnce() -> T) -> (T, Vec<String>) {
     COMPRESSED.take();
-    let bytes = write();
-    (bytes, COMPRESSED.take())
+    let written = write();
+    (written, COMPRESSED.take())
 }
 
 /// The formats of the kits that write a Kition document file today, with their own error codes.
@@ -345,95 +345,116 @@ fn asset(n: u8) -> String {
     format!("{ASSETS}{}", format!("{n:02x}").repeat(32))
 }
 
-/// The packed bytes and the compression of one entry, as the file holds them.
-fn packed(file: &[u8], name: &str) -> (Vec<u8>, zip::CompressionMethod) {
-    let mut zip = zip::ZipArchive::new(Cursor::new(file)).unwrap();
-    let mut raw = Vec::new();
-    let index = zip.index_for_name_raw(name.as_bytes()).unwrap();
-    let mut entry = zip.by_index_raw(index).unwrap();
-    entry.read_to_end(&mut raw).unwrap();
-    (raw, entry.compression())
-}
-
-/// A save of a document that carries recordings compresses the ones its file does not hold yet and
-/// no other, however many and however large they are.
-#[test]
-fn an_asset_the_file_holds_is_not_compressed_again() {
-    for f in FORMATS {
-        let mut document = Container { extra: (1..=3).map(|n| (asset(n), recording(n.into(), 100_000))).collect(), ..sample() };
-        let (first, all) = compressed_by(|| f.write(&document).unwrap());
-        assert_eq!(all, [asset(1), asset(2), asset(3)], "a new file");
-
-        document.content = b"another title".to_vec();
-        let (second, none) = compressed_by(|| f.write_over(&document, &first).unwrap());
-        assert_eq!(none, Vec::<String>::new(), "only the title changed");
-        assert_eq!(second, f.write(&document).unwrap(), "the same bytes as a file written new");
-        assert_eq!(f.read(&second).unwrap().extra, document.extra);
-
-        document.extra.remove(0);
-        document.extra.push((asset(4), recording(4, 100_000)));
-        document.extra.push(("later/notes.txt".into(), b"notes".to_vec()));
-        let (third, added) = compressed_by(|| f.write_over(&document, &second).unwrap());
-        assert_eq!(added, [asset(4), "later/notes.txt".to_owned()], "one recording is gone and one is new");
-        assert_eq!(third, f.write(&document).unwrap());
-    }
-}
-
-/// The packed bytes come from the file as they are there, also when this build would pack them
-/// differently: a stored asset stays stored, and an unchanged file is the same bytes again.
-#[test]
-fn a_held_asset_is_carried_over_as_it_is_packed() {
-    let f = FORMATS[3];
-    let sound = recording(7, 60_000);
+/// A file of `f` with these assets, each packed with its own options, as another program or another
+/// build may write one.
+fn packed_elsewhere(f: &Format, assets: &[(String, Vec<u8>, zip::write::SimpleFileOptions)]) -> Vec<u8> {
     let mut out = Cursor::new(Vec::new());
     {
         let mut zip = zip::ZipWriter::new(&mut out);
         let entry = zip::write::SimpleFileOptions::default().last_modified_time(zip::DateTime::default()).system(zip::System::Unix);
-        let stored = entry.compression_method(zip::CompressionMethod::Stored);
-        let best = entry.compression_method(zip::CompressionMethod::Deflated).compression_level(Some(1));
-        for (name, bytes, options) in [
-            (MIMETYPE.to_owned(), f.media_type.as_bytes().to_vec(), stored),
-            (META.to_owned(), meta_json(&f), best),
-            (CONTENT.to_owned(), b"content".to_vec(), best),
-            (asset(1), sound.clone(), stored),
-            (asset(2), sound.clone(), best),
-        ] {
-            zip.start_file(name, options).unwrap();
-            zip.write_all(&bytes).unwrap();
+        zip.start_file(MIMETYPE, entry.compression_method(zip::CompressionMethod::Stored)).unwrap();
+        zip.write_all(f.media_type.as_bytes()).unwrap();
+        zip.start_file(META, entry).unwrap();
+        zip.write_all(&meta_json(f)).unwrap();
+        zip.start_file(CONTENT, entry).unwrap();
+        zip.write_all(b"content").unwrap();
+        for (name, bytes, options) in assets {
+            zip.start_file(name.as_str(), options.last_modified_time(zip::DateTime::default()).system(zip::System::Unix)).unwrap();
+            zip.write_all(bytes).unwrap();
         }
         zip.finish().unwrap();
     }
-    let file = out.into_inner();
-    let document = f.read(&file).unwrap();
-    let saved = f.write_over(&document, &file).unwrap();
-    for name in [asset(1), asset(2)] {
-        assert_eq!(packed(&saved, &name), packed(&file, &name));
-        assert_eq!(f.read(&saved).unwrap().extra, document.extra);
-    }
-    assert_ne!(packed(&saved, &asset(2)).0, packed(&f.write(&document).unwrap(), &asset(2)).0, "a level this build does not use");
-    assert_eq!(f.write_over(&document, &saved).unwrap(), saved);
+    out.into_inner()
 }
 
-/// What a file holds under an asset's name counts only while it is that asset's content, and a file
-/// that does not read carries nothing over: the document is written whole all the same.
+/// While a document is open, a save compresses the assets the last save did not write and no other,
+/// however many and however large they are.
 #[test]
-fn a_previous_file_that_holds_something_else_carries_nothing_over() {
+fn an_asset_the_last_save_wrote_is_not_compressed_again() {
+    for f in FORMATS {
+        let mut document = Container { extra: (1..=3).map(|n| (asset(n), recording(n.into(), 100_000))).collect(), ..sample() };
+        let (first, all) = compressed_by(|| f.write_over(&document, None).unwrap());
+        assert_eq!(all, [asset(1), asset(2), asset(3)], "the first save");
+        assert_eq!(first.bytes(), f.write(&document).unwrap(), "the same bytes as a file written new");
+
+        document.content = b"another title".to_vec();
+        let (second, none) = compressed_by(|| f.write_over(&document, Some(&first)).unwrap());
+        assert_eq!(none, Vec::<String>::new(), "only the title changed");
+        assert_eq!(second.bytes(), f.write(&document).unwrap(), "the same bytes as a file written new");
+        assert_eq!(f.read(second.bytes()).unwrap().extra, document.extra);
+
+        document.extra.remove(0);
+        document.extra.push((asset(4), recording(4, 100_000)));
+        document.extra.push(("later/notes.txt".into(), b"notes".to_vec()));
+        let (third, added) = compressed_by(|| f.write_over(&document, Some(&second)).unwrap());
+        assert_eq!(added, [asset(4), "later/notes.txt".to_owned()], "one recording is gone and one is new");
+        assert_eq!(third.into_bytes(), f.write(&document).unwrap());
+    }
+}
+
+/// The same document is the same bytes whatever file it was read from: an asset another program or
+/// an older build packed in its own way is packed anew by the first save, and only by that one.
+#[test]
+fn a_document_is_the_same_bytes_whatever_file_it_came_from() {
+    let f = FORMATS[3];
+    let assets = [(asset(1), recording(7, 60_000)), (asset(2), recording(8, 60_000))];
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let deflated =
+        |level: i64| zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).compression_level(Some(level));
+    let [one, two] = assets.clone();
+    let files = [(stored, stored), (deflated(1), deflated(9)), (deflated(6), stored)]
+        .map(|(a, b)| packed_elsewhere(&f, &[(one.0.clone(), one.1.clone(), a), (two.0.clone(), two.1.clone(), b)]));
+    let whole = f.write(&f.read(&files[0]).unwrap()).unwrap();
+    for file in &files {
+        let document = f.read(file).unwrap();
+        assert_eq!(document.extra, assets);
+        let (first, packed) = compressed_by(|| f.write_over(&document, None).unwrap());
+        assert_eq!(packed, [asset(1), asset(2)], "how a file read was packed is not known");
+        assert_eq!(first.bytes(), whole);
+        let (second, packed) = compressed_by(|| f.write_over(&document, Some(&first)).unwrap());
+        assert_eq!(packed, Vec::<String>::new(), "the save after it");
+        assert_eq!(second.bytes(), whole);
+    }
+}
+
+/// A file that is damaged on disk while the document is open is whole again after the next save: no
+/// packed byte comes from a file that this build did not write itself.
+#[test]
+fn a_damaged_packed_byte_is_not_carried_into_the_next_file() {
+    let f = FORMATS[0];
+    let document = Container { extra: vec![(asset(1), recording(1, 50_000)), (asset(2), recording(2, 50_000))], ..sample() };
+    let saved = f.write_over(&document, None).unwrap();
+    let mut on_disk = saved.bytes().to_vec();
+    let (start, len) = {
+        let mut zip = zip::ZipArchive::new(Cursor::new(saved.bytes())).unwrap();
+        let index = zip.index_for_name_raw(asset(1).as_bytes()).unwrap();
+        let entry = zip.by_index_raw(index).unwrap();
+        (usize::try_from(entry.data_start().unwrap()).unwrap(), usize::try_from(entry.compressed_size()).unwrap())
+    };
+    // One packed byte: the directory, the size and the CRC-32 of the entry say what they said.
+    on_disk[start + len / 2] ^= 0x10;
+    assert!(damaged(f.read(&on_disk)), "the damaged file does not open");
+    let next = f.write_over(&document, Some(&saved)).unwrap();
+    assert_eq!(f.read(next.bytes()).unwrap().extra, document.extra, "the next file does");
+    assert_eq!(next.bytes(), f.write(&document).unwrap());
+}
+
+/// What the last save wrote under an asset's name counts only while it is that asset's content.
+#[test]
+fn another_content_under_an_assets_name_is_packed_anew() {
     let f = FORMATS[0];
     let document = Container { extra: vec![(asset(1), recording(1, 50_000))], ..sample() };
-    let whole = f.write(&document).unwrap();
-    // The same name and the same length, one byte wrong.
+    // The same name and the same length, one byte wrong; and another length.
     let mut wrong = document.clone();
     wrong.extra[0].1[100] ^= 1;
-    let damaged_copy = f.write(&wrong).unwrap();
-    for (previous, why) in [
-        (&damaged_copy[..], "a damaged copy of the asset"),
-        (&whole[..whole.len() / 2], "half a file"),
-        (&b"not a zip"[..], "no archive"),
-        (&[], "no file"),
-    ] {
-        let (written, compressed) = compressed_by(|| f.write_over(&document, previous).unwrap());
+    let mut short = document.clone();
+    short.extra[0].1.truncate(49_999);
+    let none = Container { extra: Vec::new(), ..sample() };
+    for (last, why) in [(&wrong, "a damaged copy of the asset"), (&short, "a cut copy of the asset"), (&none, "no asset")] {
+        let last = f.write_over(last, None).unwrap();
+        let (written, compressed) = compressed_by(|| f.write_over(&document, Some(&last)).unwrap());
         assert_eq!(compressed, [asset(1)], "{why}");
-        assert_eq!(written, whole, "{why}");
+        assert_eq!(written.bytes(), f.write(&document).unwrap(), "{why}");
     }
 }
 
