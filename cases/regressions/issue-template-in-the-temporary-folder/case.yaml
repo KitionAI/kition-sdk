@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-template-in-the-temporary-folder
+feature: sdk.security.kit-launch-environment
+intent: >-
+  A new document from a template with both files under /tmp found no place for the kit's own files
+  outside the folder the two share, and was not made. Kition's home is that place then.
+layer: gate
+dimension: platform
+source: { kind: probe, from: review before the launch 2026-12-26, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit-host, filter: a_callers_own_base_is_for_a_workspace_that_holds_every_default_one }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 600

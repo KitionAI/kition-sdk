@@ -18,7 +18,7 @@ use kition_cli::home::Home;
 use kition_cli::resources::Resources;
 use kition_cli::store::Store;
 use kition_kit_host::protocol::template::{TemplateComments, TemplateProperties};
-use kition_kit_host::{HeadlessKit, KitResources, LaunchOptions, TemplateOptions};
+use kition_kit_host::{HeadlessKit, KitHome, KitResources, LaunchOptions, TemplateOptions};
 
 use super::{Args, help};
 
@@ -170,6 +170,7 @@ fn make(executable: &Path, home: &Home, request: &Request) -> Result<String, Str
     let workspace = common_folder(&paths).ok_or("the template and the new file have no folder in common")?;
     let mut options = LaunchOptions::new(executable);
     options.workspace = Some(workspace.clone());
+    options.private_base = KitHome::base_beside(&workspace, home.root().join("run"));
     options.ready_timeout = KIT_TIMEOUT;
     options.initialize_timeout = KIT_TIMEOUT;
     let resources = Resources::new(home, kition_resources::registry::configured());
