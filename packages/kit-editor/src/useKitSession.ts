@@ -445,17 +445,31 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     agentRuns.current = next.then(ended, ended)
     return next
   }, [])
+  /** The saves nobody asked for, one write at a time: the last one queued. */
+  const autosaves = useRef<Promise<unknown>>(Promise.resolve())
+  /** Saves what is still unsaved once such a save under way is done; `began` hears that it looks now. */
+  const saveUnsaved = useCallback((began?: () => void): Promise<boolean> => {
+    const next = autosaves.current.then(async () => {
+      began?.()
+      return latest.current.doc?.info.dirty ? latest.current.save({ auto: true }) : latest.current.dataUnkept !== true
+    })
+    autosaves.current = next.catch(() => undefined)
+    return next
+  }, [])
+  /** The one that waits to begin, for all who ask until it does. */
+  const waitingSave = useRef<Promise<boolean> | null>(null)
   /**
    * The document's save. One nobody asked for (`auto`) takes its turn among the agent's runs, so the
    * file never holds part of a run that is taken back after: it saves what is there once the run
    * ended, when an edit is still unsaved. A run under way for `AUTOSAVE_HOLD_MS` holds it no more:
-   * it saves what is there, and again in its turn when that left an edit unsaved. A save the person
-   * asked for is made at once.
+   * it saves what is there, and again in its turn when that left an edit unsaved. One of them waits
+   * and one writes, however often they are asked for. A save the person asked for is made at once.
    */
   const save = useCallback<typeof session.save>(async (options) => {
     if (!options?.auto) return latest.current.save(options)
-    const unsaved = async () => (latest.current.doc?.info.dirty ? latest.current.save(options) : latest.current.dataUnkept !== true)
-    return new Promise((resolve, reject) => {
+    if (waitingSave.current) return waitingSave.current
+    const waiting: Promise<boolean> = new Promise((resolve, reject) => {
+      const unsaved = () => saveUnsaved(() => void (waitingSave.current === waiting && (waitingSave.current = null)))
       let timer: ReturnType<typeof setTimeout> | undefined
       const wait = () => {
         const left = (runBegan.current ?? Date.now()) + AUTOSAVE_HOLD_MS - Date.now()
@@ -468,7 +482,9 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       }).then(resolve, reject)
       wait()
     })
-  }, [oneAgentRun])
+    waitingSave.current = waiting
+    return waiting
+  }, [oneAgentRun, saveUnsaved])
   /** Who the `ai/run` or draft merge under way runs as. */
   const running = useRef<KitEditedBy | null>(null)
   /** Who made the change that left the document at `revision`, until the person edits again. */
@@ -840,7 +856,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       let kept = latest.current.dataUnkept !== true
       if (save && saveAllowed && open.info.dirty) {
         try {
-          kept = (await latest.current.save({ auto: true })) !== false
+          kept = (await saveUnsaved()) !== false
         } catch (error) {
           throw await unsavedRun(open, completed, error, track, place, by)
         }
@@ -1259,7 +1275,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       stopFileChanged()
       stopHeld()
     }
-  }, [comments, declaredComments, edited, edits, host, manifest.kitId, menusFor, oneAgentRun, path, readOnly, run, skipUnchanged, strings])
+  }, [comments, declaredComments, edited, edits, host, manifest.kitId, menusFor, oneAgentRun, path, readOnly, run, saveUnsaved, skipUnchanged, strings])
 
   const personRun = useCallback<typeof run>((command, ...args) => {
     if (withheldCommand(command, host.permissions)) return Promise.reject(notAllowed(command))

@@ -1613,6 +1613,50 @@ describe('useKitSession', () => {
       }
     })
 
+    it('writes one at a time, and one waits, however many were asked for while a run hung', async () => {
+      const { hostPeer, order, release, autosave, session, doc } = await waiting(false)
+      let writing = 0
+      const files: number[] = []
+      const written: Array<() => void> = []
+      session.save.mockImplementation(async () => {
+        writing += 1
+        files.push(writing)
+        await new Promise<void>((resolve) => written.push(resolve))
+        writing -= 1
+        doc.info.dirty = false
+      })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      try {
+        const run = hostPeer.request('ai/run', { steps: [{ command: 'layer.new' }, { command: 'image.crop' }], save: true })
+        await vi.waitFor(() => expect(order).toEqual(['layer.new', 'image.crop']))
+        const asked: Array<Promise<unknown>> = []
+        for (let edits = 0; edits < 3; edits += 1) {
+          asked.push(autosave())
+          await act(async () => void (await vi.advanceTimersByTimeAsync(5000)))
+        }
+        await act(async () => void (await vi.advanceTimersByTimeAsync(AUTOSAVE_HOLD_MS)))
+        expect(files).toEqual([1])
+        // Asked for while the file is being written: one more, after it. The run's own save is no second beside it.
+        asked.push(autosave(), autosave())
+        release()
+        await act(async () => void (await vi.advanceTimersByTimeAsync(5000)))
+        expect(files).toEqual([1])
+        written.shift()!()
+        await act(async () => void (await vi.advanceTimersByTimeAsync(0)))
+        // What was edited meanwhile: once more, for all who asked.
+        doc.info.dirty = true
+        asked.push(autosave(), autosave())
+        await act(async () => void (await vi.advanceTimersByTimeAsync(0)))
+        expect(files).toEqual([1, 1])
+        written.shift()!()
+        await act(async () => void (await Promise.all([run, ...asked])))
+        expect(files).toEqual([1, 1])
+        expect(doc.info.dirty).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('starts no run while such a save is taking the document, and holds no save the person asked for', async () => {
       const { hostPeer, order, saved, release, autosave, session, kit, doc } = await waiting(false)
       let written: () => void = () => undefined
