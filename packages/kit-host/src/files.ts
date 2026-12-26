@@ -256,6 +256,8 @@ type Grant = KitFileGrant & {
   staging: KitFileStaging | null
   staged: number
   written: number
+  /** The last chunk sent for this file, which the next one waits for. */
+  writing?: Promise<unknown>
   /** A `replace` commit's expected version, set by the final chunk. */
   expected: string | null
 }
@@ -463,7 +465,15 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
     return { files }
   }
 
-  const write = async (params: KitFilesWriteParams): Promise<{ version?: string }> => {
+  /** One chunk of a file after another: of two sent at once, the second is checked against what the first staged. */
+  const write = (params: KitFilesWriteParams): Promise<{ version?: string }> => {
+    const grant = typeof params?.handle === 'string' ? table.get(params.handle) : undefined
+    const written = (grant?.writing ?? Promise.resolve()).then(() => writeChunk(params))
+    if (grant) grant.writing = written.catch(() => undefined)
+    return written
+  }
+
+  const writeChunk = async (params: KitFilesWriteParams): Promise<{ version?: string }> => {
     const grant = granted(params?.handle, undefined, 'file')
     const creating = grant.rights.includes('create')
     if (!creating && !grant.rights.includes('write')) throw fileError('file-not-granted', 'this handle has no create or write right')
@@ -486,10 +496,11 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
         grant.staging = storage.stage ? storage.stage(grant.ref, mode) : memoryStaging(storage, () => grant.ref, mode)
       }
       const staging = grant.staging
-      await guarded(() => staging.append(new Uint8Array(params.bytes.slice(0))))
+      // Counted before it is staged, for a chunk of another file sent meanwhile; `unstage` takes it back.
       grant.staged += size
       grant.written += size
       sessionWritten += size
+      await guarded(() => staging.append(new Uint8Array(params.bytes.slice(0))))
       if (!params.final) return {}
       const committed = await commit(grant, staging, creating)
       grant.staging = null

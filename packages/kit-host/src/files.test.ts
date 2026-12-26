@@ -188,6 +188,23 @@ describe('openFileSession', () => {
     expect((await files.serve('files/stat', { handle: out.handle })).name).toBe('Out 2.pdf')
   })
 
+  it('files/write: of two chunks sent at once for one place, one is staged; chunks sent in a row are staged in order, and files written at once share the cap', async () => {
+    const { storage, files: disk } = workspace()
+    const files = session(storage)
+    const out = await files.serve('files/create', { suggestedName: 'Out.pdf' })
+    const write = (text: string, offset: number, final = false) => files.serve('files/write', { handle: out.handle, bytes: encode(text), offset, final })
+    const sent = await Promise.allSettled([write('he', 0), write('he', 0), write('ll', 2), write('o', 4, true)])
+    expect(sent.map((answer) => answer.status)).toEqual(['fulfilled', 'rejected', 'fulfilled', 'fulfilled'])
+    expect((sent[1] as PromiseRejectedResult).reason).toMatchObject({ code: -32602 })
+    expect(decode(disk.get('talks/Out.pdf')!.bytes)).toBe('hello')
+
+    const capped = session(storage, { quota: { perSession: 5 } })
+    const [one, two] = [await capped.serve('files/create', { suggestedName: 'One.pdf' }), await capped.serve('files/create', { suggestedName: 'Two.pdf' })]
+    const both = await Promise.allSettled([one, two].map(({ handle }) => capped.serve('files/write', { handle, bytes: encode('four'), offset: 0 })))
+    expect(both.map((answer) => answer.status)).toEqual(['fulfilled', 'rejected'])
+    expect(fileErrorReason((both[1] as PromiseRejectedResult).reason)).toBe('quota')
+  })
+
   it('files/write: replaces only the expected version, never a file with unsaved edits, within quota', async () => {
     const { storage, unsaved, files: disk } = workspace({ 'talks/Old.pdf': 'old' })
     const files = session(storage, { pick: async () => ['talks/Old.pdf'], quota: { perGrant: 10 } })
