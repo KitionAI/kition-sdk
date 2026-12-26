@@ -57,5 +57,6 @@ Run `cargo check -p 'kition-media-*' --all-targets` or select a single package w
 The Rust runtime works without the FFmpeg executable. Some tests use FFmpeg and ffprobe
 to create fixtures and compare decoded samples. The shared test helpers accept
 `KITION_MEDIA_FFMPEG`, `KITION_MEDIA_FFPROBE` and `KITION_MEDIA_FIXTURES_DIR`. Without the
-tools such a test prints `SKIPPED` and passes; with `KITION_MEDIA_REQUIRE_ORACLES=1` it fails.
-CI installs FFmpeg for the tests of `kition-media-isobmff` alone, with that variable set.
+tools, or with an FFmpeg that cannot make a fixture, such a test prints `SKIPPED` and passes;
+with `KITION_MEDIA_REQUIRE_ORACLES=1` it fails, with what FFmpeg said. CI installs FFmpeg for
+`oracle_demux` and `oracle_mux` of `kition-media-isobmff` alone and sets that variable for them.

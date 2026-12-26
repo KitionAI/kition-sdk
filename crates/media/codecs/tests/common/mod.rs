@@ -16,14 +16,13 @@ pub fn dir() -> PathBuf {
 pub fn fixture(ff: &Path, name: &str, args: &[&str]) -> Option<PathBuf> {
     let out = dir().join(name);
     kition_media_testkit::fixtures::generate(&out, |tmp| {
-        let st = Command::new(ff).args(["-y", "-v", "error"]).args(args).arg(tmp).stdin(Stdio::null()).status();
-        match st {
-            Ok(s) if s.success() => true,
-            other => {
-                kition_media_testkit::oracle::skip(name, &format!("fixture generation failed: {other:?}"));
-                false
-            }
-        }
+        let failed = match Command::new(ff).args(["-y", "-v", "error"]).args(args).arg(tmp).stdin(Stdio::null()).output() {
+            Ok(run) if run.status.success() => return true,
+            Ok(run) => format!("{}: {}", run.status, String::from_utf8_lossy(&run.stderr).trim()),
+            Err(error) => error.to_string(),
+        };
+        kition_media_testkit::oracle::skip(name, &format!("ffmpeg did not make it ({failed})"));
+        false
     })
 }
 
