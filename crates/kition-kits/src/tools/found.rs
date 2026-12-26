@@ -24,7 +24,7 @@ fn chars(diagnostic: &Value) -> usize {
 
 /// The first of each code in `found`, in the kit's order, and how many of each code were left out.
 /// The last of a code that is about the whole document stays: it says how many more there are that
-/// the kit itself did not list (KHP A21a).
+/// the kit itself did not list (KitAgent A21a).
 pub(crate) fn first_of_each(found: &[Value]) -> (Vec<Value>, Map<String, Value>) {
     let mut of_code: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (at, diagnostic) in found.iter().enumerate() {
@@ -114,7 +114,7 @@ mod tests {
         assert_eq!(first_of_each(&huge).0.len(), 30, "one of each code whatever it takes");
     }
 
-    /// KHP A21a: the last invalid value says how many more there are.
+    /// KitAgent A21a: the last invalid value says how many more there are.
     #[test]
     fn the_one_that_says_how_many_more_stays() {
         let mut found: Vec<Value> = (0..20).map(|at| fault("k.invalid-value", at, "Stored.")).collect();
