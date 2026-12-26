@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-failed-run-loses-agent-undo
+feature: sdk.testing.agent-ready
+intent: >-
+  Every kit runs a check that undoing back to the last save leaves nothing unsaved, that a change after
+  it does, that a refused save is no save, and that undoing the agent's last call leaves the call before
+  it to undo. A kit that counts an undo as a change after the save lost the undo steps of the agent's
+  earlier calls whenever a call failed: the tools closed the document and read its file again.
+layer: gate
+dimension: function
+source: { kind: probe, from: "a kit's own test after an SDK update, 2026-12-24", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: "agent_ready::undo::tests::" }
+  - cargo-test: { package: kition-kits, test: headless_runs, filter: atomic_a_failing_run_on_a_saved_document_keeps_the_undo_history_of_earlier_calls }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 600
+since: "2026-12-26"

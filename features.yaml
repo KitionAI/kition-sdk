@@ -1951,6 +1951,8 @@ features:
     paths:
       - crates/kition-headless/src/agent_ready.rs
       - crates/kition-headless/src/agent_ready/examples.rs
+      - crates/kition-headless/src/agent_ready/undo.rs
+      - crates/kition-headless/src/agent_ready/undo/tests.rs
       - crates/kition-headless/src/agent_ready/tests.rs
     cases:
       - sdk.testing.agent-ready/examples
@@ -1961,6 +1963,7 @@ features:
       - regressions/issue-agent-ready-edit-as-a-whole
       - regressions/issue-ci-binary-layout
       - regressions/issue-expected-folder-rename
+      - regressions/issue-failed-run-loses-agent-undo
     since: "2026-11-16"
   - id: sdk.quality.sync
     title: The quality reference, CODEOWNERS block and Stop hook are generated into every repository from templates, with each repository's pre-finish check, where its full checks run, its owner and (where the community data does not give it) its name kept in one table, so the sync needs no flag, names an AGENTS.md or CLAUDE.md left behind, and warns about the repository's own text that contradicts the rules

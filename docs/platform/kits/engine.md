@@ -41,7 +41,13 @@ The engine contract is specified member by member in
   below 1:1 a raster engine averages its pixels exactly, and a
   resolution-independent one may draw at the reduced scale.
 - **E4** `save` MUST NOT mark the document saved; `markSaved` does, after
-  the host wrote the bytes. `save` changes nothing in the document. A kit whose
+  the host wrote the bytes. `save` changes nothing in the document. The
+  document has unsaved changes while it is not what was last marked saved: an
+  undo back to that leaves none, although it moves the revision, and the next
+  change leaves some again. Kition takes a failed agent call back by undo and
+  sees by this that nothing of it stays (KHP A53); otherwise it reads the file
+  again, and the undo steps of the agent's earlier calls are lost.
+  `kition_headless::agent_ready::check` runs this for every kit. A kit whose
   file holds its KDM document writes `content_snapshot()` there (data model
   7.3), which depends on the state alone: a document saved again unchanged is
   the same bytes.

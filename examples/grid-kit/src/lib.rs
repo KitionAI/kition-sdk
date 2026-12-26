@@ -20,7 +20,9 @@ pub struct GridDocument {
     pixels: Vec<u8>,
     history: Vec<Vec<u8>>,
     revision: u64,
-    saved_revision: u64,
+    /// The pixels the file holds. An undo moves `revision` as every change does, so whether something is
+    /// unsaved is read from what the grid holds.
+    saved: Vec<u8>,
     /// Files `grid.exportPgm` made that the host has not taken yet.
     outputs: Outputs,
     /// False in the broken variant: `render_area` samples one pixel instead of averaging.
@@ -54,7 +56,8 @@ impl KitDocument for GridDocument {
         if pixels.len() != (width * height) as usize {
             return Err("truncated grid".into());
         }
-        Ok(Self { width, height, pixels, history: Vec::new(), revision: 0, saved_revision: 0, outputs: Outputs::default(), box_mean: true })
+        let saved = pixels.clone();
+        Ok(Self { width, height, pixels, history: Vec::new(), revision: 0, saved, outputs: Outputs::default(), box_mean: true })
     }
 
     fn create(name: &str, width: u32, height: u32) -> Result<Self, String> {
@@ -76,7 +79,7 @@ impl KitDocument for GridDocument {
     }
 
     fn dirty(&self) -> bool {
-        self.revision != self.saved_revision
+        self.pixels != self.saved
     }
 
     fn render(&self, x: f64, y: f64, scale: f64, width: u32, height: u32) -> Result<Vec<u8>, String> {
@@ -225,7 +228,7 @@ impl KitDocument for GridDocument {
     }
 
     fn mark_saved(&mut self) {
-        self.saved_revision = self.revision;
+        self.saved.clone_from(&self.pixels);
     }
 
     fn take_output(&mut self, id: &str, max: Option<usize>) -> Result<Vec<u8>, String> {

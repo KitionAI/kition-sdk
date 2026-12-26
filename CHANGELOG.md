@@ -50,6 +50,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   with none.
 - A version of a document is read whole once. Each command read it three times for the history and the check of what
   others changed, two of the 2.4 seconds a command took on a film project of 12,000 objects.
+- `kition_headless::agent_ready::check` has a phase `undo`, which every kit runs. A document undone back to its last
+  save has no unsaved changes, and each command is an undo step of its own, so after a failed `<prefix>_run` the
+  agent's `edit.undo` still takes back the call before it. A kit that compares revisions instead of what it saved
+  lost those steps with every failed call and fails the check now.
 
 ## 0.2.2026122615
 
