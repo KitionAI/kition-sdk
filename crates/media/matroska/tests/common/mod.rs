@@ -120,8 +120,12 @@ pub fn fixture(ffmpeg: &Path, name: &str) -> Option<PathBuf> {
     Some(out)
 }
 
-pub fn ffprobe_json(ffprobe: &Path, path: &Path) -> Value {
-    let out = Command::new(ffprobe)
+pub fn ffprobe_json(ffprobe: &Path, path: &Path, container_timing: bool) -> Value {
+    let mut probe = Command::new(ffprobe);
+    if container_timing {
+        probe.args(["-fflags", "+noparse+nofillin"]);
+    }
+    let out = probe
         .args(["-v", "error", "-show_packets", "-show_streams", "-show_format", "-show_chapters", "-of", "json"])
         .arg(path)
         .output()
