@@ -4,10 +4,10 @@
  * `seq` it last saw for it, and queues pushes made while offline, sending them in order once
  * rejoined.
  */
+import { sha256Hex } from '@kition/kit-ui-protocol'
 import { capabilitySetsOf, servesCapabilitySet } from './capabilities'
 import { backoffDelay } from './backoff'
 import { Decoder, Outgoing, readBin, readBins } from './framing'
-import { sha256Hex } from './hash'
 import { SyncLeases } from './leases'
 import {
   SYNC_PROTOCOL,

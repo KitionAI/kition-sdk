@@ -271,7 +271,7 @@ refused rather than lost.
   SHA-256. A KDM state's blobs (pictures, media) are then written there, each
   once per editor, and the stored KDM state (in `storage.documentData`) keeps only
   their hashes; reading it fills them in
-  again (the embed checks the hash where the page has Web Crypto). A KDM state
+  again (the embed checks the hash). A KDM state
   whose blob section does not decode, or with a blob the store lacks, answers
   with other bytes or fails to give (`read` throws), is stored data that
   cannot be read: the editor opens the file, commits nothing over it in that

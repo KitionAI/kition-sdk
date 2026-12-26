@@ -7,6 +7,7 @@
 import type { LiveExport } from './axisMoves'
 export { checkAxisMoves, isAxisMove, isCellRect, moveRectangle, type AxisMove, type CellRect, type LiveExport } from './axisMoves'
 export { colourOf, opaqueColor, PERSON_COLORS, personColor } from './personColor'
+export { sha256Hex } from './sha256'
 
 export const KIT_UI_PROTOCOL = 'kition-kit-ui/1'
 

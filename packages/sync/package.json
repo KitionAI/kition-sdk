@@ -16,6 +16,9 @@
     "build": "node ../../tools/build-package.mjs",
     "prepack": "pnpm run build"
   },
+  "dependencies": {
+    "@kition/kit-ui-protocol": "workspace:*"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/KitionAI/kition-sdk.git",

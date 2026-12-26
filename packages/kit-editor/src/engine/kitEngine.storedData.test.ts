@@ -65,6 +65,21 @@ async function open(kdmState: KitEngineKdmState, manifest = { kitId: 'kit.test' 
 }
 
 describe('the engine worker and the stored document data', () => {
+  it('opens a file and keeps its comments on a page without HTTPS, where the browser has no crypto.subtle', async () => {
+    fakeDocument([thread])
+    const kept = async () => ((await handle({ method: 'saveWithKdmState' })).value as { kdmState: { comments?: KitionComments | null } }).kdmState.comments
+    await open({ stored: stored(null), follow: true })
+    const secure = await kept()
+    vi.stubGlobal('crypto', {})
+    try {
+      await open({ stored: stored(null), follow: true })
+      expect(await kept()).toEqual(secure)
+      expect(secure?.file.sha256).toBe('4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('tells the page a stored snapshot that does not open (#1)', async () => {
     fakeDocument([])
     fake.refuseStored = true
