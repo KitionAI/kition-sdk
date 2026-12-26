@@ -1,0 +1,20 @@
+format: 1
+id: sdk.cli.shelf/shared-files
+feature: sdk.cli.shelf
+intent: >-
+  The files the kits share are listed once each with the kits that use them, whether they are on
+  the disk and their licence, from the locks of the host's editors and of the installed programs.
+  Cleaning removes only what neither lists, and nothing at all when a lock cannot be read.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/shelf.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: shelf, filter: shared_files_are_listed_once_and_only_unlisted_ones_are_removed }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 300

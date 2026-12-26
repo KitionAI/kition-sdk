@@ -1,0 +1,27 @@
+format: 1
+id: sdk.cli.shelf/programs
+feature: sdk.cli.shelf
+intent: >-
+  A host that ships the kits' editors pins each kit's program with its editor: absent, then
+  downloading, then ready, and kition uses the same one. The host's next version finds it outdated,
+  updates it and removes the one before; a newer one or one a person pinned is left alone. Several
+  downloads run together. What cannot be had says why (no program for this machine, a protocol the
+  host does not speak, a package that is not the pinned one, a registry that is gone), stays said
+  until the next try, and leaves nothing behind.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/shelf.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: shelf, filter: a_program_follows_the_hosts_editor }
+  - cargo-test: { package: kition-cli, test: shelf, filter: a_pinned_program_is_left_as_it_is }
+  - cargo-test: { package: kition-cli, test: shelf, filter: several_programs_are_downloaded_together }
+  - cargo-test: { package: kition-cli, test: shelf, filter: what_cannot_be_had_says_why }
+  - cargo-test: { package: kition-cli, test: shelf, filter: the_state_is_plain_json }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 300

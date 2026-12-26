@@ -5,6 +5,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `kition_cli::shelf`: a program with editors of its own lists, downloads, updates and removes the kits' programs in
+  the store `kition` uses, each at its editor's version ([cli.md](docs/sdk/cli.md#the-store-in-another-program)).
+  `kition-cli` builds as that library alone without its feature `program`.
+
 ## 0.2.2026122601
 
 - The files a kit brings for its engine are read when a document needs them (engine contract E9c). They are in the

@@ -3,7 +3,7 @@
 //! `resources.lock.json` says which it may ask for. One that is not there comes from the npm package
 //! its lock names, from the registries the kits come from (`kition_resources::registry`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -103,27 +103,82 @@ pub fn kit_locks(home: &Home) -> Vec<KitLock> {
     locks
 }
 
+/// One of the files the kits share, as a person sees it in a list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    /// What it is called (`fonts/inter/Inter-Variable.ttf`); `None` when no kit lists it.
+    pub path: Option<String>,
+    /// Its name in the folder ([`LockedFile::name`]).
+    pub file: String,
+    pub size: u64,
+    /// It is in the folder.
+    pub here: bool,
+    /// The kits that list it, by short name.
+    pub kits: BTreeSet<String>,
+    /// Its licence's SPDX identifier, when a lock says.
+    pub license: Option<String>,
+}
+
+/// The files `locks` list, by what they are called, however many kits list one; then those in
+/// `folder` that none lists.
+#[must_use]
+pub fn listing(folder: &Folder, locks: &[(String, Lock)]) -> Vec<Listed> {
+    let held: BTreeMap<String, u64> = folder.files().into_iter().map(|(name, _, size)| (name, size)).collect();
+    let mut rows: BTreeMap<(String, String), Listed> = BTreeMap::new();
+    for (kit, file) in locks.iter().flat_map(|(kit, lock)| lock.files.iter().map(move |file| (kit, file))) {
+        let name = file.name();
+        let row = rows.entry((file.path.clone(), name.clone())).or_insert_with(|| Listed {
+            path: Some(file.path.clone()),
+            here: held.get(&name) == Some(&file.size),
+            file: name,
+            size: file.size,
+            kits: BTreeSet::new(),
+            license: file.license.as_ref().map(|license| license.id.clone()),
+        });
+        row.kits.insert(kit.clone());
+    }
+    let listed: BTreeSet<String> = rows.keys().map(|(_, name)| name.clone()).collect();
+    let unlisted = held.into_iter().filter(|(name, _)| !listed.contains(name));
+    let unlisted: Vec<Listed> =
+        unlisted.map(|(file, size)| Listed { path: None, file, size, here: true, kits: BTreeSet::new(), license: None }).collect();
+    rows.into_values().chain(unlisted).collect()
+}
+
+/// Removes from `folder` the files none of `locks` lists; answers how many and their bytes.
+pub fn clean(folder: &Folder, locks: &[(String, Lock)]) -> Result<(usize, u64), String> {
+    let (mut removed, mut size) = (0, 0);
+    for file in listing(folder, locks).into_iter().filter(|file| file.kits.is_empty()) {
+        std::fs::remove_file(folder.root().join(&file.file)).map_err(|error| format!("cannot remove {}: {error}", file.file))?;
+        (removed, size) = (removed + 1, size + file.size);
+    }
+    Ok((removed, size))
+}
+
 /// The folder in a kit's package that holds the files themselves, when it was made to need no
 /// download: `kition kit pack`, a development build.
 pub const OWN_FOLDER: &str = "resources";
 
 /// How long a page's request waits for a file on its way.
+#[cfg(feature = "program")]
 const PAGE_WAIT: Duration = Duration::from_secs(300);
 
 /// The resources `kition gateway` serves its pages: the home's, for the kits installed there and for
 /// the development builds in `local`.
+#[cfg(feature = "program")]
 pub struct GatewayResources {
     home: Home,
     local: Vec<PathBuf>,
     resources: Resources,
 }
 
+#[cfg(feature = "program")]
 impl GatewayResources {
     pub fn new(home: Home, local: Vec<PathBuf>, resources: Resources) -> Self {
         Self { home, local, resources }
     }
 }
 
+#[cfg(feature = "program")]
 impl kition_kits_http::resources::ResourceStore for GatewayResources {
     fn get(&self, name: &str) -> kition_kits_http::resources::Resource {
         use kition_kits_http::resources::Resource;
@@ -152,7 +207,7 @@ impl kition_kits_http::resources::ResourceStore for GatewayResources {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "program"))]
 mod tests {
     use super::*;
     use kition_kits_http::resources::{Resource, ResourceStore as _};

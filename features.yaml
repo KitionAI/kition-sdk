@@ -2522,6 +2522,20 @@ features:
       - sdk.cli.kit-commands/pack-add
       - regressions/issue-kit-newer-than-index
     since: "2026-11-18"
+  - id: sdk.cli.shelf
+    title: "A host with editors of its own (Kition Desktop) shows and manages the kits' programs in kition's store: each kit's state against its editor's version, downloads with progress a few at a time, updates, removal, disk space, and the shared files with the unlisted ones removed; the programs are the ones the host pins with its editors, so the state needs no network, and a version a person pinned stays"
+    dimension: [platform, function]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-cli/src/shelf.rs
+      - crates/kition-cli/src/resources.rs
+      - crates/kition-cli/tests/shelf.rs
+      - docs/sdk/cli.md
+    cases:
+      - sdk.cli.shelf/programs
+      - sdk.cli.shelf/shared-files
+    since: "2026-12-25"
   - id: sdk.cli.agents
     title: "kition agent add/remove/list registers kition mcp, by the running kition's absolute path (installed with npm: npm's kition command, or npx -y @kition/cli), as the MCP server kition with Claude Code and Codex through their own commands and with Cursor by merging its mcp.json through a temporary file and a rename, printing what it ran or wrote"
     dimension: [ai, platform]

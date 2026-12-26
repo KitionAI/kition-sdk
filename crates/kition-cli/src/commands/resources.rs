@@ -3,12 +3,11 @@
 //! themselves, with a kit or once a document needs them; these commands say what is there, get them
 //! before the network is gone, and remove what no kit lists any more.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use kition_cli::resources::{KitLock, Resources, kit_locks};
+use kition_cli::resources::{self, KitLock, Resources, kit_locks, listing};
 use kition_cli::store::Store;
 use kition_resources::registry::{self, Registries};
 use kition_resources::{Folder, Lock, LockedFile};
@@ -76,23 +75,11 @@ fn locks(store: &Store) -> Vec<(String, Lock)> {
 }
 
 fn list(store: &Store, json: bool) -> ExitCode {
-    let held = Folder::new(store.home().resources()).files();
-    // One row for each file, however many kits list it, by what it is called and what it is.
-    let mut rows: BTreeMap<(String, String), (u64, BTreeSet<String>)> = BTreeMap::new();
-    for (kit, lock) in locks(store) {
-        for file in lock.files {
-            rows.entry((file.path.clone(), file.name())).or_insert_with(|| (file.size, BTreeSet::new())).1.insert(kit.clone());
-        }
-    }
-    let listed: BTreeSet<String> = rows.keys().map(|(_, name)| name.clone()).collect();
-    let here = |name: &str, size: u64| held.iter().any(|(held, _, length)| held == name && *length == size);
-    let mut files: Vec<Value> = rows
-        .iter()
-        .map(|((path, name), (size, kits))| json!({ "path": path, "file": name, "size": size, "here": here(name, *size), "kits": kits }))
+    let shared = Folder::new(store.home().resources());
+    let files: Vec<Value> = listing(&shared, &locks(store))
+        .into_iter()
+        .map(|file| json!({ "path": file.path, "file": file.file, "size": file.size, "here": file.here, "kits": file.kits }))
         .collect();
-    for (name, _, size) in held.iter().filter(|(name, _, _)| !listed.contains(name)) {
-        files.push(json!({ "path": null, "file": name, "size": size, "here": true, "kits": [] }));
-    }
     let folder = store.home().resources();
     if json {
         println!("{}", serde_json::to_string_pretty(&json!({ "folder": folder.display().to_string(), "files": files })).unwrap_or_default());
@@ -117,6 +104,7 @@ fn list(store: &Store, json: bool) -> ExitCode {
         let line: Vec<String> = row.iter().zip(&widths).map(|(cell, width)| format!("{cell:<width$}")).collect();
         println!("{}", line.join("  ").trim_end());
     }
+    let held = shared.files();
     let total: u64 = held.iter().map(|(_, _, size)| size).sum();
     println!("{}: {} files, {}", folder.display(), held.len(), bytes(total));
     ExitCode::SUCCESS
@@ -161,24 +149,21 @@ fn fetch(store: &Store, kits: &[&str]) -> ExitCode {
 }
 
 fn clean(store: &Store) -> ExitCode {
-    let mut listed = BTreeSet::new();
+    let mut locks = Vec::new();
     for kit in kit_locks(store.home()) {
         match kit.lock {
-            Ok(lock) => listed.extend(lock.files.iter().map(LockedFile::name)),
+            Ok(lock) => locks.push((kit.kit, lock)),
             // It may list any of them.
             Err(why) => return fail(format!("nothing removed: {}: {why}", kit.folder.display())),
         }
     }
-    let (mut removed, mut size) = (0, 0);
-    let folder = Folder::new(store.home().resources());
-    for (name, path, length) in folder.files().into_iter().filter(|(name, _, _)| !listed.contains(name)) {
-        match std::fs::remove_file(&path) {
-            Ok(()) => (removed, size) = (removed + 1, size + length),
-            Err(error) => return fail(format!("cannot remove {name}: {error}")),
+    match resources::clean(&Folder::new(store.home().resources()), &locks) {
+        Ok((removed, size)) => {
+            println!("removed {removed} file{} no installed kit lists ({})", if removed == 1 { "" } else { "s" }, bytes(size));
+            ExitCode::SUCCESS
         }
+        Err(why) => fail(why),
     }
-    println!("removed {removed} file{} no installed kit lists ({})", if removed == 1 { "" } else { "s" }, bytes(size));
-    ExitCode::SUCCESS
 }
 
 /// Copies every file `lock` lists into the folder `out`, getting those that are not here first.

@@ -239,7 +239,8 @@ fn package_top(unpacked: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// How far the downloads of editor packages a gateway started have come, by kit.
+/// How far the downloads a host started have come, by kit: a gateway's of editor packages, a
+/// shelf's of the kits' programs (`shelf.rs`).
 #[derive(Clone, Debug, Default)]
 pub struct Downloads(Arc<Mutex<HashMap<String, Download>>>);
 
@@ -281,6 +282,7 @@ impl Downloads {
 
 /// The editor packages `kition gateway` serves: the store's, development builds, and installs it
 /// starts when a page first opens a kit (`kition_kits_http::editors`).
+#[cfg(feature = "program")]
 pub struct GatewayEditors {
     editors: Editors,
     source: crate::index::Source,
@@ -289,6 +291,7 @@ pub struct GatewayEditors {
     loaded: Mutex<Option<Loaded>>,
 }
 
+#[cfg(feature = "program")]
 impl GatewayEditors {
     pub fn new(editors: Editors, source: crate::index::Source, resources: crate::resources::Resources) -> Self {
         Self { editors, source, resources, downloads: Downloads::default(), loaded: Mutex::new(None) }
@@ -320,6 +323,7 @@ impl GatewayEditors {
     }
 }
 
+#[cfg(feature = "program")]
 impl kition_kits_http::editors::EditorStore for GatewayEditors {
     fn listing(&self, kits: &[&str]) -> Vec<kition_kits_http::editors::EditorEntry> {
         use kition_kits_http::editors::{EditorEntry, Progress};

@@ -756,3 +756,23 @@ cargo build --profile dist -p kition-cli   # target/dist/kition, as released: LT
 
 `kition --version` is the crate's version, which is the SDK's (`sdk.json`): they are bumped
 together.
+
+## The store in another program
+
+A program with editors of its own can keep the kits' programs in the same store, so that what it
+downloads `kition` uses, and the other way round. `kition_cli::shelf` is the store for such a host,
+without the rest of `kition` (`default-features = false`):
+
+```rust
+let shelf = Shelf::new(Home::from_env()?, registry::configured(), kits);
+let state = shelf.state();  // every kit of the host: absent, ready, outdated, downloading, failed
+shelf.install("doc")?;      // starts the download; the state says how far it is
+shelf.remove("doc")?;
+```
+
+`kits` are the kits the host ships an editor of, each with that editor's version and the npm package,
+size and integrity of its program for each platform. A download gets that program and no other, so a
+file comes out the same whether its editor is open or not, and the state needs no network. The version
+a person chose with `kition kit install <kit>@<version>`, or a newer one, stays.
+`Shelf::files` lists the files the kits share, and `Shelf::clean` removes those neither the host nor
+an installed kit lists.

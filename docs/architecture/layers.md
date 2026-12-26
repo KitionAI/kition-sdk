@@ -45,7 +45,7 @@ its own store.
 
 | Code | Its job |
 | --- | --- |
-| `crates/kition-cli` | `kition`: the kit store under the Kition home filled from the kit index, `kition mcp`, `kition serve`, `kition gateway`, `kition doctor` |
+| `crates/kition-cli` | `kition`: the kit store under the Kition home filled from the kit index, `kition mcp`, `kition serve`, `kition gateway`, `kition doctor`. Without its feature `program` it is the store alone, a library for a host that lists, downloads and removes the kits' programs on its own page (`shelf.rs`) |
 | `crates/kition-kits` | Kits found from their KHP manifests and run headless for one workspace: the manager, the KHP agent tools (`tools.rs`), headless drafts, the MCP server (`mcp.rs`) and the Kits Service (`serve.rs`) |
 | `crates/kition-kits-http` | The kits' HTTP API for one workspace (files, grants, the Kit AI bridge, drafts, editors, `/kits/kdm-state`, `POST /mcp/kits`, mounted under `/api/v1`) and the loopback gateway app |
 | `crates/kition-kit-host` | The host side of the Kit Process Protocol: launches kit executables, the request client, the host's file services (`KitFiles`), `HeadlessKit` |
