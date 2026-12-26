@@ -310,9 +310,10 @@ impl Format {
     }
 
     /// [`Format::write`], for a document that is saved more than once while it is open: `previous`
-    /// is what its last save wrote (None at the first one). An asset ([`ASSETS`]) in it is copied as
-    /// it is packed there and not compressed again, so the recordings, pictures and meshes that did
-    /// not change cost a save one copy. The file is the one [`Format::write`] writes, byte for byte.
+    /// is what its last save wrote (None at the first one). An asset ([`ASSETS`]) in it with the same
+    /// content is copied as it is packed there and not compressed again, so the recordings, pictures
+    /// and meshes that did not change cost a save one unpacking, to compare them, and one copy. The
+    /// file is the one [`Format::write`] writes, byte for byte.
     pub fn write_over(&self, container: &Container, previous: Option<&Written>) -> Result<Written, ContainerError> {
         let io = |error: std::io::Error| damaged(error.to_string());
         let zip_io = |error: zip::result::ZipError| damaged(error.to_string());
@@ -361,12 +362,33 @@ const ENTRY_MODE: u32 = 0o644;
 
 /// The entry of `held`, a file this build wrote, that holds the asset `name` with the content
 /// `bytes`, to be copied as it is packed. None when `name` is no asset or `held` has other content
-/// under it: another size or CRC-32, which is enough under a name that is the content's SHA-256.
+/// under it. A name says which content a kit means, not that it was given that content, and a
+/// CRC-32 can be the same for two: the packed bytes are unpacked and compared.
 fn held_asset<'a, 'b>(held: &'a mut zip::ZipArchive<Cursor<&'b [u8]>>, name: &str, bytes: &[u8]) -> Option<zip::read::ZipFile<'a, Cursor<&'b [u8]>>> {
     name.strip_prefix(ASSETS)?;
     let index = held.index_for_name_raw(name.as_bytes())?;
-    let entry = held.by_index_raw(index).ok()?;
-    (entry.size() == bytes.len() as u64 && entry.crc32() == crc32fast::hash(bytes)).then_some(entry)
+    let alike = held.by_index_raw(index).is_ok_and(|entry| entry.size() == bytes.len() as u64 && entry.crc32() == crc32fast::hash(bytes));
+    if !alike || !held.by_index(index).is_ok_and(|entry| unpacks_to(entry, bytes)) {
+        return None;
+    }
+    held.by_index_raw(index).ok()
+}
+
+/// Whether `entry` unpacks to exactly `bytes`.
+fn unpacks_to(mut entry: impl Read, bytes: &[u8]) -> bool {
+    let mut rest = bytes;
+    let mut buffer = vec![0; 1 << 16];
+    loop {
+        match entry.read(&mut buffer) {
+            Ok(0) => return rest.is_empty(),
+            Ok(count) => match buffer.get(..count).and_then(|read| rest.strip_prefix(read)) {
+                Some(after) => rest = after,
+                None => return false,
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return false,
+        }
+    }
 }
 
 /// Whether the archive uses ZIP64: a ZIP64 end of central directory locator, sizes or offsets
