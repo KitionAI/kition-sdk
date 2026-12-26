@@ -694,6 +694,43 @@ async fn a_new_file_s_revision_is_the_one_the_next_call_starts_from() {
     f.shutdown().await;
 }
 
+// ---- One version of a document is read whole once ----
+
+/// regressions/issue-run-reads-document-three-times
+#[tokio::test]
+async fn a_document_is_read_whole_once_a_version() {
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let requests = dir.path().join("requests");
+    let env = format!("KITION_KIT_MOCK_REQUESTS='{}'", requests.display());
+    let Some(f) = Fixture::new("readonce", &env, &[("a.readonce", "hello")]) else { return };
+    let path = "a.readonce";
+    // How often every object was listed since the last count.
+    let whole = || {
+        let asked = std::fs::read_to_string(&requests).unwrap_or_default();
+        std::fs::write(&requests, "").unwrap_or_else(|err| panic!("{err}"));
+        asked.lines().filter(|line| *line == "model.batch objects").count()
+    };
+
+    let first = f.ok("readonce_inspect", json!({ "path": path })).await;
+    assert_eq!(whole(), 1, "a file read for the first time");
+    f.ok("readonce_inspect", json!({ "path": path })).await;
+    f.ok("readonce_check", json!({ "path": path })).await;
+    f.ok("readonce_commands", json!({ "path": path, "query": "text" })).await;
+    assert_eq!(whole(), 0, "calls that only read read nothing again");
+    for text in [" one", " two", " three"] {
+        f.ok("readonce_run", json!({ "path": path, "steps": [append(text)] })).await;
+        assert_eq!(whole(), 1, "a write reads the version it made, once");
+    }
+
+    // The file read again is another document: what others did in it is found.
+    f.write_outside(path, "someone else's text", earlier(&f, path));
+    let told = f.ok("readonce_inspect", json!({ "path": path, "basis": first["revision"] })).await;
+    assert_eq!(told["details"]["text"], "someone else's text", "{told}");
+    assert!(told["others"]["changed"].as_array().is_some_and(|changed| !changed.is_empty()), "{told}");
+    assert_eq!(whole(), 1, "a file read again from the disk is read whole again");
+    f.shutdown().await;
+}
+
 // ---- `<prefix>_commands`: several searches in one ----
 
 /// regressions/issue-commands-one-at-a-time

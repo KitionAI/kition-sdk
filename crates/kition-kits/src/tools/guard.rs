@@ -5392,7 +5392,25 @@ pub(crate) async fn objects(kits: &KitManager, view: &DocumentView) -> Option<Ma
     objects_from(kits, Reader::Kit(view)).await
 }
 
+/// [`objects`] through any reader. A kit session's document is read once a version ([`super::reads`]).
 pub(crate) async fn objects_from(kits: &KitManager, reader: Reader<'_>) -> Option<Map<String, Value>> {
+    let Reader::Kit(view) = reader else { return read_whole(kits, reader).await };
+    let id = &view.document_id;
+    let version = super::model_version(kits, view.kit_id, id).await;
+    if let Some(held) = version.as_deref().and_then(|version| kits.inner.reads.at(id, version)) {
+        return Some(held);
+    }
+    let objects = read_whole(kits, reader).await?;
+    // A kit may read its file again on its own between two requests of one read.
+    if let Some(version) = version
+        && super::model_version(kits, view.kit_id, id).await.as_ref() == Some(&version)
+    {
+        kits.inner.reads.keep(id, version, &objects);
+    }
+    Some(objects)
+}
+
+async fn read_whole(kits: &KitManager, reader: Reader<'_>) -> Option<Map<String, Value>> {
     let described = Described(Some(reader.described(kits).await?));
     let mut found = Map::new();
     let inventory = reader.model(kits, "model.batch", json!({"origin":agent_origin(),"ops":[],"objects":true})).await?;

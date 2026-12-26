@@ -31,6 +31,7 @@ pub mod media;
 pub mod model;
 pub(crate) mod names;
 mod outside;
+pub(crate) mod reads;
 pub mod receipts;
 pub mod schemas;
 mod selector;
