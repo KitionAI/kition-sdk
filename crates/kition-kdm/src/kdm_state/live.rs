@@ -1,6 +1,6 @@
 //! Ordered batches and the local suffix that follows the last agreed version.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::*;
 use crate::stamp::{goes_back, later_writes, made_anew};
@@ -235,6 +235,14 @@ impl KdmState {
             let given_up =
                 if entry.taken_back { next.logged(entry.cancels.iter().filter_map(|seq| new_seq(*seq, live.agreed, &rewritten))) } else { None };
             let ops = if let Some(own) = given_up {
+                // The makings it takes back are taken back for a later undo too.
+                for op in &ops {
+                    if let Op::Delete { id, undo: true, .. } = op
+                        && let Some(life) = lives.get_mut(id)
+                    {
+                        life.made.pop();
+                    }
+                }
                 applied = next.take_out_of_state(&own).0;
                 Vec::new()
             } else {
@@ -324,7 +332,7 @@ impl KdmState {
 
     /// A concurrent placement can give a formerly empty node children. Keep those children
     /// as roots and record their moves before taking their parent out.
-    fn promote_live_children(&mut self, op: &Op, applied: &mut Vec<Op>) -> Result<()> {
+    pub(super) fn promote_live_children(&mut self, op: &Op, applied: &mut Vec<Op>) -> Result<()> {
         let (node, places) = match op {
             Op::Delete { id, .. } => (id, self.store.holders(id).to_vec()),
             Op::TreeDelete { id, field, node, .. } => (node, vec![(id.clone(), field.clone())]),

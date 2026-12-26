@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::mem;
 use std::sync::Arc;
 
@@ -265,7 +265,7 @@ impl Ops {
 
     /// The operations of [`Ops::forward`] that edit the positions of `fields`, for a transform:
     /// an undo's read with every position it frees or takes ([`inverse_with_places`]).
-    fn forward_in(&self, fields: &std::collections::HashSet<(&ObjectId, &str)>) -> Vec<Op> {
+    fn forward_in(&self, fields: &HashSet<(&ObjectId, &str)>) -> Vec<Op> {
         if self.inverted {
             inverse_with_places(self.ops.iter()).into_iter().filter(|op| edits_any(op, fields)).collect()
         } else {
@@ -1091,7 +1091,7 @@ impl KdmState {
     /// The document is then as if the step had not been: in live editing too a register, a map key
     /// or a character's mark that someone else wrote since keeps that value, and one whose agreed
     /// value came under the step shows it, where an undo puts back what the author saw (rules L8
-    /// and L11).
+    /// and L11). Only a time the step wrote to a bookkeeping field stays while others edit (L5).
     pub fn take_back_step(&mut self, scope: UndoScope, step: u64) -> Result<bool> {
         if step == 0 || self.undo_step(scope) != step {
             return Ok(false);
@@ -1140,8 +1140,10 @@ impl KdmState {
 
     /// Takes the changes `own` (in the log's order, with their operations) out of the state: their
     /// inverses, last first, carried over the changes made since and fitted to the state as an
-    /// undo's are ([`KdmState::undo_or_redo`]), but only where what they wrote still stands. Answers
-    /// the operations applied, for the caller to log, and what kept a later value.
+    /// undo's are ([`KdmState::undo_or_redo`]), but only where what they wrote still stands. An object
+    /// deleted since is not listed again. While others edit, no bookkeeping time goes back (L5), and
+    /// what others put under a node the changes made stays as a root (L6). Answers the operations
+    /// applied, for the caller to log, and what kept a later value.
     fn take_out_of_state(&mut self, own: &[(u64, Ops)]) -> (Vec<Op>, Changes) {
         use crate::store::transform::{Tie, through_with};
         let schema = Arc::clone(&self.schema);
@@ -1153,9 +1155,23 @@ impl KdmState {
             let backward = ops.backward_naming_marks();
             let later = self.carried_over(*seq, &backward, &cancelled);
             let (carried, _) = through_with(backward, &later, tie);
+            let mut deleted: Option<HashSet<ObjectId>> = None;
             for op in carried {
+                if self.live.is_some() && self.promote_live_children(&op, &mut applied).is_err() {
+                    continue;
+                }
                 // An operation with nothing left to act on (its object gone) is skipped.
                 let Some(fitted) = self.store.fit(op) else { continue };
+                // A list may name an object that never was (rule M4a), and does again.
+                if let Op::ListInsert { item, .. } = &fitted
+                    && !self.store.contains(item)
+                    && deleted.get_or_insert_with(|| self.deleted_since(*seq)).contains(item)
+                {
+                    continue;
+                }
+                if self.live.is_some() && crate::stamp::goes_back(&self.store, &schema, &fitted) {
+                    continue;
+                }
                 if matches!(fitted, Op::TextMark { .. }) {
                     let (marks, whole) = self.still_marked(&fitted);
                     if !whole {
@@ -1173,6 +1189,12 @@ impl KdmState {
             cancelled.push(*seq);
         }
         (applied, kept)
+    }
+
+    /// The objects deleted after the change `seq`.
+    fn deleted_since(&self, seq: u64) -> HashSet<ObjectId> {
+        let steps = self.log.after(seq).flat_map(|entry| entry.ops.steps());
+        steps.filter_map(|step| if let ObjectStep::Deleted(id) = step { Some(id.clone()) } else { None }).collect()
     }
 
     /// The parts of a mark about to be written back whose characters still hold what the change

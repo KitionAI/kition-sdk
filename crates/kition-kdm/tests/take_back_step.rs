@@ -347,3 +347,269 @@ fn an_undo_in_live_editing_still_puts_back_what_the_author_saw() {
     both.assert_mine("before", "undone");
     both.converge(3, "before", "undone and agreed");
 }
+
+/// Two editors on one ordered log.
+struct Two {
+    mine: KdmState,
+    peer: KdmState,
+    seq: u64,
+}
+
+impl Two {
+    fn on(line: &KdmState) -> Self {
+        let editor = |id: u64| {
+            let mut kdm_state = line.fork(actor(id)).unwrap();
+            kdm_state.start_live(0).unwrap();
+            kdm_state
+        };
+        Self { mine: editor(2), peer: editor(3), seq: 0 }
+    }
+
+    /// The server agrees to what is pending of one editor, and the other gets it.
+    fn agree(&mut self, mine: bool) {
+        let (author, other) = if mine { (&mut self.mine, &mut self.peer) } else { (&mut self.peer, &mut self.mine) };
+        let pending: Value = serde_json::from_slice(&author.export_live().unwrap()).unwrap();
+        if !pending["changes"].as_array().unwrap().is_empty() {
+            self.seq += 1;
+            submit(author, other, self.seq);
+        }
+    }
+
+    fn take_back(&mut self, step: u64) {
+        assert!(self.mine.take_back_step(PERSON, step).unwrap());
+    }
+
+    /// Everything is agreed, and both hold the same document.
+    fn converge(&mut self, when: &str) {
+        self.agree(true);
+        assert_eq!(self.mine.snapshot().unwrap(), self.peer.snapshot().unwrap(), "{when}");
+    }
+}
+
+/// When the step is agreed to, and when it is taken back, as seen from the peer's change.
+const ORDERS: [(bool, bool); 4] = [(false, false), (false, true), (true, false), (true, true)];
+
+#[test]
+fn a_step_taken_back_while_others_edit_takes_no_time_back() {
+    const MADE: &str = "2026-12-24T10:00:00Z";
+    const MINE: &str = "2026-12-24T10:06:00Z";
+    let mut schema: Value = serde_json::from_str(include_str!("fixtures/test-schema.json")).unwrap();
+    schema["types"]["Page"]["fields"]["updatedAt"] = json!({ "kind": "string", "optional": true, "bookkeeping": true });
+    schema["types"]["Page"]["fields"]["seen"] = json!({ "kind": "map", "bookkeeping": true });
+    let schema = Arc::new(Schema::parse(&schema.to_string()).unwrap());
+    let (line, page) = KdmState::create_with(schema, DocId::new(), actor(1), &Origin::system("import"), |tx| {
+        let page = tx.create("Page", fields(json!({ "title": "before", "updatedAt": MADE })))?;
+        tx.map_set(&page, "seen", "k", json!(MADE))?;
+        Ok(page)
+    })
+    .unwrap();
+    let write = |kdm_state: &mut KdmState, title: Option<&str>, at: &str| {
+        kdm_state
+            .transact(&person(), |tx| {
+                if let Some(title) = title {
+                    tx.set(&page, "title", json!(title))?;
+                }
+                tx.set(&page, "updatedAt", json!(at))?;
+                tx.map_set(&page, "seen", "k", json!(at))
+            })
+            .unwrap();
+        kdm_state.undo_step(PERSON)
+    };
+    let read = |kdm_state: &KdmState| {
+        let value = |field: &str| kdm_state.get(&page, field).unwrap();
+        (value("title"), value("updatedAt"), kdm_state.map_get(&page, "seen", "k").unwrap())
+    };
+    let held = |title: &str, at: &str| (json!(title), json!(at), json!(at));
+
+    // The peer's clock is behind mine, or ahead of it.
+    for theirs in ["2026-12-24T10:05:00Z", "2026-12-24T10:07:00Z"] {
+        let latest = if theirs > MINE { theirs } else { MINE };
+        for (agreed, back_first) in ORDERS {
+            let when = format!("theirs {theirs}, agreed first {agreed}, taken back first {back_first}");
+            let mut two = Two::on(&line);
+            let step = write(&mut two.mine, Some("mine"), MINE);
+            write(&mut two.peer, None, theirs);
+            if agreed {
+                two.agree(true);
+            }
+            if back_first {
+                two.take_back(step);
+                assert_eq!(read(&two.mine), held("before", MINE), "{when}");
+            }
+            two.agree(false);
+            if !back_first {
+                two.take_back(step);
+            }
+            assert_eq!(read(&two.mine), held("before", latest), "{when}");
+            two.converge(&when);
+            assert_eq!(read(&two.peer), held("before", latest), "{when}");
+        }
+    }
+    // In a file nobody else edits the document is as it was.
+    let mut alone = line.fork(actor(2)).unwrap();
+    let step = write(&mut alone, Some("mine"), MINE);
+    assert!(alone.take_back_step(PERSON, step).unwrap());
+    assert_eq!(read(&alone), held("before", MADE));
+}
+
+/// An id that comes from its place: a preview makes the shape anew under it, and is given up. What
+/// the undos after it find is the making and the deletion before it, not the preview's.
+#[test]
+fn a_making_taken_back_is_none_that_a_later_undo_takes_back() {
+    let (line, page, _) = document();
+    let id = ObjectId::from_string("cell-1");
+    let make = |kdm_state: &mut KdmState, x: i32| {
+        let given = fields(json!({ "kind": "rect", "x": x, "y": 0 }));
+        kdm_state.transact(&person(), |tx| tx.create_with_id("Shape", &id, given).map(drop)).unwrap();
+        kdm_state.undo_step(PERSON)
+    };
+    let mut two = Two::on(&line);
+    make(&mut two.mine, 1);
+    two.mine.transact(&person(), |tx| tx.delete(&id)).unwrap();
+    let step = make(&mut two.mine, 2);
+    two.take_back(step);
+    assert!(two.mine.undo().unwrap().is_done());
+    assert_eq!(two.mine.get(&id, "x").unwrap(), json!(1));
+    assert!(two.mine.undo().unwrap().is_done());
+    assert!(!two.mine.exists(&id) && !two.mine.can_undo());
+
+    // The peer made one under the same id: all of mine is taken back, so theirs stays.
+    make(&mut two.peer, 9);
+    set(&mut two.peer, &person(), &page, "title", json!("theirs"));
+    two.agree(false);
+    assert!(two.mine.exists(&id));
+    assert_eq!(two.mine.get(&id, "x").unwrap(), json!(9));
+    two.converge("all undone");
+    assert_eq!(two.peer.get(&id, "x").unwrap(), json!(9));
+}
+
+/// A preview that makes an object under an id the peer used too leaves the peer's when it is given up.
+#[test]
+fn a_making_taken_back_leaves_another_editors_object() {
+    let (line, page, _) = document();
+    let id = ObjectId::from_string("cell-1");
+    let make = |kdm_state: &mut KdmState, x: i32| {
+        let given = fields(json!({ "kind": "rect", "x": x, "y": 0 }));
+        let made = |tx: &mut kition_kdm::Tx<'_>| {
+            tx.create_with_id("Shape", &id, given)?;
+            tx.list_insert(&page, "shapes", 0, &id)
+        };
+        kdm_state.transact(&person(), made).unwrap();
+        kdm_state.undo_step(PERSON)
+    };
+    for back_first in [false, true] {
+        let mut two = Two::on(&line);
+        let step = make(&mut two.mine, 1);
+        make(&mut two.peer, 9);
+        if back_first {
+            two.take_back(step);
+            assert!(!two.mine.exists(&id));
+        }
+        two.agree(false);
+        if !back_first {
+            two.take_back(step);
+        }
+        assert_eq!(two.mine.get(&id, "x").unwrap(), json!(9), "taken back first: {back_first}");
+        assert_eq!(two.mine.list(&page, "shapes").unwrap(), std::slice::from_ref(&id), "taken back first: {back_first}");
+        two.converge("theirs");
+        assert_eq!(two.peer.list(&page, "shapes").unwrap(), std::slice::from_ref(&id));
+    }
+}
+
+/// Taking back a step that took an object out of a list does not list it when others deleted it since.
+#[test]
+fn an_object_deleted_since_is_not_listed_again() {
+    let (mut line, page, shape) = document();
+    line.transact(&person(), |tx| tx.list_insert(&page, "shapes", 0, &shape)).unwrap();
+    for back_first in [false, true] {
+        let mut two = Two::on(&line);
+        two.mine.transact(&person(), |tx| tx.list_remove(&page, "shapes", 0)).unwrap();
+        let step = two.mine.undo_step(PERSON);
+        two.agree(true);
+        if back_first {
+            two.take_back(step);
+            assert_eq!(two.mine.list(&page, "shapes").unwrap(), std::slice::from_ref(&shape));
+        }
+        two.peer.transact(&person(), |tx| tx.delete(&shape)).unwrap();
+        two.agree(false);
+        if !back_first {
+            two.take_back(step);
+        }
+        assert!(!two.mine.exists(&shape));
+        assert!(two.mine.list(&page, "shapes").unwrap().is_empty(), "taken back first: {back_first}");
+        two.converge("deleted");
+    }
+
+    // Deleted before the step was agreed to, and left in the list: that is the document without the step.
+    let mut two = Two::on(&line);
+    let taken_out = |tx: &mut kition_kdm::Tx<'_>| {
+        tx.list_remove(&page, "shapes", 0)?;
+        tx.delete(&shape)
+    };
+    two.mine.transact(&person(), taken_out).unwrap();
+    let step = two.mine.undo_step(PERSON);
+    two.take_back(step);
+    two.peer.transact(&person(), |tx| tx.delete(&shape)).unwrap();
+    two.agree(false);
+    assert!(!two.mine.exists(&shape));
+    assert_eq!(two.mine.state_json().unwrap(), two.peer.state_json().unwrap());
+    two.converge("as the peer left it");
+}
+
+/// A preview's object listed before it is made, under one id for every value of the preview.
+#[test]
+fn an_object_listed_before_it_is_made_stays_listed_after_a_taking_back() {
+    let (line, page, _) = document();
+    let id = ObjectId::from_string("preview");
+    let mut two = Two::on(&line);
+    let show = |kdm_state: &mut KdmState, x: i32| {
+        let given = fields(json!({ "kind": "rect", "x": x, "y": 0 }));
+        let made = |tx: &mut kition_kdm::Tx<'_>| {
+            tx.list_insert(&page, "shapes", 0, &id)?;
+            tx.create_with_id("Shape", &id, given).map(drop)
+        };
+        kdm_state.transact(&person(), made).unwrap();
+        kdm_state.undo_step(PERSON)
+    };
+    let mut step = show(&mut two.mine, 1);
+    for x in [2, 3] {
+        two.take_back(step);
+        step = show(&mut two.mine, x);
+    }
+    set(&mut two.peer, &person(), &page, "title", json!("theirs"));
+    two.agree(false);
+    assert_eq!(two.mine.get(&id, "x").unwrap(), json!(3));
+    assert_eq!(two.mine.list(&page, "shapes").unwrap(), std::slice::from_ref(&id));
+    two.take_back(step);
+    assert!(!two.mine.exists(&id) && two.mine.list(&page, "shapes").unwrap().is_empty());
+    two.converge("given up");
+    assert_eq!(two.peer.get(&page, "title").unwrap(), json!("theirs"));
+}
+
+/// What a peer put under a node the step made stays, as a root (rule L6).
+#[test]
+fn a_node_taken_back_leaves_what_others_put_under_it() {
+    let (line, page, shape) = document();
+    for back_first in [false, true] {
+        let mut two = Two::on(&line);
+        let node = two.mine.transact(&person(), |tx| tx.tree_create(&page, "outline", None, &shape)).unwrap();
+        let step = two.mine.undo_step(PERSON);
+        two.agree(true);
+        if back_first {
+            two.take_back(step);
+            assert!(two.mine.tree(&page, "outline").unwrap().is_empty());
+        }
+        let place = |tx: &mut kition_kdm::Tx<'_>| {
+            let child = tx.create("Shape", fields(json!({ "kind": "rect", "x": 0, "y": 0 })))?;
+            tx.tree_create(&page, "outline", Some(&node), &child).map(|_| child)
+        };
+        let child = two.peer.transact(&person(), place).unwrap();
+        two.agree(false);
+        if !back_first {
+            two.take_back(step);
+        }
+        let tree = two.mine.tree(&page, "outline").unwrap();
+        assert_eq!(tree.iter().map(|entry| (&entry.object, entry.parent.is_none())).collect::<Vec<_>>(), [(&child, true)], "{back_first}");
+        two.converge("the child stays");
+    }
+}
