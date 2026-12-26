@@ -13,9 +13,10 @@ written. Paths are relative to the project folder.
 # Vector kit
 
 The Vector kit opens, edits and checks vector drawings: an SVG carrying the drawing's editing data
-(what Kition creates, saved as itself), a `.kvector`, or another SVG, opened as an import and saved
-as `.kvector`. The tools open no other file: an `.ai` or `.eps` opens only in the person's editor,
-which saves it as a `.kvector` for the tools to open. An agent draws shapes and paths, places
+(what Kition creates, saved as itself) or a `.kvector`. An SVG another program made is read, checked
+and exported, and no step changes it: the person saves it as a `.kvector` in their editor first. The
+tools open no other file: an `.ai` or `.eps` opens only in the person's editor, which saves it as a
+`.kvector` for the tools to open. An agent draws shapes and paths, places
 pictures, sets text and aligns and indents its paragraphs, paints fills and strokes with colours,
 gradients and swatches, groups, stacks, aligns and combines objects, works with layers, artboards,
 graphic styles and symbols, checks the drawing and exports it to SVG, PDF or PNG.
@@ -70,7 +71,7 @@ To change an object, read it and write the members you change: `object.setProps 
 
 | Tool | Does |
 |---|---|
-| `vector_inspect` | The drawing as JSON: `artboards`, `layers` (top first) with their objects, `swatches`, `styles`, `symbols`, `patterns`; with `preview: true`, a picture |
+| `vector_inspect` | The drawing as JSON: `artboards`, `layers` (top first) with their objects, `swatches`, `styles`, `symbols`, `patterns`, and `warnings` when the file holds editing data that was not used; with `preview: true`, a picture |
 | `vector_commands` | The commands an agent runs, each with its parameters |
 | `vector_query` | Objects as the file stores them (its own names, numbered as stored); read and write with `vector_inspect` and the commands, whose names are the ones above |
 | `vector_run` | Runs a list of command steps as one call |
