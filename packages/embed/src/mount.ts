@@ -73,6 +73,23 @@ export const HANDOVER_SETTLE_MS = 100
 /** How long the kit has then to say whether anything is unsaved, before the editor takes input again. */
 export const HANDOVER_ANSWER_MS = 1000
 
+/**
+ * How long an agent's call under way keeps the editor of a new document from saving by itself and from
+ * closing for the saved file: one that hangs keeps nothing from the file for good.
+ */
+export const HANDOVER_HOLD_MS = 120_000
+
+/** `promise`'s value; null when it has none after `ms`. */
+async function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const over = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)))
+  try {
+    return await Promise.race([promise, over])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** A promise and the function that settles it, once. */
 function deferred() {
   let settle!: () => void
@@ -236,6 +253,22 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     while (!late && !holds()) await stir.promise
     clearTimeout(timer)
   }
+  // What the open editor may still have written: `document` is false once the person's right to
+  // change it went (a new document's first save asks for it), while the editor stays open.
+  let writes = { document: true }
+  // The agent's calls and the page's commands under way in the open editor, and the save the
+  // editor made by itself that they wait for: such a save holds no part of a run.
+  let calls = 0
+  let saving: Promise<unknown> = Promise.resolve()
+  /** Counts `call` as under way until it settles, for `HANDOVER_HOLD_MS` at most. */
+  const underWay = <T>(call: Promise<T>): Promise<T> => {
+    calls += 1
+    void within(call.catch(() => undefined), HANDOVER_HOLD_MS).then(() => {
+      calls -= 1
+      stirred()
+    })
+    return call
+  }
   let manifest: Promise<object | undefined> | null = null
   /** The comment role of a new document's format (`commentRoleOf`), from the kit package's `kit.json`, read once. */
   async function commentRole(name: string) {
@@ -262,6 +295,8 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     const read = template ? { bytes: template.bytes.slice(0), version: null } : await storage.read(file.id)
     dirty = false
     if (template) dataKept = null
+    const own = { document: true }
+    writes = own
     if (destroyed || abandon.signal.aborted) throw new Error('the editor was closed')
     version.current = read.version
     const sentTheme = theme
@@ -309,6 +344,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
           // `host/kdmStateWrite` commits it for the new file (`onHandedOver`).
           documentData,
           readOnly,
+          withdrawn: () => !own.document,
           version,
           onCreated: () => void firstSaved(),
           onHandedOver: (kept) => {
@@ -383,7 +419,8 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   async function applyUi(target: KitConnection) {
     if (ui?.panels?.length) elements = await target.elements().catch(() => [])
     if (connection !== target) return
-    target.configure(kitUiConfig(ui, elements, personal) ?? {})
+    const config = kitUiConfig(ui, elements, personal) ?? {}
+    target.configure(writes.document ? config : { ...config, disable: [...(config.disable ?? []), 'action:save'] })
   }
 
   // The document's comment threads, read from the kit's KDM state while the page listens (`comments`,
@@ -434,6 +471,8 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
    * id, and the editor opens again on the saved file, so its document data is kept from here on.
    * The editor that made the document closes only once nothing is in it alone: edits made since the
    * save are saved too, and with document data that was not kept it stays, for as long as it takes.
+   * What the person may no longer change holds from the answer on: nothing more of that editor is
+   * written, and what it holds unsaved stays there to be copied.
    */
   async function firstSaved() {
     const from = connection
@@ -460,6 +499,12 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       console.error('[kition-embed] could not ask what the person may do with the saved document', error)
       unknown = true
     }
+    if (gone()) return
+    if (next !== 'edit') {
+      mode = next
+      writes.document = false
+      void applyUi(from)
+    }
     if (storage.lend) lend = lendLocation(await Promise.resolve().then(() => storage.lend!(saved.id)).catch(() => null))
     if (gone()) return
     // Nothing to open again for: it goes on as the file's editor.
@@ -472,16 +517,14 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     let late = null as Promise<unknown> | null
     // A kit that refuses to answer is taken at its last report, and one that says nothing in time as having edits.
     const unsavedEdits = async () => {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      const silent = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), HANDOVER_ANSWER_MS)))
       const asked = from.state().catch(() => ({ dirty }))
-      const state = await Promise.race([asked, silent])
-      clearTimeout(timer)
+      const state = await within(asked, HANDOVER_ANSWER_MS)
       if (!state) late = asked
       return state?.dirty ?? true
     }
     /** Closes that editor and opens the saved file, unless an edit still on its way arrived: then it goes on. */
     const handOver = async () => {
+      if (calls) return
       const focused = document.activeElement === shown
       shown.inert = true
       await new Promise((resolve) => setTimeout(resolve, HANDOVER_SETTLE_MS))
@@ -505,24 +548,40 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     }
     let told = false
     while (!gone()) {
+      const heard = stirs
       if (late) {
         await late
         late = null
+        continue
+      }
+      if (calls) {
+        await until(() => gone() || !calls)
+        continue
+      }
+      if (!refused() && !(await unsavedEdits())) {
+        await reopen(handOver)
+        continue
+      }
+      if (gone() || late) continue
+      if (!writes.document) {
+        if (!told) emit('notify', { level: 'warning', message: `The document is saved, but ${unknown ? 'what you may do with it could not be checked' : 'you may no longer change it'}. What is not saved stays in this editor and is not saved any more: copy what you need before closing it.` })
+        told = true
+        await until(() => gone() || stirs !== heard)
       } else if (refused()) {
         if (!told) emit('notify', { level: 'warning', message: 'The document is saved, but its comments and history were not kept. They are in this editor until a save keeps them: save again before closing it.' })
         told = true
         await until(() => gone() || !refused())
-      } else if (!(await unsavedEdits())) {
-        await reopen(handOver)
-      } else if (!late) {
+      } else {
         // The kit reports its document saved a moment after the commit, or saves the newer edits by itself.
         await until(() => gone() || !dirty, HANDOVER_RESAVE_MS)
         await version.committing
-        if (gone() || refused() || !(await unsavedEdits()) || late) continue
-        const heard = stirs
-        const { saved: whole } = await from.save().catch(() => ({ saved: false }))
+        if (gone() || refused() || !(await unsavedEdits()) || late || calls) continue
+        const before = stirs
+        const saved = from.save().catch(() => ({ saved: false }))
+        saving = within(saved, HANDOVER_HOLD_MS)
+        const { saved: whole } = await saved
         // Edits made meanwhile, or a save the storage refused: the kit's next report says when to look again.
-        if (!whole) await until(() => gone() || stirs !== heard)
+        if (!whole) await until(() => gone() || stirs !== before)
       }
     }
   }
@@ -558,7 +617,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     // Until its first save the person edits the new document (EM35); its file has no version yet.
     mode = 'edit'
     lend = undefined
-    Object.assign(version, { current: null, saving: undefined, written: null, known: null, data: undefined })
+    Object.assign(version, { current: null, saving: undefined, written: null, known: null, data: undefined, unread: undefined })
     // After the kit heard its answer: then its frame gives way to the new document's.
     void reopen(async () => {
       await new Promise((resolve) => setTimeout(resolve))
@@ -671,7 +730,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         // takes the parameters its tools list, as from the agent and on a closed file.
         const origin = runOptions?.origin ? { origin: runOptions.origin, form: 'published' as const, ...(runOptions.originLabel != null ? { originLabel: runOptions.originLabel } : {}) } : null
         const connection = await opened()
-        const result = await (origin ? connection.ai.run(steps, save, origin) : connection.ai.run(steps, save))
+        const result = await underWay(origin ? connection.ai.run(steps, save, origin) : connection.ai.run(steps, save))
         return result.completed[0] ?? { command: id, changed: false, result: null }
       },
     },
@@ -700,6 +759,11 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       agentLabel = portOptions?.label ?? agentLabel
       const port = createAgentPort({ kitId: kit.id, path: () => file.name, opened, editable: () => mode === 'edit', version: EMBED_VERSION, schema: kitSchema }, { ...portOptions, principal: mergePrincipal() })
       ports.add(port)
+      const handle = port.handle
+      port.handle = async (message) => {
+        await saving
+        return underWay(handle(message))
+      }
       const close = port.close
       port.close = () => {
         close()

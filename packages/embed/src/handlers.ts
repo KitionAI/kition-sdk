@@ -23,6 +23,8 @@ export type DocumentFiles = {
   /** Where the document's data is kept; `null`: the editor serves no `kdm-state` capability. */
   documentData: DocumentDataStore | null
   readOnly: boolean
+  /** Whether the person's right to change the document went while it was open: nothing of it is written from then on. */
+  withdrawn?: () => boolean
   /** The file's version as the editor last read or wrote it, shared by every mount of the editor. */
   version: DocumentVersion
   onSaved: (version: string) => void
@@ -73,7 +75,7 @@ export type DocumentVersion = {
    */
   data?: string | null
   /**
-   * Why the editor's last read of the document data failed: until a read succeeds, no commit goes
+   * Why the kit's last read of the document data failed: until a read succeeds, no commit goes
    * over the data it did not read (document-data D5).
    */
   unread?: string
@@ -141,6 +143,10 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
     refused = !kept
     if (made) files.onHandedOver?.(kept)
   }
+  /** Asked right before each write of the document or its data. */
+  const mayWrite = () => {
+    if (files.withdrawn?.()) refuse('not-allowed', `${file.name} may no longer be changed by this person: nothing more of it is saved`)
+  }
   const ownDocument = (path: string) => {
     if (!isDocument(path)) refuse('not-allowed', `${path} is not this editor's document`)
   }
@@ -175,6 +181,7 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
         return last.version
       }
     }
+    mayWrite()
     let written: { version: string }
     try {
       written = await storage.write(file.id, data, { expectedVersion })
@@ -342,9 +349,11 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       // reads the data again (`host/kdmStateRead`, which moves this version on) and saves once more.
       // Nothing is merged here: the version stays the one read, so no commit goes over data the
       // editor has not seen.
-      // After a read that failed, nothing (D5); before any read, only over data confirmed absent.
+      // After a read that failed, nothing (D5); before any read, only over data confirmed absent, asked
+      // again by the next commit when the store did not say.
       if (version.unread !== undefined) throw unreadableDocumentData(`the stored document data of ${file.name} was not read (${version.unread}): nothing is committed over it`)
-      const expected = version.data !== undefined ? version.data : await remembered(absentVersion)
+      const expected = version.data !== undefined ? version.data : await absentVersion()
+      mayWrite()
       try {
         // A part the kit did not make (`comments` absent) is left out of the commit: the kept one stays.
         version.data = (await documentData.commit(file.id, { kdmState: storedKdmState(kdmState), ...(comments !== undefined ? { comments } : {}) }, { fileVersion: kdmState.fileStamp, expected })).version
