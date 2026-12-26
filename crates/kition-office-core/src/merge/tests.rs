@@ -5,20 +5,23 @@ fn grammar() -> Grammar {
     Grammar::new()
         .lists("w:document w:body w:p w:r w:tbl w:tr w:tc w:sdt w:sdtContent")
         .around("w:sdt w:sdtContent", "w:tc")
+        .joins("w:tc", "w:on", "w:val", "first", "w:narrow")
         .spent("w:hint")
+        .spent_by("w:date", "w:full")
         .last("w:ext")
-        .props("w:styles w:style w:pPr w:rPr w:trPr w:sectPr")
+        .props("w:styles w:style w:pPr w:rPr w:trPr w:tcPr w:sectPr")
         .text("w:t")
         .signs("w:tab w:sym")
         .itself("w:sym", "w:sz")
         .signs_like("w:ptab", "w:tab")
         .objects("w:drawing")
         .ends("w:p w:tr w:tc")
-        .silent("w:pPr w:rPr w:trPr w:sdtPr")
-        .single("w:body w:pPr w:rPr w:trPr w:sectPr")
+        .silent("w:pPr w:rPr w:trPr w:tcPr w:sdtPr")
+        .single("w:body w:pPr w:rPr w:trPr w:tcPr w:sectPr")
         .goes("w:sectPr")
         .head("w:p", "w:pPr")
         .head("w:r", "w:rPr")
+        .head("w:tc", "w:tcPr")
         .keys("w:style", "w:styleId")
         .order("w:rPr", "w:b w:i w:color w:sz w:lang")
         .order("w:pPr", "w:own w:jc")
@@ -624,6 +627,24 @@ fn what_the_kit_reads_through_stays_around_a_cell_that_changed() {
     // Bold alone fills nothing in.
     let bold = "<w:rPr><w:b/></w:rPr><w:t>Cost";
     assert_eq!(merged(&file, &base, &base.replace("<w:t>Cost", bold)), file.replace("<w:t>Cost", bold));
+    // What the control says of its words goes with them, and how it says it stays.
+    let day = |attribute: &str| format!("<w:date w:kind=\"day\"{attribute}><w:form/></w:date>");
+    let file = |hint: &str, text: &str| row(&[control(hint, &own_cell(text))]);
+    let one = |text: &str| row(&[cell(text)]);
+    let before = file(&day(" w:full=\"2026-12-18\""), "18 December");
+    let bold = bold.trim_end_matches("Cost");
+    assert_eq!(merged(&before, &one("18 December"), &one("2 January")), file(&day(""), "2 January"));
+    assert_eq!(merged(&before, &one("18 December"), &one("18 December").replace("<w:t>", bold)), before.replace("<w:t>", bold));
+    // Another picture fills it in too.
+    let picture = |cell: String, name: &str| cell.replace("<w:t></w:t>", &format!("<w:drawing w:name=\"{name}\"/>"));
+    let file = |hint: &str, name: &str| row(&[control(hint, &picture(own_cell(""), name))]);
+    let one = |name: &str| row(&[picture(cell(""), name)]);
+    assert_eq!(merged(&file("<w:hint/>", "red"), &one("red"), &one("blue")), file("", "blue"));
+    // It may say again what the prefixes are, or bring one of its own.
+    for own in ["xmlns:w=\"W\"", "xmlns:q=\"Q\""] {
+        let file = |text: &str| row(&[control("", &own_cell(text)).replacen("<w:sdt>", &format!("<w:sdt {own}>"), 1)]);
+        assert_eq!(merged(&file("Cost"), &row(&[cell("Cost")]), &row(&[cell("1200")])), file("1200"));
+    }
     // One around the other, and a cell beside it that says the same.
     let twice = |hint: &str, text: &str| control(hint, &control(hint, &own_cell(text)));
     let file = row(&[twice("<w:hint/>", ""), own_cell(""), own_cell("End")]);
@@ -646,12 +667,13 @@ fn nothing_is_put_around_a_cell_that_did_not_stand_in_it() {
     let own = rows(&["A", "A"]).replacen("<w:tr>", "<w:sdt><w:sdtContent><w:tr>", 1).replacen("</w:tr>", "</w:tr></w:sdtContent></w:sdt>", 1);
     let bold = |text: &str| text.replacen("<w:t>", "<w:rPr><w:b/></w:rPr><w:t>", 1);
     assert_eq!(merged(&own, &own, &bold(&own)), bold(&own));
-    // It is around two cells, or brings a namespace.
+    // It is around two cells, or gives a prefix another meaning: it goes with the first of them that changes.
     let two = row(&[control("", &(own_cell("A1") + &own_cell("B2"))), own_cell("C3")]);
-    let other = file.replace("<w:sdtPr>", "<w:sdtPr xmlns:q=\"W\">");
+    let other = file.replace("<w:sdt>", "<w:sdt xmlns:w=\"X\">");
     for file in [two, other] {
         let out = merged(&file, &base, &kit(&["A9", "B2", "C3"]));
         assert_eq!((out.contains("w:sdt"), out.matches("<w:tc").count(), out.contains("A9")), (false, 3, true), "{out}");
+        assert_eq!(merged(&file, &base, &kit(&["A1", "B2", "C9"])), file.replace("C3", "C9"));
     }
 }
 
@@ -707,6 +729,32 @@ fn a_row_with_a_cell_the_kit_has_not_is_left_to_it() {
 }
 
 #[test]
+fn what_continues_a_cell_goes_with_it() {
+    let kit = |texts: [&str; 3]| row(&texts.map(cell));
+    let on = |value: &str, cell: String| cell.replacen("><w:p>", &format!("><w:tcPr><w:on{value}/></w:tcPr><w:p>"), 1);
+    let (first, further) = (|text: &str| on(" w:val=\"first\"", own_cell(text)), on("", own_cell("")));
+    let list = |text: &str| control("<w:list/>", &own_cell(text));
+    let base = kit(["Rent", "", "End"]);
+    let ways: [fn(String) -> String; 2] = [|cell| cell, |cell| control("", &cell)];
+    for around in ways {
+        let file = |texts: [&str; 3]| row(&[around(first(texts[0])), around(further.clone()), list(texts[1]), own_cell(texts[2])]);
+        for now in [["Rent", "1200", "End"], ["Rent", "", "Total"], ["Costs", "", "End"]] {
+            assert_eq!(merged(&file(["Rent", "", "End"]), &base, &kit(now)), file(now));
+        }
+        // It moves with it, too.
+        let turned = row(&[list(""), around(first("Rent")), around(further.clone()), own_cell("End")]);
+        assert_eq!(merged(&file(["Rent", "", "End"]), &base, &kit(["", "Rent", "End"])), turned);
+        // While it is as wide as it was that stays, also when the cell looks otherwise.
+        let red = merged(&file(["Rent", "", "End"]), &base, &base.replacen("<w:tc>", "<w:tc><w:tcPr><w:red/></w:tcPr>", 1));
+        assert_eq!((red.matches("<w:red/>").count(), red.replace("<w:red/>", "")), (1, file(["Rent", "", "End"])));
+        // One that is no more as wide says so itself, and nothing continues it.
+        let narrow = base.replacen("<w:tc>", "<w:tc><w:tcPr><w:narrow/></w:tcPr>", 1);
+        let alone = own_cell("Rent").replacen("><w:p>", "><w:tcPr><w:narrow/></w:tcPr><w:p>", 1);
+        assert_eq!(merged(&file(["Rent", "", "End"]), &base, &narrow), row(&[around(alone), list(""), own_cell("End")]));
+    }
+}
+
+#[test]
 fn a_cell_that_reads_otherwise_in_the_file_leaves_the_others_where_they_are() {
     // The last cell of the file has one sign, and what the kit writes for it has several.
     let last = own_cell("").replace("<w:t></w:t>", "<w:drawing/>");
@@ -721,6 +769,9 @@ fn a_sign_the_kit_has_one_more_of_stands_there_once_as_the_file_has_it() {
     let base = "<w:p><w:r><w:tab/><w:t>End</w:t></w:r></w:p>";
     let bold = "<w:p><w:r><w:rPr><w:b/></w:rPr><w:tab/></w:r>";
     assert_eq!(merged(own, base, &base.replacen("<w:p>", bold, 1)), own.replacen("<w:p>", bold, 1));
+    // And of two the one that is left is as it was.
+    let file = base.replacen("<w:p>", &bold.replace("<w:tab/>", "<w:ptab w:to=\"margin\"/>"), 1);
+    assert_eq!(merged(&file, &base.replacen("<w:p>", bold, 1), base), base);
 }
 
 #[test]
@@ -743,7 +794,15 @@ fn a_sign_of_the_files_own_stays_beside_words_that_changed() {
     let base = kit("Left", "<w:tab/>");
     assert_eq!(merged(&file("Left"), &base, &kit("Other", "<w:tab/>")), kit("Other", own));
     // One more beside it is the kit's.
-    assert_eq!(merged(&file("Left"), &base, &kit("Other", "<w:tab/><w:tab/>")).matches(own).count(), 1);
+    for words in ["Left", "Other"] {
+        let out = merged(&file("Left"), &base, &kit(words, "<w:tab/><w:tab/>"));
+        assert_eq!((out.matches(own).count(), out.matches("<w:tab/>").count()), (1, 1), "{out}");
+    }
+    // Of two side by side one is left: the file's own only where both are.
+    for (first, left) in [("<w:tab/>", "<w:tab/>"), (own, own)] {
+        let file = file("Left").replacen("Left</w:t>", &format!("Left</w:t>{first}"), 1);
+        assert_eq!(merged(&file, &kit("Left", "<w:tab/><w:tab/>"), &kit("Other", "<w:tab/>")), kit("Other", left));
+    }
     // One that says something else now is no more the file's.
     assert_eq!(merged(&file("Left"), &base, &kit("Other", "<w:tab w:to=\"9\"/>")), kit("Other", "<w:tab w:to=\"9\"/>"));
 }

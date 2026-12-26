@@ -548,7 +548,7 @@ impl Restored {
                     continue;
                 };
                 *others -= 1;
-                let copy = free_name(&data, |name| self.parts.free(name));
+                let copy = free_name(&data, |name| self.parts.free(name) && self.parts.free(&relationships_of(name)));
                 if let Some(further) = self.parts.get(&relationships_of(&data)).cloned() {
                     self.parts.put(&relationships_of(&copy), further);
                 }
