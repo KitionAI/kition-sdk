@@ -7,12 +7,14 @@ intent: >-
   waits, starts from the stamp the first one left, writes what is still unsaved and nothing twice,
   and still finds a file that another program changed. It goes by what the file holds and not by
   what the engine calls saved: an edit undone while it was written is written back, a write that
-  failed is made again, and a save whose document was opened again meanwhile fails.
+  failed is made again, and a save whose document was opened again meanwhile fails. Behind a save
+  that found the file moved or deleted it asks the person as that one did, and behind one that did
+  not keep the document data it keeps it.
 layer: gate
 source: { kind: synthetic, from: packages/kit-editor/src/engine/saveOrder.test.tsx, license: owned }
 input: []
 steps:
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/saveOrder.test.tsx, -t, "a save asked for while another is under way"] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/saveOrder.test.tsx, packages/kit-editor/src/engine/documentDataCommit.test.tsx, -t, "a save asked for while another is under way|that waited behind"] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 since: "2026-12-26"

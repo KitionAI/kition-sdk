@@ -208,6 +208,20 @@ describe('a save whose file was moved or deleted meanwhile', () => {
     expect(file.writes.at(-1)).toBe('saved 2')
   })
 
+  it('refuses the save that waited behind it too, and neither makes the file again', async () => {
+    engine()
+    const { host, file } = placedHost()
+    const current = await openDocument(host)
+    await act(async () => void (await current.session.run('text.insert', {})))
+    file.stamp = null
+    let both: PromiseSettledResult<boolean>[] = []
+    await act(async () => void (both = await Promise.allSettled([current.session.save({ auto: true }), current.session.save()])))
+    expect(both.map((save) => save.status === 'rejected' && isFileChangedError(save.reason))).toEqual([true, true])
+    expect(file.writes).toEqual(['v1', 'v1'])
+    expect(file.stamp).toBeNull()
+    expect(current.session).toMatchObject({ conflict: true, fileGone: true, dirty: true })
+  })
+
   it('asks again when another file came to its place after the choice', async () => {
     engine()
     const { host, file } = placedHost()
@@ -770,6 +784,26 @@ describe('document data a commit did not keep is unsaved work', () => {
       expect(await save()).toBe(true)
       expect(writes).toHaveLength(1)
       expect(current.session.dataUnkept).toBe(false)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('until the save that waited behind the one that did not keep it commits it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      let failing = true
+      const { current, writes } = await commented(() => {
+        if (!failing) return
+        failing = false
+        throw new Error('the store is not reachable')
+      })
+      let both: boolean[] = []
+      // The first one leaves the file saved: only the comments are left for the second.
+      await act(async () => void (both = await Promise.all([current.session.save({ auto: true }), current.session.save()])))
+      expect(both).toEqual([false, true])
+      expect(writes).toHaveLength(1)
+      expect(current.session).toMatchObject({ dirty: false, dataUnkept: false })
     } finally {
       warn.mockRestore()
     }

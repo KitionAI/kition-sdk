@@ -637,6 +637,30 @@ describe('useKitSession', () => {
       expect(ran).toEqual(['layer.new', 'comment.list', 'image.crop'])
       expect(doc.info.revision).toBe(2)
     })
+
+    it("leaves the undo of a run that fails after the read the agent's", async () => {
+      const mounted = await mount(undefined, true)
+      await act(async () => {
+        for (const waiting of mounted.pending.splice(0)) waiting.resolve([...COMMANDS, { ...command('comment.list', ['Comment']), mutates: false }])
+      })
+      Object.assign(mounted.doc.info, { origins: true })
+      const heard: Array<{ revision: number; by?: string }> = []
+      mounted.hostPeer.on('document/changed', ({ revision, by }) => heard.push({ revision, by }))
+      mounted.session.run.mockImplementation(async (id: string) => {
+        if (id !== 'comment.list') {
+          mounted.doc.info.revision += 1
+          await mounted.rerender()
+        }
+        return null
+      })
+      // The read answers no object its name could stand for: the run fails before the last step runs.
+      const steps = [{ command: 'layer.new' }, { command: 'comment.list', as: 'list' }, { command: 'layer.new', params: { at: '$list' } }]
+      // Outside `act`, so each change is on the screen while its step runs.
+      const failure = await mounted.hostPeer.request('ai/run', { steps, save: false }).catch((error: unknown) => error)
+      expect(failure).toMatchObject({ data: { completed: [], rolledBack: [{ changed: true }, { changed: false }] } })
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+      expect(heard).toEqual([{ revision: 1, by: 'agent' }, { revision: 2, by: 'agent' }])
+    })
   })
 
   it("a kit that opts in (agentSkipsUnchangedPaint) runs each ai/run step so that one which changes neither the revision nor inspect() does not repaint", async () => {

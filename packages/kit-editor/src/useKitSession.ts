@@ -465,7 +465,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
    * file never holds part of a run that is taken back after: it saves what is there once the run
    * ended, when an edit is still unsaved. A run under way for `AUTOSAVE_HOLD_MS` holds it no more:
    * it saves what is there, and again in its turn when that left an edit unsaved. One of them waits
-   * and one writes, however often they are asked for. A save the person asked for is made at once.
+   * and one writes, however often they are asked for. A save the person asked for waits for no run.
    */
   const save = useCallback<typeof session.save>(async (options) => {
     if (!options?.auto) return latest.current.save(options)
