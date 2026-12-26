@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-kit-upgrade-editor-fails
+feature: sdk.cli.kit-commands
+intent: >-
+  `kition kit upgrade` brings the newer version's editor and then its program, and removes the older
+  version only when both are there. When either does not come (no network, a full disk, a package that is
+  not the one the index gives) the upgrade fails, and the version in use stays with its program and its
+  editor, pinned if it was. Before, the older program went first and the older editor went although the
+  newer one had failed, so `kition gateway` had no editor for the kit.
+layer: gate
+dimension: function
+source: { kind: probe, from: "a review of the kit store shared by Kition Desktop and the command line", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: editors, filter: an_upgrade_whose_editor_or_program_does_not_come_leaves_both_older_parts }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 600
+since: "2026-12-26"
