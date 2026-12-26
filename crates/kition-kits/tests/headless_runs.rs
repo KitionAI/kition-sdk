@@ -974,6 +974,9 @@ async fn system_a_hosts_write_leaves_the_persons_undo_their_own_step() {
     f.shutdown().await;
 }
 
+/// The person's insertions, then where the host puts its `!`, then the text without the person's.
+type Case = (&'static [(usize, &'static str)], usize, &'static str);
+
 /// regressions/issue-host-change-in-person-undo: what a host puts into the text stays at its place when the
 /// person takes back what they put before it, behind it or around it.
 #[tokio::test]
@@ -983,8 +986,7 @@ async fn system_a_hosts_text_stays_at_its_place_when_the_person_takes_theirs_bac
     let id = f.kits.open(Caller::User, path).await.unwrap_or_else(|err| panic!("{err}")).document_id;
     let insert = |at: usize, text: &str| Map::from_iter([("at".to_owned(), json!(at)), ("text".to_owned(), json!(text))]);
     let whole = || Map::from_iter([("text".to_owned(), json!("abc"))]);
-    // The person's steps, then where the host puts its `!`, then the text without the person's.
-    let cases: [(&[(usize, &str)], usize, &str); 5] = [
+    let cases: [Case; 5] = [
         (&[(0, "X")], 2, "a!bc"),
         (&[(3, "X")], 1, "a!bc"),
         (&[(1, "XYZ")], 2, "a!bc"),
