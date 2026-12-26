@@ -93,6 +93,11 @@ describe('kitModuleCommands', () => {
     expect(commands[1].menu).toEqual([])
   })
 
+  it('says of every command which key runs it, `null` for none: without the member a host cannot know (Kit UI protocol ai/commands)', () => {
+    const [command] = kitModuleCommands(JSON.stringify([{ id: 'view.fit', title: 'Fit', menu: null, mutates: false, enabled: true }]))
+    expect(command.shortcut).toBeNull()
+  })
+
   it('counts what waits for files of the kit, and what was refused without them', async () => {
     vi.stubGlobal('Worker', FakeWorker)
     const engine = await KitEngine.open(manifest, 'a.test', new ArrayBuffer(3))

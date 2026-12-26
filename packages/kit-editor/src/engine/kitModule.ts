@@ -540,7 +540,7 @@ export function kitModuleCommands(json: string): KitCommand[] {
     mutates: command.mutates,
     enabled: command.enabled,
     menu: command.menu ?? [],
-    shortcut: command.shortcut,
+    shortcut: command.shortcut ?? null,
     ...(command.moreShortcuts?.length ? { moreShortcuts: command.moreShortcuts } : {}),
     schema: command.schema ?? null,
     paramsSchema: command.paramsSchema ?? null,

@@ -310,7 +310,10 @@ the person's editor, those the kit offers no agent too, each with `shortcut`
 A host that takes the keys a kit left alone (a shortcut of its own pressed in
 the kit's frame) reads there which keys are the kit's: a kit leaves the key of a
 command that cannot run now alone too, and the host MUST NOT take it. An
-agent's list has no keys.
+entry without the member `shortcut` comes from a kit that does not answer the
+host's list (it read no `origin` and sent the agent's): its keys are not
+known, and the host keeps doing what it did before it could ask. An agent's
+list has no keys.
 
 **An agent's times.** An agent writes and reads every time and duration as one
 JSON number of seconds; a kit stores ticks (`kdm.Tick`, 254,016,000,000 a

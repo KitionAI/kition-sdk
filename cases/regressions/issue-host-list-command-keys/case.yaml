@@ -10,7 +10,7 @@ layer: gate
 source: { kind: synthetic, from: packages/kit-editor/src/useKitSession.test.tsx, license: owned }
 input: []
 steps:
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, "own list"] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, packages/kit-editor/src/engine/kitEngine.test.ts, -t, "own list|which key runs it"] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 since: "2026-12-26"
