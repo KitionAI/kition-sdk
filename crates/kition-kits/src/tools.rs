@@ -20,6 +20,7 @@ pub(crate) mod derived;
 mod errors;
 mod export;
 mod files;
+mod found;
 mod given;
 mod guard;
 pub(crate) mod history;
@@ -589,13 +590,16 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: tool_name(kit, Action::Check),
             description: format!(
-                "Check a {noun} in {name}: lists what the kit finds wrong with it (broken references, overflowing text, formula errors), each with a stable `code`, a `severity` (error, warning, info), its `target` (object id, slide, page, sheet, cell), a message, and sometimes a `fix` command for {run}. Call it after editing and fix the errors it reports. Changes nothing."
+                "Check a {noun} in {name}: lists what the kit finds wrong with it (broken references, overflowing text, formula errors), each with a stable `code`, a `severity` (error, warning, info), its `target` (object id, slide, page, sheet, cell), a message, and sometimes a `fix` command for {run}. Lists the first {} of each code and counts the others (`truncated`); `code` lists one code whole. Call it after editing and fix the errors it reports. Changes nothing.",
+                found::OF_A_CODE
             ),
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "path": path_property(kit),
                     "basis": basis_property(),
+                    "code": { "type": "string", "description": "List every diagnostic of this code alone, a page at a time." },
+                    "cursor": { "type": "string", "description": "With `code`: the `next` of the previous page." },
                     "draft": draft_property()
                 },
                 "required": ["path"]
@@ -2768,7 +2772,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 Action::DraftReady | Action::DraftReopen => draft_state(kits, kit, input, action).await,
                 Action::Query => Box::pin(model::query(kits, kit, input, draft)).await,
                 Action::Batch => Box::pin(model::batch(kits, kit, input, draft)).await,
-                Action::Check => check(kits, kit, input, draft).await,
+                Action::Check => check(kits, kit, input, draft, environment).await,
                 Action::Export => export::export(kits, kit, input, draft).await,
                 Action::Create => create(kits, kit, input).await,
             }
@@ -4421,8 +4425,14 @@ fn edit_example(kit: &KitDefinition) -> Option<&'static str> {
 
 /// `<prefix>_check` (standard 2.0 A22): the diagnostics of the agent's draft, of the open editor's
 /// document, or of the file through the headless kit, as `<prefix>_inspect` chooses among them.
-async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, draft: bool) -> KitToolResult {
+/// Cut for an agent ([`found`]) unless `whole`, what an environment that scores a file compares.
+async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, draft: bool, whole: bool) -> KitToolResult {
     let path = kit_path(input, kit)?;
+    let code = text_field(input, "code");
+    let start = Page::from_input(input)?.start;
+    if code.is_empty() && start > 0 {
+        return Err(KitToolError::invalid("`cursor` goes on with the list of one `code`: pass the `code` too"));
+    }
     let explicit = input.get("draft").and_then(Value::as_bool) == Some(true);
     let headless_draft = reads_headless_draft(kits, kit, &path, draft, explicit).await;
     let open = live(kits, kit, &path).await;
@@ -4464,9 +4474,44 @@ async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, dr
         (answer, format!("`{path}`"))
     };
     let diagnostics = answer["diagnostics"].as_array().cloned().unwrap_or_default();
-    let mut output = json!({ "diagnostics": diagnostics });
+    let (summary, mut output) = if code.is_empty() { checked(&what, diagnostics, whole) } else { checked_code(&what, &diagnostics, &code, start) };
     say_draft(&mut output, state);
-    Ok(KitToolOutput::new(diagnostics_summary(&what, &diagnostics), output))
+    Ok(KitToolOutput::new(summary, output))
+}
+
+/// What a check found: the first of each code and how many more there are, or all of it (`whole`).
+fn checked(what: &str, diagnostics: Vec<Value>, whole: bool) -> (String, Value) {
+    let mut summary = diagnostics_summary(what, &diagnostics);
+    if whole {
+        return (summary, json!({ "diagnostics": diagnostics }));
+    }
+    let (listed, left_out) = found::first_of_each(&diagnostics);
+    let more = diagnostics.len() - listed.len();
+    let mut output = json!({ "diagnostics": listed });
+    if more > 0 {
+        output["truncated"] = Value::Object(left_out);
+        summary.push_str(&format!(" {more} more are only counted (`truncated`, by code): pass a `code` to list all of it."));
+    }
+    (summary, output)
+}
+
+/// What a check found of one `code`, a page of it from the `start`th on.
+fn checked_code(what: &str, diagnostics: &[Value], code: &str, start: usize) -> (String, Value) {
+    let (page, total) = found::of_code(diagnostics, code, start);
+    let end = start.saturating_add(page.len());
+    let mut summary = match (total, page.len()) {
+        (0, _) if diagnostics.is_empty() => format!("Checked {what}: the kit found nothing wrong."),
+        (0, _) => format!("Checked {what}: no `{code}`; the kit found {}.", found::codes(diagnostics)),
+        (_, 0) => format!("Checked {what}: no `{code}` after the first {total}."),
+        _ => format!("Checked {what}: `{code}` {} to {end} of {total}.", start + 1),
+    };
+    let more = !page.is_empty() && end < total;
+    let mut output = json!({ "diagnostics": page, "total": total });
+    if more {
+        output["next"] = json!(end.to_string());
+        summary.push_str(&format!(" Pass `cursor: \"{end}\"` for the next page."));
+    }
+    (summary, output)
 }
 
 /// `Checked `a.pptx`: 1 error, 2 warnings, no notes.`

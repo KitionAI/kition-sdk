@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use kition_kits::tools;
-use kition_kits::{KitDefinition, KitManager};
+use kition_kits::{Caller, KitDefinition, KitManager};
 use serde_json::{Value, json};
 
 /// A kit `kit.<name>` editing `.<name>` files. Each test names its own kit: the tools find kits
@@ -691,6 +691,54 @@ async fn a_new_file_s_revision_is_the_one_the_next_call_starts_from() {
     std::fs::write(&library, "beta").unwrap_or_else(|err| panic!("{err}"));
     let after = f.ok("drawson_inspect", json!({ "path": "a.drawson" })).await;
     assert_ne!(after["revision"], ran["revision"], "{after}");
+    f.shutdown().await;
+}
+
+// ---- `<prefix>_check`: the first of each kind ----
+
+/// regressions/issue-check-lists-every-old-fault
+#[tokio::test]
+async fn a_check_lists_the_first_of_each_code_and_one_code_whole_when_asked() {
+    let Some(f) = Fixture::new("faults", "KITION_KIT_MOCK_FAULTS=132", &[("a.faults", "TODO")]) else { return };
+    let path = "a.faults";
+    let checked = tools::call(&f.kits, "faults_check", &json!({ "path": path })).await.and_then(Result::ok).expect("the check answers");
+    let codes = |answer: &Value| -> Vec<String> {
+        answer["diagnostics"].as_array().into_iter().flatten().filter_map(|found| found["code"].as_str().map(str::to_owned)).collect()
+    };
+    let listed = codes(&checked.output);
+    assert_eq!((listed.len(), listed[0].as_str()), (11, "mock.todo"), "{}", checked.output);
+    assert_eq!(checked.output["truncated"], json!({ "mock.fault": 122 }));
+    assert!(checked.summary.contains("1 warning, 132 notes") && checked.summary.contains("`code`"), "{}", checked.summary);
+    assert!(checked.summary.chars().count() + checked.output.to_string().chars().count() <= 6_000);
+
+    // Named, a code is read to its end.
+    let mut read = 0;
+    let mut cursor = None;
+    loop {
+        let page = f.ok("faults_check", json!({ "path": path, "code": "mock.fault", "cursor": cursor })).await;
+        assert_eq!(page["total"], 132, "{page}");
+        assert!(page.to_string().chars().count() <= 6_000, "{page}");
+        for found in page["diagnostics"].as_array().into_iter().flatten() {
+            read += 1;
+            assert_eq!(found["target"]["objectId"], format!("picture:{read}"));
+        }
+        let Some(next) = page["next"].as_str() else { break };
+        cursor = Some(next.to_owned());
+    }
+    assert_eq!(read, 132);
+    let none = tools::call(&f.kits, "faults_check", &json!({ "path": path, "code": "mock.other" })).await.and_then(Result::ok).expect("answers");
+    assert_eq!((&none.output["diagnostics"], &none.output["total"]), (&json!([]), &json!(0)));
+    assert!(none.summary.contains("`mock.fault` (132)"), "{}", none.summary);
+    let refused = f.refused("faults_check", json!({ "path": path, "cursor": "10" })).await;
+    assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
+
+    // What a scorer compares is the kit's whole list, by the environment's call and `documents.check`.
+    let whole = tools::call_as_environment(&f.kits, "faults_check", &json!({ "path": path }), tools::CallOptions::default(), "env").await;
+    let whole = whole.and_then(Result::ok).expect("answers").output;
+    assert_eq!((codes(&whole).len(), whole.get("truncated")), (133, None));
+    let view = f.kits.open(Caller::User, path).await.expect("opens");
+    let kits = f.kits.check(Caller::User, view.kit_id, &view.document_id).await.expect("checks").expect("answers");
+    assert_eq!(codes(&kits).len(), 133);
     f.shutdown().await;
 }
 

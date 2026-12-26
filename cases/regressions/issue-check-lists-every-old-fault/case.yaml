@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-check-lists-every-old-fault
+feature: sdk.agent.headless-runs
+intent: >-
+  `<prefix>_check` lists the first ten diagnostics of each code, fewer when they are long, and counts
+  the others by code, so that the faults a template brought do not fill an agent's context; one code is
+  read whole when it is named. `documents.check` and an environment's scoring get every diagnostic. A
+  template with pictures without descriptions answered up to 88,000 characters.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "checks of 271 office files as they were opened, 2026-12-25", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: headless_runs, filter: a_check_lists_the_first_of_each_code_and_one_code_whole_when_asked }
+  - cargo-test: { package: kition-kits, filter: "tools::found::tests::" }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 600
+since: "2026-12-26"

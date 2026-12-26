@@ -203,6 +203,14 @@ static SAVE_FAILS: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT
 const TODO: &str = "TODO";
 const TODO_CODE: &str = "mock.todo";
 
+/// The faults of one kind every document has (`KITION_KIT_MOCK_FAULTS=<how many>`), as a file made
+/// from a template has the same fault on every picture: `mock.fault`, each on an object of its own.
+fn faults() -> Vec<Value> {
+    let count: usize = std::env::var("KITION_KIT_MOCK_FAULTS").ok().and_then(|value| value.trim().parse().ok()).unwrap_or(0);
+    let fault = |at: usize| json!({ "code": "mock.fault", "severity": "info", "target": { "objectId": format!("picture:{at}") }, "message": "The picture has no description." });
+    (1..=count).map(fault).collect()
+}
+
 /// The schema documents answer with: [`SCHEMA`], [`SCHEMA_EVERY_KIND`] when
 /// `KITION_KIT_MOCK_SCHEMA=every-kind`, or [`SCHEMA_TOOL_IDS`] when it is `tool-ids`.
 fn schema_text() -> &'static str {
@@ -1162,6 +1170,7 @@ impl Kit {
                 if *DECK {
                     diagnostics.extend(self.with_document(&params.document_id, |document| Ok(deck::diagnostics(document.model()?)))?);
                 }
+                diagnostics.extend(faults());
                 diagnostics.extend(invalid);
                 Ok(json!({ "diagnostics": diagnostics }))
             }
