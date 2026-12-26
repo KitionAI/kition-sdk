@@ -373,6 +373,21 @@ describe('README rules', () => {
     expect(checkReadme(entryValues('kition-film'), skeleton, null, REPO)).toEqual(['README.md: kit.json is missing, so the Maturity line and the KHP badge cannot be checked'])
   })
 
+  it('reports a formats table that is missing, or whose columns are not the extensions of kit.json', () => {
+    const row = skeleton.split('\n').find((line, index, lines) => lines[index - 2] === '| Opens | Creates | Exports |')
+    const cells = row.split('|')
+    const extension = /`(\.\w+)`/.exec(cells[1])[1]
+    const swapped = skeleton.replace(row, [cells[0], ' `.old` (to read) ', ...cells.slice(2)].join('|'))
+    const findings = kitFindings(swapped)
+    expect(findings).toHaveLength(2)
+    expect(findings[0]).toMatch(/^README\.md: the formats table's Opens column lacks \..+ \(kit\.json's formats\)$/)
+    expect(findings[0]).toContain(extension)
+    expect(findings[1]).toBe("README.md: the formats table's Opens column names .old, which kit.json's formats does not have")
+    // Words around the extensions are the README's own, and so is their order.
+    expect(kitFindings(skeleton.replace(row, [cells[0], ` In the editor: ${cells[1].split(',').reverse().join(',')} (saved as itself) `, ...cells.slice(2)].join('|')))).toEqual([])
+    expect(kitFindings(skeleton.replace('| Opens | Creates | Exports |', '| Format | Extensions | Role |'))).toEqual(['README.md: no table "| Opens | Creates | Exports |" under "### Formats"'])
+  })
+
   it('names every line with the Licence spelling, and a wrong title', () => {
     const twice = skeleton.replace('## What it does\n', '## What it does\n\nLicence one.\nLicence two.\n')
     const at = twice.split('\n').indexOf('Licence one.') + 1

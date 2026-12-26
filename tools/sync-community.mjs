@@ -55,7 +55,9 @@
 //                  assets/readme/, each with an alt of at least 20 characters, each in the
 //                  repository and at most 400 KB; the Maturity section states kit.json's version
 //                  ("Version <version>"), khp ("KHP <khp>") and level ("conformance level
-//                  `<level>`"), and says no other; a KHP badge states kit.json's khp
+//                  `<level>`"), and says no other; a KHP badge states kit.json's khp; the table
+//                  "| Opens | Creates | Exports |" under "### Formats" names every extension of
+//                  kit.json's formats, creates and exports, in its column, and no other
 //   project        an H1; a "## Build and test" H2 when the entry gives build commands
 //
 // docs/development.md rule (kits): when the kit has web/, it describes the KITION_LINK=1 opt-in.
@@ -408,6 +410,35 @@ function onLines(text, pattern) {
   return lines.length === 0 ? null : `line${lines.length > 1 ? 's' : ''} ${lines.join(', ')}`
 }
 
+/** What kit.json says of each column of the README's formats table: the field, and its extensions. */
+const FORMAT_COLUMNS = {
+  Opens: ['formats', (manifest) => (manifest.formats ?? []).flatMap((format) => format.extensions ?? [])],
+  Creates: ['creates', (manifest) => (manifest.creates ?? []).map((created) => created.extension)],
+  Exports: ['exports', (manifest) => (manifest.exports ?? []).map((exported) => exported.extension)],
+}
+
+/** Findings about the README's formats table: each column names the extensions kit.json gives it, as `.md`, and no other. */
+function checkFormats(readme, manifest) {
+  const lines = prose(readme)
+  const heading = lines.findIndex((line) => /^###\s+Formats\s*$/.test(line))
+  const next = lines.findIndex((line, index) => index > heading && /^#{1,3}\s/.test(line))
+  const names = Object.keys(FORMAT_COLUMNS)
+  const head = heading < 0 ? -1 : lines.slice(0, next < 0 ? undefined : next).findIndex((line, index) => index > heading && line.trim() === `| ${names.join(' | ')} |`)
+  if (head < 0) return [`no table "| ${names.join(' | ')} |" under "### Formats"`]
+  const cells = (lines[head + 2] ?? '').split('|').slice(1, -1)
+  return names.flatMap((name, column) => {
+    const [field, extensions] = FORMAT_COLUMNS[name]
+    const wanted = new Set(extensions(manifest).map((extension) => `.${extension.toLowerCase()}`))
+    const said = new Set([...(cells[column] ?? '').matchAll(/`(\.[A-Za-z0-9]+)`/g)].map((match) => match[1].toLowerCase()))
+    const list = (set, other) => [...set].filter((extension) => !other.has(extension)).sort().join(', ')
+    const [missing, extra] = [list(wanted, said), list(said, wanted)]
+    return [
+      ...(missing ? [`the formats table's ${name} column lacks ${missing} (kit.json's ${field})`] : []),
+      ...(extra ? [`the formats table's ${name} column names ${extra}, which kit.json's ${field} does not have`] : []),
+    ]
+  })
+}
+
 /**
  * README findings for the entry, as strings. `repo.size(file)` answers the size in bytes of a
  * file of the repository (a path relative to its root), or null when there is none.
@@ -486,6 +517,7 @@ export function checkReadme(info, readme, manifest, repo = { size: () => null })
     if (maturity !== null) say('kit.json is missing, so the Maturity line and the KHP badge cannot be checked')
     return findings
   }
+  for (const finding of checkFormats(readme, manifest)) say(finding)
   if (maturity !== null) {
     // Each fact kit.json holds, as the Maturity section states it: what else it says, or that it says nothing.
     const facts = [
