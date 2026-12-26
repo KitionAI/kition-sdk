@@ -257,6 +257,24 @@ fn a_part_that_says_what_must_stay_out_is_the_kits() {
 }
 
 #[test]
+fn a_picture_of_a_kind_the_kit_does_not_know_stays_what_the_file_says() {
+    let of_type = |mut parts: Parts, content_type: &str| {
+        let table = text(&parts, CONTENT_TYPES).replace("image/png", content_type);
+        put(&mut parts, CONTENT_TYPES, &table);
+        parts
+    };
+    let (old, base) = (of_type(file(), "application/pdf"), of_type(written(), "application/octet-stream"));
+    let mut now = base.clone();
+    put(&mut now, "slides/slide2.xml", "<slide><t>Second</t></slide>");
+    let out = restored(&old, &base, &now);
+    assert_eq!(out.own, BTreeMap::from([("slides/slide2.xml".to_owned(), Why::Changed)]));
+    assert!(same(&out.parts, &old, CONTENT_TYPES));
+    // One the kit gave another kind has that.
+    let out = restored(&old, &base, &of_type(written(), "image/png"));
+    assert_eq!(out.own.get("media/image5.png"), Some(&Why::ContentType));
+}
+
+#[test]
 fn a_file_of_another_kind_keeps_the_type_the_kit_writes() {
     let mut now = written();
     put(&mut now, CONTENT_TYPES, &types(&[("deck.xml", "template"), ("slides/slide1.xml", "slide"), ("slides/slide2.xml", "slide")]));
@@ -917,6 +935,24 @@ fn a_new_address_of_a_link_leaves_the_slide_the_files() {
     assert_eq!(text(&out.parts, "slides/slide2.xml"), "<slide xmlns:r=\"R\" dirty=\"0\"><t lang=\"en\">Two</t><a r:id=\"rId1\"/></slide>");
     let all = relationships(&out.parts, "slides/slide2.xml").unwrap();
     assert_eq!(all.iter().map(|one| (one.id.as_str(), one.target.as_str())).collect::<Vec<_>>(), [("rId1", "https://example.org/new")]);
+}
+
+#[test]
+fn a_slide_that_leads_nowhere_any_more_has_no_relationships() {
+    let links = rels(&[("rId4", "hyperlink", "https://example.org/")]);
+    let linked = |mut parts: Parts, slide: &str| {
+        put(&mut parts, "slides/slide2.xml", slide);
+        put(&mut parts, "slides/_rels/slide2.xml.rels", &links);
+        parts
+    };
+    let old = linked(file(), "<slide xmlns:r=\"R\" dirty=\"0\"><t lang=\"en\">Two</t><a r:id=\"rId4\"/></slide>");
+    let base = linked(written(), "<slide xmlns:r=\"R\"><t>Two</t><a r:id=\"rId4\"/></slide>");
+    let mut now = written();
+    put(&mut now, "slides/slide2.xml", "<slide xmlns:r=\"R\"><t>Two</t></slide>");
+    now.take("slides/_rels/slide2.xml.rels");
+    let out = merging(&old, &base, &now);
+    assert_eq!(text(&out.parts, "slides/slide2.xml"), "<slide xmlns:r=\"R\" dirty=\"0\"><t lang=\"en\">Two</t></slide>");
+    assert!(out.parts.get("slides/_rels/slide2.xml.rels").is_none());
 }
 
 #[test]

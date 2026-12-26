@@ -334,10 +334,13 @@ fn a_namespace_may_have_another_name_where_the_file_does_not_use_it() {
     let kits = " xmlns:mc=\"M\" xmlns:v=\"V\" mc:Ignorable=\"v\"";
     let (base, now) = (root(kits, "<w:t>A</w:t>"), root(kits, "<w:t v:n=\"1\">B</w:t>"));
     let out = |file: &str| merge(file, &base, &now, [&none, &none, &none], &grammar()).map(|out| out.text);
-    let file = root(" xmlns:ve=\"M\" ve:Ignorable=\"\"", "<w:t>A</w:t>");
-    let there = " xmlns:ve=\"M\" ve:Ignorable=\"v\" xmlns:v=\"V\"";
+    let file = root(" xmlns:ve=\"M\" ve:Ignorable=\"\" ve:PreserveAttributes=\"v:*\"", "<w:t>A</w:t>");
+    let there = " xmlns:ve=\"M\" ve:Ignorable=\"v\" ve:PreserveAttributes=\"v:*\" xmlns:v=\"V\"";
     assert_eq!(out(&file), Ok(root(there, "<w:t v:n=\"1\">B</w:t>")));
     let file = root(" xmlns:ve=\"M\"", "<w:t>A</w:t><ve:AlternateContent/>");
+    assert_eq!(out(&file), Err(Odd::Namespaces));
+    // One namespace under two names, of which the kit has one.
+    let file = root(" xmlns:x=\"W\"", "<w:t>A</w:t><x:tab/>");
     assert_eq!(out(&file), Err(Odd::Namespaces));
 }
 
@@ -352,6 +355,146 @@ fn styles_are_told_apart_by_their_names() {
     let out = merge(&file, &base, &now, [&none, &none, &none], &grammar()).unwrap().text;
     // `B` went, `N` stands after what it follows in the kit's, `K` was never the file's.
     assert_eq!(out, styles(&["<w:latent/>", &style("A", "<w:own/><w:rPr><w:sz w:val=\"24\"/></w:rPr>"), &style("N", ""), &style("C", "<w:own/>")]));
+}
+
+#[test]
+fn anchored_objects_are_told_apart_by_the_number_deep_in_them() {
+    let grammar =
+        Grammar::new().props("x:all x:cell x:page x:sp").identity("x:cell x:page", "x:nr", "id").choice("x:cell x:page").order("x:cell", "x:at x:sp");
+    let none = Leads::new();
+    let object = |anchor: &str, id: u32, own: &str, at: u32| {
+        format!("<x:{anchor}{own}><x:at>{at}</x:at><x:sp><x:nv><x:nr id=\"{id}\"/></x:nv></x:sp></x:{anchor}>")
+    };
+    let all = |objects: &[String]| format!("<x:all xmlns:x=\"X\">{}</x:all>", objects.concat());
+    let out =
+        |file: &[String], base: &[String], now: &[String]| merge(&all(file), &all(base), &all(now), [&none, &none, &none], &grammar).unwrap().text;
+    let theirs = [object("cell", 7, " own=\"1\"", 1), object("page", 3, " own=\"2\"", 2), object("cell", 5, " own=\"3\"", 3)];
+    // The kit has them in an order of its own, and knows one kind of anchor.
+    let base = [object("cell", 3, "", 2), object("cell", 5, "", 3), object("cell", 7, "", 1)];
+    let now = [object("cell", 3, "", 2), object("cell", 7, "", 9), object("cell", 8, "", 4)];
+    assert_eq!(out(&theirs, &base, &base), all(&theirs));
+    let wanted = [object("cell", 7, " own=\"1\"", 9), object("cell", 8, "", 4), theirs[1].clone()];
+    assert_eq!(out(&theirs, &base, &now), all(&wanted));
+    // One in another anchor there is the kit's once it changed.
+    let now = [object("cell", 3, "", 6), base[1].clone(), base[2].clone()];
+    assert_eq!(out(&theirs, &base, &now), all(&[theirs[0].clone(), object("cell", 3, "", 6), theirs[2].clone()]));
+}
+
+/// The inside of a list of styles merged from these three.
+fn style(file: &str, base: &str, now: &str) -> Result<String, Odd> {
+    let grammar = Grammar::new()
+        .props("w:styles w:borders")
+        .lists("w:p w:link w:r")
+        .text("w:t")
+        .signs_by("w:note", "w:id")
+        .refers("w:note", "w:id")
+        .choice("w:start w:left")
+        .choice("w:hidden w:semiHidden")
+        .together("w:link", "r:id w:anchor");
+    let whole = |inside: &str| format!("<w:styles xmlns:w=\"W\" xmlns:r=\"R\" xmlns:mc=\"M\">{inside}</w:styles>");
+    let leads = |own: &[(&str, &str)]| own.iter().map(|(id, to)| ((*id).to_owned(), (*to).to_owned())).collect::<Leads>();
+    let (theirs, own) = (leads(&[("rId7", "a.example")]), leads(&[("rId1", "a.example#old"), ("rId2", "b.example")]));
+    let out = merge(&whole(file), &whole(base), &whole(now), [&theirs, &own, &own], &grammar)?;
+    Ok(out.text.split_once("mc=\"M\">").and_then(|(_, rest)| rest.strip_suffix("</w:styles>")).unwrap().to_owned())
+}
+
+#[test]
+fn two_words_for_one_thing_never_both_stay() {
+    let red = "<w:borders><w:start w:color=\"red\" w:own=\"1\"/><w:own/></w:borders>";
+    let [was, is] = ["red", "blue"].map(|color| format!("<w:borders><w:left w:color=\"{color}\"/></w:borders>"));
+    assert_eq!(style(red, &was, &was).unwrap(), red);
+    assert_eq!(style(red, &was, &is).unwrap(), "<w:borders><w:left w:color=\"blue\"/><w:own/></w:borders>");
+    assert_eq!(style(red, &was, "<w:borders/>").unwrap(), "<w:borders><w:own/></w:borders>");
+    // Said twice in the file.
+    let hidden = "<w:hidden/><w:own/><w:semiHidden/>";
+    assert_eq!(style(hidden, "<w:semiHidden/>", "<w:semiHidden/><w:b/>").unwrap(), "<w:hidden/><w:b/><w:own/><w:semiHidden/>");
+    assert_eq!(style(hidden, "<w:semiHidden/>", "<w:b/>").unwrap(), "<w:b/><w:own/>");
+}
+
+#[test]
+fn attributes_that_say_one_thing_change_together() {
+    let link = |attributes: &str, text: &str| format!("<w:p><w:link {attributes}><w:r><w:t>{text}</w:t></w:r></w:link></w:p>");
+    let file = link("r:id=\"rId7\" w:anchor=\"old\" w:tip=\"Here\"", "Site");
+    let base = link("r:id=\"rId1\"", "Site");
+    assert_eq!(style(&file, &base, &link("r:id=\"rId1\"", "Sites")).unwrap(), file.replace("Site", "Sites"));
+    let away = style(&file, &base, &link("r:id=\"rId2\"", "Site")).unwrap();
+    assert!(away.contains("w:tip") && !away.contains("w:anchor") && !away.contains("rId7"), "{away}");
+}
+
+#[test]
+fn what_was_taken_out_is_not_pointed_at_again() {
+    let notes = |ids: [&str; 2]| ids.map(|id| if id.is_empty() { String::new() } else { format!("<w:r><w:note w:id=\"{id}\"/></w:r>") }).concat();
+    let part = |ids: [&str; 2]| format!("<w:p><w:r><w:t>One</w:t></w:r>{}</w:p>", notes(ids));
+    // In the order of the file the note goes.
+    assert_eq!(style(&part(["1", "2"]), &part(["1", "2"]), &part(["1", ""])).unwrap(), part(["1", ""]));
+    // In another it may not be found.
+    let out = style(&part(["2", "1"]), &part(["1", "2"]), &part(["1", ""]));
+    assert!(out == Err(Odd::Gone) || out == Ok(part(["1", ""])), "{out:?}");
+}
+
+/// The rows of the merged sheet of these three.
+fn rows(file: &str, base: &str, now: &str) -> Result<String, Odd> {
+    let grammar = Grammar::new().props("sheet setup").single("setup").sorted("data row", "r").order("sheet", "setup data").order("setup", "own fit");
+    let sheet = |rows: &str| format!("<sheet>{rows}</sheet>");
+    let none = Leads::new();
+    let out = merge(&sheet(file), &sheet(base), &sheet(now), [&none, &none, &none], &grammar)?;
+    Ok(out.text.strip_prefix("<sheet>").and_then(|text| text.strip_suffix("</sheet>")).unwrap_or(&out.text).to_owned())
+}
+
+#[test]
+fn rows_and_cells_stay_in_their_order() {
+    let file = "<data><row r=\"1\" up=\"3\"><c r=\"A1\" own=\"1\"><v>1</v></c><c r=\"Z1\"><v>2</v></c><c r=\"AB1\" own=\"1\"/></row>\n\
+        <row r=\"2\" ht=\"30\"/><row r=\"9\" ht=\"40\"/><row r=\"10\"><c r=\"A10\"><f>1+1</f></c></row></data>";
+    let base = "<data><row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"Z1\"><v>2</v></c></row><row r=\"10\"><c r=\"A10\"><f>1+1</f></c></row></data>";
+    assert_eq!(rows(file, base, base).unwrap(), file);
+    // One cell changed, one new between two others, one new after a cell only the file has.
+    let now = base.replace("<c r=\"Z1\"><v>2</v></c>", "<c r=\"C1\"><v>5</v></c><c r=\"Z1\"><v>3</v></c><c r=\"AC1\"><v>6</v></c>");
+    let wanted = file
+        .replace("<c r=\"Z1\"><v>2</v></c>", "<c r=\"C1\"><v>5</v></c><c r=\"Z1\"><v>3</v></c>")
+        .replace("<c r=\"AB1\" own=\"1\"/>", "<c r=\"AB1\" own=\"1\"/><c r=\"AC1\"><v>6</v></c>");
+    assert_eq!(rows(file, base, &now).unwrap(), wanted);
+    // New rows stand between those only the file has, and one of these takes what is new in it.
+    let now = base.replace("<row r=\"10\">", "<row r=\"3\"><c r=\"A3\"/></row><row r=\"9\" s=\"4\"><c r=\"B9\"/></row><row r=\"10\">");
+    let wanted = file.replace("<row r=\"9\" ht=\"40\"/>", "<row r=\"3\"><c r=\"A3\"/></row><row r=\"9\" ht=\"40\" s=\"4\"><c r=\"B9\"/></row>");
+    assert_eq!(rows(file, base, &now).unwrap(), wanted);
+    // So does what stands after the last of them.
+    let noted = file.replace("</data>", "\n<!-- by hand --></data>");
+    assert_eq!(rows(&noted, base, &now).unwrap(), wanted.replace("</data>", "\n<!-- by hand --></data>"));
+    // A row that went goes with all that is in it.
+    assert_eq!(rows(file, base, "<data><row r=\"10\"><c r=\"A10\"><f>1+1</f></c></row></data>").unwrap(), {
+        let (_, rest) = file.split_once("\n").unwrap();
+        format!("<data>\n{rest}")
+    });
+}
+
+#[test]
+fn rows_out_of_their_order_are_left_to_the_kit() {
+    let base = "<data><row r=\"1\"/><row r=\"2\"/></data>";
+    let now = "<data><row r=\"1\" s=\"1\"/><row r=\"2\"/></data>";
+    for file in ["<data><row/><row r=\"2\"/></data>", "<data><row r=\"2\"/><row r=\"1\"/></data>", "<data><row r=\"1\"/><row r=\"1\"/></data>"] {
+        assert_eq!(rows(file, base, now), Err(Odd::Order), "{file}");
+    }
+    for odd in ["01", "a1", "A", "", "1A", "-1"] {
+        assert_eq!(rows(&format!("<data><row r=\"{odd}\"/></data>"), base, now), Err(Odd::Order), "{odd}");
+    }
+}
+
+#[test]
+fn properties_the_kit_had_nothing_to_say_in_take_what_is_new() {
+    let file = "<setup dpi=\"600\"><own/></setup><data/>";
+    assert_eq!(
+        rows(file, "<data/>", "<setup wide=\"1\"><fit/></setup><data/>").unwrap(),
+        "<setup dpi=\"600\" wide=\"1\"><own/><fit/></setup><data/>"
+    );
+}
+
+#[test]
+fn a_kit_finds_the_elements_of_a_part() {
+    let text = "<a>\n<b c=\"1\"><d/></b><!-- <e/> --><b/></a>";
+    let root = elements_in(text, 0..text.len());
+    let inside = elements_in(text, root[0].inside());
+    assert_eq!(inside.iter().map(|one| &text[one.whole()]).collect::<Vec<_>>(), ["<b c=\"1\"><d/></b>", "<b/>"]);
+    assert_eq!((inside[0].attribute("c"), &text[inside[0].inside()], &text[inside[1].inside()]), (Some("1"), "<d/>", ""));
 }
 
 #[test]
@@ -375,6 +518,41 @@ fn an_element_that_gives_a_prefix_another_meaning_is_taken_whole() {
     let base = paragraph("", "One") + &paragraph("", "Two");
     let now = paragraph("", "Once") + &paragraph("", "Twice");
     assert_eq!(merged(&file, &base, &now), paragraph("", "Once") + &paragraph(" xmlns:q=\"Q\" own=\"2\"", "Twice"));
+}
+
+/// A long part is looked into without asking first whether it changed at all, and there an id may
+/// lead somewhere else than it did.
+#[test]
+fn a_long_part_whose_ids_were_given_anew_is_the_files_but_for_what_changed() {
+    let leads = |all: &[(&str, &str)]| all.iter().map(|(id, to)| ((*id).to_owned(), (*to).to_owned())).collect::<Leads>();
+    let part = |more: &str, id: &dyn Fn(usize) -> &'static str| {
+        let paragraph = |i: usize| format!("<w:p{more}><w:r{more}><w:drawing r:embed=\"{}\"/><w:t>Picture {i}</w:t></w:r></w:p >", id(i));
+        document(&(0..600).map(paragraph).collect::<String>())
+    };
+    let (theirs, was) = (leads(&[("rId7", "old.png")]), leads(&[("rId1", "old.png")]));
+    let (file, base) = (part(" w:rsid=\"1\"", &|_| "rId7"), part("", &|_| "rId1"));
+    assert!(base.len() > 2 * LONG);
+
+    // Each picture is the one it was, under another id.
+    let out = merge(&file, &base, &part("", &|_| "rId2"), [&theirs, &was, &leads(&[("rId2", "old.png")])], &grammar()).unwrap();
+    assert_eq!((out.text, out.new.len()), (file.clone(), 0));
+
+    // One is new and has the id the others had: they are written otherwise and say the same, it is
+    // written the same as before and does not.
+    let is = leads(&[("rId1", "new.png"), ("rId2", "old.png")]);
+    let out = merge(&file, &base, &part("", &|i| if i == 5 { "rId1" } else { "rId2" }), [&theirs, &was, &is], &grammar()).unwrap();
+    assert_eq!(out.text, part(" w:rsid=\"1\"", &|i| if i == 5 { "rId1" } else { "rId7" }));
+    assert_eq!(out.new, BTreeMap::from([("rId1".to_owned(), "rId1".to_owned())]));
+}
+
+#[test]
+fn a_new_value_leaves_what_else_is_said_of_it() {
+    let grammar = grammar().values("w:name");
+    let part = |more: &str, value: &str| format!("<w:styles xmlns:w=\"W\"><w:name w:id=\"1\"{more}>{value}</w:name></w:styles>");
+    let none = Leads::new();
+    let merged = |now: &str| merge(&part(" w:note=\"Ours\"", "A&amp;B"), &part(" w:on=\"0\"", "A&amp;B"), now, [&none; 3], &grammar).unwrap().text;
+    assert_eq!(merged(&part(" w:on=\"0\"", "A")), part(" w:note=\"Ours\"", "A"));
+    assert_eq!(merged(&part(" w:on=\"1\"", "A&amp;B")), part(" w:note=\"Ours\" w:on=\"1\"", "A&amp;B"));
 }
 
 /// How long the longest list is that stands in both, in order.

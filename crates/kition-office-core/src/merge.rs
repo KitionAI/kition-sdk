@@ -16,14 +16,19 @@
 //! stands.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, hash_map::DefaultHasher};
-use std::hash::{Hash, Hasher};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::ops::Range;
+use std::rc::Rc;
 
 use crate::original::well_formed;
 
 /// Deepest nesting followed; what is deeper is taken as a whole.
 const MAX_DEPTH: usize = 120;
+/// How far below an element what tells it from others is looked for: the number of a shape is in its
+/// first child, that of an anchored one is in the child of a child of what a choice of forms holds.
+const MAX_IDENTITY: usize = 5;
 /// How many children may be new and gone before two lists are compared by what they have once.
 const MAX_EDITS: usize = 1500;
 /// Most pairs of children compared with each other for the most alike.
@@ -34,6 +39,9 @@ const MAX_COPIES: (usize, usize) = (1 << 20, 4);
 
 /// The attribute with the prefixes of namespaces a reader may pass over, as the kits write it.
 const IGNORABLE: &str = "mc:Ignorable";
+
+/// The attributes of its namespace that say what a reader does with elements it does not know.
+const COMPATIBILITY: [&str; 4] = ["Ignorable", "PreserveAttributes", "PreserveElements", "ProcessContent"];
 
 /// The relationships of a part: what each id leads to, in words that are the same where it leads to
 /// the same. An id that is not there leads nowhere.
@@ -65,6 +73,41 @@ pub enum Odd {
     Halves,
     /// What the file knows of a few elements would be written for too many.
     Size,
+    /// Children that stand in the order of an attribute do not: one has none, or two have the same.
+    Order,
+    /// Something in the merged part would point at what was taken out.
+    Gone,
+}
+
+/// How long an element is that is looked into without asking first whether it changed at all: its
+/// children are asked anyway.
+const LONG: usize = 1 << 14;
+
+/// The hash of names and words, of which a part has a great many short ones.
+#[derive(Clone, Default)]
+struct Quick(u64);
+
+impl Hasher for Quick {
+    fn write(&mut self, bytes: &[u8]) {
+        for eight in bytes.chunks(8) {
+            let mut word = [0; 8];
+            word[..eight.len()].copy_from_slice(eight);
+            self.write_u64(u64::from_le_bytes(word));
+        }
+    }
+    fn write_u8(&mut self, byte: u8) {
+        self.write_u64(byte.into());
+    }
+    fn write_u32(&mut self, word: u32) {
+        self.write_u64(word.into());
+    }
+    fn write_u64(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(23) ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+    fn finish(&self) -> u64 {
+        let own = (self.0 ^ (self.0 >> 32)).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+        own ^ (own >> 32)
+    }
 }
 
 /// How the children of an element are merged.
@@ -77,6 +120,10 @@ enum Kind {
     List,
     /// Each by its name and its keys: properties, styles.
     Props,
+    /// Each by this attribute, in whose order they stand: the rows of a sheet.
+    Sorted(&'static str),
+    /// They are one value, the kit's; the attributes are merged.
+    Value,
 }
 
 /// How an element counts among the words of a part.
@@ -111,7 +158,7 @@ struct Says {
     /// Attributes whose values say nothing (a number that is only unlike the others).
     volatile: Vec<&'static str>,
     /// What tells it from others of its name: an attribute, of the element itself or of the first
-    /// child or grandchild of this name.
+    /// element of this name in it.
     identity: Option<(&'static str, &'static str)>,
     /// The child with its properties.
     head: Option<&'static str>,
@@ -119,6 +166,10 @@ struct Says {
     keys: Vec<&'static str>,
     /// Of it and some others there is one at most: the first of them.
     choice: Option<&'static str>,
+    /// Attributes that say one thing together: each list of them.
+    together: Vec<Vec<&'static str>>,
+    /// The attribute with the id of what it points at.
+    refers: Option<&'static str>,
     /// The order the schema gives its children.
     order: Vec<&'static str>,
     /// It begins (`true`) or ends a range whose halves have one id: the name of both, and the
@@ -130,9 +181,11 @@ struct Says {
 /// names is one text with spaces between them.
 #[derive(Clone, Debug, Default)]
 pub struct Grammar {
-    by: HashMap<&'static str, Says>,
+    by: HashMap<&'static str, Says, BuildHasherDefault<Quick>>,
     /// The two names of a range's halves, kept for the elements above.
     ranges: bool,
+    /// Some elements point at others.
+    refers: bool,
 }
 
 impl Grammar {
@@ -155,6 +208,16 @@ impl Grammar {
     /// properties of a run, the styles.
     pub fn props(self, names: &'static str) -> Self {
         self.each(names, |says| says.kind = Kind::Props)
+    }
+    /// Elements with one value in them and attributes that each stand for themselves: a name in a
+    /// workbook with its formula.
+    pub fn values(self, names: &'static str) -> Self {
+        self.each(names, |says| says.kind = Kind::Value)
+    }
+    /// Elements whose children stand in the order of `attribute`, a number (`12`) or an address
+    /// (`AB12`), of which each has another: the rows of a sheet, the cells of a row.
+    pub fn sorted(self, names: &'static str, attribute: &'static str) -> Self {
+        self.each(names, |says| says.kind = Kind::Sorted(attribute))
     }
     /// Elements whose text is the document's.
     pub fn text(self, names: &'static str) -> Self {
@@ -197,8 +260,8 @@ impl Grammar {
     pub fn volatile(self, names: &'static str, attributes: &'static str) -> Self {
         self.each(names, |says| says.volatile = attributes.split_ascii_whitespace().collect())
     }
-    /// The attribute that tells one of these from another; `child` names the child or grandchild
-    /// that has it, or is empty.
+    /// The attribute that tells one of these from another; `child` names the element in it that has
+    /// it, the first of that name, or is empty. Among the children of [`Self::props`] it is a key.
     pub fn identity(self, names: &'static str, child: &'static str, attribute: &'static str) -> Self {
         self.each(names, |says| says.identity = Some((child, attribute)))
     }
@@ -210,8 +273,9 @@ impl Grammar {
     pub fn keys(self, names: &'static str, attributes: &'static str) -> Self {
         self.each(names, |says| says.keys = attributes.split_ascii_whitespace().collect())
     }
-    /// Elements of which one stands in the place of another: a fill of one colour, a gradient. Among
-    /// the children of [`Self::props`] the new one takes the place of the file's.
+    /// Elements of which one stands in the place of another: a fill of one colour, a gradient; or that
+    /// are two words for one thing. Among the children of [`Self::props`] the new one takes the place
+    /// of the file's, and where the kit has none any more, the file has none of them.
     pub fn choice(self, names: &'static str) -> Self {
         let first = names.split_ascii_whitespace().next();
         self.each(names, |says| says.choice = first)
@@ -219,6 +283,17 @@ impl Grammar {
     /// The order in which the schema has the children of `names`.
     pub fn order(self, names: &'static str, children: &'static str) -> Self {
         self.each(names, |says| says.order = children.split_ascii_whitespace().collect())
+    }
+    /// Attributes that say one thing together, or are two words for it: where one of them changed,
+    /// all are as the kit has them now.
+    pub fn together(self, names: &'static str, attributes: &'static str) -> Self {
+        self.each(names, |says| says.together.push(attributes.split_ascii_whitespace().collect()))
+    }
+    /// Elements that point at something by its id in `attribute`: a comment, a note. What the kit has
+    /// taken out is not pointed at again by a piece of the file's.
+    pub fn refers(mut self, names: &'static str, attribute: &'static str) -> Self {
+        self.refers = true;
+        self.each(names, |says| says.refers = Some(attribute))
     }
     /// A range between two elements that have one id in `attribute`. What of it the kit does not
     /// know goes where its other half went.
@@ -287,45 +362,102 @@ pub fn merge(file: &str, base: &str, now: &str, leads: [&Leads; 3], grammar: &Gr
         return Err(Odd::Unreadable);
     }
     let texts = [file, base, now];
-    let mut merged = Merge::new(texts, leads, grammar, &BTreeSet::new())?.part()?;
+    let seen = texts.map(|text| Rc::new(Seen::of(text, grammar)));
+    let mut merged = Merge::new(texts, &seen, leads, grammar, &BTreeSet::new())?.part()?;
+    let [theirs, was, is] = &seen;
     // A mark of the file's own whose other half is gone goes too.
-    if grammar.ranges {
-        let was = &halves(now, grammar) | &halves(file, grammar);
-        let gone: BTreeSet<_> = halves(&merged.text, grammar).into_iter().filter(|half| !was.contains(half)).collect();
-        if !gone.is_empty() {
-            merged = Merge::new(texts, leads, grammar, &gone)?.part()?;
-            if halves(&merged.text, grammar).iter().any(|half| !was.contains(half)) {
-                return Err(Odd::Halves);
-            }
+    let lone = |text: &str| -> BTreeSet<_> {
+        halves(text, grammar).into_iter().filter(|half| !is.halves.contains(half) && !theirs.halves.contains(half)).collect()
+    };
+    let gone = lone(&merged.text);
+    if !gone.is_empty() {
+        merged = Merge::new(texts, &seen, leads, grammar, &gone)?.part()?;
+        if !lone(&merged.text).is_empty() {
+            return Err(Odd::Halves);
         }
     }
     if !well_formed(&merged.text) {
         return Err(Odd::Unreadable);
     }
+    let left: Vec<_> = was.points.difference(&is.points).collect();
+    if !left.is_empty() {
+        let out = Seen::of(&merged.text, grammar);
+        if left.into_iter().any(|one| out.points.contains(one)) {
+            return Err(Odd::Gone);
+        }
+    }
     if !named(&merged.text) {
         return Err(Odd::Names);
     }
     // Where the file and the kit's reading of it have the same words, the new ones are the kit's.
-    let words = |text| Side { text, grammar, leads: None, starts: HashMap::new() }.all_words();
-    if words(file) == words(base) && words(&merged.text) != words(now) {
+    let words = |text| Side { text, grammar, leads: None, seen: Rc::default() }.all_words();
+    if words(&merged.text) != words(now) && words(file) == words(base) {
         return Err(Odd::Words);
     }
     Ok(merged)
 }
 
+/// What the ranges of a text are and what its elements point at.
+#[derive(Debug, Default)]
+struct Seen<'a> {
+    /// What tells a range from others, by its name and id: that of the element it begins with.
+    starts: HashMap<(&'a str, &'a str), Cow<'a, str>>,
+    /// The ids the ranges have, each with the range's name.
+    marks: HashSet<(&'a str, &'a str)>,
+    /// The marks of a range without their other half: the range's name and id.
+    halves: BTreeSet<(String, String)>,
+    /// What is pointed at, by the names of the elements that do and the ids.
+    points: HashSet<(&'a str, Cow<'a, str>)>,
+}
+
+impl<'a> Seen<'a> {
+    fn of(text: &'a str, grammar: &Grammar) -> Self {
+        let mut out = Seen::default();
+        if !grammar.ranges && !grammar.refers {
+            return out;
+        }
+        let mut count: BTreeMap<(&str, &str), i64> = BTreeMap::new();
+        for (_, piece) in Scan::of(text) {
+            let Piece::Open { name, attributes, .. } = piece else { continue };
+            let Some(says) = grammar.of(name).filter(|says| says.half.is_some() || says.refers.is_some()) else { continue };
+            let value = |wanted: &str| Attributes(attributes).find(|one| one.name == wanted).map(|one| one.value);
+            out.points.extend(says.refers.and_then(value).map(|id| (name, plain(id))));
+            let Some((range, begins, id)) = says.half else { continue };
+            let id = value(id);
+            *count.entry((range, id.unwrap_or_default())).or_default() += if begins { 1 } else { -1 };
+            out.marks.extend(id.map(|id| (range, id)));
+            let own = says.identity.filter(|_| begins).and_then(|(_, identity)| value(identity));
+            if let (Some(id), Some(own)) = (id, own) {
+                out.starts.insert((range, id), plain(own));
+            }
+        }
+        out.halves = count.into_iter().filter(|(_, left)| *left != 0).map(|((range, id), _)| (range.to_owned(), id.to_owned())).collect();
+        out
+    }
+}
+
+/// The marks of a range without their other half: the range's name and id.
+fn halves(text: &str, grammar: &Grammar) -> BTreeSet<(String, String)> {
+    Seen::of(text, grammar).halves
+}
+
 /// Every id of a relationship a part names, of those in `ids`.
 pub(crate) fn said_ids<'a>(text: &str, ids: impl Iterator<Item = &'a str>) -> BTreeSet<&'a str> {
     let ids: HashSet<&'a str> = ids.collect();
+    if ids.is_empty() {
+        return BTreeSet::new();
+    }
     // The file may call the namespace of the relationships otherwise.
-    let mut prefixes = HashSet::from(["r"]);
+    let mut prefixes = vec!["r"];
     let mut out = BTreeSet::new();
     for (_, piece) in Scan::of(text) {
         let Piece::Open { attributes, .. } = piece else { continue };
-        let of_relationships = |one: &Attribute<'_>| one.value.contains("officeDocument") && one.value.ends_with("/relationships");
-        prefixes.extend(Attributes(attributes).filter(of_relationships).filter_map(|one| one.name.strip_prefix("xmlns:")));
+        let declared = Attributes(attributes).filter_map(|one| Some((one.name.strip_prefix("xmlns:")?, one.value)));
+        prefixes
+            .extend(declared.filter(|(_, space)| space.contains("officeDocument") && space.ends_with("/relationships")).map(|(prefix, _)| prefix));
         for one in Attributes(attributes) {
             let (prefix, local) = one.name.split_once(':').unwrap_or(("", one.name));
-            if prefixes.contains(prefix) || local.eq_ignore_ascii_case("relId") {
+            if prefixes.contains(&prefix) || local.eq_ignore_ascii_case("relId") {
                 out.extend(ids.get(&*plain(one.value)).copied());
             }
         }
@@ -335,10 +467,12 @@ pub(crate) fn said_ids<'a>(text: &str, ids: impl Iterator<Item = &'a str>) -> BT
 
 /// Whether each prefix in a well-formed text means something where it stands, no element has an
 /// attribute twice under two prefixes, and the ids of relationships are written as they are.
-fn named(text: &str) -> bool {
+fn named<'a>(text: &'a str) -> bool {
     // The namespaces of the open elements, each with how deep it was declared.
     let mut spaces: Vec<(&str, &str, usize)> = Vec::new();
     let mut depth = 0;
+    // The prefixes found since those last changed: nearly all elements have one of a few.
+    let known: RefCell<Vec<(&str, Option<&str>)>> = RefCell::default();
     for (_, piece) in Scan::of(text) {
         let (name, attributes, empty) = match piece {
             Piece::Open { name, attributes, empty } => (name, attributes, empty),
@@ -346,6 +480,7 @@ fn named(text: &str) -> bool {
                 depth = usize::saturating_sub(depth, 1);
                 while spaces.last().is_some_and(|(_, _, at)| *at > depth) {
                     spaces.pop();
+                    known.borrow_mut().clear();
                 }
                 continue;
             }
@@ -354,24 +489,33 @@ fn named(text: &str) -> bool {
         depth += 1;
         for one in Attributes(attributes).filter(|one| declares(one.name)) {
             spaces.push((one.name.strip_prefix("xmlns:").unwrap_or(""), one.value, depth));
+            known.borrow_mut().clear();
         }
-        let space = |prefix: &str| match prefix {
-            "xml" => Some("xml"),
-            _ => spaces.iter().rev().find(|(own, _, _)| *own == prefix).map(|(_, space, _)| *space),
+        let space = |prefix: &'a str| {
+            if prefix == "xml" {
+                return Some("xml");
+            }
+            let found = known.borrow().iter().find(|(own, _)| *own == prefix).map(|(_, space)| *space);
+            found.unwrap_or_else(|| {
+                let space = spaces.iter().rev().find(|(own, _, _)| *own == prefix).map(|(_, space, _)| *space);
+                known.borrow_mut().push((prefix, space));
+                space
+            })
         };
         if (name.contains(':') && space(prefix(name)).is_none()) || required(name, attributes).any(|prefix| space(prefix).is_none()) {
             return false;
         }
-        let with_prefix: Vec<(&str, &str, &str)> = Attributes(attributes)
-            .filter(|one| !declares(one.name))
-            .filter_map(|one| one.name.split_once(':').map(|(prefix, local)| (prefix, local, one.value)))
-            .collect();
-        for (i, (prefix, local, value)) in with_prefix.iter().enumerate() {
+        let with_prefix = || {
+            Attributes(attributes)
+                .filter(|one| !declares(one.name))
+                .filter_map(|one| one.name.split_once(':').map(|(prefix, local)| (prefix, local, one.value)))
+        };
+        for (i, (prefix, local, value)) in with_prefix().enumerate() {
             let Some(own) = space(prefix) else { return false };
-            let twice = with_prefix[..i].iter().any(|(other, name, _)| name == local && other != prefix && space(other) == Some(own));
+            let twice = with_prefix().take(i).any(|(other, name, _)| name == local && other != prefix && space(other) == Some(own));
             // What a reader may pass over is said by its prefix.
-            let lost = *local == "Ignorable" && value.split_ascii_whitespace().any(|prefix| space(prefix).is_none());
-            if twice || lost || (*prefix == "r" && value.contains('&')) {
+            let lost = local == "Ignorable" && value.split_ascii_whitespace().any(|prefix| space(prefix).is_none());
+            if twice || lost || (prefix == "r" && value.contains('&')) {
                 return false;
             }
         }
@@ -379,6 +523,7 @@ fn named(text: &str) -> bool {
             depth -= 1;
             while spaces.last().is_some_and(|(_, _, at)| *at > depth) {
                 spaces.pop();
+                known.borrow_mut().clear();
             }
         }
     }
@@ -390,30 +535,6 @@ fn in_utf8(text: &str) -> bool {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let Some(declaration) = text.strip_prefix("<?xml").and_then(|rest| rest.split_once("?>")).map(|(inside, _)| inside) else { return true };
     Attributes(declaration).find(|one| one.name == "encoding").is_none_or(|one| one.value.eq_ignore_ascii_case("utf-8"))
-}
-
-/// The ids the ranges in a text have, each with the range's name.
-fn range_ids<'a>(text: &'a str, grammar: &Grammar) -> HashSet<(&'a str, &'a str)> {
-    let mut out = HashSet::new();
-    for (_, piece) in Scan::of(if grammar.ranges { text } else { "" }) {
-        let Piece::Open { name, attributes, .. } = piece else { continue };
-        if let Some((range, _, id)) = grammar.of(name).and_then(|says| says.half) {
-            out.extend(Attributes(attributes).find(|one| one.name == id).map(|one| (range, one.value)));
-        }
-    }
-    out
-}
-
-/// The marks of a range without their other half: the range's name and id.
-fn halves(text: &str, grammar: &Grammar) -> BTreeSet<(String, String)> {
-    let mut count: BTreeMap<(String, String), i64> = BTreeMap::new();
-    for (_, piece) in Scan::of(text) {
-        let Piece::Open { name, attributes, .. } = piece else { continue };
-        let Some((range, begins, id)) = grammar.of(name).and_then(|says| says.half) else { continue };
-        let id = Attributes(attributes).find(|one| one.name == id).map_or("", |one| one.value);
-        *count.entry((range.to_owned(), id.to_owned())).or_default() += if begins { 1 } else { -1 };
-    }
-    count.into_iter().filter(|(_, left)| *left != 0).map(|(half, _)| half).collect()
 }
 
 /// What a text of XML is made of, one after the other.
@@ -451,17 +572,18 @@ impl<'a> Iterator for Scan<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         let rest = self.text.get(self.at..self.to).filter(|rest| !rest.is_empty())?;
         let up_to = |end: &str| rest.find(end).map_or(rest.len(), |at| at + end.len());
-        let (length, piece) = if !rest.starts_with('<') {
+        let begins = rest.as_bytes();
+        let (length, piece) = if begins[0] != b'<' {
             let length = rest.find('<').unwrap_or(rest.len());
             (length, Piece::Text(&rest[..length]))
+        } else if begins.get(1) == Some(&b'/') {
+            (rest.find('>').map_or(rest.len(), |at| at + 1), Piece::Close)
         } else if rest.starts_with("<!--") {
             (up_to("-->"), Piece::Other)
         } else if let Some(inside) = rest.strip_prefix("<![CDATA[") {
             (up_to("]]>"), Piece::Verbatim(inside.split("]]>").next().unwrap_or_default()))
         } else if rest.starts_with("<?") {
             (up_to("?>"), Piece::Other)
-        } else if rest.starts_with("</") {
-            (up_to(">"), Piece::Close)
         } else {
             let length = tag_length(rest);
             let inside = rest[1..length].strip_suffix('>').unwrap_or_default();
@@ -523,12 +645,16 @@ fn ignorable(name: &str) -> bool {
     name.ends_with(":Ignorable")
 }
 
-/// Whether a prefix is used for anything but [`IGNORABLE`] in a text.
+/// Whether a prefix is used for more than what a reader may pass over in a text ([`COMPATIBILITY`]);
+/// an empty one: whether an element has none.
 fn uses(text: &str, prefix: &str) -> bool {
+    if prefix.is_empty() {
+        return Scan::of(text).any(|(_, piece)| matches!(piece, Piece::Open { name, .. } if !name.contains(':')));
+    }
     let prefix = format!("{prefix}:");
     text.match_indices(&prefix).any(|(at, _)| {
         let before = text[..at].ends_with(|c: char| matches!(c, '<' | '/') || c.is_ascii_whitespace());
-        before && !text[at + prefix.len()..].starts_with("Ignorable")
+        before && !COMPATIBILITY.iter().any(|name| text[at + prefix.len()..].starts_with(name))
     })
 }
 
@@ -552,10 +678,19 @@ fn prefix(name: &str) -> &str {
     name.split_once(':').map_or("", |(prefix, _)| prefix)
 }
 
+/// A number or an address so that one can tell which of two comes first: the shorter one, and of two
+/// as long the one whose first other letter does. `None` for anything else, and for either written
+/// another way than usual.
+fn place(value: &str) -> Option<(usize, &str)> {
+    let digits = value.trim_start_matches(|c: char| c.is_ascii_uppercase());
+    let usual = !digits.is_empty() && !digits.starts_with('0') && digits.bytes().all(|byte| byte.is_ascii_digit());
+    usual.then_some((value.len(), value))
+}
+
 /// An element where it stands in its text.
 #[derive(Clone, Copy, Debug)]
-struct Tag<'a> {
-    name: &'a str,
+pub struct Tag<'a> {
+    pub name: &'a str,
     attributes: &'a str,
     /// Where the space before it begins.
     lead: usize,
@@ -575,9 +710,24 @@ impl<'a> Tag<'a> {
     fn empty(&self) -> bool {
         self.open == self.end
     }
-    fn attribute(&self, name: &str) -> Option<&'a str> {
+    /// The value of an attribute as it is written, with its escapes.
+    pub fn attribute(&self, name: &str) -> Option<&'a str> {
         Attributes(self.attributes).find(|one| one.name == name).map(|one| one.value)
     }
+    /// Where it stands, from its start tag to its end tag.
+    pub fn whole(&self) -> Range<usize> {
+        self.start..self.end
+    }
+    /// Where what is in it stands.
+    pub fn inside(&self) -> Range<usize> {
+        self.open..self.close
+    }
+}
+
+/// The elements in `place` of a well-formed text, not those in them: for a kit that must look at a
+/// part before it is merged.
+pub fn elements_in(text: &str, place: Range<usize>) -> Vec<Tag<'_>> {
+    elements(text, place.start, place.end)
 }
 
 /// The elements of `text` between two places, not those in them.
@@ -638,23 +788,12 @@ struct Side<'a> {
     text: &'a str,
     grammar: &'a Grammar,
     leads: Option<&'a Leads>,
-    /// What tells a range from others, by its name and id: that of the element it begins with.
-    starts: HashMap<(&'a str, &'a str), Cow<'a, str>>,
+    seen: Rc<Seen<'a>>,
 }
 
 impl<'a> Side<'a> {
-    fn new(text: &'a str, grammar: &'a Grammar, leads: &'a Leads) -> Self {
-        let mut starts = HashMap::new();
-        for (_, piece) in Scan::of(if grammar.ranges { text } else { "" }) {
-            let Piece::Open { name, attributes, .. } = piece else { continue };
-            let Some(says) = grammar.of(name) else { continue };
-            let (Some((range, true, id)), Some((_, identity))) = (says.half, says.identity) else { continue };
-            let value = |wanted: &str| Attributes(attributes).find(|one| one.name == wanted).map(|one| one.value);
-            if let (Some(id), Some(own)) = (value(id), value(identity)) {
-                starts.insert((range, id), plain(own));
-            }
-        }
-        Side { text, grammar, leads: Some(leads), starts }
+    fn raw(&self, tag: &Tag<'a>) -> &'a str {
+        &self.text[tag.start..tag.end]
     }
 
     fn children(&self, tag: &Tag<'a>) -> Vec<Tag<'a>> {
@@ -663,7 +802,18 @@ impl<'a> Side<'a> {
 
     /// The root element.
     fn root(&self) -> Option<Tag<'a>> {
-        elements(self.text, 0, self.text.len()).first().copied()
+        for (at, piece) in Scan::of(self.text) {
+            let Piece::Open { name, attributes, empty } = piece else { continue };
+            // Nothing but space after the last end tag: that is the root's.
+            let close = self.text.rfind("</").filter(|close| {
+                let after = self.text[close + 2..].strip_prefix(name).and_then(|rest| rest.trim_ascii_start().strip_prefix('>'));
+                !empty && *close >= at.end && after.is_some_and(|after| after.trim_ascii().is_empty())
+            });
+            let Some(close) = close else { return elements(self.text, 0, self.text.len()).first().copied() };
+            let end = self.text.rfind('>')? + 1;
+            return Some(Tag { name, attributes, lead: 0, start: at.start, open: at.end, close, end });
+        }
+        None
     }
 
     /// Where the relationship `id` leads.
@@ -675,7 +825,7 @@ impl<'a> Side<'a> {
     fn range(&self, name: &str, attributes: &'a str) -> Option<Cow<'a, str>> {
         let (range, _, id) = self.grammar.of(name)?.half?;
         let id = Attributes(attributes).find(|one| one.name == id)?.value;
-        self.starts.get(&(range, id)).cloned()
+        self.seen.starts.get(&(range, id)).cloned()
     }
 
     /// What tells `tag` from others of its name.
@@ -691,7 +841,7 @@ impl<'a> Side<'a> {
         let mut depth = 0;
         for (_, piece) in (Scan { text: self.text, at: tag.open, to: tag.close }) {
             match piece {
-                Piece::Open { name, attributes, .. } if name == child && depth < 2 => {
+                Piece::Open { name, attributes, .. } if name == child && depth < MAX_IDENTITY => {
                     return Attributes(attributes).find(|one| one.name == attribute).map(|one| plain(one.value));
                 }
                 Piece::Open { empty, .. } => depth += usize::from(!empty),
@@ -705,7 +855,7 @@ impl<'a> Side<'a> {
     /// What an element says, without the ids that say nothing and with what a relationship leads to
     /// in the place of its id. Only the kit's own two writings are compared by it.
     fn said(&self, tag: &Tag<'a>) -> u64 {
-        let mut hash = DefaultHasher::new();
+        let mut hash = Quick::default();
         for (_, piece) in (Scan { text: self.text, at: tag.start, to: tag.end }) {
             match piece {
                 Piece::Open { name, attributes, empty } => {
@@ -739,7 +889,7 @@ impl<'a> Side<'a> {
     fn words(&self, from: usize, to: usize, take: &mut impl FnMut(u32)) {
         // Beyond what a letter can be.
         let sign = |name: &str, more: &str| {
-            let mut hash = DefaultHasher::new();
+            let mut hash = Quick::default();
             (name, more).hash(&mut hash);
             0x8000_0000 | (hash.finish() as u32 >> 1)
         };
@@ -799,7 +949,7 @@ impl<'a> Side<'a> {
 
     /// The words of an element in one number.
     fn sum(&self, from: usize, to: usize) -> u64 {
-        let mut hash = DefaultHasher::new();
+        let mut hash = Quick::default();
         self.words(from, to, &mut |word| hash.write_u32(word));
         hash.finish()
     }
@@ -853,6 +1003,9 @@ struct Merge<'a> {
     file: Side<'a>,
     base: Side<'a>,
     now: Side<'a>,
+    /// Whether what is written the same in `base` and `now` says the same: an id both have means one
+    /// thing.
+    literal: bool,
     /// The namespaces the roots of the file and of `now` declare.
     spaces: [HashMap<&'a str, &'a str>; 2],
     /// Marks of the file's that lost their other half: the range's name and id.
@@ -875,16 +1028,24 @@ struct Merge<'a> {
 }
 
 impl<'a> Merge<'a> {
-    fn new(texts: [&'a str; 3], leads: [&'a Leads; 3], grammar: &'a Grammar, gone: &'a BTreeSet<(String, String)>) -> Result<Self, Odd> {
-        let [file, base, now] = [0, 1, 2].map(|i| Side::new(texts[i], grammar, leads[i]));
+    fn new(
+        texts: [&'a str; 3],
+        seen: &[Rc<Seen<'a>>; 3],
+        leads: [&'a Leads; 3],
+        grammar: &'a Grammar,
+        gone: &'a BTreeSet<(String, String)>,
+    ) -> Result<Self, Odd> {
+        let [file, base, now] = [0, 1, 2].map(|i| Side { text: texts[i], grammar, leads: Some(leads[i]), seen: seen[i].clone() });
+        let literal = leads[1].iter().all(|(id, lead)| leads[2].get(id).is_none_or(|other| other == lead))
+            && base.seen.starts.iter().all(|(id, own)| now.seen.starts.get(id).is_none_or(|other| other == own));
         let (theirs, own) = (file.root().ok_or(Odd::Unreadable)?, now.root().ok_or(Odd::Unreadable)?);
         let spaces = [theirs, own]
             .map(|root| Attributes(root.attributes).filter(|one| declares(one.name)).map(|one| (one.name, one.value)).collect::<HashMap<_, _>>());
         let [there, here] = &spaces;
         // One name for two namespaces, or two in use for one: the elements would not be each other's.
-        let fits = |(name, space): (&&str, &&str)| match there.get(name) {
-            Some(theirs) => theirs == space,
-            None => !there.iter().any(|(other, theirs)| theirs == space && other.strip_prefix("xmlns:").is_none_or(|prefix| uses(file.text, prefix))),
+        let fits = |(name, space): (&&str, &&str)| {
+            let other = |other: &str| other != *name && uses(file.text, other.strip_prefix("xmlns:").unwrap_or(""));
+            there.get(name).is_none_or(|theirs| theirs == space) && !there.iter().any(|(own, theirs)| theirs == space && other(own))
         };
         if !here.iter().all(fits) {
             return Err(Odd::Namespaces);
@@ -895,25 +1056,25 @@ impl<'a> Merge<'a> {
             ids.entry(lead.as_str()).or_insert_with(|| id.clone());
         }
         let used = leads[0].keys().map(String::as_str).collect();
-        let ranges = file.starts.iter().map(|((range, id), own)| ((*range, own.clone()), (*id).to_owned())).collect();
-        let marks = range_ids(file.text, grammar);
-        let numbers = marks.iter().chain(&range_ids(now.text, grammar)).filter_map(|(_, id)| id.parse::<u32>().ok()).collect::<Vec<_>>();
+        let ranges = file.seen.starts.iter().map(|((range, id), own)| ((*range, own.clone()), (*id).to_owned())).collect();
+        let marks = file.seen.marks.clone();
+        let numbers = marks.iter().chain(&now.seen.marks).filter_map(|(_, id)| id.parse::<u32>().ok()).collect::<Vec<_>>();
         // Far below where the numbers end: some programs give them at random.
         let mark = numbers.into_iter().filter(|id| *id < 1 << 30).max().unwrap_or(0);
         let room = MAX_COPIES.0 + MAX_COPIES.1 * (file.text.len() + now.text.len());
         let (new, needs) = (BTreeMap::new(), BTreeSet::new());
-        Ok(Merge { grammar, file, base, now, spaces, gone, ids, used, ranges, marks, mark, new, needs, room, odd: None, depth: 0 })
+        Ok(Merge { grammar, file, base, now, literal, spaces, gone, ids, used, ranges, marks, mark, new, needs, room, odd: None, depth: 0 })
     }
 
     /// The whole part.
     fn part(mut self) -> Result<Merged, Odd> {
         let (Some(file), Some(base), Some(now)) = (self.file.root(), self.base.root(), self.now.root()) else { return Err(Odd::Unreadable) };
         let kind = self.grammar.of(file.name).map(|says| says.kind).unwrap_or_default();
-        if file.name != base.name || base.name != now.name || kind == Kind::Whole {
+        if file.name != base.name || base.name != now.name || matches!(kind, Kind::Whole | Kind::Value) {
             return Err(Odd::Root);
         }
         let text = self.file.text;
-        if self.base.said(&base) == self.now.said(&now) {
+        if self.same(&base, &now) {
             return Ok(Merged { text: text.to_owned(), new: self.new });
         }
         let mut inside = String::new();
@@ -929,9 +1090,7 @@ impl<'a> Merge<'a> {
         out.push_str(&tag);
         out.push('>');
         out.push_str(&inside);
-        out.push_str("</");
-        out.push_str(file.name);
-        out.push('>');
+        self.end_tag(&file, &mut out);
         out.push_str(&text[file.end..]);
         Ok(Merged { text: out, new: self.new })
     }
@@ -940,7 +1099,8 @@ impl<'a> Merge<'a> {
     /// those a reader may pass over.
     fn declare(&self, now: &Tag<'a>, tag: &mut String) {
         let [there, here] = &self.spaces;
-        let listed = Attributes(tag.split_once(' ').map_or("", |(_, attributes)| attributes)).find(|one| ignorable(one.name));
+        let listed =
+            Attributes(tag.split_once(|c: char| c.is_ascii_whitespace()).map_or("", |(_, attributes)| attributes)).find(|one| ignorable(one.name));
         let had = listed.map_or("", |one| one.value);
         let wanted = now.attribute(IGNORABLE).unwrap_or_default().split_ascii_whitespace();
         let more: Vec<&str> = wanted.filter(|one| self.needs.contains(one) && !had.split_ascii_whitespace().any(|own| own == *one)).collect();
@@ -1052,15 +1212,50 @@ impl<'a> Merge<'a> {
         }
     }
 
+    /// Whether anything changed that an attribute says one thing with.
+    fn turned(&self, tag: &str, name: &str, base: &Tag<'a>, now: &Tag<'a>) -> bool {
+        let all = self.grammar.of(tag).map_or(&[][..], |says| says.together.as_slice());
+        let with = all.iter().filter(|all| all.contains(&name)).flatten();
+        with.copied().any(|one| !self.unchanged(tag, one, base.attribute(one), now.attribute(one)))
+    }
+
+    /// Whether an element says the same in both of the kit's writings. Of a long one whose children
+    /// are merged that is not looked for where it is not written the same.
+    fn same(&self, base: &Tag<'a>, now: &Tag<'a>) -> bool {
+        let (was, is) = (self.base.raw(base), self.now.raw(now));
+        if self.literal && was == is {
+            return true;
+        }
+        let merged = self.grammar.of(base.name).is_some_and(|says| !matches!(says.kind, Kind::Whole | Kind::Value));
+        !(merged && was.len().min(is.len()) > LONG) && self.base.said(base) == self.now.said(now)
+    }
+
+    /// The end tag of an element, as the file writes it.
+    fn end_tag(&self, file: &Tag<'a>, out: &mut String) {
+        if file.empty() {
+            out.push_str("</");
+            out.push_str(file.name);
+            out.push('>');
+        } else {
+            out.push_str(&self.file.text[file.close..file.end]);
+        }
+    }
+
     /// The start tag of an element without its end: the file's attributes, those that changed as
     /// `now` has them.
     fn start_tag(&mut self, file: &Tag<'a>, base: &Tag<'a>, now: &Tag<'a>, out: &mut String) {
+        if self.literal && base.name == now.name && base.attributes == now.attributes {
+            let own = &self.file.text[file.start..file.open];
+            return out.push_str(own.strip_suffix('>').map_or(own, |own| own.strip_suffix('/').unwrap_or(own)));
+        }
         out.push('<');
         out.push_str(file.name);
         let theirs: Vec<Attribute<'a>> = Attributes(file.attributes).collect();
         for one in &theirs {
             let (was, is) = (base.attribute(one.name), now.attribute(one.name));
-            let same = declares(one.name) || ignorable(one.name) || self.unchanged(file.name, one.name, was, is);
+            let same = declares(one.name)
+                || ignorable(one.name)
+                || (self.unchanged(file.name, one.name, was, is) && !self.turned(file.name, one.name, base, now));
             match is {
                 _ if same => {
                     out.push(' ');
@@ -1073,7 +1268,8 @@ impl<'a> Merge<'a> {
         for one in Attributes(now.attributes).filter(|one| !declares(one.name) && !ignorable(one.name)) {
             let known = theirs.iter().any(|own| own.name == one.name);
             // One the kit says and the file does not said nothing new when it was read.
-            if !known && !self.unchanged(file.name, one.name, base.attribute(one.name), Some(one.value)) {
+            let same = self.unchanged(file.name, one.name, base.attribute(one.name), Some(one.value)) && !self.turned(file.name, one.name, base, now);
+            if !known && !same {
                 self.say(one.name, one.value, out);
             }
         }
@@ -1103,7 +1299,7 @@ impl<'a> Merge<'a> {
 
     /// One element that all three have.
     fn element(&mut self, file: &Tag<'a>, base: &Tag<'a>, now: &Tag<'a>, out: &mut String) {
-        if self.base.said(base) == self.now.said(now) {
+        if self.same(base, now) {
             return self.keep(&[*file], out);
         }
         let kind = match self.grammar.of(file.name) {
@@ -1116,16 +1312,18 @@ impl<'a> Merge<'a> {
         out.push_str(&self.file.text[file.lead..file.start]);
         self.start_tag(file, base, now, out);
         let mut inside = String::new();
-        self.children(file, base, now, kind, &mut inside);
+        if kind == Kind::Value {
+            self.take(now.open, now.close, &mut inside);
+        } else {
+            self.children(file, base, now, kind, &mut inside);
+        }
         if inside.is_empty() && file.empty() {
             out.push_str("/>");
             return;
         }
         out.push('>');
         out.push_str(&inside);
-        out.push_str("</");
-        out.push_str(file.name);
-        out.push('>');
+        self.end_tag(file, out);
     }
 
     /// What is left of properties the kit has none of any more: those only the file knows. Nothing
@@ -1155,31 +1353,36 @@ impl<'a> Merge<'a> {
     fn children(&mut self, file: &Tag<'a>, base: &Tag<'a>, now: &Tag<'a>, kind: Kind, out: &mut String) {
         let lists = Lists { file: self.file.children(file), base: self.base.children(base), now: self.now.children(now) };
         self.depth += 1;
-        if kind == Kind::List {
-            self.list(&lists, out);
-        } else {
-            self.props(file.name, &lists, out);
+        match kind {
+            Kind::List => self.list(&lists, out),
+            Kind::Sorted(by) => self.sorted(by, &lists, out),
+            Kind::Props | Kind::Whole | Kind::Value => self.props(file.name, &lists, out),
         }
         self.depth -= 1;
-        // The space before the end tag, where the file has its elements on lines of their own.
+        // What is before the end tag: a space, where the file has its elements on lines of their own.
         if let Some(last) = lists.file.last() {
-            let space = &self.file.text[last.end..file.close];
-            if space.trim_ascii().is_empty() {
-                out.push_str(space);
+            let mut rest = Scan { text: self.file.text, at: last.end, to: file.close };
+            let says_nothing = |piece: &Piece<'_>| match piece {
+                Piece::Text(text) => text.trim_ascii().is_empty(),
+                piece => matches!(piece, Piece::Other),
+            };
+            if rest.all(|(_, piece)| says_nothing(&piece)) {
+                out.push_str(&self.file.text[last.end..file.close]);
             }
         }
     }
 
     /// The names of `list` with what tells those of one name apart. Those there is one at most of
     /// together have one name.
-    fn keyed(&self, list: &[Tag<'a>]) -> Vec<Key<'a>> {
+    fn keyed(&self, side: &Side<'a>, list: &[Tag<'a>]) -> Vec<Key<'a>> {
         let mut seen: HashMap<(&str, Vec<Cow<'a, str>>), usize> = HashMap::new();
         let mut out = Vec::with_capacity(list.len());
         for tag in list {
             let says = self.grammar.of(tag.name);
             let name = says.and_then(|says| says.choice).unwrap_or(tag.name);
             let keys = says.map_or(&[][..], |says| says.keys.as_slice());
-            let key: Vec<Cow<'a, str>> = keys.iter().map(|name| tag.attribute(name).map(plain).unwrap_or_default()).collect();
+            let keys = keys.iter().map(|name| tag.attribute(name).map(plain).unwrap_or_default());
+            let key: Vec<Cow<'a, str>> = keys.chain(side.identity(tag)).collect();
             let nth = seen.entry((name, key.clone())).or_default();
             out.push((name, key, *nth));
             *nth += 1;
@@ -1189,9 +1392,17 @@ impl<'a> Merge<'a> {
 
     /// Children that each stand for themselves.
     fn props(&mut self, parent: &str, lists: &Lists<'a>, out: &mut String) {
-        let [theirs, was, is] = [&lists.file, &lists.base, &lists.now].map(|list| self.keyed(list));
+        let [theirs, was, is] =
+            [(&self.file, &lists.file), (&self.base, &lists.base), (&self.now, &lists.now)].map(|(side, list)| self.keyed(side, list));
         let find = |keys: &[Key<'a>]| keys.iter().cloned().enumerate().map(|(i, key)| (key, i)).collect::<HashMap<_, _>>();
         let (there, before, after) = (find(&theirs), find(&was), find(&is));
+        // Of those there is one at most of together, a second in the file goes with the first.
+        let turned = |merge: &Self, (name, keys, nth): &Key<'a>| {
+            let first = (*name, keys.clone(), 0);
+            let was = before.get(&first).and_then(|i| lists.base.get(*i)).map(|tag| merge.base.said(tag));
+            let is = after.get(&first).and_then(|i| lists.now.get(*i)).map(|tag| merge.now.said(tag));
+            *nth > 0 && was.is_some() && was != is && merge.grammar.of(name).is_some_and(|says| says.choice.is_some())
+        };
         // Each with its name, for the order, and its place in `now`.
         let mut done: Vec<(&str, Option<usize>, String)> = Vec::new();
         for (tag, key) in lists.file.iter().zip(&theirs) {
@@ -1199,9 +1410,12 @@ impl<'a> Merge<'a> {
             let to = after.get(key).copied();
             match (before.get(key).and_then(|i| lists.base.get(*i)), to.and_then(|i| lists.now.get(i))) {
                 (Some(was), Some(is)) => self.element(tag, was, is, &mut text),
+                // The kit had nothing to say in them until now.
+                (None, Some(is)) if self.keeps_rest(tag.name) && is.name == tag.name => self.element(tag, &Tag::none(tag.name), is, &mut text),
                 (None, Some(is)) => self.take_all(is, &mut text),
                 // Taken out.
                 (Some(was), None) => self.rest(tag, was, &mut text),
+                (None, None) if turned(self, key) => {}
                 (None, None) => self.keep(&[*tag], &mut text),
             }
             if !text.is_empty() {
@@ -1232,6 +1446,35 @@ impl<'a> Merge<'a> {
             next = at + 1;
         }
         done.iter().for_each(|(_, _, text)| out.push_str(text));
+    }
+
+    /// Children that stand in the order of the attribute `by`.
+    fn sorted(&mut self, by: &str, lists: &Lists<'a>, out: &mut String) {
+        let places = |list: &[Tag<'a>]| -> Option<Vec<(usize, &'a str)>> {
+            let all = list.iter().map(|tag| tag.attribute(by).and_then(place)).collect::<Option<Vec<_>>>()?;
+            all.is_sorted_by(|a, b| a < b).then_some(all)
+        };
+        let (Some(theirs), Some(was), Some(is)) = (places(&lists.file), places(&lists.base), places(&lists.now)) else {
+            self.odd = Some(Odd::Order);
+            return;
+        };
+        let (mut i, mut j, mut k) = (0, 0, 0);
+        while let Some(next) = [theirs.get(i), was.get(j), is.get(k)].into_iter().flatten().min().copied() {
+            let take = |places: &[(usize, &str)], list: &[Tag<'a>], at: &mut usize| {
+                let here = list.get(*at).copied().filter(|_| places.get(*at) == Some(&next));
+                *at += usize::from(here.is_some());
+                here
+            };
+            let (file, base, now) = (take(&theirs, &lists.file, &mut i), take(&was, &lists.base, &mut j), take(&is, &lists.now, &mut k));
+            match (file, base, now) {
+                (Some(file), base, Some(now)) => self.element(&file, &base.unwrap_or(Tag::none(file.name)), &now, out),
+                (Some(file), None, None) => self.keep(&[file], out),
+                // One the kit writes though the file has none, and did before.
+                (None, Some(base), Some(now)) if self.base.said(&base) == self.now.said(&now) => {}
+                (None, _, Some(now)) => self.take_all(&now, out),
+                (_, _, None) => {}
+            }
+        }
     }
 
     fn single(&self, name: &str) -> bool {
@@ -1485,8 +1728,15 @@ impl<'a> Merge<'a> {
 
     /// What became of each child of `base` in `now`.
     fn fate(&self, lists: &Lists<'a>) -> Fate {
-        let was: Vec<u64> = lists.base.iter().map(|tag| self.base.said(tag)).collect();
-        let is: Vec<u64> = lists.now.iter().map(|tag| self.now.said(tag)).collect();
+        // Those before and after all that changed are written the same: a number each will do.
+        let same = |(was, is): &(&Tag<'a>, &Tag<'a>)| self.literal && self.base.raw(was) == self.now.raw(is);
+        let start = lists.base.iter().zip(&lists.now).take_while(same).count();
+        let end = lists.base[start..].iter().rev().zip(lists.now[start..].iter().rev()).take_while(same).count();
+        let said = |side: &Side<'a>, list: &[Tag<'a>]| -> Vec<u64> {
+            let between = list[start..list.len() - end].iter().map(|tag| side.said(tag));
+            (0..start as u64).chain(between).chain((0..end as u64).rev().map(|i| u64::MAX - i)).collect()
+        };
+        let (was, is) = (said(&self.base, &lists.base), said(&self.now, &lists.now));
         let mut out =
             Fate { to: vec![None; was.len()], from: vec![None; is.len()], same: vec![false; was.len()], moved: HashMap::new(), is: Vec::new() };
         let mut pairs = Vec::new();
