@@ -124,7 +124,7 @@ host.
 | --- | --- |
 | `model.read` | `load`, `describe`, the command catalogue |
 | `model.write` | every write operation (needs `model.read`) |
-| `commands.run` | the kit's commands; one that mutates also needs `model.write` |
+| `commands.run` | the kit's commands; one that mutates also needs `model.write`, any other `model.read` |
 | `network:<origin>` | connections to that origin: `network:api.example.com` (HTTPS and WSS), `network:https://api.example.com:8443`, `network:http://localhost:3000` (plain HTTP for loopback only) |
 
 A refused call rejects with an error whose `code` is `permission-denied`.

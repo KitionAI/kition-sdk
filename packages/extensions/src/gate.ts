@@ -20,9 +20,9 @@ export function requirePermission(extension: string, permissions: readonly strin
 
 /**
  * Checks a `model/batch` against `permissions`. Loads need `model.read`; every operation but a
- * command needs `model.write`; a command needs `commands.run`, and `model.write` too unless the
- * kit's catalogue says it does not mutate (`catalogue` answers it; only asked for when the batch
- * has commands).
+ * command needs `model.write`; a command needs `commands.run`, and `model.read` too when the kit's
+ * catalogue says it does not mutate (it answers what the document holds), else `model.write`
+ * (`catalogue` answers it; only asked for when the batch has commands).
  */
 export async function checkBatch(extension: string, permissions: readonly string[], request: BatchRequest, catalogue: () => Promise<KitCommandInfo[]>) {
   if (!request || typeof request !== 'object') throw new ExtensionError('invalid', 'a batch is an object')
@@ -32,10 +32,12 @@ export async function checkBatch(extension: string, permissions: readonly string
   if (ops.length > commands.length) requirePermission(extension, permissions, 'model.write', 'change the document')
   if (!commands.length) return
   requirePermission(extension, permissions, 'commands.run', 'run commands')
-  if (hasPermission(permissions, 'model.write')) return
+  const [reads, writes] = [hasPermission(permissions, 'model.read'), hasPermission(permissions, 'model.write')]
+  if (reads && writes) return
   const known = new Map((await catalogue()).map((command) => [command.id, command]))
   for (const op of commands) {
     const command = known.get(String(op.id))
-    if (command?.mutates !== false) throw permissionDenied(extension, 'model.write', `run ${String(op.id)}, which changes the document`)
+    if (command?.mutates !== false && !writes) throw permissionDenied(extension, 'model.write', `run ${String(op.id)}, which changes the document`)
+    if (command?.mutates === false && !reads) throw permissionDenied(extension, 'model.read', `run ${String(op.id)}, which reads the document`)
   }
 }

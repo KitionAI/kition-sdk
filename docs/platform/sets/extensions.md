@@ -25,8 +25,8 @@ changing the kits. The reference host is `@kition/sdk/extensions`
   a panel's `.html`) outside the package.
 - **EX2** Permissions: `model.read` (loads, `model/describe`, the command
   catalogue), `model.write` (every write operation), `commands.run` (command
-  operations; a command the catalogue does not mark `mutates: false` also
-  needs `model.write`), and `network:<origin>`. A refused call fails with
+  operations; a command the catalogue marks `mutates: false` also needs
+  `model.read`, any other `model.write`), and `network:<origin>`. A refused call fails with
   `code: "permission-denied"`; the rules of [`KitObjectModel 1.0`](object-model.md) apply on top
   (`read-only`).
 - **EX3** The host runs each extension in a worker on an opaque origin whose

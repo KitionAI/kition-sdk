@@ -169,6 +169,15 @@ describe('ExtensionHost', () => {
     expect(kit.title()).toBe('quarterly review')
   })
 
+  it('needs model.read for a command that answers what the document holds', async () => {
+    const { host } = makeHost()
+    const kit = fakeKit()
+    host.load({ manifest: manifest({ permissions: ['commands.run'] }), source: SOURCE })
+    host.openDocument({ id: 'Slide.test', kitId: 'kit.test', port: kit.port })
+    await expect(host.runCommand('Slide.test', 'com.example.titles', 'titles.count')).rejects.toMatchObject({ code: 'permission-denied', message: expect.stringMatching(/model\.read/) })
+    expect(kit.ran).toEqual([])
+  })
+
   it('stamps every batch with the extension as its origin, whatever the extension claims', async () => {
     const { host } = makeHost()
     const kit = fakeKit()

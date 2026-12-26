@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-extension-reads-by-command
+feature: sdk.object-model.published
+intent: >-
+  An extension that may run commands but not read the document cannot run a command that answers
+  what the document holds: it needs model.read, as a load does.
+layer: gate
+dimension: security
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/extensions/test/host.test.ts, -t, 'needs model.read for a command that answers what the document holds'] }
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"
