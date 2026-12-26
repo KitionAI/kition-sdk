@@ -877,6 +877,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     const open = docRef.current
     if (!open) return { recorded: null, written: null }
     if (readOnly) throw new ReadOnlyError('Save')
+    /** Whether the document written is still the open one: what this save learns of the file is not for one opened meanwhile, which keeps the version it was read at. */
+    const stays = () => docRef.current === open
     setSaving(true)
     busyRef.current = true
     try {
@@ -885,7 +887,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       const known = stampRef.current
       const now = known ? await host.stamp(path).catch(() => undefined) : undefined
       if (known && now && now !== known) {
-        setConflict(true)
+        if (stays()) setConflict(true)
         throw new FileChangedError(path)
       }
       // Document data is committed only with the permission a completed read gave (`permission`):
@@ -905,29 +907,34 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       // after the file is written, so the person chooses (reload, or keep theirs and commit again).
       let dataRefused = false
       const view = viewStateRef.current?.()
-      stampRef.current = await writeWithKdmState(host, path, bytes, kdmState && !partRead.current ? withoutUnreadPart(kdmState) : kdmState, anew.current && now === null ? null : known, {
+      const left = await writeWithKdmState(host, path, bytes, kdmState && !partRead.current ? withoutUnreadPart(kdmState) : kdmState, anew.current && now === null ? null : known, {
         ...(checkpoint ? { checkpoint, recorded: (answer: KitCheckpoint | null) => void (recorded = answer) } : {}),
         ...(view !== undefined ? { viewState: view } : {}),
-        unkept: () => notKept(),
+        unkept: () => {
+          if (stays()) notKept()
+        },
         kept: () => {
-          if (docRef.current === open) pendData(false)
+          if (stays()) pendData(false)
         },
         dataConflict: () => {
           dataRefused = true
-          dataConflict()
+          if (stays()) dataConflict()
         },
       }).catch(async (error: unknown) => {
         // Refused over the version the document holds: when no file is there, it was moved or deleted.
         if (!known || !isDataConflict(error)) throw error
         const there = await host.stamp(path).catch(() => known)
         if (there === known) throw error
-        setConflict(there ? true : 'gone')
+        if (stays()) setConflict(there ? true : 'gone')
         throw new FileChangedError(path, !there)
       })
+      if (!stays()) return { recorded, written: null }
+      stampRef.current = left
       anew.current = false
       // Only a file that reached the disk counts as saved, and only if nothing changed since the
       // bytes were taken: the engine compares `revision` in order with the edits sent before.
-      if (docRef.current === open) await open.markSaved(revision)
+      await open.markSaved(revision)
+      if (!stays()) return { recorded, written: null }
       // A file save never clears a data conflict the person has not resolved.
       if (!dataRefused && permission.current !== 'conflict') setConflict(false)
       refresh()

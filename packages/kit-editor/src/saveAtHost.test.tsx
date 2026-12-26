@@ -262,3 +262,32 @@ describe('a view state the host never answers', () => {
     expect(kit().dirty).toBe(false)
   })
 })
+
+describe('a document opened again while it was written', () => {
+  // regressions/issue-save-of-a-closed-opening
+  it('keeps the version it was read at, so the file written since is not replaced unseen', async () => {
+    const { disk, waits, kit, edit, settle } = await mount()
+    const { held, open: release } = gate()
+    waits.landing = held
+    await edit('edit.one')
+    let first: Promise<unknown> = Promise.resolve()
+    await act(async () => {
+      first = kit().save()
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    })
+    expect(disk.writes).toEqual([])
+    const before = kit().doc
+    await act(async () => kit().reopen())
+    await until(() => kit().doc !== before)
+    await act(async () => {
+      release()
+      await first
+    })
+    await settle()
+    expect(disk.content).toBe('edit.one')
+    await edit('edit.two')
+    await act(async () => void (await expect(kit().save()).rejects.toThrow()))
+    expect(disk.content).toBe('edit.one')
+    expect(kit().conflict).toBe(true)
+  })
+})
