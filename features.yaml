@@ -3190,12 +3190,12 @@ features:
     since: "2026-12-05"
 
   - id: sdk.model.bookkeeping
-    title: Bookkeeping fields (a kit's write stamps) are stored, synced and undone but left out of change sets (KitModel M4d)
+    title: Bookkeeping fields (a kit's write stamps) are stored, synced and undone but left out of change sets, refuse no merge and never go back while others edit (KitModel M4d)
     dimension: [ai, conversion]
     priority: P1
     status: has
-    paths: [crates/kition-kdm/src/diff.rs, crates/kition-kdm/src/schema.rs, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/reread.rs, crates/kition-kdm/tests/bookkeeping.rs, crates/kition-kits/src/drafts.rs, crates/kition-env/src/snapshot.rs, packages/kdm/src/schema.ts, docs/platform/sets/model.md]
-    cases: [sdk.model.bookkeeping/change-sets, sdk.model.bookkeeping/schema, sdk.model.bookkeeping/comparisons]
+    paths: [crates/kition-kdm/src/diff.rs, crates/kition-kdm/src/schema.rs, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/reread.rs, crates/kition-kdm/src/stamp.rs, crates/kition-kdm/src/merge.rs, crates/kition-kdm/tests/bookkeeping.rs, crates/kition-kdm/tests/bookkeeping_later.rs, crates/kition-kits/src/drafts.rs, crates/kition-env/src/snapshot.rs, packages/kdm/src/schema.ts, docs/platform/sets/model.md]
+    cases: [sdk.model.bookkeeping/change-sets, sdk.model.bookkeeping/schema, sdk.model.bookkeeping/comparisons, regressions/issue-stamp-refuses-merge, regressions/issue-stamp-goes-back]
     since: "2026-12-06"
 
   - id: sdk.model.content-conformance

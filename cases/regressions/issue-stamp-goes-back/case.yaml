@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-stamp-goes-back
+feature: sdk.model.bookkeeping
+intent: >-
+  While several people edit one document, the time of a record's last change never goes back. A co-editor whose
+  clock is slow replaced a later time with an earlier one, and an undo put back the time before the step, so the
+  change another person had made since could no longer be told from the record's time.
+layer: gate
+dimension: collab
+source: { kind: probe, from: "two engines of a table document on one ordered log, one with a slow clock", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: while_two_people_edit }
+  - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_pending_undo_leaves }
+  - cargo-test: { package: kition-kdm, test: bookkeeping_later, filter: a_stamp_is_written_unless }
+  - cargo-test: { package: kition-kdm, filter: "stamp::tests::" }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 600

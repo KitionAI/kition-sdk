@@ -39,6 +39,7 @@ pub mod projection;
 mod read;
 pub mod reread;
 mod schema;
+mod stamp;
 mod store;
 pub mod testing;
 pub mod tick;

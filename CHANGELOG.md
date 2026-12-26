@@ -32,6 +32,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - An exported H.264 or MXF movie no longer holds the SDK's version, so the same document gives the same movie from
   one release to the next. The encoder and the writer name themselves with a number of their own, `OUTPUT_REVISION`,
   which goes up when what they write changes.
+- A draft merges after a person changed another field of the same object, where the kit stamps the object's last
+  change (`updatedAt`): the later time stays. The two times refused the whole draft. While several people edit, a
+  slow clock or an undo no longer takes such a time back, and `Tx::stamp` writes one unless the object holds a later.
 
 ## 0.2.2026122615
 
