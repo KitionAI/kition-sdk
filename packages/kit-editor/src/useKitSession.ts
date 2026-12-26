@@ -487,7 +487,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     waitingSave.current = waiting
     return waiting
   }, [oneAgentRun, saveUnsaved])
-  /** Who the `ai/run` or draft merge under way runs as. */
+  /** Who the command of an `ai/run`, or the draft merge, under way runs as; null while a run only prepares, waits or saves. */
   const running = useRef<KitEditedBy | null>(null)
   /** Who made the change that left the document at `revision`, until the person edits again. */
   const lastEdit = useRef<{ edit: KitEditedBy; revision: number } | null>(null)
@@ -496,6 +496,20 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   const edited = useCallback((edit: KitEditedBy, revision: number) => {
     lastEdit.current = { edit, revision }
     setEditedBy(edit)
+  }, [])
+  /**
+   * Runs one command of a run as `by` (null: it only reads): what changes while it runs is `by`'s,
+   * told later by the revision it leaves, and nothing before it or after it.
+   */
+  const runningAs = useCallback(async <R,>(by: KitEditedBy | null, open: KitEngine, command: () => Promise<R>): Promise<R> => {
+    const before = open.info.revision
+    running.current = by
+    try {
+      return await command()
+    } finally {
+      if (by && open.info.revision !== before) lastEdit.current = { edit: by, revision: open.info.revision }
+      running.current = null
+    }
   }, [])
   const answered = useRef(false)
   /** The KDM state version the host last heard of, per open document. */
@@ -772,8 +786,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       /** The agent's undo or redo; of an engine without its own undo scope, only while nobody edited after `revision`. */
       const taking = (command: string) => (step: number, revision: number) =>
         leasedStep(open, command, AGENT_UNDO, step, async () => {
-          running.current = by
-          await run(command, AGENT_UNDO, null, { ...options(null), ...(open.info.origins === true ? {} : { revision }) })
+          await runningAs(by, open, () => run(command, AGENT_UNDO, null, { ...options(null), ...(open.info.origins === true ? {} : { revision }) }))
           return open.info.revision
         }, by)
       const place: RolledBackIn = {
@@ -784,82 +797,75 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
         version: () => latest.current.model.version(),
         changes: (since) => latest.current.model.changes(since),
       }
-      running.current = by
-      try {
-        await dropOutputs(open)
-        const begun = open.info.revision
-        // Of a document that keeps its KDM state already: making one for this alone is dear.
-        if (by.by === 'agent' && open.info.changes === true && open.info.kdmState) place.before = await place.version().catch(() => null)
-        for (const [index, given] of steps.entries()) {
-          let before = open.info.revision
-          let left = before
-          let reads = false
-          let result: string | null
-          // `$name` becomes the id an earlier step's name stands for; one that stands for none fails the step.
-          let step = given
-          try {
-            step = bound.resolve(index, given)
-          } catch (error) {
-            if (!(error instanceof StepNameError)) throw error
-            const failure = nameRefusal(error, given.command)
-            if (by.by === 'system') throw failure
-            throw await rolledBackRun(open, completed, failure, { command: given.command, step: index }, track, place)
-          }
-          const name = names[index] ?? null
-          const since = await namedSince(open, name)
-          try {
-            // With the kit's consent, a step that changes neither the revision nor inspect() (the agent selecting) does not repaint.
-            const runStep = async () => {
-              // Read once the step's lease is held: what changed while it was asked for is not the step's.
-              before = open.info.revision
-              if (track.last !== null && before !== track.last) track.meanwhile = true
-              // Edited since the version was asked for: it may not be the one the run began at.
-              if (track.last === null && before !== begun) place.before = null
-              // A read (the catalog's `mutates: false`; Undo and Redo always count as edits) that
-              // changed nothing refreshes nothing: the person's selection and find matches, kept
-              // per change, stay as they are.
-              reads = !UNDO_OR_REDO.has(step.command) && menus.current.commands?.get(step.command)?.mutates === false
-              // What changes while it reads is somebody else's: the person's, a co-editor's.
-              running.current = reads ? null : by
-              const answered = await run(step.command, step.params ?? {}, null, { ...options(step.context ?? null), ...(reads ? { reads: true } : {}) })
-              // Before the step's lease is given back: what changes meanwhile is not the step's either.
-              left = open.info.revision
-              return answered
-            }
-            if (by.by === 'agent') step = { ...step, params: await keptParams(step.command, step.params, open) }
-            result = await leasedStep(open, step.command, step.params ?? {}, index, runStep, by)
-          } catch (error) {
-            if (error instanceof KitRpcError && (error.data as { reason?: unknown } | undefined)?.reason === LEASE_HELD_REASON) throw error
-            // A refusal (the configuration changed mid-run) answers as one; other RPC errors keep their code and data.
-            const failure =
-              error instanceof KitRpcError && (error.data as { reason?: unknown } | undefined)?.reason === 'not-allowed'
-                ? notAllowed(step.command, index)
-                : error instanceof KitRpcError && (error.data as { reason?: unknown } | undefined)?.reason === READ_ONLY_REASON
-                  ? readOnlyRefusal(step.command, index, error.message)
-                  : stepFailure(error, step.command, index)
-            // A host's change is no undo step of anyone's: there is nothing to take it back with.
-            if (by.by === 'system') throw failure
-            throw await rolledBackRun(open, completed, failure, { command: step.command, step: index }, track, place)
-          }
-          let parsed: unknown = result
-          try {
-            parsed = result == null ? null : JSON.parse(result)
-          } catch {
-            // A plain string result stays a string.
-          }
-          noteOutputs(open, parsed)
-          track.last = left
-          const changed = left !== before && !reads
-          if (changed) lastEdit.current = { edit: by, revision: left }
-          else if (left !== before) track.meanwhile = true
-          bound.bind(index, step.command, name, parsed, await namedCreated(open, since, parsed))
-          completed.push(namedEntry({ command: step.command, changed, result: parsed }, name, bound))
-          if (parsed !== null && typeof parsed === 'object' && 'closed' in parsed && parsed.closed === true) {
-            return {completed,closed:true,saved:false,notRun:steps.length-completed.length}
-          }
+      await dropOutputs(open)
+      const begun = open.info.revision
+      // Of a document that keeps its KDM state already: making one for this alone is dear.
+      if (by.by === 'agent' && open.info.changes === true && open.info.kdmState) place.before = await place.version().catch(() => null)
+      for (const [index, given] of steps.entries()) {
+        let before = open.info.revision
+        let left = before
+        let reads = false
+        let result: string | null
+        // `$name` becomes the id an earlier step's name stands for; one that stands for none fails the step.
+        let step = given
+        try {
+          step = bound.resolve(index, given)
+        } catch (error) {
+          if (!(error instanceof StepNameError)) throw error
+          const failure = nameRefusal(error, given.command)
+          if (by.by === 'system') throw failure
+          throw await rolledBackRun(open, completed, failure, { command: given.command, step: index }, track, place)
         }
-      } finally {
-        running.current = null
+        const name = names[index] ?? null
+        const since = await namedSince(open, name)
+        try {
+          // With the kit's consent, a step that changes neither the revision nor inspect() (the agent selecting) does not repaint.
+          const runStep = async () => {
+            // Read once the step's lease is held: what changed while it was asked for is not the step's.
+            before = open.info.revision
+            if (track.last !== null && before !== track.last) track.meanwhile = true
+            // Edited since the version was asked for: it may not be the one the run began at.
+            if (track.last === null && before !== begun) place.before = null
+            // A read (the catalog's `mutates: false`; Undo and Redo always count as edits) that
+            // changed nothing refreshes nothing: the person's selection and find matches, kept
+            // per change, stay as they are.
+            reads = !UNDO_OR_REDO.has(step.command) && menus.current.commands?.get(step.command)?.mutates === false
+            // What changes while it reads is somebody else's: the person's, a co-editor's.
+            const answered = await runningAs(reads ? null : by, open, () => run(step.command, step.params ?? {}, null, { ...options(step.context ?? null), ...(reads ? { reads: true } : {}) }))
+            // Before the step's lease is given back: what changes meanwhile is not the step's either.
+            left = open.info.revision
+            return answered
+          }
+          if (by.by === 'agent') step = { ...step, params: await keptParams(step.command, step.params, open) }
+          result = await leasedStep(open, step.command, step.params ?? {}, index, runStep, by)
+        } catch (error) {
+          if (error instanceof KitRpcError && (error.data as { reason?: unknown } | undefined)?.reason === LEASE_HELD_REASON) throw error
+          // A refusal (the configuration changed mid-run) answers as one; other RPC errors keep their code and data.
+          const failure =
+            error instanceof KitRpcError && (error.data as { reason?: unknown } | undefined)?.reason === 'not-allowed'
+              ? notAllowed(step.command, index)
+              : error instanceof KitRpcError && (error.data as { reason?: unknown } | undefined)?.reason === READ_ONLY_REASON
+                ? readOnlyRefusal(step.command, index, error.message)
+                : stepFailure(error, step.command, index)
+          // A host's change is no undo step of anyone's: there is nothing to take it back with.
+          if (by.by === 'system') throw failure
+          throw await rolledBackRun(open, completed, failure, { command: step.command, step: index }, track, place)
+        }
+        let parsed: unknown = result
+        try {
+          parsed = result == null ? null : JSON.parse(result)
+        } catch {
+          // A plain string result stays a string.
+        }
+        noteOutputs(open, parsed)
+        track.last = left
+        const changed = left !== before && !reads
+        if (!changed && left !== before) track.meanwhile = true
+        bound.bind(index, step.command, name, parsed, await namedCreated(open, since, parsed))
+        completed.push(namedEntry({ command: step.command, changed, result: parsed }, name, bound))
+        if (parsed !== null && typeof parsed === 'object' && 'closed' in parsed && parsed.closed === true) {
+          return {completed,closed:true,saved:false,notRun:steps.length-completed.length}
+        }
       }
       // The run's own, unless the person edited after its last change.
       if (lastEdit.current?.edit === by && lastEdit.current.revision === open.info.revision) setEditedBy(by)

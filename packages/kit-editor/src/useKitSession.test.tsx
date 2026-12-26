@@ -638,6 +638,43 @@ describe('useKitSession', () => {
       expect(doc.info.revision).toBe(2)
     })
 
+    // regressions/issue-agent-attribution-ends-with-the-step
+    it.each(['the version the run begins at is read', "a later step's file is kept"])("made while %s is the person's", async (preparing) => {
+      let release: () => void = () => undefined
+      const held = new Promise<void>((resolve) => (release = resolve))
+      const waits = vi.fn(async () => held)
+      const beginning = preparing.startsWith('the version')
+      const agentAttachments: KitSessionOptions['agentAttachments'] = async (id) => (id === 'filter.blur' ? (await waits(), null) : null)
+      const mounted = await mount(undefined, false, false, beginning ? {} : { agentAttachments })
+      const { doc, session, hostPeer, rerender, kit } = mounted
+      if (beginning) {
+        Object.assign(doc.info, { changes: true, kdmState: new Uint8Array([1]) })
+        Object.assign(session, { model: { version: async () => (await waits(), 'v'), changes: async () => ({ version: 'v', changes: null }) } })
+      }
+      const heard: Array<{ revision: number; by?: string }> = []
+      hostPeer.on('document/changed', ({ revision, by }) => heard.push({ revision, by }))
+      const steps = [...(beginning ? [] : [{ command: 'layer.new' }]), { command: 'filter.blur' }]
+      let answer: Promise<unknown> = Promise.resolve()
+      await act(async () => {
+        answer = hostPeer.request('ai/run', { steps, save: false })
+        await vi.waitFor(() => expect(waits).toHaveBeenCalled())
+      })
+      await rerender()
+      const made = doc.info.revision
+      doc.info.revision += 1
+      await rerender()
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+      expect(heard.at(-1)).toEqual({ revision: made + 1, by: 'person' })
+      expect(kit().editedBy).toBeNull()
+      release()
+      await act(async () => void (await answer))
+      await rerender()
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+      // The step itself is the agent's as before.
+      expect(heard.at(-1)).toEqual({ revision: made + 2, by: 'agent' })
+      expect(kit().editedBy).toEqual({ by: 'agent' })
+    })
+
     it("leaves the undo of a run that fails after the read the agent's", async () => {
       const mounted = await mount(undefined, true)
       await act(async () => {
@@ -1534,6 +1571,23 @@ describe('useKitSession', () => {
           expect(failure.message).toContain('stay in the open document')
         }
       }
+    })
+
+    // regressions/issue-agent-attribution-ends-with-the-step
+    it("leaves what the person does after a refused save's rollback the person's", async () => {
+      const { hostPeer, session, doc, rerender, kit } = await mount()
+      Object.assign(doc.info, { origins: true })
+      session.save.mockRejectedValueOnce(new FileChangedError('art/Poster.psd'))
+      const heard: Array<{ revision: number; by?: string }> = []
+      hostPeer.on('document/changed', ({ revision, by }) => heard.push({ revision, by }))
+      await act(async () => void (await hostPeer.request('ai/run', { steps: [{ command: 'layer.new' }], save: true }).catch(() => undefined)))
+      await rerender()
+      expect(session.run.mock.calls.map(([id]) => id)).toEqual(['layer.new', 'edit.undo'])
+      doc.info.revision += 1
+      await rerender()
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+      expect(heard.at(-1)).toEqual({ revision: 3, by: 'person' })
+      expect(kit().editedBy).toBeNull()
     })
 
     it('undoes only as many steps as it can, and says which stay', async () => {

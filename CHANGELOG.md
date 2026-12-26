@@ -174,7 +174,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - In a document a person may only comment on, their agent's `comment.add` takes `on`, `part` and the agent's own
   selection. They were dropped, and the comment had no place or the person's.
 - What a person types while an agent's step only reads stays theirs: the step answered `changed: true`, and the
-  editor said that the agent had made the edit.
+  editor said that the agent had made the edit. So does what they do while a run prepares its next step, and all
+  they do after a run whose save was refused: every later edit of theirs was the agent's.
 - An editor opens at a network address without HTTPS, where the browser has no Web Crypto: `sha256Hex` of
   `@kition/sdk/protocol` computes it, for attachments, comments, templates and an embed's blob store alike.
 - `ai/commands` with `origin: "system"` (`kit.ai.commands(query, { origin: 'system' })`) lists the person's commands

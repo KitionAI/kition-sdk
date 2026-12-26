@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-agent-attribution-ends-with-the-step
+feature: sdk.agent.live-editor
+intent: >-
+  An edit is the agent's only while its command runs. What the person does while a run reads the
+  version it begins at, or keeps a step's file, and what they do after a run that was taken back
+  because its save was refused, is theirs in document/changed and in the editor's indication.
+layer: gate
+source: { kind: synthetic, from: packages/kit-editor/src/useKitSession.test.tsx, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, "is the person's|refused save's rollback"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60
