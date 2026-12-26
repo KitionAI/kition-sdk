@@ -38,6 +38,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A kit's answer longer than a message of the Kit Process Protocol (64 MiB) arrives, in parts, at a client that asks
   for `answer.parts`, as Kition's host does. A movie of more than 48 MB could not be exported from Scene, Slide,
   Photo, Html and Design, which answer it in `data`; those kits need only this SDK.
+- The host's list of fonts has every name a font gives its family: `fonts.list`, `host/listFonts` and
+  `setFontFamilies` answer and take `localNames`, a list, in place of `localName`, and `kition_fontbook::Family` has
+  `local_names`. A font named in Simplified Chinese was not found in the list when its Traditional Chinese name came
+  first.
 - A font kept on the machine is read once after a program starts, before it is given out, and got again when its bytes
   are not its own; only its length was looked at. `Fetches::give` hands a host the bytes of a font its program was
   installed with when the machine's folder cannot be written.

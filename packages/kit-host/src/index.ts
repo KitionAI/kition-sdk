@@ -506,7 +506,7 @@ function isFontUse(value: unknown): value is KitFontUse {
 
 function isFontFamilyEntry(value: unknown): value is KitFontFamilyEntry {
   const entry = value as KitFontFamilyEntry | null
-  return typeof entry?.fontFamily === 'string' && entry.fontFamily !== '' && (entry.localName === undefined || typeof entry.localName === 'string')
+  return typeof entry?.fontFamily === 'string' && entry.fontFamily !== '' && (entry.localNames === undefined || (Array.isArray(entry.localNames) && entry.localNames.every((name) => typeof name === 'string')))
 }
 
 function isLentFace(value: unknown): value is KitLentFace {

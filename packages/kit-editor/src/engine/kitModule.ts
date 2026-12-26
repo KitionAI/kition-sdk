@@ -378,7 +378,7 @@ type KitModuleClass = {
   contractVersion?: () => number
   /** Adds lent font files all at once (engine contract E9b): the files one after another, each one's length, and each file's face indices in turn, each list ended by -1 (`[-1]`: every face). */
   addFonts?: (bytes: Uint8Array, lengths: Uint32Array, faces: Int32Array) => number
-  /** The families the host can lend, as JSON `[{ fontFamily, localName? }]` (engine contract E9b). */
+  /** The families the host can lend, as JSON `[{ fontFamily, localNames? }]` (engine contract E9b). */
   setFontFamilies?: (families: string) => void
   /** The files of the package's `resources/` folder that opening a file needs, as JSON, for an engine that measures text while it reads one (engine contract E9c). */
   packageResourcesToOpen?: (name: string, bytes: Uint8Array) => string

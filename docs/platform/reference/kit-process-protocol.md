@@ -409,7 +409,7 @@ apply) and a sandboxed kit reaches them as it reaches nothing else:
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `fonts.list` | `{}` | `{ fontFamilies: [{ fontFamily, localName? }] }`: every family the host can lend, each once; `localName` is the family's name in another language when the font has one ("宋体" for SimSun) |
+| `fonts.list` | `{}` | `{ fontFamilies: [{ fontFamily, localNames? }] }`: every family the host can lend, each once; `localNames` are the family's names in other languages, every one the font gives it ("宋體-簡" and "宋体-简" for Songti SC): a kit finds a family in the list by any of its names, as `fonts.match` does |
 | `fonts.match` | `fontFamilies: [{ fontFamily, weight?, italic? }]`, the families as a document names them | `{ faces: [{ font, fontFamily, weight, italic, index, byteLength }] }`: for each family, every face when it asks for no weight and no slant, else the nearest one (the slant first, then the weight); `font` names the font file on this connection, `index` is the face's in a collection |
 | `fonts.read` | `font`, `offset`, `length` (at most 8 MiB) | `{ data }`, base64; a `font` that `fonts.match` did not answer on this connection fails `-32014 file_not_granted` |
 

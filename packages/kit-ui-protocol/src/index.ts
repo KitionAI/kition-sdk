@@ -1704,8 +1704,8 @@ export type KitFontUse = {
   italic?: boolean
 }
 
-/** One family the host can lend; `localName` is its name in the person's language when the font has one ("宋体" for SimSun). */
-export type KitFontFamilyEntry = { fontFamily: string; localName?: string }
+/** One family the host can lend; `localNames` are its names in other languages, every one the font gives it ("宋體-簡" and "宋体-简" for Songti SC). */
+export type KitFontFamilyEntry = { fontFamily: string; localNames?: string[] }
 
 /** One face the host lends: the whole font file (`index` is the face's in a collection, 0 in a single font file). */
 export type KitLentFace = { bytes: ArrayBuffer; fontFamily: string; weight: number; italic: boolean; index: number }

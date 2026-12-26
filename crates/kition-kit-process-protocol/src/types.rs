@@ -726,9 +726,10 @@ pub enum ResourceStatus {
 #[serde(rename_all = "camelCase")]
 pub struct FontFamilyEntry {
     pub font_family: String,
-    /// The family's name in the person's language when the font has one ("宋体" for SimSun).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub local_name: Option<String>,
+    /// The family's names in other languages, every one the font gives it ("宋體-簡" and "宋体-简"
+    /// for Songti SC): a document may name it by any of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_names: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
