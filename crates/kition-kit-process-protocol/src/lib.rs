@@ -11,6 +11,7 @@
 //! threads can use it. The `tokio` feature adds async framing and the local
 //! socket transport.
 
+pub mod answer_parts;
 pub mod base64;
 pub mod error;
 pub mod framing;

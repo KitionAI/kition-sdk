@@ -1,7 +1,8 @@
 //! A connection that asks for [`TIME_SECONDS_FEATURE`] at `kit.initialize` reads and writes every
 //! time as seconds; every other connection is answered exactly as before. Driven through the
 //! server's own connection loop over an in-memory pipe, against a kit that declares ticks and
-//! refuses a time that is not a whole number, as kition-headless's gate does.
+//! refuses a time that is not a whole number, as kition-headless's gate does. [`ANSWER_PARTS_FEATURE`],
+//! the other thing a client asks for, is driven the same way.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -12,7 +13,8 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, ReadHalf, WriteHalf};
 
 use crate::backend::{CommandSummary, Describe, DocumentInfo, Executed, Host, KitBackend, OpenRequest, Screenshot, ScreenshotRequest, Written};
-use crate::protocol::{Origin, RpcError, TIME_SECONDS_FEATURE};
+use crate::protocol::framing::MAX_MESSAGE_BYTES;
+use crate::protocol::{ANSWER_PARTS_FEATURE, Origin, RpcError, TIME_SECONDS_FEATURE};
 use crate::server::{Shared, connection, shared_for_tests};
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -43,6 +45,11 @@ fn info() -> DocumentInfo {
         can_redo: false,
         conflict: false,
     }
+}
+
+/// The base64 of a movie longer than a message holds.
+fn movie() -> String {
+    "AAEC".repeat(MAX_MESSAGE_BYTES / 4 + 1)
 }
 
 fn unused<T>() -> Result<T, RpcError> {
@@ -100,7 +107,11 @@ impl KitBackend for Clock {
         }])
     }
     /// The kit's gate: `start` is a whole number of ticks.
-    fn execute(&mut self, _id: &str, _command: &str, params: Map<String, Value>, _origin: Origin) -> Result<Executed, RpcError> {
+    fn execute(&mut self, _id: &str, command: &str, params: Map<String, Value>, _origin: Origin) -> Result<Executed, RpcError> {
+        // A movie the kit answers in `data`, whatever its size.
+        if command == "file.export" {
+            return Ok(Executed { changed: false, result: Some(json!({ "data": movie() })) });
+        }
         let Some(start) = params.get("start").and_then(Value::as_i64) else {
             return Err(RpcError::invalid_params("`start` is a whole number of ticks"));
         };
@@ -302,4 +313,52 @@ async fn a_connection_that_does_not_ask_is_answered_as_before() {
         .await;
     assert_eq!(read["result"]["objects"][0]["fields"]["start"], json!(2));
     assert_eq!(seen.lock().unwrap().batches[0], json!([{ "op": "set", "target": "clip:1", "field": "start", "value": 3 }]));
+}
+
+/// An answer longer than a message reaches a client that asked for `answer.parts` in parts, each a
+/// message, on a connection with seconds as on any other; a client that did not ask is told that
+/// the answer does not fit.
+#[tokio::test]
+async fn an_answer_longer_than_a_message_comes_in_parts_when_the_client_asked() {
+    let (shared, _seen) = shared();
+    let mut host = Client::connect(&shared).await;
+    let initialized = host.initialize("host", &[ANSWER_PARTS_FEATURE]).await;
+    assert_eq!(features(&initialized), ["view.describe", "model.describe", "model.batch", ANSWER_PARTS_FEATURE]);
+    let mut agent = Client::connect(&shared).await;
+    agent.initialize("agent", &[TIME_SECONDS_FEATURE, ANSWER_PARTS_FEATURE]).await;
+    let mut other = Client::connect(&shared).await;
+    other.initialize("agent", &[]).await;
+
+    let export = json!({ "documentId": "1", "command": "file.export", "params": {}, "origin": "agent" });
+    for client in [&mut host, &mut agent] {
+        let id = client.next + 1;
+        client.write.write_all(format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"command.execute","params":{export}}}"#).as_bytes()).await.unwrap();
+        client.write.write_all(b"\n").await.unwrap();
+        client.next = id;
+        let (mut text, mut parts) = (String::new(), 0);
+        loop {
+            let mut line = String::new();
+            assert!(client.read.read_line(&mut line).await.unwrap() > 0, "the connection closed");
+            assert!(line.len() <= MAX_MESSAGE_BYTES, "a part is a message");
+            let message: Value = serde_json::from_str(&line).unwrap();
+            if message["method"] != "kit.answerPart" {
+                assert!(message["method"].is_string(), "the answer itself does not come besides");
+                continue;
+            }
+            assert_eq!(message["params"]["id"], json!(id));
+            text.push_str(message["params"]["text"].as_str().unwrap());
+            parts += 1;
+            if message["params"]["done"] == true {
+                break;
+            }
+        }
+        let answer: Value = serde_json::from_str(&text).unwrap();
+        assert!(answer["id"] == json!(id) && answer["result"]["result"]["data"] == json!(movie()), "the movie is whole after {parts} parts");
+        assert!(parts > 1);
+        // The next answer is a message again.
+        assert_eq!(client.call("kit.ping", json!({})).await["result"], json!({}));
+    }
+    let refused = other.call("command.execute", export).await;
+    assert_eq!(refused["error"]["code"], json!(RpcError::INTERNAL_ERROR));
+    assert!(refused["error"]["message"].as_str().unwrap().contains("a message holds 64 MB"), "{}", refused["error"]);
 }

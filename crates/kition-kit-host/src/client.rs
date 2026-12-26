@@ -9,10 +9,10 @@ use std::time::Duration;
 
 use kition_kit_process_protocol::framing::{self, read_frame_async, write_frame_async};
 use kition_kit_process_protocol::launch::request_timeout;
-use kition_kit_process_protocol::methods::{CancelRequest, Initialize, Initialized};
+use kition_kit_process_protocol::methods::{AnswerPart, CancelRequest, Initialize, Initialized};
 use kition_kit_process_protocol::transport::{BoxReader, BoxWriter};
-use kition_kit_process_protocol::types::{Empty, InitializeParams, InitializeResult};
-use kition_kit_process_protocol::{Message, Notification, NotificationMethod, Request, RequestId, RequestMethod, RpcError};
+use kition_kit_process_protocol::types::{ANSWER_PARTS_FEATURE, AnswerPartParams, Empty, InitializeParams, InitializeResult};
+use kition_kit_process_protocol::{Message, Notification, NotificationMethod, Request, RequestId, RequestMethod, RpcError, answer_parts};
 use serde_json::Value;
 use tokio::io::BufReader;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -72,6 +72,8 @@ impl ClientError {
 struct Waiting {
     answer: oneshot::Sender<Result<Value, RpcError>>,
     progress: Option<mpsc::Sender<kition_kit_process_protocol::types::ProgressParams>>,
+    /// The text so far of an answer that arrives in parts (`answer.parts`).
+    parts: String,
 }
 
 type Pending = Mutex<HashMap<RequestId, Waiting>>;
@@ -189,7 +191,8 @@ impl KitClient {
         }
         let id = RequestId::Number(self.request_ids.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = oneshot::channel();
-        self.pending().insert(id.clone(), Waiting { answer: tx, progress: control.as_ref().and_then(|control| control.progress.clone()) });
+        let progress = control.as_ref().and_then(|control| control.progress.clone());
+        self.pending().insert(id.clone(), Waiting { answer: tx, progress, parts: String::new() });
         let mut pending = PendingRequest { shared: Arc::clone(&self.shared), id: id.clone(), complete: false };
         let request = Message::Request(Request { id: id.clone(), method: method.to_owned(), params: Some(params) });
         let exchange = async {
@@ -247,9 +250,19 @@ impl KitClient {
         send_on(&self.shared, message).await
     }
 
-    /// `kit.initialize` followed by the `kit.initialized` notification.
+    /// `kit.initialize` followed by the `kit.initialized` notification. The client asks for
+    /// `answer.parts` itself, and puts an answer longer than a message together before anyone sees
+    /// it: the feature is left out of the result, which says what the kit lists.
     pub async fn initialize(&self, params: &InitializeParams) -> Result<InitializeResult, ClientError> {
-        let result = self.call::<Initialize>(params).await?;
+        let own = |feature: &String| feature == ANSWER_PARTS_FEATURE;
+        let mut asking = params.clone();
+        if !asking.features.iter().any(own) {
+            asking.features.push(ANSWER_PARTS_FEATURE.to_owned());
+        }
+        let mut result = self.call::<Initialize>(&asking).await?;
+        if !params.features.iter().any(own) {
+            result.capabilities.features.retain(|feature| !own(feature));
+        }
         self.notify::<Initialized>(&Empty {}).await?;
         Ok(result)
     }
@@ -299,6 +312,20 @@ fn answer(shared: &Arc<Shared>, service: Option<&Arc<dyn HostService>>, request:
     });
 }
 
+/// Keeps `part` with the request it answers, which is answered with the last one. A part of an
+/// answer nobody waits for any more is dropped.
+fn take_part(shared: &Shared, part: &AnswerPartParams) {
+    let mut pending = shared.pending.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(waiting) = pending.get_mut(&part.id) else { return };
+    waiting.parts.push_str(&part.text);
+    if !part.done {
+        return;
+    }
+    let Some(waiting) = pending.remove(&part.id) else { return };
+    drop(pending);
+    let _ = waiting.answer.send(answer_parts::read(&part.id, &waiting.parts));
+}
+
 async fn read_loop(
     reader: BoxReader,
     shared: Arc<Shared>,
@@ -324,6 +351,11 @@ async fn read_loop(
                 let sender = shared.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
                 if let Some(sender) = sender {
                     let _ = sender.answer.send(response.outcome);
+                }
+            }
+            Ok(Message::Notification(notification)) if notification.method == AnswerPart::NAME => {
+                if let Some(Ok(part)) = notification.params.map(serde_json::from_value::<AnswerPartParams>) {
+                    take_part(&shared, &part);
                 }
             }
             Ok(Message::Notification(notification)) => {
