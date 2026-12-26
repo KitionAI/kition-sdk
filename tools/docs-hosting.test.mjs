@@ -72,7 +72,8 @@ describe('the command line’s page on a pinned kit', () => {
     const command = read('crates/kition-cli/src/commands/kit.rs')
     // The two branches the sentences are about.
     expect(command).toContain('stays at {pinned} (pinned)')
-    expect(/^fn upgrade_one\([\s\S]*?^}/m.exec(command)[0]).toContain('held.pin(None)?')
+    // After the new version is in; a kit newer than the index is unpinned before that, in a branch of its own.
+    expect(/^fn upgrade_one\([\s\S]*?^}/m.exec(command)[0]).toMatch(/\binstalled\?;[\s\S]*\bheld\.pin\(None\)\?;/)
     const page = prose('docs/sdk/cli.md')
     expect(page).toContain('`kit upgrade` without a kit leaves it alone')
     expect(page).toContain('`kit upgrade <kit>` unpins the kit')
