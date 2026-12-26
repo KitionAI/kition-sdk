@@ -6,8 +6,8 @@ intent: >-
   file's place without looking again: what another program (a sync folder, an agent's run) wrote in
   that time was gone without a word, seconds for a large file on a slow disk. The runtime takes the
   version the editor holds and asks for it before the write and again just before the replacement; a
-  file that changed is left as it is and the save answers file_conflict. A file moved away is written
-  again. The merge of a draft is held to the same.
+  file that changed, or is not there any more, is left as it is and the save answers file_conflict.
+  The merge of a draft is held to the same.
 layer: gate
 dimension: data-safety
 source: { kind: probe, from: review before the launch 2026-12-25, license: owned }

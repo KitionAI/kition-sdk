@@ -49,13 +49,10 @@ pub struct ExpectedVersion<'a> {
 }
 
 impl ExpectedVersion<'_> {
-    /// Whether a save may replace `file`: it is this version, or not there any more, so the save loses
-    /// nobody's change.
+    /// Whether a save may replace `file`: it is this version. One that is not there any more was moved
+    /// or deleted, and the save does not bring it back unasked.
     fn allows(&self, file: &Path) -> bool {
-        match std::fs::metadata(file) {
-            Ok(metadata) => metadata.is_file() && (self.of)(&metadata) == self.stamp,
-            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-        }
+        std::fs::metadata(file).is_ok_and(|metadata| metadata.is_file() && (self.of)(&metadata) == self.stamp)
     }
 }
 
@@ -912,7 +909,7 @@ impl KitManager {
         let expected = ExpectedVersion { stamp: &stamp, of: kition_document_store::file_stamp };
         match self.write_file(path, bytes, FileWrite::Save { document: path, expected: Some(expected) }) {
             Err(KitError::Kit { reason: Some(ErrorReason::FileConflict), .. }) => Ok(false),
-            written => written.map(|()| true),
+            written => written.map(|_| true),
         }
     }
 
@@ -2195,8 +2192,9 @@ impl KitManager {
     /// version it names (`ErrorReason::FileConflict`); any other write makes a new
     /// file and never replaces one (the in-page editors' `host/write` modes, Kit UI protocol). So
     /// one kit's editor never overwrites another file, its own kind or another kit's. The file a
-    /// save replaces is kept unless Kition wrote it (document-data standard, D20).
-    pub fn write_file(&self, path: &str, bytes: &[u8], write: FileWrite<'_>) -> Result<(), KitError> {
+    /// save replaces is kept unless Kition wrote it (document-data standard, D20). Answers the file as
+    /// this call wrote it, whatever another program did with it since.
+    pub fn write_file(&self, path: &str, bytes: &[u8], write: FileWrite<'_>) -> Result<std::fs::Metadata, KitError> {
         let edited = self.editor_for_path(path).is_some();
         let target = self.resolve(path)?;
         match write {
@@ -2257,13 +2255,13 @@ impl KitManager {
                 step: None,
             },
         })?;
-        if !written {
+        let Some(written) = written else {
             return Err(changed());
-        }
+        };
         if let Some(commits) = commits {
             if new { commits.made(&target) } else { commits.replaced(&target) }
         }
-        Ok(())
+        Ok(written)
     }
 
     /// Writes `bytes` as a new workspace file: at `path`, or under the next name no file has, also
@@ -2274,7 +2272,7 @@ impl KitManager {
             let free = crate::tools::free_name(path, exists);
             match self.write_file(&free, bytes, FileWrite::New) {
                 Err(KitError::InvalidPath(_)) if exists(&free) => {}
-                written => return written.map(|()| free),
+                written => return written.map(|_| free),
             }
         }
     }
@@ -2465,6 +2463,11 @@ impl KitManager {
         let workspace = self.workspace()?;
         let outside = || KitError::NotAllowed(format!("`{path}` is outside the workspace"));
         let given = path.trim();
+        // The spaces around a path are not part of it, so a file whose own path begins or ends with one
+        // cannot be named: never its neighbour in its place.
+        if given.len() != path.len() && !given.is_empty() && std::fs::symlink_metadata(workspace.join(path)).is_ok() && !cfg!(windows) {
+            return Err(KitError::InvalidPath(format!("the path `{path}` begins or ends with a space: rename the file or folder without it first")));
+        }
         // An absolute path is a workspace path only when it lies in the workspace.
         let relative = if Path::new(given).is_absolute() {
             let absolute = Path::new(given);
@@ -2806,5 +2809,24 @@ mod tests {
         assert!(super::spelling("renderqeue", "renderqueue.add add to render queue") > super::spelling("renderqeue", "layer.newtext new text layer"));
         assert_eq!(super::spelling("", "anything"), 0.0);
         assert_eq!(super::spelling("text", "layer.newtext text"), 1.0);
+    }
+
+    /// regressions/issue-space-around-name: a file whose name ends with a space was read and written as
+    /// its neighbour without it.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_with_a_space_around_its_name_is_never_its_neighbour() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(workspace.path()).unwrap();
+        let kits = super::KitManager::new(Some(root.clone()), Vec::new());
+        std::fs::write(root.join("Plan.md"), "without").unwrap();
+        // The spaces an agent leaves around a path are not part of it.
+        assert_eq!(kits.resolve(" Plan.md ").unwrap(), root.join("Plan.md"));
+        std::fs::write(root.join("Plan.md "), "with").unwrap();
+        assert!(matches!(kits.resolve("Plan.md "), Err(super::KitError::InvalidPath(_))));
+        assert_eq!(kits.resolve("Plan.md").unwrap(), root.join("Plan.md"));
+        std::fs::create_dir(root.join(" Notes")).unwrap();
+        std::fs::write(root.join(" Notes/a.md"), "a").unwrap();
+        assert!(matches!(kits.resolve(" Notes/a.md"), Err(super::KitError::InvalidPath(_))));
     }
 }

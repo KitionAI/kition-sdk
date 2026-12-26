@@ -13,8 +13,8 @@
 //!
 //! `written` is the file as Kition last wrote it, so a file with that stamp ([`file_stamp`]) or that
 //! hash is not kept. A save calls [`Originals::keep`] just before it replaces the file and
-//! [`Originals::written`] just after. The file is linked, not copied, where the file system can:
-//! every writer replaces the file by a rename, so the link keeps the bytes that were there.
+//! [`Originals::written`] just after. What is kept is a copy, never a second name of the file: another
+//! program may write into the file itself.
 //!
 //! Any process may keep an original, the store's writer or not: an agent without an editor saves
 //! beside Kition Desktop. No kit reads them, and no package carries them.
@@ -164,7 +164,7 @@ impl Originals {
         }
         let kept = assert_safe(&self.root, &self.folder()?.join(sha256), false)?;
         let mut file = fs::OpenOptions::new().write(true).create_new(true).open(target)?;
-        let copied = io::copy(&mut fs::File::open(&kept)?, &mut file).and_then(|_| file.sync_all()).and_then(|()| hash_file(target));
+        let copied = io::copy(&mut fs::File::open(&kept)?, &mut file).and_then(|_| crate::safety::sync_file(&file)).and_then(|()| hash_file(target));
         drop(file);
         match copied {
             Ok((copy, _)) if copy == sha256 => Ok(()),
@@ -222,25 +222,11 @@ fn is_hash(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-/// `file` under a second name, or a copy where the file system has no links. A file that has more
-/// names already is copied: another program may write into it through one of them.
+/// A copy of `file` of its own (a clone where the file system makes one): under a second name of the
+/// same file it would change with it, when the save after it fails or a program holds the file open.
 fn take(file: &Path, taken: &Path) -> io::Result<()> {
-    if !has_more_names(file) && fs::hard_link(file, taken).is_ok() {
-        return Ok(());
-    }
     fs::copy(file, taken)?;
-    fs::File::open(taken)?.sync_all()
-}
-
-#[cfg(unix)]
-fn has_more_names(file: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
-    fs::metadata(file).is_ok_and(|metadata| metadata.nlink() > 1)
-}
-
-#[cfg(not(unix))]
-fn has_more_names(_file: &Path) -> bool {
-    false
+    crate::safety::sync_file(&fs::File::open(taken)?)
 }
 
 #[cfg(test)]
@@ -318,6 +304,15 @@ mod tests {
         let (_dir, _store, file, originals) = document();
         save(&originals, &file, b"ours");
         elsewhere(&file, b"written into the file, not over it", 5);
+        assert_eq!(kept(&originals), [b"as another program wrote it".to_vec()]);
+    }
+
+    #[test]
+    fn a_kept_file_stays_when_the_save_after_it_fails() {
+        let (_dir, _store, file, originals) = document();
+        ok(originals.keep(&file));
+        // No save replaced the file, and another program writes into it.
+        ok(fs::write(&file, b"written into the file"));
         assert_eq!(kept(&originals), [b"as another program wrote it".to_vec()]);
     }
 

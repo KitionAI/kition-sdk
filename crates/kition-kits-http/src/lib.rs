@@ -356,8 +356,8 @@ async fn write_file(
         }
         None => FileWrite::New,
     };
-    state.kits.write_file(path, &body, write).map_err(app_error)?;
-    Ok(ok(json!({ "path": query.path, "bytes": body.len(), "version": current_stamp(&state.kits, path) })))
+    let written = state.kits.write_file(path, &body, write).map_err(app_error)?;
+    Ok(ok(json!({ "path": query.path, "bytes": body.len(), "version": kit_files::stamp(&written) })))
 }
 
 /// `GET /kits/editors`: each kit's editor package as an editor page needs it, with `base`, the

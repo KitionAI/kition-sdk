@@ -174,8 +174,7 @@ async fn a_save_goes_on_when_the_original_cannot_be_kept() {
 }
 
 /// Writing a large file to the disk takes a while: a change another program makes meanwhile is
-/// found before the save takes the file's place, and the save loses nothing of it. A file moved away
-/// is written again.
+/// found before the save takes the file's place, and the save loses nothing of it.
 #[tokio::test]
 async fn a_change_while_the_save_is_written_is_not_replaced() {
     static NOTE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
@@ -198,7 +197,9 @@ async fn a_change_while_the_save_is_written_is_not_replaced() {
     let refused = save(stamp_then_change).unwrap_err();
     assert!(refused.to_string().contains("changed since the editor read it"), "{refused}");
     assert_eq!(std::fs::read(note).unwrap(), b"the agent's work");
+    // One that was moved away or deleted meanwhile is not made again unasked.
     std::fs::remove_file(note).unwrap();
-    save(kition_document_store::file_stamp).unwrap();
-    assert_eq!(std::fs::read(note).unwrap(), b"mine");
+    let refused = save(kition_document_store::file_stamp).unwrap_err();
+    assert!(refused.to_string().contains("changed since the editor read it"), "{refused}");
+    assert!(!note.exists());
 }

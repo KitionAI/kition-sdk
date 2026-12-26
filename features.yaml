@@ -2289,7 +2289,11 @@ features:
       - crates/kition-kit-host/src/files.rs
       - crates/kition-kits-http/tests/files.rs
       - docs/standards/document-data.md
-    cases: [regressions/issue-original-file-kept, regressions/issue-change-while-saving]
+    cases:
+      - regressions/issue-original-file-kept
+      - regressions/issue-change-while-saving
+      - regressions/issue-save-beside-another-program
+      - regressions/issue-space-around-name
     since: "2026-12-25"
   - id: sdk.host.document-text
     title: Kits answer file.text with their words in reading order within a limit, so hosts index words outside the object model (KitText 1.0)
@@ -2419,6 +2423,7 @@ features:
       - regressions/issue-kit-launch-environment
       - regressions/issue-kit-runtime-folder
       - regressions/issue-home-folder-workspace
+      - regressions/issue-template-in-the-temporary-folder
     since: "2026-11-16"
   - id: sdk.security.kit-sandbox
     title: With --sandbox a kit process runs under the platform's sandbox, reaching its package, its private folder and no network
@@ -2743,6 +2748,7 @@ features:
       - regressions/issue-save-after-full-disk
       - regressions/issue-refused-save-starts-again
       - regressions/issue-save-whole
+      - regressions/issue-save-where-a-disk-cannot
     since: "2026-11-19"
   - id: sdk.gateway.editor-packages
     title: "A kit's editor package reaches the kit store and the gateway serves it: the kit index lists each version's npm package @kition/<kit> (ui: package, size, integrity) gathered from the registry; kition kit install and upgrade install it from the npm registries beside the headless kit (kits/<kit>/ui/<version>/), refused on any size, integrity or identity difference; kit list, kit info and doctor show it; the gateway installs it on a page's first use and serves it at /kits-ui/<kit>@<version>/ (types, immutable caching with an ETag, single ranges, no compression, nothing out of the package, the token, a page session or a signed URL), or a development build named with --kit-ui"
