@@ -144,8 +144,17 @@ Pure functions for audio mixing auto-ducking:
 ## Beats (`remix`)
 
 `detect(channels, sample_rate)` gives the beats, the tempo and how clear they are, or an error where nothing
-repeats, as in speech, or nothing starts, as in a held tone or chord. The beats are where the lows are: when a kick or
-a bass sounds halfway between the loudest onsets and not on them, the beats are there.
+repeats, as in speech, where nothing starts at what repeats, as in a held tone or chord, and for a sample rate of 0.
+
+The beats are the grid the loudest onsets fall on. A melody on every eighth can be louder between two beats than a soft
+kick is on them, so a second grid halfway between the first is looked at. It is taken when the lows (below 150 Hz) start
+there and not on the first grid in at least three of four intervals, four or more in all, and its onsets are at least
+0.6 times as strong as the first grid's: a bass that plays off the beat of a clear drum, or a few strong bass accents,
+leaves the beats where they are.
+
+Both are rules of thumb, set on generated music and a few recordings. A chord of close tones that beats slowly can still
+be taken for a pulse, notes under about a tenth of the held chord they play over can be missed, and an off-beat bass
+that is as strong as the drum can be taken for the beat.
 
 ## Audio synchronisation (`sync`)
 

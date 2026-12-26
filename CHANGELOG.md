@@ -43,9 +43,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   did not change from what the last save wrote. The first save after an open compresses all of them, as every save did
   (over four seconds for a song with 104 MB of recordings). `Format::write` gives the same bytes on Windows as
   elsewhere.
-- The beats of music (Film's beats and remix, the `beats` of `kition media dsp`) are on the kick where the notes
-  between two beats have more overtones; they were half a beat off. A held tone or chord has no beat; it had one of
-  about 70 to 130 beats a minute.
+- The beats of music (Film's beats and remix, the `beats` of `kition media dsp`) are on a soft kick where the notes
+  between two beats have more overtones and are as loud; they were half a beat off. A held tone, and most held chords,
+  have no beat; they had one of about 70 to 130 beats a minute.
 - A save reaches the disk before it takes the document's name, keeps the file's permissions and never mixes with
   another; exports made at once to one name each get a file.
 - `kition gateway --drafts`, `--guard` and `--require-basis` hold for the agents of the gateway.
