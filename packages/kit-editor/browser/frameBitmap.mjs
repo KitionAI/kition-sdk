@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
  * (`getContextAttributes`) and not from what the editor asked for: in memory
  * (`willReadFrequently`) in WebKit on Linux, which loses a picture it keeps on the graphics card
  * when a stroke's area is written into it, and as the browser likes everywhere else (case
- * regressions/issue-canvas-picture-lost-linux-webkit).
+ * regressions/issue-canvas-picture-lost-linux-webkit). Playwright's WebKit is no build of Apple's on
+ * any system, so the editor treats it as the one on Linux everywhere, whatever it calls itself.
  */
 export async function frameBitmap(browser, origin, name) {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
@@ -25,7 +26,7 @@ export async function frameBitmap(browser, origin, name) {
     await frame.waitForFunction(() => window.frameBitmaps.length > 0, null, { timeout: 60_000 })
     const seen = await frame.evaluate(() => ({ held: window.frameBitmaps, platform: navigator.platform, userAgent: navigator.userAgent }))
     console.log('Frame bitmap in %s on %s: willReadFrequently %j (%s, %s)', name, process.platform, seen.held[0], seen.platform, seen.userAgent)
-    const inMemory = name === 'webkit' && process.platform === 'linux'
+    const inMemory = name === 'webkit'
     assert(seen.held.every((held) => held === inMemory), `${name}: willReadFrequently is ${JSON.stringify(seen.held)} for the frames' bitmaps, expected ${inMemory}`)
   } finally {
     await page.close()

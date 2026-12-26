@@ -6,7 +6,8 @@ intent: >-
   area into the bitmap that holds the rendered picture and draws the bitmap to the screen; WebKit
   on Linux kept that bitmap on the graphics card and lost all but the area written, so the picture
   turned transparent until the next whole render. There the bitmap is kept in memory; other
-  browsers keep it where they like, as before. The fault shows in a whole editor worked by hand
+  browsers keep it where they like, as before. That WebKit may call itself Safari on a Mac, as the
+  one the browser tests run does, so it is told by what it lacks and not by its name. The fault shows in a whole editor worked by hand
   (Kition Photo's test:canvas-gestures) and in no smaller page tried so far, so this holds only how
   the bitmap is kept: that the editor asks for it, here, and that the browser does it in WebKit on
   Linux and not in Chromium, in CI's editor-browser job (packages/kit-editor/browser/frameBitmap.mjs).
