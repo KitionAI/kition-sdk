@@ -3290,6 +3290,15 @@ features:
     cases: [sdk.office.stored-text/format]
     since: "2026-12-05"
 
+  - id: sdk.office.charts-in-parts
+    title: A chart part of an Office file is described, edited and bound to a workbook, and keeps what its description does not hold
+    dimension: [conversion, data-safety]
+    priority: P0
+    status: has
+    paths: [crates/kition-office-core/src/chart/codec.rs, crates/kition-office-core/src/chart/workbook.rs, crates/kition-office-core/src/chart/kept_data_tests.rs]
+    cases: [regressions/issue-chart-data-not-described]
+    since: "2026-12-25"
+
   - id: sdk.office.stored-chart
     title: One stored JSON form for a chart in the Office kits, with inline values or workbook references
     dimension: [conversion, data-safety]

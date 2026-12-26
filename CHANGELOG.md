@@ -50,6 +50,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   because it does not read.
 - Messages show a registry's address without a name, password or query.
 - A kit tool refuses `draft` or `save` that is not `true` or `false`, and a path with a `.` or `..` part.
+- An edit of a chart part writes only what changed: each series keeps its cells, number formats, X values and levels of
+  categories. An edit or a workbook (`chart::codec::patch`, `bind_workbook`) that would lose data the description does not
+  hold is refused.
 
 ## 0.2.2026122601
 
