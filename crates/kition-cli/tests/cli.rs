@@ -267,6 +267,11 @@ fn the_time_an_app_calls_a_tool_is_kept() {
         let file = apps.join(format!("{app}.seen"));
         let mut client = started(words);
         assert!(!file.exists(), "starting and listing the tools is not use");
+        // A call without an id asks for no answer, and is none.
+        let unanswered = json!({ "jsonrpc": "2.0", "method": "tools/call", "params": { "name": "kit_inspect", "arguments": { "path": "a.kfake" } } });
+        writeln!(client.stdin, "{unanswered}").unwrap();
+        client.tools();
+        assert!(!file.exists(), "a message that asks for no answer is not use");
         assert_eq!(ask(&mut client), "not-allowed");
         let note: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!((&note["format"], &note["app"], &note["version"]), (&json!(1), &json!(app), &json!(env!("CARGO_PKG_VERSION"))), "{note}");
