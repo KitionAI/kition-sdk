@@ -44,6 +44,22 @@ pub(crate) fn open(path: &Path) -> Option<(File, Metadata)> {
     (Identity::of(&named) == Identity::of(&opened)).then_some((file, opened))
 }
 
+/// The bytes of the regular file `path` names itself. A link there, a folder or a pipe is an error, and a
+/// pipe holds up nobody: a plain read of one waits until something writes to it.
+pub fn read_regular(path: &Path) -> std::io::Result<Vec<u8>> {
+    let refused = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "it is no regular file");
+    if cfg!(not(unix)) && std::fs::symlink_metadata(path)?.is_symlink() {
+        return Err(refused());
+    }
+    let mut file = open_at_once(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(refused());
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// Opens what `path` names now for reading, but no link: a pipe without waiting for its writer.
 #[cfg(unix)]
 fn open_at_once(path: &Path) -> std::io::Result<File> {
@@ -111,5 +127,9 @@ mod tests {
         let regular = wait.recv_timeout(Duration::from_secs(20)).expect("it waits for a writer");
         assert!(regular.is_err() || regular.is_ok_and(|regular| !regular), "a pipe is no file to read");
         assert!(open(&pipe).is_none() && open(&link).is_none() && open(&file).is_some());
+
+        assert_eq!(read_regular(&file).unwrap(), b"whole");
+        assert!(read_regular(&pipe).is_err() && read_regular(&link).is_err() && read_regular(dir.path()).is_err());
+        assert_eq!(read_regular(&dir.path().join("none")).unwrap_err().kind(), std::io::ErrorKind::NotFound);
     }
 }

@@ -466,6 +466,32 @@ async fn the_list_of_drafts_reads_nothing_outside_the_workspace() {
     f.kits.shutdown().await;
 }
 
+/// regressions/issue-draft-list-links: a pipe in the place of a file the list reads holds nobody up. A read
+/// of one waits until something writes to it, which nothing does.
+#[tokio::test]
+async fn the_list_of_drafts_waits_for_no_pipe() {
+    let f = Fixture::new();
+    let folder = f.file_draft("plan", "plan, drafted");
+    let list = |what: &str| {
+        let (listed, wait) = std::sync::mpsc::channel();
+        let root = f.root();
+        std::thread::spawn(move || listed.send(kition_kits::drafts::list(&root)));
+        wait.recv_timeout(std::time::Duration::from_secs(20)).unwrap_or_else(|_| panic!("the list waits for something to write to {what}"))
+    };
+    let pipe = |at: &Path| {
+        std::fs::remove_file(at).unwrap();
+        assert!(std::process::Command::new("mkfifo").arg(at).status().unwrap().success());
+    };
+    pipe(&f.root().join(FILE));
+    let listed = list("the document's file");
+    assert_eq!((listed.len(), &listed[0]["versions"]["file"]), (1, &Value::Null), "{listed:?}");
+    pipe(&folder.join("draft.example"));
+    list("the draft's copy");
+    pipe(&folder.join("draft.json"));
+    assert_eq!(list("the draft's manifest"), Vec::<Value>::new());
+    f.kits.shutdown().await;
+}
+
 /// A clean document whose comments a save could not keep (another app held the store) and whose
 /// file then changed on disk keeps them across the reread: the kits keep them with the stored ones
 /// once the store is free, and never write an empty list over the stored comments.

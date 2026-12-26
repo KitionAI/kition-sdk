@@ -30,4 +30,4 @@ pub use lock::{FILE_NAME, FORMAT, Install, License, Lock, LockedFile};
 #[cfg(feature = "npm")]
 pub use npm::Npm;
 pub use repository::{RepositoryFiles, place_beside_program};
-pub use sound::Sound;
+pub use sound::{Sound, read_regular};

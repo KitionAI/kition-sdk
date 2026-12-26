@@ -248,7 +248,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   signs HTTPS itself; a Linux system without any still has the ones built in
   (`regressions/issue-company-certificates`).
 - The list of a workspace's drafts reads nothing outside the workspace, whatever links or paths the drafts folder
-  holds (`regressions/issue-draft-list-links`). It answered the hash of a file outside.
+  holds (`regressions/issue-draft-list-links`). It answered the hash of a file outside. A pipe in the place of one of
+  its files no longer holds the list up.
 - The limit on what a kit's archive unpacks to counts the bytes that are written (`regressions/issue-unpacked-size`).
   An archive that gave its files' sizes in extended headers passed it.
 - Comments, history and drafts are kept for a workspace on a disk without hard links, such as a memory card (exFAT,

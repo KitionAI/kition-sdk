@@ -185,10 +185,7 @@ fn copy_name(path: &str, side: &str) -> String {
 /// The bytes of a file a drafts folder holds. Kition makes no link there, so one is somebody else's and
 /// may lead out of the workspace: it is not read.
 fn read_part(file: &Path) -> std::io::Result<Vec<u8>> {
-    if std::fs::symlink_metadata(file)?.is_symlink() {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "a file of the draft is a link"));
-    }
-    std::fs::read(file)
+    kition_resources::read_regular(file)
 }
 
 fn read_meta(dir: &Path) -> Option<Value> {
@@ -473,7 +470,7 @@ enum Forked {
 /// copy of the file. The drafts lock is held from the check that there is no draft yet to its
 /// `draft.json`, so of two processes one makes the draft and the other finds it.
 async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder: &Folder) -> Result<Forked, KitToolError> {
-    let bytes = std::fs::read(kits.resolve(path)?).map_err(|error| io(path, &error))?;
+    let bytes = kition_resources::read_regular(&kits.resolve(path)?).map_err(|error| io(path, &error))?;
     // The draft's base is the file. A document with unsaved edits was not read again when its file
     // changed: a draft of it would say it was made of the newer file, and its merge would replace that
     // file with the older content. The kit is told to look, and says whether the file is another one:
@@ -503,7 +500,7 @@ async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder
         }
         // The state forked is the open document's: only while the file is still the one it was read from
         // is that the draft's base.
-        if std::fs::read(kits.resolve(path)?).map_err(|error| io(path, &error))? != bytes {
+        if kition_resources::read_regular(&kits.resolve(path)?).map_err(|error| io(path, &error))? != bytes {
             return Err(KitToolError::new(ErrorCode::Conflict, format!("`{path}` changed while its draft was made: make it again")));
         }
         std::fs::create_dir_all(&folder.dir).map_err(|error| io(path, &error))?;
@@ -834,7 +831,7 @@ impl Staleness {
 /// out of the workspace.
 fn file_in(workspace: &Path, path: &str) -> Option<Vec<u8>> {
     let real = std::fs::canonicalize(workspace.join(path)).ok()?;
-    real.starts_with(std::fs::canonicalize(workspace).ok()?).then(|| std::fs::read(real).ok())?
+    real.starts_with(std::fs::canonicalize(workspace).ok()?).then(|| kition_resources::read_regular(&real).ok())?
 }
 
 /// What changed since the draft of `path` (its `draft.json` `meta`) forked: the file (read from
@@ -1282,7 +1279,7 @@ async fn merge_inner(
         // that only the document data can hold (a `home` format) cannot be kept this way.
         let copy_path = copy_path(kits, path, &folder, "draft")?;
         let copy = kits.resolve_own(&copy_path)?;
-        let bytes = std::fs::read(copy).map_err(|error| io(path, &error))?;
+        let bytes = kition_resources::read_regular(&copy).map_err(|error| io(path, &error))?;
         warnings.extend(copy_comments(kits, kit, path, &folder, &copy_path, &meta).await);
         if !kits.replace_file_if(path, &bytes, &file_now)? {
             return Err(replaced_since());
