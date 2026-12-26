@@ -32,7 +32,7 @@ function KitRow({ row, checked, onKitCommand, icons }: { row: MenuRow; checked?:
   return <MenuItem icon={icons ? rowIcon({ id: row.command.slice(KIT_COMMAND_PREFIX.length), title: row.label }) : undefined} label={phrase(row.label)} shortcut={row.shortcut} disabled={state.disabled} checked={checked} onSelect={() => !state.denied && onKitCommand?.(row.command)} testId={`${testId}-${id.replace(':', '-')}`} uiId={id} />
 }
 
-/** `icons`: each row shows its command's icon, as Google Docs' menus do; a row no rule names keeps a blank. */
+/** `icons`: each row shows its command's icon; a row no rule names keeps a blank. */
 export function Nodes({ nodes, checked, onKitCommand, onCommand, icons }: { nodes: readonly CatalogNode[]; checked?: MenuTree['checked']; onKitCommand?: (command: string) => void; onCommand?: (command: string) => void; icons?: boolean }) {
   const { phrase, byId } = useKitEditor()
   return (

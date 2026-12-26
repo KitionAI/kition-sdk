@@ -107,7 +107,7 @@ describe('FloatingPanels', () => {
     expect(element.getAttribute('data-kit-ui-id')).toBe('panel:bin.a')
     for (const part of ['title', 'close', ...EDGES.map((edge) => `resize-${edge}`)]) expect(host.querySelector(`[data-testid="floating-a-${part}"]`)!.getAttribute('data-kit-ui-id')).toBe('panel:bin.a')
     expect(host.querySelector('[data-testid="floating-a-close"]')!.getAttribute('aria-label')).toBe('Close Bin: a')
-    // egui's automatic position for the first window: 16 px in from the top-left.
+    // The automatic position of the first window: 16 px in from the top-left.
     expect(rectOf(element)).toEqual({ x: 16, y: 16, width: 520, height: 360 })
   })
 
@@ -210,7 +210,7 @@ describe('FloatingPanels', () => {
     expect(rectOf(win(host, 'a'))).toMatchObject({ width: 520, height: 360 })
   })
 
-  it('places new windows as egui does, beside the open ones, never exactly on one', () => {
+  it('places new windows beside the open ones, never exactly on one', () => {
     const { host } = render(<FloatingPanels {...props({ panels: [panel('a'), panel('b'), panel('c')] })} />)
     const rects = ['a', 'b', 'c'].map((id) => rectOf(win(host, id)))
     expect(rects[0]).toMatchObject({ x: 16, y: 16 })

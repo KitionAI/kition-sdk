@@ -90,7 +90,7 @@ body {
   color: var(--kit-text);
 }
 
-/* The selected tab in the kit's brand (standard U5b), as Word and WPS color "Home". */
+/* The selected tab in the kit's brand (standard U5b). */
 .kui-ribbon-tab[aria-selected='true'] {
   border-bottom-color: var(--kit-primary);
   color: var(--kit-primary);

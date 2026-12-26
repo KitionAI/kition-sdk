@@ -218,7 +218,7 @@ function TabStrip({ tabs, active, onTab, menus }: { tabs: readonly FrameTab[]; a
     <div ref={bar} className="kui-frame-tabs">
       <div className="kui-ribbon-tabs" role="tablist">
         {tabs.map((tab) =>
-          // File opens its menu, as Word's and Google Docs' do; it is not a ribbon.
+          // File opens its menu; it is not a ribbon.
           isFileMenu(tab) ? (
             <MenuButton
               key={tab.id}

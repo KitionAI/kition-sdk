@@ -1,7 +1,6 @@
 /**
- * The File menu as people know it from Word and Google Docs (KitCommon CM-S1): the save state
- * first, then New and Open, the document's copies and outputs (Save a Copy, Import, Place,
- * Export ▸ by format, Print), the file itself (Share, Rename, Move, Show in Finder, Version History,
+ * The File menu (KitCommon CM-S1): the save state first, then New and Open, the document's copies
+ * and outputs (Save a Copy, Import, Place, Export ▸ by format, Print), the file itself (Share, Rename, Move, Show in Finder, Version History,
  * Delete), the kit's own rows, and Properties. New, Open and the file rows are the host's
  * (`host/service`, section 7k): a row is there only when the host serves it.
  */

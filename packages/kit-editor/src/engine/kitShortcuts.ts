@@ -33,7 +33,7 @@ function isMac() {
  * What a `Ctrl+…` shortcut means off a Mac, where Ctrl is the main modifier: `control` (the
  * default) the Control key as on a Mac, which no key off a Mac matches (Ctrl is read as Cmd
  * there); `primary` Ctrl itself, as `Cmd+…` is (Sheet's `Ctrl+Enter` fills the selection on
- * Windows as WPS does). On a Mac `Ctrl` is always the Control key.
+ * Windows). On a Mac `Ctrl` is always the Control key.
  */
 export type CtrlShortcuts = 'control' | 'primary'
 

@@ -5,14 +5,24 @@ import { expect, it } from 'vitest'
 const repo = fileURLToPath(new URL('..', import.meta.url))
 /** A repository nobody outside can open, so nothing here may send a reader to it (written in two parts: this file is searched too). */
 const PRIVATE = ['kition', 'plan'].join('-')
+/** Other makers' products, which the source and the platform's rules do not name as what they follow. */
+const PRODUCTS = ['WPS', 'egui', 'Figma', 'Google (Docs|Sheets|Slides)'].join('|')
 
-it('names no private repository in a public file', () => {
-  let found = ''
+/** The lines `git grep` finds, tracked or not. */
+function lines(...args) {
   try {
-    found = execFileSync('git', ['grep', '-n', '--untracked', PRIVATE], { cwd: repo, encoding: 'utf8' })
+    return execFileSync('git', ['grep', '-n', '--untracked', ...args], { cwd: repo, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
   } catch (error) {
     // git grep exits 1 when it finds nothing.
     if (error.status !== 1) throw error
+    return []
   }
-  expect(found.trim().split('\n').filter(Boolean)).toEqual([])
+}
+
+it('names no private repository in a public file', () => {
+  expect(lines(PRIVATE)).toEqual([])
+})
+
+it('names no other product as the model of what the source and the platform do', () => {
+  expect(lines('-wE', PRODUCTS, '--', 'crates', 'packages', 'docs/platform', 'docs/architecture', 'docs/standards')).toEqual([])
 })

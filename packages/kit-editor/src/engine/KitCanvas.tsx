@@ -13,7 +13,7 @@ function backdrop() {
 }
 /** A trackpad pinch (or a wheel too fine to be notches) zooms continuously: this much per pixel of delta. */
 const WHEEL_ZOOM_SPEED = 0.01
-/** How much one notch of a mouse wheel zooms, with Cmd or Ctrl (Office and WPS go about as far). */
+/** How much one notch of a mouse wheel zooms, with Cmd or Ctrl. */
 export const WHEEL_NOTCH_ZOOM = 1.2
 /** At most this many notches count in one wheel event (a fast spin). */
 const MAX_WHEEL_NOTCHES = 5

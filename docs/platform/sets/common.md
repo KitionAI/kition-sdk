@@ -432,7 +432,7 @@ it; `prefix`, `suffix` and `occurrence` are read only to find the place.
 ## 6. Shell habits (CM-S)
 
 - **CM-S1** Every editor has a File menu (in Classic too it opens as a menu,
-  not a ribbon), ordered as Word's and Google Docs' are. A row the kit or the
+  not a ribbon), ordered as in the table. A row the kit or the
   host does not have is absent; rows of the kit's own go only in their group.
 
 | Group | Rows | From |
