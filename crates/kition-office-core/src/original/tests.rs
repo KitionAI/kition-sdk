@@ -65,7 +65,7 @@ fn put(parts: &mut Parts, name: &str, body: &str) {
 }
 
 fn restored(original: &Parts, base: &Parts, now: &Parts) -> Restored {
-    restore(original, base, now, &Rules { never: &["calcChain"], own: &BTreeSet::new() })
+    restore(original, base, now, &Rules { never: &["calcChain"], own: &BTreeSet::new(), grammar: |_| None })
 }
 
 fn same(a: &Parts, b: &Parts, name: &str) -> bool {
@@ -181,7 +181,7 @@ fn a_kit_that_names_parts_its_own_way_gets_the_files_until_they_change() {
     assert!(out.parts.get("media/image5.png").is_none() && out.kept.contains("slides/slide2.xml"));
     // The reader mended the picture: the kit's stands, and the slide that shows it.
     let own = BTreeSet::from(["media/image1.png".to_owned()]);
-    let out = restore(&file(), &base, &base, &Rules { never: &[], own: &own });
+    let out = restore(&file(), &base, &base, &Rules { never: &[], own: &own, grammar: |_| None });
     assert_eq!(out.own.get("slides/slide1.xml"), Some(&Why::Names));
     assert!(same(&out.parts, &base, "media/image1.png") && out.kept.contains("slides/slide2.xml"));
 }
@@ -210,7 +210,7 @@ fn a_part_the_reader_had_to_mend_is_not_written_back() {
     let out = restored(&broken, &written(), &written());
     assert_eq!(out.own.get("slides/slide1.xml"), Some(&Why::Unreadable));
     let own = BTreeSet::from(["slides/slide2.xml".to_owned()]);
-    let out = restore(&file(), &written(), &written(), &Rules { never: &[], own: &own });
+    let out = restore(&file(), &written(), &written(), &Rules { never: &[], own: &own, grammar: |_| None });
     assert_eq!(out.own, BTreeMap::from([("slides/slide2.xml".to_owned(), Why::Own)]));
 }
 
@@ -251,7 +251,7 @@ fn what_is_wrong_after_a_change_stays_out() {
 #[test]
 fn a_part_that_says_what_must_stay_out_is_the_kits() {
     // The first slide names the relationship of its tags.
-    let out = restore(&file(), &written(), &written(), &Rules { never: &["tags"], own: &BTreeSet::new() });
+    let out = restore(&file(), &written(), &written(), &Rules { never: &["tags"], own: &BTreeSet::new(), grammar: |_| None });
     assert_eq!(out.own, BTreeMap::from([("slides/slide1.xml".to_owned(), Why::Dangling)]));
     assert!(out.parts.get("tags/tag1.xml").is_none() && out.kept.contains("slides/slide2.xml"));
 }
@@ -376,7 +376,7 @@ fn a_slide_taken_out_does_not_come_back_through_a_jump_the_kit_does_not_know() {
 #[test]
 fn a_part_the_kit_asks_to_write_itself_does_not_come_with_another() {
     let own = BTreeSet::from(["tags/tag1.xml".to_owned()]);
-    let out = restore(&file(), &written(), &written(), &Rules { never: &[], own: &own });
+    let out = restore(&file(), &written(), &written(), &Rules { never: &[], own: &own, grammar: |_| None });
     assert_eq!(out.own, BTreeMap::from([("slides/slide1.xml".to_owned(), Why::Own)]));
     assert!(out.parts.get("tags/tag1.xml").is_none());
 }
@@ -468,7 +468,7 @@ fn what_only_the_package_leads_to_stays_and_its_signature_goes() {
     );
     let mut now = titled("New");
     put(&mut now, "slides/slide2.xml", "<slide><t>Second</t></slide>");
-    let out = restore(&old, &titled("Old"), &now, &Rules { never: &["thumbnail"], own: &BTreeSet::new() });
+    let out = restore(&old, &titled("Old"), &now, &Rules { never: &["thumbnail"], own: &BTreeSet::new(), grammar: |_| None });
     for name in ["docProps/custom.xml", "meta/label.xml", "slides/slide1.xml", "deck.xml"] {
         assert!(same(&out.parts, &old, name), "{name}");
     }
@@ -488,7 +488,7 @@ fn what_only_the_package_leads_to_stays_and_its_signature_goes() {
 
     // The kit asks for its own properties: it left out some that must not come back.
     let own = BTreeSet::from(["docprops/core0.xml".to_owned()]);
-    let out = restore(&old, &titled("Old"), &titled("Old"), &Rules { never: &[], own: &own });
+    let out = restore(&old, &titled("Old"), &titled("Old"), &Rules { never: &[], own: &own, grammar: |_| None });
     assert_eq!(out.own.get("docProps/core.xml"), Some(&Why::Own));
     assert!(out.parts.get("docProps/core0.xml").is_none() && sound(&out.parts));
 
@@ -786,7 +786,7 @@ fn what_was_written_says_how_much_of_the_file_still_stands() {
 fn a_save_writes_the_file_its_properties_or_the_parts_that_changed() {
     let old = beside(file(), &[], &[("rId9", "thumbnail", "docProps/small.png", "SMALL")]);
     let (rules, none) = (["thumbnail"], BTreeSet::new());
-    let rules = Rules { never: &rules, own: &none };
+    let rules = Rules { never: &rules, own: &none, grammar: |_| None };
     let source = Source::read("deck", old.pack().unwrap(), ());
     let opened = source.file().unwrap();
     let parts = |saved: Saved| match saved {
@@ -857,4 +857,167 @@ fn the_file_is_the_new_one_once_the_bytes_reached_it() {
     assert_eq!(source.since(), properties);
     source.forget();
     assert!(source.file().is_none() && source.since().none());
+}
+
+/// What the slides of [`file`] are made of.
+fn of_slides(content_type: &str) -> Option<&'static Grammar> {
+    static SLIDE: std::sync::LazyLock<Grammar> =
+        std::sync::LazyLock::new(|| Grammar::new().lists("slide").props("deck").text("t").last("tags").keys("s", "id"));
+    (content_type == "app/slide+xml").then(|| &*SLIDE)
+}
+
+fn merging(original: &Parts, base: &Parts, now: &Parts) -> Restored {
+    restore(original, base, now, &Rules { never: &["calcChain"], own: &BTreeSet::new(), grammar: of_slides })
+}
+
+#[test]
+fn a_changed_slide_keeps_what_nobody_changed_in_it() {
+    let mut now = written();
+    put(&mut now, "slides/slide1.xml", "<slide><t>One more</t></slide>");
+    let out = merging(&file(), &written(), &now);
+    assert_eq!(text(&out.parts, "slides/slide1.xml"), "<slide dirty=\"0\"><t>One more</t><tags id=\"rId3\"/></slide>");
+    assert_eq!((out.merged.len(), out.own.len()), (1, 0), "{:?}", out.own);
+    // Its relationships are the file's, with the tag part the kit does not know.
+    for name in ["slides/_rels/slide1.xml.rels", "tags/tag1.xml", "slides/slide2.xml", CONTENT_TYPES] {
+        assert!(same(&out.parts, &file(), name), "{name}");
+    }
+}
+
+#[test]
+fn a_changed_slide_gets_the_relationships_of_what_is_new_and_loses_those_of_what_went() {
+    let mut now = written();
+    put(&mut now, "slides/slide1.xml", "<slide xmlns:r=\"R\"><t>One</t><pic r:id=\"rId1\"/><pic r:id=\"rId2\"/></slide>");
+    put(&mut now, "slides/_rels/slide1.xml.rels", &rels(&[("rId1", "image", "../media/image5.png"), ("rId2", "image", "../media/image6.png")]));
+    put(&mut now, "media/image6.png", "NEW");
+    let out = merging(&file(), &written(), &now);
+    let slide = text(&out.parts, "slides/slide1.xml");
+    assert_eq!(slide, "<slide dirty=\"0\" xmlns:r=\"R\"><t lang=\"en\">One</t><pic r:id=\"rId2\"/><pic r:id=\"rId1\"/><tags id=\"rId3\"/></slide>");
+    let all = relationships(&out.parts, "slides/slide1.xml").unwrap();
+    let to = |id: &str| all.iter().find(|one| one.id == id).map(|one| one.target.as_str());
+    assert_eq!((to("rId2"), to("rId1"), to("rId3")), (Some("media/image5.png"), Some("media/image6.png"), Some("tags/tag1.xml")));
+
+    // Taken out again, over the file that has it.
+    let saved = out.parts;
+    let again = merging(&saved, &now, &written());
+    assert!(!text(&again.parts, "slides/slide1.xml").contains("pic"), "{}", text(&again.parts, "slides/slide1.xml"));
+    assert!(again.parts.get("media/image6.png").is_none());
+}
+
+#[test]
+fn a_new_address_of_a_link_leaves_the_slide_the_files() {
+    let linked = |mut parts: Parts, link: &str, slide: &str, to: &str| {
+        put(&mut parts, "slides/slide2.xml", slide);
+        put(&mut parts, "slides/_rels/slide2.xml.rels", &rels(&[(link, "hyperlink", to)]));
+        parts
+    };
+    let old = linked(file(), "rId4", "<slide xmlns:r=\"R\" dirty=\"0\"><t lang=\"en\">Two</t><a r:id=\"rId4\"/></slide>", "https://example.org/old");
+    let base = linked(written(), "rId1", "<slide xmlns:r=\"R\"><t>Two</t><a r:id=\"rId1\"/></slide>", "https://example.org/old");
+    let now = linked(written(), "rId1", "<slide xmlns:r=\"R\"><t>Two</t><a r:id=\"rId1\"/></slide>", "https://example.org/new");
+    let out = merging(&old, &base, &now);
+    assert_eq!(text(&out.parts, "slides/slide2.xml"), "<slide xmlns:r=\"R\" dirty=\"0\"><t lang=\"en\">Two</t><a r:id=\"rId1\"/></slide>");
+    let all = relationships(&out.parts, "slides/slide2.xml").unwrap();
+    assert_eq!(all.iter().map(|one| (one.id.as_str(), one.target.as_str())).collect::<Vec<_>>(), [("rId1", "https://example.org/new")]);
+}
+
+#[test]
+fn another_picture_under_its_old_name_is_the_kits_picture() {
+    let shown = |mut parts: Parts, slide: &str| {
+        put(&mut parts, "slides/slide1.xml", slide);
+        parts
+    };
+    let old = shown(file(), "<slide xmlns:r=\"R\" dirty=\"0\"><t lang=\"en\">One</t><pic r:id=\"rId2\" also=\"rId3\"/></slide>");
+    let base = shown(written(), "<slide xmlns:r=\"R\"><t>One</t><pic r:id=\"rId1\"/></slide>");
+    let mut now = base.clone();
+    put(&mut now, "media/image5.png", "OTHER");
+    let out = merging(&old, &base, &now);
+    // The element is written anew: what the file had beside the picture shows the old one.
+    let slide = text(&out.parts, "slides/slide1.xml");
+    assert!(slide.contains("lang=\"en\"") && !slide.contains("also"), "{slide}");
+    assert!(same(&out.parts, &now, "media/image5.png"));
+}
+
+#[test]
+fn a_name_like_an_id_names_no_relationship() {
+    let kinds = [("deck.xml", "deck"), ("slides/slide1.xml", "slide"), ("slides/slide2.xml", "slide"), ("notes/n1.xml", "notes")];
+    let noted = |mut parts: Parts, slide: &str, notes: &str| {
+        put(&mut parts, "slides/slide1.xml", slide);
+        put(&mut parts, "slides/_rels/slide1.xml.rels", &rels(&[("rId3", "notes", "../notes/n1.xml")]));
+        put(&mut parts, "notes/n1.xml", notes);
+        put(&mut parts, CONTENT_TYPES, &types(&kinds));
+        parts
+    };
+    let old = noted(file(), "<slide name=\"rId3\" dirty=\"0\"><t>One</t></slide>", "<x:notes xmlns:x=\"N\">Look</x:notes>");
+    let base = noted(written(), "<slide name=\"rId3\"><t>One</t></slide>", "<notes>Look</notes>");
+    let now = noted(written(), "<slide name=\"New\"><t>One</t></slide>", "<notes>Seen</notes>");
+    let out = merging(&old, &base, &now);
+    assert_eq!(text(&out.parts, "slides/slide1.xml"), "<slide name=\"New\" dirty=\"0\"><t>One</t></slide>");
+    assert!(same(&out.parts, &now, "notes/n1.xml"));
+}
+
+#[test]
+fn a_slide_that_names_what_must_not_come_back_is_the_kits() {
+    let mut old = file();
+    put(&mut old, "slides/slide1.xml", "<slide xmlns:r=\"R\" dirty=\"0\"><t>One</t><tags r:id=\"rId3\"/></slide>");
+    let mut now = written();
+    put(&mut now, "slides/slide1.xml", "<slide><t>One more</t></slide>");
+    let out = restore(&old, &written(), &now, &Rules { never: &["tags"], own: &BTreeSet::new(), grammar: of_slides });
+    assert!(same(&out.parts, &now, "slides/slide1.xml") && out.parts.get("tags/tag1.xml").is_none());
+}
+
+/// A part under another name is led to by it, from its old folder or a new one, and is what it was.
+#[test]
+fn parts_are_called_otherwise_with_all_that_leads_to_them() {
+    let mut own = Parts::default();
+    let types = [("word/document.xml", "main"), ("word/header1.xml", "header")];
+    put(&mut own, CONTENT_TYPES, &self::types(&types).replace("</Types>", "<Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/></Types>"));
+    put(&mut own, "_rels/.rels", &rels(&[("rId1", "officeDocument", "word/document.xml")]));
+    put(&mut own, "word/document.xml", "<document/>");
+    put(&mut own, "word/_rels/document.xml.rels", &rels(&[("rId1", "header", "header1.xml#top"), ("rId2", "image", "media/image1.jpeg")]));
+    put(&mut own, "word/header1.xml", "<hdr/>");
+    put(&mut own, "word/_rels/header1.xml.rels", &rels(&[("rId1", "image", "media/image1.jpeg")]));
+    put(&mut own, "word/media/image1.jpeg", "picture");
+    let names = [("word/document.xml", "Doc/main.xml"), ("/word/Header1.xml", "Doc/parts/top.xml"), ("word/media/image1.jpeg", "word/media/a.jpg")];
+    let names: BTreeMap<String, String> = names.map(|(was, is)| (was.to_owned(), is.to_owned())).into();
+    let is = own.renamed(&names).unwrap();
+    assert_eq!(
+        is.names().collect::<Vec<_>>(),
+        [
+            CONTENT_TYPES,
+            "_rels/.rels",
+            "Doc/main.xml",
+            "Doc/_rels/main.xml.rels",
+            "Doc/parts/top.xml",
+            "Doc/parts/_rels/top.xml.rels",
+            "word/media/a.jpg"
+        ]
+    );
+    assert!(text(&is, "_rels/.rels").contains("Target=\"Doc/main.xml\""));
+    let main = text(&is, "Doc/_rels/main.xml.rels");
+    assert!(main.contains("Target=\"parts/top.xml#top\"") && main.contains("Target=\"../word/media/a.jpg\""), "{main}");
+    assert!(text(&is, "Doc/parts/_rels/top.xml.rels").contains("Target=\"../../word/media/a.jpg\""));
+    let types = Types::read(&is).unwrap();
+    assert_eq!(
+        [types.of("doc/main.xml"), types.of("doc/parts/top.xml"), types.of("word/media/a.jpg")],
+        [Some("app/main+xml"), Some("app/header+xml"), Some("image/jpeg")]
+    );
+    assert!(sound(&is));
+    assert!(own.renamed(&BTreeMap::new()).unwrap().alike(&own), "nothing is another part's name");
+    let both = BTreeMap::from([("word/header1.xml".to_owned(), "word/Document.xml".to_owned())]);
+    assert!(own.renamed(&both).is_none(), "two parts of one name");
+}
+
+#[test]
+fn a_new_part_takes_a_name_that_is_free() {
+    let taken = |name: &str| !["word/header1.xml", "word/header2.xml", "a.b/picture", "x/v1.png"].contains(&name);
+    let names = ["word/header1.xml", "word/header9.xml", "a.b/picture", "x/v1.png"].map(|like| free_name(like, taken));
+    assert_eq!(names, ["word/header3.xml", "word/header9.xml", "a.b/picture1", "x/v2.png"]);
+}
+
+#[test]
+fn a_part_is_said_to_be_of_another_type() {
+    let mut parts = file();
+    assert!(parts.set_type("Deck.xml", "app/template+xml") && !parts.set_type("other.xml", "app/deck+xml"));
+    let table = text(&parts, CONTENT_TYPES);
+    assert_eq!(Types::read(&parts).unwrap().of("deck.xml"), Some("app/template+xml"));
+    assert_eq!(table.matches("/deck.xml").count(), 1, "{table}");
 }

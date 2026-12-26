@@ -25,6 +25,10 @@
 //! something beside the one the kit writes (the drawing kept with a diagram), the kit asks for its
 //! own part once it changed the first ([`Rules::own`]).
 //!
+//! A part that did change keeps what nobody changed in it, where the kit says what its elements are
+//! ([`Rules::grammar`]): [`crate::merge`] takes from the kit's writing only what differs between
+//! `base` and `now`.
+//!
 //! What a part leads to without saying so (the comments on a slide, the people of a workbook) may
 //! come and go beside it: the part stays the file's, with those relationships added or taken out.
 //!
@@ -35,6 +39,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Cursor, Write as _};
 use std::sync::Arc;
 
+use crate::merge::{Grammar, Leads, merge, said_ids};
 use crate::xml::{self, Element, Node};
 
 const CONTENT_TYPES: &str = "[Content_Types].xml";
@@ -268,6 +273,89 @@ impl Parts {
         self.list.iter().map(|(name, _)| name.as_str())
     }
 
+    /// These parts under other names: `names` gives the new ones by the old. What leads to a part
+    /// follows it, and so does what the package says it is. `None` where two parts would have one
+    /// name, or what leads to them cannot be read.
+    ///
+    /// A kit that calls the parts it writes its own way gives them the names they have in the file
+    /// before it asks for what nobody changed ([`restore`]).
+    #[must_use]
+    pub fn renamed(&self, names: &BTreeMap<String, String>) -> Option<Parts> {
+        let names: BTreeMap<String, &str> = names.iter().map(|(was, is)| (key(was), is.trim_start_matches('/'))).collect();
+        let called = |name: &str| names.get(&key(name)).map_or_else(|| self.spelled(name).unwrap_or(name).to_owned(), |is| (*is).to_owned());
+        let mut out = Parts::default();
+        for (name, bytes) in &self.list {
+            let (name, bytes) = if key(name) == key(CONTENT_TYPES) {
+                (name.clone(), self.types_renamed(&names, bytes)?)
+            } else if let Some(owner) = owner_of(&key(name)) {
+                let is = called(&owner);
+                (if key(&is) == owner { name.clone() } else { relationships_of(&is) }, self.leads_renamed(&names, &owner, &is, bytes)?)
+            } else {
+                (called(name), bytes.clone())
+            };
+            if out.get(&name).is_some() {
+                return None;
+            }
+            out.put(&name, bytes);
+        }
+        Some(out)
+    }
+
+    /// `bytes`, the relationships of the part `owner`, for that part under the name `is` and those it
+    /// leads to under their new `names`.
+    fn leads_renamed(&self, names: &BTreeMap<String, &str>, owner: &str, is: &str, bytes: &Bytes) -> Option<Bytes> {
+        let dir = |name: &str| name.rsplit_once('/').map_or(String::new(), |(dir, _)| dir.to_owned());
+        let (from, to) = (dir(owner), dir(is));
+        let moved = key(&from) != key(&to);
+        let mut document = parse(bytes)?;
+        let mut changed = false;
+        for node in &mut document.root.children {
+            let Node::Element(element) = node else { continue };
+            let Some(one) = relationship(self, &from, element).filter(Relationship::internal).filter(|one| !one.target.is_empty()) else { continue };
+            let new = names.get(&one.target);
+            if new.is_none() && !moved {
+                continue;
+            }
+            let name = new.map_or_else(|| self.spelled(&one.target).unwrap_or(&one.target).to_owned(), |new| (*new).to_owned());
+            element.set_attr("Target", &one.led_to(&relative(&to, &name)));
+            changed = true;
+        }
+        Some(if changed { rewritten(&document, bytes).into() } else { bytes.clone() })
+    }
+
+    /// `bytes`, the table of content types, for the parts under their new `names`.
+    fn types_renamed(&self, names: &BTreeMap<String, &str>, bytes: &Bytes) -> Option<Bytes> {
+        let types = Types::read(self)?;
+        let mut document = parse(bytes)?;
+        let mut changed = false;
+        for node in &mut document.root.children {
+            let Node::Element(element) = node else { continue };
+            if let Some(new) = element.attr("PartName").and_then(|name| names.get(&key(name))) {
+                element.set_attr("PartName", &format!("/{new}"));
+                changed = true;
+            }
+        }
+        // One whose extension said what it is, and that has another now.
+        for (was, is) in names.iter().filter(|(was, is)| extension(was) != extension(is) && !types.names.contains_key(*was)) {
+            if let Some(content_type) = self.get(was).and_then(|_| types.of(was)) {
+                declare_type(&mut document, is, content_type);
+                changed = true;
+            }
+        }
+        Some(if changed { rewritten(&document, bytes).into() } else { bytes.clone() })
+    }
+
+    /// Says that the part `name` is of this content type: a document becomes a template by that alone.
+    /// `false` where there is no such part, or the table of content types cannot be read.
+    pub fn set_type(&mut self, name: &str, content_type: &str) -> bool {
+        let table = self.get(CONTENT_TYPES).cloned();
+        let (Some(bytes), Some(name)) = (table, self.spelled(name).map(str::to_owned)) else { return false };
+        let Some(mut document) = parse(&bytes) else { return false };
+        declare_type(&mut document, &name, content_type);
+        self.put(CONTENT_TYPES, rewritten(&document, &bytes));
+        true
+    }
+
     /// The package as a file.
     pub fn pack(&self) -> Result<Vec<u8>, PartsError> {
         let error = |e: &dyn std::fmt::Display| PartsError(e.to_string());
@@ -330,6 +418,9 @@ pub struct Rules<'a> {
     /// the file's name of a part that was taken out, where the kit calls it otherwise. With any of
     /// these [`save`] never gives the file as it is.
     pub own: &'a BTreeSet<String>,
+    /// What the elements of a part are, by its content type in the file, for a part of which only
+    /// what changed is the kit's. A part without one is the kit's own once anything in it changed.
+    pub grammar: fn(&str) -> Option<&'static Grammar>,
 }
 
 /// Why a part is not the file's.
@@ -365,6 +456,8 @@ pub struct Restored {
     pub parts: Parts,
     /// The parts that are the file's, by their names in the file.
     pub kept: BTreeSet<String>,
+    /// The file's parts with only what changed in them written by the kit.
+    pub merged: BTreeSet<String>,
     /// The others, and why.
     pub own: BTreeMap<String, Why>,
 }
@@ -372,7 +465,7 @@ pub struct Restored {
 impl Restored {
     fn whole(now: &Parts, why: Why) -> Restored {
         let own = now.names().filter(|name| !of_package(name)).map(|name| (name.to_owned(), why)).collect();
-        Restored { parts: now.clone(), kept: BTreeSet::new(), own }
+        Restored { parts: now.clone(), kept: BTreeSet::new(), merged: BTreeSet::new(), own }
     }
 
     /// Takes out the parts nothing leads to any more: the kit's own of what the file has its way.
@@ -392,6 +485,7 @@ impl Restored {
             self.parts.take(&name);
             self.parts.take(&relationships_of(&name));
             self.kept.remove(&name);
+            self.merged.remove(&name);
             self.own.remove(&name);
         }
     }
@@ -485,16 +579,24 @@ pub fn restore(original: &Parts, base: &Parts, now: &Parts, rules: &Rules<'_>) -
     let settled = theirs.iter().filter(|one| one.properties()).map(|one| one.target.as_str()).collect();
     let never = &never(original, rules) | &never(now, rules);
     let package = Package { original, base, now, was: &was, is: &is, rules, properties: settled, never };
-    let mut out = Restored { parts: now.clone(), kept: BTreeSet::new(), own: BTreeMap::new() };
+    let mut out = Restored { parts: now.clone(), kept: BTreeSet::new(), merged: BTreeSet::new(), own: BTreeMap::new() };
     // The types of the parts taken from the file.
     let mut types: BTreeMap<String, String> = BTreeMap::new();
     let properties: BTreeSet<&str> = after.iter().filter(|one| one.properties()).map(|one| one.target.as_str()).collect();
     for name in now.names().filter(|name| !of_package(name) && !properties.contains(key(name).as_str())) {
         match package.part(name) {
             Ok(taken) => out.take(taken, &mut types),
-            Err(why) => {
-                out.own.insert(name.to_owned(), why);
-            }
+            Err(why) => match package.merged(name, why) {
+                Some(taken) => {
+                    let own = taken.first().map(|part| part.name.clone()).unwrap_or_default();
+                    out.take(taken, &mut types);
+                    out.kept.remove(&own);
+                    out.merged.insert(own);
+                }
+                None => {
+                    out.own.insert(name.to_owned(), why);
+                }
+            },
         }
     }
     // The properties, one by one.
@@ -556,7 +658,13 @@ pub fn restore(original: &Parts, base: &Parts, now: &Parts, rules: &Rules<'_>) -
         return Restored::whole(now, Why::ContentType);
     };
     out.parts.put(CONTENT_TYPES, table);
-    if sound(&out.parts) { out } else { Restored::whole(now, Why::Dangling) }
+    if sound(&out.parts) {
+        out
+    } else if out.merged.is_empty() {
+        Restored::whole(now, Why::Dangling)
+    } else {
+        restore(original, base, now, &Rules { grammar: |_| None, ..*rules })
+    }
 }
 
 /// The file with its properties as `now` has them, and all else as it is: for a document whose
@@ -680,6 +788,14 @@ struct Relationship {
 }
 
 impl Relationship {
+    /// `target`, how its part is named, with the place in it.
+    fn led_to(&self, target: &str) -> String {
+        if self.place.is_empty() { target.to_owned() } else { format!("{target}#{}", self.place) }
+    }
+    /// The same without its id, for another part.
+    fn nameless(&self) -> Relationship {
+        Relationship { id: String::new(), ..self.clone() }
+    }
     /// Leads to a part of the package (and not to a place in the part that names it).
     fn internal(&self) -> bool {
         !self.external && !self.target.is_empty()
@@ -737,7 +853,7 @@ impl Links {
     /// Adds `own` of the package `now`.
     fn add(&mut self, own: &Relationship, now: &Parts) {
         self.changed = true;
-        relate(&mut self.document, own, "", now);
+        relate(&mut self.document, &own.nameless(), "", now);
     }
 
     /// Whether one of them is like `own`.
@@ -754,18 +870,14 @@ impl Links {
     }
 }
 
-/// Adds `own`, a relationship in `now` of a part in the folder `dir`, under an id that is free here.
+/// Adds `own`, a relationship in `now` of a part in the folder `dir`, under its id; one without an id
+/// gets one that is free here.
 fn relate(relationships: &mut xml::Document, own: &Relationship, dir: &str, now: &Parts) {
     let used: BTreeSet<&str> = relationships.root.elements().filter_map(|one| one.attr("Id")).collect();
-    let Some(id) = (1..=used.len() + 1).map(|n| format!("rId{n}")).find(|id| !used.contains(id.as_str())) else { return };
-    let mut to = match now.spelled(&own.target) {
-        _ if own.external => own.target.clone(),
-        name if dir.is_empty() => name.unwrap_or(&own.target).to_owned(),
-        name => format!("/{}", name.unwrap_or(&own.target)),
-    };
-    if !own.place.is_empty() {
-        to = format!("{to}#{}", own.place);
-    }
+    let others = (1..=used.len() + 1).map(|n| format!("rId{n}"));
+    let Some(id) = std::iter::once(own.id.clone()).chain(others).find(|id| !id.is_empty() && !used.contains(id.as_str())) else { return };
+    let to = if own.external { own.target.clone() } else { relative(dir, now.spelled(&own.target).unwrap_or(&own.target)) };
+    let to = own.led_to(&to);
     let name = prefixed(&relationships.root, "Relationship");
     let mut element = Element::new(&name).with_attr("Id", &id).with_attr("Type", &own.full).with_attr("Target", &to);
     if own.external {
@@ -839,6 +951,31 @@ fn resolve(parts: &Parts, dir: &str, target: &str) -> String {
         }
     }
     name
+}
+
+/// A name for a new part: `like` where that `is_free`, else the same with another number at its end.
+pub fn free_name(like: &str, is_free: impl Fn(&str) -> bool) -> String {
+    if is_free(like) {
+        return like.to_owned();
+    }
+    let folder = like.rfind('/').map_or(0, |at| at + 1);
+    let end = like[folder..].rfind('.').map_or(like.len(), |at| folder + at);
+    let stem = like[..end].trim_end_matches(|c: char| c.is_ascii_digit());
+    let mut names = (1..=u32::MAX).map(|n| format!("{stem}{n}{}", &like[end..]));
+    names.find(|name| is_free(name)).unwrap_or_else(|| like.to_owned())
+}
+
+/// How a part in the folder `dir` names the part `name`.
+fn relative(dir: &str, name: &str) -> String {
+    let dir: Vec<&str> = dir.split('/').filter(|step| !step.is_empty()).collect();
+    let steps: Vec<&str> = name.split('/').collect();
+    let folders = steps.len().saturating_sub(1);
+    let same = dir.iter().zip(steps.iter().take(folders)).take_while(|(a, b)| a.eq_ignore_ascii_case(b)).count();
+    let path = steps.get(same..).unwrap_or_default().join("/");
+    let up = "../".repeat(dir.len() - same);
+    // A colon in the first step would end the name of a scheme.
+    let here = up.is_empty() && path.split('/').next().is_some_and(|step| step.contains(':'));
+    format!("{up}{}{path}", if here { "./" } else { "" })
 }
 
 /// `name` with its `%` escapes read.
@@ -966,15 +1103,14 @@ impl Package<'_> {
             return Ok(Changes::default());
         }
         let (Some(before), Some(after)) = (relationships(self.base, name), relationships(self.now, name)) else { return Err(Why::Unreadable) };
-        let out = Changes {
-            removed: before.iter().filter(|one| !after.contains(one)).cloned().collect(),
-            added: after.iter().filter(|one| !before.contains(one)).cloned().collect(),
-        };
+        let removed: Vec<Relationship> = before.iter().filter(|one| !after.contains(one)).cloned().collect();
+        let added: Vec<&Relationship> = after.iter().filter(|one| !before.contains(one)).collect();
         // One that leads elsewhere now is not one more.
-        let moved = out.removed.iter().any(|old| out.added.iter().any(|new| new.id == old.id));
+        let moved = removed.iter().any(|old| added.iter().any(|new| new.id == old.id));
         let part = self.now.get(name).map_or(&[][..], |bytes| bytes.as_slice());
-        let named = out.removed.iter().chain(&out.added).any(|one| says(part, &one.id));
-        if moved || named { Err(Why::Relationships) } else { Ok(out) }
+        let named = removed.iter().chain(added.iter().copied()).any(|one| says(part, &one.id));
+        let added = added.into_iter().map(Relationship::nameless).collect();
+        if moved || named { Err(Why::Relationships) } else { Ok(Changes { removed, added }) }
     }
 
     /// Whether the kit writes `name` as it did, and the parts it leads to that the file has not.
@@ -1098,21 +1234,99 @@ impl Package<'_> {
         if gone.iter().any(|id| says(part_bytes, id)) {
             return Err(Why::Dangling);
         }
-        let relationships = match self.original.get(&relationships_of(part)) {
-            bytes if gone.is_empty() && added.is_empty() => bytes.cloned(),
-            bytes => {
-                let bytes = bytes.map_or(NO_RELATIONSHIPS.as_bytes(), |bytes| bytes.as_slice());
-                let mut document = parse(bytes).ok_or(Why::Unreadable)?;
-                without(&mut document, |id| gone.iter().any(|one| one == id));
-                let dir = part.rsplit_once('/').map_or("", |(dir, _)| dir);
-                for own in added {
-                    relate(&mut document, own, dir, self.now);
-                }
-                Some(rewritten(&document, bytes).into())
-            }
-        };
+        let relationships = self.related(part, gone, added)?;
         Ok(Taken { name: self.original.spelled(part).unwrap_or(part).to_owned(), bytes: part_bytes.clone(), relationships, content_type })
     }
+
+    /// The relationships of the file's `part`, without those whose ids are `gone` and with those
+    /// `added`: under their own ids where these are free.
+    fn related(&self, part: &str, gone: &[String], added: &[Relationship]) -> Result<Option<Bytes>, Why> {
+        let bytes = self.original.get(&relationships_of(part));
+        if gone.is_empty() && added.is_empty() {
+            return Ok(bytes.cloned());
+        }
+        let bytes = bytes.map_or(NO_RELATIONSHIPS.as_bytes(), |bytes| bytes.as_slice());
+        let mut document = parse(bytes).ok_or(Why::Unreadable)?;
+        // A new one never takes the id of one that went: the part may still say that somewhere.
+        let dir = part.rsplit_once('/').map_or("", |(dir, _)| dir);
+        for own in added {
+            relate(&mut document, own, dir, self.now);
+        }
+        without(&mut document, |id| gone.iter().any(|one| one == id));
+        Ok(Some(rewritten(&document, bytes).into()))
+    }
+
+    /// The file's part called `name`, first of all, with only what changed in it as the kit writes
+    /// it, and the parts only the file knows that it leads to. `None` where the kit's own stands.
+    fn merged(&self, name: &str, why: Why) -> Option<Vec<Taken>> {
+        if !matches!(why, Why::Changed | Why::Relationships | Why::Names) {
+            return None;
+        }
+        let content_type = self.was.of(name)?;
+        let grammar = (self.rules.grammar)(content_type).filter(|_| self.is.is(name, content_type))?;
+        let (theirs, before, after) = (relationships(self.original, name)?, relationships(self.base, name)?, relationships(self.now, name)?);
+        let place = |one: &Relationship| format!("{}\n{}\n{}\n{}", one.full, one.target, one.place, one.external);
+        let leads = |all: &[Relationship]| all.iter().map(|one| (one.id.clone(), place(one))).collect::<Leads>();
+        // What leads to another picture under the old name changed, though it reads the same; so did
+        // what leads to a part the file calls otherwise, once that is another.
+        let changed = |one: &Relationship| {
+            let same = || self.base.get(&one.target) == self.now.get(&one.target);
+            let known = || theirs.iter().any(|other| other.like(one));
+            one.internal()
+                && self.base.get(&one.target).is_some()
+                && ((!self.xml(&one.target) && !same()) || (!known() && !self.unchanged(&one.target)))
+        };
+        let now_leads = after.iter().map(|one| (one.id.clone(), if changed(one) { place(one) + "\nchanged" } else { place(one) })).collect();
+        let (file, was, is) = (text(self.original, name)?, text(self.base, name)?, text(self.now, name)?);
+        let merged = merge(file, was, is, [&leads(&theirs), &leads(&before), &now_leads], grammar).ok()?;
+        // The part names some of its relationships and has others without a word of them.
+        let ids = || theirs.iter().map(|one| one.id.as_str());
+        let (said, says) = (said_ids(file, ids()), said_ids(&merged.text, ids()));
+        let (mut gone, mut left, mut brought) = (Vec::new(), Vec::new(), Vec::new());
+        for one in &theirs {
+            let named = says.contains(one.id.as_str());
+            let removed = before.iter().any(|own| own.like(one)) && !after.iter().any(|own| own.like(one));
+            let stale = one.internal() && self.rules.never.contains(&one.kind.as_str()) && self.now.get(&one.target).is_none();
+            if !named && (said.contains(one.id.as_str()) || removed || stale) {
+                gone.push(one.id.clone());
+                continue;
+            }
+            // The part names what must not come from the file.
+            if stale {
+                return None;
+            }
+            if one.internal() && self.unknown(one, &before).ok()? {
+                brought.extend(self.bring(&one.target, Vec::new(), &Changes::default()).ok()?);
+            }
+            left.push(one);
+        }
+        let mut added = Vec::new();
+        for (id, own) in &merged.new {
+            let one = after.iter().find(|one| one.id == *own)?;
+            added.push(Relationship { id: id.clone(), ..one.clone() });
+        }
+        let own_ids = said_ids(is, after.iter().map(|one| one.id.as_str()));
+        for one in after.iter().filter(|one| !own_ids.contains(one.id.as_str()) && !left.iter().any(|other| other.like(one))) {
+            // The file has its own way of what the kit adds to every such part.
+            if before.iter().any(|own| own.like(one)) && !changed(one) {
+                continue;
+            }
+            // Two of a kind, of which the kit calls the one otherwise than the file.
+            if left.iter().any(|other| other.full == one.full) {
+                return None;
+            }
+            added.push(one.nameless());
+        }
+        let relationships = self.related(name, &gone, &added).ok()?;
+        let bytes = merged.text.into_bytes().into();
+        let own = Taken { name: self.original.spelled(name)?.to_owned(), bytes, relationships, content_type: content_type.to_owned() };
+        Some(std::iter::once(own).chain(brought).collect())
+    }
+}
+
+/// The part called `name`, as text.
+fn text<'a>(parts: &'a Parts, name: &str) -> Option<&'a str> {
+    std::str::from_utf8(parts.get(name)?).ok()
 }
 
 /// Whether a part has `id` as the value of an attribute.
