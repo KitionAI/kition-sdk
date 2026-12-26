@@ -38,6 +38,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A kit's file that carries its recordings, pictures or meshes itself can be saved without compressing them again:
   `kition-container`'s `Format::write_over` takes the packed bytes from the file as it is now. A song with 104 MB of
   recordings took over four seconds for each change. A file written on Windows is the same bytes as elsewhere.
+- The beats of music (Film's beats and remix, the `beats` of `kition media dsp`) are on the kick where the notes
+  between two beats have more overtones; they were half a beat off. A held tone or chord has no beat; it had one of
+  about 70 to 130 beats a minute.
 
 ## 0.2.2026122615
 
