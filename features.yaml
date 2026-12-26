@@ -2724,7 +2724,7 @@ features:
       - sdk.cli.desktop-command/starts
     since: "2026-12-26"
   - id: sdk.cli.agents
-    title: "kition agent add/remove/list registers kition mcp, by the running kition's absolute path (installed with npm: npm's kition command, or npx -y @kition/cli; put in the Kition home by Kition Desktop: the path there that stays when the version changes), as the MCP server kition with Claude Code and Codex through their own commands and with Cursor by merging its mcp.json through a temporary file and a rename, printing what it ran or wrote; an entry of its own that is there keeps what the person put in it, and one that is not stays as it is"
+    title: "kition agent add/remove/list registers kition mcp, by the running kition's absolute path (installed with npm: npm's kition command, or npx -y @kition/cli; put in the Kition home by Kition Desktop: the path there that stays when the version changes), as the MCP server kition with Claude Code and Codex through their own commands and with Cursor in the text of its mcp.json through a temporary file and a rename, printing what it ran or wrote; what a person put in an entry of its own is never lost or shown, and an entry that is not its own stays as it is"
     dimension: [ai, platform]
     priority: P1
     status: has
@@ -2732,6 +2732,7 @@ features:
       - crates/kition-cli/src/commands/agent.rs
       - crates/kition-cli/src/commands/entry.rs
       - crates/kition-cli/src/app_use.rs
+      - crates/kition-cli/src/commands/json_edit.rs
       - crates/kition-cli/tests/agent.rs
       - docs/sdk/cli.md
     cases:

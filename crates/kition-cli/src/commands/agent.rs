@@ -1,29 +1,31 @@
 //! `kition agent <command>`: registers `kition mcp` as the MCP server named `kition` with an
 //! agent, removes it, and lists where it is registered.
 //!
-//! Claude Code and Codex are asked through their own commands (`claude mcp add`, `codex mcp
-//! add`), found on the PATH; Cursor's `mcp.json` is merged here. The agents' programs and the
-//! person's home folder come from the environment (`PATH`, `HOME`, `USERPROFILE` on Windows), so
-//! tests run against stand-ins and a home of their own.
+//! Claude Code and Codex register it through their own commands (`claude mcp add`, `codex mcp
+//! add`), found on the PATH; Cursor's `mcp.json` is written here. What is registered already is read
+//! from the file each agent keeps, and what cannot be read is never taken for nothing. The agents'
+//! programs and the person's home folder come from the environment (`PATH`, `HOME`, `USERPROFILE`
+//! on Windows), so tests run against stand-ins and a home of their own.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
 use std::time::Duration;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use kition_cli::home::read_small;
 use kition_cli::index::short_name;
 use kition_cli::launcher::Started;
 use kition_cli::run::within;
 
-use super::entry::{Renewed, Server, add_args, command_line, shown};
-use super::{Args, help, shell_quote};
+use super::entry::{Ours, Server, quoted, starts};
+use super::{Args, help, json_edit};
 
 /// The name the server is registered under.
 const SERVER: &str = "kition";
 
-/// How long an agent's command is waited for. `claude mcp get` starts the server and waits for its answer.
+/// How long an agent's command is waited for.
 const ANSWER: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,18 +202,13 @@ fn this_kition() -> Result<Vec<String>, String> {
     Ok(std::iter::once(program).chain(args).collect())
 }
 
-/// Asks `program`, an agent's command, run in `folder`.
-fn ask(program: &Path, args: &[String], folder: &Path) -> Result<Output, String> {
-    within(Command::new(program).args(args).current_dir(folder), ANSWER).map_err(|error| format!("cannot run {}: {error}", program.display()))
-}
-
-/// Runs `program` with `args` in `folder`, saying exactly what it ran, as `safe` has it, and passing on
-/// what it said.
-fn run_tool(program: &Path, [args, safe]: &[Vec<String>; 2], folder: &Path) -> Result<Output, String> {
-    let name = program.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-    let line: Vec<String> = std::iter::once(name).chain(safe.iter().map(|arg| shell_quote(arg))).collect();
-    println!("ran: {}    (in {}; {})", line.join(" "), folder.display(), program.display());
-    let output = ask(program, args, folder)?;
+/// Runs `program`, the command of `agent`, with `args` in `folder`, saying exactly what it ran and passing
+/// on what it said. Nothing a person set in a registration is ever among `args`: every program on this
+/// machine can read a command line.
+fn run_tool(agent: Agent, program: &Path, args: &[String], folder: &Path) -> Result<Output, String> {
+    println!("ran: {} {}    (in {}; {})", agent.name(), quoted(args), folder.display(), program.display());
+    let output = within(Command::new(program).args(args).current_dir(folder), ANSWER)
+        .map_err(|error| format!("cannot tell what {} did: {error}", program.display()))?;
     for line in said(&output).lines() {
         println!("  {line}");
     }
@@ -225,10 +222,16 @@ fn said(output: &Output) -> String {
     format!("{stdout}{between}{stderr}")
 }
 
-/// Arguments with nothing in them to hide.
-fn plain(args: &[&str]) -> [Vec<String>; 2] {
-    let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-    [args.clone(), args]
+/// `mcp add` for `entry`, which both agents take alike.
+fn add_args(scope: Option<&str>, entry: &Ours) -> Vec<String> {
+    let scope = scope.map(|scope| ["-s", scope]).into_iter().flatten();
+    let words = ["mcp", "add"].into_iter().chain(scope).chain([SERVER, "--"]);
+    words.map(str::to_owned).chain(entry.words()).collect()
+}
+
+fn remove_args(scope: Option<&str>) -> Vec<String> {
+    let scope = scope.map(|scope| ["-s", scope]).into_iter().flatten();
+    ["mcp", "remove", SERVER].into_iter().chain(scope).map(str::to_owned).collect()
 }
 
 fn program_of(agent: Agent) -> Result<PathBuf, String> {
@@ -242,19 +245,71 @@ fn program_of(agent: Agent) -> Result<PathBuf, String> {
 /// keeps what the person put in it. `Ok(false)` when the agent's command refused.
 fn add(agent: Agent, scope: Scope, workspace: Option<&Path>, app: Option<&str>, here: &Path) -> Result<bool, String> {
     let project = workspace.unwrap_or(here);
+    let shown = |folder: &Path| folder.display().to_string();
     let server = Server {
         start: this_kition()?,
         app,
-        // A project registration serves its folder; a user one the folder the agent works in, unless
-        // --workspace fixes one.
-        workspace: workspace.or((scope == Scope::Project).then_some(here)).map(|folder| folder.display().to_string()),
-        // Cursor fills it in with the folder open in it.
-        open_folder: (agent == Agent::Cursor).then_some("${workspaceFolder}"),
+        workspace: workspace.map(shown),
+        // A project registration serves its folder; a user one the folder the agent works in, for which
+        // Cursor fills in the folder that is open in it.
+        folder: match (scope, agent) {
+            (Scope::Project, _) => Some(shown(here)),
+            (Scope::User, Agent::Cursor) => Some("${workspaceFolder}".to_owned()),
+            (Scope::User, _) => None,
+        },
     };
     match agent {
-        Agent::Claude => add_to_claude(&server, if scope == Scope::Project { "local" } else { "user" }, project),
+        Agent::Claude => add_to_claude(&server, claude_scope(scope), project),
         Agent::Codex => add_to_codex(&server, project),
         Agent::Cursor => add_to_cursor(&server, &cursor_file(scope, project)?),
+    }
+}
+
+/// What `kition agent add` makes of the entry that is there.
+struct Change {
+    old: Option<Ours>,
+    new: Ours,
+}
+
+impl Change {
+    /// `old` is the entry of `agent` at `place`, when there is one. An error when it is somebody's own.
+    fn of(agent: Agent, server: &Server, old: Option<&Value>, place: &str) -> Result<Self, String> {
+        let Some(old) = old else { return Ok(Self { old: None, new: server.entry() }) };
+        let old = Ours::read(old).ok_or_else(|| {
+            let title = agent.title();
+            format!(
+                "{title} has an MCP server named {SERVER} that `kition agent add` did not write ({}; {place}). It stays as it is. Give it another name there, or take it out, then run this again",
+                starts(old)
+            )
+        })?;
+        Ok(Self { new: server.renewed(&old), old: Some(old) })
+    }
+
+    /// Whether there is nothing to do, and says so.
+    fn is_done(&self, agent: Agent) -> bool {
+        let done = self.old.as_ref() == Some(&self.new);
+        if done {
+            println!("{} has it already: {}", agent.title(), self.new.shown());
+        }
+        done
+    }
+
+    /// Refuses an entry with something of the person's in it, for an agent whose command writes entries
+    /// whole: it would drop that, or have to be told it on a command line. `is` stands between the name and
+    /// the value in the agent's file.
+    fn fits_the_command(&self, agent: Agent, place: &str, is: &str) -> Result<(), String> {
+        if self.new.is_plain() {
+            return Ok(());
+        }
+        let words = self.new.own_words();
+        let more = if self.new.has_more() { ", then the arguments you added" } else { "" };
+        Err(format!(
+            "the {SERVER} server of {} has settings of yours ({}), so it stays as it is. For it to start this kition, set in {place}\n  command{is}{}\n  args{is}{}{more}",
+            agent.title(),
+            self.new.persons(),
+            json!(words[0]),
+            json!(words[1..]),
+        ))
     }
 }
 
@@ -262,39 +317,53 @@ fn add(agent: Agent, scope: Scope, workspace: Option<&Path>, app: Option<&str>, 
 /// new one is not taken.
 fn add_to_claude(server: &Server, scope: &str, project: &Path) -> Result<bool, String> {
     let program = program_of(Agent::Claude)?;
-    let put = |entry: &Value| run_tool(&program, &add_args(SERVER, Some(scope), entry), project);
-    let output = put(&server.entry())?;
-    if output.status.success() || !said(&output).contains("already exists") {
-        return Ok(output.status.success());
-    }
-    let remove = format!("`claude mcp remove -s {scope} {SERVER}`");
     let file = claude_file()?;
-    let old = claude_entry(&file, scope, project).map_err(|problem| {
-        format!("Claude Code has an MCP server named {SERVER} already, and what it is could not be read ({problem}), so it stays as it is. To replace it, run {remove}, then this again")
-    })?;
-    let renewed = server.renewed(&old).ok_or_else(|| theirs("Claude Code", &old, &remove))?;
-    let problem = match run_tool(&program, &plain(&["mcp", "remove", "-s", scope, SERVER]), project) {
-        Ok(output) if !output.status.success() => return Ok(false),
-        Ok(_) => match put(&renewed.entry) {
-            Ok(output) if output.status.success() => {
-                say_kept(&renewed);
-                return Ok(true);
-            }
+    let there = claude_entries(&file, scope, project)?;
+    let run = |args: &[String]| run_tool(Agent::Claude, &program, args, project);
+    let put = |entry: &Ours| run(&add_args(Some(scope), entry));
+    let (mine, above): (Vec<_>, Vec<_>) = there.iter().partition(|entry| entry.is_of(project));
+    let ([mine], []) = (mine.as_slice(), above.as_slice()) else {
+        if !mine.is_empty() {
+            let folders: Vec<String> = there.iter().map(|entry| entry.place(&file)).collect();
+            return Err(format!(
+                "Claude Code has an MCP server named {SERVER} for this folder more than once, so they stay as they are: {}",
+                folders.join("; ")
+            ));
+        }
+        let output = put(&server.entry())?;
+        if output.status.success() || !said(&output).contains("already exists") {
+            return Ok(output.status.success());
+        }
+        return Err(match above.first() {
+            Some(above) => format!("Claude Code has it for a folder that this one is in ({}): run this again there", above.place(&file)),
+            None => format!("Claude Code has it already, and {} does not say what it is, so it stays as it is", file.display()),
+        });
+    };
+    let place = mine.place(&file);
+    let change = Change::of(Agent::Claude, server, Some(&mine.entry), &place)?;
+    if change.is_done(Agent::Claude) {
+        return Ok(true);
+    }
+    change.fits_the_command(Agent::Claude, &place, ": ")?;
+    let problem = match run(&remove_args(Some(scope))) {
+        Ok(output) if output.status.success() => match put(&change.new) {
+            Ok(output) if output.status.success() => return Ok(true),
             Ok(_) => "Claude Code did not take the new registration".to_owned(),
             Err(problem) => problem,
         },
+        Ok(_) => "Claude Code did not take the old registration away".to_owned(),
         Err(problem) => problem,
     };
-    Err(match put(&old) {
+    let Some(old) = &change.old else { return Err(problem) };
+    Err(match put(old) {
         Ok(output) if output.status.success() => format!("{problem}. The one that was there is back"),
-        Ok(output) if said(&output).contains("already exists") => format!("{problem}. `claude mcp get {SERVER}` says which one is there now"),
-        // With the values it sets: nothing else has them any more.
-        _ => {
-            let [args, _] = add_args(SERVER, Some(scope), &old);
-            let line: Vec<String> = args.iter().map(|arg| shell_quote(arg)).collect();
-            format!("{problem}, and the one that was there could not be put back. This does it: claude {}", line.join(" "))
-        }
+        Ok(output) if said(&output).contains("already exists") => format!("{problem}. There still is one: `kition agent list` says which"),
+        _ => format!("{problem}, and the one that was there could not be put back. This does it: claude {}", quoted(&add_args(Some(scope), old))),
     })
+}
+
+fn claude_scope(scope: Scope) -> &'static str {
+    if scope == Scope::Project { "local" } else { "user" }
 }
 
 /// The file Claude Code keeps the servers of its user and local scopes in.
@@ -303,60 +372,55 @@ fn claude_file() -> Result<PathBuf, String> {
     Ok(folder.map_or_else(person_home, Ok)?.join(".claude.json"))
 }
 
-/// The server `kition` in `file`, for the user or for `project`: Claude Code has the servers of the local
-/// scope under the folder of the repository, which `project` may be inside.
-fn claude_entry(file: &Path, scope: &str, project: &Path) -> Result<Value, String> {
-    let text = read_small(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let config: Value = serde_json::from_str(&text).map_err(|error| format!("{} is not JSON: {error}", file.display()))?;
-    let server = |of: &Value| of.get("mcpServers")?.get(SERVER).cloned();
-    let mut found: Vec<Value> = if scope == "user" {
-        server(&config).into_iter().collect()
-    } else {
-        let folders = config.get("projects").and_then(Value::as_object).into_iter().flatten();
-        folders.filter(|(folder, _)| project.starts_with(folder)).filter_map(|(_, of)| server(of)).collect()
-    };
-    match found.len() {
-        1 => Ok(found.remove(0)),
-        0 => Err(format!("{} does not have it", file.display())),
-        _ => Err(format!("{} has it for more than one folder", file.display())),
+/// A server `kition` that Claude Code keeps for the user, or for `folder`.
+struct ClaudeEntry {
+    folder: Option<String>,
+    entry: Value,
+}
+
+impl ClaudeEntry {
+    /// Whether it is the user's, or for the folder `project`: kept under it, or a `kition mcp` that edits
+    /// it, for Claude Code keeps one of a folder in a repository under the repository.
+    fn is_of(&self, project: &Path) -> bool {
+        self.folder.as_ref().is_none_or(|folder| Path::new(folder) == project) || Ours::read(&self.entry).is_some_and(|ours| ours.edits(project))
+    }
+
+    fn place(&self, file: &Path) -> String {
+        match &self.folder {
+            Some(folder) => format!("projects[{}].mcpServers.{SERVER} in {}", json!(folder), file.display()),
+            None => format!("mcpServers.{SERVER} in {}", file.display()),
+        }
     }
 }
 
-/// `codex mcp add` writes over the entry that is there: what it has goes into the new one, or, when the
-/// command has no words for it, the entry stays.
+/// The servers `kition` in `file` for `scope`: the user's, or those of `project` and of the folders it is in,
+/// for Claude Code keeps the servers of its local scope under the folder of the repository.
+fn claude_entries(file: &Path, scope: &str, project: &Path) -> Result<Vec<ClaudeEntry>, String> {
+    let Some((_, config)) = read_config(file)? else { return Ok(Vec::new()) };
+    if scope == "user" {
+        return Ok(server_in(&config).map(|entry| ClaudeEntry { folder: None, entry }).into_iter().collect());
+    }
+    let folders = config.get("projects").and_then(Value::as_object).into_iter().flatten().filter(|(folder, _)| project.starts_with(folder));
+    Ok(folders.filter_map(|(folder, of)| Some(ClaudeEntry { folder: Some(folder.clone()), entry: server_in(of)? })).collect())
+}
+
+/// The server `kition` in the `.mcp.json` of `project`, which those who have the folder share. `kition
+/// agent` writes none there.
+fn shared_entry(project: &Path) -> Result<Option<Value>, String> {
+    Ok(read_config(&project.join(".mcp.json"))?.and_then(|(_, config)| server_in(&config)))
+}
+
+/// `codex mcp add` writes over the entry that is there.
 fn add_to_codex(server: &Server, project: &Path) -> Result<bool, String> {
     let program = program_of(Agent::Codex)?;
     let file = codex_file()?;
-    let there = match read_small(&file) {
-        Ok(text) => text.contains(SERVER),
-        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
-    };
-    let mut renewed = Renewed { entry: server.entry(), kept: Vec::new() };
-    if there {
-        let output = ask(&program, &plain(&["mcp", "get", SERVER, "--json"])[0], project)?;
-        if output.status.success() {
-            let got: Value = serde_json::from_slice(&output.stdout).map_err(|error| {
-                format!("Codex has an MCP server named {SERVER} already, and what it is could not be read ({error}), so it stays as it is")
-            })?;
-            let (old, others) = codex_entry(&got);
-            renewed = server.renewed(&old).ok_or_else(|| theirs("Codex", &old, &format!("`codex mcp remove {SERVER}`")))?;
-            if !others.is_empty() {
-                let new = &renewed.entry;
-                return Err(format!(
-                    "the {SERVER} server of Codex has settings that `codex mcp add` would drop ({}), so it stays as it is. In {}, under [mcp_servers.{SERVER}], set\n  command = {}\n  args = {}",
-                    others.join(", "),
-                    file.display(),
-                    new["command"],
-                    new["args"]
-                ));
-            }
-        }
+    let place = format!("[mcp_servers.{SERVER}] of {}", file.display());
+    let change = Change::of(Agent::Codex, server, codex_entry(&file)?.as_ref(), &place)?;
+    if change.is_done(Agent::Codex) {
+        return Ok(true);
     }
-    let taken = run_tool(&program, &add_args(SERVER, None, &renewed.entry), project)?.status.success();
-    if taken {
-        say_kept(&renewed);
-    }
-    Ok(taken)
+    change.fits_the_command(Agent::Codex, &place, " = ")?;
+    Ok(run_tool(Agent::Codex, &program, &add_args(None, &change.new), project)?.status.success())
 }
 
 fn codex_file() -> Result<PathBuf, String> {
@@ -364,140 +428,202 @@ fn codex_file() -> Result<PathBuf, String> {
     Ok(folder.map_or_else(|| person_home().map(|home| home.join(".codex")), Ok)?.join("config.toml"))
 }
 
-/// What `codex mcp get --json` says of a server, as an entry of `command`, `args` and `env`, and the names
-/// of the settings it has beside those.
-fn codex_entry(got: &Value) -> (Value, Vec<String>) {
-    let of = |value: &Value| value.as_object().cloned().unwrap_or_default();
-    let set = |value: &Value| match value {
-        Value::Null | Value::Bool(false) => false,
-        Value::Array(items) => !items.is_empty(),
-        Value::Object(items) => !items.is_empty(),
-        _ => true,
+/// The server `kition` in Codex's `file`: its command, its arguments, and the names of all else it has.
+/// `None` when it is not there; an error when that cannot be told.
+fn codex_entry(file: &Path) -> Result<Option<Value>, String> {
+    let shown = file.display();
+    let text = match read_small(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("cannot read {shown}: {error}")),
     };
-    let (mut entry, mut others) = (Map::new(), Vec::new());
-    for (name, value) in of(&got["transport"]).into_iter().filter(|(_, value)| set(value)) {
-        match name.as_str() {
-            "type" => {}
-            "command" | "args" | "url" => drop(entry.insert(name, value)),
-            "env" if value.as_object().is_some_and(|env| env.values().all(|value| value.as_str().is_some_and(|value| !value.contains("***")))) => {
-                entry.insert(name, value);
-            }
-            _ => others.push(name),
-        }
-    }
-    let enabled = got["enabled"] != json!(false);
-    others.extend((!enabled).then(|| "enabled = false".to_owned()));
-    let known = ["name", "transport", "enabled", "disabled_reason", "auth_status"];
-    others.extend(of(got).into_iter().filter(|(name, value)| !known.contains(&name.as_str()) && set(value)).map(|(name, _)| name));
-    (Value::Object(entry), others)
+    let config = toml_edit::Document::parse(text.as_str()).map_err(|error| {
+        // Not the parser's own words: they have the line in them, which may hold a secret.
+        let before = error.span().and_then(|span| text.get(..span.start)).unwrap_or_default();
+        format!("{shown} is not TOML (line {}): fix it, then run this again", before.matches('\n').count() + 1)
+    })?;
+    let Some(servers) = config.get("mcp_servers") else { return Ok(None) };
+    let servers = servers.as_table_like().ok_or_else(|| format!("{shown}: its mcp_servers is not a table: fix it, then run this again"))?;
+    let Some(server) = servers.get(SERVER) else { return Ok(None) };
+    let text = |item: Option<&str>| item.map_or(Value::Null, Value::from);
+    let entry = server.as_table_like().map(|server| {
+        let settings = server.iter().map(|(name, item)| {
+            let value = match name {
+                "command" | "url" => text(item.as_str()),
+                "args" => item.as_array().map_or(Value::Null, |args| args.iter().map(|arg| text(arg.as_str())).collect()),
+                "env" => item.as_table_like().map_or(Value::Null, |env| env.iter().map(|(name, _)| (name.to_owned(), Value::Null)).collect()),
+                _ => Value::Null,
+            };
+            (name.to_owned(), value)
+        });
+        settings.collect::<Value>()
+    });
+    Ok(Some(entry.unwrap_or_default()))
 }
 
+/// Cursor's file is written here, so whatever a person has in the entry stays.
 fn add_to_cursor(server: &Server, file: &Path) -> Result<bool, String> {
-    let mut config = read_cursor(file)?;
-    let servers = servers_of(&mut config, file)?;
-    let renewed = match servers.get(SERVER) {
-        Some(old) => server.renewed(old).ok_or_else(|| theirs("Cursor", old, &format!("mcpServers.{SERVER} from {}", file.display())))?,
-        None => Renewed { entry: server.entry(), kept: Vec::new() },
+    let (text, config) = read_config(file)?.unwrap_or_else(|| ("{}\n".to_owned(), json!({})));
+    let change = Change::of(Agent::Cursor, server, server_in(&config).as_ref(), &format!("mcpServers.{SERVER} in {}", file.display()))?;
+    if change.is_done(Agent::Cursor) {
+        return Ok(true);
+    }
+    let words = change.new.words();
+    let set = |text: &str, name: &str, value: Value| {
+        json_edit::set(text, &["mcpServers", SERVER, name], &value.to_string()).map_err(|why| not_editable(file, &why))
     };
-    servers.insert(SERVER.to_owned(), renewed.entry.clone());
-    write_json(file, &config)?;
-    let entry = json!({ "command": renewed.entry["command"], "args": renewed.entry["args"] });
-    println!("wrote {}: mcpServers.{SERVER} = {entry}", file.display());
-    say_kept(&renewed);
+    let text = set(&text, "command", json!(words[0]))?;
+    replace(file, &set(&text, "args", json!(words[1..]))?)?;
+    println!("wrote {}: mcpServers.{SERVER} starts {}", file.display(), change.new.shown());
     Ok(true)
 }
 
-/// Why the entry `old` of `agent` is left as it is; `remove` is what takes it away.
-fn theirs(agent: &str, old: &Value, remove: &str) -> String {
-    format!(
-        "{agent} has an MCP server named {SERVER} already that `kition agent add` did not write, or that was changed since: {}. It stays as it is. Give it another name, or remove it ({remove}), then run this again",
-        shown(old)
-    )
+fn not_editable(file: &Path, why: &str) -> String {
+    format!("{}: {why}: fix it, then run this again", file.display())
 }
 
-fn say_kept(renewed: &Renewed) {
-    if !renewed.kept.is_empty() {
-        println!("kept what you had set there: {}", renewed.kept.join("; "));
-    }
-}
-
-/// Removes the registration from `agent`. `Ok(false)` when there was none or the agent's command
-/// refused.
+/// Removes the registration from `agent`: each that `kition agent add` would renew, whatever a person set in
+/// it. One of somebody's own, or of another folder, stays and is named. `Ok(false)` when none was removed or
+/// the agent's command refused.
 fn remove(agent: Agent, scope: Option<Scope>, project: &Path) -> Result<bool, String> {
-    match agent {
-        Agent::Claude => {
-            let program = program_of(agent)?;
-            let mut args = vec!["mcp", "remove", SERVER];
-            if let Some(scope) = scope {
-                args.extend(["-s", if scope == Scope::Project { "local" } else { "user" }]);
-            }
-            Ok(run_tool(&program, &plain(&args), project)?.status.success())
+    let scopes = scope.map_or_else(|| vec![Scope::Project, Scope::User], |scope| vec![scope]);
+    let mut left = Vec::new();
+    let mut is_ours = |entry: &Value, place: &str| {
+        let ours = Ours::read(entry).is_some();
+        if !ours {
+            left.push(format!("{place} is not one that `kition agent add` wrote ({}): it stays", starts(entry)));
         }
-        Agent::Codex => Ok(run_tool(&program_of(agent)?, &plain(&["mcp", "remove", SERVER]), project)?.status.success()),
+        ours
+    };
+    let removed = match agent {
+        Agent::Claude => {
+            let (program, file) = (program_of(agent)?, claude_file()?);
+            let mut going = Vec::new();
+            let mut elsewhere = Vec::new();
+            for scope in scopes.into_iter().map(claude_scope) {
+                let there = claude_entries(&file, scope, project)?;
+                // Which of several goes is Claude Code's to say.
+                let sure = there.len() == 1;
+                for entry in &there {
+                    let place = entry.place(&file);
+                    if !sure {
+                        elsewhere.push(format!("{place} is one of several for this folder: it stays"));
+                    } else if !entry.is_of(project) {
+                        elsewhere.push(format!("{place} is for that folder: it stays (run this there to remove it)"));
+                    } else if is_ours(&entry.entry, &place) {
+                        going.push(scope);
+                    }
+                }
+            }
+            if scope != Some(Scope::User) && shared_entry(project).is_ok_and(|entry| entry.is_some()) {
+                elsewhere
+                    .push(format!("mcpServers.{SERVER} in {} is there for all who have the folder: it stays", project.join(".mcp.json").display()));
+            }
+            if going.is_empty() && left.is_empty() && elsewhere.is_empty() {
+                eprintln!("kition: kition is not registered with Claude Code (looked in {})", file.display());
+            }
+            left.append(&mut elsewhere);
+            let mut removed = !going.is_empty();
+            for scope in going {
+                removed &= run_tool(agent, &program, &remove_args(Some(scope)), project)?.status.success();
+            }
+            removed
+        }
+        Agent::Codex => {
+            let (program, file) = (program_of(agent)?, codex_file()?);
+            let there = codex_entry(&file)?;
+            // One that is not there is Codex's to say.
+            there.is_none_or(|entry| is_ours(&entry, &format!("[mcp_servers.{SERVER}] of {}", file.display())))
+                && run_tool(agent, &program, &remove_args(None), project)?.status.success()
+        }
         Agent::Cursor => {
-            let scopes = scope.map_or_else(|| vec![Scope::Project, Scope::User], |scope| vec![scope]);
-            let mut looked = Vec::new();
-            let mut removed = false;
+            let (mut looked, mut going) = (Vec::new(), Vec::new());
             for scope in scopes {
                 let file = cursor_file(scope, project)?;
+                if let Some((text, config)) = read_config(&file)?
+                    && let Some(entry) = server_in(&config)
+                    && is_ours(&entry, &format!("mcpServers.{SERVER} in {}", file.display()))
+                {
+                    let text = json_edit::without(&text, &["mcpServers", SERVER]).map_err(|why| not_editable(&file, &why))?;
+                    going.push((file.clone(), text));
+                }
                 looked.push(file.display().to_string());
-                if !file.is_file() {
-                    continue;
-                }
-                let mut config = read_cursor(&file)?;
-                if servers_of(&mut config, &file)?.remove(SERVER).is_some() {
-                    write_json(&file, &config)?;
-                    println!("wrote {}: removed mcpServers.{SERVER}", file.display());
-                    removed = true;
-                }
             }
-            if !removed {
+            if going.is_empty() && left.is_empty() {
                 eprintln!("kition: kition is not registered with Cursor (looked in {})", looked.join(" and "));
             }
-            Ok(removed)
-        }
-    }
-}
-
-/// A Cursor `mcp.json` as it is; an empty one when there is none.
-fn read_cursor(file: &Path) -> Result<Value, String> {
-    match read_small(file) {
-        Ok(text) if text.trim().is_empty() => Ok(json!({})),
-        Ok(text) => {
-            let value: Value = serde_json::from_str(&text)
-                .map_err(|error| format!("{} is not JSON ({error}): fix it or move it aside, then run this again", file.display()))?;
-            if !value.is_object() {
-                return Err(format!("{} is not a JSON object: fix it or move it aside, then run this again", file.display()));
+            for (file, text) in &going {
+                replace(file, text)?;
+                println!("wrote {}: removed mcpServers.{SERVER}", file.display());
             }
-            Ok(value)
+            !going.is_empty()
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
-        Err(error) => Err(format!("cannot read {}: {error}", file.display())),
+    };
+    for left in left {
+        eprintln!("kition: {left}");
     }
+    Ok(removed)
 }
 
-/// The `mcpServers` object of a Cursor `mcp.json`, made when missing.
-fn servers_of<'a>(config: &'a mut Value, file: &Path) -> Result<&'a mut Map<String, Value>, String> {
-    let object = config.as_object_mut().ok_or_else(|| format!("{} is not a JSON object", file.display()))?;
-    object
-        .entry("mcpServers")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .ok_or_else(|| format!("{}: its mcpServers is not an object: fix it, then run this again", file.display()))
+/// The text of an agent's JSON `file` and what it says; `None` when it is not there or empty. An error when
+/// it cannot be read: what it holds is then not known.
+fn read_config(file: &Path) -> Result<Option<(String, Value)>, String> {
+    let shown = file.display();
+    let text = match read_small(file) {
+        Ok(text) if text.trim().is_empty() => return Ok(None),
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("cannot read {shown}: {error}")),
+    };
+    let config: Value = serde_json::from_str(&text).map_err(|error| format!("{shown} is not JSON ({error}): fix it, then run this again"))?;
+    let fits = config.as_object().is_some_and(|config| config.get("mcpServers").is_none_or(Value::is_object));
+    if !fits {
+        return Err(format!("{shown}: it, or its mcpServers, is not a JSON object: fix it, then run this again"));
+    }
+    Ok(Some((text, config)))
 }
 
-/// Writes `value` to `file` through a temporary file beside it and one rename.
-fn write_json(file: &Path, value: &Value) -> Result<(), String> {
-    let folder = file.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(folder).map_err(|error| format!("cannot write {}: {error}", folder.display()))?;
+/// The server `kition` among the `mcpServers` of `config`.
+fn server_in(config: &Value) -> Option<Value> {
+    config.get("mcpServers")?.get(SERVER).cloned()
+}
+
+/// Puts `text` in the place of `file` through a temporary file beside it and one rename. A link stays one,
+/// and the file keeps who may read it: other servers' keys may be in it.
+fn replace(file: &Path, text: &str) -> Result<(), String> {
+    let cannot = |error: std::io::Error| format!("cannot write {}: {error}", file.display());
+    let (real, permissions) = if std::fs::symlink_metadata(file).is_ok() {
+        let real = std::fs::canonicalize(file).map_err(cannot)?;
+        let permissions = std::fs::metadata(&real).map_err(cannot)?.permissions();
+        if permissions.readonly() {
+            return Err(format!("{} is not to be written to: allow it, then run this again", file.display()));
+        }
+        (real, Some(permissions))
+    } else {
+        (file.to_path_buf(), None)
+    };
+    let folder = real.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(folder).map_err(cannot)?;
     let scratch = kition_cli::fetch::scratch(folder, ".mcp.json.kition");
-    let text = format!("{}\n", serde_json::to_string_pretty(value).unwrap_or_default());
-    let written = std::fs::write(&scratch, text).and_then(|()| std::fs::rename(&scratch, file));
-    if let Err(error) = written {
-        let _ = std::fs::remove_file(&scratch);
-        return Err(format!("cannot write {}: {error}", file.display()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if permissions.is_some() {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     }
-    Ok(())
+    let written = options.open(&scratch).and_then(|mut new| {
+        new.write_all(text.as_bytes())?;
+        if let Some(permissions) = permissions {
+            new.set_permissions(permissions)?;
+        }
+        new.sync_all()?;
+        drop(new);
+        std::fs::rename(&scratch, &real)
+    });
+    written.map_err(|error| {
+        let _ = std::fs::remove_file(&scratch);
+        cannot(error)
+    })
 }
 
 /// Where `kition` is registered with one agent.
@@ -507,6 +633,8 @@ pub struct Registrations {
     pub present: bool,
     /// Each registration found, described.
     pub found: Vec<String>,
+    /// Each server named `kition` that is somebody's own, described.
+    pub others: Vec<String>,
     /// Why it could not be told, when it could not.
     pub problem: Option<String>,
 }
@@ -516,60 +644,67 @@ pub fn registrations(project: &Path) -> Vec<Registrations> {
     AGENTS.into_iter().map(|agent| registrations_of(agent, project)).collect()
 }
 
+/// Read from the files the agents keep: their own commands also say the values that a person set.
 fn registrations_of(agent: Agent, project: &Path) -> Registrations {
-    let mut seen = Registrations { agent, present: false, found: Vec::new(), problem: None };
-    match agent {
-        Agent::Claude | Agent::Codex => {
-            let Some(program) = find_program(agent.name()) else { return seen };
-            seen.present = true;
-            let args: &[&str] = if agent == Agent::Claude { &["mcp", "get", SERVER] } else { &["mcp", "get", SERVER, "--json"] };
-            match ask(&program, &plain(args)[0], project) {
-                Ok(output) if output.status.success() => {
-                    let said = String::from_utf8_lossy(&output.stdout).into_owned();
-                    let described = match serde_json::from_str::<Value>(&said) {
-                        Ok(value) => command_line(value.get("transport").unwrap_or(&value)),
-                        Err(_) => said.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("; "),
-                    };
-                    seen.found.push(described);
-                }
-                Ok(_) => {}
-                Err(problem) => seen.problem = Some(problem),
-            }
+    let mut seen = Registrations { agent, present: find_program(agent.name()).is_some(), found: Vec::new(), others: Vec::new(), problem: None };
+    let looked: Vec<Result<Vec<(String, Value)>, String>> = match agent {
+        Agent::Claude | Agent::Codex if !seen.present => return seen,
+        Agent::Claude => vec![
+            claude_registered("local", project),
+            claude_registered("user", project),
+            shared_entry(project).map(|entry| entry.map(|entry| (".mcp.json: ".to_owned(), entry)).into_iter().collect()),
+        ],
+        Agent::Codex => {
+            let entry = codex_file().and_then(|file| codex_entry(&file));
+            vec![entry.map(|entry| entry.map(|entry| (String::new(), entry)).into_iter().collect())]
         }
         Agent::Cursor => {
-            seen.present = find_program("cursor").is_some() || person_home().is_ok_and(|home| home.join(".cursor").is_dir());
-            for scope in [Scope::Project, Scope::User] {
-                let Ok(file) = cursor_file(scope, project) else { continue };
-                if !file.is_file() {
-                    continue;
-                }
-                match read_cursor(&file) {
-                    Ok(config) => {
-                        if let Some(entry) = config.pointer(&format!("/mcpServers/{SERVER}")) {
-                            seen.found.push(format!("{}: {}", file.display(), command_line(entry)));
-                        }
+            seen.present |= person_home().is_ok_and(|home| home.join(".cursor").is_dir());
+            [Scope::Project, Scope::User].map(|scope| cursor_registered(scope, project)).into()
+        }
+    };
+    for found in looked {
+        match found {
+            Ok(entries) => {
+                for (place, entry) in entries {
+                    match Ours::read(&entry) {
+                        Some(ours) => seen.found.push(format!("{place}{}", ours.shown())),
+                        None => seen.others.push(format!("{place}a server named {SERVER} that is not kition's ({})", starts(&entry))),
                     }
-                    Err(problem) => seen.problem = Some(problem),
                 }
             }
+            Err(problem) => seen.problem = Some(problem),
         }
     }
     seen
 }
 
+/// The servers `kition` of Claude Code's `scope`, each with where it is.
+fn claude_registered(scope: &str, project: &Path) -> Result<Vec<(String, Value)>, String> {
+    let entries = claude_entries(&claude_file()?, scope, project)?.into_iter();
+    Ok(entries.map(|one| (one.folder.map_or_else(|| "user: ".to_owned(), |folder| format!("{folder}: ")), one.entry)).collect())
+}
+
+/// The server `kition` in Cursor's file for `scope`, with where it is.
+fn cursor_registered(scope: Scope, project: &Path) -> Result<Vec<(String, Value)>, String> {
+    let file = cursor_file(scope, project)?;
+    let entry = read_config(&file)?.and_then(|(_, config)| server_in(&config));
+    Ok(entry.map(|entry| (format!("{}: ", file.display()), entry)).into_iter().collect())
+}
+
 fn list(project: &Path) -> ExitCode {
     for seen in registrations(project) {
         let title = seen.agent.title();
-        if let Some(problem) = &seen.problem {
-            println!("{title}: {problem}");
-        } else if !seen.present && seen.found.is_empty() {
-            println!("{title}: not here (no `{}` on the PATH)", seen.agent.name());
-        } else if seen.found.is_empty() {
+        for found in seen.found.iter().chain(&seen.others).chain(&seen.problem) {
+            println!("{title}: {found}");
+        }
+        if !seen.found.is_empty() || seen.problem.is_some() {
+            continue;
+        }
+        if seen.present || !seen.others.is_empty() {
             println!("{title}: kition is not registered: kition agent add {}", seen.agent.name());
         } else {
-            for found in &seen.found {
-                println!("{title}: {found}");
-            }
+            println!("{title}: not here (no `{}` on the PATH)", seen.agent.name());
         }
     }
     ExitCode::SUCCESS

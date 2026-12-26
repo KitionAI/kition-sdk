@@ -396,6 +396,9 @@ fn check_agent(seen: Registrations) -> Check {
     if !seen.found.is_empty() {
         return Check::new(label, Status::Ok, format!("{title}: kition registered: {}", seen.found.join("; ")), None);
     }
+    if !seen.others.is_empty() {
+        return Check::new(label, Status::Info, format!("{title}: {}", seen.others.join("; ")), None);
+    }
     if !seen.present {
         return Check::new(label, Status::Info, format!("{title}: not here (no `{}` on the PATH)", seen.agent.name()), None);
     }

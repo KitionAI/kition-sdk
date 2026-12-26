@@ -213,10 +213,14 @@ usage: kition agent add <claude|codex|cursor> [--workspace <folder>] [--scope us
                         [--app <name>]
 
 Registers this kition as the MCP server named kition, and prints what it ran or wrote. Running it
-again renews the registration, and keeps what you set in it: variables, other options of kition mcp.
-A server named kition that is not one of kition agent add stays as it is. The agent runs this kition by its absolute path, so it finds it
-off the PATH; installed with npm, by npm's kition command (npm install -g @kition/cli), or as
-npx -y @kition/cli (run through npx), which outlive npm's cache and upgrades.
+again renews the registration: the command that starts this kition, and the folder and the app when
+you name them. What you set in it (variables, other options of kition mcp) stays in Cursor's file;
+Claude Code and Codex have commands that write a registration whole, so one with settings of yours
+is left as it is, and you are told what to set by hand. So is a server named kition that kition
+agent add did not write. What you set is said by name, never its value. The agent runs this kition
+by its absolute path, so it finds it off the PATH; installed with npm, by npm's kition command (npm
+install -g @kition/cli), or as npx -y @kition/cli (run through npx), which outlive npm's cache and
+upgrades.
 
   --scope project   (default for claude and cursor) for one folder: --workspace, else the current
                     folder, which is also the folder the server edits. Claude Code: its local
@@ -232,16 +236,18 @@ npx -y @kition/cli (run through npx), which outlive npm's cache and upgrades.
 const AGENT_REMOVE: &str = "\
 usage: kition agent remove <claude|codex|cursor> [--workspace <folder>] [--scope user|project]
 
-Removes the MCP server named kition from the agent, and prints what it ran or wrote. Without
---scope: Claude Code removes it from whichever scope has it; Cursor from the project file and the
-user file.
+Removes the MCP server named kition from the agent, with what you set in it, and prints what it ran
+or wrote. Without --scope, for the folder and for the user: Claude Code from its local and its user
+scope, Cursor from the project file and the user file. A server named kition that kition agent add
+did not write stays, and is named.
 ";
 
 const AGENT_LIST: &str = "\
 usage: kition agent list [--workspace <folder>]
 
 For Claude Code, Codex and Cursor: whether the agent is here, and whether kition is registered
-with it (for the folder --workspace names, else the current folder, and for the user).
+with it (for the folder --workspace names, else the current folder, and for the user), as their
+files say it. What you set in a registration is said by name, never its value.
 ";
 
 const DOCTOR: &str = "\

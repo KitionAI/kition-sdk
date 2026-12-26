@@ -1,9 +1,11 @@
-//! What an agent has registered as the server `kition` already. `kition agent add` writes how to start
-//! this `kition` again, and keeps what the person put in the entry: variables in `env`, other options
-//! of `kition mcp`, any other setting. An entry that does not start `kition mcp` is somebody's own, and
-//! is not written over.
+//! What an agent has registered as the server `kition` already. `kition agent add` renews an entry that
+//! starts `kition mcp`: how this `kition` is started, and the app and folder that are named now. All else
+//! in it is the person's, and may be a secret: it is spoken of by name and never shown. An entry that
+//! starts anything else is somebody's own.
 
-use serde_json::{Map, Value, json};
+use std::path::Path;
+
+use serde_json::Value;
 
 use super::shell_quote;
 
@@ -11,71 +13,116 @@ use super::shell_quote;
 pub struct Server<'a> {
     /// The program and its first arguments.
     pub start: Vec<String>,
-    /// The app the registration was named for.
+    /// The app the registration is for, when it is named now.
     pub app: Option<&'a str>,
-    /// The folder to edit, when the registration is for one.
+    /// The folder to edit, when it is named now.
     pub workspace: Option<String>,
-    /// What stands for the folder the agent works in, for an agent that has to be told.
-    pub open_folder: Option<&'static str>,
-}
-
-/// An entry written again.
-pub struct Renewed {
-    pub entry: Value,
-    /// What the person has in it, by name.
-    pub kept: Vec<String>,
+    /// The folder of a new registration when none is named.
+    pub folder: Option<String>,
 }
 
 impl Server<'_> {
     /// The entry of an agent that has none.
-    pub fn entry(&self) -> Value {
-        self.written(Map::new(), None, None, Vec::new())
+    pub fn entry(&self) -> Ours {
+        let app = self.app.map(str::to_owned);
+        let workspace = self.workspace.clone().or(self.folder.clone());
+        Ours { start: self.start.clone(), app, workspace, more: Vec::new(), settings: Vec::new() }
     }
 
-    /// `old`, the entry that is there, for this `kition`: as the person has it but for the command, the
-    /// app and the folder named now. `None` when `old` does not start `kition mcp`: what in it is the
-    /// person's cannot be told.
-    pub fn renewed(&self, old: &Value) -> Option<Renewed> {
-        let words: Vec<String> = std::iter::once(old.get("command")?)
-            .chain(old.get("args")?.as_array()?)
+    /// `old` as it is but for the command and what is named now.
+    pub fn renewed(&self, old: &Ours) -> Ours {
+        let app = self.app.map(str::to_owned).or(old.app.clone());
+        let workspace = self.workspace.clone().or(old.workspace.clone());
+        Ours { start: self.start.clone(), app, workspace, ..old.clone() }
+    }
+}
+
+/// An entry that starts `kition mcp` in a form that `kition agent add` registers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ours {
+    start: Vec<String>,
+    app: Option<String>,
+    workspace: Option<String>,
+    /// The arguments a person added.
+    more: Vec<String>,
+    /// What a person set beside the command and its arguments, by name.
+    settings: Vec<String>,
+}
+
+impl Ours {
+    /// The entry an agent keeps as `entry`; `None` when it starts anything but `kition mcp`.
+    pub fn read(entry: &Value) -> Option<Self> {
+        let words: Vec<String> = std::iter::once(entry.get("command")?)
+            .chain(entry.get("args")?.as_array()?)
             .map(|word| word.as_str().map(str::to_owned))
             .collect::<Option<_>>()?;
-        let (mut app, mut workspace, mut others) = (None, None, Vec::new());
-        let mut words = served(&words)?.iter();
-        while let Some(word) = words.next() {
+        let given = served(&words)?;
+        let start = words[..words.len() - given.len() - 1].to_vec();
+        let (mut app, mut workspace, mut more) = (None, None, Vec::new());
+        let mut given = given.iter();
+        while let Some(word) = given.next() {
             let (name, value) = word.split_once('=').map_or((word.as_str(), None), |(name, value)| (name, Some(value.to_owned())));
-            let given = match name {
+            let known = match name {
                 "--app" => &mut app,
                 "--workspace" => &mut workspace,
                 _ => {
-                    others.push(word.clone());
+                    more.push(word.clone());
                     continue;
                 }
             };
-            *given = Some(value.or_else(|| words.next().cloned())?);
+            *known = Some(value.or_else(|| given.next().cloned())?);
         }
-        let settings = old.as_object()?.iter().filter_map(|(name, value)| match (name.as_str(), value) {
-            ("command" | "args" | "type", _) => None,
-            ("env", Value::Object(env)) => (!env.is_empty()).then(|| format!("env {}", names(env))),
-            (name, _) => Some(name.to_owned()),
+        let settings = entry.as_object()?.iter().filter_map(|(name, value)| match name.as_str() {
+            "command" | "args" => None,
+            // Claude Code writes both itself.
+            "type" if value == "stdio" => None,
+            "env" => value.as_object().map_or_else(|| Some(name.clone()), |env| (!env.is_empty()).then(|| format!("env {}", names(env.keys())))),
+            _ => Some(name.clone()),
         });
-        let kept = settings.chain((!others.is_empty()).then(|| quoted(&others))).collect();
-        Some(Renewed { entry: self.written(old.as_object()?.clone(), app, workspace, others), kept })
+        Some(Self { start, app, workspace, more, settings: settings.collect() })
     }
 
-    fn written(&self, mut entry: Map<String, Value>, app: Option<String>, workspace: Option<String>, others: Vec<String>) -> Value {
-        let mut words = self.start.iter().cloned();
-        entry.insert("command".to_owned(), json!(words.next().unwrap_or_default()));
-        let mut args: Vec<String> = words.chain(["mcp".to_owned()]).collect();
-        if let Some(app) = self.app.map(str::to_owned).or(app) {
-            args.extend(["--app".to_owned(), app]);
+    /// Whether an agent's own command writes the whole of it again: nothing in it is a person's.
+    pub fn is_plain(&self) -> bool {
+        self.more.is_empty() && self.settings.is_empty()
+    }
+
+    /// Whether the server edits exactly `folder`.
+    pub fn edits(&self, folder: &Path) -> bool {
+        self.workspace.as_deref().is_some_and(|workspace| Path::new(workspace) == folder)
+    }
+
+    /// Whether a person added arguments.
+    pub fn has_more(&self) -> bool {
+        !self.more.is_empty()
+    }
+
+    /// What a person has in it, by name.
+    pub fn persons(&self) -> String {
+        let options = self.more.iter().filter(|word| word.starts_with("--")).map(|word| word.split('=').next().unwrap_or(word).to_owned());
+        let mut options: Vec<String> = options.collect();
+        if options.is_empty() && self.has_more() {
+            options.push("other arguments".to_owned());
         }
-        if let Some(workspace) = self.workspace.clone().or(workspace).or(self.open_folder.map(str::to_owned)) {
-            args.extend(["--workspace".to_owned(), workspace]);
-        }
-        args.extend(others);
-        entry.insert("args".to_owned(), json!(args));
-        Value::Object(entry)
+        self.settings.iter().cloned().chain(options).collect::<Vec<_>>().join(", ")
+    }
+
+    /// The program and its arguments, without those a person added.
+    pub fn own_words(&self) -> Vec<String> {
+        let named = [("--app", &self.app), ("--workspace", &self.workspace)];
+        let named = named.into_iter().filter_map(|(name, value)| Some([name.to_owned(), value.clone()?])).flatten();
+        self.start.iter().cloned().chain(["mcp".to_owned()]).chain(named).collect()
+    }
+
+    /// The program and all of its arguments.
+    pub fn words(&self) -> Vec<String> {
+        self.own_words().into_iter().chain(self.more.iter().cloned()).collect()
+    }
+
+    /// The command line for a person to read, and the names of what is the person's in it.
+    pub fn shown(&self) -> String {
+        let line = quoted(&self.own_words());
+        if self.is_plain() { line } else { format!("{line}, with what you set: {}", self.persons()) }
     }
 }
 
@@ -85,95 +132,51 @@ fn served(words: &[String]) -> Option<&[String]> {
     let (program, rest) = words.split_first()?;
     let file = program.rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase();
     let name = [".exe", ".cmd", ".bat"].iter().find_map(|end| file.strip_suffix(end)).unwrap_or(&file);
+    // The two that are found on the PATH are registered without a folder.
+    let bare = *program == file;
     match (name, rest) {
         ("kition", [command, rest @ ..]) if command == "mcp" => Some(rest),
-        ("npx", [yes, package, command, rest @ ..]) if yes == "-y" && package == "@kition/cli" && command == "mcp" => Some(rest),
-        ("cmd", [run, rest @ ..]) if run.eq_ignore_ascii_case("/c") => served(rest),
+        ("npx", [yes, package, command, rest @ ..]) if bare && yes == "-y" && package == "@kition/cli" && command == "mcp" => Some(rest),
+        ("cmd", [run, rest @ ..]) if bare && run.eq_ignore_ascii_case("/c") => served(rest),
         _ => None,
     }
 }
 
-fn names(settings: &Map<String, Value>) -> String {
-    settings.keys().map(String::as_str).collect::<Vec<_>>().join(" ")
+fn names<'a>(names: impl Iterator<Item = &'a String>) -> String {
+    names.map(String::as_str).collect::<Vec<_>>().join(" ")
 }
 
-fn quoted(words: &[String]) -> String {
+/// `words` as one command line.
+pub fn quoted(words: &[String]) -> String {
     words.iter().map(|word| shell_quote(word)).collect::<Vec<_>>().join(" ")
 }
 
-/// The command and arguments of `entry` as one command line.
-pub fn command_line(entry: &Value) -> String {
-    let command = entry.get("command").and_then(Value::as_str).unwrap_or_default();
-    let args = entry.get("args").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(shell_quote);
-    std::iter::once(shell_quote(command)).chain(args).collect::<Vec<_>>().join(" ")
-}
-
-/// `entry` for a person to read: what it starts, or the address it names, and the names of the variables
-/// it sets. Their values may be secrets.
-pub fn shown(entry: &Value) -> String {
-    let what = match (entry["command"].as_str(), entry["url"].as_str()) {
-        (Some(_), _) => command_line(entry),
-        (None, Some(url)) => url.to_owned(),
-        _ => "no command".to_owned(),
-    };
-    match entry["env"].as_object().filter(|env| !env.is_empty()) {
-        Some(env) => format!("{what}, with env {}", names(env)),
-        None => what,
+/// What an entry that is not kition's starts, for a person to know it by: the program's name alone, for its
+/// folder, arguments and address may tell what is nobody's business.
+pub fn starts(entry: &Value) -> String {
+    match entry.get("command").and_then(Value::as_str) {
+        // One with a space in it may be a whole command line.
+        Some(command) if !command.contains(char::is_whitespace) => format!("it starts {}", command.rsplit(['/', '\\']).next().unwrap_or_default()),
+        Some(_) => "it starts another program".to_owned(),
+        None if entry.get("url").is_some() => "it is at an address".to_owned(),
+        None => "it starts no program".to_owned(),
     }
-}
-
-/// The arguments with which `claude` and `codex` take `entry` as the server `name`, in `scope` where there
-/// are scopes, and the same with nothing in them that may be a secret.
-pub fn add_args(name: &str, scope: Option<&str>, entry: &Value) -> [Vec<String>; 2] {
-    let object = entry.as_object().cloned().unwrap_or_default();
-    let scope = scope.map(|scope| ["-s".to_owned(), scope.to_owned()]).into_iter().flatten();
-    let words = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>();
-    let plain = object.iter().all(|(name, value)| match name.as_str() {
-        "command" | "args" => true,
-        "type" => value == "stdio",
-        "env" => value.as_object().is_some_and(|env| env.values().all(Value::is_string)),
-        _ => false,
-    });
-    let hidden = "…";
-    if !plain {
-        // As Claude Code keeps it: `mcp add` has no words for the rest.
-        let mut safe = object.clone();
-        for part in ["env", "headers"] {
-            for value in safe.get_mut(part).and_then(Value::as_object_mut).into_iter().flat_map(Map::values_mut) {
-                *value = json!(hidden);
-            }
-        }
-        let args = |entry: Map<String, Value>| -> Vec<String> {
-            let entry = Value::Object(entry).to_string();
-            words(&["mcp", "add-json"]).into_iter().chain(scope.clone()).chain([name.to_owned(), entry]).collect()
-        };
-        return [args(object), args(safe)];
-    }
-    let start =
-        [entry["command"].as_str().unwrap_or_default()].into_iter().chain(entry["args"].as_array().into_iter().flatten().filter_map(Value::as_str));
-    let start: Vec<String> = start.map(str::to_owned).collect();
-    let args = |secret: bool| -> Vec<String> {
-        let env = entry["env"].as_object().into_iter().flatten();
-        let env = env
-            .flat_map(|(name, value)| ["--env".to_owned(), format!("{name}={}", if secret { hidden } else { value.as_str().unwrap_or_default() })]);
-        let named = words(&["mcp", "add"]).into_iter().chain(env).chain(scope.clone()).chain(words(&[name, "--"]));
-        named.chain(start.iter().cloned()).collect()
-    };
-    [args(false), args(true)]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn server<'a>(start: &[&str], app: Option<&'a str>, workspace: Option<&str>) -> Server<'a> {
         let start = start.iter().map(|word| (*word).to_owned()).collect();
-        Server { start, app, workspace: workspace.map(str::to_owned), open_folder: None }
+        Server { start, app, workspace: workspace.map(str::to_owned), folder: Some("/here".to_owned()) }
     }
 
     #[test]
     fn an_entry_of_kitions_is_known_in_every_form_it_is_registered_in() {
         let now = server(&["/new/kition"], None, None);
+        assert_eq!(now.entry().words(), ["/new/kition", "mcp", "--workspace", "/here"]);
         for start in [
             &["/old/kition"][..],
             &["kition"],
@@ -184,54 +187,75 @@ mod tests {
         ] {
             let (command, args) = start.split_first().unwrap();
             let args: Vec<&str> = args.iter().copied().chain(["mcp", "--workspace", "/w"]).collect();
-            let renewed = now.renewed(&json!({ "command": command, "args": args })).unwrap_or_else(|| panic!("{start:?}"));
-            assert_eq!(renewed.entry, json!({ "command": "/new/kition", "args": ["mcp", "--workspace", "/w"] }));
-            assert!(renewed.kept.is_empty());
+            // As Claude Code keeps what it was told.
+            let old = Ours::read(&json!({ "type": "stdio", "command": command, "args": args, "env": {} })).unwrap_or_else(|| panic!("{start:?}"));
+            assert!(old.is_plain() && old.persons().is_empty());
+            assert_eq!(old.words()[..start.len()], *start);
+            assert_eq!(now.renewed(&old).words(), ["/new/kition", "mcp", "--workspace", "/w"], "the folder somebody set stays");
         }
         for theirs in [
             json!({ "command": "/usr/bin/env", "args": ["A=1", "/old/kition", "mcp"] }),
             json!({ "command": "npx", "args": ["-y", "@kition/cli@0.1.0", "mcp"] }),
+            json!({ "command": "/work/npx", "args": ["-y", "@kition/cli", "mcp"] }),
+            json!({ "command": "/work/cmd", "args": ["/c", "kition", "mcp"] }),
             json!({ "command": "/old/kition", "args": ["gateway"] }),
             json!({ "command": "/old/kition" }),
             json!({ "command": "/old/kition", "args": ["mcp", 3] }),
             json!({ "command": "/old/kition", "args": ["mcp", "--workspace"] }),
             json!({ "url": "https://kition.example.test/mcp" }),
             json!("kition mcp"),
+            json!(null),
         ] {
-            assert!(now.renewed(&theirs).is_none(), "{theirs}");
+            assert!(Ours::read(&theirs).is_none(), "{theirs}");
         }
     }
 
     #[test]
-    fn what_the_person_set_stays_and_what_is_named_now_is_written() {
+    fn what_the_person_set_is_known_by_name_and_stays() {
         let old = json!({
-            "command": "/old/kition", "args": ["mcp", "--guard", "strict", "--app=old", "--workspace", "/w", "--fonts", "/a b"],
-            "env": { "TOKEN": "secret" }, "timeout": 5, "type": "stdio",
+            "command": "/old/kition", "args": ["mcp", "--index", "https://me:s3cret@example.test", "--app=old", "--workspace", "/w", "--guard=s3cret"],
+            "env": { "TOKEN": "s3cret" }, "timeout": 5, "type": "stdio",
         });
-        let renewed = server(&["npx", "-y", "@kition/cli"], Some("cursor"), None).renewed(&old).unwrap();
-        let args = json!(["-y", "@kition/cli", "mcp", "--app", "cursor", "--workspace", "/w", "--guard", "strict", "--fonts", "/a b"]);
-        assert_eq!(renewed.entry, json!({ "command": "npx", "args": args, "env": { "TOKEN": "secret" }, "timeout": 5, "type": "stdio" }));
-        assert_eq!(renewed.kept, ["env TOKEN", "timeout", "--guard strict --fonts '/a b'"]);
-        let renewed = server(&["/k"], None, Some("/v")).renewed(&old).unwrap();
-        assert_eq!(renewed.entry["args"], json!(["mcp", "--app", "old", "--workspace", "/v", "--guard", "strict", "--fonts", "/a b"]));
-        assert_eq!(shown(&old), "/old/kition mcp --guard strict --app=old --workspace /w --fonts '/a b', with env TOKEN");
+        let old = Ours::read(&old).unwrap();
+        assert!(!old.is_plain() && old.has_more() && old.edits(Path::new("/w")) && !old.edits(Path::new("/")));
+        let named = "env TOKEN, timeout, --index, --guard";
+        assert_eq!(old.persons(), named);
+        assert_eq!(old.shown(), format!("/old/kition mcp --app old --workspace /w, with what you set: {named}"));
+
+        let new = server(&["npx", "-y", "@kition/cli"], Some("cursor"), None).renewed(&old);
+        let more = ["--index", "https://me:s3cret@example.test", "--guard=s3cret"];
+        assert_eq!(new.own_words(), ["npx", "-y", "@kition/cli", "mcp", "--app", "cursor", "--workspace", "/w"]);
+        assert_eq!(new.words()[8..], more);
+        assert_eq!(new.persons(), named);
+        assert_eq!(server(&["/k"], None, Some("/v")).renewed(&old).own_words(), ["/k", "mcp", "--app", "old", "--workspace", "/v"]);
+        assert_eq!(server(&["/old/kition"], Some("old"), Some("/w")).renewed(&old), old, "there is nothing to renew");
+    }
+
+    /// Whatever stands beside the command and its arguments is a setting, also one that turns something off.
+    #[test]
+    fn a_setting_that_is_false_or_empty_is_one() {
+        for (name, value) in
+            [("enabled", json!(false)), ("enabled_tools", json!([])), ("cwd", json!(null)), ("type", json!("sse")), ("env", json!([]))]
+        {
+            let mut entry = json!({ "command": "kition", "args": ["mcp"] });
+            entry[name] = value;
+            let ours = Ours::read(&entry).unwrap();
+            assert_eq!((ours.is_plain(), ours.persons().as_str()), (false, name));
+        }
+        let ours = Ours::read(&json!({ "command": "kition", "args": ["mcp", "s3cret"] })).unwrap();
+        assert_eq!((ours.is_plain(), ours.persons().as_str()), (false, "other arguments"));
     }
 
     #[test]
-    fn a_secret_is_given_to_the_agent_and_not_shown() {
-        let entry = json!({ "type": "stdio", "command": "/k/kition", "args": ["mcp"], "env": { "TOKEN": "secret" } });
-        let [args, safe] = add_args("kition", Some("user"), &entry);
-        assert_eq!(args, ["mcp", "add", "--env", "TOKEN=secret", "-s", "user", "kition", "--", "/k/kition", "mcp"]);
-        assert_eq!(safe, ["mcp", "add", "--env", "TOKEN=…", "-s", "user", "kition", "--", "/k/kition", "mcp"]);
-        let [args, safe] = add_args("kition", None, &json!({ "command": "/k/kition", "args": ["mcp"] }));
-        assert_eq!(args, ["mcp", "add", "kition", "--", "/k/kition", "mcp"]);
-        assert_eq!(args, safe);
-
-        let mut entry = entry;
-        entry["timeout"] = json!(5);
-        let [args, safe] = add_args("kition", Some("local"), &entry);
-        assert_eq!(args[..5], ["mcp", "add-json", "-s", "local", "kition"]);
-        assert_eq!(serde_json::from_str::<Value>(&args[5]).unwrap(), entry);
-        assert!(safe[5].contains("TOKEN") && !safe[5].contains("secret"), "{safe:?}");
+    fn a_strangers_entry_is_told_by_its_programs_name() {
+        for (entry, said) in [
+            (json!({ "command": "/opt/s3cret/bin/node", "args": ["--key", "s3cret"] }), "it starts node"),
+            (json!({ "command": r"C:\s3cret\node.exe" }), "it starts node.exe"),
+            (json!({ "command": "node --key s3cret/x" }), "it starts another program"),
+            (json!({ "url": "https://example.test/mcp?token=s3cret" }), "it is at an address"),
+            (json!("s3cret"), "it starts no program"),
+        ] {
+            assert_eq!(starts(&entry), said);
+        }
     }
 }
