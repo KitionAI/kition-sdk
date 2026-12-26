@@ -71,8 +71,9 @@ motion kit's times in seconds, as Kition's MCP tools show them.
 - Maximum message size is 64 MiB. File bytes travel base64 in chunks of at
   most 8 MiB (`storage.read`, `storage.write`, section 5.1; `file.takeOutput`,
   section 5.7).
-  A reader skips a longer message, so a kit whose answer would be longer
-  answers the request with `-32603` and says so instead.
+  A reader skips a longer message, so a kit whose answer would be longer sends
+  it in parts to a client that takes them (`answer.parts`, section 4), and
+  answers any other with `-32603`, saying so.
 
 ## 3. Launch
 
@@ -209,7 +210,7 @@ Parameters:
 | `appearance` | `light` or `dark` | Host only |
 | `reservedShortcuts` | array of shortcut | Host only; see section 8 |
 | `hostServices` | array of string | Host only; the services the host serves to the kit on this connection: `storage` (always), `storage.print` when it prints (section 5.1), `links` and `links.preview` (section 5.4), `kdm-state` (section 5.5), `fonts` when it lends the fonts installed where it runs (section 5.1a), and `history.readBlob` when it keeps the bytes of earlier states (section 5.1) |
-| `features` | array of string | Optional; protocol features the client asks for on this connection: `time.seconds` (below). A kit lists the ones it grants in this connection's `capabilities.features` and ignores the others |
+| `features` | array of string | Optional; protocol features the client asks for on this connection: `time.seconds` and `answer.parts` (below). A kit lists the ones it grants in this connection's `capabilities.features` and ignores the others |
 
 Result:
 
@@ -259,6 +260,22 @@ because the kit process does not read its manifest: `view.describe`'s `state`
 `context.*` requests. So do notifications, which every connection receives
 alike, and `model.describe`, which answers the kit's declarations as they are
 (`unit: tick`).
+
+#### Long answers (`answer.parts`)
+
+A client that asks for `answer.parts` in `features` gets an answer longer than
+a message (section 2) in parts, whatever the method: a movie in an export's
+`data`, a saved file, a KDM state. In place of the answer, the kit sends that
+client `kit.answerPart` notifications `{ id, text, done }`: `id` is the
+request's, `text` the next piece of the answer's own JSON text (at most 8 MiB,
+cut between two characters), and `done` is true on the last. The texts joined
+in the order they came are the whole answer, result or error, and end the
+request. A client drops the parts of a request it no longer waits for.
+
+The feature is the connection's, as `time.seconds` is: a kit that grants it
+lists it in that connection's `capabilities.features`, not in its manifest.
+Kition's client asks for it itself and puts the answer together, so a host on
+`kition-kit-host` sees one answer.
 
 A version mismatch fails with `-32004 unsupported_protocol`. A host MUST
 refuse a kit whose `kit.version` differs from its package manifest's
@@ -553,8 +570,8 @@ not found`.
 A command that makes files may answer them as outputs: `outputs`, a list of
 `{ id, suggestedName, mime, size }` (engine contract
 [E16](../kits/engine.md)). The answer names the files and does not hold their
-bytes, so a command can make a file of any size, or several (a song's stems),
-where `data` in an answer is one file within the message limit (section 2). A
+bytes, so a large file goes over in chunks and a command can make several (a
+song's stems), where `data` in an answer is one file inside the answer. A
 kit that hands the bytes over lists the feature `file.takeOutput` in
 `capabilities.features` and its manifest's `headless.features` (K9); a kit
 that does not answers `-32601 method not found`; a host reads the feature

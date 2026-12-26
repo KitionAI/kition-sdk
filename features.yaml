@@ -1637,7 +1637,7 @@ features:
       - regressions/issue-export-own-format
     since: "2026-11-16"
   - id: sdk.agent.export-outputs
-    title: "`<prefix>_export` writes a file of any size and several files of one export (stems) from a command's outputs (E16), taken in chunks of at most 8 MiB headless (`file.takeOutput`) and from an open editor (`ai/takeOutput`); a kit without the feature exports as before"
+    title: "`<prefix>_export` writes a file of any size and several files of one export (stems) from a command's outputs (E16), taken in chunks of at most 8 MiB headless (`file.takeOutput`) and from an open editor (`ai/takeOutput`); a kit without the feature exports as before, and a file it answers in `data` past the size of a message arrives in parts"
     dimension: [ai, function]
     priority: P1
     status: has
@@ -1650,6 +1650,8 @@ features:
       - crates/kition-kit/src/outputs.rs
       - crates/kition-kit-mock/src/outputs.rs
       - crates/kition-kit-process-protocol/src/types.rs
+      - crates/kition-kit-process-protocol/src/answer_parts.rs
+      - crates/kition-kit-host/src/client.rs
       - crates/kition-kit-server/src/server.rs
       - packages/gateway-page/src/page/bridge.ts
       - packages/kit-editor/src/useKitSession.ts
@@ -1662,6 +1664,7 @@ features:
     cases:
       - regressions/issue-export-answer-says-more
       - regressions/issue-answer-past-message-limit
+      - regressions/issue-large-movie-in-one-message
       - regressions/issue-export-times-in-seconds
       - sdk.agent.export-outputs/headless
       - sdk.agent.export-outputs/open-editor

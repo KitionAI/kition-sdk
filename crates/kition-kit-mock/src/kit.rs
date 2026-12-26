@@ -375,12 +375,14 @@ pub struct Connection {
     id: u64,
     role: Option<Role>,
     writer: Writer,
+    /// The client asked for `answer.parts`: an answer longer than a message goes out in parts.
+    pub in_parts: bool,
 }
 
 impl Connection {
     pub fn new(writer: Writer) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        Self { id: NEXT.fetch_add(1, Ordering::Relaxed), role: None, writer }
+        Self { id: NEXT.fetch_add(1, Ordering::Relaxed), role: None, writer, in_parts: false }
     }
 
     pub fn id(&self) -> u64 {
@@ -978,6 +980,7 @@ impl Kit {
         }
         state.clients.insert(connection.id, Arc::clone(&connection.writer));
         connection.role = Some(params.role);
+        connection.in_parts = params.features.iter().any(|feature| feature == ANSWER_PARTS_FEATURE);
         to_value(InitializeResult {
             protocol_version: PROTOCOL_VERSION,
             kit: KitInfo { id: IDENTITY.0.clone(), version: VERSION.clone() },
@@ -994,6 +997,7 @@ impl Kit {
                 .into_iter()
                 .chain(TEMPLATES.then(|| TEMPLATE_FEATURE.to_owned()))
                 .chain(outputs::handed_over().then(|| TAKE_OUTPUT_FEATURE.to_owned()))
+                .chain(connection.in_parts.then(|| ANSWER_PARTS_FEATURE.to_owned()))
                 .collect(),
                 capabilities: Vec::new(),
             },

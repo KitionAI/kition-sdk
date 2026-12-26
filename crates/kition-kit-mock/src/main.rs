@@ -24,7 +24,7 @@
 //! its text format, a `MACRO` line is reported in `lossy`, a template's KDM state is forked when its
 //! files keep one, and attachments and a kept comments part are written as a package. `KITION_KIT_MOCK_SCHEMA=none` leaves documents without
 //! an object model (every `model.*` request is not found). `KITION_KIT_MOCK_OUTPUTS` gives it a `file.export`
-//! that answers its files as `outputs`, handed over (`1`, feature `file.takeOutput`) or not (`unlisted`). `KITION_KIT_MOCK_SCHEMA=grid` serves ordered
+//! that answers its files as `outputs`, handed over (`1`, feature `file.takeOutput`) or not (`unlisted`), or one file of any size in `data` (`data`). `KITION_KIT_MOCK_SCHEMA=grid` serves ordered
 //! batches with moves for the root’s rows and columns and follows held and edited cells in its context. Documents with one answer `model.version` and
 //! `model.changes` (a change set since a version, KDM `KdmState::changes_since`); a reload starts the
 //! object model again from the text. `file.check` warns (`mock.todo`) while the text holds `TODO`. It reports its manifest's version (`kit.json`), or what
@@ -87,7 +87,7 @@ use std::sync::Arc;
 use kition_kit_process_protocol::framing::{self, read_frame_async, write_frame_async};
 use kition_kit_process_protocol::launch::{ENV_ENDPOINT, ENV_PROTOCOL, ENV_SURFACE, ENV_TOKEN, LAUNCH_ARG, ReadyLine, Surface, is_valid_token};
 use kition_kit_process_protocol::transport::{BoxReader, BoxWriter, Listener};
-use kition_kit_process_protocol::{Message, Response};
+use kition_kit_process_protocol::{Message, Response, answer_parts};
 use serde_json::Value;
 use tokio::io::BufReader;
 
@@ -183,7 +183,7 @@ async fn handle_connection(kit: Arc<Kit>, reader: BoxReader, writer: BoxWriter) 
                 let Ok((back, step)) = handled else { return };
                 connection = back;
                 if let Some(reply) = step.reply {
-                    send(&writer, &reply.to_value()).await;
+                    answer(&writer, &reply, connection.in_parts).await;
                 }
                 for (target, notification) in step.broadcast {
                     send(&target, &notification).await;
@@ -234,6 +234,25 @@ async fn handle_connection(kit: Arc<Kit>, reader: BoxReader, writer: BoxWriter) 
     // The host is gone without `kit.shutdown`: the kit ends, its documents unsaved (section 4).
     if was_host {
         std::process::exit(0);
+    }
+}
+
+/// Sends the answer to a request: in parts when it is longer than a message and the client asked
+/// for them. Longer than a message otherwise, the client skips it.
+async fn answer(writer: &Writer, reply: &Response, in_parts: bool) {
+    let Ok(frame) = framing::encode(&reply.to_value()) else {
+        return;
+    };
+    let mut writer = writer.lock().await;
+    match answer_parts::split(&frame, framing::MAX_MESSAGE_BYTES).filter(|_| in_parts) {
+        Some(parts) => {
+            for part in parts {
+                let _ = write_frame_async(&mut *writer, &part).await;
+            }
+        }
+        None => {
+            let _ = write_frame_async(&mut *writer, &frame).await;
+        }
     }
 }
 

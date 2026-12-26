@@ -366,6 +366,7 @@ fn resource_service_shapes_match_the_schema() {
 
 #[test]
 fn notification_shapes_match_the_schema() {
+    round_trip("answerPartParams", &AnswerPartParams { id: 7.into(), text: "{\"jsonrpc\":".into(), done: false });
     round_trip(
         "progressParams",
         &ProgressParams {
