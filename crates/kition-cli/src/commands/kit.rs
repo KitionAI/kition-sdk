@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use kition_cli::editors::Editors;
 use kition_cli::home::Home;
 use kition_cli::index::{self, Freshness, INDEX_VARIABLE, IndexKit, Loaded, Source};
-use kition_cli::store::{Outcome, Store, StoredKit};
+use kition_cli::store::{Outcome, Store};
 use kition_resources::registry::{self, Registries};
 use semver::Version;
 use serde_json::{Value, json};
@@ -200,9 +200,7 @@ fn list(store: &Store, source: &Source, json: bool) -> ExitCode {
 fn editor_state(store: &Store, loaded: Option<&Loaded>, name: &str, in_use: Option<&Version>) -> Value {
     let editors = Editors::new(store.clone());
     let installed: Vec<String> = editors.installed(name).iter().map(|editor| editor.version.to_string()).collect();
-    let available = loaded.zip(in_use).map(|(loaded, version)| {
-        loaded.index.kits.get(name).and_then(|kit| kit.versions.get(&version.to_string())).is_some_and(|entry| entry.ui.is_some())
-    });
+    let available = loaded.zip(in_use).map(|(loaded, version)| loaded.index.kits.get(name).is_some_and(|kit| lists_editor(kit, version)));
     json!({
         "installed": installed,
         "inUse": in_use.is_some_and(|version| installed.contains(&version.to_string())),
@@ -224,10 +222,14 @@ fn editor_text(editor: &Value) -> String {
     }
 }
 
+/// Whether the kit index lists an editor package for `version` of `kit`.
+fn lists_editor(kit: &IndexKit, version: &Version) -> bool {
+    kit.versions.get(&version.to_string()).is_some_and(|entry| entry.ui.is_some())
+}
+
 /// Installs the editor package of `name` `version` when the index lists one; says what happened.
 fn install_editor(store: &Store, loaded: &Loaded, name: &str, version: &Version) -> Result<(), String> {
-    let listed = loaded.index.kits.get(name).and_then(|kit| kit.versions.get(&version.to_string())).is_some_and(|entry| entry.ui.is_some());
-    if !listed {
+    if !loaded.index.kits.get(name).is_some_and(|kit| lists_editor(kit, version)) {
         println!("the kit index lists no editor package for {name} {version}: kition gateway cannot show its editor");
         return Ok(());
     }
@@ -306,7 +308,13 @@ fn ahead_of_index(store: &Store, name: &str, kit: &IndexKit) -> Option<(Version,
     (held > offered).then_some((held, offered))
 }
 
+/// The kit `name` held while this command changes its version in use ([`Store::hold`]).
+fn hold(store: &Store, name: &str) -> Result<std::fs::File, String> {
+    store.hold(name, &mut || eprintln!("kition: another program is installing {name}: waiting for it"))
+}
+
 fn install_one(store: &Store, loaded: &Loaded, name: &str, version: Option<&Version>) -> Result<(), String> {
+    let _held = loaded.index.kit(name).map(|(name, _)| hold(store, name)).transpose()?;
     if version.is_none()
         && let Some((short, kit)) = loaded.index.kit(name)
         && let Some((held, offered)) = ahead_of_index(store, short, kit)
@@ -351,26 +359,7 @@ fn upgrade(store: &Store, source: &Source, only: Option<&str>) -> ExitCode {
     };
     let mut failed = false;
     for kit in installed.iter().filter(|kit| only.is_none_or(|name| name == kit.name)) {
-        if only.is_none()
-            && let Some(pinned) = kit.pinned.as_ref().filter(|pinned| kit.versions.iter().any(|installed| &installed.version == *pinned))
-        {
-            println!("{} stays at {pinned} (pinned): `kition kit upgrade {}` moves it", kit.name, kit.name);
-            continue;
-        }
-        let Some((_, listed)) = loaded.index.kit(&kit.name) else {
-            println!("{} is not in the kit index: left as it is", kit.name);
-            continue;
-        };
-        if let Some((held, offered)) = ahead_of_index(store, &kit.name, listed) {
-            if let Err(message) = store.pin(&kit.name, None) {
-                eprintln!("kition: {message}");
-                failed = true;
-                continue;
-            }
-            println!("{} {held} is newer than the kit index's newest, {offered}: left as it is", kit.name);
-            continue;
-        }
-        if let Err(message) = upgrade_one(store, &loaded, kit, listed) {
+        if let Err(message) = upgrade_one(store, &loaded, &kit.name, only.is_some()) {
             eprintln!("kition: {}: {message}", kit.name);
             if let Some(in_use) = store.kit(&kit.name).and_then(|kit| kit.in_use().cloned()) {
                 eprintln!("kition: {} {} stays in use", kit.name, in_use.version);
@@ -381,24 +370,45 @@ fn upgrade(store: &Store, source: &Source, only: Option<&str>) -> ExitCode {
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
-/// Moves `kit` to the newest version of `listed` this machine can run: its editor, then its program,
-/// which is the version in use from the moment it is in the store. The older versions go only when
-/// both are there, so whichever fails, the version in use keeps its program and its editor.
-fn upgrade_one(store: &Store, loaded: &Loaded, kit: &StoredKit, listed: &IndexKit) -> Result<(), String> {
-    let name = &kit.name;
+/// Moves the kit `name` to the newest version of the index this machine can run: its editor, then its
+/// program, which is the version in use from the moment it is in the store. The older versions go only
+/// when both are there, so whichever fails, the version in use keeps its program and its editor. A
+/// kit that has an editor here moves to no version without one. The kit is held meanwhile, and what is
+/// decided from the store is read under that. `asked`: the person named it, so a pin does not keep it.
+fn upgrade_one(store: &Store, loaded: &Loaded, name: &str, asked: bool) -> Result<(), String> {
+    let _held = hold(store, name)?;
+    let Some(kit) = store.kit(name) else { return Err("it was removed meanwhile".to_owned()) };
+    if !asked && let Some(pinned) = kit.pinned.as_ref().filter(|pinned| kit.versions.iter().any(|installed| &installed.version == *pinned)) {
+        println!("{name} stays at {pinned} (pinned): `kition kit upgrade {name}` moves it");
+        return Ok(());
+    }
+    let Some((_, listed)) = loaded.index.kit(name) else {
+        println!("{name} is not in the kit index: left as it is");
+        return Ok(());
+    };
+    if let Some((held, offered)) = ahead_of_index(store, name, listed) {
+        store.pin(name, None)?;
+        println!("{name} {held} is newer than the kit index's newest, {offered}: left as it is");
+        return Ok(());
+    }
     let before = kit.in_use().map(|installed| installed.version.clone());
     let now = Store::choose(name, listed, None, &kition_cli::home::platform())?;
+    let editors = Editors::new(store.clone());
+    if before.as_ref() != Some(&now) && !lists_editor(listed, &now) && !editors.installed(name).is_empty() {
+        return Err(format!(
+            "the kit index lists no editor for {now}, and the one installed here is for the version in use (`kition kit install {name}@{now}` installs the program alone)"
+        ));
+    }
     install_editor(store, loaded, name, &now)?;
     let mut progress = Progress::new(name);
     let installed = store.install_reporting(loaded, name, Some(&now), &mut |done, total| progress.update(done, total));
     progress.finish();
     installed?;
     store.pin(name, None)?;
-    if let Some(in_use) = store.kit(name).and_then(|kit| kit.in_use().cloned()) {
-        super::resources::with_kit(store, &loaded.registries, name, &in_use.folder);
-    }
+    let in_use = store.kit(name).and_then(|kit| kit.in_use().cloned()).ok_or("it was removed meanwhile")?;
+    super::resources::with_kit(store, &loaded.registries, name, &in_use.folder);
     let removed = store.prune(name);
-    Editors::new(store.clone()).prune(name, Some(&now));
+    editors.prune(name, Some(&in_use.version));
     match &before {
         Some(before) if before == &now => println!("{name} {now} is the newest"),
         Some(before) => println!("upgraded {name} {before} -> {now}"),

@@ -212,7 +212,7 @@ impl Editors {
         }
     }
 
-    /// Removes the editor versions of `name` other than `keep`; answers those removed.
+    /// Removes the editor versions of `name` other than `keep`; answers those removed. Under [`Store::hold`].
     pub fn prune(&self, name: &str, keep: Option<&Version>) -> Vec<Version> {
         let mut removed = Vec::new();
         for editor in self.installed(name).into_iter().filter(|editor| Some(&editor.version) != keep) {

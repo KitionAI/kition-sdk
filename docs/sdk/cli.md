@@ -164,7 +164,8 @@ or not, for a host that shows the download itself:
 `{"kition":"progress","name":"note","done":4200000,"total":11000000}` (`name` is the kit, or
 `<kit> editor` for its editor package; the last line of a download has `done` equal to `total`). `kit upgrade <kit>`
 unpins the kit, installs its newest version, and removes the older ones; when the newer program or
-its editor does not come, the version in use stays as it is, with both. `kit remove` takes
+its editor does not come, or the index lists no editor for it and the kit has one here, the version
+in use stays as it is, with both. `kit remove` takes
 several kits, as `install` does. `<kit>` is the short name (`note`) or the kit id (`kit.note`).
 
 `kit info <kit>` states what one kit is here and in the index:
@@ -623,6 +624,7 @@ The Kition home is `~/.kition` on every system (`%USERPROFILE%\.kition` on Windo
                               and agent/guide.md and agent/checks.json when the kit has them
   kits/<kit>/pinned           optional: the version to use instead of the newest (one line)
   cache/kits-index-<id>.json  the kit index as last read from each address
+  locks/<kit>.lock            held by the program that installs or upgrades the kit; others wait
   tmp/                        downloads and unpacking in progress; never read as kits
 ```
 
