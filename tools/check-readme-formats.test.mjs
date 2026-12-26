@@ -46,6 +46,22 @@ describe('check-readme-formats', () => {
     expect(checkFormats(readme(right, '| `.kfilm` | `.kfilm` |'), manifest)).toEqual(['the formats table has a row of 2 cells; it has 3 columns'])
   })
 
+  it('takes only what a reader sees as the table', () => {
+    const noLine = ['the formats table has no line "| --- | --- | --- |" under its head, so it is not shown as a table']
+    expect(checkFormats(readme(right).replace('| --- | --- | --- |', 'What it opens:'), manifest)).toEqual(noLine)
+    expect(checkFormats(readme(right).replace('| --- | --- | --- |', '| --- | --- |'), manifest)).toEqual(noLine)
+    expect(checkFormats(readme(right).replace('| --- | --- | --- |', '|:---|:-:|--:|'), manifest)).toEqual([])
+    const shown = ['````md', '```', readme(right), '````'].join('\n')
+    expect(checkFormats(shown, manifest)).toEqual(['no table "| Opens | Creates | Exports |" under "### Formats"'])
+    expect(checkFormats(['```md', 'a fence with words after it closes nothing', '```js', '```', readme(right)].join('\n'), manifest)).toEqual([])
+  })
+
+  it('reads a row without the bars at its ends, and every piece of code', () => {
+    expect(checkFormats(readme(right, '— | — | `.bogus`'), manifest)).toEqual(["the formats table's Exports column names .bogus, which kit.json's exports does not have"])
+    expect(checkFormats(readme(`${right.slice(0, -2)} \`.wav, .bogus\` |`), manifest)).toEqual(["the formats table's Exports column has the code `.wav, .bogus`; code there is one extension, like `.md`"])
+    expect(checkFormats(readme(`${right.slice(0, -2)} \`\`.bogus\`\` |`), manifest)).toEqual(["the formats table's Exports column names .bogus, which kit.json's exports does not have"])
+  })
+
   it('exits 0, 1 for a finding and 2 for a repository it cannot read', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'readme-formats-'))
     made.push(dir)

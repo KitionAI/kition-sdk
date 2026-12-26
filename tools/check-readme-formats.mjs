@@ -20,13 +20,16 @@ export function prose(text) {
   let comment = false
   return text.split('\n').map((line) => {
     if (!comment) {
-      const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line)
-      if (marker) {
-        if (fence === null) fence = marker[1][0]
-        else if (marker[1][0] === fence) fence = null
+      const marker = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line)
+      if (fence === null && marker) {
+        fence = marker[1]
         return ''
       }
-      if (fence !== null) return ''
+      if (fence !== null) {
+        // The fence that closes is one of the same character, no shorter, with nothing after it.
+        if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null
+        return ''
+      }
     }
     let shown = ''
     let rest = line
@@ -51,15 +54,18 @@ const COLUMNS = {
   Exports: ['exports', (manifest) => (manifest.exports ?? []).map((exported) => exported.extension)],
 }
 
-/** The cells of each row of the table whose head is line `head`, to the first line that is no row. */
+/** The cells of a table's row; the bars at its ends may be left out. */
+const cellsOf = (line) => line.trim().replace(/^\||\|$/g, '').split('|')
+
+/** The cells of each row of the table whose head is line `head`: a table goes on to an empty line. */
 function rows(lines, head) {
-  const found = []
-  for (const line of lines.slice(head + 2)) {
-    if (!line.trim().startsWith('|')) break
-    found.push(line.trim().replace(/^\||\|$/g, '').split('|'))
-  }
-  return found
+  const after = lines.slice(head + 2)
+  const end = after.findIndex((line) => !line.trim())
+  return after.slice(0, end < 0 ? undefined : end).map(cellsOf)
 }
+
+/** The code in `text`, without its backticks. */
+const CODE = /(?<!`)(`+)(?!`)(.*?[^`])\1(?!`)/g
 
 /** Findings about the README's formats table, as strings. An extension is written as code, `.md`. */
 export function checkFormats(readme, manifest) {
@@ -69,6 +75,8 @@ export function checkFormats(readme, manifest) {
   const names = Object.keys(COLUMNS)
   const head = heading < 0 ? -1 : lines.slice(0, next < 0 ? undefined : next).findIndex((line, index) => index > heading && line.trim() === `| ${names.join(' | ')} |`)
   if (head < 0) return [`no table "| ${names.join(' | ')} |" under "### Formats"`]
+  const line = cellsOf(lines[head + 1] ?? '')
+  if (line.length !== names.length || !line.every((cell) => /^\s*:?-+:?\s*$/.test(cell))) return [`the formats table has no line "| ${names.map(() => '---').join(' | ')} |" under its head, so it is not shown as a table`]
   const table = rows(lines, head)
   const uneven = table.filter((cells) => cells.length !== names.length)
   if (uneven.length > 0) return [`the formats table has a row of ${uneven[0].length} cells; it has ${names.length} columns`]
@@ -76,14 +84,17 @@ export function checkFormats(readme, manifest) {
     const [field, extensions] = COLUMNS[name]
     const text = table.map((cells) => cells[column]).join(' ')
     const wanted = new Set(extensions(manifest).map((extension) => `.${extension.toLowerCase()}`))
-    const said = new Set([...text.matchAll(/`(\.[A-Za-z0-9]+)`/g)].map((match) => match[1].toLowerCase()))
-    const plain = [...new Set([...text.replace(/`[^`]*`/g, ' ').matchAll(/(?<![\w.])\.[A-Za-z0-9]+/g)].map((match) => match[0]))]
-    const list = (set, other) => [...set].filter((extension) => !other.has(extension)).sort().join(', ')
+    const code = [...text.matchAll(CODE)].map((match) => match[2].trim())
+    const said = new Set(code.filter((span) => /^\.[A-Za-z0-9]+$/.test(span)).map((span) => span.toLowerCase()))
+    const other = [...new Set(code.filter((span) => !/^\.[A-Za-z0-9]+$/.test(span)))]
+    const plain = [...new Set([...text.replace(CODE, ' ').matchAll(/(?<![\w.])\.[A-Za-z0-9]+/g)].map((match) => match[0]))]
+    const list = (set, without) => [...set].filter((extension) => !without.has(extension)).sort().join(', ')
     const [missing, extra] = [list(wanted, said), list(said, wanted)]
     return [
       ...(missing ? [`the formats table's ${name} column lacks ${missing} (kit.json's ${field})`] : []),
       ...(extra ? [`the formats table's ${name} column names ${extra}, which kit.json's ${field} does not have`] : []),
       ...(plain.length > 0 ? [`the formats table's ${name} column names ${plain.join(', ')} as plain text; write an extension as code`] : []),
+      ...(other.length > 0 ? [`the formats table's ${name} column has the code \`${other.join('`, `')}\`; code there is one extension, like \`.md\``] : []),
     ]
   })
 }
