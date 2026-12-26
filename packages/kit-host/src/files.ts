@@ -484,6 +484,10 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
     if ((options.quota?.perGrant !== undefined && grant.written + size > options.quota.perGrant) || (options.quota?.perSession !== undefined && sessionWritten + size > options.quota.perSession)) {
       throw fileError('quota', 'this write passes the host\'s cap')
     }
+    // Counted before anything is waited for, for a chunk of another file sent meanwhile; `unstage` takes it back.
+    grant.staged += size
+    grant.written += size
+    sessionWritten += size
     // Of a write that is refused at its last chunk, or that fails, nothing stays staged: the kit sends it again from the start.
     try {
       if (params.final && !creating) {
@@ -496,10 +500,6 @@ export function openFileSession(options: KitFilesOptions & { readOnly?: boolean;
         grant.staging = storage.stage ? storage.stage(grant.ref, mode) : memoryStaging(storage, () => grant.ref, mode)
       }
       const staging = grant.staging
-      // Counted before it is staged, for a chunk of another file sent meanwhile; `unstage` takes it back.
-      grant.staged += size
-      grant.written += size
-      sessionWritten += size
       await guarded(() => staging.append(new Uint8Array(params.bytes.slice(0))))
       if (!params.final) return {}
       const committed = await commit(grant, staging, creating)

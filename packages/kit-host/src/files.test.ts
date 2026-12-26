@@ -205,6 +205,18 @@ describe('openFileSession', () => {
     expect(fileErrorReason((both[1] as PromiseRejectedResult).reason)).toBe('quota')
   })
 
+  it('files/write: files replaced at once, each by its last chunk, share the cap', async () => {
+    const { storage, files: disk } = workspace({ 'talks/One.pdf': 'one', 'talks/Two.pdf': 'two' })
+    const files = session(storage, { quota: { perSession: 5 } })
+    const [one, two] = [await files.grant('talks/One.pdf', ['write'], { flow: 'agent', approved: true }), await files.grant('talks/Two.pdf', ['write'], { flow: 'agent', approved: true })]
+    const replace = ({ handle }: KitFileStat, text: string) => files.serve('files/write', { handle, bytes: encode(text), offset: 0, expected: 'v1', final: true })
+    const both = await Promise.allSettled([replace(one, 'four'), replace(two, 'four')])
+    expect(both.map((answer) => answer.status)).toEqual(['fulfilled', 'rejected'])
+    expect(fileErrorReason((both[1] as PromiseRejectedResult).reason)).toBe('quota')
+    expect([decode(disk.get('talks/One.pdf')!.bytes), decode(disk.get('talks/Two.pdf')!.bytes)]).toEqual(['four', 'two'])
+    expect(await replace(two, '2'), 'what was refused counts no more toward the cap').toEqual({ version: 'v2' })
+  })
+
   it('files/write: replaces only the expected version, never a file with unsaved edits, within quota', async () => {
     const { storage, unsaved, files: disk } = workspace({ 'talks/Old.pdf': 'old' })
     const files = session(storage, { pick: async () => ['talks/Old.pdf'], quota: { perGrant: 10 } })

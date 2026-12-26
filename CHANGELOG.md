@@ -268,8 +268,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - The sync client connects again, with a new token, after a server refused its hello and kept the connection open, and
   a call fails when its answer does not read (`regressions/issue-sync-refused-hello`). Both waited for ever, and edits
   stayed unsent.
-- Two chunks a kit sends at once for the same place of a file are not both written
-  (`regressions/issue-write-chunks-at-once`).
+- Two chunks a kit sends at once for the same place of a file are not both written, and files written at once do not
+  pass the session's cap together (`regressions/issue-write-chunks-at-once`).
 - An extension needs `model.read` to run a command that reads the document
   (`regressions/issue-extension-reads-by-command`). `commands.run` alone let it read everything the kit's reading
   commands answer.
