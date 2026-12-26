@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-host-list-command-keys
+feature: sdk.ui.host-services
+intent: >-
+  A host that takes the keys a kit left alone asks the kit which keys are its own: ai/commands
+  with origin system lists the person's commands, those no agent is offered too, each with
+  shortcut and moreShortcuts. The list had no keys, so Cmd+R in a presentation with nothing
+  selected reloaded the whole window. An agent's list stays without them.
+layer: gate
+source: { kind: synthetic, from: packages/kit-editor/src/useKitSession.test.tsx, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, "own list"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60
