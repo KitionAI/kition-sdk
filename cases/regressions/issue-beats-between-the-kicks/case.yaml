@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-beats-between-the-kicks
+feature: sdk.media.pipeline
+intent: >-
+  The beats of music with a soft kick on every beat and a plucked note on every eighth are on the kick, within 20 ms:
+  they were halfway between two kicks, where the pluck alone is the louder onset, so an edit on the beat cut there.
+  A held tone or chord has no beat; its ripple was taken for one, at 71 beats a minute.
+layer: gate
+dimension: conversion
+source: { kind: probe, from: "a generated score of 120 beats a minute, and a steady tone", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-audio-dsp, filter: beats_are_on_the_kick_and_not_on_the_notes_between }
+  - cargo-test: { package: kition-media-audio-dsp, filter: a_steady_sound_has_no_beat }
+  - cargo-test: { package: kition-media-audio-dsp, filter: finds_tempo_and_beats }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 600
