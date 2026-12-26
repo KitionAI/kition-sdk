@@ -1,0 +1,23 @@
+format: 1
+id: sdk.editor.blank-new/module-function
+feature: sdk.editor.blank-new
+intent: >-
+  A person's new document comes from the kit module's createBlankDocument(name, width, height) when the
+  module exports it, called with create's arguments, and is the document it returns; a module without it
+  makes the document with its document class's create. Every other new document (an agent's, a link's, one
+  from a file) uses create even when the module has createBlankDocument.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: packages/kit-editor/src/engine/kitModule.creation.test.ts
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitModule.creation.test.ts] }
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-26"

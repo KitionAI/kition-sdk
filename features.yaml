@@ -278,6 +278,16 @@ features:
       - packages/kit-ui-protocol/src/index.ts
     cases: [regressions/issue-c8-fix-21-editor-premises, regressions/issue-c8-fix-21-editor-unavailable, regressions/issue-c8-fix-21-editor-inspect, regressions/issue-c8-fix-21-editor-history, regressions/issue-c8-fix-21-editor-carries, regressions/issue-c8-fix-22-editor-receipts]
     since: "2026-11-16"
+  - id: sdk.editor.blank-new
+    title: A person's New makes the kit's blank document when its module exports createBlankDocument; every other new document uses create
+    dimension: [function]
+    priority: P2
+    status: has
+    paths:
+      - packages/kit-editor/src/engine/kitModule.ts
+      - packages/kit-editor/src/engine/kitModule.creation.test.ts
+    cases: [sdk.editor.blank-new/module-function]
+    since: "2026-12-26"
   - id: sdk.env.single-object
     title: Root field tasks and bounded context-located edits inside long text
     dimension: [ai, function]
