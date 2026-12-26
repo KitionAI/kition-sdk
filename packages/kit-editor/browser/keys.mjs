@@ -19,11 +19,13 @@
  * (which takes no key) and each tool event slow, ArrowDown pressed while a hover is on its way
  * reaches the kit's own handler at once and once; pressed right after a click (which the frame
  * waits for), it is given back to the frame once the click is answered, once; with the text tool
- * taking text, Escape is the tool's, once.
+ * taking text, Escape is the tool's, once. Also before them, `frameBitmap.mjs`: how the browser holds
+ * a rendered frame's bitmap.
  *
  * `node keys.mjs [chromium|webkit|all] [rounds]` (default: all, 6).
  */
 import { clickMessages } from './clickMessages.mjs'
+import { frameBitmap } from './frameBitmap.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, webkit } from '@playwright/test'
@@ -160,6 +162,7 @@ const browsers = which === 'all' ? ['chromium', 'webkit'] : [which]
 for (const name of browsers) {
   const browser = await (name === 'webkit' ? webkit : chromium).launch()
   await clickMessages(browser, origin)
+  await frameBitmap(browser, origin, name)
   if (process.argv[3] === 'click') {
     await browser.close()
     continue

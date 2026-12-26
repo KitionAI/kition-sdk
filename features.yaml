@@ -2969,6 +2969,7 @@ features:
       - packages/kit-editor/src/engine/kitEngine.replaces.test.ts
       - packages/kit-editor/src/engine/rasterViewport.pan.test.ts
       - packages/kit-editor/src/engine/rasterViewport.reported.test.ts
+      - packages/kit-editor/browser/frameBitmap.mjs
       - packages/kit-editor/src/engine/engineTools.quiet.test.tsx
       - packages/kit-editor/src/engine/useKitDocument.gesture.test.tsx
       - packages/kit-editor/src/engine/kitEngine.quietGestures.test.ts
