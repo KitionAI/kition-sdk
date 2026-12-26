@@ -14,7 +14,7 @@ import { memoryDocumentData } from '../src/documentData'
 import { EmbedError } from '../src/errors'
 import type { DocumentDataStore, EmbedOptions, TemplateProvider } from '../src/types'
 import { openTemplate, type KitTemplateEngine } from '../../kit-editor/src/templates'
-import { fakeKit } from './fakeKit'
+import { fakeKit, NOTE_SCHEMA } from './fakeKit'
 import { memoryStorage } from './memoryStorage'
 
 const KIT = { id: 'kit.note', url: 'https://kits.example.com/note-ui/' }
@@ -374,8 +374,7 @@ describe('KitEmbed 1.11: the shared template gallery in an embed (TH4, TH5)', ()
   }
   const provider = templates({ read: async (id) => (id === 'trip' ? { name: 'Trip.notet', bytes: new TextEncoder().encode('template') } : null) })
 
-  async function galleryMount(options: Partial<EmbedOptions> = {}) {
-    const kit = fakeKit()
+  async function galleryMount(options: Partial<EmbedOptions> = {}, kit = fakeKit()) {
     const mountKit = vi.fn(kit.mountKit)
     const files = memoryStorage({ f1: 'hello' })
     const data = watchedData()
@@ -416,6 +415,37 @@ describe('KitEmbed 1.11: the shared template gallery in an embed (TH4, TH5)', ()
     expect(mounted().document).toMatchObject({ name: 'Trip.note', version: 'v1' })
     expect(mounted().document.unsaved).toBeUndefined()
     expect(files.text('f1')).toBe('hello')
+  })
+
+  it("a script's document is the one it was opened for: once another opened in the editor, what it queued is refused and it hears nothing", async () => {
+    const { kit, editor, mounted, hostOf } = await galleryMount({}, fakeKit('kit.note', ['ai', 'kdm-state', 'model']))
+    const typings = { id: 'kit.note', schema: NOTE_SCHEMA }
+    const notes = await editor.document(typings)
+    const port = editor.modelPort()
+    const context = notes.context()
+    ;(context.root as unknown as { body: { insert: (at: number, text: string) => void } }).body.insert(0, 'Private notes. ')
+    const heard = vi.fn()
+    notes.on('changed', heard)
+    notes.on('saved', heard)
+    await openTemplate(hostOf(mounted()) as never, 'trip', { kit: 'kit.note', formats: FORMATS, engine: ENGINE })
+    // Refused though the other document is still opening, and once it is open.
+    const early = expect(context.sync()).rejects.toThrow(/no longer open in this editor: Trip\.note is/)
+    await vi.waitFor(() => expect(kit.editors).toHaveLength(2))
+    await early
+    await expect(notes.batch({ ops: [{ op: 'text.insert', target: 'root', field: 'body', index: 0, text: 'x' }] })).rejects.toThrow(/no longer open/)
+    await expect(port.model.describe({})).rejects.toThrow(/no longer open/)
+    await expect(port.commands()).rejects.toThrow(/no longer open/)
+    expect(kit.last().text()).toBe('')
+    expect(kit.last().batches).toEqual([])
+    kit.last().edit('typed')
+    await editor.save()
+    expect(heard).not.toHaveBeenCalled()
+
+    // The document open now has its own, from its first save on as before it.
+    const trip = await editor.document(typings)
+    await vi.waitFor(() => expect(kit.editors).toHaveLength(3))
+    await trip.batch({ ops: [{ op: 'text.insert', target: 'root', field: 'body', index: 0, text: 'Day 1: ' }] })
+    expect(kit.last().text()).toBe('Day 1: typed')
   })
 
   it('refuses a document of another format, and one made over edits not saved yet', async () => {

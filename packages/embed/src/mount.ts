@@ -211,6 +211,9 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   const unsaved = () => file.id === ''
   // `kdmState/changed` of whichever frame is current, for the object model.
   const kdmStateListeners = new Set<(version: Uint8Array | null) => void>()
+  // How many other documents the editor opened (`files/openDocument`); a first save makes none. An
+  // object-model port belongs to the document it was made for.
+  let others = 0
   // Whether the open document has edits not saved yet, as the kit last reported.
   let dirty = false
   // Whether the kit's document data went to the file a new document's first save made: null until
@@ -535,6 +538,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     if (destroyed) return false
     fresh = { name: made.name, bytes: made.bytes.slice().buffer as ArrayBuffer, template: false }
     file = { id: '', name: made.name }
+    others += 1
     stirred()
     // Until its first save the person edits the new document (EM35); its file has no version yet.
     mode = 'edit'
@@ -694,27 +698,39 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       return new Uint8Array(await current.kdmState.version())
     },
     modelPort: (): EmbedModelPort => {
+      const madeFor = others
+      /** The open editor, while it holds the document this port was made for: a script's edits never go into another. */
+      const holding = async () => {
+        const current = await opened()
+        if (others !== madeFor) throw new Error(`the document this was opened for is no longer open in this editor: ${file.name} is. Nothing was run; open that one with document()`)
+        return current
+      }
       // The kit answers the object model itself when the editor open now lists `model`.
       const answering = async () => {
-        const current = await opened()
+        const current = await holding()
         if (!current.capabilities.includes('model')) throw new Error(`the ${kit.id} editor does not answer the object model (capability model)`)
         return current
       }
       return {
         kitId: kit.id,
-        commands: async () => (await (await opened()).ai.commands('')) as EmbedCommand[],
+        commands: async () => (await (await holding()).ai.commands('')) as EmbedCommand[],
         // What the object model's documents hear from this editor (`@kition/script` `doc.on`).
         events: ['saved', 'conflict'],
         on: (event, listener) => {
-          const heard = listener as (value: unknown) => void
+          const heard = (value: unknown) => {
+            if (others === madeFor) (listener as (value: unknown) => void)(value)
+          }
           if (event === 'saved') return on('saved', ({ version }) => heard({ version }))
           if (event === 'conflict') return on('conflict', (error) => heard({ message: error.message }))
           return () => undefined
         },
         onChanged: (listener) => {
-          kdmStateListeners.add(listener)
+          const heard = (version: Uint8Array | null) => {
+            if (others === madeFor) listener(version)
+          }
+          kdmStateListeners.add(heard)
           return () => {
-            kdmStateListeners.delete(listener)
+            kdmStateListeners.delete(heard)
           }
         },
         model: {
@@ -728,10 +744,11 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     },
     document: async (typings, documentOptions) => {
       if (!typings?.schema || typings.id !== kit.id) throw new Error(`document() takes ${kit.id}'s typings, not ${typings?.id ?? 'none'}`)
+      const port = editor.modelPort()
       await opened()
       // `@kition/script`'s object model, loaded (and bundled) only for this call.
       const { openDocument } = await import('../../script/src/document')
-      return openDocument(editor.modelPort(), { schema: typings.schema, ...(documentOptions?.origin ? { origin: documentOptions.origin } : {}) })
+      return openDocument(port, { schema: typings.schema, ...(documentOptions?.origin ? { origin: documentOptions.origin } : {}) })
     },
     configure: (next) => {
       ui = next

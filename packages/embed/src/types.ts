@@ -482,7 +482,8 @@ export type EmbedEditor = {
   /**
    * The document as the object model reaches it (`@kition/script`: `openDocument(editor)` calls
    * this): the kit's own object model and its commands. Needs a kit that answers the object model
-   * (capability `model`).
+   * (capability `model`). It belongs to the document open now: once the person made another in this
+   * editor (a template from the gallery), it refuses every call and hears nothing more.
    */
   modelPort: () => EmbedModelPort
   /**
