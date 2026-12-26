@@ -89,6 +89,26 @@ describe('the engine worker saving', () => {
     expect((await handle({ method: 'markSaved' })).value).toMatchObject({ dirty: false })
   })
 
+  it('is unsaved while the file holds an edit undone since, though the engine is as it was saved', async () => {
+    const state = fakeDocument()
+    await open()
+    await edit()
+    const { revision } = (await handle({ method: 'save' })).value as { revision: number }
+    // The edit is undone while the file is written: a new revision, and nothing to save for the engine.
+    await edit()
+    Object.defineProperty(fake.doc, 'dirty', { get: () => false })
+    expect((await handle({ method: 'info' })).value).toMatchObject({ dirty: false })
+    expect((await handle({ method: 'markSaved', revision })).value).toMatchObject({ dirty: true })
+    expect((await handle({ method: 'info' })).value).toMatchObject({ dirty: true })
+    // The next save puts the document on the disk.
+    expect((await handle({ method: 'markSaved', revision: state.revision })).value).toMatchObject({ dirty: false })
+    // Nor is another document that is opened unsaved for it.
+    await edit()
+    await handle({ method: 'markSaved', revision })
+    await open()
+    expect((await handle({ method: 'info' })).value).toMatchObject({ dirty: false })
+  })
+
   it('takes the store snapshot, its blobs and its version after the file bytes', async () => {
     fakeDocument()
     const calls: string[] = []

@@ -784,6 +784,16 @@ let infoMade: { key: string; value: KitEngineInfo } | null = null
 /** The `info` the page has from this worker: an answer that would repeat it sends `null` instead. */
 let infoSent: KitEngineInfo | null = null
 
+/**
+ * The file holds another state than the one the engine calls saved: a write ended after the
+ * document had moved on. The engine's `dirty` compares with the state it was last told is saved, so
+ * an edit undone meanwhile reads as saved there while the file holds the edit.
+ */
+let fileMovedOn = false
+
+/** Whether something is left to save. A viewer has nothing: room imports make the engine unsaved, but not the viewer's edits. */
+const unsaved = (open: KitModuleDocument) => !readOnly && (open.dirty || fileMovedOn)
+
 /** What `info` depends on that can change: the size, revision, saved state, KDM state, history, and schema versions. */
 function infoKey(open: KitModuleDocument) {
   const kdmState = kdmStateVersion(open)
@@ -793,7 +803,7 @@ function infoKey(open: KitModuleDocument) {
     open.height,
     open.pinnedLeft ?? 0,
     open.pinnedTop ?? 0,
-    !readOnly && open.dirty,
+    unsaved(open),
     kdmState ? kdmState.join(',') : '',
     JSON.stringify(schema ?? null),
   ].join('|')
@@ -834,8 +844,7 @@ function inspectedInfo(open: KitModuleDocument): KitEngineInfo {
     height: open.height,
     pinned: { left: open.pinnedLeft ?? 0, top: open.pinnedTop ?? 0 },
     revision: Number(open.revision),
-    // A viewer has nothing to save: room imports make the engine unsaved, but not the viewer's edits.
-    dirty: !readOnly && open.dirty,
+    dirty: unsaved(open),
     // A read-only session undoes only a commenter's own comment changes.
     canUndo: readOnly ? commenterCan(open, 'undo') : inspected.canUndo === true,
     canRedo: readOnly ? commenterCan(open, 'redo') : inspected.canRedo === true,
@@ -873,7 +882,7 @@ function gestureInfo(open: KitModuleDocument): KitEngineInfo {
     height: open.height,
     pinned: { left: open.pinnedLeft ?? 0, top: open.pinnedTop ?? 0 },
     revision: Number(open.revision),
-    dirty: !readOnly && open.dirty,
+    dirty: unsaved(open),
   }
 }
 
@@ -904,6 +913,7 @@ export function commentRole(asReadOnly: boolean, canComment: boolean): 'edit' | 
 
 function start(asReadOnly: boolean, canComment: boolean, manifest: KitModuleManifest, commentName = '') {
   readOnly = asReadOnly
+  fileMovedOn = false
   // The engine applies the one comment permission rule by this role (KitCommon CM-C), and owns a
   // comment whose author is only a name by the person's name.
   if (doc && typeof doc.setCommentRole === 'function') doc.setCommentRole(commentRole(asReadOnly, canComment))
@@ -1433,7 +1443,8 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       if (readOnly) throw new ReadOnlyError('markSaved')
       const open = opened()
       // Bytes taken at an earlier revision do not hold what changed since: that stays unsaved.
-      if (request.revision == null || Number(open.revision) === request.revision) open.markSaved()
+      fileMovedOn = request.revision != null && Number(open.revision) !== request.revision
+      if (!fileMovedOn) open.markSaved()
       return { value: sent(info(open)) }
     }
     case 'saveWithKdmState': {

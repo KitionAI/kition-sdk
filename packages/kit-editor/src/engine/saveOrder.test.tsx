@@ -16,47 +16,57 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-const fake = vi.hoisted(() => ({ engine: null as unknown, written: [] as string[], writing: null as Promise<void> | null, stamp: null as string | null }))
+const fake = vi.hoisted(() => ({ engine: null as unknown, written: [] as string[], writing: null as Promise<void> | null, stamp: null as string | null, failing: null as Error | null }))
 vi.mock('./kitEngine', () => ({ KitEngine: { open: async () => fake.engine } }))
-vi.mock('./kdmState', () => ({
+vi.mock('./kdmState', async (actual) => ({
+  ...(await actual<typeof import('./kdmState')>()),
   kdmStateToOpen: async () => null,
   writeWithKdmState: async (_host: unknown, _path: string, bytes: Uint8Array) => {
-    fake.written.push(new TextDecoder().decode(bytes))
-    if (fake.stamp !== null) fake.stamp = `stamp ${fake.written.length}`
+    const failing = fake.failing
+    fake.failing = null
+    if (!failing) {
+      fake.written.push(new TextDecoder().decode(bytes))
+      if (fake.stamp !== null) fake.stamp = `stamp ${fake.written.length}`
+    }
     const stamp = fake.stamp
     await fake.writing
+    if (failing) throw failing
     return stamp
   },
 }))
 
 /**
  * An engine answering in order after a delay, as its worker does: `info` (the page's copy) moves
- * only when an answer arrives, so a command still on its way has not moved it yet.
+ * only when an answer arrives, so a command still on its way has not moved it yet. `edit.undo` takes
+ * the last edit back at a new revision, and the document is unsaved while its content is not the
+ * one last called saved: undone back to that one, it is clean at another revision, as a kit is.
  */
 function workerEngine(delay: number) {
-  const state = { edits: [] as string[], revision: 0, saved: 0 }
+  const state = { edits: [] as string[], revision: 0, saved: '' }
+  const content = () => state.edits.join(',')
   let queue: Promise<unknown> = Promise.resolve()
   const answer = <T,>(work: () => T) => {
     const next = queue.then(() => new Promise<T>((resolve) => setTimeout(() => resolve(work()), delay)))
     queue = next
     return next
   }
-  const snapshot = () => ({ revision: state.revision, dirty: state.revision !== state.saved, width: 1, height: 1, canUndo: false, canRedo: false, inspected: {} })
+  const snapshot = () => ({ revision: state.revision, dirty: content() !== state.saved, width: 1, height: 1, canUndo: false, canRedo: false, inspected: {} })
   const engine = {
     info: snapshot(),
     execute: vi.fn(async (command: string) => {
       engine.info = await answer(() => {
-        state.edits.push(command)
+        if (command === 'edit.undo') state.edits.pop()
+        else state.edits.push(command)
         state.revision += 1
         return snapshot()
       })
       return null
     }),
-    serialize: vi.fn(() => answer(() => ({ bytes: new TextEncoder().encode(state.edits.join(',')), revision: state.revision }))),
+    serialize: vi.fn(() => answer(() => ({ bytes: new TextEncoder().encode(content()), revision: state.revision }))),
     saveWithKdmState: vi.fn(),
     markSaved: vi.fn(async (revision?: number) => {
       engine.info = await answer(() => {
-        if (revision == null || revision === state.revision) state.saved = state.revision
+        if (revision == null || revision === state.revision) state.saved = content()
         return snapshot()
       })
     }),
@@ -75,6 +85,7 @@ afterEach(() => {
   fake.written = []
   fake.writing = null
   fake.stamp = null
+  fake.failing = null
 })
 
 async function mount(options: { readOnly?: boolean } = {}) {
@@ -130,8 +141,8 @@ describe('useKitDocument save order', () => {
 })
 
 describe('a save asked for while another is under way', () => {
-  /** An edited document whose file has a stamp that every write moves, and its first save held in the write. */
-  async function saving() {
+  /** An edited document whose file has a stamp that every write moves, and its first save held in the write; `failing` is how that write ends. */
+  async function saving(failing: Error | null = null) {
     fake.stamp = 'stamp 0'
     const { session, engine } = await mount()
     let release = () => undefined as void
@@ -139,10 +150,12 @@ describe('a save asked for while another is under way', () => {
       release = resolve
     })
     await act(async () => void (await session().run('edit.one', {})))
+    fake.failing = failing
     let first: Promise<unknown> = Promise.resolve()
     await act(async () => {
       first = session().save({ auto: true })
-      await vi.waitFor(() => expect(fake.written).toHaveLength(1))
+      first.catch(() => undefined)
+      await vi.waitFor(() => expect([fake.written.length, fake.failing]).toEqual([failing ? 0 : 1, null]))
     })
     return { session, engine, first, release: () => release() }
   }
@@ -171,15 +184,64 @@ describe('a save asked for while another is under way', () => {
     expect([session().conflict, session().dirty]).toEqual([false, false])
   })
 
-  it('records the checkpoint it is asked for', async () => {
-    const { session, first, release } = await saving()
+  it('writes what was undone meanwhile, though the engine calls it saved', async () => {
+    const { session, engine, first, release } = await saving()
     await act(async () => {
-      const second = session().saveCheckpoint({ label: 'First draft' })
+      await session().run('edit.undo', {})
+      expect(engine.info.dirty).toBe(false)
+      const second = session().save()
       release()
       await Promise.all([first, second])
     })
-    expect(fake.written).toEqual(['edit.one', 'edit.one'])
-    expect(session().conflict).toBe(false)
+    // The file held the edit; it holds the document again.
+    expect(fake.written).toEqual(['edit.one', ''])
+    expect([session().conflict, session().dirty]).toEqual([false, false])
+  })
+
+  it('saves after one that failed, whatever the engine says of the document', async () => {
+    const { session, engine, first, release } = await saving(new Error('the disk is full'))
+    await act(async () => {
+      // Nothing is left to save as far as the engine knows: only the failed write says otherwise.
+      await session().run('edit.undo', {})
+      expect(engine.info.dirty).toBe(false)
+      const second = session().save()
+      release()
+      await expect(first).rejects.toThrow('the disk is full')
+      await second
+    })
+    expect(fake.written).toEqual([''])
+  })
+
+  it('fails as the one before it for a file somebody else changed', async () => {
+    fake.stamp = 'stamp 0'
+    const { session } = await mount()
+    fake.stamp = 'of another program'
+    await act(async () => {
+      // An unedited document: neither save may pass for one because the engine is clean.
+      const both = await Promise.allSettled([session().save(), session().save()])
+      expect(both.map((save) => save.status)).toEqual(['rejected', 'rejected'])
+    })
+    expect(fake.written).toEqual([])
+    expect(session().conflict).toBe(true)
+  })
+
+  it('fails when the document was opened again meanwhile: what it was to save is gone', async () => {
+    const { session, first, release } = await saving()
+    let second: Promise<unknown> = Promise.resolve()
+    await act(async () => {
+      await session().run('edit.two', {})
+      second = session().save()
+      second.catch(() => undefined)
+    })
+    const opened = workerEngine(5)
+    await act(async () => session().reopen())
+    await act(async () => void (await vi.waitFor(() => expect(session().doc).toBe(opened))))
+    await act(async () => {
+      release()
+      await first
+      await expect(second).rejects.toThrow('was not saved')
+    })
+    expect(fake.written).toEqual(['edit.one'])
   })
 
   it('still finds a file somebody else changed', async () => {
@@ -187,9 +249,10 @@ describe('a save asked for while another is under way', () => {
     await act(async () => {
       await session().run('edit.two', {})
       const second = session().save()
+      // Changed as soon as the first one's file is there: the second sees another stamp than that one left.
+      fake.stamp = 'of another program'
       release()
       await first
-      fake.stamp = 'of another program'
       await expect(second).rejects.toThrow()
     })
     expect(fake.written).toEqual(['edit.one'])

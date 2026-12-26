@@ -272,6 +272,9 @@ type DataPermission = 'none' | 'reading' | 'consumed' | 'conflict'
 /** How many saves in a row the engine may fail to give the document data before it counts as unsaved work no more. */
 export const READ_OUT_TRIES = 3
 
+/** What a save did: the checkpoint it recorded, and the document and revision whose bytes the file now holds. */
+type Saved = { recorded: KitCheckpoint | null; written: { doc: KitEngine; revision: number } | null }
+
 /** How often an active tab checks whether something else (the agent) replaced the file. */
 const FILE_CHECK_MS = 2000
 
@@ -843,10 +846,10 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    */
   const viewStateRef = useRef(options.viewState)
   viewStateRef.current = options.viewState
-  /** One save (`saveWith` runs them one after another). */
-  const saveNow = useCallback(async (checkpoint?: KitCheckpointRequest): Promise<KitCheckpoint | null> => {
+  /** One save (`saveWith` runs them one after another): the checkpoint recorded, and what the file now holds. */
+  const saveNow = useCallback(async (checkpoint?: KitCheckpointRequest): Promise<Saved> => {
     const open = docRef.current
-    if (!open) return null
+    if (!open) return { recorded: null, written: null }
     if (readOnly) throw new ReadOnlyError('Save')
     setSaving(true)
     busyRef.current = true
@@ -901,37 +904,42 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       // A file save never clears a data conflict the person has not resolved.
       if (!dataRefused && permission.current !== 'conflict') setConflict(false)
       refresh()
-      return recorded
+      return { recorded, written: { doc: open, revision } }
     } finally {
       busyRef.current = false
       setSaving(false)
     }
   }, [dataConflict, host, notKept, notRead, ordered, path, pendData, readOnly, refresh])
-  /** The save under way, with those that wait behind it. */
-  const saves = useRef<Promise<unknown> | null>(null)
+  /** The save under way, with those that wait behind it: what the file holds after them, `null` when the last one failed. */
+  const saves = useRef<Promise<Saved['written']> | null>(null)
   /**
    * Saves; with `checkpoint`, records one with the KDM state write and answers it (`null` when none
    * was). One save at a time: one asked for while another writes (Save during an autosave, the
    * host's `document/save`) starts after it, from the stamp that one left, or it would take that
-   * one's file for a change of somebody else's. It writes only when there is something left to
-   * save, or a checkpoint to record.
+   * one's file for a change of somebody else's. It has nothing to write only when that one put the
+   * document on the disk as it still is: after one that failed it saves, or fails itself. A save
+   * that records a checkpoint, or that the person's choice asked for (`always`), writes in any case.
    */
-  const saveWith = useCallback((checkpoint?: KitCheckpointRequest): Promise<KitCheckpoint | null> => {
+  const saveWith = useCallback(async (checkpoint?: KitCheckpointRequest, always = false): Promise<KitCheckpoint | null> => {
     const before = saves.current
     const open = docRef.current
-    const work = before
-      ? before.then(async () => {
-          const done = await ordered(async () => docRef.current !== open || (!checkpoint && !open?.info.dirty && !dataPending.current && !inflight.current.size))
-          return done ? null : saveNow(checkpoint)
-        })
-      : saveNow(checkpoint)
-    const tail: Promise<unknown> = work.catch(() => undefined)
+    const next = async (): Promise<Saved> => {
+      const written = await before
+      const kept = await ordered(async () => {
+        // What this save was asked to write is gone: that is no success.
+        if (open && docRef.current !== open) throw new Error(`${path} was not saved: the document was opened again or closed while the save waited for another one`)
+        return !checkpoint && !always && written?.doc === open && open?.info.revision === written?.revision && !open?.info.dirty && !unkeptNow.current && !inflight.current.size
+      })
+      return kept ? { recorded: null, written: written! } : saveNow(checkpoint)
+    }
+    const work = before ? next() : saveNow(checkpoint)
+    const tail = work.then((saved) => saved.written, () => null)
     saves.current = tail
     void tail.then(() => {
       if (saves.current === tail) saves.current = null
     })
-    return work
-  }, [ordered, saveNow])
+    return (await work).recorded
+  }, [ordered, path, saveNow])
   /**
    * Writes the document back to its workspace file, with what is held (`hold`). A save nobody asked
    * for (`auto`) leaves that as it is. Answers whether the document data is kept too: false while a
@@ -1231,7 +1239,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     setConflict(fileChanged)
     if (!readable || fileChanged) return
     if (readOnly) keepComments()
-    else await saveWith()
+    else await saveWith(undefined, true)
   }, [conflict, dataResolved, host, keepComments, openStored, ordered, path, readFailed, readOnly, saveWith])
 
   const repaintView: KitRepaints = useMemo(() => {

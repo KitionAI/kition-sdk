@@ -155,4 +155,38 @@ describe('saveCheckpoint names the saved state (UI-R6, issue-checkpoint-version-
     // The edit stays unsaved.
     expect(current.session.dirty).toBe(true)
   })
+
+  it('one asked for while another save writes is recorded all the same, at the state the file holds', async () => {
+    const { contentAt } = workerEngine()
+    const { host, files, kdmStates, release } = checkpointHost()
+    const current = {} as { session: ReturnType<typeof useKitDocument<null>> }
+    function Probe() {
+      current.session = useKitDocument(host, manifest, 'a.kit', false, () => null)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => root.render(<Probe />))
+    await act(async () => undefined)
+    cleanups.push(() => act(() => root.unmount()))
+
+    await act(async () => void (await current.session.run('edit.one', {})))
+    let checkpoint: KitCheckpoint | null = null
+    await act(async () => {
+      const autosave = current.session.save({ auto: true })
+      await vi.waitFor(() => expect(files).toHaveLength(1))
+      // The autosave leaves nothing to save: the version the person named is kept nevertheless.
+      const named = current.session.saveCheckpoint({ label: 'First draft' })
+      release()
+      await autosave
+      checkpoint = await named
+    })
+    expect(files).toEqual(['edit.one', 'edit.one'])
+    expect(kdmStates).toHaveLength(2)
+    const recorded = checkpoint as KitCheckpoint | null
+    expect(recorded).toMatchObject({ label: 'First draft', version: base64(new Uint8Array([1]).buffer) })
+    expect(contentAt.get(recorded!.version)).toBe('edit.one')
+    const kept = await host.checkpoints!.list('a.kit')
+    expect(kept.checkpoints).toEqual([recorded])
+    expect([current.session.conflict, current.session.dirty]).toEqual([false, false])
+  })
 })

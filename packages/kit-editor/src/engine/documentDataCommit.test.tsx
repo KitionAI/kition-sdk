@@ -272,6 +272,40 @@ describe("an edit-mode save whose document data changed elsewhere (D18)", () => 
     }
   })
 
+  it('keeping the edits commits them though another save is under way', async () => {
+    engine()
+    const { host, data, writes } = versionedHost()
+    let release = () => undefined as void
+    let writing: Promise<void> | null = null
+    host.write = async () => {
+      await writing
+      return 'v1'
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const current = await openDocument(host)
+      data.version += 1
+      await act(async () => void (await current.session.run('comment.add', {})))
+      await act(async () => void (await current.session.save()))
+      expect(current.session.dataChanged).toBe(true)
+      writing = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      await act(async () => {
+        // An autosave writes the file alone while the person chooses.
+        const autosave = current.session.save({ auto: true })
+        const kept = current.session.keepMine()
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        release()
+        await Promise.all([autosave, kept])
+      })
+      expect(writes).toHaveLength(1)
+      expect([current.session.conflict, current.session.dataChanged]).toEqual([false, false])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('reloading reads the current data, so the next save commits', async () => {
     engine()
     engine()

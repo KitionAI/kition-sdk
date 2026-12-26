@@ -103,7 +103,11 @@ no unsaved edits follows the new file; one with edits raises `conflict`, and the
 
 **In a page.** The person's Save, the editor's autosave, or the host's `document/save` request, runs
 `useKitDocument`'s `saveWith`. One save runs at a time: one asked for while another writes starts
-after it, and writes only when something is left to save.
+after it. It has nothing to write when that one put the document on the disk as it still is; after a
+write that failed, for an edit made or undone meanwhile, for a checkpoint, and for the person's
+choice after a conflict, it writes. A write that ends after the document moved on leaves it unsaved,
+also when the engine is back at the state it last called saved. A save whose document was opened
+again meanwhile fails.
 
 1. **Stamp check.** When the editor knows the version it read, it asks `host/stamp`. If the host
    answers another version, the save stops with `FileChangedError` and the editor shows the

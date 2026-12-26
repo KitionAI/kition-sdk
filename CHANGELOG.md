@@ -169,7 +169,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A phrase of a kit's catalog keeps its context: `phrase('Black')` is the plain word wherever its line stands, and
   `phrase('Black', 'fontWeight')` the one of that context. The last line of a word stood for all its meanings.
 - Save during an autosave (the person's, or the host's `document/save`) waits for it and writes what is left. It
-  said that the file had changed on the disk.
+  said that the file had changed on the disk. An edit undone while the file was written is written back, and a
+  document whose write failed is saved again.
 - In a document a person may only comment on, their agent's `comment.add` takes `on`, `part` and the agent's own
   selection. They were dropped, and the comment had no place or the person's.
 - An editor opens at a network address without HTTPS, where the browser has no Web Crypto: `sha256Hex` of

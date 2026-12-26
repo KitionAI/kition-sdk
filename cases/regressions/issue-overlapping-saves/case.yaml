@@ -5,7 +5,9 @@ intent: >-
   One save runs at a time. Save, or the host's document/save, during an autosave found the file
   that autosave was just writing and told the person that somebody else had changed it. It now
   waits, starts from the stamp the first one left, writes what is still unsaved and nothing twice,
-  records the checkpoint it is asked for, and still finds a file that another program changed.
+  and still finds a file that another program changed. It goes by what the file holds and not by
+  what the engine calls saved: an edit undone while it was written is written back, a write that
+  failed is made again, and a save whose document was opened again meanwhile fails.
 layer: gate
 source: { kind: synthetic, from: packages/kit-editor/src/engine/saveOrder.test.tsx, license: owned }
 input: []
