@@ -3,14 +3,16 @@ use super::*;
 /// A small part of what a text document is made of.
 fn grammar() -> Grammar {
     Grammar::new()
-        .lists("w:document w:body w:p w:r w:tbl w:tr w:tc")
+        .lists("w:document w:body w:p w:r w:tbl w:tr w:tc w:sdt w:sdtContent")
+        .around("w:sdt", "w:tc")
+        .spent("w:hint")
         .last("w:ext")
         .props("w:styles w:style w:pPr w:rPr w:sectPr")
         .text("w:t")
         .signs("w:tab")
         .objects("w:drawing")
         .ends("w:p w:tr w:tc")
-        .silent("w:pPr w:rPr")
+        .silent("w:pPr w:rPr w:sdtPr")
         .single("w:body w:pPr w:rPr w:sectPr")
         .goes("w:sectPr")
         .head("w:p", "w:pPr")
@@ -593,4 +595,55 @@ fn two_lists_are_compared_as_well_as_can_be() {
     let pairs = common(&a, &b);
     in_order(&pairs, &a, &b);
     assert_eq!(pairs.len(), 2000);
+}
+
+/// A cell of the kit's with this text, and as the file has it; and what is around one in the file.
+fn cell(text: &str) -> String {
+    format!("<w:tc><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>")
+}
+fn own_cell(text: &str) -> String {
+    cell(text).replace("<w:tc>", "<w:tc w:rsid=\"7\">")
+}
+fn control(hint: &str, inside: &str) -> String {
+    format!("<w:sdt>\n<w:sdtPr><w:tag w:val=\"cost\"/>{hint}<w:own/></w:sdtPr>\n<w:sdtContent>{inside}</w:sdtContent>\n</w:sdt>")
+}
+fn row(cells: &[String]) -> String {
+    format!("<w:tbl><w:tr>{}</w:tr></w:tbl>", cells.concat())
+}
+
+#[test]
+fn what_the_kit_reads_through_stays_around_a_cell_that_changed() {
+    let kit = |texts: [&str; 3]| row(&texts.map(cell));
+    let base = kit(["Stone", "Cost", "End"]);
+    let file = row(&[own_cell("Stone"), control("<w:hint/>", &own_cell("Cost")), own_cell("End")]);
+    // Another word in the cell: it is no longer a hint.
+    let filled = row(&[own_cell("Stone"), control("", &own_cell("1200")), own_cell("End")]);
+    assert_eq!(merged(&file, &base, &kit(["Stone", "1200", "End"])), filled);
+    // Bold alone fills nothing in.
+    let bold = "<w:rPr><w:b/></w:rPr><w:t>Cost";
+    assert_eq!(merged(&file, &base, &base.replace("<w:t>Cost", bold)), file.replace("<w:t>Cost", bold));
+    // One around the other, and a cell beside it that says the same.
+    let twice = |hint: &str, text: &str| control(hint, &control(hint, &own_cell(text)));
+    let file = row(&[twice("<w:hint/>", ""), own_cell(""), own_cell("End")]);
+    let filled = row(&[twice("", "1200"), own_cell(""), own_cell("End")]);
+    assert_eq!(merged(&file, &kit(["", "", "End"]), &kit(["1200", "", "End"])), filled);
+}
+
+#[test]
+fn nothing_is_put_around_a_cell_that_did_not_stand_in_it() {
+    let kit = |texts: &[&str]| row(&texts.iter().map(|text| cell(text)).collect::<Vec<_>>());
+    let file = row(&[control("", &own_cell("A1")), own_cell("B2"), own_cell("C3")]);
+    let base = kit(&["A1", "B2", "C3"]);
+    // Its cell is gone, and the next one has words like it.
+    let out = merged(&file, &base, &kit(&["A9", "C3"]));
+    assert!(!out.contains("w:sdt") && out.contains("A9") && out.contains(&own_cell("C3")), "{out}");
+    // The cell stands elsewhere, with what is around it.
+    assert_eq!(merged(&file, &base, &kit(&["B2", "C3", "A1"])), row(&[own_cell("B2"), own_cell("C3"), control("", &own_cell("A1"))]));
+    // It is around two cells, or brings a namespace.
+    let two = row(&[control("", &(own_cell("A1") + &own_cell("B2"))), own_cell("C3")]);
+    let other = file.replace("<w:sdtPr>", "<w:sdtPr xmlns:q=\"W\">");
+    for file in [two, other] {
+        let out = merged(&file, &base, &kit(&["A9", "B2", "C3"]));
+        assert_eq!((out.contains("w:sdt"), out.matches("<w:tc").count(), out.contains("A9")), (false, 3, true), "{out}");
+    }
 }

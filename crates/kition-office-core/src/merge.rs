@@ -164,6 +164,10 @@ struct Says {
     head: Option<&'static str>,
     /// The attributes that tell it from others of its name among properties.
     keys: Vec<&'static str>,
+    /// The element it may stand around, which the kit reads through it.
+    around: Option<&'static str>,
+    /// It says that what it is told of is not the document's own, and goes once that changed.
+    spent: bool,
     /// Of it and some others there is one at most: the first of them.
     choice: Option<&'static str>,
     /// Attributes that say one thing together: each list of them.
@@ -264,6 +268,16 @@ impl Grammar {
     /// it, the first of that name, or is empty. Among the children of [`Self::props`] it is a key.
     pub fn identity(self, names: &'static str, child: &'static str, attribute: &'static str) -> Self {
         self.each(names, |says| says.identity = Some((child, attribute)))
+    }
+    /// Elements the kit reads through and writes without where they stand around one `held`: a content
+    /// control around a cell. One stays around it, unless there are others beside it now.
+    pub fn around(self, names: &'static str, held: &'static str) -> Self {
+        self.each(names, |says| says.around = Some(held))
+    }
+    /// What is said in such an element of what it holds: that this is a hint and nothing filled in, or
+    /// copied from elsewhere. It goes once the words of that changed.
+    pub fn spent(self, names: &'static str) -> Self {
+        self.each(names, |says| says.spent = true)
     }
     /// The child of `name` with its properties.
     pub fn head(self, name: &'static str, child: &'static str) -> Self {
@@ -1484,6 +1498,45 @@ impl<'a> Merge<'a> {
         self.grammar.of(name).is_some_and(|says| says.last)
     }
 
+    /// The element that one of the file's stands around, where it stands around nothing else, and
+    /// nothing before it brings a namespace of its own.
+    fn held(&self, file: &Tag<'a>) -> Option<Tag<'a>> {
+        let held = self.grammar.of(file.name)?.around?;
+        let silent = |tag: &&Tag<'a>| self.grammar.of(tag.name).is_some_and(|says| says.words == Words::Silent);
+        let mut at = *file;
+        for _ in 0..MAX_IDENTITY {
+            let children = self.file.children(&at);
+            let mut inside = children.iter().filter(|tag| !silent(tag));
+            let (one, None) = (*inside.next()?, inside.next()) else { return None };
+            if one.name == held {
+                let mut before = Scan { text: self.file.text, at: file.start, to: one.start };
+                let own =
+                    before.any(|(_, piece)| matches!(piece, Piece::Open { attributes, .. } if Attributes(attributes).any(|one| declares(one.name))));
+                return (!own).then_some(one);
+            }
+            self.grammar.of(one.name).filter(|says| says.kind == Kind::List)?;
+            at = one;
+        }
+        None
+    }
+
+    /// An element of the file's around `held`, which the kit had as `base` and has as `now`.
+    fn through(&mut self, file: &Tag<'a>, held: &Tag<'a>, base: &Tag<'a>, now: &Tag<'a>, out: &mut String) {
+        let text = self.file.text;
+        let filled = self.base.sum(base.start, base.end) != self.now.sum(now.start, now.end);
+        let mut done = file.lead;
+        for (at, piece) in (Scan { text, at: file.start, to: held.start }) {
+            let Piece::Open { name, .. } = piece else { continue };
+            if filled && at.start >= done && self.grammar.of(name).is_some_and(|says| says.spent) {
+                out.push_str(&text[done..at.start]);
+                done = end_of(text, at.start, held.start);
+            }
+        }
+        out.push_str(&text[done..held.lead]);
+        self.element(held, base, now, out);
+        out.push_str(&text[held.end..file.end]);
+    }
+
     /// Which of the file's children stand for which of `base`'s, in order.
     fn align(&self, lists: &Lists<'a>) -> Vec<Chunk> {
         let (theirs, was) = (&lists.file, &lists.base);
@@ -1493,7 +1546,11 @@ impl<'a> Merge<'a> {
             let words = if self.single(tag.name) { 0 } else { side.sum(tag.start, tag.end) };
             (tag.name, words, told.contains(tag.name).then(|| side.identity(tag)).flatten())
         };
-        let a: Vec<_> = theirs.iter().map(|tag| key(&self.file, tag)).collect();
+        let mut a: Vec<_> = theirs.iter().map(|tag| key(&self.file, tag)).collect();
+        // One around an element of the kit's stands for that.
+        for (key, tag) in a.iter_mut().zip(theirs) {
+            key.0 = self.held(tag).map_or(key.0, |held| held.name);
+        }
         let b: Vec<_> = was.iter().map(|tag| key(&self.base, tag)).collect();
         let mut out = Vec::new();
         let (mut i, mut j) = (0, 0);
@@ -1827,7 +1884,10 @@ impl<'a> Merge<'a> {
                         written = Some(chunk.base.start);
                         self.keep(&theirs[chunk.file.clone()], out);
                     } else if let Some(i) = one(x) {
-                        self.element(&theirs[i], &was[x], tag, out);
+                        match self.held(&theirs[i]).filter(|held| held.name == tag.name && in_place(held.name, was, x, is, y)) {
+                            Some(held) => self.through(&theirs[i], &held, &was[x], tag, out),
+                            None => self.element(&theirs[i], &was[x], tag, out),
+                        }
                     } else {
                         self.derived(&theirs[chunk.file.clone()], &was[x], tag, out);
                     }
@@ -1857,6 +1917,13 @@ impl<'a> Merge<'a> {
             self.keep(&theirs[*i..=*i], out);
         }
     }
+}
+
+/// Whether there are as many called `name` in both lists, and the one at `x` is the same of them as
+/// the one at `y`: none came, went or moved.
+fn in_place(name: &str, was: &[Tag<'_>], x: usize, is: &[Tag<'_>], y: usize) -> bool {
+    let count = |list: &[Tag<'_>]| list.iter().filter(|tag| tag.name == name).count();
+    was[x].name == name && count(was) == count(is) && count(&was[..x]) == count(&is[..y])
 }
 
 /// What became of the children of `base` in `now`.
