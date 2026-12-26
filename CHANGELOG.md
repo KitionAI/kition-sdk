@@ -215,8 +215,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - The pages on hosting a kit say how to get its fonts: `kition kit export` writes the editor and, beside it, the
   `resources/` the kits share. They told an integrator to unpack the npm package, which has none.
 - Comments a save could not keep beside a file (another app held the document data) stay in the document when an
-  agent's call, an open or a reload finds the file changed and reads it again. They were dropped, and the next save
-  then deleted the stored ones too. A document whose comments cannot be listed is not read again, and says why.
+  agent's call, an open or a reload finds the file changed and reads it again, also when the change kept the file's
+  length and time. They were dropped, and the next save then deleted the stored ones too. A document whose comments
+  cannot be listed is not read again, and says why. When a kit does not take the comments back they are stored beside
+  the file, or held until they can be; a host that stops says which are lost. A cancelled call never stops a kit that
+  is all that has such comments.
 - An agent's `edit.undo` in a run no longer takes back another agent's edit when the steps before it changed nothing:
   it is refused as it is reached, and the run is taken back. For a file open in its editor, give the undo in a call of
   its own. `<prefix>_batch` takes no `edit.undo` or `edit.redo`.

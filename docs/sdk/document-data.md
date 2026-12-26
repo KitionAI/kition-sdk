@@ -323,9 +323,13 @@ document moves between them and an embedded editor without conversion:
   file, reads the data again before it writes; a clean reused document follows stored data that
   moved on. Every path that saves a document keeps its data: a save, idle reclaim, shutdown. A kit
   process holding data a save did not keep is not reclaimed while it cannot be kept; a kit that
-  confirms it has no `comment.list` has nothing to keep, and its process can be reclaimed. When the
-  file of a clean document whose comments are still to be kept changes on disk, they are listed
-  first and carried across the reread; when they cannot be listed, the document is not read again.
+  confirms it has no `comment.list` has nothing to keep, and its process can be reclaimed. Before a
+  kit may read the file of such a document again (an open, a reload, a change on disk), its comments
+  are listed and held by the host, and then brought into the document the kit has; when they cannot
+  be listed, the document is not read again. A document that does not take them has them stored
+  beside the file at once. When that cannot be done either, the open or reload fails and says so,
+  the host holds them, and the next open, reload or save of the file tries again; a host that stops
+  stores them or names the files whose comments are lost.
 - **Headless saves say what was not kept.** When `kition mcp` or `kition serve` saves a document
   and cannot keep its comments part (the stored part did not read or could not be brought in,
   another writer committed since the document read, the comments could not be listed, the store

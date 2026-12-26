@@ -881,15 +881,24 @@ impl GrantStore {
     /// file this session does not hold for writing.
     pub fn document_now(&self, session: &str, principal: &str, path: &str) -> Option<(String, Option<Content>)> {
         let workspace = self.workspace.clone()?;
-        let path = self.confine(path).ok()?;
-        let now = |_: &str, session: &mut Session| {
-            let held = |grant: &&mut Grant| grant.flow == Flow::Document && grant.has(Right::Write) && grant.path == path;
-            let grant = session.grants.values_mut().find(held).ok_or_else(unavailable)?;
+        self.of_document(session, principal, path, |grant| {
             let real = grant.reach(&workspace).ok_or_else(unavailable)?;
             let metadata = std::fs::metadata(&real).map_err(io)?;
             Ok(grant.known.as_ref().map_or_else(|| (version_of(&metadata), None), |known| known.now(&real, &metadata)))
-        };
-        self.with_session(session, principal, now).ok()
+        })
+    }
+
+    /// The version of the document file `path` that the kit read or its last commit wrote; `None` when it
+    /// did neither.
+    pub fn document_known(&self, session: &str, principal: &str, path: &str) -> Option<String> {
+        self.of_document(session, principal, path, |grant| Ok(grant.known.as_ref().map(|known| known.version().to_owned()))).flatten()
+    }
+
+    /// What `ask` says of the grant this session holds on the document file `path` for writing.
+    fn of_document<T>(&self, session: &str, principal: &str, path: &str, ask: impl Fn(&Grant) -> Result<T, FileError>) -> Option<T> {
+        let path = self.confine(path).ok()?;
+        let held = |grant: &&Grant| grant.flow == Flow::Document && grant.has(Right::Write) && grant.path == path;
+        self.with_session(session, principal, |_, session| ask(session.grants.values().find(held).ok_or_else(unavailable)?)).ok()
     }
 
     /// `files/list`: the folder's files its grant accepts, not recursively, each with `read`.

@@ -491,6 +491,18 @@ async fn comments_a_save_did_not_keep_survive_a_change_on_disk() {
 /// the comments nothing has stored stay in it, and are stored once they can be.
 #[tokio::test]
 async fn comments_a_save_did_not_keep_survive_every_way_a_file_is_read_again() {
+    comments_survive_a_file_of("plan, changed elsewhere", false).await;
+}
+
+/// So they do when the other program's file is as long as the one the kit has, with its time.
+#[tokio::test]
+async fn comments_a_save_did_not_keep_survive_a_file_replaced_unseen() {
+    comments_survive_a_file_of("PLAN", true).await;
+}
+
+/// Another program puts `theirs` in the file of a document with comments a save did not keep, with the
+/// file's old time when `unseen`, and the kit reads it again, each way there is.
+async fn comments_survive_a_file_of(theirs: &str, unseen: bool) {
     for way in ["call", "open", "reload"] {
         let f = Fixture::new();
         f.commit(&["Stored"]);
@@ -502,7 +514,14 @@ async fn comments_a_save_did_not_keep_survive_every_way_a_file_is_read_again() {
         let holder = kition_document_store::StoreLock::open(&f.root());
         assert!(holder.is_writer());
         assert!(f.save(&id).await.iter().any(|warning| warning.contains("another app")), "{way}");
-        std::fs::write(f.root().join(FILE), "plan, changed elsewhere").unwrap();
+        let file = f.root().join(FILE);
+        let time = std::fs::metadata(&file).unwrap().modified().unwrap();
+        // Past the tick of the file system's clock.
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        std::fs::write(&file, theirs).unwrap();
+        if unseen {
+            std::fs::File::options().write(true).open(&file).unwrap().set_modified(time).unwrap();
+        }
         match way {
             "call" => {
                 let answer = kition_kits::tools::call(&f.kits, "example_inspect", &inspect).await.expect("a kit tool");
@@ -521,9 +540,110 @@ async fn comments_a_save_did_not_keep_survive_every_way_a_file_is_read_again() {
         f.append(&id, "!").await;
         assert!(f.save(&id).await.is_empty(), "{way}");
         assert_eq!(f.stored(), ["Added", "Stored"], "{way}");
-        assert_eq!(std::fs::read_to_string(f.root().join(FILE)).unwrap(), "plan, changed elsewhere!", "{way}: the file as it is now");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{theirs}!"), "{way}: the file as it is now");
         f.kits.shutdown().await;
     }
+}
+
+/// A document with the comment `Added`, which no save kept, whose file another program changed since,
+/// and whose kit takes no comments back while the file `refuse` is there.
+async fn with_comments_refused(refuse: &Path) -> (Fixture, kition_document_store::StoreLock) {
+    std::fs::write(refuse, "").unwrap();
+    let f = Fixture::with_threads(&format!("refuse:{}", refuse.display()));
+    let id = f.open().await;
+    f.comment(&id, "Added").await;
+    let holder = kition_document_store::StoreLock::open(&f.root());
+    assert!(holder.is_writer());
+    assert!(f.save(&id).await.iter().any(|warning| warning.contains("another app")));
+    std::fs::write(f.root().join(FILE), "plan, changed elsewhere").unwrap();
+    let error = f.kits.open(Caller::Agent, FILE).await.expect_err("the comments are in no document").to_string();
+    assert!(error.contains("open or save `Plan.example` again"), "{error}");
+    (f, holder)
+}
+
+/// The kit reads the file again and does not take the comments back: they are in no document and in no
+/// store. The open says so, and they stay with the host until one of the two takes them.
+#[tokio::test]
+async fn comments_a_kit_does_not_take_back_are_kept_until_it_does() {
+    let signals = tempfile::tempdir().unwrap();
+    let refuse = signals.path().join("refuse");
+    let (f, holder) = with_comments_refused(&refuse).await;
+    std::fs::remove_file(&refuse).unwrap();
+    let id = f.open().await;
+    assert_eq!(f.held(&id).await, ["Added"]);
+    holder.release();
+    assert!(f.save(&id).await.is_empty());
+    assert_eq!(f.stored(), ["Added"]);
+    f.kits.shutdown().await;
+}
+
+#[tokio::test]
+async fn comments_a_kit_does_not_take_back_are_stored_beside_the_file() {
+    let signals = tempfile::tempdir().unwrap();
+    let refuse = signals.path().join("refuse");
+    let (f, holder) = with_comments_refused(&refuse).await;
+    holder.release();
+    f.open().await;
+    assert_eq!(f.stored(), ["Added"], "the kit does not take them still");
+    std::fs::remove_file(&refuse).unwrap();
+    f.kits.shutdown().await;
+    assert_eq!(f.stored(), ["Added"]);
+}
+
+/// A host that stops stores what is held so, or says that it is lost.
+#[tokio::test]
+async fn comments_a_kit_does_not_take_back_are_stored_or_told_when_the_host_stops() {
+    for stores in [true, false] {
+        let signals = tempfile::tempdir().unwrap();
+        let (f, holder) = with_comments_refused(&signals.path().join("refuse")).await;
+        if stores {
+            holder.release();
+        }
+        let lost = f.kits.shutdown().await;
+        assert_eq!((lost.is_empty(), f.stored() == ["Added"]), (stores, stores), "{lost:?}");
+        assert!(stores || (lost.len() == 1 && lost[0].contains("comments") && lost[0].contains(FILE)), "{lost:?}");
+    }
+}
+
+/// The comments a save did not keep are all the kit's process holds, and a call is cancelled while its
+/// first question to the kit is out: the process goes on, as it does for edits no file holds.
+#[tokio::test]
+async fn a_cancelled_call_leaves_the_comments_a_save_did_not_keep() {
+    let signals = tempfile::tempdir().unwrap();
+    let told = signals.path().join("wait");
+    let f = Fixture::with_env(&format!("KITION_KIT_MOCK_THREADS=1 KITION_KIT_MOCK_WAITS='{}'", told.display()));
+    let id = f.open().await;
+    f.comment(&id, "Added").await;
+    let holder = kition_document_store::StoreLock::open(&f.root());
+    assert!(f.save(&id).await.iter().any(|warning| warning.contains("another app")));
+
+    std::fs::write(&told, "file.list").unwrap();
+    let session = kition_kits::mcp::Session::single_message();
+    let options = kition_kits::tools::CallOptions::default();
+    let params = json!({ "name": "example_inspect", "arguments": { "path": FILE } });
+    let message = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": params });
+    let call = kition_kits::mcp::handle_in(&f.kits, &session, &message, options);
+    let cancel = async {
+        let waiting = told.with_extension("waiting");
+        for _ in 0..2000 {
+            if waiting.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(waiting.exists(), "no `file.list` came to the kit for 20 seconds");
+        let notice = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 7 } });
+        assert!(kition_kits::mcp::handle_in(&f.kits, &session, &notice, options).await.is_none());
+        std::fs::remove_file(&told).unwrap();
+    };
+    let both = async { tokio::join!(call, cancel) };
+    tokio::time::timeout(std::time::Duration::from_secs(30), both).await.expect("the cancelled call ends");
+    holder.release();
+    let id = f.open().await;
+    assert_eq!(f.held(&id).await, ["Added"]);
+    assert!(f.save(&id).await.is_empty());
+    assert_eq!(f.stored(), ["Added"]);
+    f.kits.shutdown().await;
 }
 
 /// A document whose comments a save could not keep (another app held the store) is not clean: a run

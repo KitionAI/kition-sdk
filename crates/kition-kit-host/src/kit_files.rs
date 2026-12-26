@@ -117,6 +117,12 @@ impl KitFiles {
         self.store.document_now(&self.session, &self.principal, path)
     }
 
+    /// The version of the document file `path` that the kit read or saved last
+    /// ([`GrantStore::document_known`]).
+    pub fn document_known(&self, path: &str) -> Option<String> {
+        self.store.document_known(&self.session, &self.principal, path)
+    }
+
     fn document_handle(&self, document_id: Option<&str>, file: Option<&str>) -> Result<String, RpcError> {
         match (file, document_id) {
             (Some(file), _) => Ok(file.to_owned()),
