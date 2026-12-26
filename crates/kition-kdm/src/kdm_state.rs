@@ -1054,6 +1054,11 @@ impl KdmState {
                         exact = false;
                         continue;
                     };
+                    // While others edit, an undo is one more change of the document: a time the
+                    // kit stamped stays (`KitModel` M4d, data model L5).
+                    if self.live.is_some() && crate::stamp::goes_back(&self.store, &schema, &fitted) {
+                        continue;
+                    }
                     if self.live.is_none() && !self.holds_what_it_replaces(&fitted) {
                         // Kept: reported with the value it keeps, which is what the KDM state holds.
                         match &fitted {
@@ -1573,7 +1578,7 @@ impl KdmState {
         }
         let ours: Vec<Op> = self.log.after(base).flat_map(|entry| entry.ops.forward_placed()).collect();
         let before = self.store_at(base)?;
-        Ok(crate::merge::plan(ops, &ours, &before, &self.store))
+        Ok(crate::merge::plan(ops, &ours, &before, &self.store, &self.schema))
     }
 
     /// Takes a draft's changes (made on a [`KdmState::fork`] of this KDM state) into this one as one

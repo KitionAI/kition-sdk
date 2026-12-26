@@ -6,22 +6,25 @@
 //! changed in the end (rule D2): a field written and written back is unchanged. A register or a
 //! map key both changed to different values, a text both changed, an item of a list or a node of
 //! a tree both moved or removed, and an object one side deleted while the other changed it
-//! collide; anything else merges. The draft's operations on a list or tree the document also
+//! collide; anything else merges. A bookkeeping field (`KitModel` M4d) never collides: of two
+//! times the later one stays. The draft's operations on a list or tree the document also
 //! changed are carried over the document's operations on it ([`through_with`]): list and tree
 //! operations address items by id and position, so its inserts land among the same neighbours,
 //! after the document's items at one position (rule D6).
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde_json::Value;
 
-use crate::ObjectId;
+use crate::stamp::{is_stamp, order, same_but_stamps};
 use crate::store::op::{Name, Op, TreePlace};
 use crate::store::scalar::Scalar;
 use crate::store::transform::{Tie, through_with};
 use crate::store::tree::Tree;
 use crate::store::{Field, Object, Store};
+use crate::{ObjectId, Schema};
 
 /// Where in a field a merge conflict is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,8 +98,8 @@ type FieldKey = (ObjectId, Name);
 struct Side {
     created: BTreeSet<ObjectId>,
     deleted: BTreeSet<ObjectId>,
-    /// The objects whose fields it wrote (a tree's owner when it placed or took a node with its
-    /// object).
+    /// The objects whose fields it wrote, bookkeeping aside (a tree's owner when it placed or took a
+    /// node with its object).
     written: BTreeSet<ObjectId>,
     fields: BTreeMap<FieldKey, Kind>,
     /// The keys it wrote in each map field.
@@ -118,7 +121,7 @@ fn add(sets: &mut BTreeMap<FieldKey, BTreeSet<ObjectId>>, key: &FieldKey, item: 
 }
 
 impl Side {
-    fn of(ops: &[Op]) -> Self {
+    fn of(ops: &[Op], stamp: impl Fn(&ObjectId, &str) -> bool) -> Self {
         let mut side = Self::default();
         for op in ops {
             match op {
@@ -149,7 +152,9 @@ impl Side {
                 op => {
                     let (Some(id), Some(field), Some(kind)) = (op.object(), op.field(), kind(op)) else { continue };
                     let key = (id.clone(), field.clone());
-                    side.written.insert(id.clone());
+                    if !stamp(id, field) {
+                        side.written.insert(id.clone());
+                    }
                     side.fields.entry(key.clone()).or_insert(kind);
                     match op {
                         Op::MapSet { key: name, .. } => {
@@ -256,10 +261,12 @@ fn tree_of<'a>(store: &'a Store, key: &FieldKey) -> Option<&'a Tree> {
 
 /// The draft's operations `theirs` (made on the state at version v) as they apply to `now`, the
 /// document after `ours` (its changes since v, applied in order to `before`, the state at v,
-/// each naming the positions it frees or takes); or every collision (rules D2 to D8).
-pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store) -> Result<Vec<Op>, Vec<MergeConflict>> {
-    let draft = Side::of(&theirs);
-    let doc = Side::of(ours);
+/// each naming the positions it frees or takes); or every collision (rules D2 to D8). A field
+/// `schema` declares bookkeeping collides by none of them.
+pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store, schema: &Schema) -> Result<Vec<Op>, Vec<MergeConflict>> {
+    let stamp = |id: &ObjectId, field: &str| is_stamp(now, schema, id, field) || is_stamp(before, schema, id, field);
+    let draft = Side::of(&theirs, stamp);
+    let doc = Side::of(ours, stamp);
     let mut conflicts = Vec::new();
     // D8: objects both created. The same creation (one id made with one type and the same
     // fields, in no tree) is the same change, as two KDM states that derive an object's id from
@@ -279,7 +286,7 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store) ->
         if !doc.created.contains(id) {
             continue;
         }
-        let same = made_by_doc.get(id).is_some_and(|(made, in_no_tree)| *made == &**object && *in_no_tree && trees.is_empty());
+        let same = made_by_doc.get(id).is_some_and(|(made, in_no_tree)| same_but_stamps(made, object, schema) && *in_no_tree && trees.is_empty());
         if same && now.contains(id) && !draft.deleted.contains(id) && !made_by_both.contains_key(id) {
             made_by_both.insert(id.clone(), (**object).clone());
         } else {
@@ -288,26 +295,26 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store) ->
         }
     }
     let deleted_by_doc = |id: &ObjectId| before.contains(id) && !now.contains(id);
-    // Objects both deleted: the outcome both asked for, so the draft's deletion and its writes to
-    // them do nothing.
-    let mut deleted_by_both: BTreeSet<ObjectId> = BTreeSet::new();
+    // Objects both deleted, the outcome both asked for, and objects the document deleted that the
+    // draft only stamped: the draft's deletion and its writes to them do nothing.
+    let mut stay_deleted: BTreeSet<ObjectId> = BTreeSet::new();
     for id in doc.deleted.iter().filter(|id| deleted_by_doc(id)) {
-        if draft.deleted.contains(id) {
-            deleted_by_both.insert(id.clone());
-            continue;
-        }
-        if draft.written.contains(id) || draft.placed_anywhere.contains(id) {
+        if !draft.deleted.contains(id) && (draft.written.contains(id) || draft.placed_anywhere.contains(id)) {
             conflicts.push(conflict("D8", id, None, None, "the draft changes it; the document deleted it"));
+        } else {
+            stay_deleted.insert(id.clone());
         }
     }
     for id in draft.deleted.iter().filter(|id| before.contains(id) && now.contains(id)) {
-        if before.object(id) != now.object(id) || doc.placed_anywhere.contains(id) {
+        let same = before.object(id).zip(now.object(id)).is_some_and(|(was, held)| same_but_stamps(was, held, schema));
+        if !same || doc.placed_anywhere.contains(id) {
             conflicts.push(conflict("D8", id, None, None, "the draft deleted it; the document changed it"));
         }
     }
 
-    // D3 to D7: fields both sides changed.
-    let mut drop_registers: BTreeSet<FieldKey> = BTreeSet::new();
+    // D3 to D7: fields both sides changed. A bookkeeping field collides by none of them: the
+    // draft's value stays when it is the later one, else the document's.
+    let mut drop_fields: BTreeSet<FieldKey> = BTreeSet::new();
     let mut drop_keys: BTreeSet<(FieldKey, String)> = BTreeSet::new();
     let mut carried: BTreeMap<FieldKey, Kind> = BTreeMap::new();
     for (key, kind) in &draft.fields {
@@ -326,6 +333,7 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store) ->
             None => before.field(id, field),
         };
         let held = now.field(id, field);
+        let stamped = stamp(id, field);
         match kind {
             Kind::Register => {
                 let Some(value) = last_set(&theirs, key) else { continue };
@@ -333,7 +341,15 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store) ->
                     continue;
                 }
                 if same_register(held, value) || same_register(was, value) {
-                    drop_registers.insert(key.clone());
+                    drop_fields.insert(key.clone());
+                } else if stamped {
+                    let now_v = match held {
+                        Some(Field::Value(scalar)) => scalar.to_value(),
+                        _ => Value::Null,
+                    };
+                    if order(&now_v, value) != Some(Ordering::Less) {
+                        drop_fields.insert(key.clone());
+                    }
                 } else {
                     conflicts.push(conflict("D3", id, Some(field), None, "both set it to different values"));
                 }
@@ -348,6 +364,11 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store) ->
                     let Some(value) = last_entry(&theirs, key, name) else { continue };
                     if same_entry(now_v, value) || same_entry(at_v, value) {
                         drop_keys.insert((key.clone(), name.clone()));
+                    } else if stamped {
+                        let (now_v, value) = (now_v.map_or(Value::Null, Scalar::to_value), value.unwrap_or(&Value::Null));
+                        if order(&now_v, value) != Some(Ordering::Less) {
+                            drop_keys.insert((key.clone(), name.clone()));
+                        }
                     } else {
                         conflicts.push(conflict("D4", id, Some(field), Some(MergeAt::Key(name.clone())), "both set the key to different values"));
                     }
@@ -355,7 +376,11 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store) ->
             }
             Kind::Text => {
                 if was != held {
-                    conflicts.push(conflict("D5", id, Some(field), None, "both edited the text"));
+                    if stamped {
+                        drop_fields.insert(key.clone());
+                    } else {
+                        conflicts.push(conflict("D5", id, Some(field), None, "both edited the text"));
+                    }
                 }
             }
             Kind::List | Kind::Tree => {
@@ -428,13 +453,15 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store) ->
         return Err(conflicts);
     }
 
-    let kept: Vec<Op> = if drop_registers.is_empty() && drop_keys.is_empty() && made_by_both.is_empty() {
+    let kept: Vec<Op> = if drop_fields.is_empty() && drop_keys.is_empty() && made_by_both.is_empty() {
         theirs
     } else {
         theirs
             .into_iter()
             .filter(|op| match op {
-                Op::Set { id, field, .. } => !drop_registers.contains(&(id.clone(), field.clone())),
+                Op::Set { id, field, .. } | Op::TextInsert { id, field, .. } | Op::TextDelete { id, field, .. } | Op::TextMark { id, field, .. } => {
+                    !drop_fields.contains(&(id.clone(), field.clone()))
+                }
                 Op::MapSet { id, field, key, .. } => !drop_keys.contains(&((id.clone(), field.clone()), key.clone())),
                 Op::Create { id, .. } => !made_by_both.contains_key(id),
                 _ => true,
@@ -444,10 +471,10 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store) ->
     // The draft's deletions of objects the document deleted too, and its writes to them, do
     // nothing (after the transform, which cancels the two deletions' places in a tree).
     let without_deleted = |ops: Vec<Op>| -> Vec<Op> {
-        if deleted_by_both.is_empty() {
+        if stay_deleted.is_empty() {
             return ops;
         }
-        ops.into_iter().filter(|op| !op.object().is_some_and(|id| deleted_by_both.contains(id))).collect()
+        ops.into_iter().filter(|op| !op.object().is_some_and(|id| stay_deleted.contains(id))).collect()
     };
     if carried.is_empty() {
         return Ok(without_deleted(kept));
