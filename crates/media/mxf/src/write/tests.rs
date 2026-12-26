@@ -236,20 +236,35 @@ fn package_ids_are_written() {
     assert_ne!(Umid::from_seed(b"x"), Umid::from_seed(b"y"));
 }
 
-/// The revision, and the FNV-1a hash of the file of [`build_op1a`] at that revision.
-const WRITTEN: (u32, u64) = (1, 9_592_471_316_580_600_915);
+/// The FNV-1a hash of the file of [`build_op1a`] at a revision. A revision's file is an expected
+/// result: it is never changed, other output is another revision.
+fn written_at(revision: u32) -> u64 {
+    let file = format!("{}/tests/expected/output-revision-{revision}.txt", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{file}, the hash at revision {revision}: {error}"));
+    text.trim().parse().unwrap()
+}
 
 #[test]
 fn a_file_holds_the_writers_revision_and_it_goes_up_when_the_output_changes() {
     let f = build_op1a();
     let version = utf16(env!("CARGO_PKG_VERSION"));
     assert!(!f.windows(version.len()).any(|part| part == version));
+    // the identification's VersionString: its local tag, its length and the revision
+    let revision = utf16(&OUTPUT_REVISION.to_string());
+    let field = [&[0x3C, 0x04, 0, revision.len() as u8][..], &revision].concat();
+    assert!(f.windows(field.len()).any(|part| part == field), "the identification names revision {OUTPUT_REVISION}");
+
+    let revisions: Vec<u64> = (1..=OUTPUT_REVISION).map(written_at).collect();
     let written = f.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3));
     assert_eq!(
-        (OUTPUT_REVISION, written),
-        WRITTEN,
-        "the writer writes other bytes than before for the same essence: raise OUTPUT_REVISION by one, then write the left side in WRITTEN"
+        Some(&written),
+        revisions.last(),
+        "the writer writes other bytes than at revision {OUTPUT_REVISION} for the same essence: raise OUTPUT_REVISION by one and \
+         write the left side to that revision's file, a new one; the file of an earlier revision stays as it is"
     );
+    for (i, hash) in revisions.iter().enumerate() {
+        assert!(!revisions[..i].contains(hash), "revision {} writes what an earlier one wrote", i + 1);
+    }
 }
 
 #[test]

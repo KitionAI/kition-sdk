@@ -86,8 +86,11 @@ The first picture carries an identification SEI, `kition-media-h264enc <OUTPUT_R
 `OUTPUT_REVISION` is a number of its own, not the package's version, so the same pictures and settings give the
 same bytes from one release to the next. The commit that changes those bytes (mode decisions, rate control,
 headers, the text itself) raises it by one; a faster way to the same bytes, or a change of the API, does not.
-`tests/output_revision.rs` compares three short streams with what was written at the current number and fails
-until both are written again.
+`tests/output_revision.rs` compares three short streams with the hashes kept for the current number
+(`tests/expected/output-revision-<n>.txt`). Such a file does not change once it is there: other output is a new
+number with a file of its own. What the three streams do not use, the test does not see. The hashes are those of
+Linux; a rate control other than a fixed quantiser computes with the system's `exp`, `log2` and `pow`, whose last
+digit another system may round differently.
 
 ## Limitations / not yet implemented
 
