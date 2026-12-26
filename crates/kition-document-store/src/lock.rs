@@ -203,22 +203,49 @@ impl StoreLock {
         write_atomically(&path, &bytes)
     }
 
-    /// Creates the lock file only when there is none: a hard link fails when another process made
-    /// one first.
+    /// Creates the lock file only when there is none, answering whether it is this process's: a hard
+    /// link fails when another process made one first.
     fn create_record(&self, record: &LockRecord) -> io::Result<bool> {
+        self.create_record_linking(record, |from, to| fs::hard_link(from, to))
+    }
+
+    /// [`StoreLock::create_record`], given how the file system links a file.
+    fn create_record_linking(&self, record: &LockRecord, link: impl FnOnce(&Path, &Path) -> io::Result<()>) -> io::Result<bool> {
         let path = self.path();
         assert_safe(&self.root, &path, true)?;
         let temporary = store_dir(&self.root).join(format!(".{LOCK_FILE}.{}.tmp", record.instance));
         let mut bytes = serde_json::to_vec_pretty(record).map_err(io::Error::other)?;
         bytes.push(b'\n');
         write_atomically(&temporary, &bytes)?;
-        let linked = fs::hard_link(&temporary, &path);
+        let linked = link(&temporary, &path);
         let _ = fs::remove_file(&temporary);
         match linked {
             Ok(()) => Ok(true),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
-            Err(error) => Err(error),
+            // A file system without hard links: exFAT and FAT, the usual ones of a memory card, and
+            // some network shares.
+            Err(_) => {
+                use std::io::Write as _;
+                let mut file = match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                    Ok(file) => file,
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
+                    Err(error) => return Err(error),
+                };
+                if let Err(error) = file.write_all(&bytes).and_then(|()| crate::safety::sync_file(&file)) {
+                    drop(file);
+                    let _ = fs::remove_file(&path);
+                    return Err(error);
+                }
+                self.settled(record)
+            }
         }
+    }
+
+    /// Whether the lock file is still `record`'s once a process that took it at the same time has
+    /// written its own: the last one written wins, and the other sees it here (or at its next heartbeat).
+    fn settled(&self, record: &LockRecord) -> io::Result<bool> {
+        std::thread::sleep(Duration::from_millis(50));
+        Ok(self.read_record()?.is_some_and(|after| after.instance == record.instance))
     }
 
     fn set_state(&self, next: State) -> bool {
@@ -254,14 +281,8 @@ impl StoreLock {
         let taking_over = current.as_ref().is_none_or(|record| record.instance != me.instance);
         self.write_record(&me)?;
         *self.me.lock().unwrap_or_else(PoisonError::into_inner) = me.clone();
-        if taking_over {
-            // Two processes taking over a stale lock at once: the last rename wins, and the other
-            // sees it here (or at its next heartbeat).
-            std::thread::sleep(Duration::from_millis(50));
-            let after = self.read_record()?;
-            if after.as_ref().map(|record| &record.instance) != Some(&me.instance) {
-                return Ok(State { writer: false, holder: after });
-            }
+        if taking_over && !self.settled(&me)? {
+            return Ok(State { writer: false, holder: self.read_record()? });
         }
         Ok(State { writer: true, holder: None })
     }
@@ -605,6 +626,29 @@ mod tests {
         assert!(!lock_file(&root).exists());
         assert!(first.refresh());
         assert!(first.is_writer());
+    }
+
+    /// regressions/issue-store-without-hard-links: exFAT, FAT and some network shares have none.
+    #[test]
+    fn a_folder_without_hard_links_has_one_writer() {
+        let (_temp, root) = workspace();
+        let lock = StoreLock::open(&root);
+        let me = lock.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        lock.release();
+        assert!(!lock_file(&root).exists());
+        let none = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::Unsupported));
+        assert_eq!(lock.create_record_linking(&me, none).ok(), Some(true), "the lock is made without a link");
+        let holder = |lock: &StoreLock| lock.read_record().ok().flatten().map(|record| record.instance);
+        assert_eq!(holder(&lock), Some(me.instance.clone()));
+        let other = LockRecord { instance: "other".into(), ..me.clone() };
+        assert_eq!(lock.create_record_linking(&other, none).ok(), Some(false), "one is there");
+        assert_eq!(holder(&lock), Some(me.instance));
+        let left = fs::read_dir(root.join(".kition/data"))
+            .map(|entries| entries.flatten().filter(|entry| entry.path().extension().is_some_and(|end| end == "tmp")).count());
+        assert_eq!(left.ok(), Some(0), "no temporary file stays");
+        // The process that made it so holds the lock.
+        lock.refresh();
+        assert!(lock.is_writer());
     }
 
     #[test]

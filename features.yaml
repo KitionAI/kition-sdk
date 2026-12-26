@@ -2789,6 +2789,7 @@ features:
       - regressions/issue-write-after-rebinding
       - regressions/issue-pictures-kept-one-by-one
       - sdk.host.document-store/older-store
+      - regressions/issue-store-without-hard-links
     since: "2026-12-18"
   - id: sdk.host.comments-part
     title: "A document's comments part (comments.json, kition-comments/1: the threads as comment.list reads them, with mentions) is checked by one reader in Rust and TypeScript, written with the KDM state in one commit by every host (the document store, kition gateway, the embed's storage.documentData, the dev host), and reconciled into the document on opening: a home part makes the threads its own, a mirror part only gives back user ids"

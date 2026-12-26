@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-store-without-hard-links
+feature: sdk.host.document-store
+intent: >-
+  A workspace on a file system without hard links (exFAT or FAT, as a memory card has, and some
+  network shares) has one writer of its document data like any other: the lock file is made without
+  a link, and only when there is none.
+layer: gate
+dimension: platform
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-document-store, filter: lock::tests::a_folder_without_hard_links_has_one_writer }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"
