@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-run-reads-document-three-times
+feature: sdk.agent.headless-runs
+intent: >-
+  A version of a document is read whole once: a write reads the version it made, a call that only
+  reads reads nothing again, and a file read again from the disk is read again. A document of
+  12,000 objects was read three times for each command, two seconds of every call.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "requests of a run on a film project of 12,664 objects", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: headless_runs, filter: a_document_is_read_whole_once_a_version }
+  - cargo-test: { package: kition-kits, filter: a_read_is_answered_for_its_version_alone_and_the_oldest_go_first }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 600
+since: "2026-12-26"

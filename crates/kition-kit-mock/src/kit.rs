@@ -305,6 +305,18 @@ fn file_text(text: &str, current: usize) -> String {
 /// next the one after; this makes that order certain.
 static REREAD_LATE: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_REREAD").is_ok_and(|value| value.trim() == "late"));
 
+/// Adds a line to the file `KITION_KIT_MOCK_REQUESTS` names for each request: its method, and
+/// `model.batch objects` for a batch that lists every object, for tests that count what a host asks.
+fn note_request(method: &str, params: &Value) {
+    use std::io::Write as _;
+    static REQUESTS: LazyLock<Option<std::ffi::OsString>> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_REQUESTS"));
+    let Some(file) = REQUESTS.as_ref() else { return };
+    let whole = if method == "model.batch" && params["objects"] == true { " objects" } else { "" };
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = writeln!(file, "{method}{whole}");
+    }
+}
+
 /// Whether the kit answers `context.*` (`KITION_KIT_MOCK_CONTEXT=none` stands in for a kit
 /// without the editor-state hooks: the requests are not found, and its commands still declare
 /// what they read).
@@ -880,6 +892,7 @@ impl Kit {
     fn handle_request(&self, connection: &mut Connection, request: Request) -> Step {
         let mut step = Step::default();
         let params = request.params.unwrap_or_else(|| json!({}));
+        note_request(&request.method, &params);
         let late = {
             let mut late = self.late.lock().unwrap_or_else(PoisonError::into_inner);
             if late.as_ref().is_some_and(|(_, armed)| *armed) { late.take() } else { None }
