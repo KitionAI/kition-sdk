@@ -72,7 +72,7 @@ struct List {
 
 fn schema() -> Arc<Schema> {
     let text = format!(
-        r#"{{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "List", "types": {{ "List": {{ "fields": {{ "title": {{ "kind": "string" }} }} }}, "Item": {{ "fields": {{ "title": {{ "kind": "string" }} }} }}, "CommentThread": {COMMENT_THREAD_TYPE_DESCRIBED_JSON}, "Comment": {COMMENT_TYPE_JSON} }} }}"#
+        r#"{{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "List", "types": {{ "List": {{ "fields": {{}} }}, "Item": {{ "fields": {{}} }}, "CommentThread": {COMMENT_THREAD_TYPE_DESCRIBED_JSON}, "Comment": {COMMENT_TYPE_JSON} }} }}"#
     );
     Arc::new(Schema::parse(&text).unwrap())
 }

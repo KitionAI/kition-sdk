@@ -53,8 +53,8 @@ impl KitModel for Shopping {
             def
         };
         let schema = json!({ "kdm": 1, "kit": "kit.shopping", "schemaVersion": 1, "root": "List", "types": {
-            "List": { "fields": { "title": { "kind": "string" } } },
-            "Item": { "fields": { "title": { "kind": "string" } } },
+            "List": { "fields": {} },
+            "Item": { "fields": {} },
             "CommentThread": typed(COMMENT_THREAD_TYPE_JSON, COMMENT_THREAD_TOOL_ID_JSON),
             "Comment": typed(COMMENT_TYPE_JSON, COMMENT_TOOL_ID_JSON)
         } });
