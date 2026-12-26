@@ -639,9 +639,14 @@ fn inside(path: &Path) -> Option<PathBuf> {
 
 /// Unpacks the `.tar.gz` `archive` into `to`: plain files and folders only, each inside `to`.
 pub fn unpack(archive: &Path, to: &Path) -> Result<(), String> {
+    unpack_within(archive, to, UNPACKED_LIMIT)
+}
+
+/// [`unpack`], of at most `limit` bytes: the ones written are counted, whatever sizes the archive claims.
+fn unpack_within(archive: &Path, to: &Path, limit: u64) -> Result<(), String> {
     let file = std::fs::File::open(archive).map_err(|error| error.to_string())?;
     let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
-    let mut total: u64 = 0;
+    let mut left = limit;
     for entry in tar.entries().map_err(|error| format!("not a .tar.gz archive: {error}"))? {
         let mut entry = entry.map_err(|error| format!("not a .tar.gz archive: {error}"))?;
         let raw = entry.path().map_err(|error| format!("an entry's path is unreadable: {error}"))?.into_owned();
@@ -655,16 +660,17 @@ pub fn unpack(archive: &Path, to: &Path) -> Result<(), String> {
         match entry.header().entry_type() {
             tar::EntryType::Directory => std::fs::create_dir_all(&target).map_err(|error| error.to_string())?,
             tar::EntryType::Regular | tar::EntryType::Continuous => {
-                total += entry.header().size().unwrap_or(0);
-                if total > UNPACKED_LIMIT {
-                    return Err(format!("it unpacks to more than {UNPACKED_LIMIT} bytes"));
+                let over = || format!("it unpacks to more than {limit} bytes");
+                if entry.size() > left {
+                    return Err(over());
                 }
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
                 }
                 let mut out = std::fs::File::create(&target).map_err(|error| error.to_string())?;
-                std::io::copy(&mut (&mut entry).take(UNPACKED_LIMIT), &mut out)
+                let written = std::io::copy(&mut (&mut entry).take(left.saturating_add(1)), &mut out)
                     .map_err(|error| format!("unpacking `{}` failed: {error}", relative.display()))?;
+                left = left.checked_sub(written).ok_or_else(over)?;
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
@@ -798,5 +804,46 @@ mod tests {
         assert_eq!(inside(Path::new("../x")), None);
         assert_eq!(inside(Path::new("a/../../x")), None);
         assert_eq!(inside(Path::new("/etc/passwd")), None);
+    }
+
+    /// regressions/issue-unpacked-size: a file whose real size stands in a PAX record counts with that
+    /// size, not with the 0 of its plain header.
+    #[test]
+    fn an_archive_unpacks_to_no_more_than_the_limit() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        // Three files of 1000 bytes. The archive is written block by block, as the `tar` crate writes no
+        // header that says another size than what follows it.
+        let packed = |in_pax: bool| {
+            let mut out = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            let mut entry = |path: &str, kind: tar::EntryType, size: u64, content: &[u8]| {
+                let mut header = tar::Header::new_ustar();
+                header.set_path(path).unwrap();
+                header.set_entry_type(kind);
+                header.set_mode(0o644);
+                header.set_size(size);
+                header.set_cksum();
+                out.write_all(header.as_bytes()).unwrap();
+                out.write_all(content).unwrap();
+                out.write_all(&vec![0; content.len().next_multiple_of(512) - content.len()]).unwrap();
+            };
+            for file in ["package/a", "package/b", "package/c"] {
+                if in_pax {
+                    entry("pax", tar::EntryType::XHeader, 13, b"13 size=1000\n");
+                }
+                entry(file, tar::EntryType::Regular, if in_pax { 0 } else { 1000 }, &[b'x'; 1000]);
+            }
+            out.write_all(&[0; 1024]).unwrap();
+            let path = dir.path().join("kit.tgz");
+            std::fs::write(&path, out.finish().unwrap()).unwrap();
+            path
+        };
+        for in_pax in [false, true] {
+            let archive = packed(in_pax);
+            let to = dir.path().join(format!("unpacked-{in_pax}"));
+            unpack_within(&archive, &to, 3000).unwrap();
+            assert_eq!(std::fs::read(to.join("package/c")).unwrap().len(), 1000, "sizes in PAX records: {in_pax}");
+            assert_eq!(unpack_within(&archive, &to, 2999), Err("it unpacks to more than 2999 bytes".to_owned()), "sizes in PAX records: {in_pax}");
+        }
     }
 }

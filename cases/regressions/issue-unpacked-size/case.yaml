@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-unpacked-size
+feature: sdk.cli.kit-store
+intent: >-
+  A kit's archive unpacks to no more than the limit by the bytes that are written: a file whose size
+  stands in a PAX record, with 0 in its plain header, counts with its real size.
+layer: gate
+dimension: security
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-cli, filter: store::tests::an_archive_unpacks_to_no_more_than_the_limit }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

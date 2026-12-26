@@ -2651,6 +2651,7 @@ features:
       - sdk.cli.kit-store/on-demand
       - sdk.cli.kit-store/in-use
       - regressions/issue-skill-kit-missing
+      - regressions/issue-unpacked-size
     since: "2026-11-17"
   - id: sdk.cli.media-frame
     title: Extract a single frame at source resolution or an explicit width
