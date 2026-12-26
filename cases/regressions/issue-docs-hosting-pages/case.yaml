@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-docs-hosting-pages
+feature: sdk.docs.cli-commands
+intent: >-
+  Every page that takes an integrator through hosting an editor writes it with kition kit export
+  and names the resources folder beside it, the folder trees are the ones the command writes, no
+  page says the npm package has the fonts, and the sentences on kit upgrade say what it does to a
+  pinned kit. The pages told to unpack the npm package, which has had no fonts since
+  0.2.2026122601, and no test read them.
+layer: gate
+source: { kind: synthetic, from: tools/docs-hosting.test.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/docs-hosting.test.mjs] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60
