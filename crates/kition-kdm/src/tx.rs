@@ -191,6 +191,24 @@ impl<'a> Tx<'a> {
         Ok(())
     }
 
+    /// Sets a bookkeeping register (`KitModel` M4d), such as the time of an object's last change,
+    /// unless the object holds a later one: a write made by a slower clock than the last one's
+    /// never takes the time back. Dates in UTC (M29) and numbers have an order; any other value is
+    /// written as [`Tx::set`] does. Answers whether it wrote. A field the schema does not declare
+    /// `bookkeeping` is refused ([`KdmError::InvalidValue`]).
+    pub fn stamp(&mut self, id: &ObjectId, field: &str, value: Value) -> Result<bool> {
+        let (ty, name, def) = self.field(id, field)?;
+        if !def.bookkeeping {
+            return Err(KdmError::InvalidValue { ty: ty.to_owned(), field: name.to_owned(), reason: "is not declared `bookkeeping`: set it".into() });
+        }
+        let held = self.get(id, field)?;
+        if held == value || crate::stamp::order(&value, &held) == Some(std::cmp::Ordering::Less) {
+            return Ok(false);
+        }
+        self.set(id, field, value)?;
+        Ok(true)
+    }
+
     /// Replaces the characters of text field `field` with `text`: deletes the run between the
     /// start and the end the two share and inserts the new run there (counted in Unicode scalar
     /// values). Characters that replace others take the marks of the first character they

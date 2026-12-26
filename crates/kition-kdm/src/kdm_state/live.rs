@@ -1,6 +1,7 @@
 //! Ordered batches and the local suffix that follows the last agreed version.
 
 use super::*;
+use crate::stamp::goes_back;
 use crate::store::transform::live_pair;
 
 #[derive(Clone, Copy)]
@@ -168,7 +169,8 @@ impl KdmState {
                 {
                     continue;
                 }
-                if let Some(op) = next.store.fit(op) {
+                // A stamp a slower clock gave stays out where the agreed one is later (rule L5).
+                if let Some(op) = next.store.fit(op).filter(|op| !goes_back(&next.store, &next.schema, op)) {
                     let property = authored.is_some() && matches!(op, Op::Set { .. } | Op::MapSet { .. } | Op::TextMark { .. });
                     let personal_write = property.then(|| op.clone());
                     let logged = next.store.apply_checked(op, &next.schema)?;

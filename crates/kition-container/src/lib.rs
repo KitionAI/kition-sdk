@@ -14,6 +14,11 @@
 //! same parts are the same bytes. This crate knows bytes only: what `content.json` holds is the
 //! KDM's business.
 //!
+//! A self-contained file carries copies of assets, as entries `assets/<sha256>` (asset standard,
+//! K3). A recording or a mesh is far larger than the document, so a save does not compress it
+//! again: [`Format::write_over`] is given the file as it is now and takes the packed bytes of the
+//! assets it holds from there.
+//!
 //! The reader refuses, opening nothing and never panicking: a first entry that is not a stored
 //! `mimetype` holding the format's media type, or a `meta.json` that names another format
 //! ([`ContainerError::NotOurs`]); a missing `meta.json` or `content.json`, an entry name with
@@ -44,8 +49,9 @@
 //! ```
 //!
 //! What stays in a kit: checks of its own on top of these (refusing an earlier layout it no longer
-//! reads, refusing entries it reserves), saving a file to disk (atomic replacement, autosave), and
-//! whatever its `content.json` holds.
+//! reads, refusing entries it reserves), saving a file to disk (atomic replacement, autosave),
+//! keeping the bytes [`Format::write_over`] takes the assets from, and whatever its `content.json`
+//! holds.
 
 use std::collections::HashSet;
 use std::io::{Cursor, Read, Write};
@@ -69,6 +75,9 @@ pub const MIMETYPE: &str = "mimetype";
 pub const META: &str = "meta.json";
 /// The content's entry.
 pub const CONTENT: &str = "content.json";
+/// The folder of the assets a self-contained file carries, each named by its SHA-256 (asset
+/// standard, K3).
+pub const ASSETS: &str = "assets/";
 /// The DEFLATE level of `content.json`: fixed, so the same content is the same bytes for one build.
 const CONTENT_LEVEL: i64 = 6;
 
@@ -269,6 +278,16 @@ impl Format {
     /// ([`MAX_ENTRY_BYTES`], [`MAX_TOTAL_BYTES`], and the 65,534 entries that need no ZIP64) or two
     /// under one name are an error: the file would not open again.
     pub fn write(&self, container: &Container) -> Result<Vec<u8>, ContainerError> {
+        self.write_over(container, &[])
+    }
+
+    /// [`Format::write`], for a document whose file is `previous` now: the bytes it was read from
+    /// or last saved to. An asset ([`ASSETS`]) that file holds is carried over as it is packed
+    /// there and not compressed again: the recordings, pictures and meshes that did not change cost a
+    /// save one copy. The parts of a file this crate wrote come out as
+    /// [`Format::write`] writes them, byte for byte. A `previous` that is not a readable ZIP
+    /// carries nothing over.
+    pub fn write_over(&self, container: &Container, previous: &[u8]) -> Result<Vec<u8>, ContainerError> {
         let io = |error: std::io::Error| damaged(error.to_string());
         let zip_io = |error: zip::result::ZipError| damaged(error.to_string());
         let mut meta = container.meta.clone();
@@ -283,9 +302,9 @@ impl Format {
         let mut out = Cursor::new(Vec::new());
         {
             let mut zip = zip::ZipWriter::new(&mut out);
-            // The fixed date whatever features the zip crate is built with: the same parts are
-            // the same bytes.
-            let fixed = zip::write::SimpleFileOptions::default().last_modified_time(zip::DateTime::default());
+            // The fixed date and system whatever features and target the zip crate is built with:
+            // the same parts are the same bytes.
+            let fixed = zip::write::SimpleFileOptions::default().last_modified_time(zip::DateTime::default()).system(zip::System::Unix);
             let stored = fixed.compression_method(zip::CompressionMethod::Stored);
             let deflate = fixed.compression_method(zip::CompressionMethod::Deflated);
             zip.start_file(MIMETYPE, stored).map_err(zip_io)?;
@@ -294,7 +313,14 @@ impl Format {
             zip.write_all(&json).map_err(io)?;
             zip.start_file(CONTENT, deflate.compression_level(Some(CONTENT_LEVEL))).map_err(zip_io)?;
             zip.write_all(&container.content).map_err(io)?;
+            let mut held = zip::ZipArchive::new(Cursor::new(previous)).ok();
             for (name, bytes) in extra {
+                if let Some(entry) = held.as_mut().and_then(|held| held_asset(held, previous, name, bytes)) {
+                    zip.raw_copy_file_touch(entry, zip::DateTime::default(), Some(ENTRY_MODE)).map_err(zip_io)?;
+                    continue;
+                }
+                #[cfg(test)]
+                tests::COMPRESSED.with_borrow_mut(|names| names.push(name.clone()));
                 zip.start_file(name.as_str(), deflate).map_err(zip_io)?;
                 zip.write_all(bytes).map_err(io)?;
             }
@@ -302,6 +328,34 @@ impl Format {
         }
         Ok(out.into_inner())
     }
+}
+
+/// The permissions every entry has, which are the ZIP writer's own for a file.
+const ENTRY_MODE: u32 = 0o644;
+
+/// The entry of `held` (the archive `previous`) that holds the asset `name` with the content
+/// `bytes`, to be written as it is packed there. None when `name` is no asset, when the archive has
+/// other content under that name (a damaged copy, whole again now), or when the entry is not one
+/// this crate would write (packed another way, encrypted, with data of another writer).
+fn held_asset<'a, 'b>(
+    held: &'a mut zip::ZipArchive<Cursor<&'b [u8]>>,
+    previous: &'b [u8],
+    name: &str,
+    bytes: &[u8],
+) -> Option<zip::read::ZipFile<'a, Cursor<&'b [u8]>>> {
+    name.strip_prefix(ASSETS)?;
+    let index = held.index_for_name_raw(name.as_bytes())?;
+    let entry = held.by_index_raw(index).ok()?;
+    let packed = matches!(entry.compression(), zip::CompressionMethod::Deflated | zip::CompressionMethod::Stored);
+    let plain =
+        !entry.encrypted() && entry.system() == zip::System::Unix && entry.comment_raw().is_empty() && entry.extra_data_fields().next().is_none();
+    if !packed || !plain || entry.size() != bytes.len() as u64 {
+        return None;
+    }
+    // Every packed byte is there: a copy does not check it.
+    let start = usize::try_from(entry.data_start()?).ok()?;
+    previous.get(start..start.checked_add(usize::try_from(entry.compressed_size()).ok()?)?)?;
+    (entry.crc32() == crc32fast::hash(bytes)).then_some(entry)
 }
 
 /// Whether the archive uses ZIP64: a ZIP64 end of central directory locator, sizes or offsets

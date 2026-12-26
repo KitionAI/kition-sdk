@@ -29,6 +29,18 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   own, about four seconds for a document of 350 small pictures.
 - The time fields of a kit's object model are worked out once for a description. Every call worked them out twice,
   about 150 ms of each call on Doc.
+- An exported H.264 or MXF movie no longer holds the SDK's version, so the same document gives the same movie from
+  one release to the next. The encoder and the writer name themselves with a number of their own, `OUTPUT_REVISION`,
+  which goes up when what they write changes.
+- A draft merges after a person changed another field of the same object, where the kit stamps the object's last
+  change (`updatedAt`): the later time stays. The two times refused the whole draft. While several people edit, a
+  slow clock or an undo no longer takes such a time back, and `Tx::stamp` writes one unless the object holds a later.
+- A kit's file that carries its recordings, pictures or meshes itself can be saved without compressing them again:
+  `kition-container`'s `Format::write_over` takes the packed bytes from the file as it is now. A song with 104 MB of
+  recordings took over four seconds for each change. A file written on Windows is the same bytes as elsewhere.
+- The beats of music (Film's beats and remix, the `beats` of `kition media dsp`) are on the kick where the notes
+  between two beats have more overtones; they were half a beat off. A held tone or chord has no beat; it had one of
+  about 70 to 130 beats a minute.
 
 ## 0.2.2026122615
 

@@ -35,6 +35,16 @@ a `kmus` chunk, which holds the piece's `kdm.MusicMap` exactly:
 without reading the sound, and takes a file whose chunk is damaged or of another format as a
 recording without music.
 
+## What a file says of its writer
+
+An encoder or a container writer that names itself in what it writes adds a number of its own,
+`OUTPUT_REVISION`, never the package's version: the same input and settings then give the same
+bytes from one release to the next. The commit that changes those bytes raises the number by one;
+a release, a faster way to the same bytes or a change of the API does not. A test of the crate
+holds the number with a hash of what is written at it. `h264enc` and `mxf` have one; `matroska`
+writes a name alone and the other crates write none. `tools/media-output.test.mjs` finds a crate
+that reads its package's version.
+
 Pin all SDK dependencies to the same commit. Each Rust type then has one definition throughout
 the dependency graph.
 
@@ -46,4 +56,6 @@ Run `cargo check -p 'kition-media-*' --all-targets` or select a single package w
 
 The Rust runtime works without the FFmpeg executable. Some tests use FFmpeg and ffprobe
 to create fixtures and compare decoded samples. The shared test helpers accept
-`KITION_MEDIA_FFMPEG`, `KITION_MEDIA_FFPROBE` and `KITION_MEDIA_FIXTURES_DIR`.
+`KITION_MEDIA_FFMPEG`, `KITION_MEDIA_FFPROBE` and `KITION_MEDIA_FIXTURES_DIR`. Without the
+tools such a test prints `SKIPPED` and passes; with `KITION_MEDIA_REQUIRE_ORACLES=1` it fails.
+CI installs FFmpeg for the tests of `kition-media-isobmff` alone, with that variable set.

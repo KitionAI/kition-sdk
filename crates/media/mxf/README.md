@@ -110,7 +110,9 @@ w.finish()?;
   access, `0xC0` AVC IDR with its parameter sets, `0x22` P, `0x33` B) and temporal offsets from the
   display positions (`TO[d] = stored(d) − d`); a delta entry and a slice per sound element. Split
   into segments of at most ~60 KB (the entry array is a 2-byte-length local set item).
-- **Metadata.** Preface, identification (company / product / version / modification date),
+- **Metadata.** Preface, identification (company / product / version / modification date; the version is
+  `OUTPUT_REVISION` where the caller names none, a number that goes up when the writer's output changes and never
+  the package's version),
   content storage, essence container data (BodySID 1, IndexSID 2), material and file packages
   (`PackageIds`: UMIDs and names) with a timecode track (start, rounded base, drop frame) and one
   timeline track per essence (source clip → file package track; track numbers = element keys),

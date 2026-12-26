@@ -144,7 +144,8 @@ Pure functions for audio mixing auto-ducking:
 ## Beats (`remix`)
 
 `detect(channels, sample_rate)` gives the beats, the tempo and how clear they are, or an error where nothing
-repeats, as in speech.
+repeats, as in speech, or nothing starts, as in a held tone or chord. The beats are where the lows are: when a kick or
+a bass sounds halfway between the loudest onsets and not on them, the beats are there.
 
 ## Audio synchronisation (`sync`)
 
