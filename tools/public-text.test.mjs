@@ -5,8 +5,8 @@ import { expect, it } from 'vitest'
 const repo = fileURLToPath(new URL('..', import.meta.url))
 /** A repository nobody outside can open, so nothing here may send a reader to it (written in two parts: this file is searched too). */
 const PRIVATE = ['kition', 'plan'].join('-')
-/** Other makers' products, which the source and the platform's rules do not name as what they follow. */
-const PRODUCTS = ['WPS', 'egui', 'Figma', 'Google (Docs|Sheets|Slides)'].join('|')
+/** Other makers' products, which the source and the platform's rules do not name as what they follow (in parts, as above). */
+const PRODUCTS = [['W', 'PS'], ['e', 'gui'], ['Fig', 'ma'], ['Goo', 'gle (Docs|Sheets|Slides)']].map((parts) => parts.join('')).join('|')
 
 /** The lines `git grep` finds, tracked or not. */
 function lines(...args) {
