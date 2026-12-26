@@ -17,7 +17,7 @@
 //                   or `unit` case has a step that runs a test
 //   cargo-test      { package, test?, filter? }: the package is in the workspace (not under target/,
 //                   vendor/ or node_modules/); the test target is tests/<test>.rs, tests/<test>/main.rs
-//                   or a [[test]] path; the filter is a substring of a test's full path, collected
+//                   or a [[test]] path that is a file; the filter is a substring of a test's full path, collected
 //                   through `mod x;`, #[path], include! and test-making macros (#[test],
 //                   #[tokio::test], #[rstest], #[test_case], #[wasm_bindgen_test]); without a test
 //                   target, of a unit test under src/ or a test of any integration target. A filter
@@ -152,11 +152,12 @@ class Repo {
     }
   }
 
+  /** A file's text; null when the repository does not have it (see `listed`) or it cannot be read. */
   text(rel) {
     if (!this.texts.has(rel)) {
       let text = null
       try {
-        text = fs.readFileSync(path.join(this.dir, rel), 'utf8')
+        if (this.isFile(rel)) text = fs.readFileSync(path.join(this.dir, rel), 'utf8')
       } catch {
         text = null
       }
@@ -413,7 +414,12 @@ function cargoPackages(repo) {
     for (const block of toml.matchAll(/^\[\[test\]\]([\s\S]*?)(?=^\[|(?![\s\S]))/gm)) {
       const testName = /name\s*=\s*"([^"]+)"/.exec(block[1])?.[1]
       const testPath = /path\s*=\s*"([^"]+)"/.exec(block[1])?.[1]
-      if (testName) targets.set(testName, testPath ? repo.rel(dir, testPath) : inDir(`tests/${testName}.rs`))
+      if (!testName) continue
+      // A declared target counts when its file is there; without a path cargo looks in the two usual places.
+      const places = testPath ? [repo.rel(dir, testPath)] : [inDir(`tests/${testName}.rs`), inDir(`tests/${testName}/main.rs`)]
+      const place = places.find((candidate) => repo.isFile(candidate))
+      if (place) targets.set(testName, place)
+      else targets.delete(testName)
     }
     const srcPrefix = `${inDir('src')}/`
     const src = repo.files.filter((candidate) => candidate.startsWith(srcPrefix) && candidate.endsWith('.rs'))
