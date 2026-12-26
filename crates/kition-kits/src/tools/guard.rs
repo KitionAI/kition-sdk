@@ -3527,26 +3527,70 @@ async fn holds_nothing(kits: &KitManager, view: Reader<'_>, premises: &Premises,
     true
 }
 
-/// The objects that existed before a step and that it changed (its plan's change set `after`,
-/// beside the earlier steps' `before`): deleted, moved, or changed in a field that is no list of
-/// objects (a list's change is told by its objects). Objects the run created are left out.
+/// Only complete edits can establish that a field stayed the same across two plans.
+/// A list's changes are told by its objects, and issuing an identity touches no content.
+fn content_edits<'a>(described: &Described, item: &'a Value) -> Option<BTreeMap<&'a str, &'a Value>> {
+    let ty = item["type"].as_str().unwrap_or_default();
+    let fields: BTreeSet<_> = item["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|field| !described.holds_objects(ty, field) && !described.writers_own_entry(ty, field) && !described.issued_identity(ty, field, item))
+        .collect();
+    let mut edits = BTreeMap::new();
+    for edit in item["edits"].as_array().into_iter().flatten() {
+        let field = edit["field"].as_str()?;
+        if !fields.contains(field) {
+            continue;
+        }
+        edit.get("before")?;
+        let after = edit.get("after")?;
+        // Equal excerpts or blob sizes need not represent equal values.
+        if let Some(value) = after.as_object()
+            && ((value.len() == 1 && value.contains_key("size")) || (value.contains_key("excerpt") && value.contains_key("length")))
+        {
+            return None;
+        }
+        if edits.insert(field, edit).is_some() {
+            return None;
+        }
+    }
+    (edits.len() == fields.len()).then_some(edits)
+}
+
+/// Existing objects whose content or position the step changed. The plan groups all
+/// edits since the start of the run by object. Compare both sides because restoring
+/// a field to its original value removes its edit from the cumulative change set.
 fn unheld_changes(described: &Described, before: &Value, after: &Value) -> Vec<String> {
     let created: BTreeSet<&str> = after["created"].as_array().into_iter().flatten().filter_map(|item| item["id"].as_str()).collect();
     let mut touched = BTreeSet::new();
-    for list in ["changed", "moved", "deleted"] {
+    let mut changed = BTreeMap::new();
+    for (side, plan) in [before, after].into_iter().enumerate() {
+        for item in plan["changed"].as_array().into_iter().flatten() {
+            let Some(id) = item["id"].as_str().filter(|id| !created.contains(id)) else { continue };
+            let ty = item["type"].as_str().unwrap_or_default();
+            let slot = &mut changed.entry((id, ty)).or_insert([&Value::Null; 2])[side];
+            if !slot.is_null() {
+                touched.insert(id.to_owned());
+            }
+            *slot = item;
+        }
+    }
+    for ((id, _), [old, new]) in changed {
+        if old == new {
+            continue;
+        }
+        let same = content_edits(described, old).is_some_and(|edits| content_edits(described, new) == Some(edits));
+        if !same {
+            touched.insert(id.to_owned());
+        }
+    }
+    for list in ["moved", "deleted"] {
         for item in after[list].as_array().into_iter().flatten() {
             let Some(id) = item["id"].as_str().filter(|id| !created.contains(id)) else { continue };
             if before[list].as_array().is_some_and(|earlier| earlier.contains(item)) {
                 continue;
-            }
-            if list == "changed" {
-                let ty = item["type"].as_str().unwrap_or_default();
-                let content = item["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field| {
-                    !described.holds_objects(ty, field) && !described.writers_own_entry(ty, field) && !described.issued_identity(ty, field, item)
-                });
-                if !content {
-                    continue;
-                }
             }
             touched.insert(id.to_owned());
         }
