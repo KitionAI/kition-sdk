@@ -3,7 +3,7 @@
 //! connection, the answers to the kit's own requests (`storage.*`, section 5.1).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -138,7 +138,20 @@ async fn cancel_on(shared: &Shared, id: RequestId) {
 struct Shared {
     writer: tokio::sync::Mutex<BoxWriter>,
     pending: Pending,
+    /// The kit granted `answer.parts` on this connection.
+    in_parts: AtomicBool,
+    limits: PartLimits,
 }
+
+/// The most bytes of an answer that comes in parts (protocol section 4). What a kit sends beyond
+/// them is not kept: a faulty one would take the host's memory while its request waits.
+#[derive(Clone, Copy)]
+struct PartLimits {
+    part: usize,
+    whole: usize,
+}
+
+const PART_LIMITS: PartLimits = PartLimits { part: answer_parts::MAX_PART_BYTES, whole: answer_parts::MAX_ANSWER_BYTES };
 
 /// One connection to a kit.
 pub struct KitClient {
@@ -158,7 +171,16 @@ impl KitClient {
     /// [`KitClient::new`] for the host connection: `service` answers the kit's requests, each on
     /// a blocking thread, while the connection goes on reading.
     pub fn serving(reader: BoxReader, writer: BoxWriter, service: Option<Arc<dyn HostService>>) -> Self {
-        let shared = Arc::new(Shared { writer: tokio::sync::Mutex::new(writer), pending: Mutex::new(HashMap::new()) });
+        Self::within(reader, writer, service, PART_LIMITS)
+    }
+
+    fn within(reader: BoxReader, writer: BoxWriter, service: Option<Arc<dyn HostService>>, limits: PartLimits) -> Self {
+        let shared = Arc::new(Shared {
+            writer: tokio::sync::Mutex::new(writer),
+            pending: Mutex::new(HashMap::new()),
+            in_parts: AtomicBool::new(false),
+            limits,
+        });
         let (notify_tx, notify_rx) = mpsc::unbounded_channel();
         let (closed_tx, closed_rx) = watch::channel(false);
         tokio::spawn(read_loop(reader, Arc::clone(&shared), notify_tx, closed_tx, service));
@@ -260,6 +282,7 @@ impl KitClient {
             asking.features.push(ANSWER_PARTS_FEATURE.to_owned());
         }
         let mut result = self.call::<Initialize>(&asking).await?;
+        self.shared.in_parts.store(result.capabilities.features.iter().any(own), Ordering::Relaxed);
         if !params.features.iter().any(own) {
             result.capabilities.features.retain(|feature| !own(feature));
         }
@@ -312,18 +335,40 @@ fn answer(shared: &Arc<Shared>, service: Option<&Arc<dyn HostService>>, request:
     });
 }
 
-/// Keeps `part` with the request it answers, which is answered with the last one. A part of an
-/// answer nobody waits for any more is dropped.
+/// Keeps `part` with the request it answers, which is answered with the last one, or fails with
+/// the first that is not taken ([`refused`]) and lets go of the others. A part of an answer nobody
+/// waits for any more is dropped.
 fn take_part(shared: &Shared, part: &AnswerPartParams) {
     let mut pending = shared.pending.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(waiting) = pending.get_mut(&part.id) else { return };
-    waiting.parts.push_str(&part.text);
-    if !part.done {
-        return;
+    let refused = refused(shared, part, waiting.parts.len());
+    if refused.is_none() {
+        waiting.parts.push_str(&part.text);
+        if !part.done {
+            return;
+        }
     }
     let Some(waiting) = pending.remove(&part.id) else { return };
     drop(pending);
-    let _ = waiting.answer.send(answer_parts::read(&part.id, &waiting.parts));
+    let _ = waiting.answer.send(refused.map_or_else(|| answer_parts::read(&part.id, &waiting.parts), Err));
+}
+
+/// Why `part` is not taken when `before` bytes of its answer are here.
+fn refused(shared: &Shared, part: &AnswerPartParams, before: usize) -> Option<RpcError> {
+    let PartLimits { part: most, whole } = shared.limits;
+    let length = part.text.len();
+    let why = if !shared.in_parts.load(Ordering::Relaxed) {
+        "the kit answered in parts on a connection without `answer.parts`".to_owned()
+    } else if length > most {
+        format!("the kit sent {length} bytes of its answer in one part, which holds {most}")
+    } else if before.saturating_add(length) > whole {
+        format!(
+            "the kit's answer is longer than {whole} bytes, the most in parts: a kit hands a larger file over as its command's `outputs` (file.takeOutput)"
+        )
+    } else {
+        return None;
+    };
+    Some(RpcError::internal(why))
 }
 
 async fn read_loop(
@@ -390,10 +435,54 @@ mod control_tests {
     type PeerWriter = tokio::io::WriteHalf<tokio::io::DuplexStream>;
 
     fn pair() -> (Arc<KitClient>, PeerReader, PeerWriter) {
+        pair_within(PART_LIMITS)
+    }
+
+    fn pair_within(limits: PartLimits) -> (Arc<KitClient>, PeerReader, PeerWriter) {
         let (client, peer) = tokio::io::duplex(8192);
         let (reader, writer) = tokio::io::split(client);
         let (peer_reader, peer_writer) = tokio::io::split(peer);
-        (Arc::new(KitClient::new(Box::new(reader), Box::new(writer))), BufReader::new(peer_reader), peer_writer)
+        (Arc::new(KitClient::within(Box::new(reader), Box::new(writer), None, limits)), BufReader::new(peer_reader), peer_writer)
+    }
+
+    /// The answer to one request of a kit that sends `parts`, `done` with the last when `whole`.
+    async fn answered_in_parts(granted: bool, limits: PartLimits, parts: &[&str], whole: bool) -> Result<Value, ClientError> {
+        let (client, mut reader, mut writer) = pair_within(limits);
+        client.shared.in_parts.store(granted, Ordering::Relaxed);
+        let peer = async {
+            let request = read_frame_async(&mut reader, &mut Vec::new()).await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(&request).unwrap();
+            assert_eq!(request["id"], 1);
+            for (at, text) in parts.iter().enumerate() {
+                let part = json!({ "id": 1, "text": text, "done": whole && at + 1 == parts.len() });
+                let frame = framing::encode(&json!({ "jsonrpc": "2.0", "method": "kit.answerPart", "params": part })).unwrap();
+                write_frame_async(&mut writer, &frame).await.unwrap();
+            }
+        };
+        let (answer, ()) = tokio::join!(client.request("file.export", json!({}), Some(Duration::from_secs(2))), peer);
+        assert!(client.pending().is_empty(), "nothing of the answer is kept");
+        answer
+    }
+
+    #[tokio::test]
+    async fn an_answer_in_parts_past_its_limits_or_not_asked_for_fails_at_once() {
+        let text = r#"{"jsonrpc":"2.0","id":1,"result":"movie"}"#;
+        let limits = PartLimits { part: 20, whole: text.len() };
+        let (first, rest) = text.split_at(20);
+        let (second, last) = rest.split_at(20);
+        assert_eq!(answered_in_parts(true, limits, &[first, second, last], true).await.unwrap(), "movie", "as long as the limits allow");
+        // None of these says it is done, so the kit would go on.
+        let long = "a".repeat(21);
+        for (granted, parts, says) in [
+            (true, vec![first, second, last, "a"], "longer than 41 bytes"),
+            (true, vec![first, &long], "21 bytes of its answer in one part, which holds 20"),
+            (false, vec![first], "without `answer.parts`"),
+        ] {
+            let Err(ClientError::Rpc(error)) = answered_in_parts(granted, limits, &parts, false).await else {
+                panic!("{says}: the request went on waiting")
+            };
+            assert!(error.message.contains(says), "{error:?}");
+        }
     }
 
     #[tokio::test]
