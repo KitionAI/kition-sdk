@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::lock::is_name;
 use crate::{Folder, Lock, LockedFile, sha256_of};
 
 /// Where the packages come from.
@@ -199,11 +200,14 @@ impl Fetches {
     }
 
     /// Where the file named `name` ([`LockedFile::name`]) is, when it is in the folder with the bytes
-    /// its name says, whichever lock lists it.
+    /// its name says, whichever lock lists it. Any other path is no name, and nothing outside the
+    /// folder is read, by a link either.
     #[must_use]
     pub fn here(&self, name: &str) -> Option<PathBuf> {
-        let path = self.0.folder.root().join(name);
-        (path.is_file() && self.0.sound(name)).then_some(path)
+        let path = is_name(name).then(|| self.0.folder.root().join(name))?;
+        let root = std::fs::canonicalize(self.0.folder.root()).ok()?;
+        let inside = std::fs::canonicalize(&path).is_ok_and(|at| at.starts_with(&root) && at.is_file());
+        (inside && self.0.sound(name)).then_some(path)
     }
 }
 

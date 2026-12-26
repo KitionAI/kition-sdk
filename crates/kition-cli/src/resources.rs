@@ -182,6 +182,7 @@ impl GatewayResources {
 impl kition_kits_http::resources::ResourceStore for GatewayResources {
     fn get(&self, name: &str) -> kition_kits_http::resources::Resource {
         use kition_kits_http::resources::Resource;
+        use kition_resources::Given;
         let fetches = self.resources.fetches();
         if let Some(path) = fetches.here(name) {
             return Resource::Here(path);
@@ -190,13 +191,14 @@ impl kition_kits_http::resources::ResourceStore for GatewayResources {
         let installed = kit_locks(&self.home).into_iter().filter_map(|kit| Some((kit.folder, kit.lock.ok()?)));
         for (folder, lock) in local.chain(installed) {
             let Some(file) = lock.named(name) else { continue };
-            // A build that has its own files beside its engine needs no download.
-            let own = Folder::new(folder.join(OWN_FOLDER));
-            if own.has(file) {
-                return Resource::Here(own.path(file));
+            // A build that has its own files beside its engine needs no download. One whose bytes are
+            // not the lock's is as one that is not there.
+            if let Some(bytes) = Folder::new(folder.join(OWN_FOLDER)).read(file) {
+                return Resource::Bytes(bytes);
             }
-            return match fetches.named(&lock, name, PAGE_WAIT) {
-                Ok(path) => Resource::Here(path),
+            return match fetches.give(&lock, name, PAGE_WAIT) {
+                Ok(Given::File(path)) => Resource::Here(path),
+                Ok(Given::Bytes(bytes)) => Resource::Bytes(bytes),
                 Err(State::Unavailable(why)) => Resource::Unavailable(why),
                 Err(State::Unlisted) => Resource::Unlisted,
                 Err(_) => Resource::Unavailable(format!("{} is still being downloaded", file.path)),
@@ -256,5 +258,56 @@ mod tests {
         let resources = Resources::over(Fetches::new(Folder::new(home.resources()), home.tmp(), Fake(online)));
         let Resource::Here(path) = GatewayResources::new(home, Vec::new(), resources).get(&name) else { panic!("it can be had") };
         assert_eq!((std::fs::read(&path).unwrap(), path), (b"a face".to_vec(), kept));
+    }
+
+    /// The lock of a kit that lists the one face.
+    fn face_lock() -> String {
+        let file = serde_json::json!({
+            "path": "fonts/a/A.ttf", "sha256": sha256_of(b"a face"), "size": 6, "install": "use", "from": "@kition/a@1.0.0",
+        });
+        serde_json::json!({ "format": 1, "files": [file] }).to_string()
+    }
+
+    /// A build that brought its files is not served one that was damaged on the disk, whose length is
+    /// as it was: it is as one that is not there, and is got.
+    #[test]
+    fn a_file_a_build_brought_is_served_with_the_locks_bytes_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path().join("home"));
+        let (online, build) = (dir.path().join("online"), dir.path().join("build"));
+        let name = format!("fonts/{}.ttf", sha256_of(b"a face"));
+        let own = build.join(OWN_FOLDER).join(&name);
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::write(build.join(kition_resources::FILE_NAME), face_lock()).unwrap();
+        std::fs::write(&own, b"a face").unwrap();
+        let gateway = || {
+            let resources = Resources::over(Fetches::new(Folder::new(home.resources()), home.tmp(), Fake(online.clone())));
+            GatewayResources::new(home.clone(), vec![build.clone()], resources)
+        };
+        assert_eq!(gateway().get(&name), Resource::Bytes(b"a face".to_vec()), "without a connection");
+
+        std::fs::write(&own, b"a fact").unwrap();
+        assert!(matches!(gateway().get(&name), Resource::Unavailable(why) if why.contains("no connection")), "never the damaged one");
+        std::fs::write(&online, "").unwrap();
+        assert_eq!(gateway().get(&name), Resource::Here(home.resources().join(&name)));
+        assert_eq!(std::fs::read(home.resources().join(&name)).unwrap(), b"a face");
+    }
+
+    /// A home nobody may write: the page gets what the program was installed with.
+    #[test]
+    fn what_the_home_cannot_keep_is_served_from_the_installation() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path().join("home"));
+        let build = dir.path().join("build");
+        std::fs::create_dir_all(&build).unwrap();
+        std::fs::write(build.join(kition_resources::FILE_NAME), face_lock()).unwrap();
+        std::fs::create_dir_all(home.resources().parent().unwrap()).unwrap();
+        // A file where the folder should be.
+        std::fs::write(home.resources(), b"").unwrap();
+        let installed = |_: &LockedFile| Some(b"a face".to_vec());
+        let source = kition_resources::Brought { read: installed, then: Fake(dir.path().join("online")) };
+        let resources = Resources::over(Fetches::new(Folder::new(home.resources()), home.tmp(), source));
+        let gateway = GatewayResources::new(home, vec![build], resources);
+        assert_eq!(gateway.get(&format!("fonts/{}.ttf", sha256_of(b"a face"))), Resource::Bytes(b"a face".to_vec()));
     }
 }

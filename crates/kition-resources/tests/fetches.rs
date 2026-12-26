@@ -248,6 +248,43 @@ fn a_file_damaged_on_the_disk_is_got_again_after_a_start() {
     assert_eq!((started.here(&a.name()).is_some(), machine.downloads(), machine.kept()), (true, 3, 2));
 }
 
+/// Whoever asks for a file by its name gets one of the folder and reads no other: not one beside the
+/// folder that has a right name and right bytes, by whichever path.
+#[test]
+fn only_a_files_own_name_is_looked_for_and_only_in_the_folder() {
+    let machine = Machine::new();
+    let (fetches, lock) = (machine.fetches(), lock());
+    let a = &lock.files[0];
+    assert_eq!(fetches.wait(&lock, a, LIMIT), State::Here);
+    let beside = Folder::new(machine.root.path().join("beside"));
+    std::fs::create_dir_all(beside.path(a).parent().unwrap()).unwrap();
+    std::fs::write(beside.path(a), b"face a").unwrap();
+    let bare = format!("{}.ttf", a.sha256);
+    std::fs::write(fetches.folder().root().join(&bare), b"face a").unwrap();
+    for name in [
+        format!("../beside/{}", a.name()),
+        format!("fonts/../../beside/{}", a.name()),
+        beside.path(a).display().to_string(),
+        fetches.folder().path(a).display().to_string(),
+        format!("./{}", a.name()),
+        bare,
+        format!("fonts/{}", a.sha256),
+        String::new(),
+    ] {
+        assert_eq!(fetches.here(&name), None, "{name}");
+    }
+    assert_eq!(fetches.here(&a.name()), Some(fetches.folder().path(a)));
+    #[cfg(unix)]
+    {
+        let linked = &lock.files[2];
+        std::fs::create_dir_all(beside.path(linked).parent().unwrap()).unwrap();
+        std::fs::write(beside.path(linked), b"table c").unwrap();
+        std::fs::create_dir_all(fetches.folder().path(linked).parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(beside.path(linked), fetches.folder().path(linked)).unwrap();
+        assert_eq!(fetches.here(&linked.name()), None, "a link leads out of the folder");
+    }
+}
+
 /// A home nobody may write, or a full disk: what the program was installed with is given from there.
 #[test]
 fn what_the_folder_does_not_take_is_given_from_the_installation() {
