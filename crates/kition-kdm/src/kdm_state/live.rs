@@ -184,6 +184,8 @@ impl KdmState {
             .collect();
         let mut rewritten: BTreeMap<u64, Rebased> = BTreeMap::new();
         let mut lives: BTreeMap<ObjectId, Life> = BTreeMap::new();
+        // The ids under which the agreed document has an object of another type than the author made.
+        let mut theirs: HashSet<ObjectId> = HashSet::new();
         // Only a making asks what a deletion took: a large deletion alone keeps no copies.
         let makes = pending.iter().any(|entry| entry.ops.makes_objects());
         // Which of the objects the pending changes make or delete their author had, at the point the
@@ -268,16 +270,27 @@ impl KdmState {
             } else {
                 ops
             };
-            for op in ops {
+            let mut ops = VecDeque::from(ops);
+            while let Some(op) = ops.pop_front() {
+                if let Op::Create { id, object, .. } = &op
+                    && next.store.object(id).is_some_and(|held| held.ty() != object.ty())
+                {
+                    theirs.insert(id.clone());
+                }
                 for op in replayed(op, &next.store, &next.schema, &mut lives, makes) {
-                    next.promote_live_children(&op, &mut applied)?;
                     // Others deleted the object; one the author did not have yet is not missing.
-                    if let Op::ListInsert { item, .. } = &op
-                        && !next.store.contains(item)
-                        && !unmade.contains(item)
-                    {
+                    let missing = matches!(&op, Op::ListInsert { item, .. } if !next.store.contains(item) && !unmade.contains(item));
+                    if missing || is_on(&op, &theirs) {
+                        if matches!(op, Op::ListInsert { .. }) {
+                            // What the author did after it was placed with the item there: it is carried
+                            // over the item's leaving, in this change and in the ones that follow.
+                            let (rest, gone) = live_pair(mem::take(&mut ops).into(), inverse_with_places(std::iter::once(&op)));
+                            ops = rest.into();
+                            remote.extend(gone);
+                        }
                         continue;
                     }
+                    next.promote_live_children(&op, &mut applied)?;
                     // A stamp a slower clock gave stays out where the agreed one is later (rule L5).
                     if let Some(op) = next.store.fit(op).filter(|op| !goes_back(&next.store, &next.schema, op)) {
                         let property = authored.is_some() && matches!(op, Op::Set { .. } | Op::MapSet { .. } | Op::TextMark { .. });
@@ -369,6 +382,16 @@ impl KdmState {
         }
         Ok(())
     }
+}
+
+/// Whether `op` changes, places or refers to one of `theirs`: the author's object under that id was
+/// another one, and is not there.
+fn is_on(op: &Op, theirs: &HashSet<ObjectId>) -> bool {
+    let named = |value: &Value| value.as_str().is_some_and(|id| theirs.contains(&ObjectId::from_string(id)));
+    !theirs.is_empty()
+        && (op.object().is_some_and(|id| theirs.contains(id))
+            || op.placement().is_some_and(|(_, _, item)| theirs.contains(item))
+            || matches!(op, Op::Set { value, .. } | Op::MapSet { value: Some(value), .. } if named(value)))
 }
 
 /// What a pending operation does on the agreed document, where it makes or deletes an object that

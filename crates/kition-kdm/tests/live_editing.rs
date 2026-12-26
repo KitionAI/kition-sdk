@@ -589,3 +589,99 @@ fn an_object_others_deleted_is_not_put_in_a_list() {
         }
     }
 }
+
+/// An insertion that is dropped, for others deleted its object, was there for its author: what the
+/// author did to the list after it keeps its place without it, in one change or in two, and so does
+/// what an undo takes back, whether it came before the deletion or after.
+#[test]
+fn what_follows_a_dropped_insertion_in_a_list_keeps_its_place() {
+    for (two_changes, undone_before) in [(true, false), (false, false), (true, true)] {
+        let Document { mut line, shape: dropped, page, .. } = document();
+        let shapes = line
+            .transact(&person(), |tx| {
+                let mut made = Vec::new();
+                for index in 0..3 {
+                    made.push(tx.create("Shape", fields(json!({"kind":"rect","x":index,"y":0})))?);
+                    tx.list_insert(&page, "shapes", index, &made[index])?;
+                }
+                Ok(made)
+            })
+            .unwrap();
+        let [first, second, third] = shapes.as_slice() else { panic!("three shapes") };
+        let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+        if undone_before {
+            b.transact(&person(), |tx| tx.list_insert(&page, "shapes", 0, &dropped)).unwrap();
+            assert!(b.undo().unwrap().is_done());
+        }
+        let insert = |tx: &mut kition_kdm::Tx<'_>| tx.list_insert(&page, "shapes", 0, &dropped);
+        // The third shape, after the inserted one and before the others.
+        let reorder = |tx: &mut kition_kdm::Tx<'_>| tx.list_move(&page, "shapes", 3, 1);
+        if two_changes {
+            b.transact(&person(), insert).unwrap();
+            b.transact(&person(), reorder).unwrap();
+        } else {
+            b.transact(&person(), |tx| insert(tx).and_then(|()| reorder(tx))).unwrap();
+        }
+        assert_eq!(b.list(&page, "shapes").unwrap(), [dropped.clone(), third.clone(), first.clone(), second.clone()]);
+        a.transact(&person(), |tx| tx.delete(&dropped)).unwrap();
+        line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
+        let moved = [third.clone(), first.clone(), second.clone()];
+        assert_eq!(b.list(&page, "shapes").unwrap(), moved, "{two_changes} {undone_before}");
+        submit_and_check_replay(&mut b, &mut a, 2, &mut line);
+        assert_eq!(a.list(&page, "shapes").unwrap(), moved);
+        // One undo or two: the shapes are back in their order, and none is taken out for the dropped one.
+        while b.undo().unwrap().is_done() {}
+        assert_eq!(b.list(&page, "shapes").unwrap(), shapes, "{two_changes} {undone_before}");
+    }
+}
+
+/// Two editors make objects of different types under one id: the one the server agreed to first
+/// stays, the other is left out with what its author wrote to it and the places it had, whichever
+/// type came first. Both go on, and what its author did elsewhere is there. (It was refused whole,
+/// and nothing of the others reached that editor again.)
+#[test]
+fn an_id_others_gave_an_object_of_another_type_does_not_stop_an_editor() {
+    for shape_first in [false, true] {
+        let Document { mut line, shape, page, .. } = document();
+        line.transact(&person(), |tx| tx.list_insert(&page, "shapes", 0, &shape)).unwrap();
+        let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+        let id = ObjectId::from_string("one-id");
+        let make = |r: &mut KdmState, ty: &str, title: &str| {
+            r.transact(&person(), |tx| {
+                if ty == "Shape" {
+                    tx.create_with_id("Shape", &id, fields(json!({"kind":"rect","x":0,"y":0})))?;
+                    tx.list_insert(&page, "shapes", 0, &id)?;
+                } else {
+                    tx.create_with_id("Sheet", &id, fields(json!({})))?;
+                }
+                tx.set(&page, "title", json!(title))
+            })
+            .unwrap();
+            if ty == "Shape" {
+                r.transact(&person(), |tx| {
+                    tx.set(&id, "x", json!(5))?;
+                    tx.text_insert(&id, "label", 0, "mine")?;
+                    tx.list_move(&page, "shapes", 0, 1)
+                })
+                .unwrap();
+                r.transact(&person(), |tx| tx.delete(&id)).unwrap();
+                assert!(r.undo().unwrap().is_done());
+            }
+        };
+        let (first, second) = if shape_first { ("Shape", "Sheet") } else { ("Sheet", "Shape") };
+        make(&mut a, first, "first");
+        make(&mut b, second, "second");
+        line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
+        for r in [&a, &b] {
+            assert_eq!(r.object_type(&id).unwrap(), first);
+            let listed = if shape_first { vec![shape.clone(), id.clone()] } else { vec![shape.clone()] };
+            assert_eq!(r.list(&page, "shapes").unwrap(), listed, "{first}");
+        }
+        assert_eq!(b.get(&page, "title").unwrap(), json!("second"));
+        submit_and_check_replay(&mut b, &mut a, 2, &mut line);
+        // Both write on, the second editor to the object that is there too.
+        b.transact(&person(), |tx| tx.delete(&id)).unwrap();
+        submit_and_check_replay(&mut b, &mut a, 3, &mut line);
+        assert!(!a.exists(&id));
+    }
+}
