@@ -425,7 +425,7 @@ editor.draft: {                                                                /
 }
 // EmbedError codes: 'unsupported' (no drafts in this kit), 'read-only', 'no-draft'
 
-editor.agentPort(options?: { draft?: boolean; principal?: string; label?: string }): AgentPort  // EM18
+editor.agentPort(options?: { draft?: boolean | 'only'; principal?: string; label?: string }): AgentPort  // EM18
 // path: the open file's name (file.name); principal: defaults to identity.user().id (A11)
 type AgentPort = {
   handle(message: JsonRpcMessage): Promise<JsonRpcMessage | null>   // initialize, ping, tools/list, tools/call

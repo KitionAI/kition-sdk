@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-agent-draft-only
+feature: sdk.embed.viewer
+intent: >-
+  A page may take its agent's edits as a draft only (agentPort draft: 'only'): a call's draft: false
+  is refused with nothing run, the editing tools list no draft parameter, and the reading ones still
+  do.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/agent.test.ts, -t, 'keeps the agent off the document where the page takes its edits as a draft only'] }
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

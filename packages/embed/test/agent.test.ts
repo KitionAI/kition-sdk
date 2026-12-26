@@ -198,6 +198,30 @@ describe('KitEmbed 1.3', () => {
     await expect(viewer.draft.discard()).rejects.toBeInstanceOf(EmbedError)
   })
 
+  it('keeps the agent off the document where the page takes its edits as a draft only, whatever a call says', async () => {
+    const { editor, kit } = setUp({}, ['ai', 'kdm-state', 'draft', 'check', 'model', 'draft-model'])
+    const opened = await editor
+    await opened.ready()
+    const port = opened.agentPort({ draft: 'only' })
+    const listed = Object.fromEntries((await port.tools()).map((tool) => [tool.name, Object.keys(tool.inputSchema.properties as object)]))
+    expect(listed.note_run).not.toContain('draft')
+    expect(listed.note_batch).not.toContain('draft')
+    // A read says which of the two it is of.
+    expect(listed.note_inspect).toContain('draft')
+    const [run, batch] = [vi.spyOn(kit.last().connection.ai, 'run'), vi.spyOn(kit.last().connection.model, 'batch')]
+    const steps = [{ command: 'note.append', params: { text: '!' } }]
+    for (const refused of [
+      await call(port, 'note_run', { path: 'Notes.note', steps, draft: false }),
+      await call(port, 'note_batch', { path: 'Notes.note', ops: [{ op: 'command', id: 'note.append', params: { text: '!' } }], draft: false }),
+    ]) {
+      expect(refused.structuredContent.error).toMatchObject({ code: 'draft-required', message: expect.stringContaining('Nothing was run') })
+    }
+    expect([run.mock.calls, batch.mock.calls]).toEqual([[], []])
+    expect((await call(port, 'note_run', { path: 'Notes.note', steps })).structuredContent).toMatchObject({ draft: { state: 'open' }, saved: false })
+    expect(kit.last().text()).toBe('')
+    expect((await call(port, 'note_inspect', { path: 'Notes.note', preview: false, draft: false })).structuredContent.document.summary).toBe('')
+  })
+
   it('refuses drafts in a kit that keeps none', async () => {
     const { editor } = setUp({}, ['ai', 'kdm-state'])
     const opened = await editor

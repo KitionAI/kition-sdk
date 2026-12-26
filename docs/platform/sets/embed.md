@@ -134,7 +134,9 @@ unchanged with a newer embed.
   `Review.pptx`), the one `enum` value of every tool's `path`; another
   `path` answers `not-open`, and an argument a tool does not list
   `invalid-params` (A1a). Writes go to the agent's draft unless
-  `draft: false` is given to the port or to a call; there is no merge or
+  `draft: false` is given to the port or to a call; a port with
+  `draft: 'only'` refuses a call's `draft: false` (`draft-required`) and
+  lists no `draft` on the tools that edit; there is no merge or
   discard tool; writes are refused as `read-only` when the person's mode is
   not `edit`. The agent's transactions carry the principal of the person who
   started it (A11): `principal` defaults to the identity provider's

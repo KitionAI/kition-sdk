@@ -36,8 +36,12 @@ export type AgentTool = {
 
 /** How `editor.agentPort` serves the agent. */
 export type AgentPortOptions = {
-  /** Edit the agent's draft unless a call says `draft: false` (the default); `false` edits the live document. */
-  draft?: boolean
+  /**
+   * Edit the agent's draft unless a call says `draft: false` (`true`, the default); `false` edits the
+   * live document unless a call says `draft: true`; `'only'` edits the draft whatever a call says, so
+   * nothing of the agent's reaches the document before the person merges it.
+   */
+  draft?: boolean | 'only'
   /**
    * Who the agent acts for: recorded on its edits and on a merged draft (`origin.principal`). The
    * embed defaults it to the person's id (`identity.user`, KHP A11/A14); `agent` without one.
@@ -99,7 +103,8 @@ const OPS = ['create', 'set', 'delete', 'text.insert', 'text.delete', 'text.set'
 
 /**
  * Arguments taken beside the ones a tool lists. `draft` and `save` are not listed in a viewer, whose
- * calls answer `read-only` whatever they say. `origin` and `originLabel` are a host's, never an
+ * calls answer `read-only` whatever they say, and `draft` is not where every edit goes to the draft
+ * (`editsDraft` refuses another). `origin` and `originLabel` are a host's, never an
  * agent's: a run passing them is the agent's own, and they change nothing.
  */
 const UNLISTED: Record<string, string[]> = {
@@ -152,10 +157,13 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
   const prefix = host.kitId.replace(/^kit\./, '')
   const origin = { kind: 'agent' as const, principal: options.principal ?? 'agent', label: options.label ?? 'Agent' }
   const draftByDefault = options.draft !== false
+  const draftOnly = options.draft === 'only'
   let closed = false
 
   const name = (suffix: string) => `${prefix}_${suffix}`
   const pathProperty = () => ({ type: 'string', enum: [host.path()], description: `The document open in the page: \`${host.path()}\`.` })
+  /** `draft` of the tools that edit: not one of theirs where every edit goes to the draft. */
+  const editsDraftProperty = () => (draftOnly ? {} : { draft: draftProperty })
   const draftProperty = { type: 'boolean', description: 'Work on your draft of the file instead of the live document: the person reviews it and merges or discards it. Defaults to the run\'s mode.' }
 
   async function tools(): Promise<AgentTool[]> {
@@ -180,11 +188,11 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       tool(
         'run',
         'Run commands',
-        editable ? `Edit the document by running commands in order; each step is one undoable command. With \`draft\`, the steps edit your draft (never saved); call ${name('draft_ready')} when it is done.`
+        editable ? `Edit the document by running commands in order; each step is one undoable command. ${draftOnly ? 'The' : 'With \`draft\`, the'} steps edit your draft (never saved); call ${name('draft_ready')} when it is done.`
           : `Read the open document with commands from ${name('commands')}. Each step returns its result. Writes answer \`read-only\`.`,
         {
           steps: { type: 'array', minItems: 1, maxItems: MAX_STEPS, items: stepSchema(name('commands'), name('inspect')) },
-          ...(editable ? { save: { type: 'boolean', description: 'Save the file after the steps. Defaults to true; a draft is never saved.' }, draft: draftProperty } : {}),
+          ...(editable ? { save: { type: 'boolean', description: 'Save the file after the steps. Defaults to true; a draft is never saved.' }, ...editsDraftProperty() } : {}),
         },
         ['steps'],
         editable,
@@ -228,7 +236,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
               required: ['op'],
             } },
             load: { type: 'array', items: { type: 'object', properties: { target: { type: 'string' }, fields: { type: 'array', items: { type: 'string' } } }, required: ['target'] } },
-            ...(editable ? { save: { type: 'boolean', description: 'Save the file after the batch. Defaults to true; a draft is never saved.' }, draft: draftProperty } : {}),
+            ...(editable ? { save: { type: 'boolean', description: 'Save the file after the batch. Defaults to true; a draft is never saved.' }, ...editsDraftProperty() } : {}),
           },
           ['ops'],
           editable,
@@ -287,10 +295,16 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
     return typeof args.draft === 'boolean' ? args.draft : draftByDefault
   }
 
+  /** Whether an edit goes to the draft; one the page keeps off the document is refused, whoever asks. */
+  function editsDraft(args: Args) {
+    if (draftOnly && args.draft === false) throw new ToolError('draft-required', 'this page takes your edits as a draft, which the person reviews: leave `draft` out. Nothing was run.')
+    return draftOnly || wantsDraft(args)
+  }
+
   async function draftEditor(connection: KitConnection) {
     // A person who may not edit gets `read-only` whatever the kit keeps: the agent edits no more than they do.
     if (!host.editable()) throw new ToolError('read-only', 'the document is open read-only here, so it has no draft')
-    if (!connection.capabilities.includes('draft')) throw new ToolError('unsupported', `the ${prefix} editor keeps no drafts; edit live with \`draft: false\` if the page allows it`)
+    if (!connection.capabilities.includes('draft')) throw new ToolError('unsupported', draftOnly ? `the ${prefix} editor keeps no drafts, and this page takes your edits as a draft only` : `the ${prefix} editor keeps no drafts; edit live with \`draft: false\` if the page allows it`)
     return connection
   }
 
@@ -426,7 +440,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       const steps = await carried(connection, given)
       const editable = host.editable()
       if (!editable) await requireReads(connection, steps.map((step) => step.command))
-      if (editable && wantsDraft(args)) {
+      if (editable && editsDraft(args)) {
         await draftEditor(connection)
         const answer = await connection.ai.run(steps, false, { draft: true }).catch((error) => Promise.reject(fromKit(error, 'on the draft: ', 'command-failed')))
         return {
@@ -515,7 +529,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
         const output = await readBatchCommand(connection, ops[0], loads)
         return { summary: `Read ${path} with ${ops[0].id}.`, output: { ...output, live: true, saved: false } }
       }
-      const draft = editable && wantsDraft(args)
+      const draft = editable && editsDraft(args)
       if (draft) await draftEditor(connection)
       await modelTarget(connection, draft)
       let answer
