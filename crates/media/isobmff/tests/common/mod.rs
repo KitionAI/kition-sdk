@@ -172,35 +172,39 @@ pub fn fixture_specs() -> Vec<(&'static str, Vec<&'static str>)> {
     ]
 }
 
-fn run_ffmpeg(ff: &Path, args: &[&str], out: &Path) -> bool {
+fn run_ffmpeg(ff: &Path, args: &[&str], out: &Path) -> Result<(), String> {
     let tmp = kition_media_testkit::temp_path(out);
-    let st = Command::new(ff).args(["-v", "error", "-y", "-nostdin"]).args(args).arg(&tmp).output();
-    match st {
-        Ok(o) if o.status.success() => std::fs::rename(&tmp, out).is_ok(),
-        Ok(o) => {
-            eprintln!("ffmpeg failed for {}: {}", out.display(), String::from_utf8_lossy(&o.stderr));
-            let _ = std::fs::remove_file(&tmp);
-            false
-        }
-        Err(_) => false,
+    let run = Command::new(ff).args(["-v", "error", "-y", "-nostdin"]).args(args).arg(&tmp).output().map_err(|error| error.to_string())?;
+    if !run.status.success() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("{}: {}", run.status, String::from_utf8_lossy(&run.stderr).trim()));
     }
+    std::fs::rename(&tmp, out).map_err(|error| error.to_string())
 }
 
-/// Path to a fixture, generating it with ffmpeg if needed. `None` if ffmpeg is missing or the
-/// encoder isn't available.
+/// Path to a fixture, generating it with ffmpeg if needed. `None` after printing `SKIPPED` when
+/// ffmpeg is missing or cannot make it (an encoder it was built without); with
+/// `KITION_MEDIA_REQUIRE_ORACLES=1` both are failures, the second with what ffmpeg said.
 pub fn fixture(name: &str) -> Option<PathBuf> {
     let ff = ffmpeg()?;
     let path = fixture_dir().join(name);
     if path.exists() {
         return Some(path);
     }
-    if name == "editlist_cut.mp4" {
+    let made = if name == "editlist_cut.mp4" {
         let src = fixture("h264_bframes.mp4")?;
-        let s = src.to_str()?.to_string();
-        return run_ffmpeg(&ff, &["-ss", "0.5", "-i", &s, "-c", "copy"], &path).then_some(path);
+        run_ffmpeg(&ff, &["-ss", "0.5", "-i", src.to_str().expect("a fixture folder in UTF-8"), "-c", "copy"], &path)
+    } else {
+        let (_, args) = fixture_specs().into_iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no fixture is named {name}"));
+        run_ffmpeg(&ff, &args, &path)
+    };
+    match made {
+        Ok(()) => Some(path),
+        Err(error) => {
+            kition_media_testkit::oracle::skip(name, &format!("ffmpeg did not make it ({error})"));
+            None
+        }
     }
-    let (_, args) = fixture_specs().into_iter().find(|(n, _)| *n == name)?;
-    run_ffmpeg(&ff, &args, &path).then_some(path)
 }
 
 pub fn all_fixture_names() -> Vec<&'static str> {
@@ -209,21 +213,27 @@ pub fn all_fixture_names() -> Vec<&'static str> {
     v
 }
 
+/// What ffprobe says of a file; None when there is no ffprobe. A file it cannot read is a failure.
 pub fn probe_json(path: &Path, what: &[&str]) -> Option<Value> {
-    let fp = tool("ffprobe")?;
-    let o = Command::new(fp).args(["-v", "error", "-of", "json"]).args(what).arg(path).output().ok()?;
-    if !o.status.success() {
-        return None;
-    }
-    serde_json::from_slice(&o.stdout).ok()
+    let run = Command::new(tool("ffprobe")?).args(["-v", "error", "-of", "json"]).args(what).arg(path).output().expect("run ffprobe");
+    assert!(run.status.success(), "ffprobe {}: {}", path.display(), String::from_utf8_lossy(&run.stderr));
+    Some(serde_json::from_slice(&run.stdout).expect("ffprobe writes JSON"))
 }
 
 pub fn packets(path: &Path) -> Vec<Value> {
-    probe_json(path, &["-show_packets"]).and_then(|v| v["packets"].as_array().cloned()).unwrap_or_default()
+    listed(path, "-show_packets", "packets")
 }
 
 pub fn streams(path: &Path) -> Vec<Value> {
-    probe_json(path, &["-show_streams"]).and_then(|v| v["streams"].as_array().cloned()).unwrap_or_default()
+    listed(path, "-show_streams", "streams")
+}
+
+/// The list ffprobe writes under `key`; empty only when there is no ffprobe.
+fn listed(path: &Path, show: &str, key: &str) -> Vec<Value> {
+    let Some(said) = probe_json(path, &[show]) else { return Vec::new() };
+    let list = said[key].as_array().cloned().unwrap_or_default();
+    assert!(!list.is_empty(), "ffprobe finds no {key} in {}", path.display());
+    list
 }
 
 pub fn int(v: &Value) -> Option<i64> {

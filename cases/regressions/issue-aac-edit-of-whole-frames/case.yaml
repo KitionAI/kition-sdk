@@ -3,8 +3,10 @@ id: regressions/issue-aac-edit-of-whole-frames
 feature: sdk.media.codecs
 intent: >-
   AAC sound is written into an MP4 with the edit list it was asked for: past the priming to the end of the media,
-  padding included, or as long as the sound itself. The comparison with ffmpeg failed from ffmpeg 9.1 on, whose own
-  files keep the last AAC frame whole and cut its padding in the edit list alone, and CI had no ffmpeg to say so.
+  padding included, or as long as the sound itself. The comparison with ffmpeg expected the length of ffmpeg's own
+  file, which from ffmpeg 9.1 on keeps the last AAC frame whole and cuts its padding in the edit list alone, and CI had
+  no ffmpeg to say so. The writer did not change: `roundtrip` holds what it does without ffmpeg, and CI runs the
+  comparison (`oracle_mux`) with ffmpeg, where a file that ffmpeg does not make is a failure.
 layer: gate
 dimension: conversion
 source: { kind: probe, from: "two seconds of a tone written by ffmpeg 9.0 and 9.1", license: owned }

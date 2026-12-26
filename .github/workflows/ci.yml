@@ -24,7 +24,8 @@ jobs:
       # Every crate's tests run to the end, so one run shows every failure.
       - run: cargo test --no-fail-fast
       # The runner has no ffmpeg, and without it the tests that compare with it print SKIPPED and
-      # pass. The MP4 reader and writer are compared here, and a skip is a failure.
+      # pass. The MP4 reader and writer are compared here: a skip is a failure, and so is a file
+      # that ffmpeg does not make for the comparison.
       - name: Compare MP4 files with ffmpeg
         env:
           KITION_MEDIA_REQUIRE_ORACLES: '1'
