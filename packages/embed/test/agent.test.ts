@@ -340,6 +340,68 @@ describe('KitEmbed 1.3', () => {
     })
   })
 
+  describe("an argument's value, checked against the tool's own schema before anything runs", () => {
+    const steps = [{ command: 'note.append', params: { text: '!' } }]
+    const ops = [{ op: 'command', id: 'note.append', params: { text: '!' } }]
+
+    async function serving() {
+      const { editor, kit, files } = setUp({}, ['ai', 'kdm-state', 'draft', 'check', 'model'])
+      const opened = await editor
+      await opened.ready()
+      return { opened, kit: kit.last(), files }
+    }
+
+    it('refuses a `draft` or `save` that is not true or false: neither edits or saves the document itself', async () => {
+      const { opened, kit, files } = await serving()
+      const live = opened.agentPort({ draft: false })
+      const write = vi.spyOn(files.storage, 'write')
+      for (const given of [{ draft: 'true' }, { save: 'false' }, { draft: 1 }, { save: 0 }, { draft: 'true', save: 'false' }]) {
+        for (const [tool, args] of [['note_run', { steps }], ['note_batch', { ops }]] as const) {
+          const refused = await call(live, tool, { path: 'Notes.note', ...args, ...given })
+          const [name, value] = Object.entries(given)[0]!
+          expect(refused.structuredContent.error, `${tool} ${JSON.stringify(given)}`).toMatchObject({
+            code: 'invalid-params',
+            message: `\`${name}\` is \`true\` or \`false\` (a JSON boolean), not ${JSON.stringify(value)}. Nothing was run.`,
+          })
+        }
+      }
+      expect((await call(live, 'note_check', { path: 'Notes.note', draft: 'true' })).structuredContent.error.code).toBe('invalid-params')
+      expect(kit.text()).toBe('')
+      expect(kit.batches).toEqual([])
+      expect(write).not.toHaveBeenCalled()
+      expect(await opened.draft.state()).toMatchObject({ state: 'none' })
+    })
+
+    it('takes a value left out as `null` as left out', async () => {
+      const { opened, kit } = await serving()
+      const ran = await call(opened.agentPort(), 'note_run', { path: 'Notes.note', steps, draft: null, save: null })
+      expect(ran.structuredContent).toMatchObject({ draft: { state: 'open' }, saved: false })
+      expect(kit.text()).toBe('')
+    })
+
+    it.each([
+      ['note_inspect', '`preview` is `true` or `false` (a JSON boolean), not "no"', { preview: 'no' }],
+      ['note_inspect', '`part` is a whole number, not "2"', { part: '2' }],
+      ['note_inspect', '`part` is a whole number, not 1.5', { part: 1.5 }],
+      ['note_inspect', '`context` is an object, not [1]', { context: [1] }],
+      ['note_commands', '`query` is a string, not ["text"]', { query: ['text'] }],
+      ['note_query', '`objects` is a list, not "root"', { objects: 'root' }],
+      ['note_query', '`objects[1]` is a string, not 5', { objects: ['root', 5] }],
+      ['note_query', '`limit` is a whole number from 1 to 200, not 500', { limit: 500 }],
+      ['note_query', '`limit` is a whole number from 1 to 200, not "all"', { limit: 'all' }],
+      ['note_query', '`describe` is `true` or `false` (a JSON boolean), not "yes"', { describe: 'yes' }],
+      ['note_run', '`steps` is a list of 1 to 50, not {"command":"note.append"}', { steps: { command: 'note.append' } }],
+      ['note_run', '`steps` is a list of 1 to 50, not of 51', { steps: Array.from({ length: 51 }, () => ({ command: 'note.append' })) }],
+      ['note_batch', '`load[0]` has no `target`', { ops, load: [{ fields: ['body'] }] }],
+      ['note_batch', '`load[0].fields` is a list, not "body"', { ops, load: [{ target: 'root', fields: 'body' }] }],
+    ])('%s: %s', async (tool, why, args) => {
+      const { opened, kit } = await serving()
+      const refused = await call(opened.agentPort({ draft: false }), tool, { path: 'Notes.note', ...args })
+      expect(refused.structuredContent.error).toEqual({ code: 'invalid-params', message: `${why}. Nothing was run.` })
+      expect(kit.text()).toBe('')
+    })
+  })
+
   it('refuses a batch that runs a command among other operations before anything runs (KHP A16, A18)', async () => {
     const { editor, kit } = setUp({}, ['ai', 'kdm-state', 'draft', 'check', 'model'])
     const opened = await editor

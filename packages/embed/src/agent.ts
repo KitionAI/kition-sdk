@@ -12,6 +12,7 @@
  */
 import { KitRpcError, type KitConnection } from '@kition/kit-host'
 import type { AiStep, DraftInfo, KitDiagnostic } from '@kition/kit-ui-protocol'
+import { misfit } from './agentArgs'
 import { carriedStep, StepRefusal, stepSchema } from './agentStep'
 
 /** One JSON-RPC 2.0 message (MCP). */
@@ -256,6 +257,23 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
     )
   }
 
+  /**
+   * Refuses a value the tool's `inputSchema` does not take, before anything runs: read as left out,
+   * `"draft": "true"` edited the document itself and `"save": "false"` saved it. The path
+   * (`checkPath`), a run's steps (`carriedStep`) and a batch's operations (the kit) are checked
+   * where they are used, a step or an operation by its number; `null` is a value left out.
+   */
+  function refuseMisfits(tool: AgentTool, args: Args) {
+    const listed = tool.inputSchema.properties as Record<string, Args>
+    for (const [name, value] of Object.entries(args)) {
+      // An argument the tool takes without listing it (`UNLISTED`) changes nothing.
+      if (name === 'path' || value == null || !Object.hasOwn(listed, name)) continue
+      const { items, ...list } = listed[name]!
+      const wrong = misfit(name === 'steps' || name === 'ops' ? list : listed[name]!, value, name)
+      if (wrong) throw new ToolError('invalid-params', `${wrong}. Nothing was run.`)
+    }
+  }
+
   /** The document's path, checked: the port serves only the page's open document. */
   function checkPath(args: Args) {
     const path = String(args.path ?? '').trim()
@@ -264,7 +282,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
     return path
   }
 
-  /** Whether this call works on the draft: its own `draft` wins over the port's default. */
+  /** Whether this call works on the draft: its own `draft` (`refuseMisfits` checked it) wins over the port's default. */
   function wantsDraft(args: Args) {
     return typeof args.draft === 'boolean' ? args.draft : draftByDefault
   }
@@ -385,7 +403,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       // The document says its draft too, for the host: the answer says it once.
       const { draft: _said, ...document } = await connection.ai.inspect({ ...(draft ? { draft: true } : {}),
         ...(args.context ? { context: args.context as AiStep['context'] } : {}),
-        ...(typeof args.part === 'number' ? { part: args.part } : {}),
+        ...(args.part == null ? {} : { part: args.part as number }),
       }).catch((error) => Promise.reject(fromKit(error, '')))
       const previews = args.preview === false ? [] : await preview(connection, draft, path)
       const summary = typeof document.summary === 'string' ? document.summary : ''
@@ -402,9 +420,8 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
     },
     async run(args) {
       const path = checkPath(args)
-      const given: unknown[] = Array.isArray(args.steps) ? args.steps : []
-      if (!given.length) throw new ToolError('invalid-params', '`steps` must be a non-empty array')
-      if (given.length > MAX_STEPS) throw new ToolError('invalid-params', `at most ${MAX_STEPS} steps`)
+      if (args.steps == null) throw new ToolError('invalid-params', '`steps` must be a non-empty array')
+      const given = args.steps as unknown[]
       const connection = await host.opened()
       const steps = await carried(connection, given)
       const editable = host.editable()
@@ -443,14 +460,11 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       if (explicit && !open) throw new ToolError('draft-required', `\`${path}\` has no draft yet: edit it with \`draft: true\` first.`)
       const draft = explicit || (wantsDraft(args) && open && connection.capabilities.includes('draft-model'))
       await modelTarget(connection, draft)
-      let objects = Array.isArray(args.objects) ? (args.objects as unknown[]) : ['root']
-      if (!objects.every((id): id is string => typeof id === 'string')) throw new ToolError('invalid-params', '`objects` lists object ids')
-      if (!objects.length) objects = ['root']
-      const limit = Math.min(MAX_LIMIT, Math.max(1, Number.isInteger(args.limit) ? (args.limit as number) : DEFAULT_LIMIT))
-      const fields = args.fields == null ? null : Array.isArray(args.fields) && args.fields.every((field) => typeof field === 'string') ? args.fields : null
-      if (args.fields != null && !fields) throw new ToolError('invalid-params', '`fields` lists field names')
-      let ids = objects as string[]
-      const follow = typeof args.follow === 'string' ? args.follow.trim() : ''
+      const objects = (args.objects ?? []) as string[]
+      let ids = objects.length ? objects : ['root']
+      const limit = (args.limit ?? DEFAULT_LIMIT) as number
+      const fields = (args.fields ?? null) as string[] | null
+      const follow = String(args.follow ?? '').trim()
       if (follow) {
         let current = [ids[0]!]
         for (const segment of follow.split('.').map((part) => part.trim()).filter(Boolean)) {
@@ -477,10 +491,8 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
     },
     async batch(args) {
       const path = checkPath(args)
-      const ops = args.ops == null ? [] : Array.isArray(args.ops) ? (args.ops as Args[]) : null
-      const loads = args.load == null ? [] : Array.isArray(args.load) ? (args.load as Args[]) : null
-      if (!ops) throw new ToolError('invalid-params', '`ops` is an array of operations')
-      if (!loads) throw new ToolError('invalid-params', '`load` is an array of `{ target, fields? }`')
+      const ops = (args.ops ?? []) as Args[]
+      const loads = (args.load ?? []) as Args[]
       if (!ops.length && !loads.length) throw new ToolError('invalid-params', `\`ops\` is empty: give at least one operation (to only read, use ${name('query')})`)
       const connection = await host.opened()
       const editable = host.editable()
@@ -583,6 +595,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
         const args = (params.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Args
         try {
           refuseUnknown(offered, suffix, args)
+          refuseMisfits(offered, args)
           return reply(toolResult({ ok: await call(args) }))
         } catch (error) {
           return reply(toolResult({ error: fromKit(error, '') }))
