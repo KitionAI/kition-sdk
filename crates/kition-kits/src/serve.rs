@@ -279,7 +279,9 @@ async fn handle_inner(kits: &KitManager, method: &str, request: Value) -> Result
         // The kits' agent tools, as an MCP server lists and runs them, for a host's own agent.
         "tools.list" | "tools.call" => {
             let mcp = if method == "tools.list" { "tools/list" } else { "tools/call" };
-            let answer = crate::mcp::handle(kits, &json!({ "jsonrpc": "2.0", "id": 0, "method": mcp, "params": request })).await;
+            // A connection of its own: calls on several documents run at once, and their id here is one.
+            let message = json!({ "jsonrpc": "2.0", "id": 0, "method": mcp, "params": request });
+            let answer = crate::mcp::handle_in(kits, &crate::mcp::Session::single_message(), &message, crate::tools::CallOptions::default()).await;
             match answer {
                 Some(answer) if answer.get("error").is_some() => {
                     Err(serde_json::from_value(answer["error"].clone()).unwrap_or_else(|_| RpcError::internal("the tool failed")))

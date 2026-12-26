@@ -1034,7 +1034,7 @@ impl KitManager {
         // took several times its size on the stack of whatever polls it.
         let future = Box::pin(future);
         match key {
-            Some(key) if crate::control::DOCUMENT.try_with(|held| held.key() == key).unwrap_or(false) => future.await,
+            Some(key) if crate::control::Operation::is_on(&key) => future.await,
             Some(key) => {
                 let mut ticket = self.inner.documents.reserve(&key);
                 ticket.enter().await;
@@ -1116,7 +1116,7 @@ impl KitManager {
 
     /// Starts the headless kit if it is not running and returns it.
     async fn running(&self, kit: &'static KitDefinition) -> Result<Arc<RunningKit>, KitError> {
-        let path = crate::control::DOCUMENT.try_with(|call| call.key().to_owned()).ok();
+        let path = crate::control::Operation::document();
         self.running_at(kit, path.as_deref()).await
     }
 

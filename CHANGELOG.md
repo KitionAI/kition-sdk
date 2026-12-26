@@ -227,6 +227,70 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   HTTP client that goes away before the answer cancels its call the same way. A host that stops saves the unsaved
   changes of a document whose file another program changed as `<name> (unsaved changes)` beside it, and `kition mcp`,
   `kition gateway` and `kition serve` end as failed when work could be kept nowhere.
+- `tools.call` of `kition serve` answers a call on a document, and runs calls on several documents at once. A call
+  waited for ever for its own turn on the document, and the next one was refused with `request id is already in
+  flight`.
+- A change of a file that keeps its size and its modification time (a tool that puts an older copy back with its time)
+  is seen: a kit's save over it is a conflict, a kit reads the file again when it opens it, and an agent's next write
+  is refused once. On Windows, whose file times the standard library gives without the time of the last change, it is
+  still not seen.
+- An agent's write runs on the document it was checked against: when someone else changes the file, or the document in
+  its open editor, between the check and the write, the call is checked again on what is there then. It ran unchecked,
+  over the change.
+- `kition` trusts the certificates the system trusts for its downloads, so kits install behind a company's proxy that
+  signs HTTPS itself; a Linux system without any still has the ones built in
+  (`regressions/issue-company-certificates`).
+- The list of a workspace's drafts reads nothing outside the workspace, whatever links or paths the drafts folder
+  holds (`regressions/issue-draft-list-links`). It answered the hash of a file outside.
+- The limit on what a kit's archive unpacks to counts the bytes that are written (`regressions/issue-unpacked-size`).
+  An archive that gave its files' sizes in extended headers passed it.
+- Comments, history and drafts are kept for a workspace on a disk without hard links, such as a memory card (exFAT,
+  FAT) or some network shares (`regressions/issue-store-without-hard-links`). The store opened read-only there.
+- Editors that store their view states on the gateway at the same time each keep their own
+  (`regressions/issue-view-states-at-once`). They wrote through one temporary file, so a store could fail or keep
+  another document's.
+- A page can take its agent's edits as a draft only: `agentPort({ draft: 'only' })` refuses a call that says `draft:
+  false` (`regressions/issue-agent-draft-only`). A call could always edit and save the document itself.
+- A document open read-only in a page makes no file in the page's storage before the person has done anything there,
+  and the names of new files are ones a file may have (`regressions/issue-read-only-new-files`).
+- The gateway's editor page asks only its own gateway for its session, whatever its address says
+  (`regressions/issue-page-bootstrap-elsewhere`).
+- A preview of an open document is at most 4096 pixels on its longer side, whatever size a host asks
+  (`regressions/issue-preview-size-limit`). A larger one could use up the page's memory and come back empty.
+- The sync client connects again, with a new token, after a server refused its hello and kept the connection open, and
+  a call fails when its answer does not read (`regressions/issue-sync-refused-hello`). Both waited for ever, and edits
+  stayed unsent.
+- Two chunks a kit sends at once for the same place of a file are not both written
+  (`regressions/issue-write-chunks-at-once`).
+- An extension needs `model.read` to run a command that reads the document
+  (`regressions/issue-extension-reads-by-command`). `commands.run` alone let it read everything the kit's reading
+  commands answer.
+- **An embed's agent is told what a failed run left.** The agent port of `@kition/sdk/embed` answers a failed run with
+  the failing step (`index`), the steps taken back or left in the document (`rolledBack`, `completed`) and whether the
+  file is saved, as Kition's other agent tools do. It answered the message only.
+- `model/batch` and `ai/commands` of the Kit UI protocol take `times: "seconds"`, as `ai/run` does: an agent that
+  reaches the editor itself reads and writes the object model's times in seconds and is listed its commands' times in
+  seconds.
+- The agent of a page that embeds an editor (`agentPort`) writes and reads times in seconds, as its tools say and as
+  an agent on files does. Its times were the kit's ticks.
+- A run that saves a large file no longer reads it whole four or five times for its hash: what a kit read and what a
+  save wrote is known from the bytes as they pass.
+- Co-editing: after someone else deleted an object another person had just put in a list, that person's later moves in
+  the list stay (one could be lost, and an undo could take out another item), and two objects of different types made
+  under one id at once no longer stop the second editor.
+- A Kition document file's entry whose name ends in a slash is kept with its content when the file is saved. It was
+  read as a folder and lost.
+- The limit on how far a Kition document file's `meta.json` may be compressed is 100:1 exactly; a file just over it
+  passed.
+- `kition_headless::agent_ready::check` fails a kit whose `model.derived` leaves out a value its object model
+  declares, for any object of the type, and names the value and the objects. A host keeps no read of such a document.
+  Answer `null` where an object has none, or declare the value `onDemand`.
+- Opening one of the kits' shared files no longer waits for a pipe that another program put in its place at that
+  moment.
+- `kition kit install`, `upgrade` and `remove` work in a Kition home on a network share without a lock service ("No
+  locks available").
+- The long answers of one kit connection that have not all arrived are together kept to 1 GiB, the limit of one; each
+  had that limit for itself.
 
 ## 0.2.2026122615
 

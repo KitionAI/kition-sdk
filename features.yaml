@@ -2442,6 +2442,7 @@ features:
       - regressions/issue-4
       - regressions/issue-serve-default-stack
       - regressions/issue-mcp-default-stack
+      - regressions/issue-serve-tool-calls-at-once
     since: "2026-11-16"
   - id: sdk.host.lent-files
     title: Engines read the files a document refers to through the host, and tell a missing file (file_not_found) from a refused one

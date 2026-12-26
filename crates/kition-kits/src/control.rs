@@ -46,8 +46,15 @@ impl Operation {
         Self(Arc::new(Under { key, found: Mutex::default() }))
     }
 
-    pub(crate) fn key(&self) -> &str {
-        &self.0.key
+    /// Whether the running call has its turn on the document `key` already: a second turn would wait for
+    /// the first, which ends with the call.
+    pub(crate) fn is_on(key: &str) -> bool {
+        DOCUMENT.try_with(|call| call.0.key == key).unwrap_or(false)
+    }
+
+    /// The document of the running call.
+    pub(crate) fn document() -> Option<String> {
+        DOCUMENT.try_with(|call| call.0.key.clone()).ok()
     }
 
     /// Whether the kit process `worker` held unsaved work when the running call first came to it;

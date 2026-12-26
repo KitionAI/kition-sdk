@@ -434,7 +434,7 @@ async fn handle_registered(
     admission: Option<(String, crate::control::Ticket)>,
 ) -> Option<Value> {
     let mut admission = admission.or_else(|| {
-        message_key(kits, message).map(|key| {
+        message_key(kits, message).filter(|key| !crate::control::Operation::is_on(key)).map(|key| {
             let ticket = kits.inner.documents.reserve(&key);
             (key, ticket)
         })

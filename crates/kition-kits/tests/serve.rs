@@ -83,14 +83,25 @@ impl Service {
         Self { child, stdin, stdout, next: 0 }
     }
 
-    /// One request, as a line, and its answer.
-    async fn call(&mut self, method: &str, params: Value) -> Result<Value, Value> {
+    /// Sends one request, as a line, and answers its id.
+    async fn send(&mut self, method: &str, params: Value) -> i64 {
         self.next += 1;
         let line = format!("{}\n", json!({ "jsonrpc": "2.0", "id": self.next, "method": method, "params": params }));
         self.stdin.as_mut().unwrap().write_all(line.as_bytes()).await.unwrap();
+        self.next
+    }
+
+    /// The next answer on the stream, whichever request it is of.
+    async fn answer(&mut self) -> Value {
         let answer = tokio::time::timeout(Duration::from_secs(30), self.stdout.next_line()).await.unwrap().unwrap().unwrap();
-        let answer: Value = serde_json::from_str(&answer).unwrap();
-        assert_eq!(answer["id"], self.next, "{answer}");
+        serde_json::from_str(&answer).unwrap()
+    }
+
+    /// One request and its answer.
+    async fn call(&mut self, method: &str, params: Value) -> Result<Value, Value> {
+        let id = self.send(method, params).await;
+        let answer = self.answer().await;
+        assert_eq!(answer["id"], id, "{answer}");
         match answer.get("error") {
             Some(error) => Err(error.clone()),
             None => Ok(answer["result"].clone()),
@@ -191,6 +202,48 @@ async fn a_host_opens_edits_and_saves_by_path_and_hears_of_conflicts() {
     drop(service.stdin.take());
     let status = tokio::time::timeout(Duration::from_secs(15), service.child.wait()).await.unwrap().unwrap();
     assert!(status.success(), "{status}");
+}
+
+/// Waits until the mock kit says that the request it is to hold has come (`KITION_KIT_MOCK_WAITS`, the
+/// file `told`).
+async fn holds(told: &Path) {
+    let waiting = told.with_extension("waiting");
+    for _ in 0..2000 {
+        if waiting.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no request came to the kit for 20 seconds: there is no {}", waiting.display());
+}
+
+/// regressions/issue-serve-tool-calls-at-once: an agent tool call on a document is answered, and calls on
+/// two documents run at once. The service took the document's turn for the request and once more for the
+/// call in it, which waited for the first without end; and each call was a request of one shared
+/// connection under one id, so the next one was refused (`request id is already in flight`) meanwhile.
+#[tokio::test]
+async fn a_host_calls_agent_tools_on_two_documents_at_once() {
+    let mock = mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
+    let dir = tempfile::tempdir().unwrap();
+    let (workspace, told) = (dir.path().join("work"), dir.path().join("wait"));
+    std::fs::create_dir_all(&workspace).unwrap();
+    for name in ["a.example", "b.example"] {
+        std::fs::write(workspace.join(name), "hello").unwrap();
+    }
+    let kits = kits_dir_with(dir.path(), &mock, &format!("KITION_KIT_MOCK_WAITS='{}'", told.display()));
+    let mut service = Service::start(&workspace, &kits);
+    // The kit holds the save: opening the other document runs a command too (`comment.list`).
+    std::fs::write(&told, "file.save").unwrap();
+    let steps = json!([{ "command": "text.append", "params": { "text": " one" } }]);
+    let slow = service.send("tools.call", json!({ "name": "example_run", "arguments": { "path": "a.example", "steps": steps } })).await;
+    holds(&told).await;
+    let read = service.call("tools.call", json!({ "name": "example_inspect", "arguments": { "path": "b.example" } })).await.unwrap();
+    assert_ne!(read["isError"], true, "{read}");
+    std::fs::remove_file(&told).unwrap();
+    let answer = service.answer().await;
+    assert_eq!(answer["id"], slow, "{answer}");
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    assert_eq!(std::fs::read_to_string(workspace.join("a.example")).unwrap(), "hello one");
 }
 
 /// The service answers on the default thread stack: a debug build run from a shell, with no
