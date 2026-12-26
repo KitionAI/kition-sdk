@@ -246,6 +246,45 @@ async fn a_host_calls_agent_tools_on_two_documents_at_once() {
     assert_eq!(std::fs::read_to_string(workspace.join("a.example")).unwrap(), "hello one");
 }
 
+/// regressions/issue-serve-tool-calls-at-once: a second write to a document waits until the first has
+/// ended, while another document is written. The first is the person's save and the second an agent's
+/// edit, which reach the kit on connections of their own: without the turn the edit would be answered
+/// before the save, and be in the saved file.
+#[tokio::test]
+async fn a_second_write_to_a_document_waits_for_the_first_and_another_document_does_not() {
+    let mock = mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
+    let dir = tempfile::tempdir().unwrap();
+    let (workspace, told) = (dir.path().join("work"), dir.path().join("wait"));
+    std::fs::create_dir_all(&workspace).unwrap();
+    for name in ["a.example", "b.example"] {
+        std::fs::write(workspace.join(name), "hello").unwrap();
+    }
+    let kits = kits_dir_with(dir.path(), &mock, &format!("KITION_KIT_MOCK_WAITS='{}'", told.display()));
+    let mut service = Service::start(&workspace, &kits);
+    let first = service.call("documents.open", json!({ "path": "a.example" })).await.unwrap();
+    let other = service.call("documents.open", json!({ "path": "b.example" })).await.unwrap();
+    let append = |document: &Value, text: &str, origin: &str| json!({ "kit": "kit.example", "documentId": document["documentId"], "command": "text.append", "params": { "text": text }, "origin": origin });
+    service.call("command.execute", append(&first, " one", "user")).await.unwrap();
+
+    std::fs::write(&told, "file.save").unwrap();
+    let document = json!({ "kit": "kit.example", "documentId": first["documentId"] });
+    let saving = service.send("documents.save", document.clone()).await;
+    holds(&told).await;
+    let editing = service.send("command.execute", append(&first, " two", "agent")).await;
+    // Answered next, though it was asked last.
+    let edited = service.call("command.execute", append(&other, "!", "agent")).await.unwrap();
+    assert_eq!(edited["document"]["dirty"], true, "{edited}");
+    std::fs::remove_file(&told).unwrap();
+
+    let saved = service.answer().await;
+    assert_eq!((saved["id"].as_i64(), saved["result"]["dirty"].as_bool()), (Some(saving), Some(false)), "{saved}");
+    let edited = service.answer().await;
+    assert_eq!((edited["id"].as_i64(), edited["result"]["document"]["dirty"].as_bool()), (Some(editing), Some(true)), "{edited}");
+    assert_eq!(std::fs::read_to_string(workspace.join("a.example")).unwrap(), "hello one");
+    service.call("documents.save", document).await.unwrap();
+    assert_eq!(std::fs::read_to_string(workspace.join("a.example")).unwrap(), "hello one two");
+}
+
 /// regressions/issue-serve-unread-answers: a host that ends the service's input and does not read its
 /// answers any more loses no unsaved work. The last answer was written without end, and what the kits
 /// held is saved only after it.
