@@ -20,6 +20,8 @@ use crate::manager::{Caller, DocumentView, KitDefinition, KitManager};
 
 /// The most errors told beside the first, each found by one more try.
 const TOLD: usize = 8;
+/// The most tries: each runs the steps from the start.
+const TRIES: usize = 16;
 
 /// `error`, a run's failure, with what is wrong in the steps after the failing one. `view` is the
 /// document the kit holds, as it was before the call.
@@ -135,7 +137,9 @@ async fn later_errors(
         }
     }
     // Each try runs the steps from the start, without those that failed before.
-    while !out.anything && found.len() < TOLD && tried.last().is_some_and(|(index, _)| *index > first) {
+    let mut tries = 0;
+    while !out.anything && tries < TRIES && found.len() < TOLD && tried.last().is_some_and(|(index, _)| *index > first) {
+        tries += 1;
         let sent: Vec<&Value> = tried.iter().map(|(_, step)| step).collect();
         let params = Map::from_iter([("action".into(), json!("begin")), ("step".into(), json!(sent.len())), ("steps".into(), json!(sent))]);
         let error = match Reader::Kit(view).context(kits, "plan", params).await {

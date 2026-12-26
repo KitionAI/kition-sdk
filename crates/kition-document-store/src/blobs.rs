@@ -19,6 +19,8 @@ use crate::{is_hash, sha256_hex};
 
 pub(crate) const BLOBS_DIR: &str = "blobs";
 const HASH_LEN: usize = 64;
+/// No write takes this long: a temporary file older than it is a stopped one's.
+const IN_FLIGHT: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
 /// Which blob files make up a bundle: the bundle's blobs in order, or the bundle kept whole.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,8 +137,11 @@ pub(crate) fn collect_garbage<'a>(root: &Path, dir: &Path, keep: impl IntoIterat
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        // Temporary files of a write in flight start with a dot; leave them.
-        if is_hash(&name) && !keep.contains(name.as_str()) {
+        // A write in flight has temporary files here; one that stopped long ago left them.
+        let left_behind = name.starts_with('.')
+            && name.ends_with(".tmp")
+            && entry.metadata().and_then(|file| file.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > IN_FLIGHT));
+        if left_behind || is_hash(&name) && !keep.contains(name.as_str()) {
             match fs::remove_file(entry.path()) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
                 _ => {}
@@ -231,7 +236,12 @@ mod tests {
 
         // Only what a record names survives a collection.
         let kept = ok(store(&root, &dir, &bundle(&[b"two"])));
+        let (new, old) = (dir.join(BLOBS_DIR).join(".a.tmp"), dir.join(BLOBS_DIR).join(".b.tmp"));
+        for (path, age) in [(&new, 0), (&old, 25 * 60 * 60)] {
+            let file = ok(fs::File::create(path));
+            ok(file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(age)));
+        }
         ok(collect_garbage(&root, &dir, [&kept]));
-        assert_eq!(names(&dir), vec![hash]);
+        assert_eq!(names(&dir), vec![".a.tmp".to_owned(), hash]);
     }
 }

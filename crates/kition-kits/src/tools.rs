@@ -1757,29 +1757,34 @@ fn read_content(mut read: Value, target: Option<&Value>) -> Option<Value> {
 
 /// Puts `content` in an inspect's `answer`. A kit's own content (the one with `formats`) says all its
 /// outline of the document (`details.blocks`) does, so the outline does not go with it: the text
-/// would be there twice, and the outline of a long document is not cut.
+/// would be there twice, and the outline of a long document is not cut. Nor do the places of its
+/// pages in the editor's window (`details.pages`), an entry for each: the `summary` says how many
+/// there are.
 fn with_content(answer: &mut Value, content: Value) {
     if content["formats"].is_object() {
         for details in ["/details", "/document/details"] {
             if let Some(details) = answer.pointer_mut(details).and_then(Value::as_object_mut) {
                 details.remove("blocks");
+                details.remove("pages");
             }
         }
     }
     answer["content"] = content;
 }
 
-/// The most characters of the blocks one answer lists, and of one table among them: what a model
-/// reads in one go. The rest is asked for by its place.
+/// The most bytes of JSON one answer's `content` takes, all its members together, and of one table
+/// in it: about 10,000 tokens, less than the 50,000 characters over which a client puts an answer
+/// in a file instead of showing it. The rest is asked for by its place.
 const CONTENT_SIZE: usize = 40_000;
 const CONTENT_TABLE_SIZE: usize = 20_000;
 /// The most rows of a table listed with the rest of the document, and the characters of a text.
 const CONTENT_TABLE_ROWS: usize = 40;
 const CONTENT_TEXT: usize = 200;
 
-/// The characters `value` takes in an answer.
+/// The bytes `value` takes in an answer. A Chinese character is three, as it is about three times
+/// the tokens of a Latin one.
 fn size_of(value: &Value) -> usize {
-    value.to_string().chars().count()
+    value.to_string().len()
 }
 
 /// A kit's own `content`: `paragraphs` (the body's blocks, each with its `id`, a table with its
@@ -1805,22 +1810,35 @@ fn cut_content(mut content: Map<String, Value>, target: Option<&Value>) -> Value
         let span = paragraph_span(target);
         let (from, to) = span.unwrap_or((0, None));
         let to = to.map_or_else(|| total.min(from + CONTENT_BLOCKS), |t| (t + 1).min(total));
-        let (mut shown, mut size): (Vec<Value>, usize) = (Vec::new(), 0);
-        for mut block in blocks.into_iter().skip(from).take(to.saturating_sub(from)) {
-            cut_block(&mut block);
-            size += size_of(&block);
-            if size > CONTENT_SIZE && !shown.is_empty() {
-                break;
-            }
-            shown.push(block);
-        }
-        let to = from + shown.len();
         if span.is_none() {
             for (_, more) in &mut content {
                 cut_block(more);
             }
             out = content;
         }
+        // The headers, the fields and the page first, then as many blocks as the rest holds, with the
+        // formats only they name.
+        let mut used = HashSet::new();
+        out.values().for_each(|value| formats_in(value, &mut used));
+        let formats_size =
+            |names: &HashSet<String>| -> usize { names.iter().filter_map(|name| Some(name.len() + 4 + size_of(formats.as_ref()?.get(name)?))).sum() };
+        let others = out.values().map(size_of).sum::<usize>() + formats_size(&used);
+        let mut left = CONTENT_SIZE.saturating_sub(others).max(CONTENT_SIZE / 4);
+        let mut shown: Vec<Value> = Vec::new();
+        for mut block in blocks.into_iter().skip(from).take(to.saturating_sub(from)) {
+            cut_block(&mut block);
+            let mut named = HashSet::new();
+            formats_in(&block, &mut named);
+            named.retain(|name| !used.contains(name));
+            let size = size_of(&block) + formats_size(&named);
+            if size > left && !shown.is_empty() {
+                break;
+            }
+            left = left.saturating_sub(size);
+            used.extend(named);
+            shown.push(block);
+        }
+        let to = from + shown.len();
         out.insert("paragraphs".into(), Value::Array(shown));
         if to < total {
             out.insert("more".into(), json!(more_paragraphs(from, to, total)));
@@ -6689,9 +6707,24 @@ mod tests {
         let tables = json!({ "content": { "paragraphs": (0..30).map(wide).collect::<Vec<_>>(), "formats": { "f1": 1 } } });
         let many = read_content(tables, None).unwrap_or_default();
         let shown = many["paragraphs"].as_array().map_or(0, Vec::len);
-        assert!((1..30).contains(&shown) && size_of(&many) < CONTENT_SIZE + 1_000, "{shown} tables in {} characters", size_of(&many));
+        assert!((1..30).contains(&shown) && size_of(&many) < CONTENT_SIZE + 1_000, "{shown} tables in {} bytes", size_of(&many));
         assert_eq!(many["more"], format!("paragraphs 0–{} of 30 shown; pass target {{\"paragraphs\": [{shown}, 29]}} for the rest", shown - 1));
         assert!(many["paragraphs"][0]["more"].as_str().is_some_and(|more| more.contains("of 60 shown")), "{}", many["paragraphs"][0]["more"]);
+
+        // Its headers and its formats count too, and what is not the document's is not sent with it.
+        let look = |n: usize| json!({ "text": { "fontFamily": "F".repeat(400), "fontSize": n } });
+        let chinese = json!({ "content": {
+            "paragraphs": (0..60).map(|n| paragraph(&format!("para:{n}"), &"字".repeat(150), &format!("f{n}"))).collect::<Vec<_>>(),
+            "headers": [{ "paragraphs": (0..60).map(|n| paragraph(&format!("para:h{n}"), &"h".repeat(150), "f0")).collect::<Vec<_>>() }],
+            "formats": (0..60).map(|n| (format!("f{n}"), look(n))).collect::<Map<_, _>>(),
+        } });
+        let chinese = read_content(chinese, None).unwrap_or_default();
+        let shown = chinese["paragraphs"].as_array().map_or(0, Vec::len);
+        assert!((20..60).contains(&shown) && size_of(&chinese) < CONTENT_SIZE + 1_000, "{shown} paragraphs in {} bytes", size_of(&chinese));
+        assert_eq!(chinese["formats"].as_object().map(Map::len), Some(shown));
+        let mut answer = json!({ "details": { "blocks": [1], "pages": [{ "index": 0 }], "words": 3 } });
+        with_content(&mut answer, chinese);
+        assert_eq!(answer["details"], json!({ "words": 3 }));
 
         let rest = content(json!({ "paragraphs": [98, 99] }));
         assert_eq!(rest["paragraphs"].as_array().map(Vec::len), Some(2));

@@ -2585,7 +2585,7 @@ fn ranked(commands: &[CommandInfo], query: &str) -> Vec<CommandView> {
                         2.0
                     } else if variants.iter().any(|v| rest.contains(v.as_str())) {
                         1.0
-                    } else if variants.iter().any(|v| v.len() >= 4 && (id.contains(&v[..4]) || title.contains(&v[..4]))) {
+                    } else if variants.iter().filter_map(|v| v.get(..4)).any(|stem| id.contains(stem) || title.contains(stem)) {
                         0.5
                     } else {
                         0.0
@@ -2708,6 +2708,17 @@ mod tests {
         assert_eq!(searches("delete paragraph, insert paragraph,"), ["delete paragraph", "insert paragraph"]);
         assert_eq!(searches("version 1.5 of 2.0"), ["version 1.5 of 2.0"]);
         assert!(searches(" ").is_empty());
+    }
+
+    /// `regressions/issue-search-in-any-script`: a word is no text of one byte a character.
+    #[test]
+    fn a_word_in_any_script_is_searched_for() {
+        let command = serde_json::json!({ "id": "format.set", "title": "Set Format", "group": "", "params": {}, "mutates": true, "enabled": true });
+        let commands = [serde_json::from_value(command).unwrap_or_else(|error| panic!("{error}"))];
+        let found = |word: &str| super::ranked(&commands, word).len();
+        for word in ["格式", "格", "ячейка", "é", "🙂🙂", "formé"] {
+            assert_eq!(found(word), found("zzzz"), "{word}");
+        }
     }
 
     #[test]

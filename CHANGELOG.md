@@ -9,7 +9,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   all. A step whose `on` or part the document does not take is named with the kit's own reason; the answer was
   "Premise plan unavailable" with advice to split the call.
 - `<prefix>_inspect` passes on the `content` a kit's `file.inspect` answers (every object with its id, the formatting
-  in effect, the named fields) in place of `details.blocks`, and cuts it where it is long.
+  in effect, the named fields) in place of `details.blocks` and `details.pages`, cut to 40,000 bytes with how to
+  read the rest.
   An open workbook's `content` is the kit's own too, where its inspect lists the sheets; it was the plain values of
   one sheet.
 - `drawing.text` takes `cells`, a list for each row, and writes the words of a whole table in one step
@@ -20,6 +21,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   (`table.deleteRow`, `table.deleteTable`). It named others that are spelled alike and not these.
 - The revision `<prefix>_create` answers is the one the next call starts from. The next call said that others had
   changed the document just made.
+- A search of `<prefix>_commands` in Chinese or any other script that is not ASCII is answered. One that no command
+  matched was never answered, and the agent waited. A call that stops on a fault is answered with an error now.
 - The first edit of a document with many pictures keeps them beside it in one go. Each was flushed to the disk on its
   own, about four seconds for a document of 350 small pictures.
 - The time fields of a kit's object model are worked out once for a description. Every call worked them out twice,

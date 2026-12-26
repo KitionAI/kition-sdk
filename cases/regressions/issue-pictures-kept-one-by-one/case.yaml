@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-pictures-kept-one-by-one
+feature: sdk.host.document-store
+intent: >-
+  A document's pictures are kept beside it together, all written before the first is synced, and a
+  write that fails or stopped leaves no temporary file for good. Each was synced on its own: the
+  first edit of a document of 350 small pictures took four seconds.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "measured first edits of documents with many pictures", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-document-store, filter: many_blobs_are_written_together_and_leave_nothing_behind }
+  - cargo-test: { package: kition-document-store, filter: keeps_each_blob_once_and_reads_the_bundle_back }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 600
+since: "2026-12-25"

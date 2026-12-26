@@ -2594,6 +2594,7 @@ features:
       - regressions/issue-ended-process-lock
       - regressions/issue-suspended-lock-holder
       - regressions/issue-write-after-rebinding
+      - regressions/issue-pictures-kept-one-by-one
       - sdk.host.document-store/older-store
     since: "2026-12-18"
   - id: sdk.host.comments-part
@@ -3309,8 +3310,8 @@ features:
     dimension: [ai]
     priority: P1
     status: has
-    paths: [crates/kition-kits/src/manager.rs, crates/kition-kits/src/tools.rs]
-    cases: [regressions/issue-commands-one-at-a-time, regressions/issue-short-command-id]
+    paths: [crates/kition-kits/src/manager.rs, crates/kition-kits/src/mcp.rs, crates/kition-kits/src/tools.rs]
+    cases: [regressions/issue-commands-one-at-a-time, regressions/issue-short-command-id, regressions/issue-search-in-any-script]
     since: "2026-12-25"
   - id: sdk.agent.person-commands
     title: What a kit keeps for a person (`agent.editorOnly`) is refused with what an agent uses instead, or that there is nothing, and a search that finds only such commands names them

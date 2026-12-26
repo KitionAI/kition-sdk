@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-search-in-any-script
+feature: sdk.agent.command-search
+intent: >-
+  A search of `<prefix>_commands` in Chinese, Cyrillic or any other script is answered, and a call
+  that stops on a fault is answered with an error. A word that no command contains was cut after
+  its fourth byte, inside a character: the call stopped without an answer and the agent waited.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "a review of the changes, and calls of the released host", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: a_word_in_any_script_is_searched_for }
+  - cargo-test: { package: kition-kits, filter: a_call_that_panics_is_answered }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 600
+since: "2026-12-25"
