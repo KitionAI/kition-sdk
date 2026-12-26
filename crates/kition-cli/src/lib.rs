@@ -26,6 +26,7 @@ pub mod launcher;
 #[cfg(feature = "program")]
 pub mod relay;
 pub mod resources;
+pub mod run;
 pub mod shelf;
 pub mod store;
 #[cfg(feature = "program")]

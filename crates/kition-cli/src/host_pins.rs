@@ -31,7 +31,7 @@ use kition_resources::registry::{self, Scope};
 use semver::Version;
 use serde::Deserialize;
 
-use crate::home::Home;
+use crate::home::{Home, read_small};
 use crate::index::{Archive, Index, IndexKit, IndexVersion, Loaded, SCHEMA_VERSION};
 use crate::store::Store;
 
@@ -97,7 +97,7 @@ struct Kit {
 impl HostPins {
     /// The pins in `home`, when there are any that count.
     pub fn read(home: &Home) -> Option<Self> {
-        let text = std::fs::read_to_string(home.kits().join(FILE_NAME)).ok()?;
+        let text = read_small(&home.kits().join(FILE_NAME)).ok()?;
         let file: File = serde_json::from_str(&text).ok()?;
         if file.format != FORMAT || !file.executable.is_file() {
             return None;

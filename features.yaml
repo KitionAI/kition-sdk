@@ -2644,6 +2644,7 @@ features:
       - sdk.cli.kit-store/store
       - sdk.cli.kit-store/on-demand
       - sdk.cli.kit-store/in-use
+      - sdk.cli.kit-store/no-endless-wait
       - regressions/issue-skill-kit-missing
     since: "2026-11-17"
   - id: sdk.cli.media-frame

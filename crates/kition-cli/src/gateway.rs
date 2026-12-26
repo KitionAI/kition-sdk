@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::home::Home;
+use crate::home::{Home, read_small};
 
 /// The lockfile format this kition writes and reads.
 pub const LOCKFILE_FORMAT: u32 = 1;
@@ -71,7 +71,7 @@ pub fn lockfile_path(home: &Home, canonical: &Path) -> PathBuf {
 
 /// The lockfile at `path`, when there is one this kition reads.
 pub fn read(path: &Path) -> Option<Lockfile> {
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = read_small(path).ok()?;
     serde_json::from_str::<Lockfile>(&text).ok().filter(|lock| lock.format == LOCKFILE_FORMAT)
 }
 
@@ -127,7 +127,10 @@ pub fn remove_if_ours(path: &Path, lock: &Lockfile) {
 /// damaged): a lockfile is placed whole ([`write_new`]), so it is no gateway's that is starting,
 /// and it would hold the workspace until a person deletes it.
 pub fn remove_damaged(path: &Path) {
-    let damaged = std::fs::read(path).is_ok_and(|bytes| serde_json::from_slice::<Value>(&bytes).ok().is_none_or(|lock| !lock["format"].is_u64()));
+    let damaged = match read_small(path) {
+        Ok(text) => serde_json::from_str::<Value>(&text).ok().is_none_or(|lock| !lock["format"].is_u64()),
+        Err(error) => error.kind() == std::io::ErrorKind::InvalidData,
+    };
     if damaged {
         let _ = std::fs::remove_file(path);
     }

@@ -51,7 +51,7 @@ pub struct Editors {
 
 /// An editor's `kit.json`: the kit's short name and version, when it names a kit.
 fn manifest_identity(path: &Path) -> Option<(String, Version)> {
-    let value: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    let value: Value = serde_json::from_str(&crate::home::read_small(path).ok()?).ok()?;
     let name = value.get("id")?.as_str()?.strip_prefix("kit.")?.to_owned();
     let version = Version::parse(value.get("version")?.as_str()?).ok()?;
     crate::index::short_name(&name).then_some((name, version))

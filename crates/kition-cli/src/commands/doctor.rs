@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use kition_cli::home::{Home, executable_name};
+use kition_cli::home::{Home, executable_name, read_small};
 use kition_cli::host_pins::HostPins;
 use kition_cli::index::{self, Freshness, INDEX_VARIABLE, Source};
 use kition_cli::launcher::{self, Started};
@@ -231,7 +231,7 @@ fn check_path() -> Check {
 /// of it keeps kition from working, so none fails.
 fn check_desktop(home: &Home) -> Vec<Check> {
     let (entry, app) = (home.desktop_bin().join(executable_name("kition")), HostPins::read(home));
-    let brought = std::fs::read_to_string(home.desktop_bin().join("current")).ok().map(|version| version.trim().to_owned());
+    let brought = read_small(&home.desktop_bin().join("current")).ok().map(|version| version.trim().to_owned());
     if app.is_none() && brought.is_none() {
         return Vec::new();
     }

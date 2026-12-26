@@ -535,3 +535,37 @@ fn the_kits_of_the_app_are_installed_and_kept_at_its_version() {
     assert!(out.contains("upgraded fake 0.1.0 -> 0.2.0"), "{out}");
     assert_eq!(scene.installed(), ["0.2.0", "0.1.0"], "the app's stays");
 }
+
+/// A pipe in the place of a file that `kition` keeps or reads has nobody at its other end: it counts as a
+/// damaged one, and no command waits for it.
+#[cfg(unix)]
+#[test]
+fn a_pipe_in_the_place_of_a_file_is_not_waited_for() {
+    let scene = Scene::new();
+    scene.put("0.1.0");
+    let list = || {
+        let mut command = kition(&scene.home);
+        command.args(["kit", "list"]).env("KITION_INDEX", &scene.index);
+        command
+    };
+    assert!(run(&mut list()).0);
+    let kept = std::fs::read_dir(scene.home.join("cache")).unwrap().next().unwrap().unwrap().path();
+    std::fs::remove_file(&kept).unwrap();
+    std::fs::remove_file(&scene.index).unwrap();
+    let place = |file: &str| scene.home.join(file);
+    std::fs::create_dir_all(place("desktop/bin")).unwrap();
+    std::fs::create_dir_all(place("kits/fake/0.2.0")).unwrap();
+    for pipe in [place("kits/host.json"), place("kits/fake/pinned"), place("kits/fake/0.2.0/kit.json"), place("desktop/bin/current"), kept] {
+        assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success(), "{}", pipe.display());
+    }
+    let answered = |command: &mut Command| {
+        let output = kition_cli::run::within(command, Duration::from_secs(60)).unwrap();
+        format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
+    };
+    let mut doctor = kition(&scene.home);
+    for command in [doctor.arg("doctor"), scene.mcp().arg("--workspace").arg(&scene.workspace)] {
+        answered(command);
+    }
+    let said = answered(&mut list());
+    assert!(said.contains("0.1.0"), "the version that is whole is in use: {said}");
+}

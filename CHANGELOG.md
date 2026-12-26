@@ -28,6 +28,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - The kits that `kition mcp`, `kition gateway` and `kition serve` use stay while they run
   (`locks/<kit>-<version>.use`): an upgrade leaves the version, and the one Kition Desktop wants, and `kition kit remove`
   says to close the program first. On a disk without locks an upgrade deletes no version.
+- `kition` waits for no program or file without an end: a pipe in the place of a file it keeps counts as a damaged one
+  (`kition_cli::home::read_small`), and a program it asks something, `claude` and `codex` among them, is stopped when it
+  does not end in its time (`kition_cli::run`).
 - A failed `<prefix>_run` tells every later step that is wrong too (`alsoWrong`), so one more call corrects them
   all. A step whose `on` or part the document does not take is named with the kit's own reason; the answer was
   "Premise plan unavailable" with advice to split the call.

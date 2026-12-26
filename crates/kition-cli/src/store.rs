@@ -28,7 +28,7 @@ use std::time::{Duration, SystemTime};
 use semver::Version;
 use serde_json::Value;
 
-use crate::home::{Home, NotHeld, executable_name, hold, hold_alone};
+use crate::home::{Home, NotHeld, executable_name, hold, hold_alone, read_small};
 use crate::host_pins::HostPins;
 use crate::index::{IndexKit, Loaded};
 use crate::resources::OWN_FOLDER;
@@ -118,7 +118,7 @@ pub struct Held {
 
 fn read_version(folder: &Path, name: &str) -> Option<Installed> {
     let version = Version::parse(folder.file_name()?.to_str()?).ok()?;
-    let manifest = std::fs::read_to_string(folder.join("kit.json")).ok()?;
+    let manifest = read_small(&folder.join("kit.json")).ok()?;
     let value: Value = serde_json::from_str(&manifest).ok()?;
     if value.get("id").and_then(Value::as_str) != Some(&format!("kit.{name}"))
         || value.get("version").and_then(Value::as_str) != Some(&version.to_string())
@@ -192,7 +192,7 @@ impl Store {
             return None;
         }
         versions.sort_by(|a, b| b.version.cmp(&a.version));
-        let pinned = std::fs::read_to_string(folder.join(PINNED)).ok().and_then(|text| Version::parse(text.trim()).ok());
+        let pinned = read_small(&folder.join(PINNED)).ok().and_then(|text| Version::parse(text.trim()).ok());
         Some(StoredKit { name: name.to_owned(), versions, pinned })
     }
 
@@ -343,7 +343,7 @@ impl Store {
             Ok(())
         };
         if path.is_dir() {
-            let text = std::fs::read_to_string(path.join("kit.json")).map_err(|_| format!("{shown}: it has no kit.json"))?;
+            let text = read_small(&path.join("kit.json")).map_err(|_| format!("{shown}: it has no kit.json"))?;
             let executable = executable_name(&manifest_executable(&text).map_err(|why| format!("{shown}: {why}"))?);
             if !path.join(&executable).is_file() {
                 return Err(format!("{shown}: it has no {executable} beside its kit.json"));

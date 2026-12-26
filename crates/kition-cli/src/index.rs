@@ -245,7 +245,7 @@ pub enum Freshness {
 pub fn load(home: &Home, source: &Source, freshness: Freshness) -> Result<Loaded, String> {
     let scope = Scope::from_env()?;
     let cache = source.cache_file(home);
-    let cached = || -> Option<Index> { Index::parse(&std::fs::read_to_string(&cache).ok()?, &scope).ok() };
+    let cached = || -> Option<Index> { Index::parse(&crate::home::read_small(&cache).ok()?, &scope).ok() };
     if let Freshness::Within(age) = freshness {
         let young = std::fs::metadata(&cache)
             .and_then(|meta| meta.modified())

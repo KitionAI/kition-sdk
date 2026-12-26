@@ -1,0 +1,25 @@
+format: 1
+id: sdk.cli.kit-store/no-endless-wait
+feature: sdk.cli.kit-store
+intent: >-
+  A pipe in the place of a file that kition keeps in its home (kits/host.json, desktop/bin/current, a
+  kit's pinned and kit.json, the kept kit index) counts as a damaged file: kit list, doctor and mcp
+  answer, and the version of the kit that is whole is in use. A program that kition asks something is
+  stopped when it does not end in the time it has, and one that ended while a program it started
+  still has its output is not waited for.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/host_pins.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: host_pins, filter: a_pipe_in_the_place_of_a_file_is_not_waited_for }
+  - cargo-test: { package: kition-cli, filter: "run::tests::" }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 300
