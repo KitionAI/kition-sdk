@@ -32,7 +32,8 @@
 //                   `sh -c "cd X && a && b"`, each command from X.
 //   flow            { spec, scenario }: the spec file exists and names the scenario.
 // Warnings (never a finding): a web/tests/*.mjs file that no package.json script, no case step and
-// no other test file runs or imports.
+// no other test file runs or imports. A file that runs also runs those it names in quotes (a kit's
+// web/tests/ci.mjs starts one harness of its table).
 //
 // A repository without a feature catalogue passes: one with neither features.yaml nor cases/, or one
 // whose entry in templates/quality/repositories.json says `cases: none` (then a features.yaml or
@@ -974,10 +975,22 @@ export function checkSteps(dir, { cases = casesOf(dir) } = {}) {
   for (const folder of ['', 'web']) for (const line of Object.values(scriptsOf(folder) ?? {})) scriptLines.push({ folder, line })
   const testsFolder = repo.files.filter((file) => /^web\/tests\/[^/]+\.mjs$/.test(file))
   const imported = new Set(testsFolder.flatMap((file) => imports(repo, file)))
+  const named = (file) => scriptLines.some(({ folder, line }) => line.includes(path.posix.relative(folder, file)) || line.includes(path.posix.basename(file)))
+  const running = new Set(testsFolder.filter((file) => stepFiles.has(file) || named(file)))
+  // The set grows while it is walked, so what a started file starts is followed too.
+  for (const file of running) {
+    for (const part of withImports(repo, file)) {
+      for (const literal of literals(repo.text(part) ?? '')) {
+        if (!literal.endsWith('.mjs')) continue
+        for (const from of [path.posix.dirname(part), 'web', '']) {
+          const started = repo.rel(from, literal)
+          if (testsFolder.includes(started)) running.add(started)
+        }
+      }
+    }
+  }
   for (const file of testsFolder) {
-    if (stepFiles.has(file) || imported.has(file)) continue
-    const named = scriptLines.some(({ folder, line }) => line.includes(path.posix.relative(folder, file)) || line.includes(path.posix.basename(file)))
-    if (!named) warnings.push(`warning: ${file}: no package.json script, case step or test file runs it`)
+    if (!running.has(file) && !imported.has(file)) warnings.push(`warning: ${file}: no package.json script, case step or test file runs it`)
   }
 
   return { catalogue: true, resolved, notResolved: findings.length, findings, warnings }

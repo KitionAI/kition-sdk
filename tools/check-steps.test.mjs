@@ -114,6 +114,24 @@ describe('check-steps', () => {
     expect(result.resolved).toBe(18)
   })
 
+  it('takes a test that a script starts through the kit\'s web/tests/ci.mjs for one that runs', () => {
+    const dir = repo({
+      ...crate,
+      'features.yaml': features(feature('x.a', { cases: ['x.a/one'] })),
+      'cases/x.a/one/case.yaml': kase('x.a/one', ['{ cargo-test: { package: eng } }']),
+      'web/package.json': JSON.stringify({ scripts: { 'test:type3': 'node tests/ci.mjs type3' } }),
+      'web/tests/ci.mjs': "const suites = { type3: { harness: 'type3.mjs', pin: 'pin.mjs' } }\nspawnSync('node', [resolve(web, 'tests', suites[process.argv[2]].harness)])\n",
+      'web/tests/type3.mjs': "run('tests/after-type3.mjs')\n",
+      'web/tests/after-type3.mjs': '// started by the one before\n',
+      'web/tests/pin.mjs': '// started by ci.mjs\n',
+      'web/tests/idle.mjs': "run('started-by-idle.mjs')\n",
+      'web/tests/started-by-idle.mjs': '// only a file nothing runs names it\n',
+    })
+    expect(checkSteps(dir).warnings).toEqual(
+      ['idle', 'started-by-idle'].map((name) => `warning: web/tests/${name}.mjs: no package.json script, case step or test file runs it`),
+    )
+  })
+
   it('finds each reference that does not resolve', () => {
     const dir = repo({
       ...crate,
