@@ -481,7 +481,11 @@ async fn handle_registered(
             }
             answer = &mut work => {
                 abort.complete = true;
-                return if ending { Some(error(&message["id"], -32800, "request cancelled")) } else { answer };
+                // A call that went on took its steps back, or answers what it did: a save that was under way
+                // when the cancellation came is in the file.
+                let undone = |answer: &Value| answer["result"]["structuredContent"]["error"]["code"] == "cancelled";
+                let cancelled = ending && answer.as_ref().is_none_or(undone);
+                return if cancelled { Some(error(&message["id"], -32800, "request cancelled")) } else { answer };
             }
         }
     }

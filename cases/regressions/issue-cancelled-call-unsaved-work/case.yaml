@@ -3,15 +3,17 @@ id: regressions/issue-cancelled-call-unsaved-work
 feature: sdk.host.mcp-call-control
 intent: >-
   A cancelled call, or one whose HTTP client went away, leaves the unsaved work of earlier calls in
-  the kit's process (edits, and comments a save did not keep) and takes back its own steps; a host
-  that stops waits for such a call, saves work its changed file cannot take as a new file beside it,
-  with its comments, and says what it could keep nowhere.
+  the kit's process (edits, and comments a save did not keep) and takes back its own steps, or its
+  batch, before the file is saved; one that saved, or left something, says so and not that it was
+  cancelled. A host that stops waits for such a call, saves work its changed file cannot take as a
+  new file beside it, with its comments, and says what it could keep nowhere.
 layer: gate
 dimension: data-safety
 source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
 input: []
 steps:
-  - cargo-test: { package: kition-kits, test: headless_runs, filter: a_cancelled_run_leaves }
+  - cargo-test: { package: kition-kits, test: headless_runs, filter: a_cancelled_ }
+  - cargo-test: { package: kition-kits, test: headless_runs, filter: a_call_cancelled_while_it_saves }
   - cargo-test: { package: kition-kits, test: document_data, filter: a_cancelled_call_leaves }
   - cargo-test: { package: kition-kits, test: headless_runs, filter: a_host_that_stops }
   - cargo-test: { package: kition-kits, test: document_data, filter: the_comments_of_work_a_host_saves }

@@ -226,11 +226,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - After another program changed a file that kits like Sheet read again with their undo history, an agent's `edit.undo`
   no longer takes back another agent's edit: whose steps they are is kept with them.
 - A cancelled call no longer loses the unsaved work of earlier calls: the kit's process was stopped, and every change
-  made with `save: false` went with it. The call now ends before its next step and its own steps are taken back. An
-  HTTP client that goes away before the answer cancels its call the same way. A host that stops saves the unsaved
-  changes of a document whose file another program changed as `<name> (unsaved changes)` beside it, with its comments,
-  and never over another file; it waits 5 seconds at most for the calls that still run. `kition mcp`, `kition gateway`
-  and `kition serve` end as failed when work could be kept nowhere, comments included.
+  made with `save: false` went with it. The call now ends before its next step or its save, and its own steps, or its
+  batch, are taken back; one that had saved already, or could not take all of it back, answers that and not that it
+  was cancelled. An HTTP client that goes away before the answer cancels its call the same way. A host that stops
+  saves the unsaved changes of a document whose file another program changed as `<name> (unsaved changes)` beside it,
+  with its comments, and never over another file; it waits 5 seconds at most for the calls that still run. `kition
+  mcp`, `kition gateway` and `kition serve` end as failed when work could be kept nowhere, comments included.
 - `tools.call` of `kition serve` answers a call on a document, and runs calls on several documents at once. A call
   waited for ever for its own turn on the document, and the next one was refused with `request id is already in
   flight`.

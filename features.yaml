@@ -2400,7 +2400,7 @@ features:
     status: has
     paths:
       - crates/kition-document-store/src/originals.rs
-      - crates/kition-document-store/src/hashes.rs
+      - crates/kition-resources/src/hashed.rs
       - crates/kition-kits/src/originals.rs
       - crates/kition-kits/src/manager.rs
       - crates/kition-kit-host/src/files.rs

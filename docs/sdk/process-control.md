@@ -110,9 +110,12 @@ returns `-32800`. A blocked socket writer cannot hold up cancellation indefinite
 A worker that already held unsaved work when the call came to it (an earlier call with
 `save: false`, comments a save did not keep) is not stopped: that would lose more than the
 cancelled call did. The request under way is answered, the call ends before its next step or
-its save, its own steps are taken back as a failed run's are, and the outer request returns
-`-32800` as well. The call timeout still ends such a worker, since a kit that does not answer
-cannot take anything back.
+its save, its own steps (a batch is one) are taken back as a failed run's are, and the outer
+request returns `-32800` as well. `-32800` always says that nothing of the call is left. A call
+that finished all the same, as its file was being saved when the cancellation came, returns its
+answer; one whose steps could not be taken back returns the error that says which of them stay.
+The call timeout still ends such a worker, since a kit that does not answer cannot take anything
+back.
 
 Over HTTP a client that goes away before the answer cancels its call in the same way
 (`mcp::handle_detached`).

@@ -4343,7 +4343,8 @@ async fn run_on_headless_draft(
             }
         }
     }
-    if let Some(mut failure) = failure {
+    // Nothing of a cancelled run is stored.
+    if let Some(mut failure) = failure.or_else(|| not_cancelled().err()) {
         // A failed run is atomic (KHP A53): the draft goes back to what was stored before the call.
         if done.is_empty() {
             failure.message.push_str(&context::restore_noted(kits, kit.id, id, &saved).await.unwrap_or_default());
@@ -4364,6 +4365,7 @@ async fn run_on_headless_draft(
                 failure.with_output(output)
             }
             Err(error) => {
+                let mut failure = not_undone(failure);
                 failure.message.push_str(&format!(
                     " The {} step(s) before it could not be rolled back ({}): they stay in your draft of `{path}`.",
                     done.len(),
@@ -5987,20 +5989,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     if wants_preview && let (Some(command), Some(request)) = (kit.agent.render, &shown) {
         checked_render_params(kit, command, request, target_part(kit, request), render_view(kits, &view, command)).await?;
     }
-    // Whether the document held unsaved edits before the call: a failed run puts it back as it
-    // was (KHP A53) by undoing the run's steps; one that had none and is not clean after that is
-    // reopened from its file.
-    // A document with unsaved edits is put back by undo alone; its version before the call (a kit
-    // with an object model) checks that the undo put it back.
-    // So is one whose comments a save did not keep: its file and what is stored do not hold them.
-    let unkept = view.dirty || kits.held_data().pending(&view.document_id);
-    let was = Was {
-        dirty: unkept,
-        version: if unkept { document_version(kits, &view).await } else { None },
-        // Only a clean document is put back by its file: one with unsaved edits never uses it.
-        file: if unkept { None } else { kits.file_sha256(&path).await },
-        incarnation: kits.current_incarnation(&view.document_id).await,
-    };
+    let was = Was::of(kits, &path, &view).await;
     // The kit's selection and current part before the call, put back after it.
     let saved = context::save(kits, view.kit_id, &view.document_id).await?;
     let acts = if context::any_on(steps) || context::any_path(steps) {
@@ -6594,9 +6583,15 @@ async fn prepare(kits: &KitManager, view: &DocumentView, step: &context::Planned
     context::set(kits, view.kit_id, &view.document_id, step).await
 }
 
-/// The document a run starts from: whether it held unsaved edits (or comments a save did not keep), and then its version (`model.version`;
-/// none when the kit has no object model); when it held none, its file's SHA-256 (`None`: it did not
-/// read, or the document held unsaved edits), and the document as the kit held it (`None`: unknown).
+/// The document a run or a batch starts from: whether it held unsaved edits (or comments a save did not
+/// keep), and then its version (`model.version`; none when the kit has no object model); when it held
+/// none, its file's SHA-256 (`None`: it did not read, or the document held unsaved edits), and the
+/// document as the kit held it (`None`: unknown).
+///
+/// A failed run puts the document back as it was (KHP A53) by undoing the run's steps. One that had no
+/// unsaved edits and is not clean after that is reopened from its file. One with unsaved edits is put
+/// back by undo alone, which its version checks; so is one whose comments a save did not keep, since
+/// its file and what is stored do not hold them.
 struct Was {
     dirty: bool,
     version: Option<String>,
@@ -6605,6 +6600,17 @@ struct Was {
 }
 
 impl Was {
+    /// The document `view` of the file `path`, as it is now.
+    async fn of(kits: &KitManager, path: &str, view: &DocumentView) -> Self {
+        let dirty = view.dirty || kits.held_data().pending(&view.document_id);
+        Self {
+            dirty,
+            version: if dirty { document_version(kits, view).await } else { None },
+            file: if dirty { None } else { kits.file_sha256(path).await },
+            incarnation: kits.current_incarnation(&view.document_id).await,
+        }
+    }
+
     /// Whether `view` is still that document, in the same kit process: a kit that stopped opens the
     /// file again under the same id.
     async fn is_still(&self, kits: &KitManager, view: &DocumentView) -> bool {
@@ -6666,12 +6672,32 @@ async fn rolled_back(
 }
 
 /// `failure` with what [`rollback_report`] says. Steps that ran and were not verified taken back may
-/// still be in the document, so the call is not to be made again (they would run twice).
+/// still be in the document, so the call is not to be made again (they would run twice), and one that
+/// was cancelled answers as failed: `cancelled` says that nothing of the call is left.
 fn with_rollback(mut failure: KitToolError, path: &str, done: Vec<Value>, restored: &Restored, view: &DocumentView) -> KitToolError {
-    failure.retryable &= done.is_empty() || matches!(restored, Restored::Back(_) | Restored::Discarded(_));
+    let gone = done.is_empty() || matches!(restored, Restored::Back(_) | Restored::Discarded(_));
+    failure.retryable &= gone;
+    if !gone {
+        failure = not_undone(failure);
+    }
     let (told, output) = rollback_report(path, done, restored, view);
     failure.message.push_str(&told);
     failure.with_output(output)
+}
+
+/// `failure` of a call that left something in the document.
+fn not_undone(failure: KitToolError) -> KitToolError {
+    if failure.code == ErrorCode::Cancelled { KitToolError { code: ErrorCode::Failed, ..failure } } else { failure }
+}
+
+/// Takes a batch that ran back from the document of `view`, now `now`, as its call was cancelled
+/// (`failure`): the kit made one undo step of it, which goes as a failed run's steps do.
+async fn batch_back(kits: &KitManager, path: &str, view: &DocumentView, was: &Was, now: &DocumentView, failure: KitToolError) -> KitToolError {
+    // A batch that changed nothing left no step: an undo would take an earlier one.
+    let changed = if was.dirty { unchanged_since(kits, now, was.version.as_deref()).await != Verified::Back } else { now.dirty };
+    let done = if changed { vec![step_entry("batch", true, None)] } else { Vec::new() };
+    let restored = restore(kits, path, view, was, &done).await;
+    with_rollback(failure, path, done, &restored, view)
 }
 
 /// What a failed run's error says of the steps before the failing one, and its output: `rolledBack`

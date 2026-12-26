@@ -1412,6 +1412,92 @@ async fn a_cancelled_run_leaves_the_unsaved_work_of_earlier_calls() {
     f.shutdown().await;
 }
 
+/// What `call` answers when it is cancelled by `cancel` while the kit holds its request `method`
+/// (`KITION_KIT_MOCK_WAITS`, the file `told`).
+async fn cancelled_at<T>(told: &Path, method: &str, call: impl Future<Output = T>, cancel: impl AsyncFnOnce()) -> T {
+    let _ = std::fs::remove_file(told.with_extension("waiting"));
+    std::fs::write(told, method).unwrap_or_else(|err| panic!("{err}"));
+    let stop = async {
+        holds(told).await;
+        cancel().await;
+        std::fs::remove_file(told).unwrap_or_else(|err| panic!("{err}"));
+    };
+    let both = async { tokio::join!(call, stop) };
+    tokio::time::timeout(Duration::from_secs(30), both).await.unwrap_or_else(|err| panic!("{err}")).0
+}
+
+/// The answer to an MCP call of `tool` that is cancelled so.
+async fn cancelled_call(f: &Fixture, told: &Path, method: &str, tool: &str, input: &Value) -> Value {
+    let session = kition_kits::mcp::Session::single_message();
+    let options = tools::CallOptions::default();
+    let message = tool_call(7, tool, input);
+    let cancel = async || {
+        let notice = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 7 } });
+        assert!(kition_kits::mcp::handle_in(&f.kits, &session, &notice, options).await.is_none());
+    };
+    let call = kition_kits::mcp::handle_in(&f.kits, &session, &message, options);
+    cancelled_at(told, method, call, cancel).await.unwrap_or_default()
+}
+
+/// A batch of a cancelled call that the kit ran all the same is taken back before the file is saved, and
+/// what an earlier call left unsaved stays.
+#[tokio::test]
+async fn a_cancelled_batch_saves_nothing_and_leaves_the_unsaved_work_of_earlier_calls() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let env = format!("KITION_KIT_MOCK_WAITS='{}'", told.display());
+    let Some(f) = Fixture::new("cancelbatch", &env, &[("a.cancelbatch", "hello")]) else { return };
+    let path = "a.cancelbatch";
+    f.ok("cancelbatch_run", json!({ "path": path, "steps": [append(" one")], "save": false })).await;
+
+    let (cancel, cancelled) = tokio::sync::watch::channel(false);
+    let control = kition_kit_host::client::RequestControl::new(cancelled, None);
+    let ops = json!([{ "op": "set", "target": "root", "field": "text", "value": "theirs" }]);
+    let batch = control.scope(f.call("cancelbatch_batch", json!({ "path": path, "ops": ops })));
+    let answer = cancelled_at(&told, "model.batch", batch, async || cancel.send(true).unwrap_or_else(|err| panic!("{err}"))).await;
+    let failed = answer.expect_err("the call was cancelled");
+    assert_eq!(failed["error"]["code"], "cancelled", "{failed}");
+    assert_eq!(f.read(path), "hello", "nothing was saved");
+    f.ok("cancelbatch_run", json!({ "path": path, "steps": [append(" two")] })).await;
+    assert_eq!(f.read(path), "hello one two");
+    f.shutdown().await;
+}
+
+/// A cancellation that comes while the file is being saved is too late: the caller is told what was done,
+/// and does not do it again.
+#[tokio::test]
+async fn a_call_cancelled_while_it_saves_answers_what_it_saved() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let env = format!("KITION_KIT_MOCK_WAITS='{}'", told.display());
+    let Some(f) = Fixture::new("cancelsaved", &env, &[("a.cancelsaved", "hello")]) else { return };
+    let path = "a.cancelsaved";
+    f.ok("cancelsaved_run", json!({ "path": path, "steps": [append(" one")], "save": false })).await;
+    let run = json!({ "path": path, "steps": [append(" two")] });
+    let answer = cancelled_call(&f, &told, "file.save", "cancelsaved_run", &run).await;
+    assert_eq!(answer["result"]["structuredContent"]["saved"], true, "{answer}");
+    assert_eq!(f.read(path), "hello one two");
+    f.shutdown().await;
+}
+
+/// A cancelled run whose undo leaves something behind is not told as cancelled: that says that nothing of
+/// it is left.
+#[tokio::test]
+async fn a_cancelled_run_that_is_not_all_taken_back_says_so() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let env = format!("KITION_KIT_MOCK_UNDO=leave KITION_KIT_MOCK_WAITS='{}'", told.display());
+    let Some(f) = Fixture::new("cancelleaves", &env, &[("a.cancelleaves", "hello")]) else { return };
+    let path = "a.cancelleaves";
+    f.ok("cancelleaves_run", json!({ "path": path, "steps": [append(" one")], "save": false })).await;
+    let run = json!({ "path": path, "steps": [append(" two"), append(" three")] });
+    let answer = cancelled_call(&f, &told, "", "cancelleaves_run", &run).await;
+    let error = &answer["result"]["structuredContent"]["error"];
+    assert_eq!(error["code"], "failed", "{answer}");
+    assert!(error["message"].as_str().is_some_and(|message| message.contains("not all rolled back")), "{answer}");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_host_that_stops_keeps_the_work_a_changed_file_cannot_take() {
     let Some(f) = Fixture::new("stopkeeps", "", &[("a.stopkeeps", "hello"), ("b.stopkeeps", "hello")]) else { return };
