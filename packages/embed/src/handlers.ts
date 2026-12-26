@@ -5,7 +5,7 @@
  * `storage.create`; and it keeps its document data (the KDM state and the comments part, capability
  * `kdm-state`) only when the page gives `storage.documentData`.
  */
-import { isOpenableUrl, KitRpcError, type KitHostHandlers, type StoredKdmState } from '@kition/kit-host'
+import { isOpenableUrl, KitRpcError, sanitizeFileName, type KitHostHandlers, type StoredKdmState } from '@kition/kit-host'
 import { EmbedConflictError } from './errors'
 import { lacksBlobs } from './blobs'
 import { checkStoredDocumentData, unreadableDocumentData, type KitionComments } from '@kition/kit-ui-protocol'
@@ -53,6 +53,9 @@ export type DocumentFiles = {
 }
 
 const userActivation = () => (globalThis.navigator as (Navigator & { userActivation?: { isActive: boolean } }) | undefined)?.userActivation?.isActive ?? true
+
+/** Whether the person did anything in the page or the kit since it opened; true where the browser does not tell. */
+const userActed = () => (globalThis.navigator as (Navigator & { userActivation?: { hasBeenActive: boolean } }) | undefined)?.userActivation?.hasBeenActive ?? true
 
 /**
  * The document's version as the editor knows it, shared by every mount of the editor. Saves go to
@@ -151,10 +154,13 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
     if (!isDocument(path)) refuse('not-allowed', `${path} is not this editor's document`)
   }
 
+  /** The name of a new file at the kit's `path`: its last part, as a file may be called. */
+  const newName = (path: string) => sanitizeFileName(normalizePath(path).split('/').pop() || file.name)
+
   /** The first save of a new document made from a template (EM35): a new file through `storage.create`. */
   async function create(path: string, data: Uint8Array) {
     if (!storage.create) refuse('not-allowed', 'this page does not take new files')
-    const name = normalizePath(path).split('/').pop() || file.name
+    const name = newName(path)
     const created = await storage.create(name, data)
     file.id = created.fileId
     file.name = created.name ?? name
@@ -232,9 +238,11 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
         version.saving = saved.catch(() => undefined)
         return { path: file.name, version: await saved }
       }
-      // `export` and `create` only ever make new files (H5).
+      // `export` and `create` only ever make new files (H5). Of a document open for reading only the
+      // person makes one. Whether they did just now is not known: an export may take minutes.
       if (!storage.create) refuse('not-allowed', 'this page does not take new files')
-      const name = normalizePath(path).split('/').pop() || file.name
+      if (files.readOnly && !userActed()) refuse('no-gesture', `${file.name} is open read-only: a file of it is made when the person asks`)
+      const name = newName(path)
       const created = await storage.create(name, data)
       return { path: created.name ?? name, version: created.version ?? '' }
     },

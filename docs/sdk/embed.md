@@ -112,7 +112,8 @@ const editor = await KitionEmbed.mount(element, {
 - For pages that only preview files, `KitionViewer.mount` is the short form: view mode and no
   toolbar are fixed, its storage needs only `read` and `stamp`, and its handle has no `save`,
   draft or commands ([viewer.md](viewer.md)).
-- An allowed export in `KitionEmbed.mount` can create a file through `storage.create`.
+- An allowed export in `KitionEmbed.mount` can create a file through `storage.create`; in `view` and
+  `comment`, only once the person has done something in the page.
   `KitionViewer` supplies read-only storage.
 - The chat is your page's: a panel next to the viewer, your model on your server. The agent port
   gives that model the document: `<prefix>_inspect` (the document as JSON and a picture of it),
@@ -215,7 +216,9 @@ const relay = createAgentRelay()
 // the agent's MCP messages -> relay.request(message)
 ```
 
-- The agent's edits go to a draft by default (`agentPort({ draft: false })` lets it edit live).
+- The agent's edits go to a draft by default, and a call that says `draft: false` edits live.
+  `agentPort({ draft: 'only' })` refuses that call, so the person reviews every edit;
+  `agentPort({ draft: false })` makes live the default.
   It can ask for review (`<prefix>_draft_ready`) but has no tool that merges or discards: the
   person does, in the page.
 - It edits no more than the person may (`view` and `comment` refuse writes with `read-only`), and

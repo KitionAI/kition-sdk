@@ -2282,6 +2282,7 @@ features:
       - packages/embed/test/opening.test.ts
     cases:
       - sdk.embed.open/links-and-addresses
+      - regressions/issue-read-only-new-files
     since: "2026-11-16"
   - id: sdk.embed.shortcuts
     title: An embedded editor forwards the page's shortcuts to it (KitEmbed EM28)

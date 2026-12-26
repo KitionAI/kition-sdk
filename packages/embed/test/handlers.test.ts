@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KitRpcError } from '@kition/kit-host'
 import { createHandlers, normalizePath, type DocumentFiles } from '../src/handlers'
 import { EmbedConflictError } from '../src/errors'
@@ -23,6 +23,10 @@ async function refusal(promise: unknown) {
   expect(error).toBeInstanceOf(KitRpcError)
   return (error as KitRpcError).data as { reason: string }
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe('the document as the kit sees it', () => {
   it('is its file name, and reads it whole or in ranges', async () => {
@@ -176,6 +180,26 @@ describe('new files', () => {
     const { files, handlers } = setUp({ readOnly: true })
     expect(await handlers.write({ path: 'exports/Launch.pdf', bytes: encode('pdf'), mode: 'export' })).toEqual({ path: 'Launch.pdf', version: '' })
     expect(files.created).toEqual([{ name: 'Launch.pdf', text: 'pdf' }])
+  })
+
+  it('makes no file of a read-only document before the person did anything, and names every file as one may be called', async () => {
+    let acted = false
+    vi.stubGlobal('navigator', { userActivation: { isActive: false, get hasBeenActive() { return acted } } })
+    const { files, handlers } = setUp({ readOnly: true })
+    const write = (path: string) => handlers.write({ path, bytes: encode('pdf'), mode: 'export' })
+    expect((await refusal(write('Launch.pdf'))).reason).toBe('no-gesture')
+    expect(files.created).toEqual([])
+    // The person clicked Export a while ago: rendering may take longer than a click counts as one.
+    acted = true
+    await write('exports/Launch.pdf')
+    await write('..')
+    await write('a\\..\\.htaccess\u0000')
+    expect(files.created.map((file) => file.name)).toEqual(['Launch.pdf', 'Untitled', 'htaccess'])
+    // An editor's own exports are the person's work already.
+    acted = false
+    const editor = setUp()
+    await editor.handlers.write({ path: 'Launch.pdf', bytes: encode('pdf'), mode: 'export' })
+    expect(editor.files.created).toHaveLength(1)
   })
 
   it('refuses them without storage.create', async () => {

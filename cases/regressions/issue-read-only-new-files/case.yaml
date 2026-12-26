@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-read-only-new-files
+feature: sdk.embed.open
+intent: >-
+  A document open read-only in a page makes no new file in the page's storage before the person did
+  anything there, and a new file gets a name a file may have, never one that leads elsewhere or is
+  hidden.
+layer: gate
+dimension: security
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/handlers.test.ts, -t, 'makes no file of a read-only document before the person did anything'] }
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"
