@@ -178,6 +178,78 @@ fn an_upgrade_whose_editor_or_program_does_not_come_leaves_both_older_parts() {
     }
 }
 
+/// A kit that has an editor here is not moved to a version the index lists no editor for: both parts
+/// stay. A kit installed without an editor (its program alone) moves as before.
+#[test]
+fn an_upgrade_to_a_version_without_an_editor_leaves_a_kit_that_has_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = |version: &str| kit_archive("fake", version, P, "kfake", "kition-fake", version.as_bytes());
+    let index = IndexBuilder::new()
+        .kit(dir.path(), "fake", "kfake", &[("0.1.0", P, program("0.1.0")), ("0.2.0", P, program("0.2.0"))])
+        .editor(dir.path(), "fake", "0.1.0", &editor_archive("fake", "0.1.0"), None)
+        .write(dir.path())
+        .display()
+        .to_string();
+    let registry = Server::start(dir.path());
+    for editor in [true, false] {
+        let home = dir.path().join(format!("home-{editor}"));
+        let kit = |args: &[&str]| run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).arg("kit").args(args).args(["--index", &index]));
+        let (ok, out, err) = kit(&["install", "fake@0.1.0"]);
+        assert!(ok && out.contains("installed the editor of fake 0.1.0"), "{out}{err}");
+        if !editor {
+            std::fs::remove_dir_all(home.join("kits/fake/ui")).unwrap();
+        }
+        let (ok, out, err) = kit(&["upgrade", "fake"]);
+        assert_eq!(ok, !editor, "{out}{err}");
+        assert_eq!(home.join("kits/fake/0.1.0/kit.json").is_file(), editor, "{out}{err}");
+        assert_eq!(home.join("kits/fake/0.2.0").exists(), !editor, "{out}{err}");
+        if editor {
+            assert!(home.join("kits/fake/ui/0.1.0/index.html").is_file(), "the editor stays");
+            assert!(err.contains("lists no editor for 0.2.0") && err.contains("fake 0.1.0 stays in use"), "{err}");
+        }
+    }
+}
+
+/// Two programs upgrade one kit from two readings of the index: the second waits for the first, then
+/// reads which version is in use, so it takes away no part of the newer one.
+#[test]
+fn an_upgrade_waits_for_another_programs_and_keeps_what_that_put_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let (index, registry) = index(dir.path());
+    let home = dir.path().join("home");
+    let kit = |args: &[&str]| run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).arg("kit").args(args).args(["--index", &index]));
+    let (ok, out, err) = kit(&["install", "fake@0.1.0"]);
+    assert!(ok, "{out}{err}");
+    std::fs::remove_file(home.join("kits/fake/pinned")).unwrap();
+
+    let store = kition_cli::store::Store::new(kition_cli::home::Home::at(&home));
+    let held = store.hold("fake", &mut || panic!("nobody else holds it")).unwrap();
+    let mut second = kition(&home)
+        .env("KITION_NPM_REGISTRY", registry.url(""))
+        .args(["kit", "upgrade", "fake", "--index", &index])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = String::new();
+    let mut stderr = BufReader::new(second.stderr.take().unwrap());
+    stderr.read_line(&mut said).unwrap();
+    assert!(said.contains("another program is installing fake"), "it did not wait: {said}");
+    // The first one's newer index had 0.3.0, which it puts in use and whose older parts it removes.
+    for parts in [home.join("kits/fake"), home.join("kits/fake/ui")] {
+        std::fs::rename(parts.join("0.1.0"), parts.join("0.3.0")).unwrap();
+        let manifest = parts.join("0.3.0/kit.json");
+        let text = std::fs::read_to_string(&manifest).unwrap().replace("0.1.0", "0.3.0");
+        std::fs::write(&manifest, text).unwrap();
+    }
+    drop(held);
+    let ended = second.wait_with_output().unwrap();
+    assert!(ended.status.success(), "{}", String::from_utf8_lossy(&ended.stdout));
+    let used = store.kit("fake").unwrap().in_use().unwrap().version.to_string();
+    let editors: Vec<String> = kition_cli::editors::Editors::new(store).installed("fake").iter().map(|editor| editor.version.to_string()).collect();
+    assert_eq!((used.as_str(), editors), ("0.3.0", vec!["0.3.0".to_owned()]), "the version in use has its editor");
+}
+
 #[test]
 fn an_editor_package_that_is_not_the_one_the_index_gives_is_refused() {
     let cases: [(&str, Box<IndexOf>, &str); 6] =

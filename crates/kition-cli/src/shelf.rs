@@ -234,6 +234,7 @@ impl Shelf {
 
     fn fetch(&self, kit: &HostKit) -> Result<(), String> {
         let inner = &*self.0;
+        let _held = inner.store.hold(&kit.name, &mut || {})?;
         inner
             .store
             .install_reporting(&inner.pins, &kit.name, Some(&kit.version), &mut |done, total| inner.downloads.update(&kit.name, done, total))?;

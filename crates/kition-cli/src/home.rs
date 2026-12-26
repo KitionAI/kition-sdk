@@ -7,6 +7,7 @@
 //!   kits/<kit>/pinned         optional: the version to use instead of the newest
 //!   resources/                the files the kits bring that not every document needs, once for all of them
 //!   cache/                    the last kit index read from each address
+//!   locks/<kit>.lock          held by the program that changes which version of a kit is in use
 //!   tmp/                      downloads and unpacking in progress; never read as kits
 //! ```
 
@@ -60,6 +61,11 @@ impl Home {
     /// `cache/`: the kit index as last read from each address.
     pub fn cache(&self) -> PathBuf {
         self.root.join("cache")
+    }
+
+    /// `locks/`: one file a kit, locked while a program changes its version in use (`Store::hold`).
+    pub fn locks(&self) -> PathBuf {
+        self.root.join("locks")
     }
 
     /// `data/`: what a gateway keeps for a person beside a workspace, never in it (view state),

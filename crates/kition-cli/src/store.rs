@@ -295,8 +295,29 @@ impl Store {
         Ok(kit.versions.into_iter().map(|installed| installed.version).collect())
     }
 
+    /// Holds the kit `name` until the answer is dropped: an install or upgrade puts a version in use
+    /// and removes the versions and editors it replaces as one change, so another program never takes
+    /// away a part of the version this one just put there. `waiting` is called when another holds it,
+    /// before this one waits; what was read of the kit before that is read again.
+    pub fn hold(&self, name: &str, waiting: &mut dyn FnMut()) -> Result<std::fs::File, String> {
+        let file = self.home.locks().join(format!("{name}.lock"));
+        let failed = |error: std::io::Error| format!("cannot lock {}: {error}", file.display());
+        std::fs::create_dir_all(self.home.locks()).map_err(failed)?;
+        let held = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&file).map_err(failed)?;
+        match held.try_lock() {
+            Err(std::fs::TryLockError::WouldBlock) => {
+                waiting();
+                held.lock().map_err(failed)?;
+            }
+            // A home on a file system without locks is one program's at a time, as every write to it is.
+            Err(std::fs::TryLockError::Error(error)) if error.kind() != std::io::ErrorKind::Unsupported => return Err(failed(error)),
+            _ => {}
+        }
+        Ok(held)
+    }
+
     /// Removes the versions of `name` other than the one in use; answers those removed. One a
-    /// running program holds (Windows) stays, and goes next time.
+    /// running program holds (Windows) stays, and goes next time. Under [`Store::hold`].
     pub fn prune(&self, name: &str) -> Vec<Version> {
         let Some(kit) = self.kit(name) else { return Vec::new() };
         let keep = kit.in_use().map(|installed| installed.version.clone());
