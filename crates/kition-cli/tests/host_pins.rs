@@ -6,7 +6,7 @@ mod support;
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 use kition_cli::home::{Home, platform};
 use kition_cli::host_pins::HostPins;
@@ -98,8 +98,13 @@ impl Scene {
     /// An agent names the file of the kit, once `started` has seen what `kition mcp` says of itself; the
     /// versions installed after that. The kit is no program, so the call itself fails.
     fn named(&self, index: &str, started: impl FnOnce(&Value)) -> Vec<String> {
-        let mut child = kition(&self.home)
-            .args(["mcp", "--index", index, "--workspace"])
+        self.served(kition(&self.home).arg("mcp").env("KITION_INDEX", index), started)
+    }
+
+    /// [`Scene::named`] with the `kition mcp` that `command` starts.
+    fn served(&self, command: &mut Command, started: impl FnOnce(&Value)) -> Vec<String> {
+        let mut child = command
+            .arg("--workspace")
             .arg(&self.workspace)
             .env("KITION_NPM_REGISTRY", self.server.url(""))
             .stdin(Stdio::piped())
@@ -130,6 +135,15 @@ impl Scene {
         kit.into_iter().flat_map(|kit| kit.versions).map(|installed| installed.version.to_string()).collect()
     }
 
+    /// The scene's index as `change` leaves it, in a file of its own.
+    fn index_with(&self, change: impl FnOnce(&mut Value)) -> String {
+        let mut index: Value = serde_json::from_str(&std::fs::read_to_string(&self.index).unwrap()).unwrap();
+        change(&mut index["kits"]["fake"]);
+        let file = self.home.with_file_name("other-index.json");
+        std::fs::write(&file, index.to_string()).unwrap();
+        file.display().to_string()
+    }
+
     /// Puts `version` in the store as another program does, with one rename.
     fn put(&self, version: &str) {
         support::kit_folder(&self.home, "staged", &support::manifest("fake", version, P, "kfake", "kition-fake"), b"no program");
@@ -157,6 +171,40 @@ fn an_index_that_cannot_be_read_does_not_keep_the_apps_kit_away() {
     assert_eq!(scene.named(&missing, offers), ["0.1.0"]);
     std::fs::remove_dir_all(scene.home.join("kits")).unwrap();
     assert!(scene.named(&missing, |_| {}).is_empty(), "without the app's file there is nothing to install from");
+}
+
+/// The kit index knows better than a file the app wrote when it started: the package of the version
+/// the app wants is the index's, and the app's own stands in where the index has none.
+#[test]
+fn the_index_has_the_package_and_the_app_the_version() {
+    let mut scene = Scene::new();
+    let sound = scene.pins["kits"]["fake"]["program"]["integrity"].take();
+    let program = &mut scene.pins["kits"]["fake"]["program"];
+    program["integrity"] = json!(integrity(b"a package that was replaced"));
+    write(&scene.home, &scene.pins.to_string());
+    assert_eq!(scene.named(&scene.index, |_| {}), ["0.1.0"], "installed from the index's package");
+
+    // An index that reads and has not that version: the app's package, here a sound one again.
+    let without = scene.index_with(|kit| drop(kit["versions"].as_object_mut().unwrap().remove("0.1.0")));
+    std::fs::remove_dir_all(scene.home.join("kits/fake")).unwrap();
+    assert!(scene.named(&without, |_| {}).is_empty(), "the app's package is not the one the registry has");
+    scene.pins["kits"]["fake"]["program"]["integrity"] = sound;
+    write(&scene.home, &scene.pins.to_string());
+    assert_eq!(scene.named(&without, |_| {}), ["0.1.0"], "installed from the app's package");
+
+    // A kind of file the index has learned since the app was made is still the app's kit.
+    scene.pins["kits"]["fake"]["extensions"] = json!(["kother"]);
+    write(&scene.home, &scene.pins.to_string());
+    std::fs::remove_dir_all(scene.home.join("kits/fake")).unwrap();
+    assert_eq!(scene.named(&scene.index, |_| {}), ["0.1.0"], "not the index's newest");
+}
+
+/// A person who names the index to install from gets what it lists.
+#[test]
+fn an_index_named_on_the_command_line_decides() {
+    let scene = Scene::new();
+    write(&scene.home, &scene.pins.to_string());
+    assert_eq!(scene.served(kition(&scene.home).args(["mcp", "--index", &scene.index]), |_| {}), ["0.2.0"]);
 }
 
 #[test]

@@ -2,7 +2,8 @@
 //! Desktop writes when it starts. It ships every kit's editor, and names here the version of each
 //! kit's program that goes with it, with what is needed to download that program without a kit index. A
 //! kit that is not installed is installed at that version (`supply.rs`), so the app and `kition` have
-//! one version of it and download it once.
+//! one version of it and download it once. The kit index has the packages; `program` here is for when
+//! the index cannot be read or has not that version. `kition mcp --index` goes by its index alone.
 //!
 //! ```json
 //! {

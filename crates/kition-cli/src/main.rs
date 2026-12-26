@@ -97,6 +97,8 @@ fn take_app(args: Vec<String>) -> Result<(Vec<String>, Option<String>), String> 
 /// The kit store `kition mcp` and `kition gateway` serve from, with the index and install flags.
 fn store_for(command: &'static str, index: Option<String>, installs: bool) -> kition_kits::cli::mcp::Store {
     let source = Source::choose(index.as_deref());
+    // A person who names the index means what it lists, whatever the desktop app wants.
+    let follows_app = index.is_none();
     let store = kit::store().map(|store| {
         let resources = commands::resources::of(&store);
         (store, resources)
@@ -104,7 +106,7 @@ fn store_for(command: &'static str, index: Option<String>, installs: bool) -> ki
     // One for the kits being installed and for what the running ones ask for.
     let resources = store.as_ref().ok().map(|(_, resources)| resources.fetches().clone());
     let kits: Box<dyn FnOnce() -> _ + Send> = Box::new(move || match store {
-        Ok((store, resources)) => supply::for_mcp(store, source, resources, installs),
+        Ok((store, resources)) => supply::for_mcp(store, source, resources, installs, follows_app),
         Err(message) => {
             eprintln!("kition {command}: {message}");
             (Vec::new(), None)

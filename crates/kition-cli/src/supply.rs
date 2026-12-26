@@ -1,6 +1,6 @@
 //! The store's kits for `kition mcp`, and the supply that installs the others when the agent
-//! first names a file of theirs (`kition_kits::supply`): at the version the desktop app of this home wants
-//! (`host_pins.rs`), else the newest of the kit index.
+//! first names a file of theirs (`kition_kits::supply`): from the kit index, at the version the
+//! desktop app of this home wants (`host_pins.rs`), else at its newest.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -8,6 +8,7 @@ use std::time::Duration;
 use kition_kits::KitDefinition;
 use kition_kits::definitions::Found;
 use kition_kits::supply::{KitSupply, SupplyError};
+use semver::Version;
 use serde_json::json;
 
 use crate::host_pins::HostPins;
@@ -55,6 +56,15 @@ fn runs(name: &str, kit: &IndexKit) -> bool {
     Store::choose(name, kit, None, &crate::home::platform()).is_ok()
 }
 
+/// The kit that opens a kind of file, and what it is installed from.
+struct Offer {
+    loaded: Loaded,
+    /// Its short name in `loaded`; `None` when no kit opens the file.
+    name: Option<String>,
+    /// The version the desktop app wants; `None`, and the newest is installed, when it wants none.
+    wanted: Option<Version>,
+}
+
 /// Installs kits into the store while `kition mcp` serves.
 pub struct StoreSupply {
     store: Store,
@@ -62,6 +72,9 @@ pub struct StoreSupply {
     resources: Resources,
     /// Whether it installs (`--no-install` turns it off: it then says how to install instead).
     installs: bool,
+    /// Whether the desktop app's word on versions counts: not where a person named the index to
+    /// install from (`--index`).
+    follows_app: bool,
     loaded: Mutex<Option<Loaded>>,
     /// Why the index could not be read at startup, when it could not.
     unreachable: Option<String>,
@@ -70,25 +83,46 @@ pub struct StoreSupply {
 
 impl StoreSupply {
     /// The supply for `store`, with the index from `source` (the kept copy when it is recent).
-    pub fn new(store: Store, source: Source, resources: Resources, installs: bool) -> Self {
+    pub fn new(store: Store, source: Source, resources: Resources, installs: bool, follows_app: bool) -> Self {
         let (loaded, unreachable) = match index::load(store.home(), &source, Freshness::Within(STARTUP_FRESHNESS)) {
             Ok(loaded) => (Some(loaded), None),
             Err(error) => (None, Some(error)),
         };
         let mut kits = loaded.as_ref().map(|loaded| loaded.index.kits.clone()).unwrap_or_default();
-        if let Some(pins) = HostPins::read(store.home()) {
-            kits.extend(pins.index.kits.into_iter().filter(|(name, kit)| runs(name, kit)));
+        let mut supply = Self { store, source, resources, installs, follows_app, loaded: Mutex::new(loaded), unreachable, available: Vec::new() };
+        for (name, kit) in supply.pins().map(|pins| pins.index.kits).unwrap_or_default() {
+            kits.entry(name).or_insert(kit);
         }
-        let available = kits.iter().filter_map(|(name, kit)| placeholder(name, kit)).collect();
-        Self { store, source, resources, installs, loaded: Mutex::new(loaded), unreachable, available }
+        supply.available = kits.iter().filter_map(|(name, kit)| placeholder(name, kit)).collect();
+        supply
     }
 
-    /// The desktop app's pins, when they have a kit for `extension` that this program can run: no index is
-    /// read then. They are read now, since the app may have come or gone while this server runs.
-    fn pinned(&self, extension: &str) -> Option<Loaded> {
-        let pins = HostPins::read(self.store.home())?;
-        pins.index.for_extension(extension).filter(|(name, kit)| runs(name, kit))?;
-        Some(pins.loaded())
+    /// What the desktop app wants of the kits this program can run. It is read each time: the app may have
+    /// come or gone while this server runs.
+    fn pins(&self) -> Option<HostPins> {
+        let mut pins = HostPins::read(self.store.home()).filter(|_| self.follows_app)?;
+        pins.index.kits.retain(|name, kit| runs(name, kit));
+        Some(pins)
+    }
+
+    /// The kit for `extension`. The kit index names it and has its packages; the desktop app says which
+    /// version, and its own list stands in for an index that cannot be read, or that has not the kit
+    /// or that version of it.
+    fn offer(&self, extension: &str) -> Result<Offer, String> {
+        let read = self.index();
+        let named = |index: &Index| index.for_extension(extension).map(|(name, _)| name.to_owned());
+        let listed = read.as_ref().ok().and_then(|loaded| named(&loaded.index));
+        let pinned = self.pins().and_then(|pins| {
+            let name = listed.clone().or_else(|| named(&pins.index))?;
+            let wanted = pins.index.kits.get(&name)?.latest()?;
+            Some((pins, name, wanted))
+        });
+        let Some((pins, name, wanted)) = pinned else { return Ok(Offer { loaded: read?, name: listed, wanted: None }) };
+        let has = |loaded: &Loaded| {
+            loaded.index.kits.get(&name).is_some_and(|kit| Store::choose(&name, kit, Some(&wanted), &crate::home::platform()).is_ok())
+        };
+        let loaded = read.ok().filter(has).unwrap_or_else(|| pins.loaded());
+        Ok(Offer { loaded, name: Some(name), wanted: Some(wanted) })
     }
 
     fn index(&self) -> Result<Loaded, String> {
@@ -134,9 +168,7 @@ impl KitSupply for StoreSupply {
     }
 
     fn install(&self, extension: &str) -> Result<Found, SupplyError> {
-        let pinned = self.pinned(extension);
-        let held = pinned.is_some();
-        let loaded = pinned.map_or_else(|| self.index(), Ok).map_err(|error| {
+        let Offer { loaded, name, wanted } = self.offer(extension).map_err(|error| {
             if let Some(hint) = local_kit_hint(extension) {
                 return SupplyError::new("unavailable", format!("{hint} The kit index could not be read: {error}"));
             }
@@ -145,7 +177,7 @@ impl KitSupply for StoreSupply {
                 format!("The kit for .{extension} files is not installed, and the kit index cannot be read to install it: {error}. Try again later, or ask the person to run `kition kit install <kit>` when online."),
             )
         })?;
-        let Some((name, kit)) = loaded.index.for_extension(extension) else {
+        let Some((name, kit)) = name.as_deref().and_then(|name| loaded.index.kit(name)) else {
             if let Some(hint) = local_kit_hint(extension) {
                 return Err(SupplyError::new("failed", format!("{hint} The current index lists no kit for this extension.")));
             }
@@ -164,14 +196,14 @@ impl KitSupply for StoreSupply {
             ));
         }
         let platform = crate::home::platform();
-        if let Err(why) = Store::choose(name, kit, None, &platform) {
+        if let Err(why) = Store::choose(name, kit, wanted.as_ref(), &platform) {
             let ours = crate::protocol();
             let reason = if kit.versions.values().any(|entry| entry.protocol == ours) { "failed" } else { "protocol" };
             return Err(SupplyError::new(reason, format!("{} (for .{extension} files) cannot be installed: {why}. Tell the person.", kit.name)));
         }
         // The app's kit may have come since this server started, at whichever version the app has in use.
-        if !(held && self.store.kit(name).is_some()) {
-            self.store.install(&loaded, name, None).map_err(|why| {
+        if !(wanted.is_some() && self.store.kit(name).is_some()) {
+            self.store.install(&loaded, name, wanted.as_ref()).map_err(|why| {
                 SupplyError::new(
                     "unavailable",
                     format!("Installing {} (for .{extension} files) failed: {why}. Try again; if it keeps failing, tell the person.", kit.name),
@@ -190,10 +222,10 @@ impl KitSupply for StoreSupply {
 }
 
 /// The store for `kition mcp`: its kits, and the supply. `None` for the supply leaves on-demand
-/// installs out entirely.
-pub fn for_mcp(store: Store, source: Source, resources: Resources, installs: bool) -> (Vec<Found>, Option<Arc<dyn KitSupply>>) {
+/// installs out entirely. `follows_app`: kits come at the versions the desktop app of the home wants.
+pub fn for_mcp(store: Store, source: Source, resources: Resources, installs: bool, follows_app: bool) -> (Vec<Found>, Option<Arc<dyn KitSupply>>) {
     let found = installed(&store);
-    let supply: Arc<dyn KitSupply> = Arc::new(StoreSupply::new(store, source, resources, installs));
+    let supply: Arc<dyn KitSupply> = Arc::new(StoreSupply::new(store, source, resources, installs, follows_app));
     (found, Some(supply))
 }
 
