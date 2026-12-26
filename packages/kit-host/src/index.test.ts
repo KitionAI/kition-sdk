@@ -803,14 +803,14 @@ describe('mountKit', () => {
     }
     const asked: unknown[] = []
     const { offered, kit, connection } = await mount({
-      list: () => ({ fontFamilies: [{ fontFamily: 'SimSun', localName: '宋体' }, { fontFamily: '' }, { name: 'odd' } as never] }),
+      list: () => ({ fontFamilies: [{ fontFamily: 'SimSun', localNames: ['宋体'] }, { fontFamily: '' }, { name: 'odd' } as never] }),
       match: ({ fontFamilies }) => {
         asked.push(fontFamilies)
         return { faces: [{ bytes: new ArrayBuffer(4), fontFamily: 'SimSun', weight: 400, italic: false, index: 0 }, { bytes: 'not bytes', fontFamily: 'SimSun', weight: 400, italic: false, index: 0 } as never] }
       },
     })
     expect(offered).toContain('lend-fonts')
-    expect(await kit.request('host/listFonts', {})).toEqual({ fontFamilies: [{ fontFamily: 'SimSun', localName: '宋体' }] })
+    expect(await kit.request('host/listFonts', {})).toEqual({ fontFamilies: [{ fontFamily: 'SimSun', localNames: ['宋体'] }] })
     const matched = await kit.request('host/matchFonts', { fontFamilies: [{ fontFamily: 'SimSun' }, { fontFamily: 7 } as never] })
     expect(matched.faces.map((face) => [face.fontFamily, face.bytes.byteLength])).toEqual([['SimSun', 4]])
     expect(asked, 'only well-formed uses reach the host').toEqual([[{ fontFamily: 'SimSun' }]])
