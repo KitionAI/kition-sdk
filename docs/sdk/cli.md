@@ -163,7 +163,8 @@ when stderr is a terminal, so scripts and `kition mcp` see nothing of it. `--pro
 or not, for a host that shows the download itself:
 `{"kition":"progress","name":"note","done":4200000,"total":11000000}` (`name` is the kit, or
 `<kit> editor` for its editor package; the last line of a download has `done` equal to `total`). `kit upgrade <kit>`
-unpins the kit, installs its newest version, and removes the older ones. `kit remove` takes
+unpins the kit, installs its newest version, and removes the older ones; when the newer program or
+its editor does not come, the version in use stays as it is, with both. `kit remove` takes
 several kits, as `install` does. `<kit>` is the short name (`note`) or the kit id (`kit.note`).
 
 `kit info <kit>` states what one kit is here and in the index:
