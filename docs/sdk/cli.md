@@ -768,8 +768,10 @@ to the next. A download cut in the middle resumes once from where it stopped (an
 else passes to the next registry. The bytes are always checked against the size and integrity the
 index (or, for the index itself and the installers, the registry's metadata) gives, whatever
 registry served them; a registry serving other bytes is refused and the next one tried. When none
-serves it, the message names every registry tried and why. `kition doctor` lists the registries
-it uses. Proxies come from `HTTPS_PROXY` and the others below; no token is sent, as every
+serves it, the message names every registry tried and why. The index decides which packages are
+installed, and nothing but the registry's own metadata vouches for it: the first registry that
+answers for the index is trusted, so name only registries you trust. `kition doctor` lists the
+registries it uses. Proxies come from `HTTPS_PROXY` and the others below; no token is sent, as every
 `@kition` package is public.
 
 ## Environment

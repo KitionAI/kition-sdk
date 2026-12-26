@@ -15,7 +15,10 @@
 //! A registry that does not answer within [`CONNECT_TIMEOUT`], or answers an error, passes to the
 //! next. A download cut short is taken up where it stopped (an HTTP range) once, then from the
 //! next registry. Whatever a registry or mirror serves, the bytes must have the integrity (SHA-512)
-//! the kit index gives, so no source can substitute another package.
+//! the kit index gives, so no registry can substitute another package under a given index.
+//!
+//! The index itself comes from a registry too, checked only against that registry's own metadata:
+//! the registry that answers for the index is trusted for what is installed.
 
 use std::io::{Read, Write};
 use std::path::Path;
