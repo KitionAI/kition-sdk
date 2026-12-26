@@ -21,7 +21,7 @@ required-features = ["program"]
 default = ["program"]
 # What the `kition` program needs besides the kit store: its commands, the gateway, the relay. A host
 # that only keeps kits in the Kition home (Kition Desktop: `shelf`) builds the library without it.
-program = ["dep:axum", "dep:kition-http-guard", "dep:kition-kit-host", "dep:kition-kits-http", "dep:kition-media-assembly", "dep:tempfile", "dep:tokio", "dep:url"]
+program = ["dep:axum", "dep:kition-http-guard", "dep:kition-kit-host", "dep:kition-kits-http", "dep:kition-media-assembly", "dep:tempfile", "dep:tokio"]
 
 [dependencies]
 kition-media-assembly = { path = "../media/assembly", optional = true }
@@ -47,7 +47,6 @@ tar = { version = "0.4", default-features = false }
 axum = { version = "0.8", optional = true }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"], optional = true }
 ureq = { version = "3", default-features = false, features = ["platform-verifier", "rustls", "socks-proxy"] }
-url = { version = "2", optional = true }
 
 [dev-dependencies]
 kition-fontbook = { path = "../kition-fontbook", features = ["testing"] }
