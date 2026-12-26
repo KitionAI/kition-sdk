@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-docs-embed-options
+feature: sdk.docs.embed-options
+intent: >-
+  The options table of the embed reference holds the members of EmbedOptions and no others. Four
+  pages told an integrator to mount the editor with `model: true`, an option that does not exist,
+  and the table had neither `template` nor `templates`.
+layer: gate
+source: { kind: synthetic, from: tools/docs-embed-options.test.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/docs-embed-options.test.mjs] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60

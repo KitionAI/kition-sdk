@@ -3,8 +3,9 @@
 The embed server, for URL embedding: your page frames a URL your server minted, and the
 server shows a Kition kit editor there (any of the 16 published Kition kits), reading and
 writing the file through HMAC-signed HTTP callbacks to your server. It keeps no document.
-Single-user; for co-editing see `@kition/sdk/embed`. An ES module with type declarations, for Node 20.6
-or later, and a `kition-embed-server` command.
+One person edits a document at a time: neither this server nor `@kition/sdk/embed` co-edits
+([co-editing](https://github.com/KitionAI/kition-sdk/blob/main/docs/sdk/collab.md)). An ES module
+with type declarations, for Node 20.6 or later, and a `kition-embed-server` command.
 
 ```sh
 npm i @kition/sdk

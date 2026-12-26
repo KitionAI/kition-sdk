@@ -48,6 +48,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `KitRunOptions.replaces` runs a command in place of the step the last value of a preview or a drag left
   (`KitLiveStep`), in one turn of the engine. With Undo and the command sent one after the other, a scroll between
   them drew the document without either.
+- Documentation: the object model of an embedded editor needs no option (there is no `model: true`); a merged draft
+  is an undo step of the person who merged it; `kition kit upgrade` leaves pinned kits; the embed server and the
+  embed do not co-edit; KHP is how an agent uses a kit.
 
 ## 0.2.2026122615
 

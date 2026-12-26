@@ -115,7 +115,9 @@ the kit shows the document. `mount` itself rejects when the kit URL is not
 | --- | --- | --- |
 | `kit` | `EmbedKit` | The kit package to show; give it or `kits` |
 | `kits` | `EmbedKitRoute[]` (1.9) | Instead of `kit`: the page's kit packages, of which the first that lists the file name's extension shows the file (EM32). A file none of them opens rejects `mount` with `EmbedError` `unsupported-file` |
-| `file` | `EmbedFile` | The document |
+| `file` | `EmbedFile` | The document; give it or `template` |
+| `template` | `{ id: string }`, optional (1.11) | Instead of `file`: a new, unsaved document made from this template of the page's (EM35). Needs `templates` and a `storage` with `create` |
+| `templates` | `TemplateProvider`, optional (1.11) | The page's templates: what `template` is read from, and what the editor's File > New… lists |
 | `storage` | `StorageProvider` | Where the page keeps documents |
 | `identity` | `IdentityProvider`, optional | Who the person is, who others are, and what the person may do |
 | `locale` | `string`, optional | A BCP 47 tag; the browser's language by default |
@@ -124,7 +126,6 @@ the kit shows the document. `mount` itself rejects when the kit URL is not
 | `display` | `EmbedDisplay`, optional | The document watermark and its download, export (including print), share and copy permissions (EM33). Copy defaults to allowed. |
 | `ui` | `EmbedUi`, optional (1.1) | What the kit's editor shows and allows; everything by default |
 | `timeoutMs` | `number`, optional | How long the kit may take to open the document; two minutes by default |
-| `model` | `boolean`, optional | Lets the page edit the document through the object model (`editor.modelPort()`, `@kition/sdk/script`): the kit keeps a KDM state, in memory when `storage` has no `documentData` store |
 | `shortcuts` | `string[]`, optional (1.6) | The page's own shortcuts, as `Cmd+S`: the kit forwards them instead of handling them, heard as the `shortcut` event (EM28). Listing `Cmd+S` leaves saving to the page (`editor.save()`). None by default |
 | `services` | `EmbedServices`, optional (1.7) | The page's host services by id (Kit UI protocol section 7k, `KitEmbed 1.7` EM29): `{ 'people.mention': ({ query, limit }) => ({ people }), 'comment.create': ({ anchor, text }) => ({ thread }), … }`. Each is offered to the kit only when the document's permissions allow it (UI-V4); params arrive checked. Refuse by throwing an error with a `reason` of `SERVICE_ERROR_REASONS`; any other error answers `failed` |
 | `comments` | `{ activated(threadId: string): void }`, optional (1.7) | The page keeps comment threads itself and the kit anchors them (capability `comment-anchors`, EM30): a new thread arrives as `comment.create` (`services`), `editor.comments.show` marks them, and `activated` hears the person click a marker |
@@ -309,8 +310,8 @@ from the mode by one rule ([`KitCommon`](../sets/common.md) CM-C12): in
 | `on(event, listener): () => void` | Listens to an event (below); returns a function that stops listening |
 | `setTheme(theme: EmbedTheme): void` | Changes the theme; a change made while the kit opens is sent once it has |
 | `setLocale(locale: string): void` | Changes the language, likewise |
-| `modelPort(): EmbedModelPort` | The document for the object model: `openDocument(editor)` of `@kition/sdk/script` calls it ([object-model.md](object-model.md)). Needs a KDM state: mount with `model: true` (kept in memory) or `storage.documentData` |
-| `document<Root>(kit, { origin? }?): Promise<ModelDocument<Root>>` | (1.1) `@kition/sdk/script`'s `openDocument` over `modelPort()` in one call, the object model bundled in this package (loaded on the first call). `kit` is the kit's typings (`noteKit` from `@kition/sdk/script/kits/note`, whose types give `Root`); typings of another kit are refused. Needs a KDM state, as `modelPort` does |
+| `modelPort(): EmbedModelPort` | The document for the object model: `openDocument(editor)` of `@kition/sdk/script` calls it ([object-model.md](object-model.md)). Needs a kit that answers the object model (capability `model`), as the Kition kits do; no option turns it on |
+| `document<Root>(kit, { origin? }?): Promise<ModelDocument<Root>>` | (1.1) `@kition/sdk/script`'s `openDocument` over `modelPort()` in one call, the object model bundled in this package (loaded on the first call). `kit` is the kit's typings (`noteKit` from `@kition/sdk/script/kits/note`, whose types give `Root`); typings of another kit are refused. Needs a kit that answers the object model, as `modelPort` does |
 | `configure(ui: EmbedUi): void` | (1.1) Replaces the `ui` option |
 | `mode: 'edit' \| 'comment' \| 'view'` | (1.1) What the person may do now: the stricter of the `permissions` option and `identity.permissions` |
 | `commands.list(query?): Promise<EmbedCommand[]>` | The kit's commands, through its Kit AI bridge (`ai/commands`): `{ id, title, description?, enabled, schema? }` |
@@ -540,9 +541,9 @@ Content-Security-Policy: default-src 'self'; script-src 'self';
 
 ## 5. Limits
 
-- **The object model needs a KDM state.** `editor.document()` and
-  `modelPort()` work on an editor that keeps one (`model: true` or
-  `storage.documentData`); `commands` works on every editor.
+- **The object model is the kit's.** `editor.document()` and `modelPort()`
+  work on an editor whose kit answers it (capability `model`); `commands` works
+  on every editor.
 - **Lent files cross origins.** The kit reads lent files from its own
   origin, so their server must answer CORS and the kit origin's CSP must list
   it (section 3).

@@ -2106,6 +2106,18 @@ features:
     cases:
       - regressions/issue-kit-fixtures-stale
     since: "2026-11-16"
+  - id: sdk.docs.embed-options
+    title: The embed reference lists the options a page can mount an editor with, those and no others
+    dimension: [platform]
+    priority: P2
+    status: has
+    paths:
+      - tools/docs-embed-options.test.mjs
+      - docs/platform/reference/embed.md
+      - packages/embed/src/types.ts
+    cases:
+      - regressions/issue-docs-embed-options
+    since: "2026-12-26"
   - id: sdk.docs.protocol-names
     title: KHP names only the Kit Harness Protocol; the Kit Process Protocol is always written in full, and platform rules are cited as the platform's
     dimension: [platform]

@@ -14,7 +14,7 @@ The same script runs in three places:
 
 | Where | How it opens a document |
 | --- | --- |
-| A page with an embedded editor | `editor.document()` on an editor mounted with `model: true` (`@kition/sdk/embed`; the editor's own engine and undo history) |
+| A page with an embedded editor | `editor.document()` on an editor of `@kition/sdk/embed` (the editor's own engine and undo history) |
 | Node, in process | `@kition/sdk/script/node`: the kit's WebAssembly engine loaded in Node |
 | Node, headless executable | `openHeadless(binary, file, options)` runs the kit's native engine through the [Kits Service](hosts.md) |
 
