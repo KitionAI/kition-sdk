@@ -25,7 +25,7 @@ describe('lent fonts', () => {
   it('lists the families once, then asks for each family a document uses once, and gives the engine one batch', async () => {
     const collection = new Uint8Array([1, 2, 3]).buffer
     const ask = vi.fn<KitFontAsk>(async ({ fontFamilies }) => ({
-      fontFamilies: [{ fontFamily: 'Test Song', localName: '测试宋体' }],
+      fontFamilies: [{ fontFamily: 'Test Song', localNames: ['测试宋体'] }],
       faces: fontFamilies.some((font) => font.fontFamily === 'Test Song')
         ? [{ ...face([], 0), bytes: collection }, { ...face([], 1), bytes: collection }]
         : [],
@@ -35,7 +35,7 @@ describe('lent fonts', () => {
 
     expect(await fonts.lend([{ fontFamily: 'Test Song' }, { fontFamily: 'Test Song' }], hooks)).toBe(2)
     expect(ask).toHaveBeenCalledWith({ list: true, fontFamilies: [{ fontFamily: 'Test Song' }] })
-    expect(lists).toEqual(['[{"fontFamily":"Test Song","localName":"测试宋体"}]'])
+    expect(lists).toEqual(['[{"fontFamily":"Test Song","localNames":["测试宋体"]}]'])
     expect(added, 'a collection once, with both faces').toEqual([{ bytes: [1, 2, 3], lengths: [3], faces: [0, 1, -1] }])
 
     // Nothing new: the page is not asked again.
@@ -112,7 +112,7 @@ describe('a worker with an engine that takes lent fonts', () => {
     askFontsWith(async (request) => {
       asked.push(request)
       return {
-        fontFamilies: [{ fontFamily: 'SimSun', localName: '宋体' }],
+        fontFamilies: [{ fontFamily: 'SimSun', localNames: ['宋体'] }],
         faces: request.fontFamilies.map((font, i) => ({ bytes: new Uint8Array([i + 1]).buffer, fontFamily: font.fontFamily, weight: 400, italic: false, index: 0 })),
       }
     })
@@ -120,7 +120,7 @@ describe('a worker with an engine that takes lent fonts', () => {
     await handle(open)
     await afterRequest(open)
     const module = (await loadKitModule(manifest)) as unknown as { lent: { families: unknown[]; added: { bytes: number[] }[] } }
-    expect(module.lent.families).toEqual([[{ fontFamily: 'SimSun', localName: '宋体' }]])
+    expect(module.lent.families).toEqual([[{ fontFamily: 'SimSun', localNames: ['宋体'] }]])
     expect(asked).toEqual([{ list: true, fontFamilies: [{ fontFamily: 'SimSun' }] }])
     expect(module.lent.added.map((call) => call.bytes)).toEqual([[1]])
 

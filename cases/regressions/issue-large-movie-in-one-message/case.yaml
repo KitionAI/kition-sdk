@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-large-movie-in-one-message
+feature: sdk.agent.export-outputs
+intent: >-
+  An agent exports a movie of more than 48 MB from a kit that answers it in `data`, as five kits do. In base64 it is longer than a message (64 MiB) and the export failed, or waited for ever before that. The kit's server sends an answer longer than a message in parts to a client that asked for `answer.parts`, Kition's client puts it together, and the file written is byte for byte the kit's. No kit has to change for it, whatever it named the member.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "a review of the kits that export movies: five answer the whole movie in one message", license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
+  - cargo-test: { package: kition-kits, test: export_outputs, filter: headless_a_file_in_the_answer_itself_arrives_whole_past_the_message_limit }
+  - cargo-test: { package: kition-kit-server, filter: an_answer_longer_than_a_message_comes_in_parts_when_the_client_asked }
+  - cargo-test: { package: kition-kit-process-protocol, filter: "answer_parts::tests::" }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 900

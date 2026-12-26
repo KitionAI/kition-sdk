@@ -3,7 +3,7 @@
 //! (`KitManager::with_fonts`), so a person and an agent see one layout (KHP A26). A host that lends
 //! none answers no family and no face.
 //!
-//! - `GET /kits/fonts`: `{ fontFamilies: [{ fontFamily, localName? }] }`;
+//! - `GET /kits/fonts`: `{ fontFamilies: [{ fontFamily, localNames? }] }`;
 //! - `POST /kits/fonts/match` with `{ fontFamilies: [{ fontFamily, weight?, italic? }] }`:
 //!   `{ faces: [{ font, fontFamily, weight, italic, index, byteLength }] }`;
 //! - `GET /kits/fonts/<font>`: the bytes of a font file a match named; `404` for any other. No answer

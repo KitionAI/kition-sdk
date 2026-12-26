@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-host-change-in-person-undo
+feature: sdk.testing.agent-ready
+intent: >-
+  A change the host makes itself (origin `system`) is no undo step. Every kit runs a check that the
+  person is offered the same Undo and Redo after it as before, that their undo takes back their own last
+  step and no more, and that neither their undo nor the agent's takes the host's change back. In twelve
+  kits Undo took back what the host had written in place of the person's last step.
+layer: gate
+dimension: function
+source: { kind: probe, from: "the kits' tests of a host's steps, 2026-12-24", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: "agent_ready::undo::tests::a_hosts_change_that_is_an_undo_step_is_told" }
+  - cargo-test: { package: kition-headless, filter: "agent_ready::undo::tests::a_kit_that_compares_with_what_it_saved_passes" }
+  - cargo-test: { package: kition-kits, test: headless_runs, filter: system_a_hosts_write_leaves_the_persons_undo_their_own_step }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 600
+since: "2026-12-26"

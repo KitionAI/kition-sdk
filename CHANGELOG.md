@@ -29,6 +29,33 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   own, about four seconds for a document of 350 small pictures.
 - The time fields of a kit's object model are worked out once for a description. Every call worked them out twice,
   about 150 ms of each call on Doc.
+- Agents that share one connection no longer overwrite each other without a word. A write with `basis` is refused as
+  `conflict` when an earlier call on the same connection changed, deleted or moved what it acts on after that
+  revision; a write elsewhere runs. `basis` stays optional.
+- `<prefix>_check` lists the first ten diagnostics of each code and counts the others (`truncated`); `code` lists one
+  code whole, a page at a time (`cursor`, `next`, `total`). It listed every one: a template's pictures without
+  descriptions filled up to 88,000 characters. `documents.check` still answers the kit's whole list.
+- A kit's answer longer than a message of the Kit Process Protocol (64 MiB) arrives, in parts, at a client that asks
+  for `answer.parts`, as Kition's host does. A movie of more than 48 MB could not be exported from Scene, Slide,
+  Photo, Html and Design, which answer it in `data`; those kits need only this SDK.
+- The host's list of fonts has every name a font gives its family: `fonts.list`, `host/listFonts` and
+  `setFontFamilies` answer and take `localNames`, a list, in place of `localName`, and `kition_fontbook::Family` has
+  `local_names`. A font named in Simplified Chinese was not found in the list when its Traditional Chinese name came
+  first.
+- A font kept on the machine is read once after a program starts, before it is given out, and got again when its bytes
+  are not its own; only its length was looked at. `Fetches::give` hands a host the bytes of a font its program was
+  installed with when the machine's folder cannot be written.
+- `kition kit upgrade` removes a kit's older version only when the newer program and its editor are both there; if
+  either does not come, the version in use stays with both of its parts. A failed download of the editor left the kit
+  with none.
+- A version of a document is read whole once. Each command read it three times for the history and the check of what
+  others changed, two of the 2.4 seconds a command took on a film project of 12,000 objects.
+- `kition_headless::agent_ready::check` has a phase `undo`, which every kit runs. A document undone back to its last
+  save has no unsaved changes, and each command is an undo step of its own, so after a failed `<prefix>_run` the
+  agent's `edit.undo` still takes back the call before it. A kit that compares revisions instead of what it saved
+  lost those steps with every failed call and fails the check now.
+- The same phase checks that a host's change (origin `system`) is no undo step: the person's Undo and Redo offer what
+  they offered before it, and nobody's undo takes it back. Kits that counted it as the person's fail the check now.
 
 ## 0.2.2026122615
 

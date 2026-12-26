@@ -219,6 +219,12 @@ to pass next ([agent.md](agent.md#what-others-changed)). When the file changed o
 calls, the next read says so and the next write is refused once, so the agent reads again before it
 edits by ids it read earlier (KHP A56).
 
+**Several agents on one file.** Kition on one machine locks no file and merges no versions of it. When
+what a write acts on was changed after its `basis`, nothing runs and the agent reads again; a change
+elsewhere is kept beside its own. Who made the change does not matter, so a main agent and its
+sub-agents on one connection are checked against each other too. Give each its own sheet, slide or page
+and name objects by id. Locks and co-editing in real time are part of Kition One ([collab.md](collab.md)).
+
 **Example.** The page side of an agent in the open editor, from [embed.md](embed.md#your-agent-in-the-open-editor-editoragentport):
 
 ```ts

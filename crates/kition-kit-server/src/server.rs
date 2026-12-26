@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
@@ -20,7 +20,7 @@ use crate::protocol::framing::{self, read_frame_async, write_frame_async};
 use crate::protocol::launch::{ENV_ENDPOINT, ENV_PROTOCOL, ENV_SURFACE, ENV_TOKEN, LAUNCH_ARG, REQUEST_TIMEOUT, ReadyLine, Surface, is_valid_token};
 use crate::protocol::methods::is_host_only;
 use crate::protocol::transport::{BoxReader, BoxWriter, Listener};
-use crate::protocol::{self as p, ErrorReason, Origin, PROTOCOL_VERSION, Request, RequestId, Response, Role, RpcError, base64};
+use crate::protocol::{self as p, ErrorReason, Origin, PROTOCOL_VERSION, Request, RequestId, Response, Role, RpcError, answer_parts, base64};
 use crate::reply::{self, Incoming};
 use crate::seconds::{self, Times};
 
@@ -211,6 +211,9 @@ struct Connection {
     /// Times on this connection are seconds ([`TIME_SECONDS_FEATURE`](p::TIME_SECONDS_FEATURE)):
     /// what it has read of the kit's declarations to convert them.
     seconds: Option<Times>,
+    /// An answer longer than a message goes out in parts
+    /// ([`ANSWER_PARTS_FEATURE`](p::ANSWER_PARTS_FEATURE)); the connection's writer reads it.
+    in_parts: Arc<AtomicBool>,
 }
 
 /// What a handled request asks the connection to do afterwards.
@@ -241,9 +244,11 @@ pub(crate) async fn connection<B: KitBackend>(shared: Arc<Shared<B>>, reader: Bo
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let (out, mut outgoing) = mpsc::unbounded_channel::<Out>();
     let requests = Arc::clone(&shared.host);
+    let in_parts: Arc<AtomicBool> = Arc::default();
+    let parted = Arc::clone(&in_parts);
     tokio::spawn(async move {
         let mut writer = writer;
-        while let Some(item) = outgoing.recv().await {
+        'messages: while let Some(item) = outgoing.recv().await {
             let frame = match item {
                 Out::Message(message) => framing::encode(&message).ok(),
                 Out::Text(text) => {
@@ -256,7 +261,18 @@ pub(crate) async fn connection<B: KitBackend>(shared: Arc<Shared<B>>, reader: Bo
                     None
                 }
             };
-            let Some(frame) = frame.and_then(|frame| within_limit(frame, framing::MAX_MESSAGE_BYTES, &requests)) else { continue };
+            let Some(frame) = frame else { continue };
+            if parted.load(Ordering::Relaxed)
+                && let Some(parts) = answer_parts::split(&frame, framing::MAX_MESSAGE_BYTES)
+            {
+                for part in parts {
+                    if write_frame_async(&mut writer, &part).await.is_err() {
+                        break 'messages;
+                    }
+                }
+                continue;
+            }
+            let Some(frame) = within_limit(frame, framing::MAX_MESSAGE_BYTES, &requests) else { continue };
             if write_frame_async(&mut writer, &frame).await.is_err() {
                 break;
             }
@@ -264,8 +280,8 @@ pub(crate) async fn connection<B: KitBackend>(shared: Arc<Shared<B>>, reader: Bo
     });
     let cancelled: Arc<Mutex<HashSet<RequestId>>> = Arc::default();
     let (queue, work) = mpsc::unbounded_channel::<Work>();
-    let mut worker =
-        tokio::spawn(worker(Arc::clone(&shared), Connection { id, role: None, out: out.clone(), seconds: None }, work, Arc::clone(&cancelled)));
+    let connected = Connection { id, role: None, out: out.clone(), seconds: None, in_parts };
+    let mut worker = tokio::spawn(worker(Arc::clone(&shared), connected, work, Arc::clone(&cancelled)));
     let mut worker_done = false;
     let mut reader = BufReader::new(reader);
     let mut line = Vec::new();
@@ -343,7 +359,7 @@ use p::NotificationMethod as _;
 
 /// `frame` as the other side can read it. A message of more than `limit` bytes is skipped there
 /// unread (section 2), and whoever waits for it would wait until the deadline: an answer goes out as
-/// the error that says so, the kit's own request fails here, and a notification is dropped.
+/// the error that says so (to a client that does not take it in parts), the kit's own request fails here, and a notification is dropped.
 fn within_limit(frame: Vec<u8>, limit: usize, requests: &Mutex<HostRequests>) -> Option<Vec<u8>> {
     // The newline at the end is no part of the message.
     let size = frame.len().saturating_sub(1);
@@ -838,16 +854,24 @@ async fn initialize<B: KitBackend>(shared: &Arc<Shared<B>>, connection: &mut Con
 }
 
 /// The features a client asked for at `kit.initialize` that this kit grants on its connection,
-/// added to `capabilities.features`: [`TIME_SECONDS_FEATURE`](p::TIME_SECONDS_FEATURE). A client
-/// that asks for none gets the kit's capabilities as they are.
+/// added to `capabilities.features`: [`TIME_SECONDS_FEATURE`](p::TIME_SECONDS_FEATURE) and
+/// [`ANSWER_PARTS_FEATURE`](p::ANSWER_PARTS_FEATURE). A client that asks for none gets the kit's
+/// capabilities as they are.
 fn granted(connection: &mut Connection, asked: &[String], mut capabilities: Value) -> Value {
-    if asked.iter().any(|feature| feature == p::TIME_SECONDS_FEATURE) {
-        connection.seconds = Some(Times::default());
+    for granted in [p::TIME_SECONDS_FEATURE, p::ANSWER_PARTS_FEATURE] {
+        if !asked.iter().any(|feature| feature == granted) {
+            continue;
+        }
+        if granted == p::TIME_SECONDS_FEATURE {
+            connection.seconds = Some(Times::default());
+        } else {
+            connection.in_parts.store(true, Ordering::Relaxed);
+        }
         if let Some(object) = capabilities.as_object_mut()
             && let Some(features) = object.entry("features").or_insert_with(|| Value::Array(Vec::new())).as_array_mut()
-            && !features.iter().any(|known| known == p::TIME_SECONDS_FEATURE)
+            && !features.iter().any(|known| known == granted)
         {
-            features.push(Value::String(p::TIME_SECONDS_FEATURE.to_owned()));
+            features.push(Value::String(granted.to_owned()));
         }
     }
     capabilities

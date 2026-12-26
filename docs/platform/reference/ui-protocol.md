@@ -1797,8 +1797,9 @@ camera path).
 The fonts installed where the host runs reach a kit only as the host lends
 them (engine contract E9b); a page reads no font of the machine itself.
 
-- `host/listFonts {}` answers `{ fontFamilies: [{ fontFamily, localName? }] }`:
-  the families the host can lend, which the kit's font pickers offer beside
+- `host/listFonts {}` answers `{ fontFamilies: [{ fontFamily, localNames? }] }`:
+  the families the host can lend, each with every name in another language its
+  font gives it, which the kit's font pickers offer beside
   its own fonts.
 - `host/matchFonts { fontFamilies: [{ fontFamily, weight?, italic? }] }`
   answers `{ faces: [{ bytes, fontFamily, weight, italic, index }] }`: for

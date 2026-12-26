@@ -20,6 +20,7 @@ pub(crate) mod derived;
 mod errors;
 mod export;
 mod files;
+mod found;
 mod given;
 mod guard;
 pub(crate) mod history;
@@ -30,6 +31,7 @@ pub mod media;
 pub mod model;
 pub(crate) mod names;
 mod outside;
+pub(crate) mod reads;
 pub mod receipts;
 pub mod schemas;
 mod selector;
@@ -325,11 +327,11 @@ pub(crate) fn path_property(kit: &KitDefinition) -> Value {
 
 /// The argument every tool on a document's contents takes for the revision chain.
 pub(crate) fn basis_property() -> Value {
-    json!({ "type": "string", "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they deleted, moved or changed is refused with `conflict` and runs nothing." })
+    json!({ "type": "string", "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they, or an earlier call on this connection after that revision, deleted, moved or changed is refused with `conflict` and runs nothing." })
 }
 
 /// What a writing tool's description says about `basis` and `conflict`.
-pub(crate) const BASIS: &str = "Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives.";
+pub(crate) const BASIS: &str = "Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others, or an earlier call on this connection after that revision, deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives.";
 
 pub(crate) fn draft_property() -> Value {
     json!({ "type": "boolean", "description": "Work on your draft of the file instead of the live document: the person reviews it and merges or discards it. Defaults to the run's mode." })
@@ -588,13 +590,16 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: tool_name(kit, Action::Check),
             description: format!(
-                "Check a {noun} in {name}: lists what the kit finds wrong with it (broken references, overflowing text, formula errors), each with a stable `code`, a `severity` (error, warning, info), its `target` (object id, slide, page, sheet, cell), a message, and sometimes a `fix` command for {run}. Call it after editing and fix the errors it reports. Changes nothing."
+                "Check a {noun} in {name}: lists what the kit finds wrong with it (broken references, overflowing text, formula errors), each with a stable `code`, a `severity` (error, warning, info), its `target` (object id, slide, page, sheet, cell), a message, and sometimes a `fix` command for {run}. Lists the first {} of each code and counts the others (`truncated`); `code` lists one code whole. Call it after editing and fix the errors it reports. Changes nothing.",
+                found::OF_A_CODE
             ),
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "path": path_property(kit),
                     "basis": basis_property(),
+                    "code": { "type": "string", "description": "List every diagnostic of this code alone, a page at a time." },
+                    "cursor": { "type": "string", "description": "With `code`: the `next` of the previous page." },
                     "draft": draft_property()
                 },
                 "required": ["path"]
@@ -2712,13 +2717,14 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     };
     if writes && let (Some(key), Some(path)) = (&key, &path) {
         let grant = kits.inner.history.grant(kit.id, key, basis.as_deref().unwrap_or_default());
-        let refusal = match history::TOKEN
-            .scope(
-                grant.token.clone(),
-                Box::pin(guarded(kits, kit, action, input, path, key, draft, followed, since.as_ref(), &others, options.guard, agent)),
-            )
-            .await
-        {
+        let check = async {
+            let refused = guarded(kits, kit, action, input, path, key, draft, followed, since.as_ref(), &others, options.guard, agent).await?;
+            if refused.is_some() {
+                return Ok(refused);
+            }
+            Ok(changed_on_this_connection(kits, kit, action, input, path, key, draft, followed, since.as_ref(), options.guard, agent).await)
+        };
+        let refusal = match history::TOKEN.scope(grant.token.clone(), Box::pin(check)).await {
             Ok(None) if action == Action::Run && options.system.is_none() => undo_refusal(kits, key, input, agent),
             Ok(other) => other,
             Err(error) => return Some(Err(error)),
@@ -2766,7 +2772,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 Action::DraftReady | Action::DraftReopen => draft_state(kits, kit, input, action).await,
                 Action::Query => Box::pin(model::query(kits, kit, input, draft)).await,
                 Action::Batch => Box::pin(model::batch(kits, kit, input, draft)).await,
-                Action::Check => check(kits, kit, input, draft).await,
+                Action::Check => check(kits, kit, input, draft, environment).await,
                 Action::Export => export::export(kits, kit, input, draft).await,
                 Action::Create => create(kits, kit, input).await,
             }
@@ -3576,7 +3582,38 @@ async fn guarded(
     if conflicts.is_empty() || !valid {
         return Ok(None);
     }
-    let listed: Vec<String> = conflicts
+    let listed = listed_conflicts(&conflicts);
+    let message = if conflicts.iter().any(|conflict| conflict.reason == "unknown") {
+        let explanations = conflicts
+            .iter()
+            .filter(|conflict| conflict.reason == "unknown")
+            .map(|conflict| {
+                let detail = conflict.explanation();
+                conflict.id.as_ref().map_or(detail.clone(), |id| format!("`{id}`: {detail}"))
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        let retry = if conflicts.iter().any(guard::Conflict::is_renumbered) {
+            " The revision in this refusal preserves your basis; inspect to obtain a fresh revision."
+        } else {
+            ""
+        };
+        format!(
+            "Cannot establish this write's premises in `{path}`: {explanations}. Nothing was run: call {inspect} to see it as it is now, then pass its `revision` as `basis`.{retry}"
+        )
+    } else {
+        format!(
+            "Others ({}) changed what this write acts on since your basis: {}. Nothing was run. Look at `others` and `conflicts` (`now` says where an object is now), decide again, and pass the `revision` this answer gives as `basis`.",
+            by.join(", "),
+            listed.join(", ")
+        )
+    };
+    Ok(Some((message, conflicts)))
+}
+
+/// Each of `conflicts` in words, for a refusal.
+fn listed_conflicts(conflicts: &[guard::Conflict]) -> Vec<String> {
+    conflicts
         .iter()
         .map(|conflict| {
             let said = match &conflict.id {
@@ -3607,33 +3644,55 @@ async fn guarded(
                 None => said,
             }
         })
-        .collect();
-    let message = if conflicts.iter().any(|conflict| conflict.reason == "unknown") {
-        let explanations = conflicts
-            .iter()
-            .filter(|conflict| conflict.reason == "unknown")
-            .map(|conflict| {
-                let detail = conflict.explanation();
-                conflict.id.as_ref().map_or(detail.clone(), |id| format!("`{id}`: {detail}"))
-            })
-            .collect::<Vec<_>>()
-            .join("; ");
-        let retry = if conflicts.iter().any(guard::Conflict::is_renumbered) {
-            " The revision in this refusal preserves your basis; inspect to obtain a fresh revision."
-        } else {
-            ""
-        };
-        format!(
-            "Cannot establish this write's premises in `{path}`: {explanations}. Nothing was run: call {inspect} to see it as it is now, then pass its `revision` as `basis`.{retry}"
-        )
-    } else {
-        format!(
-            "Others ({}) changed what this write acts on since your basis: {}. Nothing was run. Look at `others` and `conflicts` (`now` says where an object is now), decide again, and pass the `revision` this answer gives as `basis`.",
-            by.join(", "),
-            listed.join(", ")
-        )
-    };
-    Ok(Some((message, conflicts)))
+        .collect()
+}
+
+/// Who a write's own connection is while its earlier writes are read as another's: no caller's name
+/// (`call_as` takes any text a caller gives it), nor one of the journal's own.
+const EVERYONE_IS_ANOTHER: &str = "\u{0}none";
+
+/// The guard once more on a write [`guarded`] let run, when `basis` is older than an earlier write of
+/// this same connection: a connection cannot tell which of the agents that share it (a main agent and
+/// its sub-agents) wrote before, so the place that write changed is refused as another's would be, and
+/// any other place is not. Every change since `basis` is read as another's.
+///
+/// The first check stays as it is, never replaced by this one: a kit tells what the agent added itself
+/// from what others added since `basis`, and a check that calls everything another's loses that.
+///
+/// Only a change it can tell is refused (`changed`, `deleted`, `relocated`). An earlier write whose
+/// changes the kit could not say, or a premise it cannot establish, refuses nothing here: the agent
+/// may be alone, and its own write is then no reason to stop it.
+#[allow(clippy::too_many_arguments)]
+async fn changed_on_this_connection(
+    kits: &KitManager,
+    kit: &'static KitDefinition,
+    action: Action,
+    input: &Value,
+    path: &str,
+    key: &str,
+    draft: bool,
+    editor: Option<&LiveDocument>,
+    since: Option<&journal::Since>,
+    mode: Guard,
+    agent: &str,
+) -> Option<Refusal> {
+    let Some(journal::Since::Covered(entries)) = since else { return None };
+    let own = entries.iter().any(|entry| entry.author == agent);
+    if mode != Guard::Premise || !own || entries.iter().any(|entry| entry.changes.is_none()) {
+        return None;
+    }
+    let found = guarded(kits, kit, action, input, path, key, draft, editor, since, entries, mode, EVERYONE_IS_ANOTHER).await.ok().flatten()?;
+    let conflicts: Vec<guard::Conflict> =
+        found.1.into_iter().filter(|conflict| matches!(conflict.reason, "changed" | "deleted" | "relocated")).collect();
+    if conflicts.is_empty() {
+        return None;
+    }
+    let message = format!(
+        "What this write acts on changed after your `basis`, by an earlier call on this same connection: {}. Nothing was run. Read it again with {} (`conflicts` says where an object is now), decide again, then write with the `revision` that answer gives as `basis`.",
+        listed_conflicts(&conflicts).join(", "),
+        tool_name(kit, Action::Inspect)
+    );
+    Some((message, conflicts))
 }
 
 /// How many steps of the history a step `edit.undo` or `edit.redo` takes: its parameter `steps`, for
@@ -4366,8 +4425,14 @@ fn edit_example(kit: &KitDefinition) -> Option<&'static str> {
 
 /// `<prefix>_check` (standard 2.0 A22): the diagnostics of the agent's draft, of the open editor's
 /// document, or of the file through the headless kit, as `<prefix>_inspect` chooses among them.
-async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, draft: bool) -> KitToolResult {
+/// Cut for an agent ([`found`]) unless `whole`, what an environment that scores a file compares.
+async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, draft: bool, whole: bool) -> KitToolResult {
     let path = kit_path(input, kit)?;
+    let code = text_field(input, "code");
+    let start = Page::from_input(input)?.start;
+    if code.is_empty() && start > 0 {
+        return Err(KitToolError::invalid("`cursor` goes on with the list of one `code`: pass the `code` too"));
+    }
     let explicit = input.get("draft").and_then(Value::as_bool) == Some(true);
     let headless_draft = reads_headless_draft(kits, kit, &path, draft, explicit).await;
     let open = live(kits, kit, &path).await;
@@ -4409,9 +4474,44 @@ async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, dr
         (answer, format!("`{path}`"))
     };
     let diagnostics = answer["diagnostics"].as_array().cloned().unwrap_or_default();
-    let mut output = json!({ "diagnostics": diagnostics });
+    let (summary, mut output) = if code.is_empty() { checked(&what, diagnostics, whole) } else { checked_code(&what, &diagnostics, &code, start) };
     say_draft(&mut output, state);
-    Ok(KitToolOutput::new(diagnostics_summary(&what, &diagnostics), output))
+    Ok(KitToolOutput::new(summary, output))
+}
+
+/// What a check found: the first of each code and how many more there are, or all of it (`whole`).
+fn checked(what: &str, diagnostics: Vec<Value>, whole: bool) -> (String, Value) {
+    let mut summary = diagnostics_summary(what, &diagnostics);
+    if whole {
+        return (summary, json!({ "diagnostics": diagnostics }));
+    }
+    let (listed, left_out) = found::first_of_each(&diagnostics);
+    let more = diagnostics.len() - listed.len();
+    let mut output = json!({ "diagnostics": listed });
+    if more > 0 {
+        output["truncated"] = Value::Object(left_out);
+        summary.push_str(&format!(" {more} more are only counted (`truncated`, by code): pass a `code` to list all of it."));
+    }
+    (summary, output)
+}
+
+/// What a check found of one `code`, a page of it from the `start`th on.
+fn checked_code(what: &str, diagnostics: &[Value], code: &str, start: usize) -> (String, Value) {
+    let (page, total) = found::of_code(diagnostics, code, start);
+    let end = start.saturating_add(page.len());
+    let mut summary = match (total, page.len()) {
+        (0, _) if diagnostics.is_empty() => format!("Checked {what}: the kit found nothing wrong."),
+        (0, _) => format!("Checked {what}: no `{code}`; the kit found {}.", found::codes(diagnostics)),
+        (_, 0) => format!("Checked {what}: no `{code}` after the first {total}."),
+        _ => format!("Checked {what}: `{code}` {} to {end} of {total}.", start + 1),
+    };
+    let more = !page.is_empty() && end < total;
+    let mut output = json!({ "diagnostics": page, "total": total });
+    if more {
+        output["next"] = json!(end.to_string());
+        summary.push_str(&format!(" Pass `cursor: \"{end}\"` for the next page."));
+    }
+    (summary, output)
 }
 
 /// `Checked `a.pptx`: 1 error, 2 warnings, no notes.`

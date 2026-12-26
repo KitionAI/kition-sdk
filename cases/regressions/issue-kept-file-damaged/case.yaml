@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-kept-file-damaged
+feature: sdk.resources.shared
+intent: >-
+  A font kept on the machine whose bytes were damaged and whose length was not is noticed the first time
+  a program gives it out after it started, and got again: its length alone was looked at, so a page that
+  refused the bytes was given the same ones for ever, with a connection or without. A font a program was
+  installed with is given from there when the machine's folder cannot be written; it was refused as
+  unavailable although it was at hand.
+layer: gate
+dimension: platform
+source: { kind: probe, from: "a review of a Kition Desktop draft, 2026-12-25", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-resources, test: fetches, filter: a_file_damaged_on_the_disk_is_got_again_after_a_start }
+  - cargo-test: { package: kition-resources, test: fetches, filter: what_the_folder_does_not_take_is_given_from_the_installation }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 600
+since: "2026-12-26"

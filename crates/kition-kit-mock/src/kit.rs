@@ -203,6 +203,14 @@ static SAVE_FAILS: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT
 const TODO: &str = "TODO";
 const TODO_CODE: &str = "mock.todo";
 
+/// The faults of one kind every document has (`KITION_KIT_MOCK_FAULTS=<how many>`), as a file made
+/// from a template has the same fault on every picture: `mock.fault`, each on an object of its own.
+fn faults() -> Vec<Value> {
+    let count: usize = std::env::var("KITION_KIT_MOCK_FAULTS").ok().and_then(|value| value.trim().parse().ok()).unwrap_or(0);
+    let fault = |at: usize| json!({ "code": "mock.fault", "severity": "info", "target": { "objectId": format!("picture:{at}") }, "message": "The picture has no description." });
+    (1..=count).map(fault).collect()
+}
+
 /// The schema documents answer with: [`SCHEMA`], [`SCHEMA_EVERY_KIND`] when
 /// `KITION_KIT_MOCK_SCHEMA=every-kind`, or [`SCHEMA_TOOL_IDS`] when it is `tool-ids`.
 fn schema_text() -> &'static str {
@@ -305,6 +313,18 @@ fn file_text(text: &str, current: usize) -> String {
 /// next the one after; this makes that order certain.
 static REREAD_LATE: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_REREAD").is_ok_and(|value| value.trim() == "late"));
 
+/// Adds a line to the file `KITION_KIT_MOCK_REQUESTS` names for each request: its method, and
+/// `model.batch objects` for a batch that lists every object, for tests that count what a host asks.
+fn note_request(method: &str, params: &Value) {
+    use std::io::Write as _;
+    static REQUESTS: LazyLock<Option<std::ffi::OsString>> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_REQUESTS"));
+    let Some(file) = REQUESTS.as_ref() else { return };
+    let whole = if method == "model.batch" && params["objects"] == true { " objects" } else { "" };
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = writeln!(file, "{method}{whole}");
+    }
+}
+
 /// Whether the kit answers `context.*` (`KITION_KIT_MOCK_CONTEXT=none` stands in for a kit
 /// without the editor-state hooks: the requests are not found, and its commands still declare
 /// what they read).
@@ -355,12 +375,14 @@ pub struct Connection {
     id: u64,
     role: Option<Role>,
     writer: Writer,
+    /// The client asked for `answer.parts`: an answer longer than a message goes out in parts.
+    pub in_parts: bool,
 }
 
 impl Connection {
     pub fn new(writer: Writer) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        Self { id: NEXT.fetch_add(1, Ordering::Relaxed), role: None, writer }
+        Self { id: NEXT.fetch_add(1, Ordering::Relaxed), role: None, writer, in_parts: false }
     }
 
     pub fn id(&self) -> u64 {
@@ -880,6 +902,7 @@ impl Kit {
     fn handle_request(&self, connection: &mut Connection, request: Request) -> Step {
         let mut step = Step::default();
         let params = request.params.unwrap_or_else(|| json!({}));
+        note_request(&request.method, &params);
         let late = {
             let mut late = self.late.lock().unwrap_or_else(PoisonError::into_inner);
             if late.as_ref().is_some_and(|(_, armed)| *armed) { late.take() } else { None }
@@ -957,6 +980,7 @@ impl Kit {
         }
         state.clients.insert(connection.id, Arc::clone(&connection.writer));
         connection.role = Some(params.role);
+        connection.in_parts = params.features.iter().any(|feature| feature == ANSWER_PARTS_FEATURE);
         to_value(InitializeResult {
             protocol_version: PROTOCOL_VERSION,
             kit: KitInfo { id: IDENTITY.0.clone(), version: VERSION.clone() },
@@ -973,6 +997,7 @@ impl Kit {
                 .into_iter()
                 .chain(TEMPLATES.then(|| TEMPLATE_FEATURE.to_owned()))
                 .chain(outputs::handed_over().then(|| TAKE_OUTPUT_FEATURE.to_owned()))
+                .chain(connection.in_parts.then(|| ANSWER_PARTS_FEATURE.to_owned()))
                 .collect(),
                 capabilities: Vec::new(),
             },
@@ -1149,6 +1174,7 @@ impl Kit {
                 if *DECK {
                     diagnostics.extend(self.with_document(&params.document_id, |document| Ok(deck::diagnostics(document.model()?)))?);
                 }
+                diagnostics.extend(faults());
                 diagnostics.extend(invalid);
                 Ok(json!({ "diagnostics": diagnostics }))
             }
@@ -2067,8 +2093,8 @@ impl Kit {
             }
             _ => None,
         };
-        // A host's change (origin system) is no undo step; this kit keeps whole texts as its undo
-        // steps, so the earlier steps go too, rather than an undo taking the host's change back.
+        // A host's change (origin system) is no undo step. This kit keeps whole texts as its undo
+        // steps, so the change is made in each of them too: an undo of the person's then keeps it.
         let system = params.origin == kition_kit_process_protocol::types::Origin::System;
         let state = self.with_document(&params.document_id, |document| {
             if document.read_only {
@@ -2126,7 +2152,18 @@ impl Kit {
                 _ => return Err(RpcError::kit(ErrorReason::CommandDisabled)),
             }
             if system {
-                document.history.clear();
+                document.history.pop();
+                let (at, text) = (params.params.get("at").and_then(Value::as_u64), appended.as_deref().unwrap_or_default());
+                for kept in &mut document.history {
+                    match (params.command.as_str(), at.and_then(|at| usize::try_from(at).ok())) {
+                        ("text.clear", _) => kept.clear(),
+                        ("text.insert", Some(at)) => {
+                            let byte = kept.char_indices().nth(at).map_or(kept.len(), |(byte, _)| byte);
+                            kept.insert_str(byte, text);
+                        }
+                        _ => kept.push_str(text),
+                    }
+                }
             }
             // An undo back to the text the file holds leaves the document clean.
             document.dirty = params.command != "edit.undo" || document.saved.as_deref() != Some(document.text.as_str());

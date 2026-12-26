@@ -72,7 +72,7 @@ run's mode.
 | `<prefix>_commands` | `path`, `query` (keywords to match in a command's id, title, or description) | Matching command ids with their parameters; for a search about exporting also `export`: what `<prefix>_export` takes in `options` |
 | `<prefix>_run` | `path`, `steps` (1 to 50 of `{ command, params?, on?, at?, as? }`: `on` the ids of the objects the step acts on, as `<prefix>_inspect` lists them; `at` `{ part? }`, the part it acts in (a time is the command's own parameter, in seconds, and a position in music in quarter notes; `at.time` is refused); `as` a name for the object the step creates, which a later step of the run gives as `"$name"` where it takes an id), `target?` (the part every step acts on unless its `at.part` says another), `save?` (default `true`; a draft is never saved), `draft?` | The steps' results (a named step's entry also gives its `as` and the `id` that name stands for); the kit's selection and current part are as they were before the call (Kit Process Protocol section 7a) |
 | `<prefix>_batch` | `path`, `ops` (object-model operations, [`KitObjectModel 1.0`](object-model.md)), `load?` (objects to read back after the batch: `{ target, fields? }`), `save?`, `draft?` | The batch's result |
-| `<prefix>_check` | `path`, `draft?` | `{ diagnostics }` and a summary (A22) |
+| `<prefix>_check` | `path`, `code?`, `cursor?`, `draft?` | `{ diagnostics, truncated? }` and a summary (A22) |
 | `<prefix>_create` | `path` (the new file), `kind?` (the `id` of a `creates` entry), `from?` (a template file to start from), `size?` | `files` (A30) |
 | `<prefix>_export` | `path` (the document), `to` (the new file), `format?` (an `exports` extension; default the extension of `to`), `options?`, `draft?` | `files` (A30), `note?` (what to know about the file) |
 | `<prefix>_draft_ready`, `<prefix>_draft_reopen` | `path` | `{ path, state, version }`, the draft's state (A12) |
@@ -355,7 +355,10 @@ trusting that its commands did what it meant.
   its fixtures holds such a value.
 - **A22** *The check tool.* A harness SHOULD offer `<prefix>_check` with
   `{ path, draft? }`, answering `{ diagnostics }` and a one-line summary of
-  how many errors, warnings, and notes it found. It follows A12
+  how many errors, warnings, and notes it found. For an agent it SHOULD list
+  only the first of each `code`, count the others by code in `truncated`, and
+  list one code whole, a page at a time, for a call that names it (`code`,
+  `cursor`); the answers of A23 list every diagnostic. It follows A12
   (`draft: true` checks the agent's draft) and is allowed on read-only
   documents. A harness SHOULD tell the model to call it after editing. A
   harness MUST offer it for an Agent-ready kit (A35).

@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-shared-connection-overwrite
+feature: sdk.agent.premise-guard
+intent: >-
+  Agents that share one connection (a main agent and its sub-agents) do not overwrite each other
+  without a word: a write whose `basis` is older than an earlier call that changed, deleted or moved
+  what it acts on is refused as `conflict`, whoever made the call, and nothing runs. A write elsewhere,
+  one with the latest revision, one without `basis`, and the modes `epoch` and `off` are as before.
+layer: gate
+dimension: collab
+source: { kind: issue, from: "a report of sub-agents losing each other's edits, 2026-12-23", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: premise_guard, filter: own_connection_ }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 600
+since: "2026-12-26"

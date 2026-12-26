@@ -60,8 +60,7 @@ path, with another for calls that name no path. Each process has two connections
 answers the kit's `storage.*` and `history.readBlob` requests from the workspace, and `agent`, on
 which the agent's calls run and which offers the kit no host services, so the kit itself knows the
 caller is an agent. The kit never sees a path: the manager gives it a handle for each file.
-`--sandbox` runs each kit process of this process under the platform's sandbox and refuses to
-start where there is none.
+`--sandbox` runs each kit process under the platform's sandbox, and none where there is no sandbox.
 
 An MCP connection is one agent, named by `mcp::Session` on `initialize` from `clientInfo.name`
 and a suffix; that name is the author of its writes in the revision journal.
@@ -123,18 +122,18 @@ commands in the same words, so a call that skipped the server's checks is still 
 
 ## Premises: `basis` and `revision`
 
-The server keeps a journal (`tools/journal.rs`) for each document it can follow: the file the
-headless kit edits, an agent's headless draft of it (`#draft`), and a file open in an editor with
-the capability `changes` (`#editor`). Every agent connection to the server shares the journal of
-the document it addresses. Inspect, query, run and batch on such a document answer a `revision`,
-a short tag of the journal's head; a write that recorded no change set (a kit without an object
-model) may answer none. The journal records each accepted write with its author and each change
-found in the file by `outside.rs`. A call that passes `basis`, a revision it was given, is told
-what others changed since (`others`) when the journal still covers that revision, and a write is
-checked against it by `guarded` and `tools/guard.rs`, in the mode of `--guard`:
+The server keeps a journal (`tools/journal.rs`), shared by every agent connection, of each document
+it can follow: the file the headless kit edits, an agent's headless draft of it (`#draft`), and a
+file open in an editor with the capability `changes` (`#editor`). It records each accepted write with
+its author and each change `outside.rs` found in the file. Inspect, query, run and batch answer a
+`revision`, a short tag of the journal's head (a write that recorded no change set may answer none).
+A call that passes `basis`, a revision it was given, is told what others changed since (`others`), and
+a write is checked against it by `guarded` and `tools/guard.rs`, in the mode of `--guard`:
 
 - `premise` (the default): refused when others deleted or relocated a target or its part, or
-  changed a field the write reads or replaces;
+  changed a field the write reads or replaces. When `basis` is older than an earlier write of the
+  same connection, what passes is checked once more with every change since as another's
+  (`changed_on_this_connection`): only a change known to touch what the write acts on refuses it;
 - `epoch`: refused when anyone else changed the document at all;
 - `off`: no premise or outside-change refusal, still told; the other checks, and the refusal of
   an undo that would take back another agent's step, still apply.
@@ -288,7 +287,8 @@ a person's edit or opens a command the kit closed.
 
 **One journal per document, shared by all agents.** A `basis` lets an agent write without reading
 again, and the guard turns another writer's change into a precise `conflict`, not a silent
-overwrite; without a journal the answer says so.
+overwrite; without a journal the answer says so. The second check does not ask who wrote: sub-agents
+share one connection.
 
 **The open editor runs the call when there is one.** The person sees the agent's edit where they
 work, in their editor's undo history, and no second copy drifts from the one on screen.

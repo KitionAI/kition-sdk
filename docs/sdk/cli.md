@@ -163,7 +163,8 @@ when stderr is a terminal, so scripts and `kition mcp` see nothing of it. `--pro
 or not, for a host that shows the download itself:
 `{"kition":"progress","name":"note","done":4200000,"total":11000000}` (`name` is the kit, or
 `<kit> editor` for its editor package; the last line of a download has `done` equal to `total`). `kit upgrade <kit>`
-unpins the kit, installs its newest version, and removes the older ones. `kit remove` takes
+unpins the kit, installs its newest version, and removes the older ones; when the newer program or
+its editor does not come, the version in use stays as it is, with both. `kit remove` takes
 several kits, as `install` does. `<kit>` is the short name (`note`) or the kit id (`kit.note`).
 
 `kit info <kit>` states what one kit is here and in the index:
@@ -527,7 +528,7 @@ in for it on the reads that cannot carry a header); a request whose `Host` is no
 | `POST /mcp/kits` | the kits' MCP server (Streamable HTTP, one JSON answer per message); headers below |
 | `GET /kit-files/<path>` (no prefix) | workspace files as kits read them (`ETag` is the version stamp): no hidden file, nothing a link leads to outside |
 | `GET /kits-ui/<kit>@<version>/<file>` (no prefix) | an editor package's files, `immutable` (a development build `no-cache`), with an `ETag` and single ranges |
-| `GET /resources/<sha256>.<extension>` (no prefix) | a font or another file the kits share, by its content: from `~/.kition/resources/`, downloaded first when it is not there; `404` for one no kit lists, `503` with the reason when it cannot be had now |
+| `GET /resources/<sha256>.<extension>` (no prefix) | a font or another file the kits share, by its content: from `~/.kition/resources/`, downloaded first when it is not there or was damaged there; `404` for one no kit lists, `503` with the reason when it cannot be had now |
 | `GET /page/`, `/page/review` (no prefix) | the editor page ([gateway-page.md](gateway-page.md)) |
 
 `/api/v1/gateway` and `POST /api/v1/mcp/kits` need the token itself; the other routes take a page

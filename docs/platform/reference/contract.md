@@ -103,7 +103,7 @@ Kition's `src/features/kits/module/kitModule.ts`):
 | `static contractVersion()` | The contract the SDK implements (now 1); Kition refuses newer ones |
 | `width`, `height` | Document size in document pixels |
 | `revision` (`u64`, a `bigint` in JS) | Moves with every change |
-| `dirty` | Unsaved changes exist |
+| `dirty` | Unsaved changes exist: the document is not what was last marked saved. An undo back to that leaves none (E4) |
 | `render(x, y, scale, width, height)` | RGBA8, straight alpha, of the area at (`x`, `y`) shown at `scale` screen pixels per document pixel. Below 1 it averages; above 1 it repeats exact pixels |
 | `renderArea(x0, y0, x1, y1, width, height)` | RGBA8 of exactly that integer area reduced to exactly that size. When the area is k times the size, every output pixel must agree with a whole render at that reduction, anti-aliasing aside (the canvas patches frames and fills panned strips with it, so a part must show no seam); the exact k × k box average of the 1:1 pixels agrees, and so does drawing at 1/k directly (E3) |
 | `execute(command, paramsJson)` | Runs an engine command, returns its JSON result; unknown commands and bad parameters are errors |
@@ -127,7 +127,7 @@ runs and the engine has not got, and two statics on the class:
 one after another, with each file's length and each file's face indices in
 turn, every list ended by `-1` (`[-1]` alone: every face of the file), all in
 one call; and `setFontFamilies(json)`, the families the
-host can lend (`[{ fontFamily, localName? }]`). `export_kit_document!` adds all
+host can lend (`[{ fontFamily, localNames? }]`). `export_kit_document!` adds all
 four from `KitDocument::font_families`, `command_fonts`, `add_fonts` and
 `set_font_families`.
 

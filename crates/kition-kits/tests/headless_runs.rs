@@ -29,9 +29,10 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use kition_kit_process_protocol::types::Origin;
 use kition_kits::tools;
-use kition_kits::{KitDefinition, KitManager};
-use serde_json::{Value, json};
+use kition_kits::{Caller, KitDefinition, KitManager};
+use serde_json::{Map, Value, json};
 
 /// A kit `kit.<name>` editing `.<name>` files. Each test names its own kit: the tools find kits
 /// by prefix in one registry per process.
@@ -694,6 +695,91 @@ async fn a_new_file_s_revision_is_the_one_the_next_call_starts_from() {
     f.shutdown().await;
 }
 
+// ---- `<prefix>_check`: the first of each kind ----
+
+/// regressions/issue-check-lists-every-old-fault
+#[tokio::test]
+async fn a_check_lists_the_first_of_each_code_and_one_code_whole_when_asked() {
+    let Some(f) = Fixture::new("faults", "KITION_KIT_MOCK_FAULTS=132", &[("a.faults", "TODO")]) else { return };
+    let path = "a.faults";
+    let checked = tools::call(&f.kits, "faults_check", &json!({ "path": path })).await.and_then(Result::ok).expect("the check answers");
+    let codes = |answer: &Value| -> Vec<String> {
+        answer["diagnostics"].as_array().into_iter().flatten().filter_map(|found| found["code"].as_str().map(str::to_owned)).collect()
+    };
+    let listed = codes(&checked.output);
+    assert_eq!((listed.len(), listed[0].as_str()), (11, "mock.todo"), "{}", checked.output);
+    assert_eq!(checked.output["truncated"], json!({ "mock.fault": 122 }));
+    assert!(checked.summary.contains("1 warning, 132 notes") && checked.summary.contains("`code`"), "{}", checked.summary);
+    assert!(checked.summary.chars().count() + checked.output.to_string().chars().count() <= 6_000);
+
+    // Named, a code is read to its end.
+    let mut read = 0;
+    let mut cursor = None;
+    loop {
+        let page = f.ok("faults_check", json!({ "path": path, "code": "mock.fault", "cursor": cursor })).await;
+        assert_eq!(page["total"], 132, "{page}");
+        assert!(page.to_string().chars().count() <= 6_000, "{page}");
+        for found in page["diagnostics"].as_array().into_iter().flatten() {
+            read += 1;
+            assert_eq!(found["target"]["objectId"], format!("picture:{read}"));
+        }
+        let Some(next) = page["next"].as_str() else { break };
+        cursor = Some(next.to_owned());
+    }
+    assert_eq!(read, 132);
+    let none = tools::call(&f.kits, "faults_check", &json!({ "path": path, "code": "mock.other" })).await.and_then(Result::ok).expect("answers");
+    assert_eq!((&none.output["diagnostics"], &none.output["total"]), (&json!([]), &json!(0)));
+    assert!(none.summary.contains("`mock.fault` (132)"), "{}", none.summary);
+    let refused = f.refused("faults_check", json!({ "path": path, "cursor": "10" })).await;
+    assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
+
+    // What a scorer compares is the kit's whole list, by the environment's call and `documents.check`.
+    let whole = tools::call_as_environment(&f.kits, "faults_check", &json!({ "path": path }), tools::CallOptions::default(), "env").await;
+    let whole = whole.and_then(Result::ok).expect("answers").output;
+    assert_eq!((codes(&whole).len(), whole.get("truncated")), (133, None));
+    let view = f.kits.open(Caller::User, path).await.expect("opens");
+    let kits = f.kits.check(Caller::User, view.kit_id, &view.document_id).await.expect("checks").expect("answers");
+    assert_eq!(codes(&kits).len(), 133);
+    f.shutdown().await;
+}
+
+// ---- One version of a document is read whole once ----
+
+/// regressions/issue-run-reads-document-three-times
+#[tokio::test]
+async fn a_document_is_read_whole_once_a_version() {
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let requests = dir.path().join("requests");
+    let env = format!("KITION_KIT_MOCK_REQUESTS='{}'", requests.display());
+    let Some(f) = Fixture::new("readonce", &env, &[("a.readonce", "hello")]) else { return };
+    let path = "a.readonce";
+    // How often every object was listed since the last count.
+    let whole = || {
+        let asked = std::fs::read_to_string(&requests).unwrap_or_default();
+        std::fs::write(&requests, "").unwrap_or_else(|err| panic!("{err}"));
+        asked.lines().filter(|line| *line == "model.batch objects").count()
+    };
+
+    let first = f.ok("readonce_inspect", json!({ "path": path })).await;
+    assert_eq!(whole(), 1, "a file read for the first time");
+    f.ok("readonce_inspect", json!({ "path": path })).await;
+    f.ok("readonce_check", json!({ "path": path })).await;
+    f.ok("readonce_commands", json!({ "path": path, "query": "text" })).await;
+    assert_eq!(whole(), 0, "calls that only read read nothing again");
+    for text in [" one", " two", " three"] {
+        f.ok("readonce_run", json!({ "path": path, "steps": [append(text)] })).await;
+        assert_eq!(whole(), 1, "a write reads the version it made, once");
+    }
+
+    // The file read again is another document: what others did in it is found.
+    f.write_outside(path, "someone else's text", earlier(&f, path));
+    let told = f.ok("readonce_inspect", json!({ "path": path, "basis": first["revision"] })).await;
+    assert_eq!(told["details"]["text"], "someone else's text", "{told}");
+    assert_eq!(told["others"]["unnamed"], json!({ "Note": { "changed": 1 } }), "{told}");
+    assert_eq!(whole(), 1, "a file read again from the disk is read whole again");
+    f.shutdown().await;
+}
+
 // ---- `<prefix>_commands`: several searches in one ----
 
 /// regressions/issue-commands-one-at-a-time
@@ -772,6 +858,26 @@ async fn system_a_hosts_run_writes_as_the_app_and_is_not_refused_after_a_change_
     let again = f.ok_with("hostrun_run", json!({ "path": path, "steps": [append(" again")] }), system("emailsync")).await;
     assert_eq!(again["changedOutside"]["path"], path, "{again}");
     assert_eq!(f.read(path), format!("{theirs} again"));
+    f.shutdown().await;
+}
+
+/// regressions/issue-host-change-in-person-undo: a host's change is no undo step of the person. After it
+/// their undo takes back their own last step, and what the host wrote stays.
+#[tokio::test]
+async fn system_a_hosts_write_leaves_the_persons_undo_their_own_step() {
+    let Some(f) = Fixture::new("hostundo", "", &[("a.hostundo", "hello")]) else { return };
+    let (kit, path) = ("kit.hostundo", "a.hostundo");
+    let id = f.kits.open(Caller::User, path).await.unwrap_or_else(|err| panic!("{err}")).document_id;
+    let text = |text: &str| Map::from_iter([("text".to_owned(), json!(text))]);
+    f.kits.execute(Caller::User, kit, &id, "text.append", text(" mine")).await.unwrap_or_else(|err| panic!("{err}"));
+    f.kits
+        .execute_as(Caller::User, Origin::System, Some("emailsync"), kit, &id, "text.append", text(" synced"))
+        .await
+        .unwrap_or_else(|err| panic!("{err}"));
+    let undone = f.kits.execute(Caller::User, kit, &id, "edit.undo", Map::new()).await.unwrap_or_else(|err| panic!("{err}"));
+    assert!(!undone.document.unwrap_or_else(|| panic!("no document")).can_undo, "the host's change is no step to undo");
+    f.kits.save(Caller::User, kit, &id).await.unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(f.read(path), "hello synced");
     f.shutdown().await;
 }
 

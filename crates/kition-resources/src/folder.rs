@@ -34,7 +34,8 @@ impl Folder {
         self.0.join(file.name())
     }
 
-    /// Whether `file` is here, by its name and length: files are placed whole, with one rename.
+    /// Whether `file` is here, by its name and length: files are placed whole, with one rename. What a
+    /// host gives out it reads once besides ([`crate::Fetches`]).
     #[must_use]
     pub fn has(&self, file: &LockedFile) -> bool {
         std::fs::metadata(self.path(file)).is_ok_and(|found| found.is_file() && found.len() == file.size)

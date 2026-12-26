@@ -511,6 +511,8 @@ pub(crate) struct Inner {
     pub(crate) history: Arc<crate::tools::history::Cache>,
     /// Each kit document's derived values as this server last read them.
     pub(crate) derived: crate::tools::derived::Cache,
+    /// The last whole read of each kit document.
+    pub(crate) reads: crate::tools::reads::Reads,
 }
 
 /// A headless document saved to its workspace file.
@@ -566,6 +568,7 @@ impl KitManager {
                 journals: Arc::default(),
                 history: Arc::default(),
                 derived: crate::tools::derived::Cache::default(),
+                reads: crate::tools::reads::Reads::default(),
             }),
         }
     }
