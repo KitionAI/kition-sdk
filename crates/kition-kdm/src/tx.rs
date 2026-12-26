@@ -193,7 +193,8 @@ impl<'a> Tx<'a> {
 
     /// Sets a bookkeeping register (`KitModel` M4d), such as the time of an object's last change,
     /// unless the object holds a later one: a write made by a slower clock than the last one's
-    /// never takes the time back. Dates in UTC (M29) and numbers have an order; any other value is
+    /// never takes the time back. Dates in UTC (M29) and numbers have an order; no value and one
+    /// that is neither (`"unknown"`) do not replace one of them. Over anything else a value is
     /// written as [`Tx::set`] does. Answers whether it wrote. A field the schema does not declare
     /// `bookkeeping` is refused ([`KdmError::InvalidValue`]).
     pub fn stamp(&mut self, id: &ObjectId, field: &str, value: Value) -> Result<bool> {
@@ -202,7 +203,7 @@ impl<'a> Tx<'a> {
             return Err(KdmError::InvalidValue { ty: ty.to_owned(), field: name.to_owned(), reason: "is not declared `bookkeeping`: set it".into() });
         }
         let held = self.get(id, field)?;
-        if held == value || crate::stamp::order(&value, &held) == Some(std::cmp::Ordering::Less) {
+        if held == value || crate::stamp::is_before(&value, &held) {
             return Ok(false);
         }
         self.set(id, field, value)?;
