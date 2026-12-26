@@ -105,10 +105,17 @@ kition kit remove <kit>...                # remove every version of kits
 kition kit info <kit> [--json]            # a kit's versions, files, folder, protocol and tools
 kition kit add <path>                     # put a kit built or copied here into the store
 kition kit pack <kit> [--out <folder>]    # write the kit in use as an archive for kit add
+kition kit export <kit>... --out <folder> # write kits' editors for a web server of your own
+# the fonts and other files the kits bring
+kition resources list [--json]            # those the installed kits may use, and which are here
+kition resources fetch <kit>...           # get all of a kit's now; --all: of every installed kit
+kition resources clean                    # remove those no installed kit lists
 # agents
 kition agent add <claude|codex|cursor> [--workspace <folder>] [--scope user|project]
 kition agent remove <agent> [--workspace <folder>] [--scope user|project]
 kition agent list [--workspace <folder>]
+# templates
+kition template new <kit> <template> <file>   # a new document from a template, made by the kit
 # media
 kition media <operation> FILE             # inspect, encode or assemble local media
 # servers
@@ -209,6 +216,30 @@ A version installed already is left as it is: remove the kit first to replace it
 `kit pack <kit> [--out <folder>]` writes the version of the kit in use as
 `kition-<kit>-<version>-<platform>.tar.gz` (default: in the current folder). Copied to another
 machine of the same platform, `kition kit add <that file>` installs it there, with no network.
+
+### Kits for a web server of your own
+
+`kit export <kit>[@<version>]... --out <folder>` writes kits' editors as a page shows them with
+[`KitionEmbed`](embed.md), the [viewer](viewer.md) or the [embed server](url.md), and as
+[`openKitPackage`](script.md) reads them in Node:
+
+```text
+$ npx -y @kition/cli kit export note --out kition
+wrote kition/note-ui (note 0.2.2026122601)
+
+kition/
+  note-ui/          the kit's editor and its engine, what the npm package @kition/note holds
+  resources/        the fonts and other files the kits bring, once for all of them
+    fonts/          each named by its content, <sha256>.ttf
+```
+
+Upload the folder as it is to the kits' own origin, `resources/` beside `note-ui/`, and give the
+embed the address of `note-ui/`; which policy to serve it with is in
+[the embed reference](../platform/reference/embed.md#3-hosting-kit-packages). Several kits may go
+into one folder, in one command or in several; they share its `resources/`. Without a version it
+writes the one installed here, else the newest in the index, and downloads what is not in
+[the store](#the-store) into it. A `<kit>-ui/` that is there already is left alone, and that kit
+fails: remove it first, or export to a new folder. The exit status is 1 when any kit failed.
 
 ## Local media
 
@@ -529,7 +560,7 @@ in for it on the reads that cannot carry a header); a request whose `Host` is no
 | `POST /mcp/kits` | the kits' MCP server (Streamable HTTP, one JSON answer per message); headers below |
 | `GET /kit-files/<path>` (no prefix) | workspace files as kits read them (`ETag` is the version stamp): no hidden file, nothing a link leads to outside |
 | `GET /kits-ui/<kit>@<version>/<file>` (no prefix) | an editor package's files, `immutable` (a development build `no-cache`), with an `ETag` and single ranges |
-| `GET /resources/<sha256>.<extension>` (no prefix) | a font or another file the kits share, by its content: from `~/.kition/resources/`, downloaded first when it is not there or was damaged there; `404` for one no kit lists, `503` with the reason when it cannot be had now |
+| `GET /resources/<kind>/<sha256>.<extension>` (no prefix) | a font or another file the kits share, by its content: from `~/.kition/resources/`, downloaded first when it is not there or was damaged there; `404` for one no kit lists, `503` with the reason when it cannot be had now |
 | `GET /page/`, `/page/review` (no prefix) | the editor page ([gateway-page.md](gateway-page.md)) |
 
 `/api/v1/gateway` and `POST /api/v1/mcp/kits` need the token itself; the other routes take a page
@@ -623,6 +654,8 @@ The Kition home is `~/.kition` on every system (`%USERPROFILE%\.kition` on Windo
   kits/<kit>/<version>/       an installed kit version: kit.json and kition-<kit> (.exe on Windows),
                               and agent/guide.md and agent/checks.json when the kit has them
   kits/<kit>/pinned           optional: the version to use instead of the newest (one line)
+  resources/<kind>/           the fonts and other files the kits bring, once for all of them, each
+                              named by its content (fonts/<sha256>.ttf)
   cache/kits-index-<id>.json  the kit index as last read from each address
   locks/<kit>.lock            held by the program that changes the kit; others wait
   tmp/                        downloads and unpacking in progress; never read as kits

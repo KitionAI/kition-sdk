@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-docs-kit-export
+feature: sdk.docs.cli-commands
+intent: >-
+  The page of the command line lists every command, kit export among them, and the README of a
+  kit's npm package says to use it. The package has no fonts since 0.2.2026122601: the pages told
+  an integrator to unpack it alone, which left the editor without them, and no page named the
+  command that writes both folders.
+layer: gate
+source: { kind: synthetic, from: tools/docs-cli-commands.test.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/docs-cli-commands.test.mjs, tools/kit-npm.test.mjs] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60

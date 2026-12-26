@@ -15,7 +15,7 @@ The same script runs in three places:
 | Where | How it opens a document |
 | --- | --- |
 | A page with an embedded editor | `editor.document()` on an editor of `@kition/sdk/embed` (the editor's own engine and undo history) |
-| Node, in process | `@kition/sdk/script/node`: the kit's WebAssembly engine loaded in Node |
+| Node, in process | `openKitPackage(folder)` of `@kition/sdk/script/node`: the kit's WebAssembly engine loaded in Node |
 | Node, headless executable | `openHeadless(binary, file, options)` runs the kit's native engine through the [Kits Service](hosts.md) |
 
 With the [CLI](cli.md#installing-it) on your `PATH`, pass `executable: 'kition'` to start
@@ -34,6 +34,24 @@ const note = await file.model()
 await file.save()
 await file.shutdown()
 ```
+
+`openKitPackage` takes a kit's editor folder as `kition kit export note --out kition`
+([cli.md](cli.md#kits-for-a-web-server-of-your-own)) writes it, with the fonts beside it:
+
+```ts
+import { readFileSync } from 'node:fs'
+import { openKitPackage } from '@kition/sdk/script/node'
+
+const notes = await openKitPackage('kition/note-ui') // its fonts: kition/resources/
+const review = notes.open('Review.md', readFileSync('Review.md')) // or notes.create('Review.md')
+const model = await review.model()
+```
+
+It reads the fonts a document needs from `resources/` beside that folder (`{ resources }` as the
+second argument names another), else from `~/.kition/resources/`, where `kition kit install note`
+and `kition resources fetch note` put them. It downloads nothing: a file or a command whose text it
+must measure with a font that is in neither is refused, and the error names the font and the command
+that gets it. The npm package `@kition/note` alone has no fonts.
 
 Typings per published kit: `@kition/sdk/script/kits/<kit>` (generated from each kit's schema).
 

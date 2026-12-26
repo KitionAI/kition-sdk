@@ -21,10 +21,13 @@ const editor = await KitionEmbed.mount(element, {
 })
 ```
 
-- **Kit packages** (each kit's editor, the npm package `@kition/<kit>`, which holds the
-  folder `<kit>-ui/`; [distribution.md](distribution.md#kit-packages-and-the-kit-index)) are static
-  folders: host them on their own origin with the policy in
-  [the embed reference](../platform/reference/embed.md) section 3.
+- **Kit packages** are static folders. `npx -y @kition/cli kit export note --out kition`
+  ([cli.md](cli.md#kits-for-a-web-server-of-your-own)) writes `kition/note-ui/`, the kit's editor,
+  and `kition/resources/`, the fonts and other files the kits bring, once for every kit you export.
+  Host the two side by side on their own origin with the policy in
+  [the embed reference](../platform/reference/embed.md) section 3. The npm package `@kition/<kit>`
+  ([distribution.md](distribution.md#kit-packages-and-the-kit-index)) holds the editor alone, without
+  the fonts.
 - **Storage** is yours. A write carries the version it read; refuse a stale one with
   `EmbedConflictError`, and answer `stamp` with the current version, so an edit made elsewhere (an
   agent's save) is never written over. The editor writes one save at a time, each over the

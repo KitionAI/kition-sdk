@@ -47,6 +47,9 @@ try {
 }
 ```
 
+- `npx -y @kition/cli kit export doc sheet slide pdf note --out kition` writes the kit folders above
+  and `resources/`, the fonts they share: host what it wrote as it is on the kits' origin
+  ([embed.md](embed.md)).
 - The storage needs only `read` and `stamp`. The viewer writes nothing: the kit's saves are
   refused, it is given no way to make new files, and it keeps no KDM state.
 - A file no listed kit opens rejects with `EmbedError` `unsupported-file` before anything loads:
@@ -163,12 +166,13 @@ OpenAI-compatible chat-completions endpoint, offered only the read tools.
 
 ## How much loads
 
-A kit package is the kit's whole editor: its engine (WebAssembly), its fonts and its interface.
-The packages of the kits tested above are 23 MB (Note) to 39 MB (Slide) on disk; most of it is the
-engine and the fonts, and the engine compresses to about a third. The browser downloads a package
-the first time a file of that kind opens and keeps it in its cache after, per the cache headers
-your kit origin sends: files whose names carry a content hash (under `assets/`) can be cached for
-long, the rest should be revalidated. Opening a second file of the same kind loads nothing again
+A kit package is the kit's editor: its engine (WebAssembly) and its interface. The packages of the
+kits above are 19 MB (Note) to 34 MB (Doc) on disk; most of it is the engine, which compresses to
+about 40%. The fonts are apart, in the `resources/` folder the kits share, and the browser downloads
+only those a document needs. It downloads a package the first time a file of that kind opens and
+keeps it in its cache after, per the cache headers your kit origin sends: files whose names carry a
+content hash (under `assets/` and `resources/`) can be cached for long, the rest should be
+revalidated. Opening a second file of the same kind loads nothing again
 but the file.
 
 ## Without code in your page: URL embedding

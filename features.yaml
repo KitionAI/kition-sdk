@@ -2171,6 +2171,18 @@ features:
     cases:
       - regressions/issue-docs-embed-options
     since: "2026-12-26"
+  - id: sdk.docs.cli-commands
+    title: The command line's page lists every command of kition, and the pages that say how to host a kit say how to get its fonts too
+    dimension: [platform]
+    priority: P2
+    status: has
+    paths:
+      - tools/docs-cli-commands.test.mjs
+      - tools/kit-npm.test.mjs
+      - docs/sdk/cli.md
+    cases:
+      - regressions/issue-docs-kit-export
+    since: "2026-12-26"
   - id: sdk.docs.protocol-names
     title: KHP names only the Kit Harness Protocol; the Kit Process Protocol is always written in full, and platform rules are cited as the platform's
     dimension: [platform]

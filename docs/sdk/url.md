@@ -46,6 +46,11 @@ await startEmbedServer({
 })
 ```
 
+The kit packages are the folder `npx -y @kition/cli kit export note --out kition`
+writes ([cli.md](cli.md#kits-for-a-web-server-of-your-own)): `note-ui/` and, beside
+it, `resources/`, the fonts the kits share. `kitsUrl` is where you host that folder;
+`kitsDir` is the folder itself, for the server to serve on `kitsPort`.
+
 `createEmbedServer(config)` gives the same as a Node `http` handler for your
 own server. The editor page's module is the installed `@kition/sdk/embed`'s
 `dist`; `embedDir` names another.

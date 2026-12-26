@@ -182,6 +182,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - Documentation: the object model of an embedded editor needs no option (there is no `model: true`); a merged draft
   is an undo step of the person who merged it; `kition kit upgrade` leaves pinned kits; the embed server and the
   embed do not co-edit; KHP is how an agent uses a kit.
+- The pages on hosting a kit say how to get its fonts: `kition kit export` writes the editor and, beside it, the
+  `resources/` the kits share. They told an integrator to unpack the npm package, which has none.
 
 ## 0.2.2026122615
 

@@ -23,7 +23,8 @@ import type { Note, NoteCommands } from '@kition/sdk/script/kits/note'
 // In a page: an @kition/sdk/embed editor.
 const doc = await openDocument<Note, NoteCommands>(editor)
 
-// In Node: the kit's engine from its package (`<kit>-ui/`), no page.
+// In Node: the kit's engine from its package, no page. <kits> holds `note-ui/` and,
+// beside it, `resources/` (its fonts), as `kition kit export note --out <kits>` writes them.
 import { openKitPackage } from '@kition/sdk/script/node'
 const notePackage = await openKitPackage('<kits>/note-ui')
 const file = notePackage.create('Review.md') // or notePackage.open(name, bytes)

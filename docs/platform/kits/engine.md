@@ -161,12 +161,13 @@ The engine contract is specified member by member in
   the engine reports a family it replaced as `<kit>.font-substituted` (KHP
   A39).
 - **E9c** *Package resources.* The files a kit brings for its engine (its fonts,
-  the recordings of its instruments) are files of its package, in the folder
-  `resources/`, not part of the engine, which has only those something needed
-  (what belongs there is a standard of its own, kition-sdk's
+  the recordings of its instruments) are not part of the engine, which has only
+  those something needed: its package's `resources.lock.json` lists them, and
+  the folder `resources/`, one for every kit, holds them by their content (what
+  belongs there is a standard of its own, kition-sdk's
   `docs/standards/kit-resources.md`).
   The engine never opens one. It names the files it needs and has not got by
-  their paths in that folder (`fonts/Inter-Variable.ttf`), and whoever runs it
+  their paths in the lock (`fonts/inter/Inter-Variable.ttf`), and whoever runs it
   reads them:
   - `package_resources()`: those that what it draws needs (`packageResources()`
     on the document). It is asked after every request and MUST be cheap when
@@ -195,8 +196,9 @@ The engine contract is specified member by member in
     again there, without a step in the undo history.
   - `read_package_resources(reader)`: how the process reads the files while the
     engine runs. An engine told so reads each file itself when it is first
-    needed, and names none. kition-headless reads them from the `resources/`
-    folder beside the kit's executable.
+    needed, and names none. kition-headless reads them from the machine's folder
+    (`~/.kition/resources/`, or the one its host names) or a `resources/` beside
+    the kit's executable.
 
   An engine lists its fonts with what it must know to choose among them: each
   one's names, style, weights and the characters it has
@@ -206,8 +208,9 @@ The engine contract is specified member by member in
   face it picked is in a file it has not got, it draws with the nearest it has
   for the moment and names the file.
 
-  The page's editor reads them from the `resources/` folder beside the engine's
-  own (`engine/`). It asks for what the host lends first (E9b): with a family
+  The page's editor reads them from the folder its host names (`resources` of
+  `ui/initialize`), or without one from the `resources/` beside the engine's own
+  folder (`engine/`). It asks for what the host lends first (E9b): with a family
   the host has, no stand-in is read. It settles both before the document is
   first shown, and waits three seconds at most, as it does before a save, an
   export and an agent's call; any other request holds back the next one a fifth

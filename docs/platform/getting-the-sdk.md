@@ -21,7 +21,8 @@ kition-sdk-<version>/
   SHA256SUMS           sha256sum -c format, every file
   CHANGELOG.md  LICENSE
   npm/                 the @kition/sdk tarball (kition-sdk-<version>.tgz)
-  kits/                kit packages, kition-<kit>-<version>.tgz
+  kits/                kit packages, kition-<kit>-<version>.tgz, and resources/, the fonts and
+                       other files the kits bring, once for all of them
   bin/<platform>/      kition-kits-mcp and the kition-<kit> headless executables
   docs/                the SDK guide, and this standard as docs/standard/
 ```
@@ -35,14 +36,16 @@ cd kition-sdk-<version> && shasum -a 256 -c SHA256SUMS
 npm install ./npm/kition-sdk-<v>.tgz
 npm publish ./npm/kition-sdk-<v>.tgz --registry <your-private-registry>
 
-# A kit package: unpack it where your kit origin serves it
-mkdir -p public/kits && tar -xzf kits/kition-note-<v>.tgz -C public/kits   # → public/kits/note-ui/
+# A kit package: unpack it where your kit origin serves it, and the kits' fonts beside it
+mkdir -p public/kits && tar -xzf kits/kition-note-<v>.tgz -C public/kits --strip-components=1 package/note-ui
+cp -R kits/resources public/kits/   # → public/kits/note-ui/ and public/kits/resources/
 ```
 
-- **Kit packages** are self-contained (editor, engine, fonts). Serve each
+- **Kit packages** hold the editor and its engine; the fonts are in
+  `resources/`, which every kit reads from beside its own folder. Serve them
   from an origin other than your page's, with the policy of
-  [the embed reference](reference/embed.md) section 3, and pass its base URL
-  as the embed's `kit.url` (`https://kits.example.com/note-ui/`).
+  [the embed reference](reference/embed.md) section 3, and pass the kit's base
+  URL as the embed's `kit.url` (`https://kits.example.com/note-ui/`).
 - **Headless executables** (`bin/<platform>/kition-<kit>`) and `kition-kits-mcp`
   run on your servers; give the executables to `kition-kits-mcp` as
   [`KitAgent 1.4`](sets/agent.md) section 8.1 says. With `--sandbox`

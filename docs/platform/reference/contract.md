@@ -132,9 +132,9 @@ four from `KitDocument::font_families`, `command_fonts`, `add_fonts` and
 `set_font_families`.
 
 Package resources ([engine contract](../kits/engine.md) E9c, optional) are
-`packageResources()` on the document, the files of the package's `resources/`
-folder that what it draws needs and the engine has not got, as a JSON array of
-their paths there (`["fonts/Inter-Variable.ttf"]`); `backgroundResources()`
+`packageResources()` on the document, the files of the package's
+`resources.lock.json` that what it draws needs and the engine has not got, as a
+JSON array of their paths there (`["fonts/inter/Inter-Variable.ttf"]`); `backgroundResources()`
 beside it, in the same form those nothing it draws depends on; and the static
 `addPackageResource(path, bytes)`, which takes one of them (`bytes` empty when it
 could not be read) and answers whether the engine has something new. An engine
@@ -144,7 +144,8 @@ before it is opened. A document that keeps what it drew or measured of a text ha
 `resourcesCame()`, called once files it asked for came. `export_kit_document!`
 adds the five from `KitDocument::package_resources`, `background_resources`,
 `add_package_resource`, `package_resources_to_open` and `resources_came`; the
-folder is `../resources/` seen from the engine manifest's `base`.
+lock is `../resources.lock.json` seen from the engine manifest's `base`, and the
+folder the one the host names, else `../resources/`.
 
 Commands must include `edit.undo` and `edit.redo`; the shared frame's Undo and
 Redo call them. Under engine contract 2 they take an optional `scope` (`"person"`

@@ -122,6 +122,12 @@ MAY carry `{ reason }` with a [Kit Process Protocol](kit-process-protocol.md) re
   document is read-only (`readOnly` is `true`), and the kit answers
   `view/render` (section 7i) and need not draw its editor.
 - `theme` and `locale` follow section 4.
+- `resources`, when present, is the URL of the folder in which the host keeps
+  the files kits bring (their fonts), once for every kit, ending in `/`: each
+  is `<kind>/<sha256>.<extension>` there, and the `resources.lock.json` of the
+  kit's package says which it may need (kition-sdk's
+  `docs/standards/kit-resources.md`). A host that cannot have a file now answers `503` with why as text, and the kit asks again later.
+  Without it the kit reads the `resources/` of its own package.
 - `shortcuts` are the host's own; see `host/shortcut`. A host that opens a
   command palette with a key kits also use (Kition's Cmd+K, which Word,
   Slide, and Sheet use for links) names a second key for it here that no kit
@@ -586,10 +592,10 @@ for the host's locales; it falls back to `en-US`.
 
 ## 5. Kit obligations
 
-- **UI-K1** The kit's UI, engine worker, WebAssembly, fonts and other
-  resources, and assets are all in its package and load from the package's own
-  location. It loads
-  nothing from the network. A picture the person pasted or dropped by
+- **UI-K1** The kit's UI, engine worker, WebAssembly, and assets are all in
+  its package and load from the package's own location; its fonts and other
+  resources load from the folder `resources` of `ui/initialize` names. It loads
+  nothing else from the network. A picture the person pasted or dropped by
   its web address reaches it only through the host (`host/fetchImage`,
   section 7l).
 - **UI-K2** All file access goes through `host/read`, `host/stamp`,

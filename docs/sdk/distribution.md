@@ -52,8 +52,9 @@ kition-sdk-<version>-<platform>/
   CHANGELOG.md  LICENSE
   npm/                 the @kition/sdk tarball (kition-sdk-<version>.tgz)
   kits/                each kit's editor package (kition-<kit>-<version>.tgz, as npm packs
-                       @kition/<kit>), as pinned in Kition's kits.lock.json, and
-                       kits/<kit>/kit.json, each package's manifest
+                       @kition/<kit>), as pinned in Kition's kits.lock.json,
+                       kits/<kit>/kit.json, each package's manifest, and kits/resources/,
+                       the fonts and other files the kits bring, once for all of them
   bin/<platform>/      kition-kits, kition-kits-mcp and kition-<kit> for each kit (.exe on Windows)
   docs/                this guide (docs/sdk), the platform documents, the schemas, and the Kit
                        Harness Protocol (KHP) under docs/khp/
@@ -118,7 +119,8 @@ Each kit repository publishes its own packages on npm, with its Package workflow
 | Package | What |
 | --- | --- |
 | `@kition/<kit>-<platform>@<version>` | The headless kit for one platform (`darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-x64`; npm `os`, `cpu`, and `libc` on Linux): `kit.json` and `kition-<kit>` (`.exe` on Windows) at the package's top, with the kit's `agent/guide.md` and `agent/checks.json` (KHP K17) beside them when the kit has them (`tools/kit-npm-package.mjs headless --agent <kit repository>`) |
-| `@kition/<kit>@<version>` | The editor: the folder `<kit>-ui/` (`index.html`, the engine, fonts, the kit's `kit.json`) |
+| `@kition/<kit>@<version>` | The editor: the folder `<kit>-ui/` (`index.html`, the engine, the kit's `kit.json`, and `resources.lock.json`, which lists the fonts and other files it takes from packages of their own) |
+| `@kition/resource-<kind>-<name>@<version>` | A font or other files the kits bring, with their licence, such as `@kition/resource-fonts-inter`. `kition` gets them with a kit or when a document first needs one, and `kition kit export` writes them beside the editors |
 
 The kit index is `@kition/kits`. The tools, the workflows and `kition` read another npm scope from
 `KITION_NPM_SCOPE` (for a rehearsal on `@kitionstage`), whose packages are named the same way:
@@ -266,13 +268,14 @@ cd "kition-sdk-$v-$p" && shasum -a 256 -c SHA256SUMS
 To pin a version, record the SHA-256 of the bundle, or of each executable you use, from
 `kition-sdk-<version>.json` (`platforms.<platform>.binaries`).
 
-After unpacking the bundle, install the SDK and extract the Note editor. The kit has its own
-version, so its archive name can differ from the SDK's.
+After unpacking the bundle, install the SDK, extract the Note editor and put the kits' fonts beside
+it. The kit has its own version, so its archive name can differ from the SDK's.
 
 ```sh
 npm install "./npm/kition-sdk-$v.tgz"
 mkdir -p public/kits
 tar -xzf kits/kition-note-*.tgz -C public/kits --strip-components=1 package/note-ui
+cp -R kits/resources public/kits/
 ```
 
 For the usual CLI setup, run [`kition mcp` or `kition serve`](cli.md#commands). To run the

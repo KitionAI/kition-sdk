@@ -249,6 +249,8 @@ describe('kit-npm-package: the Package workflow’s packages', () => {
       expect(text).toContain('kit `kit.note` version 0.1.0.')
       expect(text).toContain('`kition kit install note`')
       expect(text).toContain("KitionEmbed.mount(element, { kit: { id: 'kit.note', url: 'https://kits.example.com/note-ui/' }")
+      // The package alone has no fonts: a page is told how to get both folders.
+      expect(text).toContain('`npx -y @kition/cli kit export note --out kition`')
       // Embedding names @kition/sdk/embed (README_EMBED_SPECIFIER), linked to its package @kition/sdk.
       expect(README_EMBED_SPECIFIER).toBe('@kition/sdk/embed')
       expect(text).toContain('mount it with [`@kition/sdk/embed`](https://www.npmjs.com/package/@kition/sdk)')

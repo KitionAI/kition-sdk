@@ -76,7 +76,7 @@ Every kit embeds the same way. Each picture below is the kit's editor running em
 
 Motion graphics and video: compositions, layers, keyframes, effects, text animation presets and
 MP4 rendering, with checks that point out what makes a frame look flat.
-Published: [Kition Motion](https://github.com/KitionAI/kition-motion); its self-contained editor
+Published: [Kition Motion](https://github.com/KitionAI/kition-motion); its editor
 package is `@kition/motion` on npm (the folder `motion-ui/`).
 
 ### Note: available now
@@ -84,7 +84,7 @@ package is `@kition/motion` on npm (the folder `motion-ui/`).
 <img src="assets/readme/kit-note.png" alt="The Note editor embedded in a page: a launch plan with properties, a callout and a task list." width="100%" />
 
 Markdown notes, Obsidian-flavoured, that keep the file byte for byte. Published:
-[Kition Note](https://github.com/KitionAI/kition-note); its self-contained editor package is
+[Kition Note](https://github.com/KitionAI/kition-note); its editor package is
 `@kition/note` on npm (the folder `note-ui/`).
 
 Each kit's headless engine is on npm too, for macOS, Linux and Windows
@@ -97,18 +97,18 @@ and integrity the kit index gives ([cli](docs/sdk/cli.md), [distribution](docs/s
 
 Tables with typed fields, views (grid, kanban, gallery, calendar), filters, sorts, groups and
 dashboards. Published: [Kition Table](https://github.com/KitionAI/kition-table); its
-self-contained editor package is `@kition/table` on npm (the folder `table-ui/`).
+editor package is `@kition/table` on npm (the folder `table-ui/`).
 
 ### HTML: available now
 
 HTML pages (`.html`, `.htm`) with their CSS rendered and bounded JavaScript run, edited as source
 with undo and redo. Published: [Kition HTML](https://github.com/KitionAI/kition-html); its
-self-contained editor package is `@kition/html` on npm (the folder `html-ui/`).
+editor package is `@kition/html` on npm (the folder `html-ui/`).
 
 ### Every other kit: available now
 
 All 16 Kition kits are published, each from its own repository, which publishes its
-self-contained editor package on npm as `@kition/<kit>` (the folder `<kit>-ui/`) and its
+editor package on npm as `@kition/<kit>` (the folder `<kit>-ui/`) and its
 headless engine as `@kition/<kit>-<platform>`:
 [Board](https://github.com/KitionAI/kition-board) (whiteboards),
 [Doc](https://github.com/KitionAI/kition-doc) (word-processing documents, `.docx`),
@@ -234,14 +234,17 @@ npm install @kition/sdk
 # @kition/sdk/script         read and edit documents from code
 ```
 
-The Note kit's editor package (editor, engine and fonts, self-contained) is `@kition/note`
-on npm. Put its `note-ui/` folder where your kit origin serves it:
+The Note kit's editor and its engine are the npm package `@kition/note`; the fonts the kits use
+are packages of their own. `kition kit export` writes both as folders your kit origin serves:
 
 ```sh
-archive=$(npm pack @kition/note --silent)
-mkdir -p public/kits
-tar -xzf "$archive" -C public/kits --strip-components=1 package/note-ui
+npx -y @kition/cli kit export note --out public/kits
+# public/kits/note-ui/     the editor and its engine
+# public/kits/resources/   the fonts, once for every kit you export
 ```
+
+Upload the two folders side by side: the editor reads its fonts from `resources/` beside its own
+folder.
 
 Run kits on a server, from any language (JSON lines on stdin and stdout,
 [hosts](docs/sdk/hosts.md)):
@@ -252,7 +255,7 @@ kition kit install note
 kition serve --workspace "$PWD"
 ```
 
-To run the examples, start in the folder where you unpacked Note above. The workspace
+To run the examples, start in the folder where you exported Note above. The workspace
 links Kition Tessera, so clone it beside this repository.
 
 ```sh
