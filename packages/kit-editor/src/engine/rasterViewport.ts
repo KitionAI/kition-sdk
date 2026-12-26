@@ -163,6 +163,17 @@ function imageData(rgba: Uint8Array, width: number, height: number) {
   return new ImageData(new Uint8ClampedArray(rgba.buffer as ArrayBuffer, rgba.byteOffset, rgba.byteLength), width, height)
 }
 
+/**
+ * How a frame's bitmap is kept. WebKit on Linux may drop a canvas it keeps on the graphics card when a
+ * part of it is written after it was drawn into another: all but that part of the picture went
+ * transparent after a stroke. There the bitmap stays in memory; elsewhere the browser chooses, as a
+ * bitmap in memory goes to the card again with each scroll and zoom.
+ */
+function bitmapSettings(): CanvasRenderingContext2DSettings | undefined {
+  const { platform, userAgent } = navigator
+  return platform.startsWith('Linux') && /AppleWebKit/.test(userAgent) && !/Chrom(e|ium)/.test(userAgent) ? { willReadFrequently: true } : undefined
+}
+
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
 }
@@ -707,7 +718,7 @@ export class RasterViewport {
     const bitmap = document.createElement('canvas')
     bitmap.width = width
     bitmap.height = height
-    const context = bitmap.getContext('2d')
+    const context = bitmap.getContext('2d', bitmapSettings())
     if (previous && held && kept && !gridEmpty(kept)) {
       const w = kept.x1 - kept.x0
       const h = kept.y1 - kept.y0
