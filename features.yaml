@@ -1032,6 +1032,7 @@ features:
       - regressions/issue-changed-file-over-edits
       - regressions/issue-overlapping-saves
       - regressions/issue-undo-while-saving-is-unsaved
+      - regressions/issue-waiting-save-reads-the-file
     since: "2026-11-16"
   - id: sdk.editor.engine-stopped
     title: An engine that trapped is asked nothing more, and the editor offers to open the document again

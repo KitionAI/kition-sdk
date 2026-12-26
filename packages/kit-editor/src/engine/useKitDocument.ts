@@ -945,7 +945,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    * was). One save at a time: one asked for while another writes (Save during an autosave, the
    * host's `document/save`) starts after it, from the stamp that one left, or it would take that
    * one's file for a change of somebody else's. It has nothing to write only when that one put the
-   * document on the disk as it still is: after one that failed it saves, or fails itself. A save
+   * document on the disk as it still is, and the file is still that one's: after one that failed it
+   * saves, or fails itself. A save
    * that records a checkpoint, or that the person's choice asked for (`always`), writes in any case.
    */
   const saveWith = useCallback(async (checkpoint?: KitCheckpointRequest, always = false): Promise<KitCheckpoint | null> => {
@@ -953,11 +954,15 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     const open = docRef.current
     const next = async (): Promise<Saved> => {
       const written = await before
-      const kept = await ordered(async () => {
+      /** Whether the document is what that one wrote, and all of it is kept. */
+      const same = async () => {
         // What this save was asked to write is gone: that is no success.
         if (open && docRef.current !== open) throw new Error(`${path} was not saved: the document was opened again or closed while the save waited for another one`)
         return !checkpoint && !always && written?.doc === open && open?.info.revision === written?.revision && !open?.info.dirty && !unkeptNow.current && !inflight.current.size
-      })
+      }
+      /** Whether the file is still the one that write left: one replaced or gone since is for `saveNow` to find, as at any save. */
+      const there = async () => !stampRef.current || (await host.stamp(path).catch(() => null)) === stampRef.current
+      const kept = (await ordered(same)) && (await there()) && (await same())
       return kept ? { recorded: null, written: written! } : saveNow(checkpoint)
     }
     const work = before ? next() : saveNow(checkpoint)
@@ -967,7 +972,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (saves.current === tail) saves.current = null
     })
     return (await work).recorded
-  }, [ordered, path, saveNow])
+  }, [host, ordered, path, saveNow])
   /**
    * Writes the document back to its workspace file, with what is held (`hold`). A save nobody asked
    * for (`auto`) leaves that as it is. Answers whether the document data is kept too: false while a

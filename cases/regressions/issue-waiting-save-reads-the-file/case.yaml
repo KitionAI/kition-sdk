@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-waiting-save-reads-the-file
+feature: sdk.editor.file-follow
+intent: >-
+  A save asked for while another one writes has nothing to do only while the file is still the one
+  that write left. One that another program replaced, or that is gone, is a changed file like at
+  any save: the waiting save answered that the document was saved.
+layer: gate
+source: { kind: synthetic, from: packages/kit-editor/src/saveAtHost.test.tsx, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/saveAtHost.test.tsx, -t, "another program has replaced the file since"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60

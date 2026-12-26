@@ -195,3 +195,35 @@ describe('a document edited while its file is written', () => {
     expect(disk.content).toBe('')
   })
 })
+
+describe('a save that waited for another one', () => {
+  /** A document whose first write is on the disk and not answered yet. */
+  async function writing() {
+    const mounted = await mount()
+    const { held, open } = gate()
+    mounted.waits.answer = held
+    await mounted.edit('edit.one')
+    let first: Promise<unknown> = Promise.resolve()
+    await act(async () => {
+      first = mounted.kit().save()
+      await vi.waitFor(() => expect(mounted.disk.writes).toEqual(['edit.one']))
+    })
+    return { ...mounted, first, release: open }
+  }
+
+  // regressions/issue-waiting-save-reads-the-file
+  it('is refused when another program has replaced the file since', async () => {
+    const { disk, kit, first, release, settle } = await writing()
+    disk.content = 'of another program'
+    disk.stamp = 'other'
+    await act(async () => {
+      const second = kit().save()
+      release()
+      await first
+      await expect(second).rejects.toThrow()
+    })
+    await settle()
+    expect(disk.content).toBe('of another program')
+    expect(kit().conflict).toBe(true)
+  })
+})
