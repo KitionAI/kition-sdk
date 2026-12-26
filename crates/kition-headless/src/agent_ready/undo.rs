@@ -120,7 +120,7 @@ fn others(steps: &[Step]) -> Vec<Vec<Step>> {
         (None, None) => Vec::new(),
     };
     // Another text first: another number may put the second edit where the first one is.
-    let leaves: [&dyn Fn(&Value) -> Vec<Value>; 2] = [&text, &number];
+    let leaves: [&Others; 2] = [&text, &number];
     let mut all = Vec::new();
     for leaf in leaves {
         for (nth, (command, params)) in steps.iter().enumerate() {
@@ -135,8 +135,11 @@ fn others(steps: &[Step]) -> Vec<Vec<Step>> {
     all
 }
 
+/// What stands in the place of one leaf of the parameters, each in turn.
+type Others = dyn Fn(&Value) -> Vec<Value>;
+
 /// `value` with one leaf replaced by each of what `leaf` answers for it, every leaf in turn.
-fn varied(value: &Value, leaf: &dyn Fn(&Value) -> Vec<Value>) -> Vec<Value> {
+fn varied(value: &Value, leaf: &Others) -> Vec<Value> {
     let mut all = Vec::new();
     match value {
         Value::Array(items) => {
