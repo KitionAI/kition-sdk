@@ -786,8 +786,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    */
   const viewStateRef = useRef(options.viewState)
   viewStateRef.current = options.viewState
-  /** Saves; with `checkpoint`, records one with the KDM state write and answers it (`null` when none was). */
-  const saveWith = useCallback(async (checkpoint?: KitCheckpointRequest): Promise<KitCheckpoint | null> => {
+  /** One save (`saveWith` runs them one after another). */
+  const saveNow = useCallback(async (checkpoint?: KitCheckpointRequest): Promise<KitCheckpoint | null> => {
     const open = docRef.current
     if (!open) return null
     if (readOnly) throw new ReadOnlyError('Save')
@@ -842,6 +842,31 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       setSaving(false)
     }
   }, [dataConflict, host, notKept, ordered, path, readOnly, refresh])
+  /** The save under way, with those that wait behind it. */
+  const saves = useRef<Promise<unknown> | null>(null)
+  /**
+   * Saves; with `checkpoint`, records one with the KDM state write and answers it (`null` when none
+   * was). One save at a time: one asked for while another writes (Save during an autosave, the
+   * host's `document/save`) starts after it, from the stamp that one left, or it would take that
+   * one's file for a change of somebody else's. It writes only when there is something left to
+   * save, or a checkpoint to record.
+   */
+  const saveWith = useCallback((checkpoint?: KitCheckpointRequest): Promise<KitCheckpoint | null> => {
+    const before = saves.current
+    const open = docRef.current
+    const work = before
+      ? before.then(async () => {
+          const done = await ordered(async () => docRef.current !== open || (!checkpoint && !open?.info.dirty && !dataPending.current && !inflight.current.size))
+          return done ? null : saveNow(checkpoint)
+        })
+      : saveNow(checkpoint)
+    const tail: Promise<unknown> = work.catch(() => undefined)
+    saves.current = tail
+    void tail.then(() => {
+      if (saves.current === tail) saves.current = null
+    })
+    return work
+  }, [ordered, saveNow])
   /** Writes the document back to its workspace file, with what is held (`hold`). A save nobody asked for (`auto`) leaves that as it is. */
   const save = useCallback(async ({ auto = false }: { auto?: boolean } = {}) => {
     if (!auto) await Promise.all([...holds.current].map((finish) => finish().catch((error: unknown) => console.warn('[kit] what was held is not in the document', error))))

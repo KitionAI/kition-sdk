@@ -37,6 +37,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   transparent until the next whole render.
 - A phrase of a kit's catalog keeps its context: `phrase('Black')` is the plain word wherever its line stands, and
   `phrase('Black', 'fontWeight')` the one of that context. The last line of a word stood for all its meanings.
+- Save during an autosave (the person's, or the host's `document/save`) waits for it and writes what is left. It
+  said that the file had changed on the disk.
 
 ## 0.2.2026122615
 

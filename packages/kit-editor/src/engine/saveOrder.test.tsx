@@ -16,14 +16,16 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-const fake = vi.hoisted(() => ({ engine: null as unknown, written: [] as string[], writing: null as Promise<void> | null }))
+const fake = vi.hoisted(() => ({ engine: null as unknown, written: [] as string[], writing: null as Promise<void> | null, stamp: null as string | null }))
 vi.mock('./kitEngine', () => ({ KitEngine: { open: async () => fake.engine } }))
 vi.mock('./kdmState', () => ({
   kdmStateToOpen: async () => null,
   writeWithKdmState: async (_host: unknown, _path: string, bytes: Uint8Array) => {
     fake.written.push(new TextDecoder().decode(bytes))
+    if (fake.stamp !== null) fake.stamp = `stamp ${fake.written.length}`
+    const stamp = fake.stamp
     await fake.writing
-    return null
+    return stamp
   },
 }))
 
@@ -64,7 +66,7 @@ function workerEngine(delay: number) {
   return engine
 }
 
-const host: KitHost = { read: async () => ({ bytes: new ArrayBuffer(1), stamp: null }), stamp: async () => null, write: async () => null } as unknown as KitHost
+const host: KitHost = { read: async () => ({ bytes: new ArrayBuffer(1), stamp: fake.stamp }), stamp: async () => fake.stamp, write: async () => null } as unknown as KitHost
 const manifest = { kitId: 'kit.test' } as KitModuleManifest
 
 const cleanups: Array<() => void> = []
@@ -72,6 +74,7 @@ afterEach(() => {
   while (cleanups.length) cleanups.pop()!()
   fake.written = []
   fake.writing = null
+  fake.stamp = null
 })
 
 async function mount(options: { readOnly?: boolean } = {}) {
@@ -123,6 +126,74 @@ describe('useKitDocument save order', () => {
     const { session, engine } = await mount({ readOnly: true })
     await expect(session().save()).rejects.toThrow()
     expect(engine.serialize).not.toHaveBeenCalled()
+  })
+})
+
+describe('a save asked for while another is under way', () => {
+  /** An edited document whose file has a stamp that every write moves, and its first save held in the write. */
+  async function saving() {
+    fake.stamp = 'stamp 0'
+    const { session, engine } = await mount()
+    let release = () => undefined as void
+    fake.writing = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await act(async () => void (await session().run('edit.one', {})))
+    let first: Promise<unknown> = Promise.resolve()
+    await act(async () => {
+      first = session().save({ auto: true })
+      await vi.waitFor(() => expect(fake.written).toHaveLength(1))
+    })
+    return { session, engine, first, release: () => release() }
+  }
+
+  it('waits for that one: both succeed, with no conflict and nothing written twice', async () => {
+    const { session, first, release } = await saving()
+    await act(async () => {
+      const second = session().save()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      release()
+      await Promise.all([first, second])
+    })
+    expect(fake.written).toEqual(['edit.one'])
+    expect([session().conflict, session().dirty, session().saving]).toEqual([false, false, false])
+  })
+
+  it('writes what was edited meanwhile', async () => {
+    const { session, first, release } = await saving()
+    await act(async () => {
+      const edited = session().run('edit.two', {})
+      const second = session().save()
+      release()
+      await Promise.all([first, second, edited])
+    })
+    expect(fake.written).toEqual(['edit.one', 'edit.one,edit.two'])
+    expect([session().conflict, session().dirty]).toEqual([false, false])
+  })
+
+  it('records the checkpoint it is asked for', async () => {
+    const { session, first, release } = await saving()
+    await act(async () => {
+      const second = session().saveCheckpoint({ label: 'First draft' })
+      release()
+      await Promise.all([first, second])
+    })
+    expect(fake.written).toEqual(['edit.one', 'edit.one'])
+    expect(session().conflict).toBe(false)
+  })
+
+  it('still finds a file somebody else changed', async () => {
+    const { session, first, release } = await saving()
+    await act(async () => {
+      await session().run('edit.two', {})
+      const second = session().save()
+      release()
+      await first
+      fake.stamp = 'of another program'
+      await expect(second).rejects.toThrow()
+    })
+    expect(fake.written).toEqual(['edit.one'])
+    expect(session().conflict).toBe(true)
   })
 })
 

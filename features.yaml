@@ -1005,9 +1005,11 @@ features:
     paths:
       - packages/kit-editor/src/engine/useKitDocument.ts
       - packages/kit-editor/src/engine/useKitDocument.test.tsx
+      - packages/kit-editor/src/engine/saveOrder.test.tsx
     cases:
       - regressions/issue-checkfile-inflight
       - regressions/issue-changed-file-over-edits
+      - regressions/issue-overlapping-saves
     since: "2026-11-16"
   - id: sdk.agent.step-premises
     title: Run premises use the isolated state produced by preceding steps
