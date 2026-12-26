@@ -42,11 +42,12 @@ export type DocumentFiles = {
    */
   onCreated?: (file: NamedFile) => void
   /**
-   * After the first save (`onCreated`), the kit has handed its document data over to the new file:
-   * its `host/kdmStateWrite` that follows the save settled (kept or not), or it reported the
-   * document saved (`changed` with `dirty: false`) without one. Called once.
+   * After the first save (`onCreated`), what became of the document data the kit hands to the new
+   * file: `kept` when its `host/kdmStateWrite` was kept, or when it reported the document saved
+   * (`changed` with `dirty: false`) with none refused; false when one was refused, until another
+   * is kept. Called for each.
    */
-  onHandedOver?: () => void
+  onHandedOver?: (kept: boolean) => void
 }
 
 const userActivation = () => (globalThis.navigator as (Navigator & { userActivation?: { isActive: boolean } }) | undefined)?.userActivation?.isActive ?? true
@@ -60,6 +61,8 @@ export type DocumentVersion = {
   current: string | null
   /** The save in progress; the next one waits for it. */
   saving?: Promise<unknown>
+  /** The commit of the document data in progress. */
+  committing?: Promise<unknown>
   /** What the last save wrote, and the version the storage answered for it. */
   written?: { version: string; bytes: Uint8Array } | null
   /** The bytes the file is known to hold: what the editor read, or the last save wrote. */
@@ -131,12 +134,12 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
   const documentPaths = new Set([normalizePath(file.name)])
   const isDocument = (path: string) => documentPaths.has(normalizePath(path))
   const unsaved = () => file.id === ''
-  // The first save made the file and the kit's document data for it has not come yet.
-  let handingOver = false
-  const handedOver = () => {
-    if (!handingOver) return
-    handingOver = false
-    files.onHandedOver?.()
+  // Whether the first save made the file here, and whether the document data handed to it was refused last.
+  let made = false
+  let refused = false
+  const handedOver = (kept: boolean) => {
+    refused = !kept
+    if (made) files.onHandedOver?.(kept)
   }
   const ownDocument = (path: string) => {
     if (!isDocument(path)) refuse('not-allowed', `${path} is not this editor's document`)
@@ -155,7 +158,7 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
     version.written = version.current ? { version: version.current, bytes: data } : null
     version.known = data
     files.onSaved(version.current ?? '')
-    handingOver = true
+    made = true
     queueMicrotask(() => files.onCreated?.(file))
     return { path: file.name, version: version.current ?? '' }
   }
@@ -235,7 +238,7 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       if (key === lastChange) return
       lastChange = key
       files.onChanged(state)
-      if (!state.dirty) handedOver()
+      if (!state.dirty && !refused) handedOver(true)
     },
     notify: ({ level, title, description, color }) => files.onNotify?.({ level, message: title, ...(description ? { description } : {}), ...(color ? { color } : {}) }),
   }
@@ -329,11 +332,9 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       // the KDM state) for the new file id, before the editor opens the saved file again.
       if (unsaved()) refuse('not-allowed', `${file.name} is not saved yet: its comments and history are kept once it is`)
       ownDocument(path)
-      try {
-        await commitData(comments, kdmState)
-      } finally {
-        handedOver()
-      }
+      const commit = commitData(comments, kdmState)
+      version.committing = commit.then(() => handedOver(true), () => handedOver(false))
+      await commit
     }
     const commitData = async (comments: KitionComments | null | undefined, kdmState: StoredKdmState) => {
       // Over the data's version the editor last read (KitEmbed R3). A commit over another editor's

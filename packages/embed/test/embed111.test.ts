@@ -6,10 +6,10 @@
  * `storage.create` once, and then `identity.permissions` is asked with the new file id. With a
  * `file`, `templates` serves the kit's template services.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { KitConnection, MountOptions } from '@kition/kit-host'
 import { KitRpcError } from '@kition/kit-host'
-import { mountEmbed } from '../src/mount'
+import { HANDOVER_RESAVE_MS, HANDOVER_SETTLE_MS, HANDOVER_TIMEOUT_MS, mountEmbed } from '../src/mount'
 import { memoryDocumentData } from '../src/documentData'
 import { EmbedError } from '../src/errors'
 import type { DocumentDataStore, EmbedOptions, TemplateProvider } from '../src/types'
@@ -155,6 +155,111 @@ describe('KitEmbed 1.11: a new document from a template (EM35)', () => {
     expect(data.calls).toContain('commit new-1')
     expect(kit.last().ensure().threads.map((thread) => thread.comments[0]!.body)).toEqual(['check the dates'])
     expect(kit.last().text()).toBe(' typed')
+  })
+
+  describe('what is in the new document alone when its first save ends', () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+    afterEach(() => void vi.useRealTimers())
+    const passes = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+    /** A new document whose first `storage.create` waits for `release`. */
+    async function saving(overrides: Partial<EmbedOptions> = {}) {
+      let release!: () => void
+      const held = new Promise<void>((resolve) => (release = resolve))
+      const given = memoryStorage()
+      const data = watchedData()
+      const storage = { ...given.storage, write: (...args: Parameters<typeof given.storage.write>) => given.storage.write(...args), create: async (name: string, bytes: Uint8Array) => (await held, given.storage.create(name, bytes)), documentData: data.store }
+      const made = setUp({ storage, ...overrides })
+      const notices: Array<{ level: string; message: string }> = []
+      const opened = await made.editor
+      opened.on('notify', (notice) => notices.push(notice))
+      await opened.ready()
+      made.kit.last().edit('One.')
+      const saved = opened.save().catch((error: unknown) => error)
+      await passes(0)
+      return { ...made, files: given, data, opened, notices, saved, release, frame: () => document.querySelector('iframe')! }
+    }
+
+    it('is saved before the saved file opens: an edit made while the first save was on its way is in it', async () => {
+      const { kit, files, saved, release } = await saving()
+      kit.editors[0]!.edit(' Two.')
+      release()
+      await saved
+      // The person goes on in the same editor; nothing closed it over the second sentence.
+      await passes(HANDOVER_SETTLE_MS * 5)
+      expect(kit.editors).toHaveLength(1)
+      expect(kit.editors[0]!.closed).toBe(false)
+      await passes(HANDOVER_RESAVE_MS + HANDOVER_SETTLE_MS * 5)
+      expect(kit.editors).toHaveLength(2)
+      expect(files.text('new-1')).toBe('One. Two.')
+      expect(kit.last().text()).toBe('One. Two.')
+    })
+
+    it('is saved though the page asks permissions for long, and though it was typed at the last moment', async () => {
+      let answer!: (mode: { mode: 'edit' }) => void
+      const { kit, files, saved, release, frame } = await saving({ identity: { permissions: () => new Promise((resolve) => (answer = resolve)) } })
+      release()
+      await saved
+      await passes(0)
+      kit.editors[0]!.edit(' Two.')
+      answer({ mode: 'edit' })
+      await passes(HANDOVER_RESAVE_MS + HANDOVER_SETTLE_MS / 2)
+      // Saved, and about to close: it takes no more input, and one key still on its way arrives.
+      expect(files.text('new-1')).toBe('One. Two.')
+      expect(frame().inert).toBe(true)
+      kit.editors[0]!.edit(' Three.')
+      await passes(HANDOVER_SETTLE_MS)
+      expect(kit.editors).toHaveLength(1)
+      expect(frame().inert).toBe(false)
+      await passes(HANDOVER_RESAVE_MS + HANDOVER_SETTLE_MS * 5)
+      expect(kit.editors).toHaveLength(2)
+      expect(kit.last().text()).toBe('One. Two. Three.')
+    })
+
+    it('stays in its editor, with a message, while the document data is not kept; a save that keeps it opens the saved file', async () => {
+      const warn = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const { kit, data, files, saved, release, notices, opened } = await saving()
+      const commit = data.store.commit
+      data.store.commit = async () => {
+        throw new Error('the store is not reachable')
+      }
+      kit.last().comment('check the dates')
+      release()
+      await saved
+      await passes(HANDOVER_TIMEOUT_MS * 2)
+      expect(files.text('new-1')).toBe('One.')
+      expect(kit.editors).toHaveLength(1)
+      expect(kit.editors[0]!.closed).toBe(false)
+      expect(notices).toEqual([{ level: 'warning', message: expect.stringMatching(/comments and history were not kept/) }])
+      data.store.commit = commit
+      kit.last().edit(' Two.')
+      await opened.save()
+      await passes(HANDOVER_SETTLE_MS * 5)
+      expect(kit.editors).toHaveLength(2)
+      expect(kit.last().text()).toBe('One. Two.')
+      expect(kit.last().ensure().threads.map((thread) => thread.comments[0]!.body)).toEqual(['check the dates'])
+      expect(notices).toHaveLength(1)
+      warn.mockRestore()
+    })
+
+    it('stays in its editor while the storage refuses to save it again', async () => {
+      const { kit, files, saved, release, opened } = await saving()
+      const write = vi.spyOn(files.storage, 'write').mockRejectedValue(new Error('the page is offline'))
+      kit.editors[0]!.edit(' Two.')
+      release()
+      await saved
+      await passes(HANDOVER_RESAVE_MS * 10)
+      expect(kit.editors).toHaveLength(1)
+      expect(kit.editors[0]!.text()).toBe('One. Two.')
+      // Not asked again and again: the next edit, or the person's save, tries.
+      expect(write.mock.calls).toHaveLength(1)
+      write.mockRestore()
+      kit.editors[0]!.edit(' Three.')
+      await opened.save()
+      await passes(HANDOVER_RESAVE_MS * 2)
+      expect(kit.editors).toHaveLength(2)
+      expect(kit.last().text()).toBe('One. Two. Three.')
+    })
   })
 
   it('turns commenting off before the first save when the page keeps no document data, and says why', async () => {

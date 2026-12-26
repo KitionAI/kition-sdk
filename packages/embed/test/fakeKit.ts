@@ -146,7 +146,7 @@ export class FakeEditor {
     this.connection = {
       kit: { id: kitId, version: '1.0.0' },
       capabilities,
-      state: async () => ({ dirty: false, revision: 0, title: options.document.name }),
+      state: async () => ({ dirty: editor.dirty, revision: 0, title: options.document.name }),
       save: () => editor.save(),
       fileChanged: () => undefined,
       setTheme: () => undefined,
@@ -333,7 +333,10 @@ export class FakeEditor {
     const bytes = buffer(new TextEncoder().encode(this.text()))
     const snapshot = buffer(snapshotOf(state))
     const version = buffer(versionOf(state))
-    const written = await handlers.write({ path: document.path, bytes, mode: 'save' })
+    const written = await Promise.resolve(handlers.write({ path: document.path, bytes, mode: 'save' })).catch((error: unknown) => {
+      this.dirty = true
+      throw error
+    })
     if (handlers.kdmStateWrite) await handlers.kdmStateWrite({ path: document.path, snapshot, blobs: new ArrayBuffer(0), fileStamp: written.version, version })
     return { saved: true, version: written.version }
   }
