@@ -6,18 +6,18 @@
 //! same host Kition runs. The methods and their shapes are `schemas/kits-service.schema.json`;
 //! `docs/sdk/hosts.md` is the guide.
 //!
-//! Requests are answered as they finish, not in order. When standard input closes, every kit is
-//! shut down and the process exits.
+//! Requests are answered as they finish, not in order. When standard input closes, the calls end,
+//! every kit is shut down, which saves what it holds, and the process exits, whether or not its
+//! host still reads the answers.
 
-use std::sync::Arc;
-
-use kition_kit_process_protocol::framing::{self, read_frame_async, write_frame_async};
+use kition_kit_process_protocol::framing::{self, read_frame_async};
 use kition_kit_process_protocol::types::Origin;
 use kition_kit_process_protocol::{ErrorReason, Message, Response, RpcError};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tokio::io::BufReader;
+use tokio::sync::{mpsc, watch};
 
 use crate::manager::{Caller, KitError, KitManager, TemplateRequest};
 
@@ -301,29 +301,34 @@ where
     R: tokio::io::AsyncRead + Unpin,
     W: tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
-    let writer = Arc::new(tokio::sync::Mutex::new(writer));
-    let send = |writer: Arc<tokio::sync::Mutex<W>>, message: Value| async move {
-        if let Ok(frame) = framing::encode(&message) {
-            let mut writer = writer.lock().await;
-            let _ = write_frame_async(&mut *writer, &frame).await;
+    let (send, answers) = mpsc::channel::<Value>(128);
+    let (reading, read) = watch::channel(());
+    let writing = tokio::spawn(crate::answers::write(writer, answers, read, |message| framing::encode(&message).unwrap_or_default()));
+    // From a task of its own, as every answer: the input is read on, and its end seen, whatever the host reads.
+    let answer = |message: Value| {
+        let send = send.clone();
+        async move {
+            let _ = send.send(message).await;
         }
     };
     let mut reader = BufReader::new(reader);
     let mut line = Vec::new();
     let mut running = tokio::task::JoinSet::new();
-    loop {
+    let ended = loop {
         while running.try_join_next().is_some() {}
         let frame = match read_frame_async(&mut reader, &mut line).await {
             Ok(Some(frame)) => frame,
-            Ok(None) => break,
+            Ok(None) => break Ok(()),
             Err(error) if error.is_recoverable() => {
-                send(Arc::clone(&writer), Response { id: None, outcome: Err(RpcError::parse_error()) }.to_value()).await;
+                running.spawn(answer(Response { id: None, outcome: Err(RpcError::parse_error()) }.to_value()));
                 continue;
             }
-            Err(error) => return Err(std::io::Error::other(error.to_string())),
+            Err(error) => break Err(std::io::Error::other(error.to_string())),
         };
         match Message::parse(&frame) {
-            Err(reply) => send(Arc::clone(&writer), reply.to_value()).await,
+            Err(reply) => {
+                running.spawn(answer(reply.to_value()));
+            }
             // A notification or an answer asks for nothing.
             Ok(Message::Notification(_) | Message::Response(_)) => {}
             Ok(Message::Request(request)) => {
@@ -334,7 +339,7 @@ where
                     (key, ticket)
                 });
                 let kits = kits.clone();
-                let writer = Arc::clone(&writer);
+                let send = send.clone();
                 running.spawn(async move {
                     let outcome = match admission {
                         Some((key, mut ticket)) => {
@@ -343,13 +348,18 @@ where
                         }
                         None => handle(&kits, &request.method, params).await,
                     };
-                    send(writer, Response { id: Some(request.id), outcome }.to_value()).await;
+                    let _ = send.send(Response { id: Some(request.id), outcome }.to_value()).await;
                 });
             }
         }
-    }
+    };
+    drop(reading);
     while running.join_next().await.is_some() {}
-    crate::control::ended(&kits.shutdown().await)
+    let lost = kits.shutdown().await;
+    drop(send);
+    // A host that is gone hears no answer; nothing is lost by it.
+    let _ = writing.await;
+    ended.and(crate::control::ended(&lost))
 }
 
 #[cfg(test)]

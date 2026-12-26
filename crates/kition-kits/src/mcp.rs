@@ -637,24 +637,27 @@ where
     R: tokio::io::AsyncRead + Unpin,
     W: tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::io::{AsyncBufReadExt, BufReader};
     let mut lines = BufReader::new(reader).lines();
-    let (send, mut outgoing) = mpsc::channel::<Value>(128);
+    let (send, outgoing) = mpsc::channel::<Value>(128);
     let session = Arc::new(Session::with_notifications(send.clone()));
-    let output = tokio::spawn(async move {
-        let mut writer = writer;
-        while let Some(message) = outgoing.recv().await {
-            // A string is an answer already written as text (its times exact, `tools::time`); no
-            // JSON-RPC message is a bare string.
-            let text = match message {
-                Value::String(text) => text,
-                other => other.to_string(),
-            };
-            writer.write_all(format!("{text}\n").as_bytes()).await?;
-            writer.flush().await?;
+    let (reading, read) = tokio::sync::watch::channel(());
+    let output = tokio::spawn(crate::answers::write(writer, outgoing, read, |message| {
+        // A string is an answer already written as text (its times exact, `tools::time`); no
+        // JSON-RPC message is a bare string.
+        let text = match message {
+            Value::String(text) => text,
+            other => other.to_string(),
+        };
+        format!("{text}\n").into_bytes()
+    }));
+    // From a task of its own, as every answer: the input is read on, and its end seen, whatever the client reads.
+    let answer = |message: Value| {
+        let send = send.clone();
+        async move {
+            let _ = send.send(message).await;
         }
-        Ok::<_, std::io::Error>(())
-    });
+    };
     let mut running = tokio::task::JoinSet::new();
     let read_result = loop {
         let line = tokio::select! {
@@ -672,7 +675,7 @@ where
         let message = match serde_json::from_str::<Value>(line) {
             Ok(message) => message,
             Err(_) => {
-                let _ = send.send(error(&Value::Null, -32700, "not JSON")).await;
+                running.spawn(answer(error(&Value::Null, -32700, "not JSON")));
                 continue;
             }
         };
@@ -703,12 +706,13 @@ where
                 });
             }
             Ok(None) => {}
-            Err(answer) => {
-                let _ = send.send(answer).await;
+            Err(refusal) => {
+                running.spawn(answer(refusal));
             }
         }
     };
     // EOF is an orderly close: finish accepted work, save state, and stop every kit.
+    drop(reading);
     while running.join_next().await.is_some() {}
     let lost = kits.shutdown().await;
     drop(session);
@@ -720,6 +724,28 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// regressions/issue-serve-unread-answers: a client that ends its input and reads no answers keeps
+    /// neither the calls from ending nor the server from saving what they left and ending too.
+    #[tokio::test]
+    async fn a_client_that_reads_no_answers_does_not_keep_the_server() {
+        use tokio::io::AsyncWriteExt;
+        let workspace = tempfile::tempdir().unwrap();
+        let kits = KitManager::new(Some(workspace.path().to_path_buf()), Vec::new());
+        let (client, server) = tokio::io::duplex(1024);
+        let (server_read, server_write) = tokio::io::split(server);
+        let serving = tokio::spawn(serve(kits, tools::CallOptions::default(), server_read, server_write));
+        let (unread, mut input) = tokio::io::split(client);
+        // More answers than the server holds ready to write.
+        for id in 0..400 {
+            input.write_all(format!("{}\n", json!({ "jsonrpc": "2.0", "id": id, "method": "ping" })).as_bytes()).await.unwrap();
+        }
+        input.shutdown().await.unwrap();
+        let ended =
+            tokio::time::timeout(std::time::Duration::from_secs(60), serving).await.expect("the server waits for a client that reads nothing");
+        assert_eq!(ended.unwrap().unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        drop(unread);
+    }
 
     #[tokio::test]
     async fn stdio_reads_cancellation_while_a_document_is_queued() {

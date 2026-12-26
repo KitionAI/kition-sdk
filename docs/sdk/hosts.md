@@ -42,7 +42,8 @@ itself, so install the kits your host needs first. `--kit <executable>` names a 
 elsewhere (its `kit.json` is the nearest one above it) and `--kits-dir <folder>` a folder with one
 folder per kit holding its `kit.json`; with either, the store is not used.
 
-The process ends when its standard input closes, after shutting its kits down.
+The process ends when its standard input closes, after the calls that run have ended and its kits, which
+save what they hold, are shut down. It does not wait for a host that reads no answers any more.
 
 Both this program and `kition mcp` offer `--sandbox`, `--no-system-fonts`, `--call-timeout-secs` (120),
 `--idle-timeout-secs` (600), and optional `--memory-limit-mib`. Calls to one document are FIFO;

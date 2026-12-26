@@ -49,6 +49,40 @@ fn each_command_has_its_own_usage_and_a_mistake_names_the_closest() {
     assert!(!ok && err.contains("name a kit"), "{err}");
 }
 
+/// regressions/issue-serve-unread-answers: `kition mcp` ends when its client has ended the input and does
+/// not read the answers.
+#[test]
+fn mcp_ends_though_its_client_reads_no_answers() {
+    use std::io::Write as _;
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("no-index.json").display().to_string();
+    let mut child = kition(&dir.path().join("home"))
+        .args(["mcp", "--no-install", "--index", &missing, "--workspace"])
+        .arg(dir.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    // The answer repeats the id, and is longer than a pipe holds.
+    writeln!(stdin, "{}", serde_json::json!({ "jsonrpc": "2.0", "id": "x".repeat(1 << 20), "method": "ping" })).unwrap();
+    drop(stdin);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if std::time::Instant::now() > until {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("kition mcp waits for a client that reads nothing");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert!(status.success(), "{status}");
+}
+
 #[test]
 fn mcp_serves_the_folder_it_starts_in_and_says_so() {
     let dir = tempfile::tempdir().unwrap();

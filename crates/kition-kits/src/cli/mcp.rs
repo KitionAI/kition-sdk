@@ -288,7 +288,9 @@ pub fn main(program: &str, args: impl Iterator<Item = String>, store: Option<Sto
             return ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(crate::mcp::serve_stdio(prepared.kits, prepared.call)) {
+    let ended = runtime.block_on(crate::mcp::serve_stdio(prepared.kits, prepared.call));
+    crate::end(runtime);
+    match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{program}: {error}");

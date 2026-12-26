@@ -4,6 +4,7 @@
 //! (`mcp.rs`, `kition-kits-mcp`) are built on it. Kition and `kition gateway` serve it over HTTP in `kition-kits-http`;
 //! a host in another language runs it as `kition-kits serve` (`serve.rs`, the Kits Service API).
 
+pub mod answers;
 pub mod bridge;
 pub mod cli;
 pub mod control;
@@ -29,6 +30,12 @@ pub const WORKER_STACK: usize = 8 * 1024 * 1024;
 /// The multi-threaded runtime `kition-kits` and `kition-kits-mcp` run on, with `WORKER_STACK`.
 pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread().thread_stack_size(WORKER_STACK).enable_all().build()
+}
+
+/// Ends the runtime of a server on standard input and output, whose work is done. An answer that its
+/// client does not take is still being written by a thread that nothing can stop, so it is not waited for.
+pub fn end(runtime: tokio::runtime::Runtime) {
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
 }
 pub use manager::{
     Caller, DocumentView, ExecuteView, ExpectedVersion, FileWrite, KitAgent, KitDefinition, KitError, KitExport, KitManager, KitSources,

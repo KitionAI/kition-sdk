@@ -246,6 +246,28 @@ async fn a_host_calls_agent_tools_on_two_documents_at_once() {
     assert_eq!(std::fs::read_to_string(workspace.join("a.example")).unwrap(), "hello one");
 }
 
+/// regressions/issue-serve-unread-answers: a host that ends the service's input and does not read its
+/// answers any more loses no unsaved work. The last answer was written without end, and what the kits
+/// held is saved only after it.
+#[tokio::test]
+async fn a_host_that_reads_no_answers_loses_no_unsaved_work() {
+    let mock = mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::write(workspace.join("a.example"), "hello").unwrap();
+    let mut service = Service::start(&workspace, &kits_dir(dir.path(), &mock));
+    let opened = service.call("documents.open", json!({ "path": "a.example" })).await.unwrap();
+    let append = json!({ "kit": "kit.example", "documentId": opened["documentId"], "command": "text.append", "params": { "text": " world" } });
+    service.call("command.execute", append).await.unwrap();
+    // Its answer names the method, and is longer than a pipe holds.
+    service.send(&"x".repeat(1 << 20), json!({})).await;
+    drop(service.stdin.take());
+    let status = tokio::time::timeout(Duration::from_secs(60), service.child.wait()).await.expect("the service waits for a host that reads nothing");
+    assert!(status.unwrap().success());
+    assert_eq!(std::fs::read_to_string(workspace.join("a.example")).unwrap(), "hello world");
+}
+
 /// The service answers on the default thread stack: a debug build run from a shell, with no
 /// `RUST_MIN_STACK`, must not overflow while it handles a request.
 #[tokio::test]

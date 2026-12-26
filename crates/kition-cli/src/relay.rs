@@ -39,7 +39,7 @@ use std::time::Duration;
 use kition_kits::cli::mcp::{Prepared, Store};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use crate::app_use::AppUse;
 use crate::gateway::{self, Lockfile, TOKEN_HEADER};
@@ -127,6 +127,8 @@ struct Relay {
     connection: String,
     options: String,
     stdout: mpsc::Sender<String>,
+    /// There while the client's input is open: once it has ended, a client that takes no answers is not waited for.
+    reading: Option<watch::Sender<()>>,
     /// The client's `initialize` and whether it said `notifications/initialized`, told again to
     /// whichever server takes over.
     initialize: Option<Value>,
@@ -159,7 +161,8 @@ pub fn run(plan: Plan, args: Vec<String>, store: Store, used: Option<Arc<AppUse>
     };
     let code = runtime.block_on(async move {
         let (stdout, lines) = mpsc::channel::<String>(256);
-        let writer = tokio::spawn(write_lines(lines));
+        let (reading, read) = watch::channel(());
+        let writer = tokio::spawn(kition_kits::answers::write(tokio::io::stdout(), lines, read, |line| format!("{line}\n").into_bytes()));
         let options = plan.options.to_string();
         let relay = Relay {
             plan,
@@ -169,6 +172,7 @@ pub fn run(plan: Plan, args: Vec<String>, store: Store, used: Option<Arc<AppUse>
             connection: hex_id(),
             options,
             stdout,
+            reading: Some(reading),
             initialize: None,
             initialized: false,
             store: Some(store),
@@ -180,21 +184,12 @@ pub fn run(plan: Plan, args: Vec<String>, store: Store, used: Option<Arc<AppUse>
         let _ = writer.await;
         code
     });
-    runtime.shutdown_timeout(Duration::from_secs(1));
+    kition_kits::end(runtime);
     code
 }
 
 fn hex_id() -> String {
     hex::encode(rand::random::<[u8; 16]>())
-}
-
-async fn write_lines(mut lines: mpsc::Receiver<String>) {
-    let mut stdout = tokio::io::stdout();
-    while let Some(line) = lines.recv().await {
-        if stdout.write_all(format!("{line}\n").as_bytes()).await.is_err() || stdout.flush().await.is_err() {
-            break;
-        }
-    }
 }
 
 fn is_request(message: &Value) -> bool {
@@ -340,6 +335,7 @@ impl Relay {
                     },
                     Ok(None) | Err(_) => {
                         open = false;
+                        drop(self.reading.take());
                         continue;
                     }
                 },

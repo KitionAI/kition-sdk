@@ -301,6 +301,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   locks available").
 - The long answers of one kit connection that have not all arrived are together kept to 1 GiB, the limit of one; each
   had that limit for itself.
+- `kition serve` saves unsaved work and ends when its host has closed its input and reads no more answers; so does
+  `kition mcp` (`regressions/issue-serve-unread-answers`). An answer that nobody took kept it waiting for ever, and
+  the work was lost when it was stopped.
 
 ## 0.2.2026122615
 

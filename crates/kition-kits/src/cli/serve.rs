@@ -163,7 +163,9 @@ pub fn main(program: &str, args: impl Iterator<Item = String>, store: Option<Sto
         Some(fetches) => kits.with_resources(fetches),
         None => kits,
     };
-    match runtime.block_on(crate::serve::serve(kits, tokio::io::stdin(), tokio::io::stdout())) {
+    let ended = runtime.block_on(crate::serve::serve(kits, tokio::io::stdin(), tokio::io::stdout()));
+    crate::end(runtime);
+    match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{program}: {error}");
