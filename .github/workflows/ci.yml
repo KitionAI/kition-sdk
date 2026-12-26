@@ -34,6 +34,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           ffmpeg -version | head -1
           cargo test -p kition-media-isobmff --test oracle_demux --test oracle_mux
+      # A kit's engine in the browser is a 32-bit program. What reads files counts places in them, so
+      # its tests run on a 32-bit target as well.
+      - name: Read document files on a 32-bit target
+        run: |
+          sudo apt-get install -y --no-install-recommends gcc-multilib
+          rustup target add i686-unknown-linux-gnu
+          cargo test -p kition-container --target i686-unknown-linux-gnu
       # A kit without its own wasm-bindgen must build: the export macro brings it.
       - run: cargo build -p grid-kit --target wasm32-unknown-unknown
       # The KDM runs inside kits' WebAssembly engines in the browser.

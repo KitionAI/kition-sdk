@@ -504,3 +504,42 @@ fn errors_name_their_kind() {
     }
     assert!(ContainerError::Damaged("x".into()).to_string().starts_with("damaged:"));
 }
+
+/// What a reader refuses for how it was packed is refused by the save, not handed out as saved: here
+/// a `meta.json` that packs too well.
+#[test]
+fn a_save_refuses_what_would_not_open_again() {
+    for f in FORMATS {
+        let mut document = sample();
+        document.meta.doc_id = "a".repeat(200_000);
+        assert_eq!(f.write(&document), Err(ContainerError::Damaged("meta.json is compressed too much".into())));
+        document.meta.doc_id = recording(5, 20_000).iter().map(|n| char::from(b'a' + n)).collect();
+        assert_eq!(f.read(&f.write(&document).unwrap()).unwrap().meta.doc_id, document.meta.doc_id, "a long one that does not");
+    }
+}
+
+/// Content that does not compress is a little larger packed: at the limit it would not open again.
+#[test]
+fn the_limit_of_an_entry_holds_for_its_packed_size() {
+    let name = asset(1);
+    assert_eq!(packed_fits(&name, MAX_ENTRY_BYTES, MAX_ENTRY_BYTES), Ok(()));
+    for (size, packed) in [(MAX_ENTRY_BYTES, MAX_ENTRY_BYTES + 1), (MAX_ENTRY_BYTES + 1, 10)] {
+        assert_eq!(packed_fits(&name, size, packed), Err(ContainerError::Damaged(format!("{name} is too large"))));
+    }
+}
+
+/// A damaged file can name any place for its entries. CI runs this on a 32-bit target too, where the
+/// places after it are past the largest number.
+#[test]
+fn a_place_past_the_end_of_the_file_is_damage_and_no_crash() {
+    for f in FORMATS {
+        let whole = f.write(&sample()).unwrap();
+        let end = whole.windows(4).rposition(|w| w == b"PK\x05\x06").unwrap();
+        for offset in [u32::MAX - 1, u32::MAX - 3, u32::MAX - 45, u32::try_from(whole.len()).unwrap()] {
+            let mut bytes = whole.clone();
+            bytes[end + 16..end + 20].copy_from_slice(&offset.to_le_bytes());
+            assert!(!uses_zip64(&bytes), "{offset}");
+            assert!(damaged(f.read(&bytes)), "{offset}");
+        }
+    }
+}
