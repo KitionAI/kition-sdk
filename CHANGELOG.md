@@ -84,7 +84,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   revision; a write elsewhere runs. `basis` stays optional. A check of which a request failed runs nothing.
 - `<prefix>_check` lists the first ten diagnostics of each code and counts the others (`truncated`); `code` lists one
   code whole, a page at a time (`cursor`, `next`, `total`). An answer is about 6,000 characters at most: one of each
-  code is shortened where more does not fit. It listed every one: a template's pictures without descriptions filled
+  code is shortened where more does not fit, codes too many to be named come a page at a time too, and a diagnostic
+  longer than an answer in parts (`part`). It listed every one: a template's pictures without descriptions filled
   up to 88,000 characters. `documents.check` still answers the kit's whole list.
 - A kit's answer longer than a message of the Kit Process Protocol (64 MiB) arrives, in parts, at a client that asks
   for `answer.parts`, as Kition's host does; an answer is 1 GiB at most, a part 8 MiB. A movie of more than 48 MB

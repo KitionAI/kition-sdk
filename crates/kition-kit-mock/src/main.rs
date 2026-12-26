@@ -66,7 +66,7 @@
 //! `KITION_KIT_MOCK_DERIVED_GAPS=<file>`, while the file is there, makes the derived values of the guard
 //! matrices fail (`fail`) or leaves an object out of them.
 //! `KITION_KIT_MOCK_FAULTS` and `KITION_KIT_MOCK_FAULT_CODES` give every document so many diagnostics, of
-//! so many codes.
+//! so many codes; `KITION_KIT_MOCK_FAULT_WORDS` says how long each is.
 
 mod comments;
 mod deck;

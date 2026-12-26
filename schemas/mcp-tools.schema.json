@@ -1177,7 +1177,7 @@
             "type": "string"
           },
           "cursor": {
-            "description": "With `code`: the `next` of the previous page.",
+            "description": "The `next` of the previous page, with the same `code`, if one was given.",
             "type": "string"
           },
           "draft": {

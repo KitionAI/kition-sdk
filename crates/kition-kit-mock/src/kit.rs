@@ -217,18 +217,25 @@ fn carried_back(at: usize, before: &[char], after: &[char]) -> usize {
 /// The faults every document has (`KITION_KIT_MOCK_FAULTS=<how many>`), as a file made from a template
 /// has the same fault on every picture: `mock.fault`, each on an object of its own. With
 /// `KITION_KIT_MOCK_FAULT_CODES=<how many>` they are of so many codes in turn (`mock.fault-1`, …), and
-/// what each says is 1,000 characters long.
+/// what each says is 1,000 characters long; with `KITION_KIT_MOCK_FAULT_WORDS=<how many>` it says "Give it
+/// one." so often, and is at 1.5 seconds.
 fn faults() -> Vec<Value> {
     let number = |name: &str| std::env::var(name).ok().and_then(|value| value.trim().parse::<usize>().ok());
     let codes = number("KITION_KIT_MOCK_FAULT_CODES").filter(|codes| *codes > 0);
+    let words = number("KITION_KIT_MOCK_FAULT_WORDS");
     let fault = |at: usize| {
         let (code, message) = match codes {
-            Some(codes) => {
-                (format!("mock.fault-{}", (at - 1) % codes + 1), format!("The picture {at} has no description.{}", " Give it one.".repeat(80)))
-            }
+            Some(codes) => (
+                format!("mock.fault-{}", (at - 1) % codes + 1),
+                format!("The picture {at} has no description.{}", " Give it one.".repeat(words.unwrap_or(80))),
+            ),
             None => ("mock.fault".to_owned(), "The picture has no description.".to_owned()),
         };
-        json!({ "code": code, "severity": "info", "target": { "objectId": format!("picture:{at}") }, "message": message })
+        let mut target = json!({ "objectId": format!("picture:{at}") });
+        if words.is_some() {
+            target["time"] = json!(kition_kdm::tick::TICKS_PER_SECOND * 3 / 2);
+        }
+        json!({ "code": code, "severity": "info", "target": target, "message": message })
     };
     (1..=number("KITION_KIT_MOCK_FAULTS").unwrap_or(0)).map(fault).collect()
 }
