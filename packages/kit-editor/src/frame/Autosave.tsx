@@ -5,7 +5,7 @@
  * refused by the save itself; the person is asked instead, so that refusal is not reported here.
  * An engine that stopped has nothing to save; the frame's bar says it.
  * While an agent's run edits the document it waits, and saves once the run ended or was taken back
- * (`useKitSession`'s `save`). The page going away does not wait: the person's own edits would go too.
+ * (`useKitSession`'s `save`), or after two minutes when the run hangs. The page going away does not wait: the person's own edits would go too.
  * Document data a commit did not keep (`dataUnkept`) is not tried again by itself: the next change's
  * save, the person's, or the page going away tries it.
  * It saves quietly: the top bar's save state says Saved, with no notice each time (the Save

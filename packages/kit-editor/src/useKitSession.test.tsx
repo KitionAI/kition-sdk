@@ -8,7 +8,7 @@ import { KIT_UI_PROTOCOL, KitPeer, KitRpcError, LEASE_HELD_REASON, personColor, 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectHost, type HostConnection } from './host'
 import { kitModuleCommands, type KitCommand, type KitModuleManifest } from './engine/kitModule'
-import { useKitSession, type KitSessionOptions } from './useKitSession'
+import { AUTOSAVE_HOLD_MS, useKitSession, type KitSessionOptions } from './useKitSession'
 import { KitCommandFailure, KitParamsError, KitPlanStepError } from './engine/refusal'
 import { KitModelError } from './engine/kitModel'
 
@@ -1532,6 +1532,34 @@ describe('useKitSession', () => {
       release()
       await act(async () => void (await Promise.all([run, ...saves])))
       expect(saved).toEqual([holds])
+    })
+
+    it('waits two minutes at most: a run that hangs holds no more of them', async () => {
+      const { hostPeer, order, saved, release, autosave, doc } = await waiting(false)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      try {
+        const run = hostPeer.request('ai/run', { steps: [{ command: 'layer.new' }, { command: 'image.crop' }], save: false })
+        await vi.waitFor(() => expect(order).toEqual(['layer.new', 'image.crop']))
+        const save = autosave()
+        await act(async () => void (await vi.advanceTimersByTimeAsync(AUTOSAVE_HOLD_MS - 1000)))
+        expect(saved).toEqual([])
+        await act(async () => void (await vi.advanceTimersByTimeAsync(1000)))
+        await save
+        expect(saved).toEqual(['layer.new image.crop'])
+        // The run still hangs: what the person did since is not held another two minutes.
+        doc.info.dirty = true
+        const next = autosave()
+        await act(async () => void (await vi.advanceTimersByTimeAsync(0)))
+        await next
+        expect(saved).toHaveLength(2)
+        release()
+        await act(async () => void (await run))
+        // The turn those saves had after the run finds nothing more than what the run did since.
+        await act(async () => void (await vi.advanceTimersByTimeAsync(0)))
+        expect(doc.info.dirty).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('starts no run while such a save is taking the document, and holds no save the person asked for', async () => {

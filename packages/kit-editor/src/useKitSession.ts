@@ -189,6 +189,9 @@ async function namedSince(engine: KitEngine, name: string | null): Promise<strin
   }
 }
 
+/** How long an agent's run under way holds the document's own saves (autosave): one that hangs keeps none from the file for good. */
+export const AUTOSAVE_HOLD_MS = 120_000
+
 /** The commands that take back or bring back edits: a run that ran one is not undone by counting steps. */
 const UNDO_OR_REDO = new Set(['edit.undo', 'edit.redo'])
 
@@ -430,23 +433,41 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
   }, [host, leasesAgent])
   /** The agent runs on the live document and its own saves, one at a time: the last one queued. */
   const agentRuns = useRef<Promise<void>>(Promise.resolve())
+  /** When the one under way began; `null` when none is. */
+  const runBegan = useRef<number | null>(null)
   /** Runs one agent run on the live document at a time, so a run's rollback never meets another's steps. */
   const oneAgentRun = useCallback(<R,>(call: () => Promise<R>): Promise<R> => {
-    const next = agentRuns.current.then(call, call)
-    agentRuns.current = next.then(
-      () => undefined,
-      () => undefined,
-    )
+    const next = agentRuns.current.then(() => {
+      runBegan.current = Date.now()
+      return call()
+    })
+    const ended = () => void (runBegan.current = null)
+    agentRuns.current = next.then(ended, ended)
     return next
   }, [])
   /**
    * The document's save. One nobody asked for (`auto`) takes its turn among the agent's runs, so the
    * file never holds part of a run that is taken back after: it saves what is there once the run
-   * ended, when an edit is still unsaved. A save the person asked for is made at once.
+   * ended, when an edit is still unsaved. A run under way for `AUTOSAVE_HOLD_MS` holds it no more:
+   * it saves what is there, and again in its turn when that left an edit unsaved. A save the person
+   * asked for is made at once.
    */
   const save = useCallback<typeof session.save>(async (options) => {
     if (!options?.auto) return latest.current.save(options)
-    return oneAgentRun(async () => (latest.current.doc?.info.dirty ? latest.current.save(options) : latest.current.dataUnkept !== true))
+    const unsaved = async () => (latest.current.doc?.info.dirty ? latest.current.save(options) : latest.current.dataUnkept !== true)
+    return new Promise((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const wait = () => {
+        const left = (runBegan.current ?? Date.now()) + AUTOSAVE_HOLD_MS - Date.now()
+        if (left > 0) timer = setTimeout(wait, left)
+        else unsaved().then(resolve, reject)
+      }
+      oneAgentRun(() => {
+        clearTimeout(timer)
+        return unsaved()
+      }).then(resolve, reject)
+      wait()
+    })
   }, [oneAgentRun])
   /** Who the `ai/run` or draft merge under way runs as. */
   const running = useRef<KitEditedBy | null>(null)

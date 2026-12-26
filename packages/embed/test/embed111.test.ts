@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { KitConnection, MountOptions } from '@kition/kit-host'
 import { KitRpcError } from '@kition/kit-host'
-import { HANDOVER_RESAVE_MS, HANDOVER_SETTLE_MS, HANDOVER_TIMEOUT_MS, mountEmbed } from '../src/mount'
+import { HANDOVER_ANSWER_MS, HANDOVER_RESAVE_MS, HANDOVER_SETTLE_MS, HANDOVER_TIMEOUT_MS, mountEmbed } from '../src/mount'
 import { memoryDocumentData } from '../src/documentData'
 import { EmbedError } from '../src/errors'
 import type { DocumentDataStore, EmbedOptions, TemplateProvider } from '../src/types'
@@ -240,6 +240,30 @@ describe('KitEmbed 1.11: a new document from a template (EM35)', () => {
       expect(kit.last().ensure().threads.map((thread) => thread.comments[0]!.body)).toEqual(['check the dates'])
       expect(notices).toHaveLength(1)
       warn.mockRestore()
+    })
+
+    it('takes input again when the kit does not say in time whether anything is unsaved, and opens the saved file once it does', async () => {
+      const { kit, saved, release, frame } = await saving()
+      const { connection } = kit.last()
+      const answers: Array<(state: { dirty: boolean; revision: number; title: string }) => void> = []
+      const state = vi.spyOn(connection, 'state').mockResolvedValueOnce({ dirty: false, revision: 1, title: 'Trip' }).mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+      release()
+      await saved
+      await passes(HANDOVER_SETTLE_MS)
+      expect(frame().inert).toBe(true)
+      await passes(HANDOVER_ANSWER_MS)
+      expect(frame().inert).toBe(false)
+      expect(kit.editors).toHaveLength(1)
+      expect(kit.editors[0]!.closed).toBe(false)
+      // It is not asked over and over, nor asked to save what may have no edit.
+      const save = vi.spyOn(connection, 'save')
+      await passes(60_000)
+      expect(answers).toHaveLength(1)
+      expect(save).not.toHaveBeenCalled()
+      state.mockRestore()
+      for (const answer of answers) answer({ dirty: false, revision: 1, title: 'Trip' })
+      await passes(HANDOVER_SETTLE_MS * 2)
+      expect(kit.editors).toHaveLength(2)
     })
 
     it('stays in its editor while the storage refuses to save it again', async () => {

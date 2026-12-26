@@ -70,6 +70,8 @@ export const HANDOVER_TIMEOUT_MS = 10_000
 export const HANDOVER_RESAVE_MS = 2000
 /** How long the editor of a new document takes no input before it closes for the saved file: what was typed last is heard of by then. */
 export const HANDOVER_SETTLE_MS = 100
+/** How long the kit has then to say whether anything is unsaved, before the editor takes input again. */
+export const HANDOVER_ANSWER_MS = 1000
 
 /** A promise and the function that settles it, once. */
 function deferred() {
@@ -466,8 +468,18 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
       mode = next
       return
     }
-    // A kit that does not answer is taken at its last report.
-    const unsavedEdits = async () => (await from.state().catch(() => ({ dirty }))).dirty
+    /** The kit's answer that did not come in time: until it does, nothing more is asked. */
+    let late = null as Promise<unknown> | null
+    // A kit that refuses to answer is taken at its last report, and one that says nothing in time as having edits.
+    const unsavedEdits = async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const silent = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), HANDOVER_ANSWER_MS)))
+      const asked = from.state().catch(() => ({ dirty }))
+      const state = await Promise.race([asked, silent])
+      clearTimeout(timer)
+      if (!state) late = asked
+      return state?.dirty ?? true
+    }
     /** Closes that editor and opens the saved file, unless an edit still on its way arrived: then it goes on. */
     const handOver = async () => {
       const focused = document.activeElement === shown
@@ -493,17 +505,20 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     }
     let told = false
     while (!gone()) {
-      if (refused()) {
+      if (late) {
+        await late
+        late = null
+      } else if (refused()) {
         if (!told) emit('notify', { level: 'warning', message: 'The document is saved, but its comments and history were not kept. They are in this editor until a save keeps them: save again before closing it.' })
         told = true
         await until(() => gone() || !refused())
       } else if (!(await unsavedEdits())) {
         await reopen(handOver)
-      } else {
+      } else if (!late) {
         // The kit reports its document saved a moment after the commit, or saves the newer edits by itself.
         await until(() => gone() || !dirty, HANDOVER_RESAVE_MS)
         await version.committing
-        if (gone() || refused() || !(await unsavedEdits())) continue
+        if (gone() || refused() || !(await unsavedEdits()) || late) continue
         const heard = stirs
         const { saved: whole } = await from.save().catch(() => ({ saved: false }))
         // Edits made meanwhile, or a save the storage refused: the kit's next report says when to look again.
