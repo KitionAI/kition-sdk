@@ -367,11 +367,6 @@ impl Journals {
         self.with(document, |journal| journal.seen = version);
     }
 
-    /// The document was read again from its file: its undo history is gone.
-    pub fn forget_undo(&self, document: &str) {
-        self.with(document, |journal| journal.turns.clear());
-    }
-
     /// The kit holds the document as `session` now. An earlier session's undo history is gone with
     /// it: its process stopped as idle, or the file was opened anew.
     pub fn undo_in(&self, document: &str, session: String) {

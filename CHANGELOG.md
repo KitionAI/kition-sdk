@@ -220,6 +220,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - An agent's `edit.undo` in a run no longer takes back another agent's edit when the steps before it changed nothing:
   it is refused as it is reached, and the run is taken back. For a file open in its editor, give the undo in a call of
   its own. `<prefix>_batch` takes no `edit.undo` or `edit.redo`.
+- After another program changed a file that kits like Sheet read again with their undo history, an agent's `edit.undo`
+  no longer takes back another agent's edit: whose steps they are is kept with them.
 
 ## 0.2.2026122615
 

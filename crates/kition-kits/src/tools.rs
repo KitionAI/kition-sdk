@@ -3025,8 +3025,8 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
         outside::served(file, served(kits, path).await);
         return Ok(());
     }
-    let (view, before, reread) = match held {
-        Some(view) if view.dirty => (Some(view), None, false),
+    let (view, before) = match held {
+        Some(view) if view.dirty => (Some(view), None),
         Some(view) => {
             let current = served_as(kits, view.kit_id, &view.document_id).await;
             let snapshot = key.and_then(|key| kits.inner.history.snapshot(&kits.inner.journals, key));
@@ -3050,13 +3050,13 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
                 snapshot
             };
             match kits.reload(view.kit_id, &view.document_id).await {
-                Ok(read) => (Some(read), before, true),
-                Err(_) => (Some(view), None, false),
+                Ok(read) => (Some(read), before),
+                Err(_) => (Some(view), None),
             }
         }
         None => {
             let before = key.and_then(|key| kits.inner.history.snapshot(&kits.inner.journals, key));
-            (reached(kits.open(Caller::Agent, path).await)?, before, true)
+            (reached(kits.open(Caller::Agent, path).await)?, before)
         }
     };
     let Some(view) = view else { return Ok(()) };
@@ -3104,9 +3104,10 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
     outside::remember(file, Some(&view.summary));
     outside::served(file, served(kits, path).await);
     if let Some(key) = key {
-        if reread {
-            kits.inner.journals.forget_undo(key);
-        }
+        // Whose each step of the agents' undo history is stays noted: a kit that reconciles its session
+        // with the file keeps that history (`KitDocument::reconcile_reread`). Nothing tells of one that
+        // ended it, whose steps noted here then lie below every later one: they let nobody take back
+        // another agent's.
         if changes.as_ref().is_some_and(guard::is_nothing) {
             return Ok(());
         }

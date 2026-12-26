@@ -3963,6 +3963,43 @@ async fn reread_session_keeps_agent_undo_after_an_unrelated_outside_edit() {
     f.shutdown().await;
 }
 
+/// Whose the steps are is kept with a history that survives the reread: another agent's undo is refused
+/// after it as before it, and the agent whose step it is takes it back.
+#[tokio::test]
+async fn reread_session_keeps_whose_steps_the_kept_history_holds() {
+    let f = Fixture::new("retainedwho", "KITION_KIT_MOCK_PARTS=deck KITION_KIT_MOCK_RETAIN_SESSION=1", DECK).expect("build mock");
+    let undo = |basis: &str| json!({ "basis": basis, "steps": [{ "command": "edit.undo" }] });
+    f.ok(OTHER, "run", json!({ "steps": [text_of("shape:1", "Theirs")] })).await;
+    f.revision(ME).await;
+    f.write_outside("1:1=Theirs|2=Body|3=Outside\n2:4=Second|5=More");
+    let seen = f.ok(ME, "inspect", json!({})).await;
+    assert_eq!(seen["canUndo"], false, "the last step is another agent's: {seen}");
+    let refused = f.refused(ME, "run", undo(seen["revision"].as_str().unwrap_or_default())).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(f.read(), "1:1=Theirs|2=Body|3=Outside\n2:4=Second|5=More", "their step stays");
+    let seen = f.ok(OTHER, "inspect", json!({})).await;
+    assert_eq!(seen["canUndo"], true, "{seen}");
+    f.ok(OTHER, "run", undo(seen["revision"].as_str().unwrap_or_default())).await;
+    assert_eq!(f.read(), "1:1=Title|2=Body|3=Outside\n2:4=Second|5=More");
+    f.shutdown().await;
+
+    // A kit that read the file anew has nothing to undo: nobody's undo changes anything, and the agent
+    // that edits after it takes its own step back and no other.
+    let f = Fixture::new("endedwho", "KITION_KIT_MOCK_PARTS=deck KITION_KIT_MOCK_THREADS=0", DECK).expect("build mock");
+    f.ok(OTHER, "run", json!({ "steps": [text_of("shape:1", "Theirs")] })).await;
+    f.write_outside("1:1=Theirs|2=Body|3=Outside\n2:4=Second|5=More");
+    for agent in [ME, OTHER] {
+        let seen = f.revision(agent).await;
+        f.refused(agent, "run", undo(&seen)).await;
+    }
+    let seen = f.ok(ME, "run", json!({ "steps": [text_of("shape:2", "Mine")] })).await;
+    f.ok(ME, "run", undo(seen["revision"].as_str().unwrap_or_default())).await;
+    let seen = f.revision(ME).await;
+    f.refused(ME, "run", undo(&seen)).await;
+    assert_eq!(f.read(), "1:1=Theirs|2=Body|3=Outside\n2:4=Second|5=More");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn outside_with_basis_an_unrelated_change_applies_and_a_deleted_target_conflicts() {
     let Some(f) = Fixture::deck("gdout") else { return };
