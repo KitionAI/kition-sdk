@@ -3,8 +3,9 @@ id: regressions/issue-failed-run-loses-agent-undo
 feature: sdk.testing.agent-ready
 intent: >-
   Every kit runs a check that undoing back to the last save leaves nothing unsaved, that a change after
-  it does, that a refused save is no save, and that undoing the agent's last call leaves the call before
-  it to undo. A kit that counts an undo as a change after the save lost the undo steps of the agent's
+  it does, that a refused save is no save, and that undoing the agent's last call back to the save leaves
+  what the file holds and the call before it to undo. The second call has another text or number than
+  the first. A kit that counts an undo as a change after the save lost the undo steps of the agent's
   earlier calls whenever a call failed: the tools closed the document and read its file again.
 layer: gate
 dimension: function
