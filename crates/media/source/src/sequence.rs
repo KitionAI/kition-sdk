@@ -44,7 +44,7 @@ impl Numbered {
         }
         let stem = &name[..ext_at];
         let end = stem.rfind(|c: char| c.is_ascii_digit())? + 1;
-        let start = stem[..end].rfind(|c: char| !c.is_ascii_digit()).map_or(0, |i| i + 1);
+        let start = stem[..end].trim_end_matches(|c: char| c.is_ascii_digit()).len();
         let digits = &stem[start..end];
         if digits.len() > 18 {
             return None;
@@ -131,7 +131,7 @@ impl ImageSequenceSource {
                 MediaError::Io(format!("{first}: {e}"))
             }
         })?;
-        let img = image::load_from_memory(&bytes).map_err(|e| MediaError::Decode(format!("{first}: {e}")))?;
+        let img = crate::still::upright(&bytes).map_err(|e| MediaError::Decode(format!("{first}: {e}")))?;
         let has_alpha = img.color().has_alpha();
         let (w, h) = (img.width(), img.height());
         let ext = first.rsplit('.').next().unwrap_or("image").to_ascii_uppercase();
@@ -182,7 +182,7 @@ impl ImageSequenceSource {
         }
         let path = self.frames[i].as_deref().ok_or(MediaError::NoStream("video"))?;
         let bytes = (self.loader)(path).map_err(|e| MediaError::Io(format!("{path}: {e}")))?;
-        let img = image::load_from_memory(&bytes).map_err(|e| MediaError::Decode(format!("{path}: {e}")))?;
+        let img = crate::still::upright(&bytes).map_err(|e| MediaError::Decode(format!("{path}: {e}")))?;
         let f = Arc::new(VideoFrame::rgba8(img.width(), img.height(), img.to_rgba8().into_raw()));
         self.cache.insert(i, f.clone());
         Ok(f)
@@ -240,6 +240,11 @@ mod tests {
         assert_eq!(Numbered::parse("nodigits.png"), None);
         let w = Numbered::parse("C:\\renders\\out.0010.exr.png").unwrap();
         assert_eq!((w.dir.as_str(), w.prefix.as_str(), w.number), ("C:\\renders\\", "out.", 10));
+        // A letter of several bytes right before the number.
+        for (prefix, digits) in [("\u{e9}", "001"), ("sc\u{e8}ne\u{2013}", "0042")] {
+            let n = Numbered::parse(&format!("/plan/{prefix}{digits}.png")).unwrap();
+            assert_eq!((n.prefix.as_str(), n.digits, n.file_name(7)), (prefix, digits.len(), format!("{prefix}{:0w$}.png", 7, w = digits.len())));
+        }
     }
 
     #[test]

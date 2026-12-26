@@ -53,10 +53,9 @@ pub struct MxfSource {
     unsupported: Option<String>,
     /// MPEG-2: the first sequence header (primes decoders that start without one).
     mpeg2_header: Vec<u8>,
-    /// Sound tracks combined into one stream: (track, first stored sample frame).
-    atracks: Vec<(usize, u64)>,
-    /// Presented sample frames.
-    aframes: u64,
+    /// Sound tracks combined into one stream: (track, first stored sample frame, presented sample
+    /// frames). A track that ends before the others is silent from there on.
+    atracks: Vec<(usize, u64, u64)>,
 }
 
 /// Picture order counts of AVC access units (Annex B), in stored order, as presentation
@@ -331,7 +330,7 @@ impl MxfSource {
         // Audio: all PCM sound tracks of the first track's rate, channels in track order
         let mut audio = None;
         let mut combined = Vec::new();
-        let mut aframes = u64::MAX;
+        let mut aframes = 0;
         if let Some(&a0) = atracks.first() {
             let si0 = file.tracks[a0].sound.clone().unwrap_or_default();
             let rate = si0.sample_rate;
@@ -346,9 +345,9 @@ impl MxfSource {
                 let first = (t.first_edit_unit() as i128 * n as i128 / d.max(1) as i128) as u64;
                 let stored = t.stored_sample_frames().saturating_sub(first);
                 let presented = t.duration.map_or(stored, |du| ((du as i128 * n as i128 / d.max(1) as i128) as u64).min(stored));
-                aframes = aframes.min(presented);
+                aframes = aframes.max(presented);
                 channels += si.channels.max(1);
-                combined.push((ai, first));
+                combined.push((ai, first, presented));
             }
             let sr = if rate.is_valid() { (rate.num as f64 / rate.den as f64).round() as u32 } else { 48_000 };
             audio = Some(AudioStreamInfo {
@@ -357,9 +356,6 @@ impl MxfSource {
                 codec: file.tracks[a0].codec.name().into(),
                 bits_per_sample: Some(si0.bits),
             });
-        }
-        if aframes == u64::MAX {
-            aframes = 0;
         }
         let duration = match (&video, &audio) {
             (Some(v), _) => v.frame_rate.tick_of(vcount),
@@ -389,7 +385,6 @@ impl MxfSource {
             unsupported,
             mpeg2_header,
             atracks: combined,
-            aframes,
             file,
         })
     }
@@ -475,13 +470,13 @@ impl MediaSource for MxfSource {
         let exact = src_rate == sample_rate;
         let s0 = if exact { start } else { (start as f64 * ratio).floor() as i64 };
         let need = if exact { frames as i64 } else { (frames as f64 * ratio).ceil() as i64 + 2 };
-        // clip the request to the presented range [0, aframes)
         let a = s0.max(0);
-        let b = (s0 + need).min(self.aframes as i64);
         let mut src: Vec<Vec<f32>> = vec![vec![0.0; need.max(0) as usize]; ch];
-        if b > a {
-            let mut c0 = 0;
-            for &(ti, first) in &self.atracks {
+        let mut c0 = 0;
+        for &(ti, first, presented) in &self.atracks {
+            // clip the request to what the track presents
+            let b = (s0 + need).min(presented as i64);
+            if b > a {
                 let pcm = self.file.read_pcm(&self.bytes, ti, first + a as u64, (b - a) as usize).map_err(|e| MediaError::Decode(e.to_string()))?;
                 for (k, p) in pcm.into_iter().enumerate() {
                     if let Some(dst) = src.get_mut(c0 + k) {
@@ -489,8 +484,8 @@ impl MediaSource for MxfSource {
                         dst[at..at + p.len()].copy_from_slice(&p);
                     }
                 }
-                c0 += self.file.tracks[ti].sound.as_ref().map_or(1, |s| s.channels.max(1) as usize);
             }
+            c0 += self.file.tracks[ti].sound.as_ref().map_or(1, |s| s.channels.max(1) as usize);
         }
         if exact {
             out.channels = src;
@@ -529,6 +524,30 @@ pub fn reader_opener(name: &str, head: &[u8], reader: &kition_media_source::Shar
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A short sound track goes silent where it ends; the others play on.
+    #[test]
+    fn a_short_sound_track_does_not_end_the_others() {
+        use kition_media_mxf::{FrameInfo, MxfWriter, PackageIds, Pattern, PictureCoding, PictureDesc, Rational, SoundDesc, WriterConfig};
+        let mut cfg = WriterConfig::new(Pattern::Op1a, Rational::new(25, 1), PackageIds::from_seed("sound", "Sound"));
+        cfg.picture = Some(PictureDesc::new(PictureCoding::ProRes { profile: 3 }, 64, 32));
+        cfg.sound = vec![SoundDesc { sample_rate: 48_000, channels: 1, bits: 16 }; 2];
+        let mut w = MxfWriter::new(std::io::Cursor::new(Vec::new()), cfg).expect("writer");
+        let picture = kition_media_prores::Frame::new(64, 32, kition_media_prores::ChromaFormat::Yuv422, 10, false);
+        let picture = kition_media_prores::Encoder::new(kition_media_prores::Profile::Hq, 64, 32).encode(&picture).expect("encode");
+        for _ in 0..10 {
+            for (track, level) in [(0, 8_192i16), (1, 16_384)] {
+                w.push_sound(track, &level.to_le_bytes().repeat(1920)).expect("sound");
+            }
+            w.push_picture(&picture, FrameInfo::intra()).expect("picture");
+        }
+        let mut src = MxfSource::open("sound.mxf", w.finish().expect("finish").into_inner().into()).expect("open");
+        assert_eq!(src.atracks.iter().map(|t| t.2).collect::<Vec<_>>(), [19_200; 2]);
+        src.atracks[1].2 = 9_600;
+        let heard = src.audio(0, 19_200, 48_000).expect("audio").channels;
+        assert!(heard[0].iter().all(|v| *v == 0.25));
+        assert!(heard[1][..9_600].iter().all(|v| *v == 0.5) && heard[1][9_600..].iter().all(|v| *v == 0.0));
+    }
 
     #[test]
     fn timecode_frames_at_the_media_rate() {

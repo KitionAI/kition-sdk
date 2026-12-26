@@ -53,6 +53,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - An edit of a chart part writes only what changed: each series keeps its cells, number formats, X values and levels of
   categories. An edit or a workbook (`chart::codec::patch`, `bind_workbook`) that would lose data the description does not
   hold is refused.
+- An MP4 or QuickTime file cut by its edit list alone plays as it was cut (`kition_media_isobmff::Track::segments`), and a
+  pause between fragments stays.
+- AAC with more than two channels comes in WAV order (L R C LFE Ls Rs), 7.1 with all its channels.
+- A photo stands as its camera was held (EXIF orientation), alone and in a numbered sequence.
 
 ## 0.2.2026122601
 

@@ -178,6 +178,10 @@ impl<'a> CompoundFile<'a> {
                 return Err(invalid("sector chain loops"));
             }
             let b = self.sector(s)?;
+            // No chain holds more than the file does.
+            if out.len() + b.len() > self.data.len() {
+                return Err(invalid("sector chain loops"));
+            }
             out.extend_from_slice(b);
             if limit.is_some_and(|l| out.len() >= l) {
                 break;

@@ -33,6 +33,9 @@ fn le16(b: &[u8], o: usize) -> u16 {
 fn le32(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
 }
+fn le64(b: &[u8], o: usize) -> u64 {
+    u64::from(le32(b, o)) | u64::from(le32(b, o + 4)) << 32
+}
 
 impl WavSource {
     pub fn parse(name: &str, bytes: Arc<[u8]>) -> Result<Self> {
@@ -43,17 +46,21 @@ impl WavSource {
         let mut bext_tr = None;
         let mut ixml_tr = None;
         let mut music = None;
+        // The size of the samples in a file of more than 4 GB, or one made to grow to it (RF64, EBU Tech 3306).
+        let mut data64 = None;
         while pos + 8 <= b.len() {
             let id = &b[pos..pos + 4];
             let mut len = le32(b, pos + 4) as usize;
             let body = pos + 8;
-            if id == b"data" && (len == 0xFFFF_FFFF || body + len > b.len()) {
-                len = b.len() - body;
+            let left = b.len() - body;
+            if id == b"data" && (len == 0xFFFF_FFFF || len > left) {
+                len = data64.filter(|_| len == 0xFFFF_FFFF).and_then(|n: u64| usize::try_from(n).ok()).unwrap_or(left).min(left);
             }
-            if body + len > b.len() {
+            if len > left {
                 break;
             }
             match id {
+                b"ds64" if len >= 16 => data64 = Some(le64(b, body + 8)).filter(|n| *n > 0),
                 b"fmt " if len >= 16 => {
                     let mut tag = le16(b, body);
                     let ch = le16(b, body + 2);
@@ -227,6 +234,35 @@ mod tests {
         let riff = (v.len() - 8) as u32;
         v[4..8].copy_from_slice(&riff.to_le_bytes());
         v
+    }
+
+    /// A file made to grow past 4 GB says how long its samples are in `ds64`; what follows them is not sound.
+    #[test]
+    fn rf64_ends_where_its_samples_do() {
+        let mut wav = write_wav16(&[0.5; 100], 1, 48_000);
+        wav.extend_from_slice(b"LIST");
+        wav.extend_from_slice(&64u32.to_le_bytes());
+        wav.extend_from_slice(&[0x7F; 64]);
+        let ds64: Vec<u8> = [0u64, 200, 100].iter().flat_map(|n| n.to_le_bytes()).chain([0; 4]).collect();
+        let mut rf64 = with_chunk(&wav, b"ds64", &ds64);
+        rf64[..4].copy_from_slice(b"RF64");
+        let data = rf64.windows(4).position(|w| w == b"data").unwrap();
+        rf64[data + 4..data + 8].copy_from_slice(&u32::MAX.to_le_bytes());
+        let src = WavSource::parse("long.wav", rf64.into()).unwrap();
+        assert_eq!(src.info().duration, Tick::from_units(100, 48_000));
+        assert_eq!(src.audio(100, 32, 48_000).unwrap().channels[0], vec![0.0; 32]);
+    }
+
+    /// A chunk that says it is longer than any file ends the reading.
+    #[test]
+    fn a_chunk_of_an_impossible_length_is_left() {
+        for id in [b"iXML", b"kmus", b"LIST"] {
+            let mut wav = write_wav16(&[0.5; 100], 1, 48_000);
+            wav.extend_from_slice(id);
+            wav.extend_from_slice(&(u32::MAX - 7).to_le_bytes());
+            wav.extend_from_slice(&[0; 32]);
+            assert_eq!(WavSource::parse("t.wav", wav.into()).unwrap().info().duration, Tick::from_units(100, 48_000));
+        }
     }
 
     #[test]

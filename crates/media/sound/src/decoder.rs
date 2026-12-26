@@ -1,5 +1,6 @@
 //! A decoder for each kind of sound: what is in a packet, channel by channel.
 
+use kition_media_aac::ElementType;
 use kition_media_isobmff::PcmConfig;
 use symphonia::core::codecs::audio::well_known::{CODEC_ID_MP1, CODEC_ID_MP2, CODEC_ID_MP3, CODEC_ID_VORBIS};
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
@@ -46,7 +47,24 @@ enum Inner {
     Symphonia { dec: Box<dyn AudioDecoder>, full_scale: bool },
 }
 
-/// A packet decoder producing planar f32. [`crate::Coded::decoder`] makes the one for a track.
+/// The WAV order (L R C LFE Ls Rs, then the sides) of the channels an AAC decoder gives in the order of
+/// their elements (C first, LFE last): output channel → decoded channel, as [`Inner::Opus`]'s `order`.
+/// `None` for one or two channels and for a layout that is not one of the numbered configurations.
+fn aac_wav_order(layout: &[(ElementType, u8)]) -> Option<&'static [usize]> {
+    use ElementType::{Cpe, Lfe, Sce};
+    let elements: Vec<ElementType> = layout.iter().map(|(element, _)| *element).collect();
+    match elements.as_slice() {
+        [Sce, Cpe] => Some(&[1, 2, 0]),
+        [Sce, Cpe, Sce] => Some(&[1, 2, 0, 3]),
+        [Sce, Cpe, Cpe] => Some(&[1, 2, 0, 3, 4]),
+        [Sce, Cpe, Cpe, Lfe] => Some(&[1, 2, 0, 5, 3, 4]),
+        [Sce, Cpe, Cpe, Sce, Lfe] => Some(&[1, 2, 0, 6, 5, 3, 4]),
+        [Sce, Cpe, Cpe, Cpe, Lfe] => Some(&[1, 2, 0, 7, 5, 6, 3, 4]),
+        _ => None,
+    }
+}
+
+/// A packet decoder producing planar f32, channels in WAV order. [`crate::Coded::decoder`] makes the one for a track.
 pub struct PacketDecoder {
     inner: Inner,
     rate: u32,
@@ -131,7 +149,10 @@ impl PacketDecoder {
         let bad = Error::Packet;
         let (rate, out) = match &mut self.inner {
             Inner::Aac { dec, up, .. } => {
-                let out = dec.decode(packet.data).map_err(|e| bad(e.to_string()))?;
+                let mut out = dec.decode(packet.data).map_err(|e| bad(e.to_string()))?;
+                if let Some(order) = aac_wav_order(dec.layout()).filter(|order| order.len() == out.len()) {
+                    out = order.iter().map(|&c| std::mem::take(&mut out[c])).collect();
+                }
                 match up {
                     Some(up) => (dec.sample_rate() * 2, up.process(out)),
                     None => (dec.sample_rate(), out),
@@ -316,6 +337,38 @@ mod tests {
         assert_eq!(aac_output_rate(&LC_22K, []), Some(22_050));
         // AAC-LC at 44.1 kHz stays as it is, even with SBR-looking fill data
         assert_eq!(aac_output_rate(&[0x12, 0x10], [&SBR_FILL[..]]), Some(44_100));
+    }
+
+    /// AAC holds the centre first and the LFE last; what comes out is in WAV order, so a voice in the centre
+    /// stays there.
+    #[test]
+    fn aac_channels_come_in_wav_order() {
+        // By place in the AAC stream: how many of the tones below each output channel holds.
+        for (channels, order) in [(2, &[0, 1][..]), (5, &[1, 2, 0, 3, 4]), (6, &[1, 2, 0, 5, 3, 4]), (8, &[1, 2, 0, 7, 5, 6, 3, 4])] {
+            let rate = 48_000;
+            // The LFE channel holds low tones alone, so all are low: 40, 60, 80… Hz.
+            let tone = |c: usize| {
+                let hz = 40.0 + 20.0 * c as f32;
+                (0..rate).map(|i| 0.4 * (std::f32::consts::TAU * hz * i as f32 / rate as f32).sin()).collect::<Vec<f32>>()
+            };
+            let tones: Vec<Vec<f32>> = (0..channels).map(tone).collect();
+            let config = kition_media_aac::EncoderConfig::cbr(rate, channels, 96_000 * channels as u32);
+            let mut encoder = kition_media_aac::Encoder::new(config).unwrap();
+            let mut units = encoder.encode(&tones.iter().map(Vec::as_slice).collect::<Vec<_>>());
+            units.extend(encoder.flush());
+            let mut decoder = PacketDecoder::aac(&encoder.audio_specific_config(), rate).unwrap();
+            let mut heard = vec![Vec::new(); channels];
+            for unit in &units {
+                for (all, new) in heard.iter_mut().zip(decoder.decode(unit).unwrap()) {
+                    all.extend(new);
+                }
+            }
+            let hz = |x: &[f32]| x[8_000..40_000].windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f32 * 1.5;
+            for (out, from) in order.iter().enumerate() {
+                let want = 40.0 + 20.0 * *from as f32;
+                assert!((hz(&heard[out]) - want).abs() < 5.0, "{channels} channels: {out} is {} Hz, not {want}", hz(&heard[out]));
+            }
+        }
     }
 
     /// A frame of MPEG-1 layer I, 48 kHz, one channel, 384 kbit/s: the lowest band as loud as it can be.

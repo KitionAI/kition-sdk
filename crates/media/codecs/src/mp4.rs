@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use kition_media_color::{ColorInfo, Matrix, Primaries, Range, Transfer};
 use kition_media_frame::{AudioBuffer, VideoFrame};
-use kition_media_isobmff::{CodecConfig, Mp4File, TrackKind};
+use kition_media_isobmff::{CodecConfig, Mp4File, Segment, TrackKind};
 use kition_media_sound::pcm::decode_pcm;
 use kition_media_sound::times::{FixedFrames, PacketTime, contiguous_starts, fixed_packet_samples};
 use kition_media_sound::{Aac, Coded, OPUS_PRE_ROLL, OPUS_RATE, PacketDecoder, aac_output_rate};
@@ -40,6 +40,9 @@ struct Mp4Audio {
     starts: Vec<i64>,
     /// Presentation offset of the track in its timescale (edit list, or Opus pre-skip).
     offset: i64,
+    /// The parts of the track an edit list presents, when they are more than one run, in source sample
+    /// frames; `offset` is not used then.
+    segments: Vec<Segment>,
     /// Decoder pre-roll after a seek, in source sample frames (0: prime with one packet).
     preroll: i64,
 }
@@ -59,7 +62,7 @@ pub fn sniff(b: &[u8]) -> bool {
 }
 
 /// Audio packet start positions in source sample frames at `rate`: the running total of the sample
-/// durations, except that packets which all decode to the same length (AAC, MPEG audio, AC-3) run
+/// durations and of the pauses between fragments, except that packets which all decode to the same length (AAC, MPEG audio, AC-3) run
 /// on from one another, resynchronising to the total only across gaps of more than half a packet.
 /// A remux from Matroska (OBS's) carries the millisecond rounding of its timestamps into the
 /// durations: 1008, 1008, 1056… for 1024-sample AAC frames at 48 kHz (see
@@ -68,10 +71,14 @@ fn audio_starts(file: &Mp4File, bytes: &crate::Src, ti: usize, rate: u32) -> Vec
     let Some(t) = file.tracks.get(ti) else { return Vec::new() };
     let ts = i128::from(t.timescale.max(1));
     let mut total = 0i128;
+    let mut end = t.samples.first().map_or(0, |s| s.dts);
     let stamps: Vec<i64> = t
         .samples
         .iter()
         .map(|s| {
+            // A fragment that starts later than the one before it ended: a pause.
+            total += i128::from(s.dts.saturating_sub(end).max(0));
+            end = s.dts.saturating_add(i64::from(s.duration));
             let at = total * i128::from(rate) / ts;
             total += i128::from(s.duration);
             i64::try_from(at).unwrap_or(i64::MAX)
@@ -283,7 +290,16 @@ impl Mp4Source {
                     _ => (t.edit_offset, 0),
                 };
                 let state = Mutex::new(AudioState { decoder: None, packets: HashMap::new(), order: Vec::new(), last_decoded: None });
-                Some(Mp4Audio { track: i, state, starts, offset, preroll })
+                let frames = |v: i64| i64::try_from(i128::from(v) * i128::from(ainfo.sample_rate) / i128::from(ts)).unwrap_or(i64::MAX);
+                let segments = t
+                    .segments
+                    .iter()
+                    .map(|s| {
+                        let start = frames(s.start);
+                        Segment { start, media: frames(s.media), duration: frames(s.start.saturating_add(s.duration)).saturating_sub(start) }
+                    })
+                    .collect();
+                Some(Mp4Audio { track: i, state, starts, offset, segments, preroll })
             })
             .collect();
         Ok(Self { info, bytes, file, vtrack, video: GopCache::new(explicit_color).with_rotation(rotation), audios })
@@ -412,24 +428,38 @@ impl MediaSource for Mp4Source {
         let need = (frames as f64 * ratio).ceil() as i64 + 2;
         let mut src: Vec<Vec<f32>> = vec![vec![0.0; need.max(0) as usize]; ch];
         let mut st = a.state.lock().unwrap_or_else(|e| e.into_inner());
-        let first = a.starts.partition_point(|&x| x <= s0.max(0)).saturating_sub(1);
-        let mut i = first;
-        while i < track.samples.len() {
-            let Some(&pk_start) = a.starts.get(i) else { break };
-            if pk_start >= s0.saturating_add(need) {
-                break;
-            }
-            let pk = self.audio_packet(a, ainfo, &mut st, i)?;
-            for (c, dst) in src.iter_mut().enumerate() {
-                let Some(chan) = pk.get(c.min(pk.len().saturating_sub(1))) else { continue };
-                for (k, v) in chan.iter().enumerate() {
-                    let pos = pk_start.saturating_add(k as i64).saturating_sub(s0);
-                    if pos >= 0 && (pos as usize) < dst.len() {
-                        dst[pos as usize] = *v;
+        // What to read: from where in the window, from where in the track, and how much.
+        let runs: Vec<(i64, i64, i64)> = if a.segments.is_empty() {
+            vec![(0, s0, need)]
+        } else {
+            let within = |s: &Segment| {
+                let from = s.start.max(p0);
+                let to = s.start.saturating_add(s.duration).min(p0.saturating_add(need));
+                (from < to).then(|| (from - p0, s.media.saturating_add(from - s.start), to - from))
+            };
+            a.segments.iter().filter_map(within).collect()
+        };
+        for (at, s0, need) in runs {
+            let mut i = a.starts.partition_point(|&x| x <= s0.max(0)).saturating_sub(1);
+            while i < track.samples.len() {
+                let Some(&pk_start) = a.starts.get(i) else { break };
+                if pk_start >= s0.saturating_add(need) {
+                    break;
+                }
+                let pk = self.audio_packet(a, ainfo, &mut st, i)?;
+                for (c, dst) in src.iter_mut().enumerate() {
+                    let Some(chan) = pk.get(c.min(pk.len().saturating_sub(1))) else { continue };
+                    for (k, v) in chan.iter().enumerate() {
+                        let pos = pk_start.saturating_add(k as i64).saturating_sub(s0);
+                        if (0..need).contains(&pos)
+                            && let Some(slot) = dst.get_mut((at + pos) as usize)
+                        {
+                            *slot = *v;
+                        }
                     }
                 }
+                i += 1;
             }
-            i += 1;
         }
         drop(st);
         if src_rate == sample_rate {
@@ -480,7 +510,8 @@ fn audio_stream_info(t: &kition_media_isobmff::Track, bytes: &crate::Src) -> Opt
                     None => ap.sample_rate as u32,
                 }
             },
-            if a.channel_config > 0 { a.channel_config as u32 } else { ap.channels },
+            // Configuration 7 is eight channels.
+            Some(a.channels()).filter(|n| *n > 0).unwrap_or(ap.channels),
             None,
         ),
         CodecConfig::Pcm(p) => (p.sample_rate as u32, p.channels, Some(p.bits as u32)),
@@ -721,6 +752,47 @@ mod tests {
         assert_eq!(frames(&Mp4Source::open("huge.mov", mov_with_edits(huge)).expect("open")), 4);
         let zero = vec![Edit { segment_duration: 0, media_time: 0, media_rate: 0x10000 }];
         assert_eq!(frames(&Mp4Source::open("zero.mov", mov_with_edits(zero)).expect("open")), 4);
+    }
+
+    /// A cut made by the edit list alone: what it leaves out is not heard, seen or measured.
+    #[test]
+    fn what_an_edit_list_cuts_out_stays_out() {
+        use kition_media_isobmff::{Edit, PcmConfig};
+        let edit = |segment_duration, media_time| Edit { segment_duration, media_time, media_rate: 0x10000 };
+        // Three seconds of sound: 0.25, 0.5 and 0.75; the second one is cut out, and a pause of half a second put in.
+        let rate = 8_000usize;
+        let config = PcmConfig { bits: 16, float: false, big_endian: false, signed: true, channels: 1, sample_rate: rate as f64 };
+        let mut mux = Mp4Writer::new(std::io::Cursor::new(Vec::new()), WriterOptions::new(Brand::Mov)).expect("writer");
+        let mut cfg = TrackConfig::new(SampleEntry::pcm(config), rate as u32);
+        cfg.edits = vec![edit(1_000, 0), edit(500, -1), edit(1_000, 2 * rate as i64)];
+        let track = mux.add_track(cfg).expect("track");
+        for level in [0.25f32, 0.5, 0.75] {
+            let data: Vec<u8> = (0..rate).flat_map(|_| ((level * 32_768.0) as i16).to_le_bytes()).collect();
+            mux.write_sample(track, WriteSample { data: &data, duration: rate as u32, composition_offset: 0, is_sync: true }).expect("sample");
+        }
+        let src = Mp4Source::open("cut.mov", mux.finish().expect("finish").into_inner().into()).expect("open");
+        assert_eq!(src.info().duration, Tick::from_rational(5, 1, 2));
+        for (out, sample_rate) in [(1, rate), (6, rate * 6)] {
+            // Read as playback does, in blocks that lie across the cuts.
+            let block = 700 * out;
+            let heard: Vec<f32> = (0..rate * out * 5 / 2)
+                .step_by(block)
+                .flat_map(|at| src.audio(at as i64, block, sample_rate as u32).expect("audio").channels[0].clone())
+                .collect();
+            for (from, to, level) in [(0, rate, 0.25), (rate, rate * 3 / 2, 0.0), (rate * 3 / 2, rate * 5 / 2, 0.75)] {
+                let part = &heard[from * out + 2 * out..to * out - 2 * out];
+                assert!(part.iter().all(|v| (v - level).abs() < 0.001), "{level} at {sample_rate} Hz");
+            }
+        }
+        // Four pictures of which the second and third are cut out.
+        let src = Mp4Source::open("cut.mov", mov_with_edits(vec![edit(40, 0), edit(40, 3)])).expect("open");
+        assert_eq!(src.info().duration.to_rational_floor(1, 25), 2);
+        let shown = |t| src.file.tracks[0].sample_at_presentation_time(t);
+        assert_eq!((shown(0), shown(1), shown(9)), (Some(0), Some(3), Some(3)));
+        // Two edits that go on from one another are one run.
+        let src = Mp4Source::open("run.mov", mov_with_edits(vec![edit(40, 1), edit(80, 2)])).expect("open");
+        assert!(src.file.tracks[0].segments.is_empty());
+        assert_eq!(src.info().duration.to_rational_floor(1, 25), 3);
     }
 
     /// Overwrite the big-endian u32 `skip` bytes after the first `fourcc` box type.

@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-sound-out-of-place
+feature: sdk.media.pipeline
+intent: >-
+  AAC with more than two channels came out in the order of its stream, so the voice of a 5.1 film was heard from the
+  left and its LFE from a speaker behind; of 7.1 the last channel was dropped. A pause between the fragments of an MP4
+  was closed, so what followed came too early. A short sound track in an MXF file ended the others with it.
+layer: gate
+dimension: function
+source: { kind: issue, from: a review of the code before the first public release, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-sound, filter: "aac_channels_come_in_wav_order" }
+  - cargo-test: { package: kition-media-codecs, filter: "an_mp4_with_eight_channels_has_eight" }
+  - cargo-test: { package: kition-media-codecs, filter: "a_pause_between_fragments_stays" }
+  - cargo-test: { package: kition-media-codecs, filter: "a_short_sound_track_does_not_end_the_others" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600

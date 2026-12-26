@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-movie-cut-by-its-edit-list
+feature: sdk.media.pipeline
+intent: >-
+  An MP4 or QuickTime file whose edit list presents several parts of its media was read as one run from the first
+  part on, so sound and pictures that had been cut out were heard and seen again, and the last part was missing.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: a review of the code before the first public release, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-codecs, filter: "what_an_edit_list_cuts_out_stays_out" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 600
