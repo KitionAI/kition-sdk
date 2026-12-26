@@ -1,7 +1,5 @@
 //! Ordered batches and the local suffix that follows the last agreed version.
 
-use std::collections::HashMap;
-
 use super::*;
 use crate::stamp::{goes_back, later_writes, made_anew};
 use crate::store::Object;

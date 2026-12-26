@@ -556,6 +556,45 @@ fn an_object_deleted_since_is_not_listed_again() {
     two.converge("as the peer left it");
 }
 
+/// An object the page lists and nobody has made: taking it out of the list and giving that up lists it
+/// again, also when somebody made it meanwhile and took that back. One that was deleted stays out.
+#[test]
+fn an_object_whose_making_was_taken_back_was_not_deleted() {
+    let id = ObjectId::from_string("cell-1");
+    let make = |kdm_state: &mut KdmState, origin: &Origin| {
+        let given = fields(json!({ "kind": "rect", "x": 1, "y": 0 }));
+        kdm_state.transact(origin, |tx| tx.create_with_id("Shape", &id, given).map(drop)).unwrap();
+    };
+    for (by, deleted) in [("me", false), ("my agent", false), ("the peer", false), ("my agent", true), ("the peer", true)] {
+        let when = format!("made by {by}, deleted {deleted}");
+        let (mut line, page, _) = document();
+        line.transact(&person(), |tx| tx.list_insert(&page, "shapes", 0, &id)).unwrap();
+        let mut two = Two::on(&line);
+        two.mine.transact(&person(), |tx| tx.list_remove(&page, "shapes", 0)).unwrap();
+        let removal = two.mine.undo_step(PERSON);
+        let (scope, origin) = if by == "my agent" { (UndoScope::Agent, agent()) } else { (PERSON, person()) };
+        if by == "the peer" {
+            two.agree(true);
+        }
+        let maker = if by == "the peer" { &mut two.peer } else { &mut two.mine };
+        make(maker, &origin);
+        if deleted {
+            maker.transact(&origin, |tx| tx.delete(&id)).unwrap();
+            // Made anew, and that taken back: it is as deleted as before.
+            make(maker, &origin);
+        }
+        let making = maker.undo_step(scope);
+        assert!(maker.take_back_step(scope, making).unwrap(), "{when}");
+        two.agree(false);
+        assert!(!two.mine.exists(&id) && two.mine.list(&page, "shapes").unwrap().is_empty(), "{when}");
+
+        two.take_back(removal);
+        let listed = if deleted { Vec::new() } else { vec![id.clone()] };
+        assert_eq!(two.mine.list(&page, "shapes").unwrap(), listed, "{when}");
+        two.converge(&when);
+    }
+}
+
 /// A preview's object listed before it is made, under one id for every value of the preview.
 #[test]
 fn an_object_listed_before_it_is_made_stays_listed_after_a_taking_back() {

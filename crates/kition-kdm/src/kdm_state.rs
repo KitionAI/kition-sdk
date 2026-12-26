@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::mem;
 use std::sync::Arc;
 
@@ -1191,10 +1191,31 @@ impl KdmState {
         (applied, kept)
     }
 
-    /// The objects deleted after the change `seq`.
+    /// The objects deleted after the change `seq`, and not given back since. An object made after it
+    /// and taken back is not one of them: that leaves the object as it was before the making, deleted
+    /// or never made.
     fn deleted_since(&self, seq: u64) -> HashSet<ObjectId> {
-        let steps = self.log.after(seq).flat_map(|entry| entry.ops.steps());
-        steps.filter_map(|step| if let ObjectStep::Deleted(id) = step { Some(id.clone()) } else { None }).collect()
+        let mut deleted: HashSet<ObjectId> = HashSet::new();
+        // For each making that nothing took back so far, whether the object was deleted before it.
+        let mut makings: HashMap<ObjectId, Vec<bool>> = HashMap::new();
+        for op in self.log.after(seq).flat_map(|entry| entry.ops.forward()) {
+            match op {
+                Op::Create { id, undo, .. } => {
+                    let was = deleted.remove(&id);
+                    if !undo {
+                        makings.entry(id).or_default().push(was);
+                    }
+                }
+                Op::Delete { id, undo, .. } => {
+                    // A making taken back that is not among these is from before `seq`.
+                    if !undo || makings.get_mut(&id).and_then(Vec::pop).unwrap_or(true) {
+                        deleted.insert(id);
+                    }
+                }
+                _ => {}
+            }
+        }
+        deleted
     }
 
     /// The parts of a mark about to be written back whose characters still hold what the change
