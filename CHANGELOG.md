@@ -178,6 +178,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   program replaced meanwhile is a changed file. It answered that the document was saved.
 - The host's `document/save` always sends a `host/write`, also when an autosave under way leaves nothing to write: a
   host's Save As gives those bytes another place.
+- A host that does not answer `host/viewStateWrite` holds a save for five seconds at most. Every later save waited for
+  it.
 - In a document a person may only comment on, their agent's `comment.add` takes `on`, `part` and the agent's own
   selection. They were dropped, and the comment had no place or the person's.
 - What a person types while an agent's step only reads stays theirs: the step answered `changed: true`, and the

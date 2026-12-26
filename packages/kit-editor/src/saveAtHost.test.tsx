@@ -8,6 +8,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { KIT_UI_PROTOCOL, KitPeer, type HostPeer } from '@kition/kit-ui-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { VIEW_STATE_MS } from './engine/kdmState'
 import type { KitModuleManifest } from './engine/kitModule'
 import { connectHost, type HostConnection } from './host'
 import { useKitSession } from './useKitSession'
@@ -237,5 +238,27 @@ describe('a save that waited for another one', () => {
       expect(await second).toMatchObject({ saved: true })
     })
     expect(disk.writes).toEqual(['edit.one', 'edit.one'])
+  })
+})
+
+describe('a view state the host never answers', () => {
+  // regressions/issue-save-after-unanswered-view-state
+  it('holds no later save', async () => {
+    const { disk, waits, kit, edit } = await mount()
+    waits.view = new Promise(() => undefined)
+    await edit('edit.one')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await act(async () => {
+      const first = kit().save()
+      await vi.waitFor(() => expect(disk.writes).toEqual(['edit.one']))
+      await kit().run('edit.two')
+      const second = kit().save()
+      await vi.advanceTimersByTimeAsync(VIEW_STATE_MS)
+      await first
+      await vi.waitFor(() => expect(disk.writes).toEqual(['edit.one', 'edit.one,edit.two']))
+      await vi.advanceTimersByTimeAsync(VIEW_STATE_MS)
+      await second
+    })
+    expect(kit().dirty).toBe(false)
   })
 })

@@ -1034,6 +1034,7 @@ features:
       - regressions/issue-undo-while-saving-is-unsaved
       - regressions/issue-waiting-save-reads-the-file
       - regressions/issue-host-save-always-writes
+      - regressions/issue-save-after-unanswered-view-state
     since: "2026-11-16"
   - id: sdk.editor.engine-stopped
     title: An engine that trapped is asked nothing more, and the editor offers to open the document again

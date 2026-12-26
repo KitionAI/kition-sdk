@@ -83,7 +83,8 @@ export function isDataConflict(error: unknown) {
  * the writes are pending are not in it. A
  * KDM state the host cannot store is left out: the file is saved, the failure goes to
  * `extras.unkept`, and the KDM state stored before (if any) is what opens next time.
- * Then the view state: a failed write never fails the save. Answers the file's new stamp.
+ * Then the view state: a failed write never fails the save, and one the host does not answer holds
+ * it for `VIEW_STATE_MS` at most. Answers the file's new stamp.
  */
 export async function writeWithKdmState(host: KitHost, path: string, bytes: Uint8Array, kdmState: KitSavedKdmState | null, expected?: string | null, extras: SaveExtras = {}): Promise<string | null> {
   const written = await host.write(path, bytes, expected)
@@ -101,8 +102,23 @@ export async function writeWithKdmState(host: KitHost, path: string, bytes: Uint
     }
   }
   extras.recorded?.(recorded)
-  if (extras.viewState !== undefined) await writeViewState(host, path, extras.viewState)
+  if (extras.viewState !== undefined) await answeredIn(VIEW_STATE_MS, writeViewState(host, path, extras.viewState))
   return stamp
+}
+
+/** How long a save waits for the host to keep the view state. The file is written by then, and the next save waits for this one. */
+export const VIEW_STATE_MS = 5000
+
+/** Waits for `work`, `ms` at most: what it does afterwards nobody waits for. */
+async function answeredIn(ms: number, work: Promise<unknown>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      console.warn(`[kit] the host has not kept the view state in ${ms} ms; the file is saved`)
+      resolve()
+    }, ms)
+  })
+  await Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
 
 /** The person's view state of `path` kept by the host; `null` without the capability, when none is kept, or on any failure. */
