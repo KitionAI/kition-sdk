@@ -1461,3 +1461,29 @@ async fn a_change_that_keeps_the_size_and_the_time_of_a_file_is_seen() {
     assert_eq!(f.read(path), "HELLO one");
     f.shutdown().await;
 }
+
+/// regressions/issue-changed-while-checked: another program changes the file after a run was checked
+/// against it and before its first step. The run is checked again, on what the file holds now; it ran on
+/// the new file as if that had been checked, and its answer said nothing.
+#[tokio::test]
+async fn a_run_whose_file_changes_while_it_is_checked_is_checked_again() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let Some(f) = Fixture::new("overtaken", &format!("KITION_KIT_MOCK_WAITS='{}'", told.display()), &[("a.overtaken", "hello")]) else { return };
+    let path = "a.overtaken";
+    f.ok("overtaken_inspect", json!({ "path": path })).await;
+    let run = json!({ "path": path, "steps": [append(" one")] });
+    // The kit is asked for its editor state between the check of the file and the run.
+    std::fs::write(&told, "context.get").unwrap_or_else(|err| panic!("{err}"));
+    let change = async {
+        holds(&told).await;
+        f.write_outside(path, "theirs", SystemTime::now() + Duration::from_secs(5));
+        std::fs::remove_file(&told).unwrap_or_else(|err| panic!("{err}"));
+    };
+    let (refused, ()) = tokio::join!(f.refused("overtaken_run", run.clone()), change);
+    assert!(refused["changedOutside"].is_object(), "the agent is told of the change: {refused}");
+    assert_eq!(f.read(path), "theirs", "nothing was run");
+    f.ok("overtaken_run", run).await;
+    assert_eq!(f.read(path), "theirs one");
+    f.shutdown().await;
+}

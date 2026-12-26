@@ -103,6 +103,7 @@ to change anything. The main checks, in the order the code meets them:
 | The file changed outside the server since the agent last read it, and the write has no `basis` (not with `--guard off` or a system write) | `outside::take_refusal` | `failed`, retryable, `changedOutside` |
 | `edit.undo` or `edit.redo` as an operation of `<prefix>_batch` | `refuse_undo_in_batch` | `invalid-params`: a step of `<prefix>_run` |
 | The write's premises, and an undo or redo that would take back another agent's step | `guarded`, `undo_refusal`; `takes_own` before the step itself, once the steps before it ran | `conflict`, retryable (below) |
+| Someone else changes the document between these checks and the write | `call_checked`; `file_as_checked` (the file's version, once the kit opened it for the write), `editor_as_checked` (the editor's KDM state version, for a write with `basis`) | the call starts again on the document as it is then; `failed`, retryable, after three times. A person's edit while the write is on its way to the open editor is not seen |
 | `path` is a file of this kit | `kit_path` | `invalid-params`, naming the kit that opens the extension when one is known |
 | `path` stays in the workspace: no `..`, no hidden segment, no link out | `KitManager::resolve` | `not-allowed` |
 | An export command or export path in a run | `refuse_export_command`, `refuse_export_path` | refused; `<prefix>_export` is the way |

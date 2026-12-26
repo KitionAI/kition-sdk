@@ -2302,7 +2302,7 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     if let Err(refused) = timed_view_input(kit, &commands, action, &mut input).and_then(|()| timed_export_input(kit, &commands, action, &mut input)) {
         return Some(Err(refused));
     }
-    let answer = match call_as_inner(kits, name, &input, options, agent, environment).await? {
+    let answer = match call_checked(kits, name, &input, options, agent, environment).await? {
         Err(failure) if action == Action::Run => Err(also_wrong(kits, kit, &input, options, failure).await),
         answer => answer,
     };
@@ -2463,7 +2463,32 @@ fn timed_export_input(
     time::ticks_in(schema, options, "/options", "options").map_err(|why| KitToolError::invalid(format!("{why}. Nothing was exported.")))
 }
 
-async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
+/// How often a call is checked again because someone changed its document meanwhile, before it is refused.
+const CHECKS: usize = 3;
+
+/// The call, checked and run on one state of its document: when someone else changes the document between
+/// the check and the run, nothing was run, and the call starts again on the document as it is then.
+async fn call_checked(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
+    let mut checks = 0;
+    loop {
+        checks += 1;
+        let overtaken = Overtaken::default();
+        let answer = Box::pin(call_as_inner(kits, name, input, options, agent, environment, &overtaken)).await;
+        if checks == CHECKS || !overtaken.is_set() {
+            return answer;
+        }
+    }
+}
+
+async fn call_as_inner(
+    kits: &KitManager,
+    name: &str,
+    input: &Value,
+    options: CallOptions,
+    agent: &str,
+    environment: bool,
+    overtaken: &Overtaken,
+) -> Option<KitToolResult> {
     let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
     if let Err(refused) = refuse_editor_only(kit, action, input) {
         // An earlier step's own refusal comes first (C7).
@@ -2588,13 +2613,17 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     }
     // A file the agent edits headless (no draft, no open editor): changes made outside its calls.
     let watched = if draft { None } else { journaled.clone() };
+    // What the call checks is the file at this version or a later one; a write runs on no other.
+    let looked = match &watched {
+        Some((path, _)) => kits.file_version(path).await,
+        None => None,
+    };
     if let Some((path, file)) = &watched
         && outside::known(file)
-        && (outside::moved(file, kits.file_version(path).await.as_deref())
-            || served(kits, path).await.is_some_and(|now| Some(now) != outside::last_served(file)))
+        && (outside::moved(file, looked.as_deref()) || served(kits, path).await.is_some_and(|now| Some(now) != outside::last_served(file)))
     {
         // A kit that could not be reached ends the call with the change still to be found by the next one.
-        if let Err(failure) = outside_change(kits, path, file, key.as_deref()).await {
+        if let Err(failure) = outside_change(kits, path, file, key.as_deref(), looked.clone()).await {
             return Some(Err(failure));
         }
     }
@@ -2685,6 +2714,10 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             Ok(view) => view,
             Err(failure) => return Some(Err(failure)),
         };
+        // The kit may just have read a newer file, whose change the journal does not have.
+        if watched.is_some() && kits.file_version(path).await != looked {
+            return Some(Err(overtaken.refusal(path)));
+        }
         if let Some(view) = view {
             let state = match context::save(kits, view.kit_id, &view.document_id).await {
                 Ok(context::Saved::State(state)) => state,
@@ -2783,6 +2816,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         recorded: std::sync::Mutex::new(None),
         version: std::sync::Mutex::new(None),
         version_before,
+        checked: Checked { file: watched.as_ref().map(|_| looked.clone()), editor: basis.is_some(), overtaken: overtaken.clone() },
         turns: std::sync::Mutex::new(key.as_ref().filter(|_| options.system.is_none()).map(|key| kits.inner.journals.turns(key))),
     });
     let answer = CALL
@@ -2805,8 +2839,15 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     if !closed && let Some((path, file)) = &watched {
         let summary =
             answer.as_ref().ok().and_then(|out| out.output.get("summary").or_else(|| out.output["document"].get("summary"))).and_then(Value::as_str);
-        outside::remember(file, kits.file_version(path).await, summary);
-        outside::served(file, served(kits, path).await);
+        // Only a write that ran may have changed the file itself. A change someone else made while the call
+        // ran is for the next one to find, from what was there before it.
+        let now = kits.file_version(path).await;
+        if now == looked || (writes && !overtaken.is_set()) {
+            outside::remember(file, now, summary);
+            outside::served(file, served(kits, path).await);
+        } else {
+            outside::remember(file, looked, None);
+        }
         outside::called(file, options.system.is_some());
     }
     if let (Some(document), Some(key)) = (followed, &key) {
@@ -3004,12 +3045,17 @@ async fn model_version(kits: &KitManager, kit_id: &str, document_id: &str) -> Op
 /// unknown. A read that finds nothing changed (a file saved again as it was) is no change: no
 /// entry, nothing reported or refused. A kit that could not be reached to read the file ([`reached`])
 /// is the call's failure.
-async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, key: Option<&str>) -> Result<(), KitToolError> {
+async fn outside_change(
+    kits: &KitManager,
+    path: &str,
+    file: &std::path::Path,
+    key: Option<&str>,
+    version: Option<String>,
+) -> Result<(), KitToolError> {
     let held = kits.held(Caller::Agent, path).await;
     let last = outside::last_served(file);
     // A local editor transaction can advance the KDM state while the saved file stays put.
     // Preserve its undo history and use that KDM state's change stream before considering a reread.
-    let version = kits.file_version(path).await;
     if !outside::moved(file, version.as_deref())
         && let (Some(view), Some(last), Some(key)) = (&held, &last, key)
         && last.document == view.document_id
@@ -3130,9 +3176,41 @@ pub(crate) struct CallContext {
     pub(crate) version: std::sync::Mutex<Option<String>>,
     /// The open editor's KDM state version the journal was brought up to before the call (C3b).
     pub(crate) version_before: Option<String>,
+    /// What a write was checked against.
+    checked: Checked,
     /// Whose the steps of the agents' undo history are, as the call's own steps on the headless kit
     /// leave it ([`takes_own`]); none for a host's system write, which has no undo.
     turns: std::sync::Mutex<Option<journal::Turns>>,
+}
+
+/// What the running call's write was checked against, so it runs on that and on nothing newer.
+struct Checked {
+    /// The version of the file the headless kit edits, when the call started ([`KitManager::file_version`]).
+    file: Option<Option<String>>,
+    /// Whether the write named a `basis`, which the editor's changes were checked against.
+    editor: bool,
+    overtaken: Overtaken,
+}
+
+/// Whether someone else changed the document after the call looked at it and before it ran anything.
+#[derive(Clone, Default)]
+struct Overtaken(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Overtaken {
+    fn is_set(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The call's refusal, once it was checked often enough ([`CHECKS`]).
+    fn refusal(&self, path: &str) -> KitToolError {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        let why = format!(
+            "`{path}` is being changed by someone else, again each time this call was checked against it. Nothing was run. Call again when it has settled."
+        );
+        let mut refused = KitToolError::new(ErrorCode::Failed, why);
+        refused.retryable = true;
+        refused
+    }
 }
 
 tokio::task_local! {
@@ -3193,6 +3271,30 @@ pub(crate) fn not_cancelled() -> Result<(), KitToolError> {
         return Err(KitToolError::new(ErrorCode::Cancelled, "the call was cancelled"));
     }
     Ok(())
+}
+
+/// Refuses the running call's write ([`call_checked`] starts it again) when the file `path`, which the kit
+/// has just opened for it, is not the one it was checked against: the kit then read the new file. A
+/// change after this is one the save finds, since the kit holds the version it opened.
+pub(crate) async fn file_as_checked(kits: &KitManager, path: &str) -> Result<(), KitToolError> {
+    let checked = CALL.try_with(|call| call.checked.file.clone().map(|file| (file, call.checked.overtaken.clone()))).ok().flatten();
+    let Some((checked, overtaken)) = checked else { return Ok(()) };
+    if kits.file_version(path).await == checked { Ok(()) } else { Err(overtaken.refusal(path)) }
+}
+
+/// [`file_as_checked`] for a document open in its editor, asked before the write is sent: refused when
+/// the editor's KDM state is not at the version the `basis` was checked against. What the person changes
+/// while the message is on its way is still not seen.
+pub(crate) async fn editor_as_checked(kits: &KitManager, document: &LiveDocument) -> Result<(), KitToolError> {
+    let checked = CALL.try_with(|call| {
+        let version = call.version_before.clone().filter(|_| call.checked.editor)?;
+        Some((version, call.checked.overtaken.clone()))
+    });
+    let Some((checked, overtaken)) = checked.ok().flatten() else { return Ok(()) };
+    match editor_version(kits, document).await {
+        Some(now) if now != checked => Err(overtaken.refusal(&document.path)),
+        _ => Ok(()),
+    }
 }
 
 /// The open editor's KDM state version the running call's journal was brought up to before it (C3b):
@@ -5666,6 +5768,9 @@ async fn run_in_editor(
             return Err(KitToolError::invalid(format!("step {index}: `params` must be an object. Nothing was run.")).at(Some(index)));
         }
     }
+    if !draft {
+        editor_as_checked(kits, document).await?;
+    }
     let mut editor = Vec::new();
     let mut positions = Vec::new();
     let mut native = Vec::new();
@@ -5876,6 +5981,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         });
     }
     let mut view = kits.open(Caller::Agent, &path).await?;
+    file_as_checked(kits, &path).await?;
     let wants_preview = input.get("preview").and_then(Value::as_bool) == Some(true);
     // The after-picture's view is checked before anything runs: a member the render command does
     // not take is refused, not found out after the run.

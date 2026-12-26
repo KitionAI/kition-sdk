@@ -938,6 +938,9 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
     } else {
         Target::Headless(kits.open(Caller::Agent, &path).await?)
     };
+    if writes && matches!(target, Target::Headless(_)) {
+        super::file_as_checked(kits, &path).await?;
+    }
     if writes && target.read_only() {
         return Err(KitToolError::new(ErrorCode::READ_ONLY, format!("`{path}` is open read-only: it cannot be edited")));
     }
@@ -1034,6 +1037,9 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
     };
     if writes {
         super::not_cancelled()?;
+        if let Target::Live { document, draft: false } = &target {
+            super::editor_as_checked(kits, document).await?;
+        }
     }
     let answer = target.batch(kits, request).await.map_err(|error| read_only_hint(kit, unsupported(kit, error))).map_err(|error| match error.index {
         Some(index) => {
