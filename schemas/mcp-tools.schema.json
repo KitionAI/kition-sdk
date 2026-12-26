@@ -1197,7 +1197,7 @@
       "output": {
         "properties": {
           "diagnostics": {
-            "description": "Errors first; the first 10 of each code, fewer when they are long.",
+            "description": "Errors first; the first 10 of each code, fewer when they are long. When one of each does not fit either, a message ends with an ellipsis and `fix` is left out: `code` gives them whole.",
             "items": {
               "$ref": "#/$defs/diagnostic"
             },

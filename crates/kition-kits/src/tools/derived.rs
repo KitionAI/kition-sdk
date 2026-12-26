@@ -47,7 +47,7 @@ fn key(kit_id: &str, document_id: &str) -> String {
 }
 
 impl Cache {
-    pub(crate) fn history(&self, kits: &KitManager, key: &str, basis: &str, agent: &str) -> Option<Value> {
+    pub(crate) fn history(&self, kits: &KitManager, key: &str, basis: &str, own: super::journal::Own<'_>) -> Option<Value> {
         let mut first = self.basis(key, basis)?;
         let super::journal::Since::Covered(entries) = kits.inner.journals.since(key, basis) else {
             return None;
@@ -57,7 +57,7 @@ impl Cache {
         for entry in entries {
             let at = kits.inner.journals.revision_at(key, entry.seq)?;
             let after = self.basis(key, &at)?;
-            if entry.author != agent {
+            if !own.wrote(&entry) {
                 history.push(json!({"before":before,"after":after}));
             }
             before = after;

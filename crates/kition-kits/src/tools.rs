@@ -227,6 +227,12 @@ impl KitToolOutput {
     pub(crate) fn new(summary: String, output: Value) -> Self {
         Self { summary, output, previews: Vec::new() }
     }
+
+    /// The answer as an agent is sent it: the summary, and the output as JSON, its times as their
+    /// exact seconds ([`time`]).
+    pub(crate) fn text(&self) -> String {
+        format!("{}\n{}", self.summary, time::to_string(&self.output))
+    }
 }
 
 pub type KitToolResult = Result<KitToolOutput, KitToolError>;
@@ -2719,11 +2725,13 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     if writes && let (Some(key), Some(path)) = (&key, &path) {
         let grant = kits.inner.history.grant(kit.id, key, basis.as_deref().unwrap_or_default());
         let check = async {
-            let refused = guarded(kits, kit, action, input, path, key, draft, followed, since.as_ref(), &others, options.guard, agent).await?;
+            let refused =
+                guarded(kits, kit, action, input, path, key, draft, followed, since.as_ref(), &others, options.guard, journal::Own::Agent(agent))
+                    .await?;
             if refused.is_some() {
                 return Ok(refused);
             }
-            Ok(changed_on_this_connection(kits, kit, action, input, path, key, draft, followed, since.as_ref(), options.guard, agent).await)
+            changed_on_this_connection(kits, kit, action, input, path, key, draft, followed, since.as_ref(), options.guard, agent).await
         };
         let refusal = match history::TOKEN.scope(grant.token.clone(), Box::pin(check)).await {
             Ok(None) if action == Action::Run && options.system.is_none() => undo_refusal(kits, key, input, agent),
@@ -3390,7 +3398,7 @@ async fn guarded(
     since: Option<&journal::Since>,
     others: &[journal::Entry],
     mode: Guard,
-    agent: &str,
+    own: journal::Own<'_>,
 ) -> Result<Option<Refusal>, KitToolError> {
     // A `set` of an agent name (`frame`, KitObjectModel OM10) holds the stored members it writes.
     let stored_ops = names::AgentNames::of(kits.described(kit.id).as_ref())
@@ -3572,11 +3580,11 @@ async fn guarded(
     {
         vec![premises.state_conflict(field)]
     } else {
-        let basis = input["basis"].as_str().and_then(|basis| kits.inner.derived.history(kits, key, basis, agent));
+        let basis = input["basis"].as_str().and_then(|basis| kits.inner.derived.history(kits, key, basis, own));
         if action == Action::Batch {
-            guard::batch_conflicts(kits, reader, (ops, &acts), entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await
+            guard::batch_conflicts(kits, reader, (ops, &acts), entries, own, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await
         } else {
-            guard::conflicts(kits, reader, &premises, entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await
+            guard::conflicts(kits, reader, &premises, entries, own, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await
         }
         .map_err(|error| placed.as_given(error))?
     };
@@ -3648,21 +3656,18 @@ fn listed_conflicts(conflicts: &[guard::Conflict]) -> Vec<String> {
         .collect()
 }
 
-/// Who a write's own connection is while its earlier writes are read as another's: no caller's name
-/// (`call_as` takes any text a caller gives it), nor one of the journal's own.
-const EVERYONE_IS_ANOTHER: &str = "\u{0}none";
-
 /// The guard once more on a write [`guarded`] let run, when `basis` is older than an earlier write of
 /// this same connection: a connection cannot tell which of the agents that share it (a main agent and
 /// its sub-agents) wrote before, so the place that write changed is refused as another's would be, and
-/// any other place is not. Every change since `basis` is read as another's.
+/// any other place is not. Every change since `basis` is read as another's ([`journal::Own::ThisCall`]).
 ///
 /// The first check stays as it is, never replaced by this one: a kit tells what the agent added itself
 /// from what others added since `basis`, and a check that calls everything another's loses that.
 ///
 /// Only a change it can tell is refused (`changed`, `deleted`, `relocated`). An earlier write whose
-/// changes the kit could not say, or a premise it cannot establish, refuses nothing here: the agent
-/// may be alone, and its own write is then no reason to stop it.
+/// changes the kit could not say is left out, and hides none of those it could; a premise it cannot
+/// establish refuses nothing here: the agent may be alone, and its own write is then no reason to stop
+/// it. A check that could not be made is an error of the call, never a permission.
 #[allow(clippy::too_many_arguments)]
 async fn changed_on_this_connection(
     kits: &KitManager,
@@ -3676,24 +3681,28 @@ async fn changed_on_this_connection(
     since: Option<&journal::Since>,
     mode: Guard,
     agent: &str,
-) -> Option<Refusal> {
-    let Some(journal::Since::Covered(entries)) = since else { return None };
-    let own = entries.iter().any(|entry| entry.author == agent);
-    if mode != Guard::Premise || !own || entries.iter().any(|entry| entry.changes.is_none()) {
-        return None;
+) -> Result<Option<Refusal>, KitToolError> {
+    let Some(journal::Since::Covered(entries)) = since else { return Ok(None) };
+    let known: Vec<journal::Entry> = entries.iter().filter(|entry| entry.changes.is_some()).cloned().collect();
+    if mode != Guard::Premise || !known.iter().any(|entry| entry.author == agent) {
+        return Ok(None);
     }
-    let found = guarded(kits, kit, action, input, path, key, draft, editor, since, entries, mode, EVERYONE_IS_ANOTHER).await.ok().flatten()?;
-    let conflicts: Vec<guard::Conflict> =
-        found.1.into_iter().filter(|conflict| matches!(conflict.reason, "changed" | "deleted" | "relocated")).collect();
+    let since = journal::Since::Covered(known.clone());
+    let found = guarded(kits, kit, action, input, path, key, draft, editor, Some(&since), &known, mode, journal::Own::ThisCall).await?;
+    let conflicts: Vec<guard::Conflict> = found
+        .into_iter()
+        .flat_map(|(_, conflicts)| conflicts)
+        .filter(|conflict| matches!(conflict.reason, "changed" | "deleted" | "relocated"))
+        .collect();
     if conflicts.is_empty() {
-        return None;
+        return Ok(None);
     }
     let message = format!(
         "What this write acts on changed after your `basis`, by an earlier call on this same connection: {}. Nothing was run. Read it again with {} (`conflicts` says where an object is now), decide again, then write with the `revision` that answer gives as `basis`.",
         listed_conflicts(&conflicts).join(", "),
         tool_name(kit, Action::Inspect)
     );
-    Some((message, conflicts))
+    Ok(Some((message, conflicts)))
 }
 
 /// How many steps of the history a step `edit.undo` or `edit.redo` takes: its parameter `steps`, for
@@ -4475,44 +4484,63 @@ async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, dr
         (answer, format!("`{path}`"))
     };
     let diagnostics = answer["diagnostics"].as_array().cloned().unwrap_or_default();
-    let (summary, mut output) = if code.is_empty() { checked(&what, diagnostics, whole) } else { checked_code(&what, &diagnostics, &code, start) };
-    say_draft(&mut output, state);
-    Ok(KitToolOutput::new(summary, output))
+    Ok(if code.is_empty() { checked(&what, diagnostics, whole, state) } else { checked_code(&what, &diagnostics, &code, start, state) })
 }
 
-/// What a check found: the first of each code and how many more there are, or all of it (`whole`).
-fn checked(what: &str, diagnostics: Vec<Value>, whole: bool) -> (String, Value) {
-    let mut summary = diagnostics_summary(what, &diagnostics);
-    if whole {
-        return (summary, json!({ "diagnostics": diagnostics }));
-    }
-    let (listed, left_out) = found::first_of_each(&diagnostics);
-    let more = diagnostics.len() - listed.len();
-    let mut output = json!({ "diagnostics": listed });
-    if more > 0 {
-        output["truncated"] = Value::Object(left_out);
-        summary.push_str(&format!(" {more} more are only counted (`truncated`, by code): pass a `code` to list all of it."));
-    }
-    (summary, output)
-}
-
-/// What a check found of one `code`, a page of it from the `start`th on.
-fn checked_code(what: &str, diagnostics: &[Value], code: &str, start: usize) -> (String, Value) {
-    let (page, total) = found::of_code(diagnostics, code, start);
-    let end = start.saturating_add(page.len());
-    let mut summary = match (total, page.len()) {
-        (0, _) if diagnostics.is_empty() => format!("Checked {what}: the kit found nothing wrong."),
-        (0, _) => format!("Checked {what}: no `{code}`; the kit found {}.", found::codes(diagnostics)),
-        (_, 0) => format!("Checked {what}: no `{code}` after the first {total}."),
-        _ => format!("Checked {what}: `{code}` {} to {end} of {total}.", start + 1),
+/// What a check found: the first of each code and how many more there are, as much as an answer holds
+/// as it is sent, or all of it (`whole`).
+fn checked(what: &str, diagnostics: Vec<Value>, whole: bool, draft: Option<Value>) -> KitToolOutput {
+    let counted = diagnostics_summary(what, &diagnostics);
+    let answer = |summary: String, mut output: Value| {
+        say_draft(&mut output, draft.clone());
+        KitToolOutput::new(summary, output)
     };
-    let more = !page.is_empty() && end < total;
-    let mut output = json!({ "diagnostics": page, "total": total });
-    if more {
-        output["next"] = json!(end.to_string());
-        summary.push_str(&format!(" Pass `cursor: \"{end}\"` for the next page."));
+    if whole {
+        return answer(counted, json!({ "diagnostics": diagnostics }));
     }
-    (summary, output)
+    let listing = |cut: found::Cut| {
+        let listed = found::first_of_each(&diagnostics, cut);
+        let more = diagnostics.len() - listed.diagnostics.len();
+        let mut summary = counted.clone();
+        let mut output = json!({ "diagnostics": listed.diagnostics });
+        if more > 0 {
+            output["truncated"] = Value::Object(listed.left_out);
+            summary.push_str(&format!(" {more} more are only counted (`truncated`, by code): pass a `code` to list all of it."));
+        }
+        if listed.shortened {
+            summary.push_str(" Some are shortened (`\u{2026}`): pass the `code` of one to read it whole, with its `fix`.");
+        }
+        answer(summary, output)
+    };
+    let fits = |answer: &KitToolOutput| answer.text().chars().count() <= found::ANSWER_CHARS;
+    found::cuts(&diagnostics).map(listing).find(fits).unwrap_or_else(|| listing(found::Cut::COUNTS))
+}
+
+/// What a check found of one `code`, whole: a page of it from the `start`th on, as many as an answer
+/// holds as it is sent and one at least.
+fn checked_code(what: &str, diagnostics: &[Value], code: &str, start: usize, draft: Option<Value>) -> KitToolOutput {
+    let (mut page, total) = found::of_code(diagnostics, code, start);
+    loop {
+        let end = start.saturating_add(page.len());
+        let mut summary = match (total, page.len()) {
+            (0, _) if diagnostics.is_empty() => format!("Checked {what}: the kit found nothing wrong."),
+            (0, _) => format!("Checked {what}: no `{code}`; the kit found {}.", found::codes(diagnostics)),
+            (_, 0) => format!("Checked {what}: no `{code}` after the first {total}."),
+            _ => format!("Checked {what}: `{code}` {} to {end} of {total}.", start + 1),
+        };
+        let more = !page.is_empty() && end < total;
+        let mut output = json!({ "diagnostics": page, "total": total });
+        if more {
+            output["next"] = json!(end.to_string());
+            summary.push_str(&format!(" Pass `cursor: \"{end}\"` for the next page."));
+        }
+        say_draft(&mut output, draft.clone());
+        let answer = KitToolOutput::new(summary, output);
+        if page.len() <= 1 || answer.text().chars().count() <= found::ANSWER_CHARS {
+            return answer;
+        }
+        page.pop();
+    }
 }
 
 /// `Checked `a.pptx`: 1 error, 2 warnings, no notes.`

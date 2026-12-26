@@ -4,8 +4,10 @@ feature: sdk.agent.premise-guard
 intent: >-
   Agents that share one connection (a main agent and its sub-agents) do not overwrite each other
   without a word: a write whose `basis` is older than an earlier call that changed, deleted or moved
-  what it acts on is refused as `conflict`, whoever made the call, and nothing runs. A write elsewhere,
-  one with the latest revision, one without `basis`, and the modes `epoch` and `off` are as before.
+  what it acts on is refused as `conflict`, whoever made the call, and nothing runs. Another call whose
+  changes are not known hides no known one, and a check that could not be made refuses the write. A write
+  elsewhere, also on an object that only slid, one with the latest revision, one without `basis`, and the
+  modes `epoch` and `off` are as before.
 layer: gate
 dimension: collab
 source: { kind: issue, from: "a report of sub-agents losing each other's edits, 2026-12-23", license: owned }

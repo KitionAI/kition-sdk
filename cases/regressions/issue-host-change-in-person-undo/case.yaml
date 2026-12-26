@@ -4,7 +4,8 @@ feature: sdk.testing.agent-ready
 intent: >-
   A change the host makes itself (origin `system`) is no undo step. Every kit runs a check that the
   person is offered the same Undo and Redo after it as before, that their undo takes back their own last
-  step and no more, and that neither their undo nor the agent's takes the host's change back. In twelve
+  step and no more, that their redo puts it back, and that neither their undo nor the agent's takes the
+  host's change back: the two edits differ, and what the document holds is compared. In twelve
   kits Undo took back what the host had written in place of the person's last step.
 layer: gate
 dimension: function
@@ -13,7 +14,9 @@ input: []
 steps:
   - cargo-test: { package: kition-headless, filter: "agent_ready::undo::tests::a_hosts_change_that_is_an_undo_step_is_told" }
   - cargo-test: { package: kition-headless, filter: "agent_ready::undo::tests::a_kit_that_compares_with_what_it_saved_passes" }
+  - cargo-test: { package: kition-headless, filter: "agent_ready::undo::tests::an_edit_that_can_run_once_is_followed_by_another" }
   - cargo-test: { package: kition-kits, test: headless_runs, filter: system_a_hosts_write_leaves_the_persons_undo_their_own_step }
+  - cargo-test: { package: kition-kits, test: headless_runs, filter: system_a_hosts_text_stays_at_its_place_when_the_person_takes_theirs_back }
 expected:
   - { actual: "out:cargo-test", compare: exit, value: 0 }
 timeout_s: 600
