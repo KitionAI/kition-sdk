@@ -1601,6 +1601,55 @@ async fn a_change_that_keeps_the_size_and_the_time_of_a_file_is_seen() {
     f.shutdown().await;
 }
 
+/// The kit's process that saw such a change ends as idle, and the next one gives the file the version its
+/// time and size say. The file is still as the agent's last call left it, which what it holds says: the
+/// write runs.
+#[tokio::test]
+async fn a_change_that_keeps_the_size_and_the_time_is_told_once_whatever_process_reads_the_file() {
+    let Some(f) = Fixture::new("sametimeidle", "KITION_KIT_MOCK_SCHEMA=none", &[("a.sametimeidle", "hello")]) else { return };
+    let path = "a.sametimeidle";
+    f.ok("sametimeidle_inspect", json!({ "path": path })).await;
+    let time = f.modified(path);
+    // Past the tick of the file system's clock.
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    f.write_outside(path, "HELLO", time);
+    let run = json!({ "path": path, "steps": [append(" one")] });
+    let refused = f.refused("sametimeidle_run", run.clone()).await;
+    assert!(refused["changedOutside"].is_object(), "{refused}");
+    f.kits.close_file(path).await;
+    f.ok("sametimeidle_run", run).await;
+    assert_eq!(f.read(path), "HELLO one");
+    f.shutdown().await;
+}
+
+/// regressions/issue-changed-while-checked: another program changes the file while a run that saves
+/// nothing is at its steps. The next write is refused once, as after any change: the run's end took the
+/// change for one the agent knows of.
+#[tokio::test]
+async fn a_change_during_a_run_that_saves_nothing_is_told_to_the_next_write() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let env = format!("KITION_KIT_MOCK_PARTS=slides KITION_KIT_MOCK_WAITS='{}'", told.display());
+    let Some(f) = Fixture::new("duringrun", &env, &[("a.duringrun", "hello")]) else { return };
+    let path = "a.duringrun";
+    f.ok("duringrun_inspect", json!({ "path": path })).await;
+    std::fs::write(&told, "").unwrap_or_else(|err| panic!("{err}"));
+    let change = async {
+        holds(&told).await;
+        f.write_outside(path, "theirs", SystemTime::now() + Duration::from_secs(5));
+        std::fs::remove_file(&told).unwrap_or_else(|err| panic!("{err}"));
+    };
+    let look = json!({ "path": path, "steps": [{ "command": "slide.inspect", "params": { "index": 0 } }], "save": false });
+    tokio::join!(f.ok("duringrun_run", look), change);
+    let run = json!({ "path": path, "steps": [append(" one")] });
+    let refused = f.refused("duringrun_run", run.clone()).await;
+    assert!(refused["changedOutside"].is_object(), "{refused}");
+    assert_eq!(f.read(path), "theirs", "nothing was run");
+    f.ok("duringrun_run", run).await;
+    assert_eq!(f.read(path), "theirs one");
+    f.shutdown().await;
+}
+
 /// regressions/issue-changed-while-checked: another program changes the file after a run was checked
 /// against it and before its first step. The run is checked again, on what the file holds now; it ran on
 /// the new file as if that had been checked, and its answer said nothing.

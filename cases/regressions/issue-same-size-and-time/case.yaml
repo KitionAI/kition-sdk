@@ -4,9 +4,9 @@ feature: sdk.agent.headless-runs
 intent: >-
   Another program puts other content of the same size in a file and keeps its modification time: the
   kit reads the file again, a save that expects what was read before is a conflict, and an agent's
-  next write is refused once. So it is when the other program does that right after a save of the
-  kit's own: no hash is kept for a file that was not read in the state it is in. A file whose
-  permissions changed keeps its version.
+  next write is refused once, whatever process of the kit it comes to. So it is when the other
+  program does that right after a save of the kit's own: no hash is kept for a file that was not read
+  in the state it is in. A file whose permissions changed keeps its version.
 layer: gate
 dimension: data-safety
 source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }

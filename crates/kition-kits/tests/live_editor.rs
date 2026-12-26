@@ -765,6 +765,8 @@ struct Sim {
     log: Vec<Value>,
     /// What the person changes while a write is checked: when the diagnostics before it are read.
     while_checked: Option<Value>,
+    /// Whether the editor then does not answer the next request for its version.
+    silent: bool,
 }
 
 impl Sim {
@@ -807,6 +809,9 @@ fn journaled_editor(name: &str, sim: Arc<Mutex<Sim>>) -> Editor {
             match tool {
                 "premise" if arguments["method"] == "under" => json!({"result":null}),
                 "premise" if arguments["method"] == "identity" => json!({"result":{"unproven":[]}}),
+                "version" if sim.while_checked.is_none() && std::mem::take(&mut sim.silent) => {
+                    json!({ "error": { "code": -32000, "message": "the editor is busy" } })
+                }
                 "version" => json!({ "result": { "version": sim.version() } }),
                 "changes" => json!({ "result": { "changes": sim.since(arguments["since"].as_str().unwrap_or_default()), "version": sim.version() } }),
                 "check" => {
@@ -1086,6 +1091,26 @@ async fn guard_what_the_person_changes_while_a_write_is_checked_is_checked_too()
     let answer = editor.call("run", run(&refused["revision"], "shape:1")).await.unwrap_or_else(|error| panic!("{error}"));
     assert!(answer["others"].is_object(), "{answer}");
     assert_eq!(editor.got("run").len(), 1);
+    editor.close().await;
+}
+
+/// The editor does not say at which version its document is just before the write is sent, though it did
+/// when the write was checked: that is no document nobody changed, and the write is checked again.
+#[tokio::test]
+async fn guard_what_the_person_changes_while_an_editor_does_not_answer_is_checked_too() {
+    let sim = Arc::new(Mutex::new(Sim::default()));
+    let editor = journaled_editor("lvgdsilent", Arc::clone(&sim));
+    let basis = editor.call("inspect", json!({})).await.unwrap_or_else(|error| panic!("{error}"))["revision"].clone();
+    {
+        let mut sim = sim.lock().unwrap_or_else(|err| panic!("{err}"));
+        sim.while_checked = Some(changed("shape:1", "text", "One", "Person"));
+        sim.silent = true;
+    }
+    let run = json!({ "basis": basis, "steps": [set_text("shape:1", "Agent")], "save": false });
+    let refused = editor.refused("run", run).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert!(!sim.lock().unwrap_or_else(|err| panic!("{err}")).silent, "the editor was asked for its version");
+    assert!(editor.got("run").is_empty(), "nothing was run");
     editor.close().await;
 }
 

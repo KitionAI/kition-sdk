@@ -64,8 +64,12 @@ pub(crate) fn known(file: &Path) -> bool {
 
 /// Whether `file`, whose version is `now`, is no longer as it was when the agent's last call on it ended.
 pub(crate) fn moved(file: &Path, now: Option<&str>) -> bool {
-    let before = table().lock().ok().and_then(|table| table.get(file).and_then(|seen| seen.version.clone()));
-    before.is_some_and(|before| now != Some(before.as_str()))
+    version(file).is_some_and(|before| now != Some(before.as_str()))
+}
+
+/// The version `file` had when the agent's last call on it ended.
+pub(crate) fn version(file: &Path) -> Option<String> {
+    table().lock().ok()?.get(file)?.version.clone()
 }
 
 /// The document the kit held for `file` when the agent's last call on it ended.

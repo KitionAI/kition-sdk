@@ -1002,7 +1002,11 @@ impl KitManager {
     /// The kit saved the document `document_id`: its file is the one the kit wrote.
     fn wrote(&self, running: &RunningKit, document_id: &str) {
         if let Some(path) = running.path_of(document_id) {
-            self.inner.reads.saved(document_id, running.files.document_known(&path).or_else(|| self.stamp_of(&path)));
+            let version = running.files.document_known(&path).or_else(|| self.stamp_of(&path));
+            if let (Some(version), Ok(file)) = (&version, self.resolve(&path)) {
+                crate::tools::saved(file, version.clone());
+            }
+            self.inner.reads.saved(document_id, version);
         }
     }
 

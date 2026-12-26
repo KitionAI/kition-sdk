@@ -241,7 +241,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   still not seen.
 - An agent's write runs on the document it was checked against: when someone else changes the file, or the document in
   its open editor, between the check and the write, the call is checked again on what is there then. It ran unchecked,
-  over the change.
+  over the change. A change someone else makes while a call that saves nothing runs is told to the agent's next write,
+  which is refused once; it was taken for one the agent knew of.
 - `kition` trusts the certificates the system trusts for its downloads, so kits install behind a company's proxy that
   signs HTTPS itself; a Linux system without any still has the ones built in
   (`regressions/issue-company-certificates`).
