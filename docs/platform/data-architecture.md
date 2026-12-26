@@ -60,15 +60,15 @@ A kit whose own format embeds its model writes a ZIP with these entries, in this
   headless run, a fixture) may also carry a copy of the bytes as top-level `assets/<sha256>`
   entries; a copy counts only while its bytes hash to its name (attachment standard K3).
 - The file holds no history, no view state, no preview, no save time and no writer name. A
-  document saved again unchanged is the same bytes.
+  document saved again unchanged is the same bytes. The writer fixes the ZIP timestamp
+  and creator system so neither depends on the machine doing the save.
 - An entry the format does not define is kept and written back unchanged.
 - A reader refuses the whole file rather than open part of it: a wrong `mimetype`, a missing
   entry, an unsafe entry name, a size over the limits, a newer `formatVersion`.
 
 `kition-container` reads and writes this file for a format. Board, cad, design, doc, film, layout,
-motion, scene and sheet use it. Slide writes the same layout with its own copy of the code
-(`crates/formats/kslide`). Photo (`.kphoto`), vector (`.kvector`, a JSON file) and table
-(`.ktable`, an SQLite file) have containers of their own.
+motion, scene, sheet, slide (`.kslide`) and table (`.ktable`) use it. Photo (`.kphoto`) and vector
+(`.kvector`, a JSON file) have containers of their own.
 
 ## 4. The content encoding
 
