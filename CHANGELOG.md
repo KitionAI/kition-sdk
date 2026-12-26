@@ -29,6 +29,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   own, about four seconds for a document of 350 small pictures.
 - The time fields of a kit's object model are worked out once for a description. Every call worked them out twice,
   about 150 ms of each call on Doc.
+- An exported H.264 or MXF movie no longer holds the SDK's version, so the same document gives the same movie from
+  one release to the next. The encoder and the writer name themselves with a number of their own, `OUTPUT_REVISION`,
+  which goes up when what they write changes.
 
 ## 0.2.2026122615
 

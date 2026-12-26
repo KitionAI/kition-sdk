@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-movie-holds-the-release
+feature: sdk.media.codecs
+intent: >-
+  The same pictures and settings give the same movie from one release of the SDK to the next. The H.264
+  encoder and the MXF writer wrote their package's version into the file, so a release alone changed every
+  movie. They write a number of their own now (OUTPUT_REVISION), which goes up when their output changes: a
+  test of each holds what is written at the number.
+layer: gate
+dimension: conversion
+source: { kind: probe, from: "two releases of the SDK that failed a byte comparison of an exported movie", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-h264enc, test: output_revision }
+  - cargo-test: { package: kition-media-mxf, filter: a_file_holds_the_writers_revision }
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/media-output.test.mjs] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 600
