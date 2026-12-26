@@ -73,10 +73,11 @@ const KIT_LIST: &str = "\
 usage: kition kit list [--json] [--index <address or file>]
 
 The kits in the index and those installed: the version in use, `(pinned)` when it was asked for
-by number, `(upgrade)` when the index has a newer one this kition can run, and the files each
-opens. When the index cannot be read, it says so on stderr and lists the installed kits.
+by number, `(upgrade)` when the index has a newer one this kition can run, `unavailable` when no
+version runs here, and the files each opens. When the index cannot be read, it says so on stderr
+and lists the installed kits.
 Where Kition Desktop keeps its kits in this home, each kit it uses is listed as downloaded or
-available; one you pinned to another version says which one Kition Desktop wants.
+available, and one you pinned says so, and which version Kition Desktop wants when that is another.
 
   --json    the same as JSON: home, platform, index (location, read, stale or error), host (Kition
             Desktop's name and version, or null) and kits, each with its state (downloaded,
@@ -89,7 +90,8 @@ usage: kition kit install <kit>[@<version>]... [--index <address or file>] [--pr
        kition kit install --all [--index <address or file>] [--progress json]
 
 Installs each kit named: the newest version this kition can run, used from then on; with
-@<version>, that version, pinned (kit upgrade without a kit leaves it alone). A kit Kition Desktop
+@<version>, that version, pinned: it stays when kit upgrade moves the others and when Kition Desktop
+comes with another version, until kition kit install <kit> without one. A kit Kition Desktop
 uses comes at the version Kition Desktop uses, unless you give a version or --index. --all installs
 every kit the index has a build of for this machine. With each kit comes its editor package, when the
 index lists one for that version (kition gateway's editor page shows it), checked against the

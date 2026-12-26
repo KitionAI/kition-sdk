@@ -5,9 +5,10 @@ intent: >-
   A person pinned a kit to an older or a newer version than Kition Desktop wants. The command that kition
   mcp, kition doctor and kition kit upgrade name puts the app's version in use, whichever versions are
   installed, also when the kit index does not have that version or cannot be read; any other version is
-  installed from the index alone. kition kit list calls a kit available when an install would bring it, by the
-  app's list or by the index, and unavailable when no version of it runs here; with --index it goes by
-  that index alone, as an install does.
+  installed from the index alone, and without it fails by itself beside the kits of the app. The version
+  installed by that command stays pinned, which it says. kition kit list calls a kit available when an install
+  would bring it, by the app's list or by the index, and unavailable when no version of it runs here, in
+  the table as in --json; with --index it goes by that index alone, as an install does.
 layer: gate
 dimension: platform
 source:

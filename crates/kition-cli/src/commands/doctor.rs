@@ -380,7 +380,7 @@ fn check_editors(store: &Store) -> Vec<Check> {
                     label,
                     Status::Info,
                     format!("{} not installed: kition gateway installs it when the kit is first opened", installed.version),
-                    Some(format!("kition kit install {}", kit.name)),
+                    Some(super::kit::editor_command(kit)),
                 ),
             })
         })

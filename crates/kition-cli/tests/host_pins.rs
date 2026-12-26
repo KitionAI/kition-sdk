@@ -547,28 +547,50 @@ fn the_command_named_for_the_apps_version_puts_it_in_use() {
     let kition =
         |index: &str, args: &[&str]| run(kition(&scene.home).args(args).env("KITION_INDEX", index).env("KITION_NPM_REGISTRY", scene.server.url("")));
     let workspace = scene.workspace.display().to_string();
-    let command = "kition kit install fake@0.1.0";
-    for (index, pinned) in [(&missing, "0.0.9"), (&without, "0.0.9"), (&missing, "0.2.0")] {
+    // One older than the app's, and one newer, which only the version named goes before.
+    let (older, both) = (vec!["0.0.9"], vec!["0.0.9", "0.2.0"]);
+    let (follows, named) = ("kition kit install fake", "kition kit install fake@0.1.0");
+    for (index, there, pinned, command) in [
+        (&missing, &older, "0.0.9", follows),
+        (&missing, &both, "0.0.9", named),
+        (&without, &both, "0.0.9", named),
+        (&missing, &both, "0.2.0", named),
+    ] {
         let _ = std::fs::remove_dir_all(scene.home.join("kits/fake"));
-        // One older and one newer than the app's.
-        scene.put("0.0.9");
-        scene.put("0.2.0");
+        for version in there {
+            scene.put(version);
+        }
         Store::new(Home::at(&scene.home)).pin("fake", Some(&Version::parse(pinned).unwrap())).unwrap();
         let (_, _, said) = kition(index, &["mcp", "--no-relay", "--workspace", &workspace]);
         assert!(said.contains(&format!("fake is at {pinned}, the version you chose; Kition Desktop wants 0.1.0 (`{command}`)")), "{said}");
         let (_, out, _) = kition(index, &["doctor"]);
-        assert!(out.contains(command), "{out}");
-        if pinned == "0.0.9" {
-            let (_, out, _) = kition(index, &["kit", "upgrade", "fake"]);
-            assert!(out.contains(&format!("fake stays at 0.0.9 (pinned): Kition Desktop wants 0.1.0, which `{command}` installs")), "{out}");
-        }
+        assert!(out.contains(&format!("fix: {command}\n")), "{out}");
+        let (_, out, _) = kition(index, &["kit", "upgrade", "fake"]);
+        assert!(out.contains(&format!("fake stays at {pinned} (pinned): Kition Desktop wants 0.1.0, which `{command}` installs")), "{out}");
         let (ok, out, err) = kition(index, &command.split(' ').skip(1).collect::<Vec<_>>());
         assert!(ok, "{out}{err}");
+        // The one named stays when the app comes with another, which is said.
+        let stays = "fake stays at 0.1.0 also when Kition Desktop wants another, until `kition kit install fake`";
+        assert_eq!(out.contains(stays), command == named, "{out}");
         assert_eq!(Store::new(Home::at(&scene.home)).kit("fake").unwrap().in_use().unwrap().version, Version::new(0, 1, 0), "{out}");
     }
-    // Any other version is the index's alone.
+    // Pinned to the version the app wants.
+    let (_, out, _) = kition(&missing, &["kit", "list"]);
+    assert!(out.contains("downloaded 0.1.0 (pinned by you) "), "{out}");
+    let (_, out, _) = kition(&missing, &["kit", "upgrade", "fake"]);
+    let said = "fake stays at 0.1.0 (pinned): Kition Desktop uses it. Update Kition Desktop to upgrade it, then run `kition kit install fake`\n";
+    assert_eq!(out, said);
+
+    // Any other version is the index's alone, and does not keep the app's away.
     let (ok, _, err) = kition(&missing, &["kit", "install", "fake@0.2.0"]);
     assert!(!ok && err.contains("the kit index is needed to install a kit"), "{err}");
+    std::fs::remove_dir_all(scene.home.join("kits/fake")).unwrap();
+    let (ok, out, err) = kition(&missing, &["kit", "install", "fake@0.1.0", "other", "fake@0.2.0"]);
+    assert!(!ok && out.contains("installed fake 0.1.0"), "{out}{err}");
+    for name in ["other", "fake"] {
+        assert!(err.contains(&format!("{name}: the kit index is needed to install it")), "{err}");
+    }
+    assert!(err.contains("2 of 3 kits failed: other, fake"), "{err}");
 }
 
 /// `available` is what an install would bring here, and an index that a person names is all there is to
@@ -577,24 +599,42 @@ fn the_command_named_for_the_apps_version_puts_it_in_use() {
 fn a_kit_that_cannot_be_had_is_not_listed_as_available() {
     let scene = Scene::new();
     write(&scene.home, &scene.pins.to_string());
-    let index = scene.index_with(|kit| {
-        for version in ["0.1.0", "0.2.0"] {
-            kit["versions"][version]["protocol"] = json!("kition-kit/99");
-        }
-    });
-    let state = |args: &[&str]| {
-        let (ok, out, err) = run(kition(&scene.home).args(["kit", "list", "--json"]).args(args).env("KITION_INDEX", &index));
+    // What is listed of the kit as JSON, and in the table under INSTALLED and LATEST.
+    let listed = |index: &str, args: &[&str]| {
+        let list = |more: &[&str]| run(kition(&scene.home).args(["kit", "list"]).args(args).args(more).env("KITION_INDEX", index));
+        let ((ok, json, err), (_, table, advice)) = (list(&["--json"]), list(&[]));
         assert!(ok, "{err}");
-        let listed: Value = serde_json::from_str(&out).unwrap();
-        json!([listed["host"]["name"], listed["kits"][0]["state"], listed["kits"][0]["wanted"], listed["kits"][0]["latest"]])
+        let listed: Value = serde_json::from_str(&json).unwrap();
+        let kit = &listed["kits"][0];
+        let row = table.lines().find(|line| line.starts_with("fake")).unwrap();
+        let cells: Vec<&str> = row.split("  ").map(str::trim).filter(|cell| !cell.is_empty()).collect();
+        let nothing_runs = advice.contains("none of these runs on this machine");
+        assert_eq!(nothing_runs, kit["state"] == "unavailable", "{table}{advice}");
+        assert!(!nothing_runs || !advice.contains("the first time"), "{advice}");
+        json!([listed["host"]["name"], kit["state"], kit["wanted"], kit["latest"], kit["upgrade"], cells[2], cells[4]])
     };
-    assert_eq!(state(&[]), json!(["Kition Desktop", "available", "0.1.0", null]), "the app's list has it");
-    assert_eq!(state(&["--index", &index]), json!([null, "unavailable", null, null]));
-    assert_eq!(state(&["--index", &scene.index]), json!([null, "available", null, "0.2.0"]));
-    std::fs::remove_file(scene.home.join("kits/host.json")).unwrap();
-    assert_eq!(state(&[]), json!([null, "unavailable", null, null]), "no version of it runs here");
-    scene.put("0.1.0");
-    assert_eq!(state(&[]), json!([null, "downloaded", null, null]));
+    for (what, field, value) in [("another protocol", "protocol", json!("kition-kit/99")), ("no program for this machine", "platforms", json!({}))] {
+        write(&scene.home, &scene.pins.to_string());
+        let index = &scene.index_with(|kit| {
+            for version in ["0.1.0", "0.2.0"] {
+                kit["versions"][version][field] = value.clone();
+            }
+        });
+        let unavailable = json!([null, "unavailable", null, null, false, "unavailable", "-"]);
+        assert_eq!(
+            listed(index, &[]),
+            json!(["Kition Desktop", "available", "0.1.0", null, false, "available", "-"]),
+            "{what}: the app's list has it"
+        );
+        assert_eq!(listed(index, &["--index", index]), unavailable, "{what}");
+        assert_eq!(listed(index, &["--index", &scene.index]), json!([null, "available", null, "0.2.0", false, "-", "0.2.0"]), "{what}");
+        std::fs::remove_file(scene.home.join("kits/host.json")).unwrap();
+        assert_eq!(listed(index, &[]), unavailable, "{what}");
+        scene.put("0.1.0");
+        assert_eq!(listed(index, &[]), json!([null, "downloaded", null, null, false, "0.1.0", "-"]), "{what}");
+        assert_eq!(listed(&scene.index, &[]), json!([null, "downloaded", null, "0.2.0", true, "0.1.0 (upgrade)", "0.2.0"]), "{what}");
+        std::fs::remove_dir_all(scene.home.join("kits/fake")).unwrap();
+    }
 }
 
 /// A pipe in the place of a file that `kition` keeps or reads has nobody at its other end: it counts as a
@@ -620,13 +660,21 @@ fn a_pipe_in_the_place_of_a_file_is_not_waited_for() {
         assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success(), "{}", pipe.display());
     }
     let answered = |command: &mut Command| {
+        let start = Instant::now();
         let output = kition_cli::run::within(command, Duration::from_secs(60)).unwrap();
-        format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
+        assert!(start.elapsed() < Duration::from_secs(30), "{:?}", start.elapsed());
+        (output.status.code(), String::from_utf8_lossy(&output.stdout).into_owned(), String::from_utf8_lossy(&output.stderr).into_owned())
     };
+    let (code, out, err) = answered(&mut list());
+    assert!(code == Some(0) && out.contains("0.1.0"), "the version that is whole is in use: {out}{err}");
+    // The fake kit is no program, and the index is gone: doctor says both, and ends as it does then.
     let mut doctor = kition(&scene.home);
-    for command in [doctor.arg("doctor"), scene.mcp().arg("--workspace").arg(&scene.workspace)] {
-        answered(command);
-    }
-    let said = answered(&mut list());
-    assert!(said.contains("0.1.0"), "the version that is whole is in use: {said}");
+    let (code, out, err) =
+        answered(doctor.args(["doctor", "--json"]).current_dir(&scene.workspace).env("PATH", "/usr/bin:/bin").env("HOME", &scene.workspace));
+    let report: Value = serde_json::from_str(&out).unwrap_or_else(|why| panic!("{why}: {out}{err}"));
+    let status = |name: &str| report["checks"].as_array().unwrap().iter().find(|check| check["name"] == name).unwrap()["status"].clone();
+    assert_eq!((code, status("home"), status("index"), status("kit fake")), (Some(1), json!("ok"), json!("fail"), json!("fail")), "{out}");
+    // Its input ends at once, and with it the server.
+    let (code, out, err) = answered(scene.mcp().arg("--workspace").arg(&scene.workspace));
+    assert_eq!((code, out.as_str()), (Some(0), ""), "{err}");
 }
