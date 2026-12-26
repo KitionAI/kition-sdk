@@ -13,6 +13,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
+use kition_kit_host::content::Content;
 use kition_kit_host::files::{FileStat, FilesManifest, GrantStore, Right};
 use kition_kit_host::{ClientError, HOST_PRINCIPAL, HostService, KitClient, KitFiles, KitProcess, LaunchOptions, file_error};
 use kition_kit_process_protocol::methods::{self, NotificationMethod, RequestMethod};
@@ -936,6 +937,22 @@ impl KitManager {
             .filter(|kit| !kit.host.is_closed() && !kit.activity.lock().unwrap_or_else(PoisonError::into_inner).stopped)
             .find(|kit| kit.document_ids.lock().unwrap_or_else(PoisonError::into_inner).contains_key(document_id))
             .map(|kit| kit.incarnation(document_id))
+    }
+
+    /// The version of the workspace file `path` now: the one its kit is given of it, which a change that
+    /// kept the file's time and size changes too, else what the file's time and size say.
+    pub(crate) async fn file_version(&self, path: &str) -> Option<String> {
+        if let Some((version, _)) = self.document_now(path).await {
+            return Some(version);
+        }
+        std::fs::metadata(self.resolve(path).ok()?).ok().map(|metadata| kition_kit_host::files::version_of(&metadata))
+    }
+
+    /// The document file `path` as its running kit has it now ([`kition_kit_host::kit_files::KitFiles::document_now`]).
+    async fn document_now(&self, path: &str) -> Option<(String, Option<Content>)> {
+        let running: Vec<Arc<RunningKit>> =
+            self.inner.running.lock().await.values().filter(|running| running.path.as_deref() == Some(path)).cloned().collect();
+        running.iter().find_map(|running| running.files.document_now(path))
     }
 
     /// Forgets the document `document_id`, whose kit stopped: nothing opens it again under this id.

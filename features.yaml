@@ -1269,6 +1269,7 @@ features:
       - regressions/issue-run-kit-stopped
       - regressions/issue-run-reads-document-three-times
       - regressions/issue-check-lists-every-old-fault
+      - regressions/issue-same-size-and-time
     since: "2026-11-16"
   - id: sdk.agent.call-context
     title: Every run step says what it acts on (`on`) and where (`at`, the run's `target`); the server sets the kit's editor state for the call and puts it back, so no call leaves hidden state behind

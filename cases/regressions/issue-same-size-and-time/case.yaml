@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-same-size-and-time
+feature: sdk.agent.headless-runs
+intent: >-
+  Another program puts other content of the same size in a file and keeps its modification time: the
+  kit reads the file again, a save that expects what was read before is a conflict, and an agent's
+  next write is refused once. A file whose permissions changed keeps its version.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit-host, filter: content::tests }
+  - cargo-test: { package: kition-kits, test: headless_runs, filter: a_change_that_keeps_the_size }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

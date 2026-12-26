@@ -11,6 +11,7 @@ use kition_kit_process_protocol::{ErrorReason, RpcError, base64};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::content::Content;
 use crate::files::{FileError, FileStat, FilesManifest, GrantStore, Right, SessionRequest, WriteChunk};
 
 /// Answers a kit's requests to its host, on a blocking thread.
@@ -109,6 +110,11 @@ impl KitFiles {
     /// The workspace path of a handle this session minted, for the host; never sent to the kit.
     pub fn path_of(&self, handle: &str) -> Option<String> {
         self.store.path_of(&self.session, &self.principal, handle)
+    }
+
+    /// The version of the document file `path` now and what it holds ([`GrantStore::document_now`]).
+    pub fn document_now(&self, path: &str) -> Option<(String, Option<Content>)> {
+        self.store.document_now(&self.session, &self.principal, path)
     }
 
     fn document_handle(&self, document_id: Option<&str>, file: Option<&str>) -> Result<String, RpcError> {

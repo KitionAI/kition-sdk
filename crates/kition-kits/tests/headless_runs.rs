@@ -1440,3 +1440,24 @@ async fn a_host_that_stops_says_what_it_could_keep_nowhere() {
     assert!(lost.len() == 1 && lost[0].contains("the unsaved changes of `a.stoploses` were not kept"), "{lost:?}");
     assert_eq!(f.read("a.stoploses"), "theirs");
 }
+
+/// regressions/issue-same-size-and-time: another program puts content of the same size in the file and
+/// sets its old time again. The next write is refused once and then runs on what the file holds; it
+/// ran on, and saved, what the kit had read before.
+#[tokio::test]
+async fn a_change_that_keeps_the_size_and_the_time_of_a_file_is_seen() {
+    let Some(f) = Fixture::new("sametime", "", &[("a.sametime", "hello")]) else { return };
+    let path = "a.sametime";
+    f.ok("sametime_inspect", json!({ "path": path })).await;
+    let time = f.modified(path);
+    // Past the tick of the file system's clock.
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    f.write_outside(path, "HELLO", time);
+    assert_eq!(f.modified(path), time);
+    let run = json!({ "path": path, "steps": [append(" one")] });
+    let refused = f.refused("sametime_run", run.clone()).await;
+    assert!(refused["changedOutside"].is_object(), "{refused}");
+    f.ok("sametime_run", run).await;
+    assert_eq!(f.read(path), "HELLO one");
+    f.shutdown().await;
+}

@@ -2590,7 +2590,8 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     let watched = if draft { None } else { journaled.clone() };
     if let Some((path, file)) = &watched
         && outside::known(file)
-        && (outside::moved(file) || served(kits, path).await.is_some_and(|now| Some(now) != outside::last_served(file)))
+        && (outside::moved(file, kits.file_version(path).await.as_deref())
+            || served(kits, path).await.is_some_and(|now| Some(now) != outside::last_served(file)))
     {
         // A kit that could not be reached ends the call with the change still to be found by the next one.
         if let Err(failure) = outside_change(kits, path, file, key.as_deref()).await {
@@ -2804,7 +2805,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     if !closed && let Some((path, file)) = &watched {
         let summary =
             answer.as_ref().ok().and_then(|out| out.output.get("summary").or_else(|| out.output["document"].get("summary"))).and_then(Value::as_str);
-        outside::remember(file, summary);
+        outside::remember(file, kits.file_version(path).await, summary);
         outside::served(file, served(kits, path).await);
         outside::called(file, options.system.is_some());
     }
@@ -3008,7 +3009,8 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
     let last = outside::last_served(file);
     // A local editor transaction can advance the KDM state while the saved file stays put.
     // Preserve its undo history and use that KDM state's change stream before considering a reread.
-    if !outside::moved(file)
+    let version = kits.file_version(path).await;
+    if !outside::moved(file, version.as_deref())
         && let (Some(view), Some(last), Some(key)) = (&held, &last, key)
         && last.document == view.document_id
         && reads::State::of(kits, view.kit_id, &view.document_id).await.is_some_and(|now| now.continues(&last.state))
@@ -3060,7 +3062,7 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
         }
     };
     let Some(view) = view else { return Ok(()) };
-    let found = outside::changed(file, path, &view.summary).unwrap_or_else(|| outside::Outside {
+    let found = outside::changed(file, version.as_deref(), path, &view.summary).unwrap_or_else(|| outside::Outside {
         summary: format!("`{path}` was reloaded outside your calls. Inspect it again before editing."),
         detail: json!({"path":path,"now":view.summary,"reloaded":true}),
     });
@@ -3101,7 +3103,7 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
         None => None,
     };
     // What the kit holds now is what this call starts from, whether it then runs or is refused.
-    outside::remember(file, Some(&view.summary));
+    outside::remember(file, version, Some(&view.summary));
     outside::served(file, served(kits, path).await);
     if let Some(key) = key {
         // Whose each step of the agents' undo history is stays noted: a kit that reconciles its session
@@ -3298,7 +3300,7 @@ async fn editor_took_over(kits: &KitManager, document: &LiveDocument, key: &str,
     }
     let file = kits.resolve(path).ok()?;
     let headless = file.display().to_string();
-    if journals.revision(&headless) != basis || !outside::known(&file) || outside::moved(&file) {
+    if journals.revision(&headless) != basis || !outside::known(&file) || outside::moved(&file, kits.file_version(path).await.as_deref()) {
         return None;
     }
     if kits.held(Caller::Agent, path).await.is_some_and(|view| view.dirty) {
@@ -5267,7 +5269,7 @@ async fn create(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -
     // The first edit can use the newly created file as its basis. Track the actual name chosen
     // by create_at, including a collision suffix, so the editor can take over this journal.
     let file = kits.resolve(&written)?;
-    outside::remember(&file, Some(&view.summary));
+    outside::remember(&file, kits.file_version(&written).await, Some(&view.summary));
     outside::served(&file, served(kits, &written).await);
     // What the new document draws on outside itself (its fonts) is read before its revision is
     // given: the first call that uses this basis would otherwise take it for a change by others.

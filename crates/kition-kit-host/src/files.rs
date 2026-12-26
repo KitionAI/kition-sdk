@@ -25,6 +25,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::content::{Content, Known, Passed};
+
 /// The prefix of every file handle (FA1).
 pub const FILE_HANDLE_PREFIX: &str = "fh_";
 /// The prefix of every grant session id.
@@ -303,6 +305,8 @@ struct Staging {
     /// Closed before the file is removed.
     file: File,
     temp: Temporary,
+    /// The bytes written to it.
+    passed: Passed,
 }
 
 /// The name of a file that is removed with it.
@@ -327,7 +331,7 @@ impl Staging {
     /// and what another program saves over it then is not this save's. The file is closed first: only
     /// then has it its last time under Windows, and on some network shares.
     fn settle(self) -> std::io::Result<(Temporary, std::fs::Metadata)> {
-        let Self { mut file, temp } = self;
+        let Self { mut file, temp, .. } = self;
         file.flush()?;
         sync_file(&file)?;
         drop(file);
@@ -350,6 +354,8 @@ struct Grant {
     mime: Option<String>,
     version: Option<String>,
     size: Option<u64>,
+    /// The file as the kit read it or a commit wrote it: a handle that replaces it.
+    known: Option<Known>,
     committed: bool,
     staging: Option<Staging>,
     staged: u64,
@@ -363,6 +369,14 @@ impl Grant {
     /// but for the host's own files).
     fn reach(&self, workspace: &Path) -> Option<PathBuf> {
         reach(workspace, &self.path, self.own)
+    }
+
+    /// The version of the file at `real` now, whose metadata is `metadata` ([`Known::version_now`]).
+    fn version_now(&mut self, real: &Path, metadata: &std::fs::Metadata) -> String {
+        match &mut self.known {
+            Some(known) => known.version_now(real, metadata),
+            None => version_of(metadata),
+        }
     }
 
     fn has(&self, right: Right) -> bool {
@@ -818,9 +832,10 @@ impl GrantStore {
             let creating = grant.has(Right::Create) && grant.kind == Kind::File;
             if grant.kind == Kind::File
                 && (!creating || grant.committed)
-                && let Some(metadata) = grant.reach(&workspace).and_then(|real| std::fs::metadata(real).ok()).filter(std::fs::Metadata::is_file)
+                && let Some(real) = grant.reach(&workspace)
+                && let Some(metadata) = std::fs::metadata(&real).ok().filter(std::fs::Metadata::is_file)
             {
-                grant.version = Some(version_of(&metadata));
+                grant.version = Some(grant.version_now(&real, &metadata));
                 grant.size = Some(metadata.len());
             }
             Ok(grant.stat())
@@ -838,7 +853,7 @@ impl GrantStore {
             }
             // The file may have become a link out of the workspace since it was granted; the file
             // opened is the one checked (`open_inside`).
-            let (mut file, _) = open_inside(&workspace, &grant.path, grant.own).ok_or_else(unavailable)?;
+            let (mut file, real) = open_inside(&workspace, &grant.path, grant.own).ok_or_else(unavailable)?;
             let metadata = file.metadata().map_err(io)?;
             if !metadata.is_file() {
                 return Err(unavailable());
@@ -849,11 +864,37 @@ impl GrantStore {
             file.seek(SeekFrom::Start(start)).map_err(io)?;
             let mut bytes = Vec::with_capacity(usize::try_from(wanted).unwrap_or(0));
             file.take(wanted).read_to_end(&mut bytes).map_err(io)?;
-            let version = version_of(&metadata);
+            let version = grant.version_now(&real, &metadata);
+            if grant.has(Right::Write) {
+                if offset == 0 && !grant.known.as_ref().is_some_and(|known| known.version() == version && known.is_whole(size)) {
+                    grant.known = Some(Known::reading(&metadata, version.clone()));
+                }
+                if let Some(known) = grant.known.as_mut().filter(|known| known.version() == version) {
+                    known.pass(offset, &bytes);
+                }
+            }
             grant.version = Some(version.clone());
             grant.size = Some(size);
             Ok(FileRead { bytes, version, size })
         })
+    }
+
+    /// The version of the document file `path` now, as the kit that opened it is given it, and what it
+    /// holds, when that is still what the kit read, all of it, or what its last commit wrote: known
+    /// without reading the file. `None` for a file this session does not hold for writing.
+    pub fn document_now(&self, session: &str, principal: &str, path: &str) -> Option<(String, Option<Content>)> {
+        let workspace = self.workspace.clone()?;
+        let path = self.confine(path).ok()?;
+        let now = |_: &str, session: &mut Session| {
+            let held = |grant: &&mut Grant| grant.flow == Flow::Document && grant.has(Right::Write) && grant.path == path;
+            let grant = session.grants.values_mut().find(held).ok_or_else(unavailable)?;
+            let real = grant.reach(&workspace).ok_or_else(unavailable)?;
+            let metadata = std::fs::metadata(&real).map_err(io)?;
+            let version = grant.version_now(&real, &metadata);
+            let known = grant.known.as_ref().filter(|known| known.version() == version);
+            Ok((version, known.and_then(|known| known.content(metadata.len()))))
+        };
+        self.with_session(session, principal, now).ok()
     }
 
     /// `files/list`: the folder's files its grant accepts, not recursively, each with `read`.
@@ -966,6 +1007,9 @@ impl GrantStore {
                 grant.written -= dropped;
                 session.written -= dropped;
                 return Err(io(error));
+            }
+            if let Some(staging) = grant.staging.as_mut() {
+                staging.passed.take(chunk.bytes);
             }
             grant.staged += size;
             grant.written += size;
@@ -1219,6 +1263,7 @@ fn new_grant(flow: Flow, rights: Vec<Right>, kind: Kind, name: String, path: Pat
         mime: None,
         version: None,
         size: None,
+        known: None,
         committed: false,
         staging: None,
         staged: 0,
@@ -1425,7 +1470,7 @@ fn scratch(folder: &Path, target: &Path) -> std::io::Result<Staging> {
     // A new file has the permissions its folder gives there.
     #[cfg(not(unix))]
     let _ = target;
-    let staging = Staging { file: options.open(&temp)?, temp: Temporary(temp) };
+    let staging = Staging { file: options.open(&temp)?, temp: Temporary(temp), passed: Passed::default() };
     #[cfg(unix)]
     if let Some(mode) = kept {
         // `open` takes the umask off the mode.
@@ -1489,11 +1534,18 @@ fn sync_folder(folder: &Path) {
 /// since it was granted, a `files/create` handle moves on to the next unused name, and any other
 /// answers `conflict` (FA7, FA9, H5). A `write` handle replaces the file only while its version
 /// is still `expected`. A failed commit drops the staged bytes; the kit writes again from 0.
-fn commit(workspace: &Path, grant: &mut Grant, staging: Staging, expected: Option<&str>, commits: Option<&dyn Commits>) -> Result<String, FileError> {
+fn commit(
+    workspace: &Path,
+    grant: &mut Grant,
+    mut staging: Staging,
+    expected: Option<&str>,
+    commits: Option<&dyn Commits>,
+) -> Result<String, FileError> {
+    let passed = std::mem::take(&mut staging.passed);
     let (staged, written) = staging.settle().map_err(io)?;
     if let Some(expected) = expected {
         let real = grant.reach(workspace).ok_or_else(unavailable)?;
-        let as_read = || match version_of(&std::fs::metadata(&real).map_err(io)?) {
+        let mut as_read = || match grant.version_now(&real, &std::fs::metadata(&real).map_err(io)?) {
             version if version == expected => Ok(()),
             _ => Err(FileError::Conflict("the file changed since the version the kit read".into())),
         };
@@ -1504,7 +1556,7 @@ fn commit(workspace: &Path, grant: &mut Grant, staging: Staging, expected: Optio
             as_read()?;
         }
         std::fs::rename(&staged, &real).map_err(io)?;
-        let version = finish(grant, &written);
+        let version = finish(grant, &real, &written, passed);
         real.parent().into_iter().for_each(sync_folder);
         if let Some(commits) = commits {
             commits.replaced(&real);
@@ -1514,7 +1566,8 @@ fn commit(workspace: &Path, grant: &mut Grant, staging: Staging, expected: Optio
     for _ in 0..8 {
         match place_new(staged.as_ref(), &grant.path) {
             Ok(()) => {
-                let version = finish(grant, &written);
+                let made = grant.path.clone();
+                let version = finish(grant, &made, &written, passed);
                 if let Some(commits) = commits {
                     commits.made(&grant.path);
                 }
@@ -1552,9 +1605,11 @@ fn place_new(temp: &Path, target: &Path) -> std::io::Result<()> {
     }
 }
 
-/// The handle is the file as this commit `written` it.
-fn finish(grant: &mut Grant, written: &std::fs::Metadata) -> String {
+/// The handle is the file as this commit wrote it: `written` before it was moved to `at`, of the bytes
+/// that `passed`.
+fn finish(grant: &mut Grant, at: &Path, written: &std::fs::Metadata, passed: Passed) -> String {
     let version = version_of(written);
+    grant.known = Some(Known::wrote(at, written, passed));
     grant.version = Some(version.clone());
     grant.size = Some(written.len());
     version
