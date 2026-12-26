@@ -137,6 +137,34 @@ function fromKit(error: unknown, context: string, fallback: AgentErrorCode = 'fa
   return new ToolError(code, `${context}${message}`, typeof data.index === 'number' ? data.index : null)
 }
 
+/**
+ * A failed run of `steps` steps as the agent's tool answers it everywhere (KitAgent, Kit UI protocol
+ * section 7): the failing step is the error's `index`, and beside the error stands what the editor said
+ * of the steps before it: `completed` (they stay), `rolledBack`, `editedMeanwhile`, and `saved: false`,
+ * or `saved: null` with `savedUnknown` when the file may hold them. An editor that said nothing of
+ * them is said to have said nothing: the answer never claims a rollback it was not told of.
+ */
+function failedRun(error: unknown, context: string, steps: number): ToolError {
+  const failure = fromKit(error, context, 'command-failed')
+  const data = error instanceof KitRpcError && error.data && typeof error.data === 'object' ? (error.data as Record<string, unknown>) : {}
+  const step = failure.index ?? (typeof data.step === 'number' ? data.step : null)
+  const { completed, rolledBack } = data
+  if (Array.isArray(completed) || Array.isArray(rolledBack)) {
+    return new ToolError(failure.code, failure.message, step, {
+      completed: Array.isArray(completed) ? completed : [],
+      ...(Array.isArray(rolledBack) ? { rolledBack } : {}),
+      ...(data.editedMeanwhile === true ? { editedMeanwhile: true } : {}),
+      ...(data.savedUnknown === true ? { saved: null, savedUnknown: true } : { saved: false }),
+    })
+  }
+  if (step === 0 || (step === null && steps < 2)) return new ToolError(failure.code, failure.message, step)
+  const before = step === null ? 'before it' : `before it (${step})`
+  const told = data.reason === 'held'
+    ? ` A step refused for another session's lease runs nothing, and the steps ${before} stay in the document (not rolled back): undo them (\`edit.undo\`) or keep them.`
+    : ` The editor did not say whether the steps ${before} were rolled back: they may stay in the document; inspect it before going on.`
+  return new ToolError(failure.code, `${failure.message}${told}`, step)
+}
+
 function diagnosticsSummary(what: string, diagnostics: KitDiagnostic[]) {
   if (!diagnostics.length) return `Checked ${what}: the kit found nothing wrong.`
   const count = (severity: string) => diagnostics.filter((item) => item.severity === severity).length
@@ -442,7 +470,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
       if (!editable) await requireReads(connection, steps.map((step) => step.command))
       if (editable && editsDraft(args)) {
         await draftEditor(connection)
-        const answer = await connection.ai.run(steps, false, { draft: true }).catch((error) => Promise.reject(fromKit(error, 'on the draft: ', 'command-failed')))
+        const answer = await connection.ai.run(steps, false, { draft: true }).catch((error) => Promise.reject(failedRun(error, 'on the draft: ', steps.length)))
         return {
           summary: `Ran ${answer.completed.length} commands on your draft of \`${path}\`; the document is unchanged until the person merges the draft. Call ${name('draft_ready')} when it is done.`,
           output: { ...answer, live: true, ...(await draftSaid(connection, true)) },
@@ -450,7 +478,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
         }
       }
       const save = editable && args.save !== false
-      const answer = await connection.ai.run(steps, save).catch((error) => Promise.reject(fromKit(error, 'in the page\'s editor: ', 'command-failed')))
+      const answer = await connection.ai.run(steps, save).catch((error) => Promise.reject(failedRun(error, 'in the page\'s editor: ', steps.length)))
       return { summary: `Ran ${answer.completed.length} commands on \`${path}\` in the page's editor (${answer.saved ? 'saved' : 'not saved'}).`, output: { ...answer, live: true }, previews: await preview(connection, false, path) }
     },
     async draft_ready(args) {
@@ -570,7 +598,7 @@ export function createAgentPort(host: AgentPortHost, options: AgentPortOptions =
     }
     const { error } = outcome
     const json = { code: error.code, message: error.message, ...(error.index !== null ? { index: error.index } : {}) }
-    return { content: [{ type: 'text', text: `${error.message}\nerror: ${JSON.stringify(json)}` }], structuredContent: { ...(error.output ?? {}), error: json }, isError: true }
+    return { content: [{ type: 'text', text: `${error.message}\nerror: ${JSON.stringify(json)}${error.output ? `\n${JSON.stringify(error.output)}` : ''}` }], structuredContent: { ...(error.output ?? {}), error: json }, isError: true }
   }
 
   async function handle(message: JsonRpcMessage): Promise<JsonRpcMessage | null> {

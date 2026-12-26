@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-embed-failed-run
+feature: sdk.embed.viewer
+intent: >-
+  A failed run through an embed's agent port answers what Kition's other agent tools answer: the
+  failing step as index, the steps taken back or left in the document, whether someone else edited
+  meanwhile, and whether the file is saved or not known to be; an editor that said nothing of them
+  is not said to have taken anything back.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/agent.test.ts, -t, 'answers a failed run with its step, what was taken back and what stayed'] }
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

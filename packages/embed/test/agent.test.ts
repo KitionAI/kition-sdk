@@ -5,6 +5,7 @@
  * `kition-kits-mcp`, edits into a draft by default, never a merge.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KitRpcError } from '@kition/kit-host'
 import { relayAgentPort, type JsonRpcMessage } from '../src/agent'
 import { EmbedError } from '../src/errors'
 import { EMBED_CAPABILITY_SETS, mountEmbed } from '../src/mount'
@@ -179,6 +180,42 @@ describe('KitEmbed 1.3', () => {
     const failing = await call(port, 'note_run', { path: 'Notes.note', steps: [{ command: 'note.nothing' }] })
     expect(failing.structuredContent.error.code).toBe('command-failed')
     expect((await call(port, 'note_run', { path: 'Notes.note', steps: [] })).structuredContent.error.code).toBe('invalid-params')
+  })
+
+  it('answers a failed run with its step, what was taken back and what stayed, as every agent tool does', async () => {
+    const { kit, editor } = setUp()
+    const opened = await editor
+    await opened.ready()
+    const run = vi.spyOn(kit.last().connection.ai, 'run')
+    const steps = ['one', 'two', 'three'].map((text) => ({ command: 'note.append', params: { text } }))
+    const fails = async (data: Record<string, unknown>, draft: boolean, given = steps) => {
+      run.mockRejectedValueOnce(new KitRpcError(-32000, 'The text is too long.', data))
+      const answer = await call(opened.agentPort({ draft }), 'note_run', { path: 'Notes.note', steps: given })
+      expect(answer.isError).toBe(true)
+      // A client that reads only the text reads the same.
+      const { error, ...rest } = answer.structuredContent
+      for (const key of Object.keys(rest)) expect(answer.content[0]!.text).toContain(`"${key}":`)
+      expect(answer.content[0]!.text).toContain(JSON.stringify(error))
+      return answer.structuredContent
+    }
+    const done = { command: 'note.append', changed: true, result: {} }
+    for (const draft of [false, true]) {
+      const back = await fails({ command: 'note.append', step: 2, completed: [], rolledBack: [done, done] }, draft)
+      expect(back).toMatchObject({ completed: [], rolledBack: [done, done], saved: false, error: { code: 'command-failed', index: 2 } })
+      expect(back).not.toHaveProperty('editedMeanwhile')
+    }
+    expect(await fails({ step: 2, completed: [done], rolledBack: [done], editedMeanwhile: true }, false)).toMatchObject({ completed: [done], rolledBack: [done], editedMeanwhile: true, saved: false, error: { index: 2 } })
+    // The save failed after the steps ran: no step failed, and the file may hold them.
+    const unsaved = await fails({ completed: [done, done, done], savedUnknown: true }, false)
+    expect(unsaved).toMatchObject({ completed: [done, done, done], saved: null, savedUnknown: true })
+    expect(unsaved.error).not.toHaveProperty('index')
+    // An editor that says nothing of the steps before the failing one is not said to have taken them back.
+    const silent = await fails({ step: 2 }, false)
+    expect(silent).not.toHaveProperty('completed')
+    expect(silent.error).toMatchObject({ index: 2, message: expect.stringContaining('The editor did not say whether the steps before it (2) were rolled back') })
+    expect((await fails({ step: 1, reason: 'held' }, false)).error).toMatchObject({ index: 1, message: expect.stringContaining('stay in the document (not rolled back)') })
+    // With no step before the failing one there is nothing to say.
+    expect((await fails({ step: 0 }, false)).error.message).toMatch(/The text is too long\.$/)
   })
 
   it('edits live only when the page allows it, and never past what the person may do', async () => {
