@@ -35,8 +35,8 @@ function setup({ width, height, docWidth, docHeight, left = 0, top = 0 }: { widt
 
 /**
  * A document point placed on screen from the reported view lands where the canvas draws it, and a
- * pointer there reads it back exactly. The points lie right of and below the view's top-left (a
- * pointer left of or above the canvas would read as in a pinned band), and on the document.
+ * pointer there reads it back exactly. The points lie right of and below the view's top-left, and on
+ * the document.
  */
 function expectReportedIsDrawn(viewport: RasterViewport, reported: RasterView, left: number, top: number) {
   const x0 = Math.max(0, Math.ceil(reported.x))
@@ -70,6 +70,31 @@ describe('the view the canvas reports', () => {
     const reported = onChange.mock.lastCall![0] as RasterView
     expect(reported.zoom).toBe(zoom)
     expectReportedIsDrawn(viewport, reported, left, top)
+  })
+
+  it('maps points left of and above the document, and of the canvas, like any others', () => {
+    // 100 × 50 centred in 300 × 150: the view's top-left is at (-100, -50).
+    const { viewport, onChange, left, top } = setup({ width: 300, height: 150, docWidth: 100, docHeight: 50, left: 10, top: 40 })
+    viewport.setPanBounds({ x0: 0, y0: 0, x1: 100, y1: 50 })
+    const view = onChange.mock.lastCall![0] as RasterView
+    for (const [x, y] of [[-20, -10], [30, -10], [-20, 30], [-150, -80]]) {
+      const drawn = viewport.toScreen(x, y)
+      expect(drawn.x).toBeCloseTo((x - view.x) * view.zoom, 9)
+      expect(drawn.y).toBeCloseTo((y - view.y) * view.zoom, 9)
+      const read = viewport.toImage(left + drawn.x, top + drawn.y)
+      expect(read.x).toBeCloseTo(x, 9)
+      expect(read.y).toBeCloseTo(y, 9)
+    }
+  })
+
+  it('zooms about a point left of and above the document without moving it', () => {
+    const { viewport, left, top } = setup({ width: 300, height: 150, docWidth: 100, docHeight: 50, left: 10, top: 40 })
+    viewport.panTo(-100, -50)
+    const pointer = [left + 20, top + 10] as const
+    const before = viewport.toImage(...pointer)
+    expect(before).toEqual({ x: -80, y: -40 })
+    viewport.zoomTo(2, ...pointer)
+    expect(viewport.toImage(...pointer)).toEqual(before)
   })
 
   it('stays exactly as asked when it already lies on whole device pixels', () => {

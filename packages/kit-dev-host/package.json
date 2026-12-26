@@ -17,9 +17,7 @@
     "dist"
   ],
   "dependencies": {
-    "@kition/kit-host": "workspace:*"
-  },
-  "devDependencies": {
+    "@kition/kit-host": "workspace:*",
     "@kition/kit-ui-protocol": "workspace:*"
   },
   "repository": {

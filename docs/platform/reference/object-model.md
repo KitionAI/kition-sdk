@@ -20,7 +20,7 @@ import { openDocument } from '@kition/sdk/script'
 import '@kition/sdk/script/kits/note' // registers Note's schema; brings its typings
 import type { Note, NoteCommands } from '@kition/sdk/script/kits/note'
 
-// In a page: an @kition/sdk/embed editor mounted with `model: true`.
+// In a page: an @kition/sdk/embed editor.
 const doc = await openDocument<Note, NoteCommands>(editor)
 
 // In Node: the kit's engine from its package (`<kit>-ui/`), no page.

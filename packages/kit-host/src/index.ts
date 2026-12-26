@@ -423,7 +423,8 @@ export type KitConnection = {
    */
   ai: {
     inspect: (options?: { draft?: boolean; context?: AiStep['context']; part?: number; origin?: 'system'; times?: AiTimes }) => Promise<Record<string, unknown>>
-    commands: (query: string) => Promise<Array<Record<string, unknown>>>
+    /** With `origin: 'system'`, the person's commands, each with the keys that run it (`shortcut`, `moreShortcuts`); an agent is never given them. */
+    commands: (query: string, options?: { origin?: 'system' }) => Promise<Array<Record<string, unknown>>>
     run: (steps: AiStep[], save: boolean, options?: Pick<AiRunParams, 'draft' | 'origin' | 'originLabel' | 'form' | 'times'>) => Promise<AiRunResult>
     preview: (maxSize: number, options?: { draft?: boolean }) => Promise<{ png: string }>
     /**
@@ -937,7 +938,7 @@ function connection(peer: HostPeer, info: { kit: KitConnection['kit']; capabilit
     check: async (options) => (info.capabilities.includes('check') ? (await peer.request('document/check', { ...(options?.draft ? { draft: true } : {}), ...(options?.origin ? { origin: options.origin } : {}), ...(options?.times ? { times: options.times } : {}) })).diagnostics : []),
     ai: {
       inspect: (options) => peer.request('ai/inspect', options ?? {}),
-      commands: (query) => peer.request('ai/commands', { query }),
+      commands: (query, options) => peer.request('ai/commands', { query, ...options }),
       run: (steps, save, options) =>
         peer.request('ai/run', {
           steps,

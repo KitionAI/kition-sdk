@@ -75,7 +75,7 @@
  * version" does (`kdmState/restore`).
  */
 import { fileError, KitRpcError, mountKit, type KitOpenedDocument, type KitCheckpoint, type KitConnection, type KitLink, type KitLinkRef, type KitLinksPickParams, type KitOpenParams, type KitGenerateErrorReason, type KitGenerateParams, type KitGenerateResult, type KitFileGrant, type KitFilesManifest, type KitFilesPickParams, type KitPeerPresenceInput, type KitPresence, type KitSchemaReport, type RestoreOrigin, type KitUiConfig, type KitView } from '@kition/kit-host'
-import type { LiveExport } from '@kition/kit-ui-protocol'
+import { sha256Hex, type LiveExport } from '@kition/kit-ui-protocol'
 import { DevCollaboration, type DevPeerLease } from './devCollaboration'
 import { checkNoPaths, type PathLeak } from './checkNoPaths'
 import { base64, DevHistory, type DevCheckpointRecord } from './history'
@@ -617,7 +617,7 @@ export function startDevHost(options: DevHostOptions = {}) {
               ? {}
               : {
                 'asset.put': async ({ bytes, mime }: { bytes: ArrayBuffer; mime: string }) => {
-                  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+                  const hash = await sha256Hex(new Uint8Array(bytes))
                   if (!devAssets.has(hash)) devAssets.set(hash, { bytes: bytes.slice(0), mime })
                   return { hash }
                 },

@@ -101,7 +101,6 @@ importers:
       '@kition/kit-host':
         specifier: workspace:*
         version: link:../kit-host
-    devDependencies:
       '@kition/kit-ui-protocol':
         specifier: workspace:*
         version: link:../kit-ui-protocol
@@ -155,7 +154,11 @@ importers:
         specifier: '>=19'
         version: 19.3.0(react@19.3.0)
 
-  packages/sync: {}
+  packages/sync:
+    dependencies:
+      '@kition/kit-ui-protocol':
+        specifier: workspace:*
+        version: link:../kit-ui-protocol
 
 packages:
 

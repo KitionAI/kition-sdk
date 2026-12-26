@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-overlapping-saves
+feature: sdk.editor.file-follow
+intent: >-
+  One save runs at a time. Save, or the host's document/save, during an autosave found the file
+  that autosave was just writing and told the person that somebody else had changed it. It now
+  waits, starts from the stamp the first one left, writes what is still unsaved and nothing twice,
+  records the checkpoint it is asked for, and still finds a file that another program changed.
+layer: gate
+source: { kind: synthetic, from: packages/kit-editor/src/engine/saveOrder.test.tsx, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/saveOrder.test.tsx, -t, "a save asked for while another is under way"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60

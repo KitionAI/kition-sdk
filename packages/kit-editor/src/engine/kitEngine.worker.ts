@@ -7,7 +7,7 @@
  */
 import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleResources, kitModuleResourcesToOpen, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitFontsAnswer, KitModelChanges, KitToolMethod } from './kitEngine'
-import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, type KitDiagnostic, type KitionComments } from '@kition/kit-ui-protocol'
+import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, sha256Hex, type KitDiagnostic, type KitionComments } from '@kition/kit-ui-protocol'
 import { LentFonts, parseFontUses, type KitFontAsk, type KitFontHooks } from './lentFonts'
 import { parseResources, type PackageResources } from './packageResources'
 import { lendFiles, lendHandle } from './lentFiles'
@@ -682,12 +682,6 @@ let listsComments: boolean | null = null
 let commentsHome: readonly string[] = []
 let fileSha256: string | null = null
 
-/** Takes the view itself: the browser copies what it hashes, and a copy of our own is the file once more. */
-async function sha256Hex(bytes: Uint8Array) {
-  const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
-
 /**
  * The comments part to store with the KDM state, taken now: the engine's `comment.list` answer
  * (the threads, with each comment's mentions), `role` `home` when the file's extension is one of
@@ -1023,21 +1017,32 @@ function revert(open: KitModuleDocument, how: 'undo' | 'redo' = 'undo', own?: (h
   }
 }
 
+type CommentRules = typeof import('@kition/kdm')
+
+/**
+ * What reads and judges a comment command's change; null for an engine without a KDM state. It is
+ * loaded before the step: the step itself runs in one turn of the worker, as an agent's does in
+ * the agent's own editor state (`inAgentState`).
+ */
+async function commentRules(open: KitModuleDocument): Promise<CommentRules | null> {
+  return typeof open.version === 'function' && typeof open.exportChanges === 'function' ? await (kdm ??= import('@kition/kdm')) : null
+}
+
 /**
  * Runs a comment command of a commenter's read-only session under the comment backstop: when its
  * change touches anything but `CommentThread` and `Comment` objects and the objects and fields the
  * kit declares its comments change (`commentObjects`), it is undone and refused. Comments live in the KDM state (rule M23), so one
  * not made yet is made first; an engine without one has nowhere for a comment to go, and the
- * read-only backstop applies.
+ * read-only backstop applies (`rules` is null then, `commentRules`).
  */
-async function commentGuarded<T>(open: KitModuleDocument, command: string, call: () => T, takeBack: 'undo' | 'redo' = 'undo', own?: (how: 'undo' | 'redo') => void): Promise<{ value: T; changed: boolean }> {
-  if (typeof open.version !== 'function' || typeof open.exportChanges !== 'function') return { value: guarded(open, `\`${command}\``, call), changed: false }
+function commentGuarded<T>(open: KitModuleDocument, command: string, call: () => T, rules: CommentRules | null, takeBack: 'undo' | 'redo' = 'undo', own?: (how: 'undo' | 'redo') => void): { value: T; changed: boolean } {
+  if (!rules || typeof open.version !== 'function') return { value: guarded(open, `\`${command}\``, call), changed: false }
   try {
     open.version()
   } catch {
     return { value: guarded(open, `\`${command}\``, call), changed: false }
   }
-  const { ChangeAudit, touchesOnlyComments } = await (kdm ??= import('@kition/kdm'))
+  const { ChangeAudit, touchesOnlyComments } = rules
   const exportChanges = member(open, 'exportChanges')
   // What the KDM state took since (another KDM state's changes, an undo) is not this command's.
   if (!audit) audit = ChangeAudit.load(exportChanges(new Uint8Array(0)))
@@ -1057,14 +1062,21 @@ async function commentGuarded<T>(open: KitModuleDocument, command: string, call:
   throw new ReadOnlyError(`\`${command}\``, `\`${command}\` is not allowed: it changed more than comments, and the document is read-only`)
 }
 
+type ExecuteRequest = Extract<KitEngineRequest, { method: 'execute' }>
+
+/** The engine call that runs `request` as `origin`; `true` last says its parameters are in the form the kit's tools list (`ai/run`'s `form`). */
+const executeAs = (open: KitModuleDocument, { command, params, published }: ExecuteRequest, origin: Origin) =>
+  open.executeAs!(command, JSON.stringify(params), encodeOrigin(origin), ...(published ? ([true] as const) : []))
+
 /** Who runs a commenter's command: the person, or their agent (as that origin when the engine can). */
-function commentCaller(open: KitModuleDocument, origin: Origin | undefined) {
+function commentCaller(open: KitModuleDocument, request: ExecuteRequest) {
+  const { origin } = request
   if (origin?.kind !== 'agent' || typeof open.executeAs !== 'function') {
-    return { steps: commentSteps.person, execute: (command: string, params: Record<string, unknown>) => open.execute(command, JSON.stringify(params)), takeBack: undefined }
+    return { steps: commentSteps.person, execute: () => open.execute(request.command, JSON.stringify(request.params)), takeBack: undefined }
   }
-  const execute = (command: string, params: Record<string, unknown>) => open.executeAs!(command, JSON.stringify(params), encodeOrigin(origin))
   // An agent's step is in no undo of the person's: its own undo takes it back.
-  return { steps: commentSteps.agent, execute, takeBack: (how: 'undo' | 'redo') => void execute(how === 'undo' ? 'edit.undo' : 'edit.redo', { scope: 'agent' }) }
+  const takeBack = (how: 'undo' | 'redo') => void open.executeAs!(how === 'undo' ? 'edit.undo' : 'edit.redo', JSON.stringify({ scope: 'agent' }), encodeOrigin(origin))
+  return { steps: commentSteps.agent, execute: () => executeAs(open, request, origin), takeBack }
 }
 
 /**
@@ -1073,10 +1085,11 @@ function commentCaller(open: KitModuleDocument, origin: Origin | undefined) {
  * their comments (an engine whose history reaches further is refused, and its step taken back).
  * Their agent's comments are its own steps.
  */
-async function commenterStep(open: KitModuleDocument, command: string, params: Record<string, unknown>, what: 'undo' | 'redo', origin?: Origin) {
-  const { steps, execute, takeBack } = commentCaller(open, origin)
+function commenterStep(open: KitModuleDocument, request: ExecuteRequest, what: 'undo' | 'redo', rules: CommentRules | null) {
+  const { command } = request
+  const { steps, execute, takeBack } = commentCaller(open, request)
   if (steps[what] === 0) throw new ReadOnlyError(`\`${command}\``, `\`${command}\` is not allowed: the document is read-only, and there is no comment of yours to ${what}`)
-  const { value, changed } = await commentGuarded(open, command, () => execute(command, params), what === 'undo' ? 'redo' : 'undo', takeBack)
+  const { value, changed } = commentGuarded(open, command, execute, rules, what === 'undo' ? 'redo' : 'undo', takeBack)
   if (changed) {
     steps[what] -= 1
     steps[what === 'undo' ? 'redo' : 'undo'] += 1
@@ -1085,10 +1098,10 @@ async function commenterStep(open: KitModuleDocument, command: string, params: R
 }
 
 /** A commenter's comment command: one step of the caller's own, under the comment backstop. */
-async function commentStep(open: KitModuleDocument, command: string, params: Record<string, unknown>, origin?: Origin) {
-  const { steps, execute, takeBack } = commentCaller(open, origin)
+function commentStep(open: KitModuleDocument, request: ExecuteRequest, rules: CommentRules | null) {
+  const { steps, execute, takeBack } = commentCaller(open, request)
   try {
-    const { value, changed } = await commentGuarded(open, command, () => execute(command, params), 'undo', takeBack)
+    const { value, changed } = commentGuarded(open, request.command, execute, rules, 'undo', takeBack)
     // A new step: what was undone cannot be redone any more (the engine dropped it too).
     if (changed) {
       steps.undo += 1
@@ -1167,14 +1180,18 @@ function opened() {
 }
 
 /** Runs an engine command (`execute`), as `request.origin` when given. */
-async function executeCommand(request: Extract<KitEngineRequest, { method: 'execute' }>): Promise<{ value: unknown }> {
+async function executeCommand(request: ExecuteRequest): Promise<{ value: unknown }> {
   const open = opened()
   if (readOnly && commandEdits(open, request.command, request.params as Record<string, unknown> | undefined)) {
     const history = commenterHistory(request.command, comments)
-    if (history) return { value: { result: await commenterStep(open, request.command, request.params, history, request.origin), info: sent(info(open)) } }
     // A host's own change is no step of the commenter's: a read-only document takes none.
-    if (!comments.has(request.command) || request.origin?.kind === 'system') throw new ReadOnlyError(`\`${request.command}\``)
-    return { value: { result: await commentStep(open, request.command, request.params, request.origin), info: sent(info(open)) } }
+    if (!history && (!comments.has(request.command) || request.origin?.kind === 'system')) throw new ReadOnlyError(`\`${request.command}\``)
+    const rules = await commentRules(open)
+    const step = () => (history ? commenterStep(open, request, history, rules) : commentStep(open, request, rules))
+    if (!request.agent) return { value: { result: step(), info: sent(info(open)) } }
+    // In the agent's own editor state, as every step of its: the comment lands where its `on` or its selection says.
+    const { value: result, state } = inAgentState(open, request.agent, step)
+    return { value: { result, info: sent(info(open)), state } }
   }
   // As the origin the editor gives (an `ai/run` step runs as the agent), when the engine can.
   const origin = request.origin
@@ -1184,8 +1201,12 @@ async function executeCommand(request: Extract<KitEngineRequest, { method: 'exec
   // 2.7, as Kit Process Protocol's `command.execute` refuses it).
   const system = origin?.kind === 'system'
   if (system && !asOrigin) throw new KitEngineRefusal(UNSUPPORTED_REASON, `\`${request.command}\` was not run: this kit cannot keep a host's change out of the undo history`)
-  // `true` last: the parameters are in the form the kit's tools list (`ai/run`'s `form`).
-  const execute = asOrigin ? () => open.executeAs!(request.command, JSON.stringify(request.params), encodeOrigin(origin), ...(request.published ? ([true] as const) : [])) : () => open.execute(request.command, JSON.stringify(request.params))
+  const execute = asOrigin ? () => executeAs(open, request, origin) : () => open.execute(request.command, JSON.stringify(request.params))
+  // The next value of an edit under way (`KitLiveStep`): the step its last one left is taken back in
+  // this same turn, and only while the document is as that step left it, never somebody else's step.
+  const live = request.replaces
+  if (live && live.revision !== null && !readOnly && Number(open.revision) === live.revision) open.execute(live.takeBack, '{}')
+  const before = open.revision
   const step = () => guarded(open, `\`${request.command}\``, execute)
   if (request.agent) {
     const { value: result, state } = inAgentState(open, request.agent, step)
@@ -1194,7 +1215,7 @@ async function executeCommand(request: Extract<KitEngineRequest, { method: 'exec
   }
   const result = step()
   if (closedResult(result)) return finishClosed(open, result)
-  return { value: { result, info: infoChanged(open, true) } }
+  return { value: { result, info: infoChanged(open, true), ...(live ? { step: open.revision === before ? null : Number(open.revision) } : {}) } }
 }
 
 function closedResult(value: unknown): boolean {

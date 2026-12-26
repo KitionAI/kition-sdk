@@ -14,23 +14,13 @@
  * missing blob.
  */
 import { decodeBlobSection, encodeBlobSection, type BlobEntry } from '@kition/sync'
+import { sha256Hex } from '@kition/kit-ui-protocol'
 import { toArrayBuffer } from './handlers'
 import type { BlobStore, DocumentDataStore } from './types'
 
 /** The SHA-256 of no bytes: the one blob a section may hold with no bytes of its own. */
 const EMPTY_HASH = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
 const HASH = /^[0-9a-f]{64}$/
-
-function hex(bytes: ArrayBuffer) {
-  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
-
-/** Whether `data` hashes to `hash`; `true` where the page has no Web Crypto to check with. */
-async function matches(hash: string, data: Uint8Array) {
-  const subtle = globalThis.crypto?.subtle
-  if (!subtle) return true
-  return hex(await subtle.digest('SHA-256', data.slice().buffer as ArrayBuffer)) === hash
-}
 
 /** The KDM states read with a blob left out (the blob store lacks it or answers other bytes). */
 const incomplete = new WeakSet<object>()
@@ -74,7 +64,7 @@ export function blobBackedDocumentData(documentData: DocumentDataStore, blobs: B
           lacking = true
           continue
         }
-        if (!data || !(await matches(entry.hash, data))) {
+        if (!data || (await sha256Hex(data)) !== entry.hash) {
           console.warn(`[kition-embed] the blob store ${data ? 'answered other bytes for' : 'lacks'} blob ${entry.hash}`)
           lacking = true
           continue

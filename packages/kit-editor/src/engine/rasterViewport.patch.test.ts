@@ -43,6 +43,20 @@ it('patches only the area a caret changed, even with pinned bands', async () => 
   expect(doc.render.mock.calls.length).toBe(2)
 })
 
+it.each([
+  ['WebKit on Linux', 'Linux x86_64', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', { willReadFrequently: true }],
+  ['Safari', 'MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', undefined],
+  ['Chromium on Linux', 'Linux x86_64', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36', undefined],
+])('keeps the picture it writes strokes into in memory only where a canvas on the card loses it: %s', async (_browser, platform, userAgent, settings) => {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform)
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
+  const { viewport } = setup()
+  await viewport.render()
+  const asked = vi.mocked(HTMLCanvasElement.prototype.getContext).mock.calls as unknown[][]
+  expect(asked.length).toBeGreaterThan(0)
+  for (const [kind, given] of asked) expect([kind, given]).toEqual(['2d', settings])
+})
+
 it('reads the area a tool answer names, and refuses a broken one', () => {
   expect(toolDamage({ cursor: 'text', damage: { x0: 1, y0: 2, x1: 30, y1: 40 } })).toEqual({ x0: 1, y0: 2, x1: 30, y1: 40 })
   expect(toolDamage({ cursor: 'text' })).toBeNull()

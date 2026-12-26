@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-commenter-agent-on
+feature: sdk.editor.read-only
+intent: >-
+  In a document a person may only comment on, their agent's comment.add lands where its `on` says,
+  or where its own select.range before it did, takes its parameters in the form the kit's tools
+  list, and leaves the person's selection where it was. The comment commands of a read-only
+  session ran outside the agent's editor state, so `on` was dropped without a word.
+layer: gate
+source: { kind: synthetic, from: packages/kit-editor/src/engine/kitEngine.readOnly.test.ts, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.readOnly.test.ts, -t, "own selection says"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60

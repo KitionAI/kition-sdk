@@ -888,6 +888,17 @@ features:
       - regressions/issue-text-tool-takes-every-escape
       - regressions/issue-menu-ribbon-one-group
     since: "2026-11-16"
+  - id: sdk.editor.phrases
+    title: "A kit's English labels are translated from its upstream catalogs and its own words; one word with several meanings has a translation for each context, and the plain one without"
+    dimension: [function]
+    priority: P2
+    status: has
+    paths:
+      - packages/kit-editor/src/phrases.ts
+      - packages/kit-editor/src/phrases.test.ts
+    cases:
+      - regressions/issue-phrases-context
+    since: "2026-12-26"
   - id: sdk.editor.typing-focus
     title: While a tool takes text, typed keys reach the document; pressing a toolbar button does not take keyboard focus
     dimension: [function, data-safety]
@@ -985,6 +996,7 @@ features:
       - regressions/issue-commenter-agent-comment
       - regressions/issue-commenter-comments-lost
       - regressions/issue-commenter-comments-reopened
+      - regressions/issue-commenter-agent-on
     since: "2026-11-25"
   - id: sdk.editor.file-follow
     title: An editor follows its file changed on disk without losing edits still being sent to the engine
@@ -994,9 +1006,11 @@ features:
     paths:
       - packages/kit-editor/src/engine/useKitDocument.ts
       - packages/kit-editor/src/engine/useKitDocument.test.tsx
+      - packages/kit-editor/src/engine/saveOrder.test.tsx
     cases:
       - regressions/issue-checkfile-inflight
       - regressions/issue-changed-file-over-edits
+      - regressions/issue-overlapping-saves
     since: "2026-11-16"
   - id: sdk.agent.step-premises
     title: Run premises use the isolated state produced by preceding steps
@@ -1834,6 +1848,7 @@ features:
     cases:
       - sdk.ui.host-services/handshake-origin
       - sdk.ui.host-services/permissions
+      - regressions/issue-host-list-command-keys
     since: "2026-11-16"
   - id: sdk.ui.fetch-image
     title: Kits keep a pasted picture given by its web address through the host, which downloads public addresses only (Kit UI protocol section 7l)
@@ -1846,6 +1861,23 @@ features:
     cases:
       - sdk.ui.fetch-image/checked
     since: "2026-11-16"
+  - id: sdk.ui.page-without-https
+    title: A host's page and a kit's editor work at a network address without HTTPS, where the browser has no Web Crypto; attachments, comments and templates are named by the same SHA-256 (sha256Hex)
+    dimension: [function]
+    priority: P2
+    status: has
+    paths:
+      - packages/kit-ui-protocol/src/sha256.ts
+      - packages/kit-ui-protocol/src/sha256.test.ts
+      - packages/kit-editor/src/templates.ts
+      - packages/kit-editor/src/engine/kitEngine.worker.ts
+      - packages/kit-editor/src/engine/kitEngine.storedData.test.ts
+      - packages/embed/src/blobs.ts
+      - packages/sync/src/client.ts
+      - packages/kit-dev-host/src/index.ts
+    cases:
+      - regressions/issue-page-without-https
+    since: "2026-12-26"
   - id: sdk.ui.describe-file
     title: Kits ask the host whether a workspace file exists and which kit opens it (host/describe, capability describe-file), to show a linked file as a card with its kit's icon and title without reading it (Kit UI protocol section 7i)
     dimension: [function]
@@ -2074,6 +2106,18 @@ features:
     cases:
       - regressions/issue-kit-fixtures-stale
     since: "2026-11-16"
+  - id: sdk.docs.embed-options
+    title: The embed reference lists the options a page can mount an editor with, those and no others
+    dimension: [platform]
+    priority: P2
+    status: has
+    paths:
+      - tools/docs-embed-options.test.mjs
+      - docs/platform/reference/embed.md
+      - packages/embed/src/types.ts
+    cases:
+      - regressions/issue-docs-embed-options
+    since: "2026-12-26"
   - id: sdk.docs.protocol-names
     title: KHP names only the Kit Harness Protocol; the Kit Process Protocol is always written in full, and platform rules are cited as the platform's
     dimension: [platform]
@@ -2782,6 +2826,7 @@ features:
       - packages/kit-editor/src/engine/kitEngine.ts
       - packages/kit-editor/src/engine/kitEngine.worker.ts
       - packages/kit-editor/src/editor.tsx
+      - packages/kit-editor/src/engine/kitEngine.replaces.test.ts
       - packages/kit-editor/src/engine/rasterViewport.pan.test.ts
       - packages/kit-editor/src/engine/rasterViewport.reported.test.ts
       - packages/kit-editor/src/engine/engineTools.quiet.test.tsx
@@ -2799,6 +2844,10 @@ features:
       - sdk.editor.canvas-by-hand/pointer-fields
       - regressions/issue-reported-view-is-drawn-view
       - regressions/issue-view-reported-before-placed
+      - regressions/issue-viewport-negative-coordinates
+      - regressions/issue-canvas-marks-before-pointer
+      - regressions/issue-canvas-picture-lost-linux-webkit
+      - regressions/issue-live-step-replaced-at-once
     since: "2026-11-26"
   - id: sdk.editor.pages-by-hand
     title: "The editor keeps up with a hand on pages: an agent's read that changes nothing leaves the change counter (and the person's selection) alone; a Cmd shortcut the list calls disabled asks the engine while the list may be behind it; a tool's hover can answer its cursor; a wheel over HTML on the canvas scrolls the document; a key the page's body holds reaches the keyboard's home; the kit can say what Fit fits; the tool types are exported"

@@ -127,6 +127,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium webkit
       - run: pnpm test:editor:keys
+      # The picture around a stroke stays on the canvas (WebKit on Linux dropped it).
+      - run: pnpm test:editor:picture
       # Open, type, save, reopen with the stored snapshot, a draft merged and a checkpoint restored
       # through kit-dev-host (the release runs the same on the packed @kition/sdk).
       - run: pnpm test:editor:session

@@ -19,6 +19,22 @@ describe('upstream phrase catalogs', () => {
   })
 })
 
+describe('one word with several meanings', () => {
+  const catalog = '\tBlack\t黑色\nfontWeight\tBlack\t特粗\nkey\tDelete\tDelete 键\n\tDelete\t删除\nfontWeight\tThin\t极细\n'
+
+  it('stands for itself without a context, wherever its lines are', async () => {
+    expect(['Black', 'Delete', 'Thin'].map((english) => parsePhrases(catalog).get(english))).toEqual(['黑色', '删除', '极细'])
+  })
+
+  it('has the translation of the context it is asked with', async () => {
+    const { withPhrases } = await import('./phrases')
+    const upstream = await loadPhrases({ 'zh-hans.tsv': async () => catalog }, 'zh-CN')
+    expect([upstream('Black'), upstream('Black', 'fontWeight'), upstream('Black', 'key'), upstream('Other', 'key')]).toEqual(['黑色', '特粗', '黑色', 'Other'])
+    const phrase = withPhrases(upstream, { 'zh-CN': { Black: '黑', Delete: '删去' } }, 'zh-CN')
+    expect([phrase('Black'), phrase('Black', 'fontWeight'), phrase('Black', 'key'), phrase('Delete', 'key')]).toEqual(['黑', '特粗', '黑', 'Delete 键'])
+  })
+})
+
 describe('a kit’s own phrases', () => {
   it('come before the upstream ones', async () => {
     const upstream = await loadPhrases({ 'zh.rs': async () => '"Bold" => "粗体", "Font" => "字型",' }, 'zh-CN')

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { KitEngine, type KitAgentStep, type KitEngineInfo, type KitToolMethod } from './kitEngine'
+import { KitEngine, type KitAgentStep, type KitEngineInfo, type KitLiveStep, type KitToolMethod } from './kitEngine'
 import { previewPng } from './kitDraft'
 import type { KitModuleManifest } from './kitModule'
 import type { KitCheckpoint, KitCheckpointRequest, KitHost, KitViewState } from './kitHost'
@@ -80,6 +80,13 @@ export type KitRunOptions = {
    * none (`undefined`) repaints the `damage` given before the run, everything by default.
    */
   damageAfter?: 'answer' | ((result: string | null) => RasterRect | null | undefined)
+  /**
+   * The next value of an edit under way (a dialog's preview, a slider): the run takes the place of
+   * the step this one left (`KitLiveStep`), which it updates, and nobody sees the document without
+   * either. For the person's runs, not with `origin`. `damage` covers what the step taken back
+   * changed too, everything by default; `damageAfter` knows only the command's own and is not read.
+   */
+  replaces?: KitLiveStep
   /**
    * The command runs inside the work given to `inOrder`, which holds its place among the person's
    * input: it runs at once instead of waiting behind that work (which it would wait for forever).
@@ -716,7 +723,16 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       if (!open) return null
       const before = options.skipUnchangedPaint ? { revision: open.info.revision, inspected: JSON.stringify(open.info.inspected) } : null
       const infoBefore = open.info
-      const result = await open.execute(command, params, options.origin, options.agent, options.published)
+      const mode = options.refresh ?? 'all'
+      const show = (area: RasterRect | null) => {
+        if (mode === 'all') refresh(area)
+        else if (mode === 'repaint') repaints.bump(area)
+      }
+      const result = await (options.replaces ? open.execute(command, params, options.origin, options.agent, options.published, options.replaces) : open.execute(command, params, options.origin, options.agent, options.published)).catch((error: unknown) => {
+        // The refused value's own step is not there, and the one it was to replace is gone.
+        if (options.replaces && docRef.current === open && open.info.revision !== infoBefore.revision) show(damage)
+        throw error
+      })
       if (docRef.current === open) {
         if (open.closed) {
           open.dispose()
@@ -730,12 +746,10 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
         }
         // A read that changed nothing `info` holds (the engine sent no new info) refreshes nothing.
         if (options.reads && open.info === infoBefore) return result
-        const mode = options.refresh ?? 'all'
         const unchanged = before != null && open.info.revision === before.revision && JSON.stringify(open.info.inspected) === before.inspected
-        const after = options.damageAfter ? damageAfterRun(options.damageAfter, result) : undefined
+        const after = options.damageAfter && !options.replaces ? damageAfterRun(options.damageAfter, result) : undefined
         const area = after === undefined ? damage : after
-        if (mode === 'all') refresh(unchanged ? NOTHING : area)
-        else if (mode === 'repaint') repaints.bump(area)
+        show(unchanged && mode === 'all' ? NOTHING : area)
       }
       return result
     },
@@ -786,8 +800,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
    */
   const viewStateRef = useRef(options.viewState)
   viewStateRef.current = options.viewState
-  /** Saves; with `checkpoint`, records one with the KDM state write and answers it (`null` when none was). */
-  const saveWith = useCallback(async (checkpoint?: KitCheckpointRequest): Promise<KitCheckpoint | null> => {
+  /** One save (`saveWith` runs them one after another). */
+  const saveNow = useCallback(async (checkpoint?: KitCheckpointRequest): Promise<KitCheckpoint | null> => {
     const open = docRef.current
     if (!open) return null
     if (readOnly) throw new ReadOnlyError('Save')
@@ -842,6 +856,31 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       setSaving(false)
     }
   }, [dataConflict, host, notKept, ordered, path, readOnly, refresh])
+  /** The save under way, with those that wait behind it. */
+  const saves = useRef<Promise<unknown> | null>(null)
+  /**
+   * Saves; with `checkpoint`, records one with the KDM state write and answers it (`null` when none
+   * was). One save at a time: one asked for while another writes (Save during an autosave, the
+   * host's `document/save`) starts after it, from the stamp that one left, or it would take that
+   * one's file for a change of somebody else's. It writes only when there is something left to
+   * save, or a checkpoint to record.
+   */
+  const saveWith = useCallback((checkpoint?: KitCheckpointRequest): Promise<KitCheckpoint | null> => {
+    const before = saves.current
+    const open = docRef.current
+    const work = before
+      ? before.then(async () => {
+          const done = await ordered(async () => docRef.current !== open || (!checkpoint && !open?.info.dirty && !dataPending.current && !inflight.current.size))
+          return done ? null : saveNow(checkpoint)
+        })
+      : saveNow(checkpoint)
+    const tail: Promise<unknown> = work.catch(() => undefined)
+    saves.current = tail
+    void tail.then(() => {
+      if (saves.current === tail) saves.current = null
+    })
+    return work
+  }, [ordered, saveNow])
   /** Writes the document back to its workspace file, with what is held (`hold`). A save nobody asked for (`auto`) leaves that as it is. */
   const save = useCallback(async ({ auto = false }: { auto?: boolean } = {}) => {
     if (!auto) await Promise.all([...holds.current].map((finish) => finish().catch((error: unknown) => console.warn('[kit] what was held is not in the document', error))))

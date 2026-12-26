@@ -29,6 +29,28 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   own, about four seconds for a document of 350 small pictures.
 - The time fields of a kit's object model are worked out once for a description. Every call worked them out twice,
   about 150 ms of each call on Doc.
+- The canvas maps a point left of or above the document, or of the canvas, like any other: a layer dragged past the
+  picture's left edge is drawn where its frame is, and a zoom about a point there keeps it still.
+- `KitCanvasHandle.redraw()` draws a kit's marks again over the pixels the canvas has. A kit had no way to before a
+  pointer first came to the canvas.
+- In WebKit on Linux the picture stays on the canvas while a person paints. All but the last stroke turned
+  transparent until the next whole render.
+- A phrase of a kit's catalog keeps its context: `phrase('Black')` is the plain word wherever its line stands, and
+  `phrase('Black', 'fontWeight')` the one of that context. The last line of a word stood for all its meanings.
+- Save during an autosave (the person's, or the host's `document/save`) waits for it and writes what is left. It
+  said that the file had changed on the disk.
+- In a document a person may only comment on, their agent's `comment.add` takes `on`, `part` and the agent's own
+  selection. They were dropped, and the comment had no place or the person's.
+- An editor opens at a network address without HTTPS, where the browser has no Web Crypto: `sha256Hex` of
+  `@kition/sdk/protocol` computes it, for attachments, comments, templates and an embed's blob store alike.
+- `ai/commands` with `origin: "system"` (`kit.ai.commands(query, { origin: 'system' })`) lists the person's commands
+  with the keys that run each, so a host knows which keys are the kit's when a command cannot run.
+- `KitRunOptions.replaces` runs a command in place of the step the last value of a preview or a drag left
+  (`KitLiveStep`), in one turn of the engine. With Undo and the command sent one after the other, a scroll between
+  them drew the document without either.
+- Documentation: the object model of an embedded editor needs no option (there is no `model: true`); a merged draft
+  is an undo step of the person who merged it; `kition kit upgrade` leaves pinned kits; the embed server and the
+  embed do not co-edit; KHP is how an agent uses a kit.
 
 ## 0.2.2026122615
 

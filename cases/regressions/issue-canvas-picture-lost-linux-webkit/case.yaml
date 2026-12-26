@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-canvas-picture-lost-linux-webkit
+feature: sdk.editor.canvas-by-hand
+intent: >-
+  The picture around a stroke stays on the canvas in WebKit on Linux. The canvas writes a stroke's
+  area into the bitmap that holds the rendered picture and draws the bitmap to the screen; WebKit
+  on Linux kept that bitmap on the graphics card and lost all but the area written, so the picture
+  turned transparent until the next whole render. There the bitmap is kept in memory; other
+  browsers keep it where they like, as before. The second step paints in Chromium and WebKit on
+  Linux and looks at the picture.
+layer: gate
+source: { kind: issue, from: Kition Photo's test:canvas-gestures in WebKit on Linux, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/rasterViewport.patch.test.ts] }
+  - exec: { cmd: [pnpm, test:editor:picture] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+tags: [browser]
+requires: [chromium, webkit]
+timeout_s: 300

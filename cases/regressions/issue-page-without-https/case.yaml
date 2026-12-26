@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-page-without-https
+feature: sdk.ui.page-without-https
+intent: >-
+  A browser has crypto.subtle only on a page served over HTTPS or from the machine itself. At a
+  network address without HTTPS the editor stopped as it opened a file, and an embed's blob store
+  was read unchecked. The SDK computes SHA-256 itself there: the published values, every length
+  around a block, a file opened and saved with its comments part, and a blob with other bytes
+  refused.
+layer: gate
+source: { kind: synthetic, from: packages/kit-editor/src/engine/kitEngine.storedData.test.ts, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-ui-protocol/src/sha256.test.ts, packages/kit-editor/src/engine/kitEngine.storedData.test.ts, packages/embed/test/embed11.test.ts, -t, "Web Crypto|without HTTPS|blob store"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60
