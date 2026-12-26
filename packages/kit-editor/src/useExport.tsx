@@ -481,6 +481,8 @@ export function useExport(options: ExportOptions = {}): ExportController {
 
   const exportNow = async ({ fileName, ...submitted }: ExportValue) => {
     if (running.current || !available) return
+    // A blank range is no range: without `pages` the command writes the whole document.
+    if (chosen?.range && !submitted.pages?.trim()) return setStatus({ status: 'error', reason: t('commonExportRangeBlank') })
     const controller = new AbortController()
     running.current = controller
     const params = paramsFor(submitted)
@@ -529,6 +531,11 @@ export function useExport(options: ExportOptions = {}): ExportController {
     }
   }
 
+  /** What an export failed with is about the values it had: another value or scope clears it. */
+  const clearError = () => {
+    if (status.status === 'error') setStatus({ status: 'idle' })
+  }
+
   const stop = () => {
     stopped.current = running.current
     running.current?.abort()
@@ -540,7 +547,10 @@ export function useExport(options: ExportOptions = {}): ExportController {
         formats={formats}
         scopes={scopes}
         scope={scope}
-        onScopeChange={setScope}
+        onScopeChange={(next) => {
+          setScope(next)
+          clearError()
+        }}
         fields={fieldsFor}
         formatDefaults={options.formatDefaults}
         value={value}
@@ -553,13 +563,17 @@ export function useExport(options: ExportOptions = {}): ExportController {
           // A scope the new format does not offer gives way to the first it does.
           const offered = scopesFor(next.format)
           if (scope !== undefined && !offered.some((item) => item.id === scope)) setScope(offered.find((item) => !item.disabled)?.id)
-          if (status.status === 'error') setStatus({ status: 'idle' })
+          clearError()
         }}
         preview={options.preview?.(value, scope)}
         destination={{
           label: destination ? destination.stat.name : t('exportDocumentFolder'),
           suggestedName: `${baseName}.${value.format}`,
-          onFileNameChange: stem => { editedStem.current = stem },
+          // The picked file is not the one named now: the export makes a file of that name instead. A picked folder holds any name.
+          onFileNameChange: stem => {
+            editedStem.current = stem
+            setDestination(current => current?.kind === 'file' ? null : current)
+          },
           ...(host.kitFiles?.canPick ? { onChoose: () => void choose() } : {}),
         }}
         state={status}
