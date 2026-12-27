@@ -92,13 +92,15 @@ export function readFamily(data = readData()) {
     return { name: line.name, kits: line.kits.map((kit) => {
       if (kits.some((known) => known.kit === kit)) fail(`kit ${kit} in two product lines`)
       const info = kitOf(kit, data)
+      if (data.repositories[`kition-${kit}`].family === false) fail(`kit ${kit} is in the product line ${line.name}, and its entry says it is not of the family yet`)
       kits.push(info)
       return info
     }) }
   })
   const listed = new Set(kits.map((info) => info.kit))
   for (const [name, entry] of Object.entries(data.repositories)) {
-    if (entry.profile === 'kit' && !listed.has(name.replace(/^kition-/, ''))) fail(`kit entry ${name} is in no product line`)
+    // A kit whose entry says `family: false` is not published yet, and nobody is sent to it.
+    if (entry.profile === 'kit' && entry.family !== false && !listed.has(name.replace(/^kition-/, ''))) fail(`kit entry ${name} is in no product line`)
   }
   return { tagline: family.tagline, org: family.org, products: family.products, lines, kits }
 }

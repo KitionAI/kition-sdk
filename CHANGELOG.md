@@ -185,7 +185,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   again while its document is open: `kition-container`'s `Format::write_over` takes the packed bytes of the assets that
   did not change from what the last save wrote. The first save after an open compresses all of them, as every save did
   (over four seconds for a song with 104 MB of recordings). `Format::write` gives the same bytes on Windows as
-  elsewhere.
+  elsewhere. An asset that is packed already (a PNG, a JPEG, an MP3, a movie) is stored, not compressed once more, and
+  `Written::compressed` says how many entries a save compressed. `Written::take_bytes` moves the file out and keeps only
+  what the next save can use, at most as many bytes as it is told, and `Format::write_parts` writes assets it borrows.
 - An object that one change puts in a list before it makes the object stays in the list when others change the document
   meanwhile. Its entry was dropped as if they had deleted it, and the object was left where nothing showed it.
 - A save refuses what a reader would refuse for how it was packed (`kition-container`): a recording of almost 512 MB that
@@ -194,11 +196,24 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - The beats of music (Film's beats and remix, the `beats` of `kition media dsp`) are on a soft kick where the notes
   between two beats have more overtones and are as loud; they were half a beat off. A held tone, and most held chords,
   have no beat; they had one of about 70 to 130 beats a minute.
+- The tempo of slow and of fast music is its own: of 90 beats a minute 120 or 180 were reported, and of 150 and more
+  often half, where sixteenths, triplets or a bass on every eighth repeat as evenly as the beat. Where half or twice the
+  tempo fits the music nearly as well, `Beats::confidence` is low; the slower one is taken only when it fits clearly
+  better, so a fast piece keeps its tempo when every second beat is softer. When the beats move to the kick, no other
+  note between two beats takes them.
 - A save reaches the disk before it takes the document's name, keeps the file's permissions and never mixes with
   another; exports made at once to one name each get a file.
+- A MIDI file with more pitched tracks than a port has channels for, or with two drum kits set differently, names a port
+  for each track (`kition_media_music::midi`). The later track's instrument, volume and pan replaced the earlier one's
+  in a player.
 - `kition gateway --drafts`, `--guard` and `--require-basis` hold for the agents of the gateway.
+- The recorded drum kit lists all six of its toms (`acousticDrums` of `kition-media-synth`); four were heard and not
+  listed. Its toms are called as those of the synthesized kit are.
 - `kition gateway` stops cleanly on a signal sent as soon as it says that it is ready. It ended at once and left its
   lockfile.
+- A kit can say the oldest Kition it works with (`Headless::with_oldest_kition`, `KitBackend::oldest_kition`). An older
+  one, also one that is out already, is refused when it starts the kit and shows the kit's sentence: which version the
+  kit needs, and that updating Kition repairs it.
 - A save through a file handle that is refused at its last chunk drops the chunks before it, which count no more toward
   the host's caps, and can be sent again.
 - Kits start in a workspace that is the person's home folder on Windows.

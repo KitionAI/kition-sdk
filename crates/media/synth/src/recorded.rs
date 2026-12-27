@@ -54,17 +54,22 @@ macro_rules! singing {
     };
 }
 
-/// A drum kit as it was recorded, on the pitches of the General MIDI percussion map.
+/// A drum kit as it was recorded, on the pitches of the General MIDI percussion map, each called what the
+/// synthesized kit calls it.
 static KIT: &[Drum] = &[
     Drum { pitch: 36, id: "kick", name: "Kick" },
     Drum { pitch: 37, id: "sideStick", name: "Side Stick" },
     Drum { pitch: 38, id: "snare", name: "Snare" },
+    Drum { pitch: 41, id: "lowFloorTom", name: "Low Floor Tom" },
     Drum { pitch: 42, id: "closedHat", name: "Closed Hat" },
-    Drum { pitch: 43, id: "lowTom", name: "Low Tom" },
+    Drum { pitch: 43, id: "highFloorTom", name: "High Floor Tom" },
     Drum { pitch: 44, id: "pedalHat", name: "Pedal Hat" },
+    Drum { pitch: 45, id: "lowTom", name: "Low Tom" },
     Drum { pitch: 46, id: "openHat", name: "Open Hat" },
-    Drum { pitch: 48, id: "highTom", name: "High Tom" },
+    Drum { pitch: 47, id: "lowMidTom", name: "Low-Mid Tom" },
+    Drum { pitch: 48, id: "highMidTom", name: "High-Mid Tom" },
     Drum { pitch: 49, id: "crash", name: "Crash" },
+    Drum { pitch: 50, id: "highTom", name: "High Tom" },
     Drum { pitch: 51, id: "ride", name: "Ride" },
     Drum { pitch: 54, id: "tambourine", name: "Tambourine" },
     Drum { pitch: 82, id: "shaker", name: "Shaker" },

@@ -31,7 +31,7 @@ pub mod template_ready;
 mod test_support;
 
 pub use folder::{HostFolder, give_resources};
-pub use kition_kit_server::{EmbeddedKdmState, FileIdentity};
+pub use kition_kit_server::{EmbeddedKdmState, FileIdentity, KitionVersion};
 
 use std::collections::HashMap;
 use std::marker::PhantomData;
@@ -456,6 +456,8 @@ pub struct Headless<D> {
     /// How the kit's files carry their document's identity (`file.identity`,
     /// `file.fork`); `None`: the kit says nothing and serves neither.
     file_identity: Option<FileIdentity>,
+    /// The oldest Kition it works with ([`Headless::with_oldest_kition`]).
+    oldest_kition: Option<KitionVersion>,
     /// The tool-id prefix of each of the kit's types (`toolId.prefix`), read from the object
     /// model's schema the first time a document has one: what a refusal of a parameter that
     /// names objects says of its id form ([`kition_kit::schema::with_id_forms`]).
@@ -1137,6 +1139,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             data: None,
             run_as: None,
             file_identity: None,
+            oldest_kition: None,
             id_prefixes: None,
             fonts: LentFonts::default(),
             resources,
@@ -1149,6 +1152,15 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     /// [`FileIdentity::Embedded`] with where its container keeps one.
     pub fn with_file_identity(mut self, identity: FileIdentity) -> Self {
         self.file_identity = Some(identity);
+        self
+    }
+
+    /// The oldest Kition the kit works with, 0.2.12 as `[0, 2, 12]`: the one that first knew what the kit's
+    /// manifest or object model says. An older one is told so when it starts the kit, and which to update
+    /// to (Kit Process Protocol section 4). A kit that says nothing works with each.
+    #[must_use]
+    pub fn with_oldest_kition(mut self, version: KitionVersion) -> Self {
+        self.oldest_kition = Some(version);
         self
     }
 
@@ -1837,6 +1849,10 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
 
     fn kit_version(&self) -> &str {
         &self.kit.version
+    }
+
+    fn oldest_kition(&self) -> Option<KitionVersion> {
+        self.oldest_kition
     }
 
     fn file_identity(&self) -> Option<FileIdentity> {

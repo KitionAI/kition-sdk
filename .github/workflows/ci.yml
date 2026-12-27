@@ -24,21 +24,12 @@ jobs:
       # Every crate's tests run to the end, so one run shows every failure.
       - run: cargo test --no-fail-fast
       # The runner has no ffmpeg, and without it the tests that compare with it print SKIPPED and
-      # pass. The MP4 and Matroska readers and writers are compared here: a skip is a failure, and so
-      # is a file that ffmpeg does not make for the comparison.
-      - name: Compare MP4 and Matroska files with ffmpeg
-        env:
-          KITION_MEDIA_REQUIRE_ORACLES: '1'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
-          ffmpeg -version | head -1
-          cargo test -p kition-media-isobmff --test oracle_demux --test oracle_mux
-          cargo test -p kition-media-matroska --test oracle
+      # pass here: the job media-oracles runs them.
       # A kit's engine in the browser is a 32-bit program. What reads files counts places in them, so
       # its tests run on a 32-bit target as well.
       - name: Read document files on a 32-bit target
         run: |
+          sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-multilib
           rustup target add i686-unknown-linux-gnu
           cargo test -p kition-container --target i686-unknown-linux-gnu
@@ -93,6 +84,41 @@ jobs:
           --name fixture.grid --fixture examples/grid-kit/fixture.grid
           --edit '{"command":"grid.set","params":{"x":2,"y":3,"grey":7}}'
       - run: node tools/check-manifest.mjs examples/grid-kit/kit.json --module target/grid-kit-pkg
+  # What the media crates read and write, compared with FFmpeg: one release of the project's own, the
+  # same for every run, as the runner's distribution has one without APV. A tool that is not there is a
+  # failure here, and so is a file it does not make for a comparison.
+  media-oracles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      RUST_MIN_STACK: "8388608"
+      KITION_MEDIA_REQUIRE_ORACLES: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # The encoders the comparisons ask FFmpeg for.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nasm pkg-config zlib1g-dev libx264-dev libx265-dev \
+            libvpx-dev libsvtav1enc-dev libdav1d-dev libopus-dev libmp3lame-dev libwebp-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - id: ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: ~/media-ffmpeg
+          key: media-ffmpeg-ubuntu-24.04-${{ hashFiles('tools/media-ffmpeg.mjs') }}
+      - if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: node tools/media-ffmpeg.mjs "$HOME/media-ffmpeg"
+      - run: |
+          "$HOME/media-ffmpeg/bin/ffmpeg" -version
+          echo "KITION_MEDIA_FFMPEG=$HOME/media-ffmpeg/bin/ffmpeg" >> "$GITHUB_ENV"
+          echo "KITION_MEDIA_FFPROBE=$HOME/media-ffmpeg/bin/ffprobe" >> "$GITHUB_ENV"
+      # Every test of these crates, and each comparison in their sources has to be among those that passed.
+      - run: node tools/media-oracles.mjs
   # The kition command line on Windows, where locks, programs and paths are not as elsewhere.
   cli-windows:
     runs-on: windows-2025

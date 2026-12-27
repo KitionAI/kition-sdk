@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-midi-tracks-share-a-channel
+feature: sdk.media.music
+intent: >-
+  A MIDI file sounds as its tracks are set in a player that takes the messages of all tracks together, as it does for
+  format 1. Two drum kits were both on channel 10, where the later one's program, volume and pan replaced the
+  other's, and so did those of the sixteenth pitched track with the first's. A track without room on the sixteen channels
+  is on another port, which each track then says; a file that needs one port is as it was.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: "forty pitched tracks and four drum tracks, each set differently", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-music, test: midi, filter: every_track_sounds_as_it_is_set_when_a_player_has_them_all_at_once }
+  - cargo-test: { package: kition-media-music, test: midi, filter: a_port_is_named_only_where_there_is_more_than_one }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 300

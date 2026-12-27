@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-saved-file-kept-in-memory
+feature: sdk.file.container
+intent: >-
+  From one save to the next a kit keeps only the assets that had to be compressed, packed as they are, at most as many
+  bytes as it says, and once however many saves follow; the next save writes the same bytes as one that kept all. To
+  spare the next save the compressing, a kit had to keep the whole file it had written, with the packed recordings
+  that are never compressed, and a copy of it for the caller.
+layer: gate
+dimension: robustness
+source: { kind: synthetic, from: "a document with a stored and two compressed assets", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-container, filter: what_is_kept_of_a_saved_file_is_the_assets_it_compressed }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+timeout_s: 120
+since: "2026-12-26"

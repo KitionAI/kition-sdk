@@ -446,6 +446,115 @@ fn an_asset_the_last_save_wrote_is_not_compressed_again() {
     }
 }
 
+/// Between two saves only the assets that had to be compressed are kept, once however many saves there
+/// are, and no more of them than the caller says.
+#[test]
+fn what_is_kept_of_a_saved_file_is_the_assets_it_compressed() {
+    let song = [&b"ID3\x04\0"[..], &recording(9, 400_000)].concat();
+    for f in FORMATS {
+        let recordings = [(asset(1), recording(1, 100_000)), (asset(2), recording(2, 100_000))];
+        let mut document = Container { extra: [vec![(asset(3), song.clone())], recordings.to_vec()].concat(), ..sample() };
+        let whole = f.write(&document).unwrap();
+        let mut first = f.write_over(&document, None).unwrap();
+        assert_eq!(first.take_bytes(usize::MAX), whole);
+        assert!(first.bytes().is_empty());
+        // Half of a recording is its first four bits, always 0.
+        assert!((80_000..150_000).contains(&first.kept()), "the two recordings, packed, and not the song: {}", first.kept());
+
+        document.content = b"another title".to_vec();
+        let (mut second, none) = compressed_by(|| f.write_over(&document, Some(&first)).unwrap());
+        assert_eq!((none, second.compressed()), (Vec::new(), 0));
+        assert_eq!(second.take_bytes(usize::MAX), f.write(&document).unwrap(), "the same bytes as a file written new");
+        assert!(Arc::ptr_eq(second.kept.as_ref().unwrap(), first.kept.as_ref().unwrap()), "not a second time in memory");
+
+        // One is gone: it is not kept on.
+        document.extra.pop();
+        let (mut third, none) = compressed_by(|| f.write_over(&document, Some(&second)).unwrap());
+        assert_eq!(none, Vec::<String>::new());
+        assert_eq!(third.take_bytes(usize::MAX), f.write(&document).unwrap());
+        assert!(third.kept() < 75_000, "{}", third.kept());
+
+        // Room for one of two, and for none.
+        document.extra.extend(recordings[1..].iter().cloned());
+        let whole = f.write(&document).unwrap();
+        for (most, again) in [(80_000, vec![asset(2)]), (10_000, vec![asset(1), asset(2)])] {
+            let mut last = f.write_over(&document, None).unwrap();
+            assert_eq!(last.take_bytes(most), whole);
+            assert!(last.kept() <= most, "{} of {most}", last.kept());
+            let (next, compressed) = compressed_by(|| f.write_over(&document, Some(&last)).unwrap());
+            assert_eq!(compressed, again);
+            assert_eq!(next.bytes(), whole);
+        }
+
+        // Nothing in the file can be used again: nothing is kept.
+        document.extra.truncate(1);
+        let mut last = f.write_over(&document, None).unwrap();
+        last.take_bytes(usize::MAX);
+        assert_eq!(last.kept(), 0);
+    }
+}
+
+/// An asset whose content is packed already is stored, by the first save too, whatever it is called;
+/// one that is not is deflated, also when it only begins a little like one that is.
+#[test]
+fn an_asset_that_is_packed_already_is_stored() {
+    let starting = |start: &[u8]| [start, &recording(9, 20_000)].concat();
+    let packed = [
+        &b"\x89PNG\r\n\x1a\n"[..],
+        b"\xff\xd8\xff\xe0",
+        b"GIF89a",
+        b"RIFF\x10\x4e\0\0WEBPVP8 ",
+        b"fLaC\0\0\0\x22",
+        b"OggS\0\x02",
+        b"ID3\x04\0",
+        // A frame of an MP3 at 44,100 Hz without a tag, one at 22,050 Hz, and one of an AAC file.
+        b"\xff\xfb\x90\x64",
+        b"\xff\xf3\x80\xc0",
+        b"\xff\xf1\x50\x80",
+        b"\0\0\0\x20ftypM4A ",
+        b"\x1aE\xdf\xa3",
+        b"\x28\xb5\x2f\xfd\x04",
+    ];
+    let loose = [
+        &b"RIFF\x10\x4e\0\0WAVEfmt "[..],
+        b"FORM\0\0\0\0AIFF",
+        b"KSMB",
+        // Text in UTF-16, and what follows 0xFF in no frame there is.
+        b"\xff\xfeA\0",
+        b"\xff\xfb\xf0\0",
+        b"\xff\xff\xff\xff",
+        b"<svg xmlns",
+        b"",
+    ];
+    let method = |bytes: &[u8]| {
+        let written = FORMATS[0].write(&Container { extra: vec![(asset(1), bytes.to_vec())], ..sample() }).unwrap();
+        zip::ZipArchive::new(Cursor::new(&written)).unwrap().by_name(&asset(1)).unwrap().compression()
+    };
+    for start in packed {
+        assert_eq!(method(&starting(start)), zip::CompressionMethod::Stored, "{start:?}");
+    }
+    for start in loose {
+        assert_eq!(method(&starting(start)), zip::CompressionMethod::Deflated, "{start:?}");
+    }
+
+    for f in FORMATS {
+        let mut document = Container {
+            extra: vec![(asset(1), starting(b"ID3\x04\0")), (asset(2), recording(1, 50_000)), ("later/a.mp3".into(), starting(b"ID3"))],
+            ..sample()
+        };
+        let (first, compressed) = compressed_by(|| f.write_over(&document, None).unwrap());
+        assert_eq!(compressed, [asset(2), "later/a.mp3".to_owned()], "an entry that is no asset stays as it always was");
+        assert_eq!(first.compressed(), 2);
+        assert_eq!(f.read(first.bytes()).unwrap().extra, document.extra);
+        document.content = b"another title".to_vec();
+        document.extra.pop();
+        let second = f.write_over(&document, Some(&first)).unwrap();
+        assert_eq!(second.compressed(), 0, "the save after it");
+        assert_eq!(f.read(second.bytes()).unwrap().extra, document.extra);
+        assert_eq!(second.into_bytes(), f.write(&document).unwrap(), "the same bytes as a file written new");
+    }
+}
+
 /// The same document is the same bytes whatever file it was read from: an asset another program or
 /// an older build packed in its own way is packed anew by the first save, and only by that one.
 #[test]

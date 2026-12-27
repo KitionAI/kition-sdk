@@ -125,6 +125,105 @@ fn a_written_file_reads_as_the_same_piece() {
     assert_eq!(MidiSong::read(&bytes).unwrap().write(), bytes);
 }
 
+/// A note as a player sounds it: when, its pitch, and the program, the volume and the pan its channel has then.
+type Sounding = (u64, u8, [Option<u8>; 3]);
+
+/// Plays a file as a sequencer does: the messages of all tracks in one line, by their time, to sixteen
+/// channels of the port each track says. Whether a channel is percussion comes with a note.
+fn play(file: &[u8]) -> Vec<(Sounding, bool)> {
+    let mut messages: Vec<(u64, usize, u8, Vec<u8>)> = Vec::new();
+    let mut at = 14;
+    let mut number = 0;
+    while at < file.len() {
+        assert_eq!(&file[at..at + 4], b"MTrk");
+        let end = at + 8 + u32::from_be_bytes(file[at + 4..at + 8].try_into().unwrap()) as usize;
+        at += 8;
+        let varying = |at: &mut usize| {
+            let mut value = 0u64;
+            loop {
+                let byte = file[*at];
+                *at += 1;
+                value = value << 7 | u64::from(byte & 0x7F);
+                if byte < 0x80 {
+                    return value;
+                }
+            }
+        };
+        let (mut now, mut port) = (0, 0);
+        while at < end {
+            now += varying(&mut at);
+            let status = file[at];
+            let long = match status {
+                0xFF => {
+                    let kind = file[at + 1];
+                    at += 2;
+                    let long = varying(&mut at) as usize;
+                    if kind == 0x21 {
+                        port = file[at];
+                    }
+                    at += long;
+                    continue;
+                }
+                0xC0..=0xDF => 2,
+                _ => 3,
+            };
+            messages.push((now, number, port, file[at..at + long].to_vec()));
+            at += long;
+        }
+        number += 1;
+    }
+    messages.sort_by_key(|(at, number, ..)| (*at, *number));
+    let mut set = std::collections::HashMap::<(u8, u8), [Option<u8>; 3]>::new();
+    let mut out = Vec::new();
+    for (at, _, port, message) in messages {
+        let channel = message[0] & 0x0F;
+        let set = set.entry((port, channel)).or_default();
+        match (message[0] >> 4, message[1]) {
+            (0xC, program) => set[0] = Some(program),
+            (0xB, 7) => set[1] = Some(message[2]),
+            (0xB, 10) => set[2] = Some(message[2]),
+            (0x9, pitch) => out.push(((at, pitch, *set), channel == 9)),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A track of one note, `at` quarters in, that is told from the others by its pitch.
+fn sounding(at: u64, pitch: u8, drums: bool, set: [u8; 3]) -> MidiTrack {
+    let [program, volume, pan] = set.map(Some);
+    MidiTrack { name: String::new(), drums, program, volume, pan, notes: vec![note(at * QUARTER, QUARTER, pitch, 90)] }
+}
+
+#[test]
+fn every_track_sounds_as_it_is_set_when_a_player_has_them_all_at_once() {
+    // More than the fifteen channels of a port have room for, twice; two kits, and one of them again softer.
+    let pitched = (0..40).map(|at| sounding(u64::from(at), 40 + at, false, [at, 50 + at, 3 * at]));
+    let kits = [(100, [0, 100, 64]), (101, [24, 100, 64]), (102, [0, 60, 64]), (103, [0, 100, 64])];
+    let tracks: Vec<MidiTrack> = pitched.chain(kits.map(|(pitch, set)| sounding(2, pitch, true, set))).collect();
+    let song = MidiSong { tempos: vec![(0, 500_000)], meters: vec![(0, 4, 4)], tracks, ..MidiSong::default() };
+    let bytes = song.write();
+    let mut heard = play(&bytes);
+    heard.sort_by_key(|((_, pitch, _), _)| *pitch);
+    let set = |track: &MidiTrack| ((track.notes[0].start, track.notes[0].pitch, [track.program, track.volume, track.pan]), track.drums);
+    assert_eq!(heard, song.tracks.iter().map(set).collect::<Vec<_>>());
+    assert_eq!(MidiSong::read(&bytes).unwrap(), song);
+}
+
+#[test]
+fn a_port_is_named_only_where_there_is_more_than_one() {
+    let port = b"\xFF\x21\x01";
+    let named = |tracks: Vec<MidiTrack>| {
+        let bytes = MidiSong { tracks, ..MidiSong::default() }.write();
+        bytes.windows(port.len()).filter(|at| at == port).count()
+    };
+    let fifteen: Vec<MidiTrack> = (0..15).map(|at| sounding(0, 60, false, [at, 100, 64])).collect();
+    let kit = |program| sounding(0, 36, true, [program, 100, 64]);
+    assert_eq!(named([fifteen.clone(), vec![kit(0), kit(0)]].concat()), 0);
+    assert_eq!(named([fifteen.clone(), vec![kit(0), kit(24)]].concat()), 17, "every track says which it is on");
+    assert_eq!(named([fifteen, vec![sounding(0, 60, false, [15, 100, 64])]].concat()), 16);
+}
+
 #[test]
 fn what_is_no_midi_file_is_refused() {
     assert_eq!(MidiSong::read(b""), Err(MidiError::NotMidi));

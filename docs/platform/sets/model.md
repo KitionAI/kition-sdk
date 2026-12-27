@@ -875,14 +875,18 @@ kition-sdk's `kition-container` crate reads and writes this file for a
 format (`Format { media_type, name, kit, product, not_ours, too_new }`,
 `Format::read`, `Format::write`, `Format::is_container`).
 
-A self-contained file's assets are usually far larger than its content. A kit
+A self-contained file's assets are usually far larger than its content. One whose
+content is in a packed format already (a PNG, a JPEG, an MP3, a movie: told by its
+first bytes) is stored, every other one is deflated. A kit
 that writes such files saves with `Format::write_over`, which is given what
 the last save wrote while the document is open (`Written`): an asset in it with
 the same content is copied as it is packed there, and only another one is
-compressed. The contents are compared, not the names and checksums alone. The
-file is the one `Format::write` writes. Nothing is copied from a file that was read, since
-it does not say how its entries were packed: the first save after an open
-compresses every asset.
+compressed. The contents are compared, not the names and checksums alone. The kit
+moves the file out with `Written::take_bytes` and says how many bytes of such
+assets it can keep in memory for the next save. The file is the one
+`Format::write` writes. Nothing is copied from a file that was read, since it
+does not say how its entries were packed: the first save after an open
+compresses every asset that is not stored.
 
 A copy sent to someone else is a **package**: the document file with the
 assets it references (the asset standard's package). It is not part of this

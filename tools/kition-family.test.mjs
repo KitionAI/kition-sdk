@@ -40,6 +40,26 @@ describe('the family data', () => {
     expect(() => kitOf('nope')).toThrow('"nope" is not a kit of templates/community/repositories.json (no kit entry kition-nope)')
   })
 
+  it('leaves out a kit whose entry is not of the family yet, and lists every other', () => {
+    const later = structuredClone(data)
+    later.repositories['kition-later'] = { ...later.repositories['kition-motion'], title: 'Kition Later', family: false }
+    expect(readFamily(later)).toEqual(family)
+    const kits = Object.entries(data.repositories).filter(([, entry]) => entry.profile === 'kit' && entry.family !== false)
+    expect(family.kits.map((info) => `kition-${info.kit}`).sort()).toEqual(kits.map(([name]) => name).sort())
+  })
+
+  it('has Kition Music in both registries, and in no product line before its entry is of the family', () => {
+    expect(data.repositories['kition-music']).toMatchObject({ profile: 'kit', title: 'Kition Music', github: 'KitionAI/kition-music', family: false })
+    expect(data.repositories['kition-music'].build).toContain('cd web && pnpm install && pnpm engine && pnpm test:open')
+    const quality = JSON.parse(fs.readFileSync(path.join(root, 'templates/quality/repositories.json'), 'utf8'))
+    expect(quality.repositories['kition-music']).toEqual({ check: 'cargo fmt --all -- --check', fullChecks: 'kit-ci' })
+    const early = structuredClone(data)
+    early.family.lines[2].kits.push('music')
+    expect(() => readFamily(early)).toThrow('kit music is in the product line Media, and its entry says it is not of the family yet')
+    delete early.repositories['kition-music'].family
+    expect(readFamily(early).kits.map((info) => info.kit)).toContain('music')
+  })
+
   it('refuses a kit entry in no product line, a kit twice, a relative link', () => {
     const copy = () => JSON.parse(JSON.stringify(data))
     const dropped = copy()

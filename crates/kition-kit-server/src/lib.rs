@@ -18,6 +18,7 @@
 
 pub mod backend;
 pub mod identity;
+mod kition_version;
 mod reply;
 mod seconds;
 mod server;
@@ -29,6 +30,7 @@ pub use backend::{
 };
 pub use identity::{EmbeddedKdmState, FileIdentity};
 pub use kition_kit_process_protocol as protocol;
+pub use kition_version::KitionVersion;
 pub use protocol::launch::LAUNCH_ARG;
 pub use protocol::{ErrorReason, PROTOCOL_VERSION, RpcError};
 pub use server::{LaunchConfig, LaunchError, serve};

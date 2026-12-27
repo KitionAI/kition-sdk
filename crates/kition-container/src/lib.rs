@@ -15,11 +15,14 @@
 //! KDM's business.
 //!
 //! A self-contained file carries copies of assets, as entries `assets/<sha256>` (asset standard,
-//! K3). A recording or a mesh is far larger than the document, so while a document is open a save
-//! does not compress it again: [`Format::write_over`] is given what the last save wrote
-//! ([`Written`]) and takes the packed bytes of the assets from there. Nothing is taken from a file
-//! that was read: how its entries were packed cannot be told from it, and the same document is the
-//! same bytes whatever file it came from. So the first save after an open packs every asset.
+//! K3). One whose content is packed already (an MP3, a PNG, a movie: told by its first bytes) is
+//! stored, every other one is deflated. A recording or a mesh is far larger than the document, so
+//! while a document is open a save does not compress it again: [`Format::write_over`] is given what
+//! the last save wrote ([`Written`]) and takes the packed bytes of the assets from there. A kit keeps
+//! only those bytes, and as many as it can afford ([`Written::take_bytes`]). Nothing is
+//! taken from a file that was read: how its entries were packed cannot be told from it, and the same
+//! document is the same bytes whatever file it came from. So the first save after an open compresses
+//! every asset that is not stored.
 //!
 //! The reader refuses, opening nothing and never panicking: a first entry that is not a stored
 //! `mimetype` holding the format's media type, or a `meta.json` that names another format
@@ -57,6 +60,7 @@
 
 use std::collections::HashSet;
 use std::io::{Cursor, Read, Write};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -146,29 +150,65 @@ pub struct Container {
     pub extra: Vec<(String, Vec<u8>)>,
 }
 
+/// What [`Format::write_parts`] writes: a [`Container`] whose parts stay where they are. A recording
+/// or a mesh is in the document's memory already, and a file of it is one more.
+#[derive(Clone, Copy, Debug)]
+pub struct Parts<'a> {
+    pub meta: &'a Meta,
+    pub content: &'a [u8],
+    /// As [`Container::extra`].
+    pub extra: &'a [(&'a str, &'a [u8])],
+}
+
 /// A file [`Format::write_over`] wrote. The next save of the document is given it and takes the
 /// packed bytes of the assets that did not change from it. Only this crate makes one, so every byte
 /// in it was packed by this build, from content it was given.
 #[derive(Clone)]
 pub struct Written {
     bytes: Vec<u8>,
+    /// The assets [`Written::take_bytes`] kept, as an archive of their own. The saves after it that
+    /// take all of them from it have the same one.
+    kept: Option<Arc<Vec<u8>>>,
+    compressed: usize,
 }
 
 impl Written {
-    /// The file.
+    /// The file; nothing once it is taken ([`Written::take_bytes`]).
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    /// The file, moved out. What stays here is what the next save takes from it: the assets that had
+    /// to be compressed, packed as they are, as long as they are at most `most` bytes together. One
+    /// that is past it is compressed by the next save again.
+    pub fn take_bytes(&mut self, most: usize) -> Vec<u8> {
+        let bytes = std::mem::take(&mut self.bytes);
+        if self.kept.as_ref().is_none_or(|kept| kept.len() > most) {
+            self.kept = compressed_assets(&bytes, most).map(Arc::new);
+        }
+        bytes
+    }
+
+    /// How many bytes [`Written::take_bytes`] left here.
+    pub fn kept(&self) -> usize {
+        self.kept.as_ref().map_or(0, |kept| kept.len())
     }
 
     /// The file, for a caller that does not save over it.
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }
+
+    /// How many of its [`Container::extra`] entries this save compressed: none of those that are
+    /// stored, and none it took from the save before it.
+    pub fn compressed(&self) -> usize {
+        self.compressed
+    }
 }
 
 impl std::fmt::Debug for Written {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Written").field("len", &self.bytes.len()).finish()
+        f.debug_struct("Written").field("len", &self.bytes.len()).field("kept", &self.kept()).finish()
     }
 }
 
@@ -303,22 +343,32 @@ impl Format {
 
     /// [`Format::write`], for a document that is saved more than once while it is open: `previous`
     /// is what its last save wrote (None at the first one). An asset ([`ASSETS`]) in it with the same
-    /// content is copied as it is packed there and not compressed again, so the recordings, pictures
-    /// and meshes that did not change cost a save one unpacking, to compare them, and one copy. The
-    /// file is the one [`Format::write`] writes, byte for byte.
+    /// content is copied as it is packed there and not compressed again, so the recordings and meshes
+    /// that did not change cost a save one unpacking, to compare them, and one copy. The file is the
+    /// one [`Format::write`] writes, byte for byte.
     pub fn write_over(&self, container: &Container, previous: Option<&Written>) -> Result<Written, ContainerError> {
+        let extra: Vec<(&str, &[u8])> = container.extra.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();
+        self.write_parts(Parts { meta: &container.meta, content: &container.content, extra: &extra }, previous)
+    }
+
+    /// [`Format::write_over`], of parts that are borrowed.
+    pub fn write_parts(&self, parts: Parts<'_>, previous: Option<&Written>) -> Result<Written, ContainerError> {
         let io = |error: std::io::Error| damaged(error.to_string());
         let zip_io = |error: zip::result::ZipError| damaged(error.to_string());
-        let mut meta = container.meta.clone();
+        let mut meta = parts.meta.clone();
         meta.format = self.name.to_owned();
         meta.format_version = FORMAT_VERSION;
         meta.kit = self.kit.to_owned();
         let known = |name: &str| name == MIMETYPE || name == META || name == CONTENT;
-        let extra: Vec<&(String, Vec<u8>)> = container.extra.iter().filter(|(name, _)| safe_name(name) && !known(name)).collect();
+        let extra: Vec<(&str, &[u8])> = parts.extra.iter().copied().filter(|(name, _)| safe_name(name) && !known(name)).collect();
         let json = serde_json::to_vec_pretty(&meta).map_err(|error| damaged(error.to_string()))?;
-        let known_sizes = [(MIMETYPE, self.media_type.len()), (META, json.len()), (CONTENT, container.content.len())];
-        fits(known_sizes.into_iter().chain(extra.iter().map(|(name, bytes)| (name.as_str(), bytes.len()))))?;
+        let known_sizes = [(MIMETYPE, self.media_type.len()), (META, json.len()), (CONTENT, parts.content.len())];
+        fits(known_sizes.into_iter().chain(extra.iter().map(|(name, bytes)| (*name, bytes.len()))))?;
         let mut out = Cursor::new(Vec::new());
+        // The entries compressed here, those of them that are assets, and the assets taken from `previous`.
+        let (mut compressed, mut anew, mut taken) = (0, 0, 0);
+        let kept = previous.and_then(|previous| previous.kept.as_ref());
+        let all;
         {
             let mut zip = zip::ZipWriter::new(&mut out);
             // The fixed date and system whatever features and target the zip crate is built with:
@@ -331,28 +381,107 @@ impl Format {
             zip.start_file(META, deflate).map_err(zip_io)?;
             zip.write_all(&json).map_err(io)?;
             zip.start_file(CONTENT, deflate.compression_level(Some(CONTENT_LEVEL))).map_err(zip_io)?;
-            zip.write_all(&container.content).map_err(io)?;
-            let mut held = previous.and_then(|previous| zip::ZipArchive::new(Cursor::new(previous.bytes())).ok());
+            zip.write_all(parts.content).map_err(io)?;
+            let from = kept.map(|kept| kept.as_slice()).or_else(|| previous.map(Written::bytes));
+            let mut held = from.and_then(|from| zip::ZipArchive::new(Cursor::new(from)).ok());
             for (name, bytes) in extra {
+                let asset = name.starts_with(ASSETS);
+                if asset && is_packed(bytes) {
+                    zip.start_file(name, stored).map_err(zip_io)?;
+                    zip.write_all(bytes).map_err(io)?;
+                    continue;
+                }
                 if let Some(entry) = held.as_mut().and_then(|held| held_asset(held, name, bytes)) {
                     zip.raw_copy_file_touch(entry, zip::DateTime::default(), Some(ENTRY_MODE)).map_err(zip_io)?;
+                    taken += 1;
                     continue;
                 }
                 #[cfg(test)]
-                tests::COMPRESSED.with_borrow_mut(|names| names.push(name.clone()));
-                zip.start_file(name.as_str(), deflate).map_err(zip_io)?;
+                tests::COMPRESSED.with_borrow_mut(|names| names.push(name.to_owned()));
+                compressed += 1;
+                anew += usize::from(asset);
+                zip.start_file(name, deflate).map_err(zip_io)?;
                 zip.write_all(bytes).map_err(io)?;
             }
+            // All that was kept is in this file too, and no other asset like it: it is what this one keeps.
+            all = anew == 0 && held.is_some_and(|held| held.len() == taken);
             zip.finish().map_err(zip_io)?;
         }
         let bytes = out.into_inner();
         opens_again(&bytes)?;
-        Ok(Written { bytes })
+        Ok(Written { bytes, kept: kept.filter(|_| all).cloned(), compressed })
     }
+}
+
+/// Whether an asset's content is in a format that packs it, by its first bytes: compressing it again
+/// takes its time and hardly makes it smaller. Told from the content alone, so the same document is
+/// the same bytes; a format this does not know is deflated.
+fn is_packed(bytes: &[u8]) -> bool {
+    // Pictures (PNG, JPEG, GIF), sound (FLAC, Ogg, MP3 with a tag), Matroska and WebM, web fonts, and
+    // ZIP, gzip and Zstandard.
+    const STARTS: [&[u8]; 13] = [
+        b"\x89PNG\r\n\x1a\n",
+        b"\xff\xd8\xff",
+        b"GIF87a",
+        b"GIF89a",
+        b"fLaC",
+        b"OggS",
+        b"ID3",
+        b"\x1aE\xdf\xa3",
+        b"wOFF",
+        b"wOF2",
+        b"PK\x03\x04",
+        b"\x1f\x8b\x08",
+        b"\x28\xb5\x2f\xfd",
+    ];
+    // The ISO base media format (MP4, MOV, M4A, HEIF, AVIF) and WebP name themselves after a length.
+    let named = |at: usize, name: &[u8]| bytes.get(at..at + name.len()) == Some(name);
+    STARTS.iter().any(|start| bytes.starts_with(start))
+        || named(4, b"ftyp")
+        || (named(0, b"RIFF") && named(8, b"WEBP"))
+        || matches!(bytes, [0xff, second, third, ..] if is_mpeg_audio(*second, *third))
+}
+
+/// Whether these follow 0xFF at the start of a frame of MPEG audio, Layer II or III, or of AAC (ADTS).
+fn is_mpeg_audio(second: u8, third: u8) -> bool {
+    let adts = second & 0xf6 == 0xf0 && (third >> 2) & 0xf < 13;
+    let version = second & 0x18 != 0x08;
+    let layer = matches!(second & 0x06, 0x02 | 0x04);
+    let rate = !matches!(third >> 4, 0 | 0xf) && third & 0x0c != 0x0c;
+    adts || (second & 0xe0 == 0xe0 && version && layer && rate)
 }
 
 /// The permissions every entry has, which are the ZIP writer's own for a file.
 const ENTRY_MODE: u32 = 0o644;
+
+/// The assets of `file` that are compressed, at most `most` bytes of them, as an archive of their own;
+/// none when there are none.
+fn compressed_assets(file: &[u8], most: usize) -> Option<Vec<u8>> {
+    /// More than an entry's two headers have beside its name.
+    const HEADERS: usize = 256;
+    let mut file = zip::ZipArchive::new(Cursor::new(file)).ok()?;
+    let mut size = HEADERS;
+    let mut entries = Vec::new();
+    for index in 0..file.len() {
+        let entry = file.by_index_raw(index).ok()?;
+        if !entry.name_raw().starts_with(ASSETS.as_bytes()) || entry.compression() != zip::CompressionMethod::Deflated {
+            continue;
+        }
+        let more = usize::try_from(entry.compressed_size()).ok()?.saturating_add(2 * entry.name_raw().len() + HEADERS);
+        if size.saturating_add(more) <= most {
+            size += more;
+            entries.push(index);
+        }
+    }
+    if entries.is_empty() {
+        return None;
+    }
+    let mut kept = zip::ZipWriter::new(Cursor::new(Vec::with_capacity(size)));
+    for index in entries {
+        kept.raw_copy_file_touch(file.by_index_raw(index).ok()?, zip::DateTime::default(), Some(ENTRY_MODE)).ok()?;
+    }
+    Some(kept.finish().ok()?.into_inner())
+}
 
 /// The entry of `held`, a file this build wrote, that holds the asset `name` with the content
 /// `bytes`, to be copied as it is packed. None when `name` is no asset or `held` has other content

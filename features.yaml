@@ -9,7 +9,7 @@ features:
     priority: P1
     status: has
     paths: [crates/media/frame/**, crates/media/source/**, crates/media/sound/**, crates/media/playback/**, crates/media/videotoolbox/**, crates/media/assembly/**, crates/kition-cli/src/commands/media_native.rs, crates/media/codecs/**, crates/media/time/**, crates/media/audio-dsp/**, crates/media/dnx/**, crates/media/av1enc/**]
-    cases: [sdk.media.pipeline/offline-audio, sdk.media.pipeline/frame-conversion, sdk.media.pipeline/mix, sdk.media.pipeline/embedded, sdk.media.pipeline/finishing, sdk.media.pipeline/assembly, sdk.media.pipeline/movie-writer, sdk.media.pipeline/playback-clock, sdk.media.pipeline/presentation-clock, sdk.media.pipeline/soundtrack, sdk.media.pipeline/frame-cues, sdk.media.pipeline/roundtrip, sdk.media.pipeline/seek, sdk.media.pipeline/audio-time, sdk.media.pipeline/decode-within, sdk.media.pipeline/same-sound, regressions/issue-flac-in-a-film, regressions/issue-sound-header-claims, regressions/issue-opus-surround-order, regressions/issue-opus-webm-padding, regressions/issue-sound-sane-samples, regressions/issue-movie-cut-by-its-edit-list, regressions/issue-sound-out-of-place, regressions/issue-stills-and-recordings-as-they-are, regressions/issue-beats-between-the-kicks]
+    cases: [sdk.media.pipeline/offline-audio, sdk.media.pipeline/frame-conversion, sdk.media.pipeline/mix, sdk.media.pipeline/embedded, sdk.media.pipeline/finishing, sdk.media.pipeline/assembly, sdk.media.pipeline/movie-writer, sdk.media.pipeline/playback-clock, sdk.media.pipeline/presentation-clock, sdk.media.pipeline/soundtrack, sdk.media.pipeline/frame-cues, sdk.media.pipeline/roundtrip, sdk.media.pipeline/seek, sdk.media.pipeline/audio-time, sdk.media.pipeline/decode-within, sdk.media.pipeline/same-sound, regressions/issue-flac-in-a-film, regressions/issue-sound-header-claims, regressions/issue-opus-surround-order, regressions/issue-opus-webm-padding, regressions/issue-sound-sane-samples, regressions/issue-movie-cut-by-its-edit-list, regressions/issue-sound-out-of-place, regressions/issue-stills-and-recordings-as-they-are, regressions/issue-beats-between-the-kicks, regressions/issue-tempo-of-slow-and-fast-music, regressions/issue-beats-beside-the-kick]
     since: "2026-12-13"
   - id: sdk.media.codecs
     title: Shared bitstream readers, codecs and media containers
@@ -17,7 +17,7 @@ features:
     priority: P1
     status: has
     paths: [crates/media/**]
-    cases: [sdk.media.codecs/roundtrip, sdk.media.codecs/overflow, sdk.media.codecs/header, regressions/issue-movie-holds-the-release, regressions/issue-aac-edit-of-whole-frames, regressions/issue-matroska-ac3-duration]
+    cases: [sdk.media.codecs/roundtrip, sdk.media.codecs/overflow, sdk.media.codecs/header, regressions/issue-movie-holds-the-release, regressions/issue-aac-edit-of-whole-frames, regressions/issue-matroska-ac3-duration, regressions/issue-media-oracles-skipped-in-ci]
     since: "2026-12-13"
   - id: sdk.media.music
     title: Rendering music, notes played by instruments and recordings through a stereo mix, the same however it is asked for and on every platform
@@ -25,7 +25,7 @@ features:
     priority: P1
     status: partial
     paths: [crates/media/music/**, crates/media/music-worklet/**, crates/media/mixer/**, crates/media/synth/**, crates/media/audio-dsp/src/math.rs, crates/media/source/src/music.rs]
-    cases: [sdk.media.music/instruments, sdk.media.music/live, sdk.media.music/midi, sdk.media.music/mix, sdk.media.music/plan, sdk.media.music/render, sdk.media.music/same-everywhere, sdk.media.music/sampler, sdk.media.music/sound, sdk.media.music/takes, sdk.media.music/wav-tag, sdk.media.music/worklet, sdk.media.music/worklet-sounds, regressions/issue-live-new-strip, regressions/issue-live-stop-one-shot, regressions/issue-music-plan-memory, regressions/issue-music-forgotten-sound, regressions/issue-music-loop-seam, regressions/issue-music-edit-parameters, regressions/issue-music-export-silence, regressions/issue-sound-channels-lost]
+    cases: [sdk.media.music/instruments, sdk.media.music/live, sdk.media.music/midi, sdk.media.music/mix, sdk.media.music/plan, sdk.media.music/render, sdk.media.music/same-everywhere, sdk.media.music/sampler, sdk.media.music/sound, sdk.media.music/takes, sdk.media.music/wav-tag, sdk.media.music/worklet, sdk.media.music/worklet-sounds, regressions/issue-live-new-strip, regressions/issue-live-stop-one-shot, regressions/issue-music-plan-memory, regressions/issue-music-forgotten-sound, regressions/issue-music-loop-seam, regressions/issue-music-edit-parameters, regressions/issue-music-export-silence, regressions/issue-sound-channels-lost, regressions/issue-midi-tracks-share-a-channel]
     since: "2026-12-22"
   - id: sdk.agent.close-completion
     title: Closing commands complete without querying the closed document
@@ -2190,6 +2190,7 @@ features:
       - sdk.community.family/render-and-check
       - sdk.community.family/sdk-packages
       - sdk.community.family/kit-packages
+      - regressions/issue-kit-outside-the-family
     since: "2026-11-21"
   - id: sdk.readme.shots
     title: Kits take their README pictures with one shared runner that opens a sample in the kit's development host, writes assets/readme/<name>.png at device scale 2, retakes only the named shots, and flags pictures over 400 KB
@@ -2291,7 +2292,7 @@ features:
       - regressions/issue-kit-binary-identity
     since: "2026-11-16"
   - id: sdk.agent.version-lock-step
-    title: A kit executable of another version than its manifest is refused at start, with what to do
+    title: A kit executable of another version than its manifest is refused at start, and an older Kition than a kit works with by the kit, with what to do
     dimension: [ai, robustness]
     priority: P1
     status: has
@@ -2299,9 +2300,11 @@ features:
       - crates/kition-kits/src/manager.rs
       - crates/kition-kits/tests/version_lock.rs
       - crates/kition-kit-mock/src/kit.rs
+      - crates/kition-kit-server/src/kition_version.rs
       - docs/platform/kits/host.md
     cases:
       - regressions/issue-kit-version-lock-step
+      - regressions/issue-kit-needs-a-newer-kition
     since: "2026-11-16"
   - id: sdk.embed.open
     title: An embedded editor opens linked files and web addresses through the page (KitEmbed EM25)
@@ -3435,7 +3438,7 @@ features:
     priority: P0
     status: has
     paths: [crates/kition-container/**, docs/platform/sets/model.md]
-    cases: [sdk.file.container/layout, regressions/issue-save-packs-every-asset, regressions/issue-entry-named-like-a-folder, regressions/issue-meta-just-over-the-ratio, regressions/issue-asset-too-large-once-packed, regressions/issue-container-creator-system]
+    cases: [sdk.file.container/layout, regressions/issue-save-packs-every-asset, regressions/issue-entry-named-like-a-folder, regressions/issue-meta-just-over-the-ratio, regressions/issue-asset-too-large-once-packed, regressions/issue-container-creator-system, regressions/issue-packed-asset-packed-again, regressions/issue-saved-file-kept-in-memory]
     since: "2026-12-05"
 
   - id: sdk.links.stored-link
