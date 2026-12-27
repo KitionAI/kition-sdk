@@ -101,6 +101,15 @@ describe('the engine worker saving', () => {
     expect((await handle({ method: 'markSaved' })).value).toMatchObject({ dirty: false })
     expect(told.splice(0)).toEqual(['save', 'written'])
 
+    // A copy while the file's save has no answer yet says nothing of it: the engine would take it for the file's.
+    await handle({ method: 'save' })
+    await handle({ method: 'save', copy: true })
+    await handle({ method: 'saveWithKdmState', copy: true })
+    expect(told.splice(0)).toEqual(['save', 'save', 'save'])
+    await handle({ method: 'markSaved' })
+    await handle({ method: 'save', copy: true })
+    expect(told.splice(0)).toEqual(['written', 'save', 'dropped'])
+
     // An engine built before the call has nothing to be told.
     delete doc.saveDropped
     await handle({ method: 'save', copy: true })

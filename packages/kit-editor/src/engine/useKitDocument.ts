@@ -724,6 +724,9 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
     setDataProblem(null)
   }, [path, pendData])
 
+  // A change that waits for its fonts or files is unsaved work before the engine has it, and none once it is refused.
+  useEffect(() => doc?.onUnsaved?.(() => refresh(NOTHING)), [doc, refresh])
+
   /** The person's answer to `passwordAsked`: the file is opened with it, or the question comes back (`incorrect`). */
   const givePassword = useCallback((value: string) => {
     password.current = { value, tried: false }

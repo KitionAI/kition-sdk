@@ -343,7 +343,74 @@ describe('a worker with an engine that asks for files of its package', () => {
       expect((await Promise.all(waiting)).map(({ ok }) => ok)).toEqual([false, false])
       expect(await written()).toBe('Other text')
     }, 15_000)
+
+    // regressions/issue-change-waits-unsaved
+    it('counts as unsaved until it is made: a save without it saved not everything', async () => {
+      await opened('kit.packagedTurnsUnsaved', 'Report ')
+      const arrive = slowly()
+      const dirty = async () => ((await ask({ method: 'info' })) as { value: { dirty: boolean } }).value.dirty
+      const told = () => posted.flatMap((message) => ('unsaved' in message ? [message.unsaved] : []))
+      expect(await dirty()).toBe(false)
+      const placed = place('中', { measured: true })
+      expect(await dirty(), 'it waits').toBe(true)
+      expect(told(), 'the page hears it without asking').toEqual([true])
+      const { value: saved } = (await ask({ method: 'save' })) as { value: { bytes: ArrayBuffer; revision: number } }
+      expect(new TextDecoder().decode(saved.bytes), 'a save does not wait').toBe('Report ')
+      expect(await ask({ method: 'markSaved', revision: saved.revision })).toMatchObject({ value: { dirty: true } })
+      arrive()
+      expect((await placed).ok).toBe(true)
+      expect(told()).toHaveLength(2)
+      expect(await written()).toBe('Report 中')
+    })
+
+    it('counts no more once it is refused', async () => {
+      await opened('kit.packagedTurnsUnsavedRefused', 'Report ')
+      expect((await place('中', { measured: true })).ok).toBe(false)
+      expect(await ask({ method: 'info' })).toMatchObject({ value: { dirty: false } })
+      expect(posted.flatMap((message) => ('unsaved' in message ? [message.unsaved] : []))).toEqual([true, false])
+    })
+
+    // regressions/issue-waiting-change-other-document
+    it('is refused when another document was opened just before its turn', async () => {
+      const { manifest } = await opened('kit.packagedTurnsSwapped', 'Report ')
+      const arrive = slowly()
+      const waiting = place('中', { measured: true })
+      await ask({ method: 'info' })
+      // The next document is asked for before the font is there, and opens while the change takes its place behind it.
+      let openNext = () => {}
+      const other = `fonts/${sha256(LATIN)}.ttf`
+      slow.set(other, new Promise((resolve) => (openNext = resolve)))
+      const next = ask({ method: 'open', manifest: { ...manifest, kitId: 'kit.packagedTurnsSwappedNext' }, name: 'b.notes', bytes: new TextEncoder().encode('Other').buffer as ArrayBuffer, lent: null, resources: SHARED })
+      arrive()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      openNext()
+      expect((await next).ok).toBe(true)
+      expect(await waiting).toMatchObject({ ok: false, error: expect.stringContaining('closed') })
+      expect(await written(), 'the next document is as its file').toBe('Other')
+    })
   })
+
+  // regressions/issue-host-fonts-unanswered
+  it('goes on without a font of the host when the host does not answer', async () => {
+    const manifest: KitModuleManifest = { kitId: 'kit.lentUnanswered', base, module: 'lent_fonts_engine', documentClass: 'FontedDocument', runtime: 'ts-worker' }
+    await import('./kitEngine.worker')
+    const asked = () => posted.flatMap((message) => ('lendFonts' in message ? [(message.lendFonts as { fontFamilies: unknown }).fontFamilies] : []))
+    expect((await ask({ method: 'open', manifest, name: 'a.notes', bytes: new TextEncoder().encode('Carlito').buffer as ArrayBuffer, lent: null, lendsFonts: true })).ok).toBe(true)
+    const one = ask({ method: 'execute', command: 'text.insert', params: { fontFamily: 'Song' }, ...AGENT })
+    const behind = ask({ method: 'execute', command: 'text.insert', params: {}, ...AGENT })
+    expect((await Promise.all([one, behind])).map(({ ok }) => ok), 'the command and what is behind it').toEqual([true, true])
+    expect(asked()).toContainEqual([{ fontFamily: 'Song' }])
+    // Its answers come after all: they are taken, and nothing waits for them any more.
+    const answered = new Set<unknown>()
+    await vi.waitFor(() => {
+      const open = posted.flatMap((message) => ('lendFonts' in message ? [(message.lendFonts as { id: number }).id] : [])).filter((id) => !answered.has(id))
+      for (const id of open) {
+        answered.add(id)
+        self.onmessage!.call(self, new MessageEvent('message', { data: { lentFonts: { id, faces: [] } } }))
+      }
+      expect(open).toEqual([])
+    })
+  }, 15_000)
 
   it('does not open an import it cannot measure', async () => {
     const { files, answer } = await opened('kit.packagedImport', '中文', 'a.svg')
@@ -429,6 +496,29 @@ describe('KitEngine and files that came', () => {
     worker!.say({ resourcesCame: true })
     await new Promise((resolve) => setTimeout(resolve, 5))
     expect(heard).toEqual([2, 2])
+    engine.dispose()
+  })
+
+  // regressions/issue-change-waits-unsaved
+  it('is unsaved from when a change waits, and tells its listeners without being asked', async () => {
+    let worker: { onmessage: ((event: MessageEvent) => void) | null } | null = null
+    vi.stubGlobal('Worker', class {
+      onmessage: ((event: MessageEvent) => void) | null = null
+      constructor() {
+        worker = this
+      }
+      postMessage({ id }: { id: number }) {
+        const value = { width: 1, height: 1, revision: 0, dirty: false, canUndo: false, canRedo: false, inspected: {} }
+        queueMicrotask(() => this.onmessage?.({ data: { id, ok: true, value } } as MessageEvent))
+      }
+      terminate() {}
+    })
+    const engine = await KitEngine.open({ kitId: 'kit.fonts', module: 'package_resources_engine', documentClass: 'PackagedDocument' }, 'a.notes', new ArrayBuffer(1))
+    const heard: boolean[] = []
+    engine.onUnsaved(() => heard.push(engine.info.dirty))
+    worker!.onmessage!({ data: { unsaved: true } } as MessageEvent)
+    worker!.onmessage!({ data: { unsaved: false } } as MessageEvent)
+    expect(heard).toEqual([true, false])
     engine.dispose()
   })
 

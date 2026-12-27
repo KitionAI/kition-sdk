@@ -469,8 +469,8 @@ export function openKitModuleDocument(module: KitModuleExports, manifest: KitMod
   return documentClass.open!(name, bytes)
 }
 
-/** Reopen the current KDM state for a premise plan when the live session cannot fork with its undo history. */
-export function forkKitModuleKdmState(module: KitModuleExports, manifest: KitModuleManifest, name: string, source: KitModuleDocument) {
+/** Reopen the current KDM state for a premise plan when the live session cannot fork with its undo history; `copied` hears that the document gave its bytes for it. */
+export function forkKitModuleKdmState(module: KitModuleExports, manifest: KitModuleManifest, name: string, source: KitModuleDocument, copied: () => void = () => source.saveDropped?.()) {
   const documentClass = documentClassOf(module, manifest)
   if (!documentClass.openWithKdmState || !source.snapshot || !source.version) throw new Error('the kit cannot reopen its KDM state for premise planning')
   const before = source.version()
@@ -498,7 +498,7 @@ export function forkKitModuleKdmState(module: KitModuleExports, manifest: KitMod
   } catch {
     // Some engines require the original file as well. Verify that path identically.
     const bytes = source.save(name)
-    source.saveDropped?.()
+    copied()
     scratch = reopen(bytes)
   }
   try {

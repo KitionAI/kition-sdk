@@ -44,17 +44,19 @@ The engine contract is specified member by member in
   the host wrote the bytes. When they did not reach the document's file (a
   write that failed, a copy for a template or a draft), the host calls
   `saveDropped` once instead, for an engine that has it, and the document is
-  as unsaved as before. Neither is called for bytes that were written while
-  the document changed. `save` changes nothing in the document. The
-  document has unsaved changes while it is not what was last marked saved: an
-  undo back to that leaves none, although it moves the revision, and the next
-  change leaves some again. Kition takes a failed agent call back by undo and
-  sees by this that nothing of it stays (KHP A53); otherwise it reads the file
-  again, and the undo steps of the agent's earlier calls are lost.
+  as unsaved as before. A copy made while a save of the file has no answer
+  yet is told nothing of: the engine would take it for that save. Neither is
+  called for bytes that were written while the document changed. `save`
+  changes nothing in the document. The document has unsaved changes while it
+  is not what was last marked saved: an undo back to that leaves none,
+  although it moves the revision, and the next change leaves some again.
+  Kition takes a failed agent call back by undo and sees by this that
+  nothing of it stays (KHP A53); otherwise it reads the file again, and the
+  undo steps of the agent's earlier calls are lost.
   `kition_headless::agent_ready::check` runs this for every kit. A kit whose
   file holds its KDM document writes `content_snapshot()` there (data model
-  7.3), which depends on the state alone: a document saved again unchanged is
-  the same bytes.
+  7.3), which depends on the state alone: a document saved again unchanged
+  is the same bytes.
 - **E5** Files a document refers to (media, linked images, fonts) MUST be
   read only through `kition_kit::host` (lent files), in ranges for large
   files. An engine MUST NOT read the filesystem or network directly.
@@ -153,7 +155,8 @@ The engine contract is specified member by member in
   it lends, before the next request runs. Before a command, the commands of a
   batch or the steps of a plan run, they do the same with `command_fonts`; a
   batch with operations that are no command is asked about as `model.batch`,
-  its request being the parameters.
+  its request being the parameters. A host that does not answer in its time
+  counts as one that lends nothing, so what waits runs.
   kition-headless passes the list before it asks for the first family, the
   page with it: an engine that picks its stand-ins among the families the host
   has MAY answer nothing until it got the list, and is asked again then. What a

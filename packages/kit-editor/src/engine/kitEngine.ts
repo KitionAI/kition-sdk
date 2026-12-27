@@ -190,7 +190,8 @@ export type KitEngineResponse =
  * that the engine has something new to draw or play with, fonts the host lent (engine contract E9b) or
  * files of its package (E9c); `background`, the files of its package being read in the background;
  * `missing`, those what it shows needs and that cannot be had for now, each with why; `held`, how
- * many requests wait for such files; and `stopped`, that the engine trapped, with why: it answers no
+ * many requests wait for such files; `unsaved`, that a change waits for fonts or files (the document is
+ * unsaved as long), or that none does any more, with whether anything is left to save; and `stopped`, that the engine trapped, with why: it answers no
  * request any more (`engineStopped.ts`).
  */
 export type KitEngineEvent =
@@ -199,6 +200,7 @@ export type KitEngineEvent =
   | { background: KitBackgroundResources }
   | { missing: KitMissingResource[] }
   | { held: number }
+  | { unsaved: boolean }
   | { stopped: string }
 
 /**
@@ -247,6 +249,7 @@ export class KitEngine {
   private failure: Error | null = null
   private readonly resourceListeners = new Set<() => void>()
   private readonly stopListeners = new Set<() => void>()
+  private readonly unsavedListeners = new Set<() => void>()
   /** The engine trapped: it answers nothing more, and the document is opened again from its file; `onStop` tells. */
   stopped = false
   /** The files of the kit's package being read in the background; `onResources` tells when it changes. */
@@ -358,6 +361,11 @@ export class KitEngine {
     if ('held' in response) {
       this.held = { ...this.held, waiting: response.held }
       return this.tellResources()
+    }
+    if ('unsaved' in response) {
+      this.info = { ...this.info, dirty: response.unsaved }
+      for (const listener of [...this.unsavedListeners]) listener()
+      return
     }
     if ('resourcesCame' in response) {
       // The engine lays out with the new faces: what it measures and draws may have changed.
@@ -704,6 +712,12 @@ export class KitEngine {
   onResources(listener: () => void): () => void {
     this.resourceListeners.add(listener)
     return () => this.resourceListeners.delete(listener)
+  }
+
+  /** Calls `listener` when a change began to wait for fonts or files, or none does any more: `info.dirty` says what that leaves to save. Answers how to stop hearing it. */
+  onUnsaved(listener: () => void): () => void {
+    this.unsavedListeners.add(listener)
+    return () => this.unsavedListeners.delete(listener)
   }
 
   /** Calls `listener` when the engine stopped (`stopped`). Answers how to stop hearing it. */

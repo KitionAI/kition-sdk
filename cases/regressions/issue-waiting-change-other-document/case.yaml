@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-waiting-change-other-document
+feature: sdk.resources.shared
+intent: >-
+  A change that waited for a font, or for its turn, could run on the document opened after its own. It asks
+  again, when its turn has come, whether its document is still the open one.
+layer: gate
+source: { kind: issue, from: "a review of the changes for the next release", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/packageResources.test.ts, -t, "is refused when another document was opened just before its turn"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60

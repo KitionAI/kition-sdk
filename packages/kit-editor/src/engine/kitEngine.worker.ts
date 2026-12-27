@@ -28,12 +28,24 @@ let resources: PackageResources | null = null
 /** The page's answers to `lendFonts` events, by id. */
 const fontAnswers = new Map<number, (answer: Awaited<ReturnType<KitFontAsk>>) => void>()
 let nextFontAsk = 1
+/**
+ * How long the page has to answer a `lendFonts` event (no request waits that long, `FONTS_WAIT_MS`): a host
+ * that has not by then counts as one that failed, and is asked again the next time (`LentFonts`).
+ */
+const FONTS_ASK_MS = 60_000
 /** Asks the page, which asks the host (`host/listFonts`, `host/matchFonts`); outside a worker there is no page. */
 const askPage: KitFontAsk = (request) => {
   if (typeof self === 'undefined' || typeof self.postMessage !== 'function' || typeof window !== 'undefined') return Promise.resolve({ faces: [] })
   const id = nextFontAsk++
   return new Promise((resolve) => {
-    fontAnswers.set(id, resolve)
+    const answered = (answer: Awaited<ReturnType<KitFontAsk>>) => {
+      clearTimeout(late)
+      // One that comes later is nobody's.
+      fontAnswers.delete(id)
+      resolve(answer)
+    }
+    const late = setTimeout(answered, FONTS_ASK_MS, { faces: [], failed: true })
+    fontAnswers.set(id, answered)
     post({ lendFonts: { id, ...request } })
   })
 }
@@ -361,7 +373,8 @@ export async function beforeRequest(request: KitEngineRequest, waited = false) {
   // may take long, or not come at all. A person's typing goes on with the nearest font and is laid out
   // again; whatever may not be made so waits by itself (`answer`), not everyone behind it.
   if (settling) await fontsSoon(settling)
-  await lendFonts(() => uses)
+  // A host that does not answer holds nobody up for longer than opening a document: its fonts are drawn with when they come.
+  await within(lendFonts(() => uses), FONTS_WAIT_MS)
   await fontsSoon(settleFonts(false))
 }
 
@@ -468,7 +481,7 @@ function hasTemplateStatics(sdk: Awaited<ReturnType<typeof loadKitModule>>, mani
 type PremisePlan = { doc: KitModuleDocument; step: number; beforeState: unknown; before: Uint8Array; changes: unknown; refs: Record<string, unknown>; operations: number; bytes: number }
 const premisePlans = new Map<string, PremisePlan>()
 let nextPremisePlan = 0
-let reopenForPlan: ((source: KitModuleDocument) => KitModuleDocument) | undefined
+let reopenForPlan: ((source: KitModuleDocument, copied: () => void) => KitModuleDocument) | undefined
 /**
  * Live editing's blob cursor: the KDM state version whose blobs every receiver already holds (the
  * version live editing started at, then the version of each batch the host accepted), or `null`
@@ -531,7 +544,7 @@ export async function premisePlan(params: Record<string, unknown>, source?: KitM
         scratch = open.forkForPremises()
       } catch (error) {
         if (open !== doc || !reopenForPlan) throw error
-        scratch = reopenForPlan(open)
+        scratch = reopenForPlan(open, () => gaveBytes(open, true))
       }
       try {
         const beforeState = JSON.parse(open.editorState?.() ?? 'null') as unknown
@@ -791,8 +804,11 @@ let infoSent: KitEngineInfo | null = null
  */
 let fileMovedOn = false
 
-/** Whether something is left to save. A viewer has nothing: room imports make the engine unsaved, but not the viewer's edits. */
-const unsaved = (open: KitModuleDocument) => !readOnly && (open.dirty || fileMovedOn)
+/**
+ * Whether something is left to save: a change that still waits for its fonts or files (`turns`) too, which
+ * no save holds yet. A viewer has nothing: room imports make the engine unsaved, but not the viewer's edits.
+ */
+const unsaved = (open: KitModuleDocument) => !readOnly && (open.dirty || fileMovedOn || changeWaits(open))
 
 /** What `info` depends on that can change: the size, revision, saved state, KDM state, history, and schema versions. */
 function infoKey(open: KitModuleDocument) {
@@ -1265,6 +1281,18 @@ function closedResult(value: unknown): boolean {
   } catch { return false }
 }
 
+/**
+ * The document whose bytes went out for its file, until the page says what became of them (`markSaved`,
+ * `saveDropped`). A copy taken meanwhile tells the engine nothing: what it said would be about the file's.
+ */
+let unanswered: KitModuleDocument | null = null
+
+/** `open` gave its bytes: for its file, or as a copy, which never reaches the file (engine contract E4). */
+function gaveBytes(open: KitModuleDocument, copy: boolean) {
+  if (!copy) unanswered = open
+  else if (unanswered !== open) open.saveDropped?.()
+}
+
 function finishClosed(open: KitModuleDocument, result: unknown) {
   open.free()
   doc = null
@@ -1457,7 +1485,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     case 'save': {
       const open = opened()
       const bytes = open.save(docName)
-      if (request.copy) open.saveDropped?.()
+      gaveBytes(open, request.copy === true)
       return { value: { bytes: bytes.buffer, revision: Number(open.revision) }, transfer: [bytes.buffer] }
     }
     case 'invoke': {
@@ -1490,6 +1518,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     case 'markSaved': {
       if (readOnly) throw new ReadOnlyError('markSaved')
       const open = opened()
+      unanswered = null
       // Bytes taken at an earlier revision do not hold what changed since: that stays unsaved.
       fileMovedOn = request.revision != null && Number(open.revision) !== request.revision
       if (!fileMovedOn) open.markSaved()
@@ -1497,6 +1526,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     }
     case 'saveDropped': {
       const open = opened()
+      unanswered = null
       open.saveDropped?.()
       return { value: sent(info(open)) }
     }
@@ -1505,7 +1535,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       // The file's bytes, then the store's snapshot, its blobs and the version it holds, all in this
       // one step: a checkpoint keeps exactly the saved state (UI-R6), never a later one.
       const bytes = open.save(docName)
-      if (request.copy) open.saveDropped?.()
+      gaveBytes(open, request.copy === true)
       let kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; version: ArrayBuffer; comments?: KitionComments | null } | null = null
       let kdmStateError: string | undefined
       if (keepsKdmState(open)) {
@@ -1719,7 +1749,6 @@ self.onmessage = (event: MessageEvent<{ id: number; request: KitEngineRequest } 
   if ('lentFonts' in event.data) {
     const { id, ...answer } = event.data.lentFonts
     fontAnswers.get(id)?.({ fontFamilies: answer.fontFamilies, faces: answer.faces ?? [], failed: answer.failed })
-    fontAnswers.delete(id)
     return
   }
   const { id, request } = event.data
@@ -1749,6 +1778,19 @@ function takesTurns(request: KitEngineRequest): boolean {
  */
 const turns = new Map<number, { open: KitModuleDocument | null; another: boolean; go: (() => void) | null }>()
 
+/** Whether a change of `open` waits. */
+const changeWaits = (open: KitModuleDocument) => [...turns.values()].some((turn) => turn.open === open)
+
+/** Whether the page knows of a change that waits. */
+let toldWaiting = false
+/** Tells the page when the first change waits, and when the last one was made or refused: the document is unsaved from then on, or may be saved again. */
+function tellWaiting() {
+  const waiting = doc !== null && changeWaits(doc)
+  if (waiting === toldWaiting) return
+  toldWaiting = waiting
+  if (doc) post({ unsaved: unsaved(doc) })
+}
+
 /** Whether a change of the open document that came before this request still waits. */
 function isBehind(id: number, another: boolean): boolean {
   return [...turns].some(([earlier, turn]) => earlier < id && turn.open === doc && (another || !turn.another))
@@ -1757,6 +1799,7 @@ function isBehind(id: number, another: boolean): boolean {
 /** The request no longer holds up what came after it: that goes on, in its order. */
 function turnOver(id: number) {
   if (!turns.delete(id)) return
+  tellWaiting()
   for (const [later, turn] of [...turns].sort(([one], [other]) => one - other)) {
     if (!turn.go || isBehind(later, turn.another)) continue
     const { go } = turn
@@ -1767,18 +1810,22 @@ function turnOver(id: number) {
 
 /** Has the request wait by itself for fonts or files; the changes behind it wait too when it is one. */
 function waits(id: number, request: KitEngineRequest) {
-  if (takesTurns(request) && !changesNothing(request)) turns.set(id, { open: doc, another: byAnother(request), go: null })
-  else turnOver(id)
+  if (!takesTurns(request) || changesNothing(request)) return turnOver(id)
+  turns.set(id, { open: doc, another: byAnother(request), go: null })
+  tellWaiting()
 }
 
-/** Answers one request of the page, and what follows it, before the worker takes its next one. */
-async function answer(id: number, request: KitEngineRequest, tries = 0, waited = false) {
+/**
+ * Answers one request of the page, and what follows it, before the worker takes its next one. One that
+ * waited acts on the document it was asked of (`asked`), or not at all: another may be open by its turn.
+ */
+async function answer(id: number, request: KitEngineRequest, tries = 0, waited = false, asked?: KitModuleDocument | null) {
   // The page answered what waits itself when it heard that the engine stopped.
   if (stopped) return
+  if (asked !== undefined && doc !== asked) return refuse(id, new Error('the document was closed'))
   const open = doc
   const again = (withFonts: boolean) => () => {
-    if (doc !== open) return refuse(id, new Error('the document was closed'))
-    queue = queue.then(() => answer(id, request, tries, withFonts))
+    queue = queue.then(() => answer(id, request, tries, withFonts, open))
   }
   if (takesTurns(request) && isBehind(id, byAnother(request))) {
     return void turns.set(id, { open, another: byAnother(request), go: again(waited) })
@@ -1787,7 +1834,8 @@ async function answer(id: number, request: KitEngineRequest, tries = 0, waited =
   // It waits by itself: an agent that reads the document must not hold up who goes on typing.
   if (fonts) {
     waits(id, request)
-    return void fonts.then(again(true))
+    // Also when they do not come: what waits behind it goes on.
+    return void fonts.then(again(true), again(true))
   }
   try {
     // The fonts the host lends for what the request's commands draw or write (E9b).
@@ -1813,6 +1861,7 @@ let held = 0
 
 /** Answers a request once its files are there; what draws, reads or saves the document goes on meanwhile. */
 async function waitThenAnswer(id: number, request: KitEngineRequest, tries: number) {
+  const open = doc
   waits(id, request)
   post({ held: ++held })
   try {
@@ -1822,7 +1871,7 @@ async function waitThenAnswer(id: number, request: KitEngineRequest, tries: numb
   } finally {
     post({ held: --held })
   }
-  queue = queue.then(() => answer(id, request, tries))
+  queue = queue.then(() => answer(id, request, tries, false, open))
 }
 
 /** Answers a request with why it was not done. */

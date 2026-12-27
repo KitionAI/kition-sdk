@@ -11,6 +11,7 @@ source: { kind: issue, from: "a review of Kition Motion and Kition Film", licens
 input: []
 steps:
   - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/saveOrder.test.tsx, packages/kit-editor/src/engine/kitEngine.save.test.ts, -t, "did not reach the file"] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/createKitFile.test.ts] }
   - cargo-test: { package: kition-headless, filter: tests::a_prepared_save_that_does_not_reach_the_file_is_told_once }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }

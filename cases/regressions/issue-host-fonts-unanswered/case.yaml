@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-host-fonts-unanswered
+feature: sdk.resources.shared
+intent: >-
+  A host that never answered a request for a font held the change that needed it, and every change after it,
+  for good. The request has a time limit, and a font that fails is as good as one that is not there: the
+  turn ends either way.
+layer: gate
+source: { kind: issue, from: "a review of the changes for the next release", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/packageResources.test.ts, -t, "goes on without a font of the host when the host does not answer"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60
