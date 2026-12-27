@@ -720,7 +720,7 @@ fn alone(x: &[f32], at: i64, period: f64, hop: usize) -> Option<i64> {
     let hops: Vec<f64> = (0..4 * quarter).map(|k| (0..hop).map(|i| sample(first + k * hop + i).powi(2)).sum()).collect();
     let quarter = quarter as usize;
     let near = quarter..2 * quarter + 2;
-    let loudest = near.max_by(|&a, &b| hops[a].total_cmp(&hops[b]))?;
+    let loudest = near.max_by(|&a, &b| hops[a].total_cmp(&hops[b])).filter(|&k| hops[k] > 0.0)?;
     let quiet = |k: &usize| hops[*k] <= ALONE * hops[loudest];
     let before = (0..loudest).rev().find(quiet)?;
     let after = (loudest..hops.len()).find(quiet)?;
@@ -732,17 +732,12 @@ fn alone(x: &[f32], at: i64, period: f64, hop: usize) -> Option<i64> {
     if stands { (from..from + 2 * hop).find(|&i| loud(i)) } else { None }
 }
 
-/// Where the short sounds at `attacks` start, when they are such, standing alone: the loudest onset of a beep
-/// that is cut off can be its end, where nothing starts.
+/// `attacks` with each short sound that stands alone at its start, when nearly every one is such a sound: the
+/// loudest onset of a beep that is cut off can be its end, where nothing starts.
 fn starts_of_short_sounds(x: &[f32], attacks: &[i64], period: f64, hop: usize) -> Option<Vec<i64>> {
     let starts: Vec<Option<i64>> = attacks.iter().map(|&at| alone(x, at, period, hop)).collect();
-    let mut late: Vec<i64> = attacks.iter().zip(&starts).filter_map(|(&at, start)| Some(at - (*start)?)).collect();
-    if late.is_empty() || 4 * late.len() < 3 * attacks.len() {
-        return None;
-    }
-    late.sort_unstable();
-    let late = late[late.len() / 2];
-    Some(attacks.iter().zip(starts).map(|(&at, start)| start.unwrap_or(at - late)).collect())
+    let found = starts.iter().flatten().count();
+    (found > 0 && 4 * found >= 3 * attacks.len()).then(|| attacks.iter().zip(starts).map(|(&at, start)| start.unwrap_or(at)).collect())
 }
 
 /// Where the lows start halfway between `frames` and hardly on them, when they do in nearly every interval
@@ -1598,6 +1593,21 @@ mod tests {
                 assert!((second - second.round()).abs() < 0.015, "{long} s at {sr}: a beat at {second} s");
             }
             assert!(analyze(&[&beeps], sr).is_ok(), "{long} s at {sr}");
+        }
+    }
+
+    /// One of the beeps held longer keeps its place among the others.
+    #[test]
+    fn a_longer_beep_leaves_the_beats_where_they_are() {
+        let sr = 48_000;
+        let long = |second: f64| if second == 3.0 { 0.35 } else { 1.0 / 24.0 };
+        let beeps: Vec<f32> = (0..sr as usize * 30)
+            .map(|i| i as f64 / sr as f64)
+            .map(|t| if t.fract() < long(t.floor()) { 0.1 * (std::f64::consts::TAU * 1000.0 * t).sin() as f32 } else { 0.0 })
+            .collect();
+        for beat in detect(&[&beeps], sr).unwrap().beats {
+            let second = beat as f64 / f64::from(sr);
+            assert!((second - second.round()).abs() < 0.015, "a beat at {second} s");
         }
     }
 
