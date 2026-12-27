@@ -241,6 +241,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `resources/` the kits share. They told an integrator to unpack the npm package, which has none.
 - Following the `more` hints on a long page now stops at the end of that page. A later
   hint used to extend the request to the end of the document.
+- `template.instantiate`, and so `<prefix>_create` with `from`, refuses with `template_unsupported` a new file
+  named as another of the kit's formats than the one it is written in, and writes nothing. It wrote the source's
+  bytes under that name: an OpenDocument package as `.xlsx`, HTML text as `.docx`.
+- `<prefix>_export` passes on the `warnings` a kit's export command answers, what the file does not hold, in the
+  answer and its text. Only `note` was passed on, so a Lottie export from Kition Motion dropped an expression
+  without a word.
 
 ## 0.2.2026122615
 
@@ -274,9 +280,6 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   The absolute path of a file in the workspace is taken; it was refused once the file existed.
 - `drawing.format` with `picture.description` on an object that is no picture says what the object is and how to find
   the kit's command for its alternative text; it said only that the object is not a picture.
-- `template.instantiate`, and so `<prefix>_create` with `from`, refuses with `template_unsupported` a new file
-  named as another of the kit's formats than the one it is written in, and writes nothing. It wrote the source's
-  bytes under that name: an OpenDocument package as `.xlsx`, HTML text as `.docx`.
 - `kition kit list` shows `-`, not `none`, under `EDITOR` for a kit that is not installed (`--json`:
   `editor.available` is `null`), and with no kit installed it says that Kition Desktop's own kits are not
   listed.

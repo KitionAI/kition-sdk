@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-export-warnings-dropped
+feature: sdk.agent.export-outputs
+intent: >-
+  The `warnings` a kit's export command answers, what the file it made does not hold, reach the
+  agent, in the answer and its text. An export that loses something does not read like one that
+  lost nothing.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "a Lottie export of a layer with a wiggle expression on its rotation wrote a fixed rotation and answered only that it exported", license: owned }
+input: []
+steps:
+  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, export_warnings] }
+expected:
+  - { actual: out:exec, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 900
