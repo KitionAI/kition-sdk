@@ -237,6 +237,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   embed do not co-edit; KHP is how an agent uses a kit.
 - The pages on hosting a kit say how to get its fonts: `kition kit export` writes the editor and, beside it, the
   `resources/` the kits share. They told an integrator to unpack the npm package, which has none.
+- Following the `more` hints on a long page now stops at the end of that page. A later
+  hint used to extend the request to the end of the document.
 
 ## 0.2.2026122615
 

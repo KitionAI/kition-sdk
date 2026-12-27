@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-inspect-page-continuation
+feature: sdk.agent.whole-read
+intent: >-
+  Following the continuation of a long page stops at that page's last paragraph.
+  An explicit paragraph range that fits has no continuation, and an open-ended
+  read still points to the rest of the document.
+layer: gate
+dimension: ai
+source: { kind: synthetic, from: "A long page between two short pages", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: inspect_continuations_respect_the_requested_end }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+since: "2026-12-26"
