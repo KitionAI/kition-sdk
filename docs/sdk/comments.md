@@ -445,8 +445,10 @@ page?, quote?, label?, time?, node? }`. It names `ids` (objects of the document)
 - **Show `label` and `quote` to people.** `label` names the place ("B4", "Slide 3"); `quote` is the
   text the thread is on. They are plain text, at most 500 UTF-16 code units each.
 - `area`, `time` and `node` are `since 0.2.6`: a rectangle in the units of `point` (a selection in an
-  image), a time on a composition or sequence in ticks (254,016,000,000 a second), and a node of a
-  kit's own tree by its number (a layer in a design). A kit uses the members its documents have.
+  image), a time on a composition or sequence, and a node of a kit's own tree by its number (a layer
+  in a design). A kit uses the members its documents have. A time is stored in ticks (254,016,000,000
+  a second), and your page reads it so, in `comment.list`, in the events and in the comments part. An
+  agent's tools write and read it in seconds (`1.5`); they convert it.
 - An anchor's place can disappear (the text it was on was deleted). The thread stays; `comment.list`
   of some kits marks it `orphaned: true`, and `comment.goto` refuses it (`not-found`). In the events
   an anchor that names nothing is `null`.
@@ -537,7 +539,8 @@ With `origin: 'system'` it is no undo step at all.
 ```ts
 const { result } = await editor.commands.run('comment.list', { resolved: false })
 // The one form is { threads }; the packages of Doc, Sheet and Slide still answer the bare list.
-const threads = (Array.isArray(result) ? result : ((result as { threads?: unknown[] } | null)?.threads ?? [])) as Array<{ id: string }>
+const threads = (Array.isArray(result) ? result : (result as { threads?: unknown } | null)?.threads) as Array<{ id: string }> | undefined
+if (!Array.isArray(threads)) throw new Error(`comment.list answered no threads: ${JSON.stringify(result)}`)
 if (threads.length) await editor.commands.run('comment.reply', { id: threads[0].id, body: 'Approved by legal.' })
 ```
 
@@ -555,7 +558,7 @@ way.
 
 | Code | When |
 | --- | --- |
-| `invalid-params` | `id` missing, or not a thread's (`thread:…`) or comment's (`comment:…`) id where one is expected; `anchor` missing; a parameter the command does not take (the message names the ones it takes); `body` empty or longer than 10,000 characters; `name` longer than 200; an `author` or a `name` other than the caller's own given by an agent or by `editor.commands.run` (the editor's own person may name one), or `created` given by an agent or not ISO 8601 UTC; an anchor not in the kit's form (the message gives the form); a change of someone else's comment that the [permission rule](#permissions) does not allow (`… only its author …`); `mentions` outside the body, inside a character, overlapping, or not covering `@` and the name, or given to a kit whose `Comment` does not declare them |
+| `invalid-params` | `id` missing, or not a thread's (`thread:…`) or comment's (`comment:…`) id where one is expected; `anchor` missing; a parameter the command does not take (the message names the ones it takes); `body` empty or longer than 10,000 characters; `name` longer than 200; an `author`, a `name` or a `created` given by an agent, by a host's step or by `editor.commands.run`, whatever its value, the caller's own name included (only the editor's own person gives one), or a `created` that is not ISO 8601 UTC; an anchor not in the kit's form (the message gives the form); a change of someone else's comment that the [permission rule](#permissions) does not allow (`… only its author …`); `mentions` outside the body, inside a character, overlapping, or not covering `@` and the name, or given to a kit whose `Comment` does not declare them |
 | `not-found` | no thread or comment with that id ("`comment.list` gives the ids"); an anchor naming an object or page the document does not have; `comment.goto` of a thread whose place is gone; (experimental) a quoted text the document does not have, with nearby text of the document when there is some |
 | `invalid-value` | (experimental) a quoted text found in several places and not told apart, with up to ten of the places; an `occurrence` past the last |
 | `read-only` | a person in `comment` mode ran a command that changes more than comments; a person in `view` mode changed anything; your agent in the open editor wrote anything in `comment` or `view` mode |
@@ -624,7 +627,7 @@ with 0.2.
 | `quote` | `string` | The text it is on, at most 500 UTF-16 code units | 0.2.0 |
 | `label` | `string` | A short name of the place, at most 500 UTF-16 code units | 0.2.0 |
 | `area` | `{ x, y, width, height }` | A rectangle in the units of `point` | 0.2.6 |
-| `time` | integer | A time in ticks | 0.2.6 |
+| `time` | integer | A time in ticks (an agent's tools give seconds) | 0.2.6 |
 | `node` | integer | A node of the kit's own tree | 0.2.6 |
 
 ### What you implement (`identity`, `services`)

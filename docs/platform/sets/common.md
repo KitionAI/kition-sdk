@@ -67,7 +67,9 @@ Two principles follow.
 ```
 
   A rule is not skipped silently: a rule that is neither met nor listed fails
-  the check. CM-T5 to CM-T8 are warnings for now (section 7).
+  the check. CM-T5 to CM-T8 are warnings for now (section 7). CM-C2a cannot
+  be listed, and `CM-C` does not cover it: what an agent may do with other
+  people's comments is the same in every kit.
 - **CM3** A kit MUST NOT provide an action of this set through another
   command id, another component, or a second entry that behaves differently.
   No aliases of the ids replaced by this set are kept.
@@ -90,10 +92,10 @@ the function.
 | `comment.list` | Lists threads with their comments and anchors; the editor shows its comments button when the engine has it | `resolved`, `author`, one filter by the kit's own kind of place (CM-C2a) | Kits with comments |
 | `comment.add` | Starts a thread at `anchor` | `anchor` and `body` (both required), `mentions`; the host's own person also `name`, `author` and `created` (CM-C5) | Kits with comments |
 | `comment.reply` | Adds a comment to a thread | `id` (the thread), `body`, `mentions`; the host's own person also `name`, `author` and `created` | Kits with comments |
-| `comment.edit` | Changes a comment's text and mentions | `id` (the comment), `body`, `mentions` | Kits with comments |
+| `comment.edit` | Changes a comment's text and mentions | `id` (the comment), `body`, `mentions`; the host's own person also `author`, who acts | Kits with comments |
 | `comment.resolve` | Resolves or reopens a thread | `id` (the thread), `resolved` (default `true`) | Kits with comments |
-| `comment.move` | Gives a thread another anchor | `id` (the thread), `anchor` | Kits with comments |
-| `comment.delete` | Deletes one comment (`id` a comment), or a whole thread (`id` a thread) | `id` | Kits with comments |
+| `comment.move` | Gives a thread another anchor | `id` (the thread), `anchor`; the host's own person also `author`, who acts | Kits with comments |
+| `comment.delete` | Deletes one comment (`id` a comment), or a whole thread (`id` a thread) | `id`; the host's own person also `author`, who acts | Kits with comments |
 | `comment.goto`, `comment.next`, `comment.previous` | Shows a thread's anchor and selects the thread | `id` | Kits with comments |
 | `view.comments` | Shows or hides the comments panel. The editor frame holds the panel and toggles it; an engine MAY have the command, and then answers it for agents | `value` | Kits with comments (MAY) |
 | `view.zoomIn`, `view.zoomOut`, `view.zoomToFit`, `view.zoomToActual`, `view.zoom` | Zoom | `view.zoom`: `zoom`, a ratio (1 = 100%; the zoom control shows a person the percentage) | Kits with a zoomable view |
@@ -287,8 +289,9 @@ and reads `time` in seconds, as every time.
   its `quote` and `label`, and `orphaned: true`; it is not deleted with the content.
 - **CM-C5** The author of a comment is the identity the host gives (CM-H3): the caller's
   principal, and the time is when it is written (`SOURCE_DATE_EPOCH` when the host sets it). Only
-  the host's own person gives `author`, `name` and `created`; an agent's are refused (Kition's agent
-  tools close the three for every kit), and its comment carries its own name.
+  the host's own person gives `author`, `name` and `created`; an agent's and a host step's are
+  refused whatever the value, their own name and `null` too (Kition's agent tools close the three
+  for every kit), and an agent's comment carries its own name.
   A kit has no author name of its own and no preference for one: a comment
   written by a call that names no author (an agent's, a script's) takes the
   host's identity when the call carries one, and otherwise an empty name,
@@ -655,7 +658,9 @@ A kit conforms to `KitCommon 1.0` when:
 4. For each format, `file.export` called headless with the dialog's values
    writes the bytes the editor wrote.
 5. For a kit with comments, `kition_headless::comments_ready::check` passes in
-   the kit's own tests (CM-C2a).
+   the kit's own tests (CM-C2a). `check-common.mjs` looks for the call in the
+   kit's Rust sources: whose words a command changes, and what a save keeps,
+   no catalogue says.
 
 ## 10. Document properties (CM-P)
 
@@ -701,9 +706,12 @@ for a person) in every kit:
 - `anchor`, `body` and `id` are required; the others may be left out. A thread's id is
   `thread:<identity>` and a comment's `comment:<identity>` (the object's id in the KDM state), in
   `comment.list`, in every parameter and in every answer.
-- `comment.add` and `comment.move` name their place in `anchor`. Without one they are refused, and
-  the refusal says the forms the kit takes. The selection is never used: it is the person's, who
-  may change it while the agent works.
+- `comment.add` and `comment.move` name their place in `anchor`. Without one (left out, `null` or
+  `{}`) they are refused, and the refusal says the forms the kit takes. The selection is never used:
+  it is the person's, who may change it while the agent works.
+- Where a place holds one thread only (a cell of a format that keeps one), a second `comment.add`
+  there is refused (`invalid-params`), and the refusal gives the thread's id and `comment.reply`.
+  The words do not go into the thread that is there: its author has not been asked.
 - `comment.delete` with a comment's id deletes that comment alone, the thread's first one too: the
   other comments stay. A thread goes with its last comment, or whole by its own id.
 - `comment.list`'s `resolved` keeps the threads that are resolved (`true`) or open (`false`), and
@@ -713,9 +721,13 @@ for a person) in every kit:
   empty object, not `null` and not `{ ok: true }`.
 - A parameter the table does not have is refused (`invalid-params`), and the refusal names the ones
   the command takes. There is no second way to write a call: no comment beside its thread's id, no
-  cell or number for an `id`, no list of ids. A kit has a parameter more only for what no other kit
-  has, and `COMMENT_OWN` in the SDK's `tools/comment-commands.mjs` lists it with the reason: the
-  tracked change a Doc thread proposes (`suggest`).
+  cell or number for an `id`, no list of ids. `author`, `name` and `created` of a write are the host's
+  own person's to give (section 3, CM-C5): from any other caller they are refused as a parameter the
+  table does not have, whatever their value.
+- A kit has a parameter more only for what no other kit has, and `COMMENT_OWN` in the SDK's
+  `tools/comment-commands.mjs` lists it with the reason: the tracked change a Doc thread proposes
+  (`suggest`), and, until markup has a command of its own, the look of a PDF's markup (its colours,
+  opacity, line and icon). Where a markup is, or that it has no words, is no such parameter.
 
 This is what an agent sees. A kit's editor may call its own engine in another form (its selection
 for an `anchor`, a time in ticks): that is between the two, and no agent's call takes that way.
@@ -724,8 +736,11 @@ for an `anchor`, a time in ticks): that is between the two, and no agent's call 
 the anchor parameter's schema, its notation, and the check of an anchor against the document) and
 lists `commands(&anchors)` in its catalogue. `kition_kit::testing::check_comments` is their
 contract as a test: each answer, the refusals, the rights of CM-C12, a save and an open, an undo, a
-thread whose place is gone. A kit runs it as its agent
-(`kition_headless::comments_ready::check`), whether it has the one implementation or not.
+thread whose place is gone; and after every refusal that the document is as it was. A kit runs it as
+its agent (`kition_headless::comments_ready::check`), whether it has the one implementation or not,
+and gives it what only the kit knows: two places as an agent writes and reads them, how a person
+selects them, and the commands that delete one of them. A page, a row or a cell that is deleted takes
+no thread with it (CM-C4).
 
 ### 11.1 Departures today
 
@@ -744,6 +759,6 @@ lists the same kits: a kit leaves both when its package has the one form.
 | CM-C2a | Doc | `comment.list` answers a bare list. Without `anchor` or `id` a command takes the selection. `comment.edit` and `comment.delete` take the thread as `id` beside `comment`, and `comment.delete` an `all`; deleting a thread's first comment deletes the thread. The writes answer in forms of their own, and do not say so. |
 | CM-C2a | Sheet | `comment.list` answers a bare list. A thread is named by its `cell` too, and `comment.delete` takes a `range`; without either a command takes the selection. Deleting a thread's first comment deletes the thread, and `comment.add` on a cell that has a thread answers in that thread. The writes do not say what they answer. |
 | CM-C2a | Slide | `comment.list` answers a bare list. `comment.add` without `anchor` takes the selected shape, else the current slide. `comment.edit` and `comment.delete` take the thread as `id` beside `comment`, and `comment.delete` an `all`. The writes answer in forms of their own, and do not say so. |
-| CM-C2a | PDF | `comment.add` and `comment.edit` make and restyle markup too, so `anchor` and `body` are not required. `comment.edit` and `comment.reply` take a `comment` beside the thread's `id`, and `comment.delete` a list of `ids`; deleting a thread's first comment deletes the thread. `comment.list` answers a `count` too, `comment.edit` and `comment.move` what they changed, `comment.delete` its steps. `comment.resolve` takes an `author` and a `name`. |
+| CM-C2a | PDF | `comment.add` and `comment.edit` make and restyle markup too, so `anchor` and `body` are not required. `comment.edit` and `comment.reply` take a `comment` beside the thread's `id`, and `comment.delete` a list of `ids`; deleting a thread's first comment deletes the thread. `comment.list` answers a `count` too, `comment.edit` and `comment.move` what they changed, `comment.delete` its steps. `comment.resolve` takes an `author` and a `name`. PDF stays here until markup has a command of its own. |
 | CM-C12 | Doc, Sheet, Slide | An agent may change the text of another author's comment. |
 | CM-C4 | Design, PDF, Sheet, Slide | A thread whose place is gone is not listed with `orphaned: true`. |

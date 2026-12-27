@@ -293,8 +293,18 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `kition_kit::testing::check_take_back`. With several editors on one document it keeps what another one wrote over
   the step, before or after it, a mark on a part of its characters too (data model L11); Undo is as before (L8).
 - The seven comment commands (`comment.list`, `add`, `reply`, `edit`, `resolve`, `move`, `delete`) have one form for an
-  agent in every kit, parameters and answers (KitCommon CM-C2a, section 11). An agent's `comment.add` without `anchor`
-  is refused: the selection is the person's, and the comment went where they had last clicked.
+  agent, parameters and answers (KitCommon CM-C2a, section 11). The kits' packages are brought to it one by one: section
+  11.1 says what each still does otherwise. In a kit with the shared commands (`kition_kit::comments::write`), an agent's
+  `comment.add` or `comment.move` without `anchor` (left out, `null`, `{}`) is refused: the selection is the person's,
+  and the comment went where they had last clicked.
+- That holds for every caller but the person at the kit's own editor: a host's step with `origin: "system"` and a page's
+  `editor.commands.run` are refused too when they leave `anchor` out, or give a comment a `name`, an `author` or a
+  `created`. Give the `anchor`, and leave the three out.
+- What a kit meets when it moves to this SDK: its tests that give an agent's comment a `name`, or that expect one among
+  a command's parameters, now meet `invalid-params`; take the `name` out. `docs/writing-format.md` is to be generated
+  again: it lists `name` of `comment.add` and `comment.reply` no more, nor `author` and `name` of `comment.resolve`,
+  `comment.mark` and `comment.setReviewState`. `check-common` reports CM-C2a: a warning for a kit that is still on
+  `COMMENT_TODO`, a failure for any other, and no exemption covers it.
 - An agent gives a comment no `name`: `comment.add#name` and `comment.reply#name` are closed to agents in every kit, as
   `author` and `created` are. A comment carries the agent's own name; with a `name` it could pass for a person's.
   `author` and `name` of `comment.resolve`, `comment.mark` and `comment.setReviewState` are closed too. The shared
@@ -310,9 +320,13 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `basis`, a reply or an edit the agent has not read refuses the delete as a conflict. It held the thread's `resolved`
   and `anchor` alone, and the reply went with the thread.
 - `kition_kit::testing::check_comments` is the contract of the seven commands as a test, from an agent's side, and
-  `kition_headless::comments_ready::check` runs it on a kit's headless executable.
-- `tools/check-common.mjs` compares the comment commands an agent is offered with their one form (CM-C2a), in a kit's
-  repository and, with `--published`, in the packages kition-sdk registers.
+  `kition_headless::comments_ready::check` runs it on a kit's headless executable: with an agent's times in seconds,
+  something selected, and the document's revision, unsaved changes and undo history compared around every refusal.
+- `tools/check-common.mjs` compares the comment commands an agent is offered with their one form (CM-C2a), names, types
+  and answers, in a kit's repository and, with `--published`, in the packages kition-sdk registers. In a kit that has
+  the form it looks for a test that runs the contract. An engine whose list for an agent does not load is a failure.
+- `comment.list` of the shared commands marks its anchors as `kdm.CommentAnchor` in a kit whose anchors hold a `time`:
+  an agent reads back the seconds it wrote, not ticks.
 - Documentation: the object model of an embedded editor needs no option (there is no `model: true`); a merged draft
   is an undo step of the person who merged it; `kition kit upgrade` leaves pinned kits; the embed server and the
   embed do not co-edit; KHP is how an agent uses a kit.
