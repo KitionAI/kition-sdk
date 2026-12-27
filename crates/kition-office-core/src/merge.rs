@@ -162,6 +162,8 @@ struct Says {
     last: bool,
     /// It says something by being there, and goes with all that is in it.
     goes: bool,
+    /// The child that makes what has these properties another thing.
+    turns: Option<&'static str>,
     /// Attributes whose values say nothing (a number that is only unlike the others).
     volatile: Vec<&'static str>,
     /// What tells it from others of its name: an attribute, of the element itself or of the first
@@ -215,6 +217,8 @@ pub struct Grammar {
     likes: bool,
     /// Some elements say a property themselves.
     itself: bool,
+    /// Some properties are of another thing where one of them is there.
+    turns: bool,
 }
 
 impl Grammar {
@@ -289,6 +293,13 @@ impl Grammar {
     /// has none, nothing of the file's stays.
     pub fn goes(self, names: &'static str) -> Self {
         self.each(names, |says| says.goes = true)
+    }
+    /// Properties of which `child` says what the thing is that has them: the frame a letter stands in,
+    /// by which its paragraph is no line of the text. Where the kit has it no longer, or for the first
+    /// time, they are properties of something else, and nothing the file says in them stays.
+    pub fn turns(mut self, names: &'static str, child: &'static str) -> Self {
+        self.turns = true;
+        self.each(names, |says| says.turns = Some(child))
     }
     /// Attributes of these whose values say nothing.
     pub fn volatile(self, names: &'static str, attributes: &'static str) -> Self {
@@ -1448,7 +1459,7 @@ impl<'a> Merge<'a> {
             Some(says) if file.name == base.name && base.name == now.name && self.depth < MAX_DEPTH && !self.renames(file, now) => says.kind,
             _ => Kind::Whole,
         };
-        if kind == Kind::Whole {
+        if kind == Kind::Whole || self.turned_into(base, now) {
             return self.take_all(now, out);
         }
         if self.grammar.itself && self.overruled(file, base, now) {
@@ -1476,6 +1487,21 @@ impl<'a> Merge<'a> {
         out.push('>');
         out.push_str(&inside);
         self.end_tag(file, out);
+    }
+
+    /// Whether `now` has the properties of another thing than `base` ([`Grammar::turns`]).
+    fn turned_into(&self, base: &Tag<'a>, now: &Tag<'a>) -> bool {
+        let Some(name) = self.grammar.of(now.name).and_then(|says| says.turns) else { return false };
+        let has = |side: &Side<'a>, tag: &Tag<'a>| side.children(tag).iter().any(|child| child.name == name);
+        has(&self.base, base) != has(&self.now, now)
+    }
+
+    /// Whether an element has the properties of such a thing: a letter's frame, which belongs to what
+    /// comes after it.
+    fn framed(&self, side: &Side<'a>, tag: &Tag<'a>) -> bool {
+        let head = self.grammar.of(tag.name).and_then(|says| says.head);
+        let Some((head, name)) = head.and_then(|head| Some((head, self.grammar.of(head)?.turns?))) else { return false };
+        side.children(tag).iter().any(|child| child.name == head && side.children(child).iter().any(|one| one.name == name))
     }
 
     /// Whether something in this element of the file's says itself what a property of the element says,
@@ -1519,10 +1545,7 @@ impl<'a> Merge<'a> {
             let (apart, more) = (theirs.len() as isize - was.len() as isize, out.len() as isize - is.len() as isize);
             return theirs != was && (apart.min(0)..=apart.max(0)).contains(&more);
         }
-        let like = |text: &str, at: usize| {
-            let name = text[at + 1..].split(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>')).next();
-            name.and_then(|name| self.grammar.of(name)).is_some_and(|says| says.like.is_some())
-        };
+        let like = |text: &str, at: usize| self.likes(text, at);
         if !self.grammar.likes || !there.values().any(|at| like(self.file.text, *at)) {
             return true;
         }
@@ -1583,7 +1606,12 @@ impl<'a> Merge<'a> {
     /// where there are none.
     fn rest(&mut self, file: &Tag<'a>, base: &Tag<'a>, out: &mut String) {
         let now = Tag::none(file.name);
-        if !self.keeps_rest(file.name) || file.name != base.name || self.depth >= MAX_DEPTH || self.renames(file, &now) {
+        if !self.keeps_rest(file.name)
+            || self.turned_into(base, &now)
+            || file.name != base.name
+            || self.depth >= MAX_DEPTH
+            || self.renames(file, &now)
+        {
             return;
         }
         let (mut inside, mut tag) = (String::new(), String::new());
@@ -2178,8 +2206,6 @@ impl<'a> Merge<'a> {
     /// from those: with the properties the file gives them that the kit does not know. `new`: it may be
     /// none of theirs, and is none where the words are others.
     fn derived(&mut self, theirs: &[Tag<'a>], base: &Tag<'a>, now: &Tag<'a>, new: bool, out: &mut String) {
-        let head = self.grammar.of(now.name).and_then(|says| says.head);
-        let of = |side: &Side<'a>, tag: &Tag<'a>| side.children(tag).into_iter().find(|child| Some(child.name) == head);
         // The end of a paragraph is no word of a piece of it.
         let words = |side: &Side<'a>, tag: &Tag<'a>| side.letters(tag).into_iter().filter(|word| !new || *word < SIGN).collect::<Vec<_>>();
         let letters = words(&self.now, now);
@@ -2191,7 +2217,66 @@ impl<'a> Merge<'a> {
             let own = words(&self.file, tag);
             !own.is_empty() && (holds(&own, &letters) || holds(&letters, &own))
         });
-        let Some((source, own)) = near.or(first.filter(|_| !new)).and_then(|tag| Some((tag, of(&self.file, tag)?))) else {
+        let source = near.or(first.filter(|_| !new));
+        let begins = out.len();
+        self.piece(source.copied(), base, now, out);
+        if let Some(source) = source.filter(|_| self.odd.is_none() && self.grammar.likes) {
+            let piece = self.signed(source, out[begins..].to_owned());
+            out.truncate(begins);
+            out.push_str(&piece);
+        }
+    }
+
+    /// The text of a piece of the file's `source` with its own signs for those the kit reads as others,
+    /// where the piece is in it word by word.
+    fn signed(&self, source: &Tag<'a>, mut piece: String) -> String {
+        let read = |side: &Side<'_>, from: usize, to: usize| {
+            let (mut words, mut signs) = (Vec::new(), Vec::new());
+            side.each(from, to, &mut |word, among| match among {
+                Among::End => {}
+                among => {
+                    if let Among::Sign(at) = among {
+                        signs.push((words.len(), at));
+                    }
+                    words.push(word);
+                }
+            });
+            (words, signs)
+        };
+        let (theirs, there) = read(&self.file, source.start, source.end);
+        let like = |at: usize| self.likes(self.file.text, at);
+        if !there.iter().any(|(_, at)| like(*at)) {
+            return piece;
+        }
+        let (words, signs) = read(&Side { text: &piece, grammar: self.grammar, leads: None, seen: Rc::default() }, 0, piece.len());
+        if words.is_empty() || words.len() > theirs.len() {
+            return piece;
+        }
+        let places: Vec<usize> = theirs.windows(words.len()).enumerate().filter(|(_, own)| *own == words).map(|(at, _)| at).collect();
+        let whole = |at: usize| &self.file.text[at..end_of(self.file.text, at, source.end)];
+        for (nth, at) in signs.into_iter().rev().filter(|(_, at)| !self.likes(&piece, *at)).collect::<Vec<_>>() {
+            let mut own = places.iter().map(|place| there.iter().find(|(word, _)| *word == place + nth).map(|(_, at)| *at));
+            let Some(Some(first)) = own.next().filter(|first| first.is_some_and(like)) else { continue };
+            // Where the words are there twice, both have to say the same.
+            if own.all(|other| other.is_some_and(|other| whole(other) == whole(first))) {
+                let end = end_of(&piece, at, piece.len());
+                piece.replace_range(at..end, whole(first));
+            }
+        }
+        piece
+    }
+
+    /// Whether the sign at `at` is one the kit reads as another.
+    fn likes(&self, text: &str, at: usize) -> bool {
+        let name = text[at + 1..].split(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>')).next();
+        name.and_then(|name| self.grammar.of(name)).is_some_and(|says| says.like.is_some())
+    }
+
+    /// The piece itself, with what the file's `source` says of it.
+    fn piece(&mut self, source: Option<Tag<'a>>, base: &Tag<'a>, now: &Tag<'a>, out: &mut String) {
+        let head = self.grammar.of(now.name).and_then(|says| says.head);
+        let of = |side: &Side<'a>, tag: &Tag<'a>| side.children(tag).into_iter().find(|child| Some(child.name) == head);
+        let Some((source, own)) = source.and_then(|tag| Some((tag, of(&self.file, &tag)?))) else {
             return self.take_all(now, out);
         };
         if own.attributes.is_empty() && self.file.children(&own).is_empty() {
@@ -2205,7 +2290,7 @@ impl<'a> Merge<'a> {
             }
         }
         // Its properties are the first of what is in it, or the last.
-        let leads = self.file.children(source).first().is_some_and(|child| child.start == own.start);
+        let leads = self.file.children(&source).first().is_some_and(|child| child.start == own.start);
         let (was, is) = (of(&self.base, base), of(&self.now, now));
         let mut merged = String::new();
         if was.is_none() && is.is_none() {
@@ -2263,9 +2348,25 @@ impl<'a> Merge<'a> {
             out.from[y] = Some(x);
             out.same[x] = was[x] == is[y];
         }
+        self.reframe(lists, &mut out);
         out.moved = was.into_iter().enumerate().filter(|(x, _)| out.to[*x].is_none()).map(|(x, said)| (said, x)).collect();
         out.is = is;
         out
+    }
+
+    /// Of two frames written the same, the one in `now` is that before the element it stands before.
+    fn reframe(&self, lists: &Lists<'a>, fate: &mut Fate) {
+        if !self.grammar.turns {
+            return;
+        }
+        for y in 1..fate.from.len() {
+            let (Some(own), Some(x)) = (fate.from[y - 1], fate.from[y].and_then(|x| x.checked_sub(1))) else { continue };
+            let alike = |one: usize, other: usize| self.base.said(&lists.base[one]) == self.base.said(&lists.base[other]);
+            if own != x && fate.to[x].is_none() && self.framed(&self.base, &lists.base[x]) && alike(own, x) {
+                (fate.to[own], fate.to[x], fate.from[y - 1]) = (None, Some(y - 1), Some(x));
+                (fate.same[x], fate.same[own]) = (fate.same[own], false);
+            }
+        }
     }
 
     /// Children that follow one another.
