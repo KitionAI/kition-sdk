@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-template-target-extension
+feature: sdk.template.instantiate
+intent: >-
+  A new document from a source the kit does not convert is never written under another format's
+  extension (a web page as a .docx, an OpenDocument sheet as .xlsx): the call is
+  template_unsupported and no file is left. A name of no format of the kit is still taken.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: agent editing runs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: a_target_named_as_another_of_the_formats_is_refused }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-25"

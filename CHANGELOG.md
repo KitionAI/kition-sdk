@@ -274,6 +274,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   The absolute path of a file in the workspace is taken; it was refused once the file existed.
 - `drawing.format` with `picture.description` on an object that is no picture says what the object is and how to find
   the kit's command for its alternative text; it said only that the object is not a picture.
+- `template.instantiate`, and so `<prefix>_create` with `from`, refuses with `template_unsupported` a new file
+  named as another of the kit's formats than the one it is written in, and writes nothing. It wrote the source's
+  bytes under that name: an OpenDocument package as `.xlsx`, HTML text as `.docx`.
 - `kition kit list` shows `-`, not `none`, under `EDITOR` for a kit that is not installed (`--json`:
   `editor.available` is `null`), and with no kit installed it says that Kition Desktop's own kits are not
   listed.

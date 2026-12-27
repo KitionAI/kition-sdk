@@ -10,7 +10,8 @@
 //!    part; a package that cannot be read, or one of another kit's document, is
 //!    `template_invalid`.
 //! 2. Find the document's format by its file name. A file in no format of the kit, or in a template
-//!    format whose document format the manifest does not list, is `template_unsupported`.
+//!    format whose document format the manifest does not list, is `template_unsupported`; so is a
+//!    target whose extension is another format's than the one the new document is written in.
 //! 3. **TI1** Fork: a file that holds a KDM state gets a new internal id; any other is unchanged.
 //!    The id is never reported (TP3).
 //! 4. **TI2, TI4, TI5** The kit's `instantiate_format`, given the document format, the time of
@@ -123,6 +124,13 @@ pub fn instantiate<B: KitBackend + ?Sized>(
             .ok_or_else(|| unsupported(format!("{} instantiates as {id}, which is no format of this kit", format.id)))?,
         None => format,
     };
+    // Nothing converts it further: a target named as another of the kit's formats would hold what
+    // its name denies. One named as no format of the kit is taken as it is.
+    let target = host.stat(&request.target)?.name;
+    if format_of(&formats, &target).is_some() && format_of(std::slice::from_ref(written), &target).is_none() {
+        let extensions = written.extensions.join(", .");
+        return Err(unsupported(format!("{name} makes a {} document (.{extensions}), which {target} is not named as", written.id)));
+    }
 
     // 3. TI1: a new internal id where the file holds one.
     let (forked, _internal_id) = identity.fork(&document).map_err(|error| match error.reason() {
@@ -145,7 +153,6 @@ pub fn instantiate<B: KitBackend + ?Sized>(
     }
 
     // 5, 6. TI3 and the package side of TI5.
-    let target = host.stat(&request.target)?.name;
     let carried = carried_comments(package.as_ref().and_then(|package| package.comments.as_deref()), keep);
     let empty = Objects::new();
     let sources = [package.as_ref().map_or(&empty, |package| &package.objects), extra.as_ref().unwrap_or(&empty)];
