@@ -30,7 +30,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { download, parseModule, readTarball } from './check-kit-registry.mjs'
-import { COMMENT_COMMANDS, commentVerdict } from './comment-commands.mjs'
+import { COMMENT_COMMANDS, COMMENT_TODO, commentVerdict } from './comment-commands.mjs'
 import { PUBLISHED_KITS } from './published-kits.mjs'
 import { agentCatalogue } from './writing-format.mjs'
 
@@ -275,9 +275,11 @@ const isReplaced = (id) => REPLACED.find((entry) => (typeof entry.id === 'string
 function exemptions(manifest) {
   const listed = Array.isArray(manifest.commonExempt) ? manifest.commonExempt : []
   return (rule) => {
+    // What an agent may do with other people's comments is no kit's to except.
+    if (rule === 'CM-C2a') return null
     for (const entry of listed) {
       if (typeof entry?.rule !== 'string') continue
-      if (entry.rule === rule || (/^CM-[FCST]$/.test(entry.rule) && rule.startsWith(`${entry.rule}`) && /^\d*[a-z]?$/.test(rule.slice(entry.rule.length)))) return entry.reason ?? ''
+      if (entry.rule === rule || (/^CM-[FCST]$/.test(entry.rule) && rule.startsWith(`${entry.rule}`) && /^\d*$/.test(rule.slice(entry.rule.length)))) return entry.reason ?? ''
     }
     return null
   }
@@ -470,6 +472,17 @@ function frameZoom(repo) {
   return found
 }
 
+/** Whether a Rust source of the kit, its tests first of all, runs the contract of the comment commands. */
+function runsCommentContract(repo) {
+  const look = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).some((entry) => {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) return !/^(node_modules|target|dist|\..*)$/.test(entry.name) && look(full)
+      return entry.name.endsWith('.rs') && fs.readFileSync(full, 'utf8').split('\n').some((line) => !/^\s*\/\//.test(line) && line.includes('comments_ready::check('))
+    })
+  return look(repo)
+}
+
 /** Places under `web/src` that turn the frame's status bar off for good (CM-S3): `statusBar={false}`. */
 function statusBarOff(repo) {
   const found = []
@@ -516,6 +529,8 @@ export async function checkCommon(repo, options = {}) {
   let commands = null
   let agentCommands = null
   let source = 'none'
+  /** Why an engine that is there gave no commands. */
+  let broken = null
   if (options.commands) {
     const read = JSON.parse(fs.readFileSync(options.commands, 'utf8'))
     commands = Array.isArray(read) ? read : read.commands
@@ -527,7 +542,8 @@ export async function checkCommon(repo, options = {}) {
       try {
         ;({ commands, agentCommands } = (await engineCommands(path.resolve(dir), manifest)) ?? { commands: null, agentCommands: null })
       } catch (error) {
-        note('engine', 'unchecked', `the engine in ${path.relative(repo, path.resolve(dir))} did not load: ${error instanceof Error ? error.message : String(error)}`)
+        broken = `the engine in ${path.relative(repo, path.resolve(dir))} did not load: ${error instanceof Error ? error.message : String(error)}`
+        note('engine', 'unchecked', broken)
       }
       if (commands) {
         source = path.relative(repo, path.resolve(dir))
@@ -583,13 +599,23 @@ export async function checkCommon(repo, options = {}) {
     if (!results.has('§3')) note('§3', 'pass')
   }
 
-  // CM-C2a: the seven comment commands have one form for an agent in every kit.
-  if (!commands) note('CM-C2a', 'unchecked', 'no command list')
-  else if (!Object.keys(COMMENT_COMMANDS).some(has)) note('CM-C2a', 'n/a')
+  // CM-C2a: the seven comment commands have one form for an agent in every kit with comments: one
+  // that lists any of them to a person or to an agent, or says where it keeps them.
+  const kit = String(manifest.id).replace(/^kit\./, '')
+  const kept = Boolean(manifest.collaboration?.comments)
+  const comments = kept || [commands, agentCommands].some((listed) => (listed ?? []).some((command) => Object.hasOwn(COMMENT_COMMANDS, command.id)))
+  if (!commands) {
+    // An engine that is there and does not answer what an agent may do is no reason to pass: it was
+    // given, or the kit says it keeps comments.
+    if (broken && (options.module || kept)) note('CM-C2a', COMMENT_TODO.includes(kit) ? 'warn' : 'fail', broken)
+    else note('CM-C2a', 'unchecked', broken ?? 'no command list')
+  } else if (!comments) note('CM-C2a', 'n/a')
   else {
-    const { status, messages } = commentVerdict(String(manifest.id).replace(/^kit\./, ''), agentCatalogue(agentCommands ?? commands, manifest))
+    const { status, messages } = commentVerdict(kit, agentCatalogue(agentCommands ?? commands, manifest))
     note('CM-C2a', status)
     for (const message of messages) note('CM-C2a', status, message)
+    // Whose words a command changes, and what a save keeps, no catalogue says.
+    if (!runsCommentContract(repo)) note('CM-C2a', COMMENT_TODO.includes(kit) ? 'info' : 'fail', "no test of the kit runs the contract of the comment commands (kition_headless::comments_ready::check)")
   }
 
   // Replaced ids (CM-F1, CM-F6, CM-C2): in the engine's list, and in the sources. A command the
@@ -781,7 +807,7 @@ if (invoked) {
       for (const message of messages) console.log(`          ${message}`)
     }
     const count = (status) => reports.filter((report) => report.status === status).length
-    console.log(`the comment commands of ${reports.length} kits (KitCommon CM-C2a): ${count('pass')} right, ${count('warn')} to be changed, ${count('fail')} fail`)
+    console.log(`the comment commands of ${reports.length} kits (KitCommon CM-C2a): ${count('pass') + count('info')} right, ${count('warn')} to be changed, ${count('fail')} fail`)
     process.exit(count('fail') ? 1 : 0)
   }
   const repo = value('--repo')

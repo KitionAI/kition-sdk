@@ -60,11 +60,12 @@ function withOwn(kit) {
   for (const own of COMMENT_OWN[kit] ?? []) {
     const command = commands.find((candidate) => candidate.id === own.command)
     for (const name of own.params) command.schema[name] = { type: 'string' }
-    for (const name of own.loose ?? []) command.schema[name] = { ...command.schema[name], required: false }
-    for (const name of own.answers ?? []) command.outputSchema.properties[name] = { type: 'array' }
   }
   return commands
 }
+
+/** The kits whose own parameters are to go again. */
+const DATED = Object.keys(COMMENT_OWN).filter((kit) => COMMENT_OWN[kit].some((own) => own.since))
 
 describe('the one form of the comment commands (CM-C2a)', () => {
   it('takes the form as the shared implementation lists it', () => {
@@ -79,6 +80,19 @@ describe('the one form of the comment commands (CM-C2a)', () => {
     expect(changed('comment.add', (command) => (command.schema.anchor = { type: 'object' }))).toEqual(['comment.add does not require "anchor"'])
     expect(changed('comment.resolve', (command) => (command.schema.resolved = needed({ type: 'boolean' })))).toEqual(['comment.resolve requires "resolved", which may be left out'])
     expect(changed('comment.delete', (command) => (command.schema.id = needed({ type: 'integer' })))).toEqual(['comment.delete takes an "id" that is not a string: it is "thread:…" or "comment:…"'])
+  })
+
+  it('names a parameter of another type, and a command that takes any', () => {
+    const typed = (id, name, node) => changed(id, (command) => (command.schema[name] = node))
+    expect(typed('comment.add', 'body', needed({ type: 'boolean' }))).toEqual(['comment.add takes a "body" that is not a string'])
+    expect(typed('comment.resolve', 'resolved', text)).toEqual(['comment.resolve takes a "resolved" that is not a boolean'])
+    expect(typed('comment.list', 'author', { type: 'boolean' })).toEqual(['comment.list takes an "author" that is not a string'])
+    expect(typed('comment.reply', 'mentions', text)).toEqual(['comment.reply takes a "mentions" that is not an array'])
+    expect(typed('comment.move', 'anchor', needed(text))).toEqual(['comment.move takes an "anchor" that is not an object'])
+    expect(changed('comment.edit', (command) => (command.openParams = true))).toEqual(['comment.edit takes any parameter (openParams): it refuses one it does not have'])
+    // An anchor's members are the kit's own, and it may be one of several forms.
+    for (const anchor of [{ type: 'json' }, { 'x-khp-type': 'kdm.CommentAnchor' }, { oneOf: [{ type: 'object' }] }, { type: 'object', properties: { page: text } }]) expect(typed('comment.move', 'anchor', needed(anchor))).toEqual([])
+    expect(typed('comment.reply', 'mentions', { 'x-khp-type': 'kdm.CommentMentions' })).toEqual([])
   })
 
   it('names each way an answer differs', () => {
@@ -98,10 +112,24 @@ describe('the one form of the comment commands (CM-C2a)', () => {
     ])
   })
 
+  it('names a member of an answer of another type', () => {
+    const answers = (id, outputSchema) => changed(id, (command) => (command.outputSchema = outputSchema))
+    const list = (thread) => answers('comment.list', answer({ threads: { type: 'array', required: true, items: { ...THREAD, properties: { ...THREAD.properties, ...thread } } } }))
+    expect(answers('comment.add', answer({ id: needed({ type: 'integer' }) }))).toEqual(['comment.add does not declare "id" as a string in its answer'])
+    expect(answers('comment.list', answer({ threads: needed({ type: 'object' }) }))).toEqual(['comment.list does not declare "threads" as an array in its answer'])
+    expect(list({ resolved: needed(text) })).toEqual(['comment.list does not declare "resolved" as a boolean'])
+    expect(list({ comments: needed({ type: 'array', items: { ...COMMENT, properties: { ...COMMENT.properties, body: needed({ type: 'array' }) } } }) })).toEqual(['comment.list does not declare "comments[].body" as a string'])
+    expect(list({ comments: needed({ type: 'array', items: { ...COMMENT, type: 'array' } }) })).toEqual(['comment.list does not declare a comment as an object'])
+    expect(list({ anchor: needed({ type: 'json' }) })).toEqual([])
+  })
+
   it('takes what a kit has of its own in that kit alone, and only while it has it', () => {
     for (const kit of Object.keys(COMMENT_OWN)) {
       const commands = withOwn(kit)
-      expect(commentVerdict(kit, commands, { published: true, todo: [] }), kit).toEqual({ status: 'pass', messages: [] })
+      const verdict = commentVerdict(kit, commands, { published: true, todo: [] })
+      // What is to go again has the day it was allowed, and stays in sight.
+      expect(verdict.status, kit).toBe(DATED.includes(kit) ? 'info' : 'pass')
+      expect(verdict.messages.map((message) => message.match(/ since (\d{4}-\d\d-\d\d): /)?.[1]), kit).toEqual(COMMENT_OWN[kit].filter((own) => own.since).map((own) => own.since))
       expect(commentProblems('sample', commands), kit).not.toEqual([])
       const stale = commentVerdict(kit, right(), { published: true, todo: [] })
       expect(stale.status, kit).toBe('fail')
@@ -109,9 +137,17 @@ describe('the one form of the comment commands (CM-C2a)', () => {
         expect(own.why, kit).toBeTruthy()
         expect(stale.messages.filter((message) => message.startsWith(`has no longer what COMMENT_OWN lists of ${own.command}: take "${own.params[0]}"`)), kit).toHaveLength(1)
       }
+      // Said also while the kit is on the list and something else differs.
+      const both = commentVerdict(kit, right().slice(0, -1), { published: true, todo: [kit] })
+      expect(both.status, kit).toBe('fail')
+      expect(both.messages, kit).toEqual(expect.arrayContaining(['comment.delete is not offered to an agent', stale.messages[0]]))
+      expect(commentVerdict(kit, right().slice(0, -1), { todo: [kit] }).status, kit).toBe('warn')
     }
-    // What is to go again has the day it was allowed.
-    for (const own of COMMENT_OWN.pdf.filter((entry) => entry.loose)) expect(own.since).toMatch(/^\d{4}-\d\d-\d\d$/)
+    // A markup may keep its look in PDF's comment commands for now, and nothing of where it is.
+    expect(DATED).toEqual(['pdf'])
+    const place = right()
+    place.find((command) => command.id === 'comment.add').schema.quads = { type: 'array' }
+    expect(commentProblems('pdf', place)).toEqual(['comment.add takes "quads", which its one form does not have'])
   })
 
   it('lets a listed kit be changed later, and fails one that is right and still listed', () => {
@@ -138,16 +174,29 @@ describe('the one form of the comment commands (CM-C2a)', () => {
   })
 })
 
-/** A kit repository in a temporary folder: kit.json and the command list. */
-function repository(commands, { agentCommands, manifest = {} } = {}) {
+const CONTRACT = '#[test]\nfn comments() {\n    kition_headless::comments_ready::check(MANIFEST, repo, headless, comments).unwrap();\n}\n'
+
+/** A kit repository in a temporary folder: kit.json, the command list, and the kit's test of its comments. */
+function repository(commands, { agentCommands, manifest = {}, test = CONTRACT } = {}) {
   const dir = folder()
   fs.writeFileSync(path.join(dir, 'kit.json'), JSON.stringify({ id: 'kit.sample', common: '1.0', exports: [], ...manifest }))
   fs.writeFileSync(path.join(dir, 'commands.json'), JSON.stringify(agentCommands ? { commands, agentCommands } : commands))
+  fs.mkdirSync(path.join(dir, 'bindings/headless/tests'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'bindings/headless/tests/comments.rs'), test)
   return dir
 }
 
+/** A built engine in the repository, whose `agentCommands()` is `body`. */
+function engine(dir, commands, body) {
+  const built = path.join(dir, 'web/public/engine')
+  fs.mkdirSync(built, { recursive: true })
+  fs.writeFileSync(path.join(built, 'package.json'), '{"type":"module"}')
+  fs.writeFileSync(path.join(built, 'engine.js'), `export class Doc {\n  static create() { return new Doc() }\n  commands() { return ${JSON.stringify(JSON.stringify(commands))} }\n  agentCommands() { ${body} }\n}\n`)
+}
+const ENGINE = { engine: { module: 'engine', class: 'Doc', runtime: 'ts-worker' } }
+
 describe('check-common --repo (CM-C2a)', () => {
-  const rule = async (dir) => (await checkCommon(dir, { commands: path.join(dir, 'commands.json') })).rules.find((entry) => entry.rule === 'CM-C2a')
+  const rule = async (dir, options = { commands: path.join(dir, 'commands.json') }) => (await checkCommon(dir, options)).rules.find((entry) => entry.rule === 'CM-C2a')
 
   it("compares what an agent is offered: less what the kit closes, and the kit's agent face when it has one", async () => {
     expect((await rule(repository(right()))).status).toBe('pass')
@@ -162,11 +211,49 @@ describe('check-common --repo (CM-C2a)', () => {
     expect((await rule(repository(persons))).status).toBe('pass')
   })
 
-  it('asks nothing of a kit without comments, and takes an exemption', async () => {
-    expect((await rule(repository([]))).status).toBe('n/a')
+  it('asks nothing of a kit without comments, and is asked of one that has them on either side', async () => {
+    expect((await rule(repository([], { test: '' }))).status).toBe('n/a')
+    // An agent's commands the editor does not list, and comments the kit keeps without a command.
+    expect(await rule(repository([], { agentCommands: right().slice(0, -1) }))).toMatchObject({ status: 'fail', messages: ['comment.delete is not offered to an agent'] })
+    expect((await rule(repository([], { manifest: { collaboration: { comments: { home: ['.sample'] } } } }))).status).toBe('fail')
+  })
+
+  it('takes no exemption', async () => {
     const wrong = right().filter((command) => command.id !== 'comment.delete')
-    const exempt = repository(wrong, { manifest: { commonExempt: [{ rule: 'CM-C', reason: 'the kit has comments of its own' }] } })
-    expect((await rule(exempt)).status).toBe('exempt')
+    for (const excepted of ['CM-C', 'CM-C2', 'CM-C2a']) {
+      const exempt = repository(wrong, { manifest: { commonExempt: [{ rule: excepted, reason: 'the kit has comments of its own' }] } })
+      expect((await rule(exempt)).status, excepted).toBe('fail')
+    }
+  })
+
+  it('asks for the contract test of a kit that is off the list', async () => {
+    const asked = { status: 'fail', messages: ['no test of the kit runs the contract of the comment commands (kition_headless::comments_ready::check)'] }
+    expect(await rule(repository(right(), { test: '' }))).toMatchObject(asked)
+    expect(await rule(repository(right(), { test: CONTRACT.replaceAll(/^/gm, '// ') }))).toMatchObject(asked)
+    // One still on the list is told, beside what it has to change.
+    const listed = await rule(repository(right().slice(0, -1), { manifest: { id: `kit.${COMMENT_TODO[0]}` }, test: '' }))
+    expect(listed).toMatchObject({ status: 'warn', messages: ['comment.delete is not offered to an agent', ...asked.messages] })
+  })
+
+  it('fails on an engine whose list for an agent does not load', async () => {
+    const dir = repository(right(), { manifest: ENGINE })
+    engine(dir, right(), `return ${JSON.stringify(JSON.stringify(right()))}`)
+    expect(await rule(dir, {})).toMatchObject({ status: 'pass' })
+    const broken = (manifest) => {
+      const repo = repository(right(), { manifest: { ...ENGINE, ...manifest } })
+      engine(repo, right(), "throw new Error('no agent face')")
+      return repo
+    }
+    const kept = { collaboration: { comments: { home: ['.sample'] } } }
+    const failure = { status: 'fail', messages: ['the engine in web/public/engine did not load: no agent face'] }
+    expect(await rule(broken(kept), {})).toMatchObject(failure)
+    const given = broken({})
+    expect(await rule(given, { module: path.join(given, 'web/public/engine') })).toMatchObject(failure)
+    expect((await rule(broken({ ...kept, id: `kit.${COMMENT_TODO[0]}` }), {})).status).toBe('warn')
+    // A kit that says nothing of comments is not known to have any.
+    expect((await rule(broken({}), {})).status).toBe('unchecked')
+    // Without an engine there is nothing to read yet.
+    expect((await rule(repository(right(), { manifest: ENGINE }), {})).status).toBe('unchecked')
   })
 })
 

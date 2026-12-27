@@ -3,11 +3,13 @@ id: sdk.common.checker/comment-commands
 feature: sdk.common.checker
 intent: >-
   tools/check-common.mjs compares the seven comment commands an agent of a kit is offered with their
-  one form, parameter by parameter and answer by answer (KitCommon CM-C2a), and names each
-  difference. What one kit alone has is listed with its reason and is a finding once the kit has it no
-  longer. A kit on the list of those to be changed is warned; any other fails, and so does, in the
-  check of the packages kition-sdk registers, one that is right and still listed. The page's
-  departures name the same kits as the list.
+  one form, parameter by parameter and answer by answer, their types too (KitCommon CM-C2a), and names
+  each difference. What one kit alone has is listed with its reason and is a finding once the kit has it
+  no longer, whatever else differs. A kit on the list of those to be changed is warned; any other fails,
+  and so does, in the check of the packages kition-sdk registers, one that is right and still listed. A
+  kit off the list has a test that runs the contract of the commands. No exemption covers the rule, and
+  an engine whose list for an agent does not load is a failure. The page's departures name the same
+  kits as the list.
 layer: gate
 dimension: function
 source: { kind: synthetic, from: tools/comment-commands.test.mjs, license: owned }

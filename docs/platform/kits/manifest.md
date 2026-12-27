@@ -498,7 +498,8 @@ Requirements:
   `CM-S`, `CM-T`), or `CM3` (a component of the kit's own in place of a
   shared one), with the reason in one sentence (CM2). A rule inside a group
   that is exempt already is not listed again, and exemptions without
-  `common` are refused. `tools/check-manifest.mjs` checks the shape;
+  `common` are refused. The one form of the comment commands (CM-C2a) has no
+  exemption. `tools/check-manifest.mjs` checks the shape;
   `tools/check-common.mjs --repo <kit repository>` checks the rules
   (`KitCommon` section 9): it reports and exits 0 for a kit that does not
   declare `common`, and exits 1 on any rule a declaring kit neither meets
