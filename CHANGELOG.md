@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A time in a value of several kinds (`variants` in a kit's schema) is in seconds to an agent, as every other time:
+  a keyframe of Time Remap and the stretch a render covers in Kition Motion, the range of a subclip in Kition Film.
+  It was the kit's ticks, and one an agent wrote was taken for ticks.
 - A draft of a file another program made no longer goes over it, in a kit that says so. `model.open` takes `file`, a
   handle on the file the state is a draft of, when a draft opens and when it is merged; a kit that does not write
   over every file reads it in `KdmStatePort::model_open_draft` and refuses an agent's edit and the save as it does

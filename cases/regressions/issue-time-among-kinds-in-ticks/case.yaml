@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-time-among-kinds-in-ticks
+feature: sdk.kpp.time-seconds
+intent: >-
+  A value may be of one of several kinds (`variants`), and only one of them a time: a keyframe of Kition Motion's
+  Time Remap, the stretch a render covers, the range of a subclip in Kition Film. An agent read such a time in the
+  kit's ticks, and one it wrote in seconds was taken for ticks. The kind is told by the member `tag` names, or by the
+  member that is called like it. A change that names only the path of such a member is converted where every kind
+  that has the member says it is a time; where they differ the number is left as it is.
+layer: gate
+dimension: ai
+source: { kind: issue, from: "kition-plan 2026-12-23 agent-units-left-over, item 3", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit-process-protocol, filter: a_time_among_the_kinds_of_a_value_reads_and_writes_seconds }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/agentTimes.test.ts, -t, converts a time that is one of several kinds of a value] }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+  - { actual: "out:exec", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

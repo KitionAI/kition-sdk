@@ -181,6 +181,15 @@ function describedMember(def: Node, key: string): Node | null {
   return prefixes.length && isObject(prefixes[0][1]) ? (prefixes[0][1] as Node) : null
 }
 
+/** The one of a description's `variants` that `value` takes: by the word in the member `tag` names, else by the member that is called like it, else `*`. */
+function variantOf(def: Node, value: Record<string, unknown>): Node | null {
+  if (!isObject(def.variants)) return null
+  const variants = def.variants
+  const name = typeof def.tag === 'string' ? value[def.tag] : Object.keys(variants).find((key) => key !== '*' && key in value)
+  const taken = (typeof name === 'string' && name !== '*' && Object.hasOwn(variants, name) ? variants[name] : null) ?? variants['*']
+  return isObject(taken) ? (sharedOf(taken.type) ?? taken) : null
+}
+
 /** The one schema of a JSON Schema object's open members. */
 function openSchema(node: Node): Node | null {
   if (isObject(node.additionalProperties)) return node.additionalProperties as Node
@@ -199,8 +208,9 @@ function walkDef(def: Node, value: Json, name: string, convert: Convert): Json {
   if (shared) return walkDef(shared, value, name, convert)
   if (Array.isArray(value)) return isObject(def.items) ? value.map((item, index) => walkDef(def.items as Node, item, `${name}[${index}]`, convert)) : value
   if (isObject(value)) {
+    const variant = variantOf(def, value)
     return Object.fromEntries(Object.entries(value).map(([key, inner]) => {
-      const member = describedMember(def, key)
+      const member = describedMember(def, key) ?? (variant && describedMember(variant, key))
       return [key, member ? walkDef(member, inner, `${name}.${key}`, convert) : inner]
     }))
   }

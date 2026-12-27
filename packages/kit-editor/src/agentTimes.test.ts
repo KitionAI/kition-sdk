@@ -171,6 +171,31 @@ describe('times at the open editor’s agent boundary (as kition-kits tools::tim
       .toEqual([{ id: 'clip:1', type: 'Clip', fields: { start: 1.5, name: 'A', props: { frameHold: 1 } } }, { id: 'track:1', type: 'Track', fields: { name: 'V1' } }])
   })
 
+  it('converts a time that is one of several kinds of a value, told by its tag or by its member', () => {
+    const fields = timedFields({
+      types: { Node: { fields: { keys: { kind: 'json', items: { type: 'Key' } }, span: { kind: 'json', type: 'Span' }, data: { kind: 'json', type: 'Data' } } } },
+      definitions: {
+        Key: { members: { time: { type: 'kdm.Tick' }, value: { type: 'PropValue' } } },
+        PropValue: { tag: 'kind', variants: { scalar: { members: { value: { kind: 'number' } } }, time: { members: { value: { type: 'kdm.Tick' } } } } },
+        Span: { tag: 'kind', variants: { workArea: {}, custom: { members: { start: { type: 'kdm.Tick' }, end: { type: 'kdm.Tick' } } } } },
+        Data: { members: { common: { kind: 'string' } }, variants: { range: { members: { range: { type: 'kdm.TimeRange' } } }, '*': { members: { length: { type: 'kdm.Tick' } } } } },
+      },
+    })
+    const agent = {
+      keys: [{ time: 0, value: { kind: 'time', value: 1.5 } }, { time: 2, value: { kind: 'scalar', value: 1.5 } }],
+      span: { kind: 'custom', start: 1, end: 2 },
+      data: { common: 'A', range: { start: 1, duration: 0.5 } },
+    }
+    const stored = {
+      keys: [{ time: 0, value: { kind: 'time', value: SECOND * 1.5 } }, { time: 2 * SECOND, value: { kind: 'scalar', value: 1.5 } }],
+      span: { kind: 'custom', start: SECOND, end: 2 * SECOND },
+      data: { common: 'A', range: { start: SECOND, duration: SECOND / 2 } },
+    }
+    expect(objectsOut([{ type: 'Node', fields: stored }], fields)[0].fields).toEqual(agent)
+    expect(opInTicks({ op: 'create', type: 'Node', fields: agent }, fields, () => null).fields).toEqual(stored)
+    expect(objectsOut([{ type: 'Node', fields: { span: { kind: 'workArea' }, data: { length: SECOND } } }], fields)[0].fields).toEqual({ span: { kind: 'workArea' }, data: { length: 1 } })
+  })
+
   it('converts a set by the type of the object it writes to, where types differ in what a field of that name holds', async () => {
     const start = { kind: 'integer', unit: 'tick' }
     const fields = timedFields({ types: { Clip: { fields: { start, end: { ...start, description: 'Out.' } } }, Marker: { fields: { end: start } }, Paragraph: { fields: { start: { kind: 'integer' } } } } })
