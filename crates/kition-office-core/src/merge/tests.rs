@@ -271,6 +271,10 @@ fn what_is_left_of_a_framed_word_is_in_no_frame() {
     let file = [paragraph(high, "THE"), paragraph(next, "quick brown fox"), end.clone()].concat();
     let base = [paragraph(framed, "T"), paragraph("", "HEquick brown fox"), end.clone()].concat();
     assert_eq!(merged(&file, &base, &(paragraph("", "! brown fox") + &end)), paragraph(next, "! brown fox") + &end);
+    // Nothing but the letter, or it and a word: most like the one in the frame, and in none.
+    for left in ["T", "THE", "T fox"] {
+        assert_eq!(merged(&file, &base, &(paragraph("", left) + &end)), paragraph(next, left) + &end, "{left}");
+    }
     // The letter alone changed.
     let now = [paragraph(framed, "S"), paragraph("", "HEquick brown fox"), end.clone()].concat();
     let out = merged(&file, &base, &now);

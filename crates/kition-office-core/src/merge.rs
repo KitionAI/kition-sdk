@@ -1463,7 +1463,7 @@ impl<'a> Merge<'a> {
             return self.take_all(now, out);
         }
         if self.grammar.itself && self.overruled(file, base, now) {
-            return self.derived(&[*file], base, now, false, out);
+            return self.derived(&[*file], &[*base], base, now, false, out);
         }
         let begins = out.len();
         out.push_str(&self.file.text[file.lead..file.start]);
@@ -2203,9 +2203,10 @@ impl<'a> Merge<'a> {
     }
 
     /// An element of `now` that is a piece of what the file has as `theirs`, or was put together
-    /// from those: with the properties the file gives them that the kit does not know. `new`: it may be
-    /// none of theirs, and is none where the words are others.
-    fn derived(&mut self, theirs: &[Tag<'a>], base: &Tag<'a>, now: &Tag<'a>, new: bool, out: &mut String) {
+    /// from those: with the properties the file gives them that the kit does not know. `was` is how the
+    /// kit read those, `base` that of them it is. `new`: it may be none of theirs, and is none where the
+    /// words are others.
+    fn derived(&mut self, theirs: &[Tag<'a>], was: &[Tag<'a>], base: &Tag<'a>, now: &Tag<'a>, new: bool, out: &mut String) {
         // The end of a paragraph is no word of a piece of it.
         let words = |side: &Side<'a>, tag: &Tag<'a>| side.letters(tag).into_iter().filter(|word| !new || *word < SIGN).collect::<Vec<_>>();
         let letters = words(&self.now, now);
@@ -2226,6 +2227,13 @@ impl<'a> Merge<'a> {
             !own.is_empty() && (holds(&own, &letters) || holds(&letters, &own))
         });
         let source = near.or(first.filter(|_| !new));
+        // What the kit read of the one in a frame says nothing of what the file has in the other.
+        let base = match source {
+            Some(source) if self.grammar.turns && self.framed(&self.base, base) != self.framed(&self.file, source) => {
+                was.iter().find(|tag| tag.name == base.name && self.framed(&self.base, tag) != self.framed(&self.base, base)).unwrap_or(base)
+            }
+            _ => base,
+        };
         let begins = out.len();
         self.piece(source.copied(), base, now, out);
         if let Some(source) = source.filter(|_| self.odd.is_none() && self.grammar.likes) {
@@ -2434,7 +2442,7 @@ impl<'a> Merge<'a> {
                     let beside = [y.checked_sub(1), Some(y + 1)].into_iter().flatten().filter_map(|y| fate.from.get(y).copied().flatten());
                     let near = beside.filter(|x| !fate.same[*x] && !joined(*x) && was[*x].name == tag.name).find_map(|x| Some((x, of[x]?)));
                     match near {
-                        Some((x, chunk)) => self.derived(&theirs[chunk.file.clone()], &was[x], tag, true, out),
+                        Some((x, chunk)) => self.derived(&theirs[chunk.file.clone()], &was[chunk.base.clone()], &was[x], tag, true, out),
                         None => self.take_all(tag, out),
                     }
                 }
@@ -2462,7 +2470,7 @@ impl<'a> Merge<'a> {
                     } else if let Some(i) = one(x) {
                         self.element(&theirs[i], &was[x], tag, out);
                     } else {
-                        self.derived(&theirs[chunk.file.clone()], &was[x], tag, false, out);
+                        self.derived(&theirs[chunk.file.clone()], &was[chunk.base.clone()], &was[x], tag, false, out);
                     }
                 }
             }
