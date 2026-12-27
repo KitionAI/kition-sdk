@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use kition_media_synth::{Instrument, InstrumentInfo, Note, Pitches, Sound, Zone, create_instrument, instruments};
+use kition_media_synth::{Instrument, InstrumentInfo, Note, Pitches, Sound, Zone, create_instrument, instrument_info, instruments};
 
 const RATE: f32 = 48_000.0;
 
@@ -236,6 +236,20 @@ fn a_drum_plays_on_its_pitch_to_its_end() {
     assert!(
         late(&[(0, 100, 46.0, 1.0), (9_600, 9_700, 42.0, 0.3)]) < 0.3 * open && late(&[(0, 100, 46.0, 1.0), (9_600, 9_700, 36.0, 0.01)]) > 0.9 * open
     );
+}
+
+#[test]
+fn a_drum_of_the_recorded_kit_is_called_as_that_of_the_synthesized_one() {
+    let drums = |kind: &str| {
+        let Some(Pitches::Drums(drums)) = instrument_info(kind).map(|info| info.pitches) else { panic!("{kind} has pitches of its own") };
+        drums
+    };
+    let (recorded, synthesized) = (drums("acousticDrums"), drums("drums"));
+    assert!(recorded.windows(2).all(|two| two[0].pitch < two[1].pitch));
+    let both = recorded.iter().filter_map(|drum| Some((drum, synthesized.iter().find(|other| other.pitch == drum.pitch)?)));
+    assert_eq!(both.map(|(drum, other)| assert_eq!(drum, other)).count(), recorded.len() - 1, "all but the shaker");
+    // Six toms, of two recorded ones.
+    assert!([41, 43, 45, 47, 48, 50].iter().all(|pitch| recorded.iter().any(|drum| drum.pitch == *pitch)));
 }
 
 /// Also on a note too short for vibrato, and with no other to slide from.
