@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-files-removed-on-their-way
+feature: sdk.cli.shelf
+intent: >-
+  A clean-up of the shared files that ran while a kit was being installed removed the files that had arrived for
+  the kit and that no kit named yet. The clean-up waits for the installation now. Deleting a kit also removes
+  what is left of one without a program, and a download that ends in a panic counts as ended.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: "review of Kition Desktop's kits page, problems-close-1226", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: shelf, filter: files_on_their_way_to_a_kit_are_not_removed }
+  - cargo-test: { package: kition-cli, test: shelf, filter: the_rest_of_a_kit_is_removed_with_no_program_left }
+  - cargo-test: { package: kition-cli, test: shelf, filter: a_file_of_somebodys_in_a_kits_folder_is_not_removed }
+  - cargo-test: { package: kition-cli, test: store, filter: a_kit_is_added_after_the_files_no_kit_lists_are_removed }
+  - cargo-test: { package: kition-cli, filter: a_download_that_panics_has_ended }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

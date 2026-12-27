@@ -149,6 +149,10 @@ fn fetch(store: &Store, kits: &[&str]) -> ExitCode {
 }
 
 fn clean(store: &Store) -> ExitCode {
+    let _alone = match store.home().clean_resources() {
+        Ok(alone) => alone,
+        Err(why) => return fail(why),
+    };
     let mut locks = Vec::new();
     for kit in kit_locks(store.home()) {
         match kit.lock {

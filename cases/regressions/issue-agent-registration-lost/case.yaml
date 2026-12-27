@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-agent-registration-lost
+feature: sdk.cli.agents
+intent: >-
+  Two `kition agent` at one agent, or `kition agent` and another program that writes the agent's file, read the
+  file, change it and write it back: the later one put back what the first had changed. Now the `kition agent`
+  of one agent take turns, and Cursor's file is replaced only when it is still as it was read; otherwise it is
+  read and changed anew.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: "review of the SDK batch of problems-close-1226", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-cli, filter: a_file_that_changed_since_it_was_read_is_not_replaced }
+  - cargo-test: { package: kition-cli, test: agent, filter: two_at_one_agent_take_turns }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

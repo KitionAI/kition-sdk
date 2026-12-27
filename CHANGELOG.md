@@ -97,6 +97,14 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   (`kition_cli::home::read_small`), and a program it asks something, `claude` and `codex` among them, is stopped when it
   does not end in its time. An answer that is cut or not complete by then is an error (`kition_cli::run`, with the
   feature `program`).
+- A program that `kition` stops takes what it had started with it: behind an npm launcher the program itself went on.
+  A pipe in the place of a kit's lock, a kit's list of shared files, npm's settings or a local kit index is not waited
+  for either (`kition_resources::open_plain`, `read_plain`).
+- Two `kition agent` at one agent take turns, and Cursor's file is changed anew when another program changed it
+  meanwhile: the later one put back what the first had changed.
+- `kition resources clean` and Kition Desktop's clean-up wait for a kit that is being installed; they could remove the
+  shared files that had just arrived for it. Deleting a kit on Desktop's page also removes what is left of one that
+  has no program (`Shelf::remove`).
 - Where a kit is pinned to another version than Kition Desktop wants, the command that `kition` names puts the wanted one
   in use also when a newer one is installed, and when the kit index does not have it or cannot be read; `kit upgrade`
   names it for a newer pinned version too. The command named for an editor that is missing keeps the pinned version in

@@ -132,6 +132,49 @@ fn a_program_follows_the_hosts_editor() {
     assert_eq!(names(&machine.home.tmp()), Vec::<String>::new());
 }
 
+/// What is left of a kit without a program is `kition gateway`'s editor: it takes room, and goes too.
+#[test]
+fn the_rest_of_a_kit_is_removed_with_no_program_left() {
+    let machine = Machine::new();
+    let shelf = machine.shelf(vec![machine.kit("note", "0.1.0")]);
+    let editor = machine.home.kits().join("note/ui/0.1.0");
+    std::fs::create_dir_all(&editor).unwrap();
+    std::fs::write(editor.join("index.html"), "an editor").unwrap();
+    let note = kit(&shelf.state(), "note");
+    assert_eq!((note.standing, note.size), (Standing::Absent, 9));
+    assert_eq!(shelf.remove("note"), Ok(true));
+    assert_eq!((kit(&shelf.state(), "note").size, names(&machine.home.kits())), (0, Vec::new()));
+}
+
+/// What no kition puts in a kit's folder is somebody's: it stays, and the kit too until it is elsewhere.
+#[test]
+fn a_file_of_somebodys_in_a_kits_folder_is_not_removed() {
+    let machine = Machine::new();
+    let shelf = machine.shelf(vec![machine.kit("note", "0.1.0")]);
+    let folder = machine.home.kits().join("note");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("mine.txt"), "mine").unwrap();
+    let why = shelf.remove("note").unwrap_err();
+    assert!(why.contains("mine.txt"), "{why}");
+    assert_eq!(std::fs::read_to_string(folder.join("mine.txt")).unwrap(), "mine");
+    std::fs::rename(folder.join("mine.txt"), machine.home.root().join("mine.txt")).unwrap();
+    assert_eq!(shelf.remove("note"), Ok(true));
+}
+
+/// The files that come with a kit are there before the kit is, which lists them: they are not taken for
+/// files nobody lists.
+#[test]
+fn files_on_their_way_to_a_kit_are_not_removed() {
+    let machine = Machine::new();
+    let shelf = machine.shelf(vec![machine.kit("note", "0.1.0")]);
+    let sharing = machine.home.share_resources().unwrap();
+    let (cleaned, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || cleaned.send(shelf.clean()));
+    assert!(wait.recv_timeout(Duration::from_millis(500)).is_err(), "it did not wait");
+    drop(sharing);
+    assert_eq!(wait.recv_timeout(Duration::from_secs(30)).unwrap(), Ok((0, 0)));
+}
+
 /// The version a person chose with `kition kit install <kit>@<version>` stays.
 #[test]
 fn a_pinned_program_is_left_as_it_is() {

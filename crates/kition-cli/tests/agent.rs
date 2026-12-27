@@ -641,6 +641,27 @@ fn a_file_that_cannot_be_read_is_not_taken_for_an_empty_one() {
     assert_eq!(scene.logged().len(), 1, "{:?}", scene.logged());
 }
 
+/// Two `kition agent` do not read what one agent keeps at once, for the second would write over what the
+/// first did: it waits, and starts none of the agent's commands meanwhile.
+#[test]
+fn two_at_one_agent_take_turns() {
+    let scene = Scene::new();
+    let locks = scene.root.join("home/locks");
+    std::fs::create_dir_all(&locks).unwrap();
+    let other = std::fs::File::create(locks.join("app-codex.lock")).unwrap();
+    other.lock().unwrap();
+    let mut command = kition(&scene.root.join("home"));
+    let mut waiting = scene.around(command.args(["agent", "add", "codex"]), true).spawn().unwrap();
+    // Another agent's is not held up by it.
+    let (ok, out, err) = scene.agent(&["add", "cursor", "--scope", "user"], true);
+    assert!(ok, "{out}{err}");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!((waiting.try_wait().unwrap(), scene.logged()), (None, Vec::new()), "it waits");
+    drop(other);
+    assert!(waiting.wait().unwrap().success());
+    assert_eq!(scene.logged().len(), 1, "{:?}", scene.logged());
+}
+
 /// `kition agent list` and `kition doctor` say what a person set by name, from the agents' files alone.
 #[test]
 fn what_a_person_set_is_listed_by_name() {

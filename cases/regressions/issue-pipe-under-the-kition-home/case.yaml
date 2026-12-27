@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-pipe-under-the-kition-home
+feature: sdk.resources.shared
+intent: >-
+  A pipe in the place of a file that `kition` opens (a kit's lock, a list of the shared files beside a kit, npm's
+  settings, a local kit index) held the command up until somebody wrote to the pipe. It counts as a damaged file
+  now, and a link to a plain file is still followed.
+layer: gate
+dimension: robustness
+source: { kind: issue, from: "review of the SDK batch of problems-close-1226", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-resources, filter: sound::tests::a_plain_file_is_read_through_a_link_and_a_pipe_never }
+  - cargo-test: { package: kition-cli, test: pipe, filter: a_pipe_in_a_files_place_holds_up_nobody }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

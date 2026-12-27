@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-stopped-program-goes-on
+feature: sdk.cli.agents
+intent: >-
+  A program that `kition` asks something (an agent's own command, a kit) is stopped when it does not end in its
+  time. What it had started went on: an npm launcher was stopped and the program behind it was not. Now all of
+  them end.
+layer: gate
+dimension: robustness
+source: { kind: issue, from: "review of the SDK batch of problems-close-1226", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-cli, filter: what_a_program_started_ends_with_it }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

@@ -6,6 +6,9 @@
 //! from the file each agent keeps, and what cannot be read is never taken for nothing. The agents'
 //! programs and the person's home folder come from the environment (`PATH`, `HOME`, `USERPROFILE`
 //! on Windows), so tests run against stand-ins and a home of their own.
+//!
+//! Two `kition agent` take turns at one agent, and Cursor's file is read again just before it is replaced:
+//! what another program put in it meanwhile stays.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,7 +17,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use kition_cli::home::read_small;
+use kition_cli::home::{Home, read_small};
 use kition_cli::index::short_name;
 use kition_cli::launcher::Started;
 use kition_cli::run::within;
@@ -27,6 +30,12 @@ const SERVER: &str = "kition";
 
 /// How long an agent's command is waited for.
 const ANSWER: Duration = Duration::from_secs(60);
+
+/// How long another `kition agent` is waited for: it may have three commands of the agent to wait for.
+const TURN: Duration = Duration::from_secs(200);
+
+/// How often a file is changed anew that another program keeps changing.
+const TRIES: usize = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
@@ -160,6 +169,10 @@ pub fn run(args: &[String]) -> ExitCode {
     if agent == Agent::Codex && scope == Some(Scope::Project) {
         return fail("Codex keeps its MCP servers for the user only (~/.codex/config.toml): leave out --scope, or give --scope user");
     }
+    let _turn = match Home::from_env().and_then(|home| home.turn_at(agent.name(), TURN)) {
+        Ok(turn) => turn,
+        Err(message) => return fail(message),
+    };
     let outcome = match command {
         "add" => {
             let scope = scope.unwrap_or(if agent == Agent::Codex { Scope::User } else { Scope::Project });
@@ -463,19 +476,45 @@ fn codex_entry(file: &Path) -> Result<Option<Value>, String> {
 
 /// Cursor's file is written here, so whatever a person has in the entry stays.
 fn add_to_cursor(server: &Server, file: &Path) -> Result<bool, String> {
-    let (text, config) = read_config(file)?.unwrap_or_else(|| ("{}\n".to_owned(), json!({})));
-    let change = Change::of(Agent::Cursor, server, server_in(&config).as_ref(), &format!("mcpServers.{SERVER} in {}", file.display()))?;
-    if change.is_done(Agent::Cursor) {
-        return Ok(true);
-    }
-    let words = change.new.words();
     let set = |text: &str, name: &str, value: Value| {
         json_edit::set(text, &["mcpServers", SERVER, name], &value.to_string()).map_err(|why| not_editable(file, &why))
     };
-    let text = set(&text, "command", json!(words[0]))?;
-    replace(file, &set(&text, "args", json!(words[1..]))?)?;
-    println!("wrote {}: mcpServers.{SERVER} starts {}", file.display(), change.new.shown());
-    Ok(true)
+    for _ in 0..TRIES {
+        let there = read_config(file)?;
+        let entry = there.as_ref().and_then(|(_, config)| server_in(config));
+        let change = Change::of(Agent::Cursor, server, entry.as_ref(), &format!("mcpServers.{SERVER} in {}", file.display()))?;
+        if change.is_done(Agent::Cursor) {
+            return Ok(true);
+        }
+        let was = there.as_ref().map(|(text, _)| text.as_str());
+        let words = change.new.words();
+        let text = set(was.unwrap_or("{}\n"), "command", json!(words[0]))?;
+        if replace(file, was, &set(&text, "args", json!(words[1..]))?)? {
+            println!("wrote {}: mcpServers.{SERVER} starts {}", file.display(), change.new.shown());
+            return Ok(true);
+        }
+    }
+    Err(never_still(file))
+}
+
+/// Takes the server `kition` out of Cursor's `file`; `false` when it is gone or became somebody's own.
+fn take_from_cursor(file: &Path) -> Result<bool, String> {
+    for _ in 0..TRIES {
+        let Some((was, config)) = read_config(file)? else { return Ok(false) };
+        if server_in(&config).as_ref().and_then(Ours::read).is_none() {
+            return Ok(false);
+        }
+        let text = json_edit::without(&was, &["mcpServers", SERVER]).map_err(|why| not_editable(file, &why))?;
+        if replace(file, Some(&was), &text)? {
+            println!("wrote {}: removed mcpServers.{SERVER}", file.display());
+            return Ok(true);
+        }
+    }
+    Err(never_still(file))
+}
+
+fn never_still(file: &Path) -> String {
+    format!("another program keeps changing {}, so it stays as it is: try again in a moment", file.display())
 }
 
 fn not_editable(file: &Path, why: &str) -> String {
@@ -544,19 +583,19 @@ fn remove(agent: Agent, scope: Option<Scope>, project: &Path) -> Result<bool, St
                     && let Some(entry) = server_in(&config)
                     && is_ours(&entry, &format!("mcpServers.{SERVER} in {}", file.display()))
                 {
-                    let text = json_edit::without(&text, &["mcpServers", SERVER]).map_err(|why| not_editable(&file, &why))?;
-                    going.push((file.clone(), text));
+                    json_edit::without(&text, &["mcpServers", SERVER]).map_err(|why| not_editable(&file, &why))?;
+                    going.push(file.clone());
                 }
                 looked.push(file.display().to_string());
             }
             if going.is_empty() && left.is_empty() {
                 eprintln!("kition: kition is not registered with Cursor (looked in {})", looked.join(" and "));
             }
-            for (file, text) in &going {
-                replace(file, text)?;
-                println!("wrote {}: removed mcpServers.{SERVER}", file.display());
+            let mut removed = false;
+            for file in &going {
+                removed |= take_from_cursor(file)?;
             }
-            !going.is_empty()
+            removed
         }
     };
     for left in left {
@@ -569,12 +608,7 @@ fn remove(agent: Agent, scope: Option<Scope>, project: &Path) -> Result<bool, St
 /// it cannot be read: what it holds is then not known.
 fn read_config(file: &Path) -> Result<Option<(String, Value)>, String> {
     let shown = file.display();
-    let text = match read_small(file) {
-        Ok(text) if text.trim().is_empty() => return Ok(None),
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("cannot read {shown}: {error}")),
-    };
+    let Some(text) = text_of(file)? else { return Ok(None) };
     let config: Value = serde_json::from_str(&text).map_err(|error| format!("{shown} is not JSON ({error}): fix it, then run this again"))?;
     let fits = config.as_object().is_some_and(|config| config.get("mcpServers").is_none_or(Value::is_object));
     if !fits {
@@ -583,14 +617,24 @@ fn read_config(file: &Path) -> Result<Option<(String, Value)>, String> {
     Ok(Some((text, config)))
 }
 
+/// The text of `file`; `None` when it is not there or empty.
+fn text_of(file: &Path) -> Result<Option<String>, String> {
+    match read_small(file) {
+        Ok(text) => Ok(Some(text).filter(|text| !text.trim().is_empty())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("cannot read {}: {error}", file.display())),
+    }
+}
+
 /// The server `kition` among the `mcpServers` of `config`.
 fn server_in(config: &Value) -> Option<Value> {
     config.get("mcpServers")?.get(SERVER).cloned()
 }
 
-/// Puts `text` in the place of `file` through a temporary file beside it and one rename. A link stays one,
-/// and the file keeps who may read it: other servers' keys may be in it.
-fn replace(file: &Path, text: &str) -> Result<(), String> {
+/// Puts `text`, made of the text `was`, in the place of `file` through a temporary file beside it and one
+/// rename; `false`, and nothing is written, when the file has another text by then: it holds what another
+/// program wrote. A link stays one, and the file keeps who may read it: other servers' keys may be in it.
+fn replace(file: &Path, was: Option<&str>, text: &str) -> Result<bool, String> {
     let cannot = |error: std::io::Error| format!("cannot write {}: {error}", file.display());
     let (real, permissions) = if std::fs::symlink_metadata(file).is_ok() {
         let real = std::fs::canonicalize(file).map_err(cannot)?;
@@ -611,19 +655,25 @@ fn replace(file: &Path, text: &str) -> Result<(), String> {
     if permissions.is_some() {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     }
-    let written = options.open(&scratch).and_then(|mut new| {
+    let mut new = options.open(&scratch).map_err(cannot)?;
+    let written = (|| {
         new.write_all(text.as_bytes())?;
         if let Some(permissions) = permissions {
             new.set_permissions(permissions)?;
         }
-        new.sync_all()?;
-        drop(new);
-        std::fs::rename(&scratch, &real)
+        new.sync_all()
+    })();
+    drop(new);
+    let done = written.map_err(cannot).and_then(|()| {
+        if text_of(&real)?.as_deref() != was {
+            return Ok(false);
+        }
+        std::fs::rename(&scratch, &real).map(|()| true).map_err(cannot)
     });
-    written.map_err(|error| {
+    if !matches!(done, Ok(true)) {
         let _ = std::fs::remove_file(&scratch);
-        cannot(error)
-    })
+    }
+    done
 }
 
 /// Where `kition` is registered with one agent.
@@ -708,4 +758,27 @@ fn list(project: &Path) -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What another program wrote after the text was read is never written over, and is changed next.
+    #[test]
+    fn a_file_that_changed_since_it_was_read_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("mcp.json");
+        std::fs::write(&file, "theirs").unwrap();
+        for was in [None, Some("as it was read")] {
+            assert_eq!(replace(&file, was, "mine"), Ok(false));
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs");
+        }
+        assert_eq!(replace(&file, Some("theirs"), "mine"), Ok(true));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(replace(&file, Some("mine"), "again"), Ok(false), "it was taken away");
+        assert_eq!(replace(&file, None, "again"), Ok(true));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing is left beside it");
+    }
 }

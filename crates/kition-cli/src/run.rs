@@ -2,7 +2,9 @@
 //! the PATH, or that an app left somewhere, may never end.
 
 use std::io::{Error, ErrorKind, Read};
-use std::process::{Command, Output, Stdio};
+#[cfg(windows)]
+use std::path::PathBuf;
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -10,30 +12,83 @@ use std::time::{Duration, Instant};
 const SAID: usize = 1024 * 1024;
 
 /// Runs `command`, which gets no input, and answers how it ended and all that it said. Its end and what it
-/// says are waited for within `limit` ([`ErrorKind::TimedOut`]): one that has not ended is stopped, and one
-/// that left another program running with its outputs open may not have said all. An answer that cannot be
-/// read whole, for it is too long or its output fails, is an error too, never a part of it.
+/// says are waited for within `limit` ([`ErrorKind::TimedOut`]): one that has not ended is stopped with all
+/// it started, so nothing is done any more once this said that it failed. One that left another program running
+/// with its outputs open may not have said all; that one is stopped too, except on Windows, which does not tell
+/// whose it was. An answer that cannot be read whole, for it is too long or its output fails, is an error too,
+/// never a part of it.
 pub fn within(command: &mut Command, limit: Duration) -> std::io::Result<Output> {
     let until = Instant::now() + limit;
-    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let mut child = apart(command).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     let said = [child.stdout.take().map(heard), child.stderr.take().map(heard)];
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+    loop {
+        match has_ended(&mut child) {
+            Ok(true) => break,
+            Ok(false) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
             ended => {
+                stop_with_its_own(&child);
                 let _ = child.kill();
                 let _ = child.wait();
                 ended?;
                 return Err(late(limit, "it did not end"));
             }
         }
-    };
+    }
     let [stdout, stderr] = said.map(|said| {
         let Some(said) = said else { return Ok(Vec::new()) };
-        said.recv_timeout(until.saturating_duration_since(Instant::now())).unwrap_or_else(|_| Err(late(limit, "it ended, and what it says did not")))
+        said.recv_timeout(until.saturating_duration_since(Instant::now())).unwrap_or_else(|_| {
+            #[cfg(unix)]
+            stop_with_its_own(&child);
+            Err(late(limit, "it ended, and what it says did not"))
+        })
     });
+    let status = child.wait()?;
     Ok(Output { status, stdout: stdout?, stderr: stderr? })
+}
+
+/// Has `command` start its program apart from this one's, in a process group that all it starts is in.
+#[cfg(unix)]
+fn apart(command: &mut Command) -> &mut Command {
+    std::os::unix::process::CommandExt::process_group(command, 0)
+}
+#[cfg(not(unix))]
+fn apart(command: &mut Command) -> &mut Command {
+    command
+}
+
+/// Whether `child` has ended. Its number stays its own, and its process group's, until it is waited for: what
+/// it started can be stopped after it, and never another program that got the number.
+#[cfg(unix)]
+fn has_ended(child: &mut Child) -> std::io::Result<bool> {
+    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+    let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    Ok(waitid(WaitId::Pid(Pid::from_child(child)), options)?.is_some())
+}
+#[cfg(not(unix))]
+fn has_ended(child: &mut Child) -> std::io::Result<bool> {
+    child.try_wait().map(|ended| ended.is_some())
+}
+
+/// Stops `child` and the programs it started: its process group, which is there as long as one of them runs.
+#[cfg(unix)]
+fn stop_with_its_own(child: &Child) {
+    let _ = rustix::process::kill_process_group(rustix::process::Pid::from_child(child), rustix::process::Signal::KILL);
+}
+/// Stops `child`, which runs, and the programs it started: npm's `claude.cmd` is a `cmd.exe` that starts node.
+#[cfg(windows)]
+fn stop_with_its_own(child: &Child) {
+    let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+    let mut kill = Command::new(system.join("System32").join("taskkill.exe"));
+    kill.args(["/T", "/F", "/PID", &child.id().to_string()]);
+    let Ok(mut kill) = kill.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return };
+    let start = Instant::now();
+    while matches!(kill.try_wait(), Ok(None)) {
+        if start.elapsed() > Duration::from_secs(10) {
+            let _ = kill.kill();
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn late(limit: Duration, what: &str) -> Error {
@@ -79,6 +134,26 @@ mod tests {
         assert_eq!(within(&mut Command::new("/no/such/program"), Duration::from_secs(1)).unwrap_err().kind(), ErrorKind::NotFound);
     }
 
+    /// A program that a wrapper started does not go on once this said that it failed.
+    #[test]
+    fn what_a_program_started_ends_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        for left_behind in [false, true] {
+            let last = if left_behind { "" } else { "; wait" };
+            let error =
+                within(shell(&format!("sleep 60 & echo $! > \"$PID_FILE\"{last}")).env("PID_FILE", &file), Duration::from_secs(1)).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::TimedOut);
+            let pid = std::fs::read_to_string(&file).unwrap().trim().parse().unwrap();
+            let pid = rustix::process::Pid::from_raw(pid).unwrap();
+            let start = Instant::now();
+            while rustix::process::test_kill_process(pid).is_ok() {
+                assert!(start.elapsed() < Duration::from_secs(20), "it goes on (left behind: {left_behind})");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
     /// A wrapper that ends before the program that does the work: what that one says is waited for.
     #[test]
     fn all_that_a_program_says_is_its_answer() {
@@ -94,5 +169,26 @@ mod tests {
         assert_eq!((whole.stdout.len(), whole.stderr), (SAID, b"1\n".to_vec()));
         assert_eq!(much(3 * SAID).unwrap_err().to_string(), "it says more than 1 MB");
         assert!(start.elapsed() < Duration::from_secs(60), "it was not kept from ending");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    /// npm's `claude.cmd` is a `cmd.exe` that starts node: what that one does ends with it.
+    #[test]
+    fn what_a_program_started_ends_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let [outer, inner, begun, late] = ["outer.cmd", "inner.cmd", "begun", "late"].map(|name| dir.path().join(name));
+        std::fs::write(&inner, "@echo begun>\"%BEGUN%\"\r\n@ping -n 8 127.0.0.1 >nul\r\n@echo late>\"%LATE%\"\r\n").unwrap();
+        std::fs::write(&outer, "@cmd /C \"%INNER%\"\r\n").unwrap();
+        let start = Instant::now();
+        let mut command = Command::new(&outer);
+        let error = within(command.env("INNER", &inner).env("BEGUN", &begun).env("LATE", &late), Duration::from_secs(3)).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+        assert!(begun.exists(), "the inner one did not begin");
+        std::thread::sleep(Duration::from_secs(12).saturating_sub(start.elapsed()));
+        assert!(!late.exists(), "it went on");
     }
 }

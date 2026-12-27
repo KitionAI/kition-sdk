@@ -128,6 +128,25 @@ fn every_change_of_a_kit_waits_for_the_program_that_holds_it() {
     assert!(store.kit("fake").is_none());
 }
 
+/// The files a kit is carried with are in the home before the kit is, which lists them: it is not added while
+/// the files no kit lists are removed.
+#[test]
+fn a_kit_is_added_after_the_files_no_kit_lists_are_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = Home::at(dir.path().join("home"));
+    let store = Store::new(home.clone());
+    let folder = support::kit_folder(dir.path(), "carried", &manifest("fake", "0.1.0", P, "kfake", "kition-fake"), b"a program");
+    let cleaning = home.clean_resources().unwrap().expect("this disk has locks");
+    let (ended, waits) = std::sync::mpsc::channel();
+    let other = store.clone();
+    std::thread::spawn(move || ended.send(other.add(&folder).map(|_| ())));
+    let early = waits.recv_timeout(std::time::Duration::from_secs(1));
+    assert!(early.is_err() && store.kit("fake").is_none(), "it did not wait: {early:?}");
+    drop(cleaning);
+    waits.recv_timeout(std::time::Duration::from_secs(60)).unwrap().unwrap();
+    assert!(store.kit("fake").is_some());
+}
+
 /// What is held is a kit: a name that is a path makes no file elsewhere.
 #[test]
 fn only_a_kits_name_is_held() {

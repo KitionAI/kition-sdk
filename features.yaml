@@ -2755,6 +2755,7 @@ features:
     cases:
       - sdk.cli.shelf/programs
       - sdk.cli.shelf/shared-files
+      - regressions/issue-files-removed-on-their-way
     since: "2026-12-25"
   - id: sdk.cli.host-pins
     title: "A kit that is not installed is installed at the version the desktop app of this Kition home wants (kits/host.json: each kit's version, protocol, extensions and npm package for this machine), with or without the kit index, so the app and kition have one version and download it once; kition kit list has the app's kits, kit install brings the app's version, kit upgrade leaves it, and a version a person pinned stays in use and is said; a file that is damaged, of another format or whose app is gone counts for nothing, and the index's newest version is installed"
@@ -2794,6 +2795,7 @@ features:
     paths:
       - crates/kition-cli/src/commands/agent.rs
       - crates/kition-cli/src/commands/entry.rs
+      - crates/kition-cli/src/run.rs
       - crates/kition-cli/src/app_use.rs
       - crates/kition-cli/src/commands/json_edit.rs
       - crates/kition-cli/tests/agent.rs
@@ -2803,6 +2805,8 @@ features:
       - sdk.cli.agents/desktop-command
       - sdk.cli.agents/last-use
       - sdk.cli.agents/renew
+      - regressions/issue-agent-registration-lost
+      - regressions/issue-stopped-program-goes-on
     since: "2026-11-18"
   - id: sdk.cli.doctor
     title: "kition doctor checks the home, the PATH, the kit index (or its kept copy's age), each installed kit started and asked kit.initialize, and the agents' registrations, ends each failed check with the command that fixes it, and exits 1 when any failed"
@@ -3412,7 +3416,7 @@ features:
     priority: P0
     status: has
     paths: [crates/kition-resources/**, crates/kition-cli/src/resources.rs, crates/kition-cli/src/commands/resources.rs, crates/kition-kit-host/src/resources.rs, crates/kition-kits-http/src/resources.rs, crates/kition-headless/src/package_files.rs, packages/kit-editor/src/engine/packageResources.ts, packages/kit-editor/src/resourceNotices.ts, packages/embed/src/mount.ts, tools/resources.mjs, tools/resource-kinds.json, docs/standards/kit-resources.md]
-    cases: [sdk.resources.shared/fetches, sdk.resources.shared/npm, sdk.resources.shared/home, sdk.resources.shared/program, sdk.resources.shared/lock, sdk.resources.shared/told, sdk.resources.shared/waits, sdk.resources.shared/e2e, regressions/issue-kept-file-damaged, regressions/issue-pipe-in-a-files-place, regressions/issue-change-passes-a-waiting-one, regressions/issue-change-waits-unsaved, regressions/issue-waiting-change-other-document, regressions/issue-host-fonts-unanswered]
+    cases: [sdk.resources.shared/fetches, sdk.resources.shared/npm, sdk.resources.shared/home, sdk.resources.shared/program, sdk.resources.shared/lock, sdk.resources.shared/told, sdk.resources.shared/waits, sdk.resources.shared/e2e, regressions/issue-kept-file-damaged, regressions/issue-pipe-in-a-files-place, regressions/issue-pipe-under-the-kition-home, regressions/issue-change-passes-a-waiting-one, regressions/issue-change-waits-unsaved, regressions/issue-waiting-change-other-document, regressions/issue-host-fonts-unanswered]
     since: "2026-12-24"
 
   - id: sdk.file.container

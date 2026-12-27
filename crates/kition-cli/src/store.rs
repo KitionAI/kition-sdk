@@ -38,6 +38,8 @@ const UNPACKED_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 
 /// The file that names a kit's pinned version.
 const PINNED: &str = "pinned";
+/// What the name of that file begins with while it is written.
+const PINNING: &str = ".pin";
 
 /// An installed version of a kit.
 #[derive(Clone, Debug)]
@@ -285,7 +287,8 @@ impl Store {
         let file = self.home.locks().join(format!("{name}.lock"));
         let failed = |error: std::io::Error| format!("cannot lock {}: {error}", file.display());
         std::fs::create_dir_all(self.home.locks()).map_err(failed)?;
-        let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&file).map_err(failed)?;
+        // For reading too: a pipe in its place is then not waited for.
+        let lock = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&file).map_err(failed)?;
         match lock.try_lock() {
             Err(std::fs::TryLockError::WouldBlock) => {
                 waiting();
@@ -388,6 +391,8 @@ impl Store {
         // The files the kit was carried here with go where every kit reads them; its own folder
         // keeps none.
         let carried = [staged.join(OWN_FOLDER), path.join(OWN_FOLDER), path.with_file_name(OWN_FOLDER)];
+        // Until the kit is in its place nothing lists them.
+        let _sharing = self.home.share_resources()?;
         if let Some(lock) = kition_resources::Lock::beside(&staged).map_err(|why| format!("{shown}: {why}: refused"))? {
             let home = kition_resources::Folder::new(self.home.resources());
             for folder in carried.iter().filter(|folder| folder.is_dir()) {
@@ -485,7 +490,7 @@ impl Held {
                 _ => Ok(()),
             },
             Some(version) => {
-                let scratch = crate::fetch::scratch(&self.folder(), ".pin");
+                let scratch = crate::fetch::scratch(&self.folder(), PINNING);
                 std::fs::write(&scratch, format!("{version}\n"))
                     .and_then(|()| std::fs::rename(&scratch, &file))
                     .map_err(|error| format!("cannot pin {name}: {error}"))
@@ -583,15 +588,33 @@ impl Held {
     /// rename, so no half-removed kit stays behind. Refused while a program uses one of them. Where that
     /// cannot be told, for the disk has no locks, a person's word is enough, and it is said.
     pub fn remove(&self) -> Result<Vec<Version>, String> {
+        if self.kit().is_none() {
+            return Err(format!("{} is not installed", self.name));
+        }
+        self.clear()
+    }
+
+    /// [`Held::remove`] of whatever is kept of the kit: one with no version may still have an editor. Refused
+    /// when the folder has something that no kition puts there, which is somebody's.
+    pub fn clear(&self) -> Result<Vec<Version>, String> {
         let name = &self.name;
-        let Some(kit) = self.kit() else { return Err(format!("{name} is not installed")) };
+        let versions = self.kit().map(|kit| kit.versions).unwrap_or_default();
         let mut alone = Vec::new();
-        for installed in &kit.versions {
-            match self.alone(&installed.version) {
+        for entry in std::fs::read_dir(self.folder()).map_err(|error| format!("cannot read {}: {error}", self.folder().display()))? {
+            let entry = entry.map_err(|error| format!("cannot read {}: {error}", self.folder().display()))?;
+            let kept = entry.file_name().to_string_lossy().into_owned();
+            // A version whose kit.json is gone may be in use as well as a whole one.
+            let Ok(version) = Version::parse(&kept) else {
+                if matches!(kept.as_str(), PINNED | crate::editors::UI_FOLDER | ".DS_Store") || kept.starts_with(PINNING) {
+                    continue;
+                }
+                return Err(format!("{} is not of {name}: put it elsewhere, then try again", entry.path().display()));
+            };
+            match self.alone(&version) {
                 Ok(file) => alone.push(file),
-                Err(NotHeld::Taken) => return Err(self.taken(&installed.version)),
+                Err(NotHeld::Taken) => return Err(self.taken(&version)),
                 Err(NotHeld::NotPossible(why)) => {
-                    eprintln!("kition: whether a program uses {name} {} cannot be told ({why}): removing it all the same", installed.version);
+                    eprintln!("kition: whether a program uses {name} {version} cannot be told ({why}): removing it all the same");
                 }
             }
         }
@@ -600,7 +623,7 @@ impl Held {
         std::fs::rename(self.folder(), &aside)
             .map_err(|error| format!("cannot remove {name}: {error}; if a program is running it (an MCP server, Kition), close it and try again"))?;
         let _ = std::fs::remove_dir_all(&aside);
-        Ok(kit.versions.into_iter().map(|installed| installed.version).collect())
+        Ok(versions.into_iter().map(|installed| installed.version).collect())
     }
 
     /// Removes the versions other than the one in use and the one Kition Desktop wants; answers those
