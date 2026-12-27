@@ -21,16 +21,21 @@ pub struct SavedState {
     /// The state whose bytes `save` gave, until the host says whether they reached the file. It says neither when
     /// the document changed while they were written (E4): the file may then hold this state or `file`.
     given: RefCell<Option<KdmState>>,
-    /// Other bytes were given before those of [`SavedState::given`] and the host said nothing of them: the file
-    /// may hold them, whatever becomes of the later ones, until a save is marked.
+    /// The state whose bytes `save` gave before the document took something in ([`SavedState::took_in`]), until the
+    /// host says whether they reached the file: they are then what it holds, and not the document.
+    given_before: RefCell<Option<KdmState>>,
+    /// Bytes were given before those of [`SavedState::given`] and the host said nothing of them: the file may hold
+    /// them, whatever becomes of the later ones, until a save is marked.
     superseded: Cell<bool>,
+    /// The document is `file`: so [`SavedState::stepped`] found it, and nothing changed it since.
+    is_file: bool,
     unsaved: bool,
 }
 
 impl SavedState {
     /// A document opened from its file, or read again whole: `state` is what the file holds.
     pub fn opened(state: &KdmState) -> Self {
-        Self { file: copy(state), ..Self::default() }
+        Self { file: copy(state), is_file: true, ..Self::default() }
     }
 
     /// A document its file does not hold: a new one, a draft, a recovered one.
@@ -45,19 +50,21 @@ impl SavedState {
 
     /// The document changed: an edit, or another person's.
     pub fn changed(&mut self) {
+        self.is_file = false;
         self.unsaved = true;
     }
 
     /// An undo, a redo or a step taken back made the document `state`, or a live submission was answered.
     pub fn stepped(&mut self, state: &KdmState) {
+        self.is_file = self.file.as_ref().is_some_and(|file| state.same_content(file));
         let known = self.given.get_mut().is_none() && !self.superseded.get();
-        self.unsaved = !(known && self.file.as_ref().is_some_and(|file| state.same_content(file)));
+        self.unsaved = !(known && self.is_file);
     }
 
     /// [`crate::KitDocument::save`] gave the bytes of `state` for the file.
     pub fn gave(&self, state: &KdmState) {
-        let earlier = self.given.replace(copy(state));
-        if earlier.is_some_and(|earlier| !earlier.same_content(state)) {
+        let earlier = self.given.replace(copy(state)).or_else(|| self.given_before.take());
+        if earlier.is_some() {
             self.superseded.set(true);
         }
     }
@@ -65,7 +72,7 @@ impl SavedState {
     /// [`crate::KitDocument::mark_saved`]: the bytes given last are in the file. The document, `state` now, may
     /// have changed since.
     pub fn saved(&mut self, state: &KdmState) {
-        match self.given.take() {
+        match self.given.take().or_else(|| self.given_before.take()) {
             Some(given) => {
                 self.file = Some(given);
                 self.superseded.set(false);
@@ -76,16 +83,25 @@ impl SavedState {
     }
 
     /// [`crate::KitDocument::save_dropped`]: the bytes given last did not reach the file, which holds what it
-    /// held before them.
+    /// held before them. A document undone to that while they were written is saved now.
     pub fn dropped(&mut self) {
-        self.given.take();
+        if self.given.take().is_none() {
+            self.given_before.take();
+        }
+        if self.is_file && !self.superseded.get() {
+            self.unsaved = false;
+        }
     }
 
     /// The document took in what its file, the stored KDM state or its stored comments hold beside it, and is
     /// `state` now. `same`: it is nothing but what they hold. Otherwise the document has changes of its own on
     /// top, and no undo comes back to what the file holds: that would take back what was taken in.
+    ///
+    /// The answer to a save under way is still about the bytes it gave, not about the document that took this in.
     pub fn took_in(&mut self, state: &KdmState, same: bool) {
+        let given = self.given.take().or_else(|| self.given_before.take());
         *self = if same { Self::opened(state) } else { Self::new_document() };
+        self.given_before.replace(given);
     }
 }
 
@@ -195,6 +211,54 @@ mod tests {
         doc.saved.saved(&doc.state);
         assert!(!doc.saved.unsaved());
         doc.redo();
+        doc.undo();
+        assert!(!doc.saved.unsaved());
+    }
+
+    /// The first save of a text was not answered, and the same text saved again fails: the first may be in the file.
+    #[test]
+    fn a_failed_save_of_the_same_text_takes_nothing_of_the_first_back() {
+        let mut doc = Doc::new();
+        doc.title("a");
+        doc.saved.gave(&doc.state);
+        doc.title("b");
+        doc.undo();
+        doc.saved.gave(&doc.state);
+        doc.saved.dropped();
+        doc.undo();
+        assert!(doc.saved.unsaved(), "the file may hold `a`");
+    }
+
+    /// Undone to what the file holds while a save is written, and the save fails: the file holds that still.
+    #[test]
+    fn a_save_that_fails_after_an_undo_to_the_file_leaves_nothing_unsaved() {
+        let mut doc = Doc::new();
+        doc.title("a");
+        doc.saved.gave(&doc.state);
+        doc.undo();
+        assert!(doc.saved.unsaved(), "`a` may be written yet");
+        doc.saved.dropped();
+        assert!(!doc.saved.unsaved());
+        // Changed after the undo, it is not what the file holds.
+        doc.title("b");
+        doc.saved.gave(&doc.state);
+        doc.undo();
+        doc.title("c");
+        doc.saved.dropped();
+        assert!(doc.saved.unsaved());
+    }
+
+    /// Stored comments are taken in while a save is written: its answer is about the bytes given, and what was
+    /// written since is not in the file.
+    #[test]
+    fn the_answer_to_a_save_is_about_its_bytes_whatever_was_taken_in_meanwhile() {
+        let mut doc = Doc::new();
+        doc.title("a");
+        doc.saved.gave(&doc.state);
+        doc.saved.took_in(&doc.state, false);
+        doc.title("b");
+        doc.saved.saved(&doc.state);
+        assert!(doc.saved.unsaved(), "the file holds `a`");
         doc.undo();
         assert!(!doc.saved.unsaved());
     }
