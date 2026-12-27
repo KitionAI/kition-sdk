@@ -40,6 +40,14 @@ describe('the family data', () => {
     expect(() => kitOf('nope')).toThrow('"nope" is not a kit of templates/community/repositories.json (no kit entry kition-nope)')
   })
 
+  it('leaves out a kit whose entry is not of the family yet, and lists every other', () => {
+    const later = structuredClone(data)
+    later.repositories['kition-later'] = { ...later.repositories['kition-motion'], title: 'Kition Later', family: false }
+    expect(readFamily(later)).toEqual(family)
+    const kits = Object.entries(data.repositories).filter(([, entry]) => entry.profile === 'kit' && entry.family !== false)
+    expect(family.kits.map((info) => `kition-${info.kit}`).sort()).toEqual(kits.map(([name]) => name).sort())
+  })
+
   it('refuses a kit entry in no product line, a kit twice, a relative link', () => {
     const copy = () => JSON.parse(JSON.stringify(data))
     const dropped = copy()

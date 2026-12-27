@@ -2169,6 +2169,7 @@ features:
       - sdk.community.family/render-and-check
       - sdk.community.family/sdk-packages
       - sdk.community.family/kit-packages
+      - regressions/issue-kit-outside-the-family
     since: "2026-11-21"
   - id: sdk.readme.shots
     title: Kits take their README pictures with one shared runner that opens a sample in the kit's development host, writes assets/readme/<name>.png at device scale 2, retakes only the named shots, and flags pictures over 400 KB
