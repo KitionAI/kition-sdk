@@ -92,6 +92,7 @@ export function readFamily(data = readData()) {
     return { name: line.name, kits: line.kits.map((kit) => {
       if (kits.some((known) => known.kit === kit)) fail(`kit ${kit} in two product lines`)
       const info = kitOf(kit, data)
+      if (data.repositories[`kition-${kit}`].family === false) fail(`kit ${kit} is in the product line ${line.name}, and its entry says it is not of the family yet`)
       kits.push(info)
       return info
     }) }

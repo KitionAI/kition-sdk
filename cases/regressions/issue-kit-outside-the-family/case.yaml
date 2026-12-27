@@ -5,7 +5,7 @@ intent: >-
   A kit that is not published yet has its entry in the community data, `family: false`, so its community files and
   README are written and checked like every other kit's, and it is in no list of the family. Without an entry Kition
   Music was neither updated nor checked; with one, the family refused it for being in no product line. A kit that is
-  published and in no line is still refused.
+  published and in no line is still refused, and so is one of these named in a product line.
 layer: gate
 dimension: platform
 source: { kind: probe, from: "templates/community/repositories.json without kition-music", license: owned }
