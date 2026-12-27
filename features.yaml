@@ -1,6 +1,6 @@
 format: 1
 kit: sdk
-updated: "2026-12-19"
+updated: "2026-12-25"
 gate_budget_s: 600
 features:
   - id: sdk.media.pipeline
@@ -17,7 +17,7 @@ features:
     priority: P1
     status: has
     paths: [crates/media/**]
-    cases: [sdk.media.codecs/roundtrip, sdk.media.codecs/overflow, sdk.media.codecs/header, regressions/issue-movie-holds-the-release, regressions/issue-aac-edit-of-whole-frames]
+    cases: [sdk.media.codecs/roundtrip, sdk.media.codecs/overflow, sdk.media.codecs/header, regressions/issue-movie-holds-the-release, regressions/issue-aac-edit-of-whole-frames, regressions/issue-matroska-ac3-duration]
     since: "2026-12-13"
   - id: sdk.media.music
     title: Rendering music, notes played by instruments and recordings through a stereo mix, the same however it is asked for and on every platform
@@ -1574,6 +1574,7 @@ features:
       - regressions/issue-reread-renumbered
       - regressions/issue-undo-of-several-steps
       - regressions/issue-editor-basis-unchecked
+      - regressions/issue-kition-scene-12
       - sdk.agent.premise-guard/call-premises
       - regressions/issue-declared-hold-scope
       - regressions/issue-c8-fix-16-batch-places
@@ -1721,6 +1722,7 @@ features:
       - crates/kition-kits/src/tools/export.rs
       - crates/kition-kits/src/manager.rs
       - crates/kition-kits/tests/export_outputs.rs
+      - crates/kition-kits/tests/export_warnings.rs
       - crates/kition-headless/src/lib.rs
       - crates/kition-kit/src/outputs.rs
       - crates/kition-kit-mock/src/outputs.rs
@@ -1741,6 +1743,7 @@ features:
       - regressions/issue-answer-past-message-limit
       - regressions/issue-large-movie-in-one-message
       - regressions/issue-export-times-in-seconds
+      - regressions/issue-export-warnings-dropped
       - sdk.agent.export-outputs/headless
       - sdk.agent.export-outputs/open-editor
       - regressions/issue-many-unfinished-answers
@@ -3427,7 +3430,7 @@ features:
     priority: P0
     status: has
     paths: [crates/kition-container/**, docs/platform/sets/model.md]
-    cases: [sdk.file.container/layout, regressions/issue-save-packs-every-asset, regressions/issue-entry-named-like-a-folder, regressions/issue-meta-just-over-the-ratio, regressions/issue-asset-too-large-once-packed]
+    cases: [sdk.file.container/layout, regressions/issue-save-packs-every-asset, regressions/issue-entry-named-like-a-folder, regressions/issue-meta-just-over-the-ratio, regressions/issue-asset-too-large-once-packed, regressions/issue-container-creator-system]
     since: "2026-12-05"
 
   - id: sdk.links.stored-link
@@ -3609,7 +3612,7 @@ features:
     priority: P1
     status: has
     paths: [crates/kition-kits/src/tools.rs]
-    cases: [sdk.agent.whole-read/kit-content]
+    cases: [sdk.agent.whole-read/kit-content, regressions/issue-inspect-page-continuation]
     since: "2026-12-25"
   - id: sdk.agent.command-search
     title: "One query of `<prefix>_commands` asks for several commands: several ids are each answered in full, phrases between commas are each a search of their own"
@@ -3690,7 +3693,7 @@ features:
       - crates/kition-kit-process-protocol/src/template.rs
       - crates/kition-kit-process-protocol/src/error.rs
       - schemas/kit-process-protocol.schema.json
-    cases: [sdk.template.instantiate/composed-headless, sdk.template.instantiate/through-a-kit-process, sdk.template.instantiate/package-format, sdk.template.instantiate/engine-refusals, sdk.template.instantiate/text-links]
+    cases: [sdk.template.instantiate/composed-headless, sdk.template.instantiate/through-a-kit-process, sdk.template.instantiate/package-format, sdk.template.instantiate/engine-refusals, sdk.template.instantiate/text-links, regressions/issue-template-target-extension]
     since: "2026-12-19"
 
   - id: sdk.template.format-function

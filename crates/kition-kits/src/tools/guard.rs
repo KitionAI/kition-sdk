@@ -3627,26 +3627,70 @@ async fn holds_nothing(kits: &KitManager, view: Reader<'_>, premises: &Premises,
     true
 }
 
-/// The objects that existed before a step and that it changed (its plan's change set `after`,
-/// beside the earlier steps' `before`): deleted, moved, or changed in a field that is no list of
-/// objects (a list's change is told by its objects). Objects the run created are left out.
+/// Only complete edits can establish that a field stayed the same across two plans.
+/// A list's changes are told by its objects, and issuing an identity touches no content.
+fn content_edits<'a>(described: &Described, item: &'a Value) -> Option<BTreeMap<&'a str, &'a Value>> {
+    let ty = item["type"].as_str().unwrap_or_default();
+    let fields: BTreeSet<_> = item["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|field| !described.holds_objects(ty, field) && !described.writers_own_entry(ty, field) && !described.issued_identity(ty, field, item))
+        .collect();
+    let mut edits = BTreeMap::new();
+    for edit in item["edits"].as_array().into_iter().flatten() {
+        let field = edit["field"].as_str()?;
+        if !fields.contains(field) {
+            continue;
+        }
+        edit.get("before")?;
+        let after = edit.get("after")?;
+        // Equal excerpts or blob sizes need not represent equal values.
+        if let Some(value) = after.as_object()
+            && ((value.len() == 1 && value.contains_key("size")) || (value.contains_key("excerpt") && value.contains_key("length")))
+        {
+            return None;
+        }
+        if edits.insert(field, edit).is_some() {
+            return None;
+        }
+    }
+    (edits.len() == fields.len()).then_some(edits)
+}
+
+/// Existing objects whose content or position the step changed. The plan groups all
+/// edits since the start of the run by object. Compare both sides because restoring
+/// a field to its original value removes its edit from the cumulative change set.
 fn unheld_changes(described: &Described, before: &Value, after: &Value) -> Vec<String> {
     let created: BTreeSet<&str> = after["created"].as_array().into_iter().flatten().filter_map(|item| item["id"].as_str()).collect();
     let mut touched = BTreeSet::new();
-    for list in ["changed", "moved", "deleted"] {
+    let mut changed = BTreeMap::new();
+    for (side, plan) in [before, after].into_iter().enumerate() {
+        for item in plan["changed"].as_array().into_iter().flatten() {
+            let Some(id) = item["id"].as_str().filter(|id| !created.contains(id)) else { continue };
+            let ty = item["type"].as_str().unwrap_or_default();
+            let slot = &mut changed.entry((id, ty)).or_insert([&Value::Null; 2])[side];
+            if !slot.is_null() {
+                touched.insert(id.to_owned());
+            }
+            *slot = item;
+        }
+    }
+    for ((id, _), [old, new]) in changed {
+        if old == new {
+            continue;
+        }
+        let same = content_edits(described, old).is_some_and(|edits| content_edits(described, new) == Some(edits));
+        if !same {
+            touched.insert(id.to_owned());
+        }
+    }
+    for list in ["moved", "deleted"] {
         for item in after[list].as_array().into_iter().flatten() {
             let Some(id) = item["id"].as_str().filter(|id| !created.contains(id)) else { continue };
             if before[list].as_array().is_some_and(|earlier| earlier.contains(item)) {
                 continue;
-            }
-            if list == "changed" {
-                let ty = item["type"].as_str().unwrap_or_default();
-                let content = item["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field| {
-                    !described.holds_objects(ty, field) && !described.writers_own_entry(ty, field) && !described.issued_identity(ty, field, item)
-                });
-                if !content {
-                    continue;
-                }
             }
             touched.insert(id.to_owned());
         }
@@ -5945,6 +5989,53 @@ mod tests {
         assert_eq!(renamed_inside(&value, &names), json!({ "field:0a1b": 2, "row:field:0a1b": 3 }));
     }
     use super::*;
+
+    #[test]
+    fn an_append_after_a_root_edit_only_accounts_for_the_new_step() {
+        let schema = Described(Some(json!({"types": {"Scene": {"fields": {
+            "objects": {"kind": "list"}, "keys": {"kind": "map", "perWriter": true}, "physics": {"kind": "json"}
+        }}}})));
+        let range = json!({"field": "physics.frameEnd", "before": 250, "after": 90});
+        let before = json!({"changed": [{
+            "id": "scene", "type": "Scene", "fields": ["physics.frameEnd"], "edits": [range]
+        }]});
+        // The plan reports changes since the start of the batch, grouped by object.
+        let append = |edits: Value| {
+            json!({"created": [{"id": "wind"}], "changed": [{
+                "id": "scene", "type": "Scene", "fields": ["keys.42", "objects", "physics.frameEnd"], "edits": edits
+            }]})
+        };
+        let key = json!({"field": "keys.42", "before": null, "after": 1});
+        let after = append(json!([key, range]));
+        assert!(unheld_changes(&schema, &before, &after).is_empty(), "the range belongs to the earlier step");
+
+        let rewritten = json!({"field": "physics.frameEnd", "before": 250, "after": 120});
+        for changes in [append(json!([key, rewritten])), append(json!([key])), append(json!([key, range, rewritten]))] {
+            assert_eq!(unheld_changes(&schema, &before, &changes), ["scene"]);
+        }
+        assert_eq!(unheld_changes(&schema, &Value::Null, &after), ["scene"]);
+
+        // A second row for the same object must not hide the first row's content.
+        let list = json!({"id": "scene", "type": "Scene", "fields": ["objects"]});
+        let repeated = json!({"changed": [before["changed"][0], list]});
+        assert_eq!(unheld_changes(&schema, &Value::Null, &repeated), ["scene"]);
+
+        // Restoring a value removes it from the cumulative change set.
+        let mut two = before.clone();
+        let steps = json!({"field": "physics.iterations", "before": 10, "after": 5});
+        two["changed"][0]["fields"] = json!(["physics.frameEnd", "physics.iterations"]);
+        two["changed"][0]["edits"] = json!([range, steps]);
+        assert_eq!(unheld_changes(&schema, &two, &after), ["scene"]);
+        assert_eq!(unheld_changes(&schema, &before, &json!({"changed": []})), ["scene"]);
+
+        // A size or excerpt alone cannot establish that content stayed the same.
+        for summary in [json!({"size": 12}), json!({"excerpt": "abc", "length": 500})] {
+            let mut partial = before.clone();
+            partial["changed"][0]["edits"][0]["after"] = summary;
+            let appended = append(json!([key, partial["changed"][0]["edits"][0]]));
+            assert_eq!(unheld_changes(&schema, &partial, &appended), ["scene"]);
+        }
+    }
 
     /// A string inside a `json` or `map` value is asked of the kit (its id may be minted again on
     /// every read) only in a form the object model mints: the compact form of a UUID v7 or v8. A

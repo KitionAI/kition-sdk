@@ -101,7 +101,9 @@ CRC-32, Chapters, Tags, Attachments, or content encodings.
   streamed (pipe) file without Cues, HEVC with HDR colour, ProRes+PCM, MJPEG+AC-3, AV1. Every packet
   is compared with `ffprobe -show_packets` (stream, size, keyframe flag, pts, duration), plus codec
   names, time bases, dimensions, audio params and duration; the sample index must equal the packet
-  stream. Seeks (indexed, Cues-only, and index-on-demand) must land on the latest keyframe ≤ target.
+  stream. For MJPEG+AC-3, `-fflags +noparse+nofillin` keeps the final block's explicit
+  duration instead of substituting the duration of a full AC-3 frame.
+  Seeks (indexed, Cues-only, and index-on-demand) must land on the latest keyframe ≤ target.
   Our muxer's laced output (Xiph/EBML/fixed) is read back by ffprobe and compared the same way.
   A damaged file must resync and deliver the packets after the damage; truncated files must not fail.
 

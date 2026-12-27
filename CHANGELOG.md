@@ -127,6 +127,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `kition kit install` with several kits and no index installs those of Kition Desktop; each of the others fails by itself.
 - A kit whose `kit.json` is larger than the store reads (16 MB) is refused when it is installed or added.
 - The address of an index or a registry is shown without its password and query, in messages and in `kit list --json`.
+- A guarded run can append an object after changing a setting on the same root. In Scene, setting
+  the physics frame range and then adding wind in one run used to fail at the wind step.
 - A failed `<prefix>_run` tells every later step that is wrong too (`alsoWrong`), so one more call corrects them
   all. A step whose `on` or part the document does not take is named with the kit's own reason; the answer was
   "Premise plan unavailable" with advice to split the call.
@@ -444,6 +446,17 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `kition serve` saves unsaved work and ends when its host has closed its input and reads no more answers; so does
   `kition mcp` (`regressions/issue-serve-unread-answers`). An answer that nobody took kept it waiting for ever, and
   the work was lost when it was stopped.
+- Following the `more` hints on a long page now stops at the end of that page. A later
+  hint used to extend the request to the end of the document.
+- `template.instantiate`, and so `<prefix>_create` with `from`, refuses with `template_unsupported` a new file
+  named as another of the kit's formats than the one it is written in, and writes nothing. It wrote the source's
+  bytes under that name: an OpenDocument package as `.xlsx`, HTML text as `.docx`.
+- `<prefix>_export` passes on the `warnings` a kit's export command answers, what the file does not hold, in the
+  answer and its text. Only `note` was passed on, so a Lottie export from Kition Motion dropped an expression
+  without a word.
+- The Matroska test now compares the final AC-3 block's duration as stored in the file.
+  ffprobe 6.1 reported a full frame even when the file specified a shorter block.
+  Playback and file handling are unchanged.
 
 ## 0.2.2026122615
 

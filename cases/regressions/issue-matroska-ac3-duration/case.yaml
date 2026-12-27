@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-matroska-ac3-duration
+feature: sdk.media.codecs
+intent: >-
+  A short final AC-3 block keeps the duration in the Matroska file. Packet and index
+  timings agree, and the external comparison reads the block duration even on ffprobe
+  versions that otherwise report the length of a complete coded frame.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: "MJPEG and AC-3 fixture and an in-memory Matroska track", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-matroska, test: oracle, filter: ac3_block_duration_overrides_the_track_default }
+  - cargo-test: { package: kition-media-matroska, test: oracle, filter: mjpeg_ac3 }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-26"
