@@ -9,7 +9,7 @@ intent: >-
   that has the member says it is a time; where they differ the number is left as it is.
 layer: gate
 dimension: ai
-source: { kind: issue, from: "kition-plan 2026-12-23 agent-units-left-over, item 3", license: owned }
+source: { kind: issue, from: "times an agent reads and writes, 2026-12-23", license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-kit-process-protocol, filter: a_time_among_the_kinds_of_a_value_reads_and_writes_seconds }
