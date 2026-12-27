@@ -5,7 +5,8 @@ intent: >-
   The tempo of generated music of 80 to 170 beats a minute is its own, with a run of sixteenths, with triplets, over
   eighths of a bass and under a soft kick on every second beat. Music of 90 and 100 beats was reported at 120, 133
   and 180, four thirds or twice of it, and most of 150 and more at half. Where two tempos fit the same sounds, the
-  confidence is low. The tempo and the beats of music near 120 are what they were.
+  confidence is low, and a slower one is taken only when it fits clearly better: a fast piece whose every second
+  beat is softer keeps its tempo. The tempo and the beats of music near 120 are what they were.
 layer: gate
 dimension: conversion
 source: { kind: synthetic, from: "generated scores of known tempo", license: owned }
@@ -14,6 +15,8 @@ steps:
   - cargo-test: { package: kition-media-audio-dsp, filter: slow_and_fast_music_has_its_own_tempo }
   - cargo-test: { package: kition-media-audio-dsp, filter: a_triplet_accompaniment_leaves_the_tempo_to_the_beat }
   - cargo-test: { package: kition-media-audio-dsp, filter: a_tempo_that_may_be_another_is_not_sure }
+  - cargo-test: { package: kition-media-audio-dsp, filter: strong_and_weak_beats_of_a_fast_piece_are_all_beats }
+  - cargo-test: { package: kition-media-audio-dsp, filter: a_pulse_gives_way_to_a_slower_one_only_when_that_is_clear }
   - cargo-test: { package: kition-media-audio-dsp, filter: finds_tempo_and_beats }
 expected:
   - { actual: "out:exit", compare: exit, value: 0 }

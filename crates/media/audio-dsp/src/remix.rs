@@ -307,6 +307,14 @@ const LOWS_HALFWAY: f64 = 0.6;
 /// Without lows all that rises is asked. The quiet notes between the beats are more of it: under a slow
 /// clap they reach 0.71.
 const ANY_HALFWAY: f64 = 0.75;
+/// A slower period takes the place of the envelope's own pulse only when that has no more than this part of
+/// its score. Beats that alternate between strong and weak repeat best at two of them, so the slower of two
+/// good periods scores a little more in a fast piece too: the beat of soft keys at 160 and 166 BPM has 0.86 and
+/// more of it. Where the envelope follows the eighths or dotted notes of a slow piece, it has less.
+const SLOWER: f64 = 0.8;
+/// Hardly any music is counted faster than this: a pulse that is gives way to any slower period that scores
+/// more. The eighths of a bass at 90 BPM are such a pulse.
+const EIGHTHS_BPM: f64 = 175.0;
 /// The tempo is clear while the next best one has this part of its score and less; the confidence falls to
 /// [`UNCLEAR`] of itself for one as good.
 const CLEAR: f64 = 0.75;
@@ -401,7 +409,7 @@ fn periods(onsets: &Onsets, frame_rate: f64, lo: usize, hi: usize) -> Vec<(f64, 
 /// [`Beats::confidence`]). None when the envelope has no pulse that repeats ([`MIN_PULSE`], [`MIN_REPEAT`]).
 ///
 /// The envelope alone says whether there is a pulse, and where exactly; which of the periods that repeat is
-/// the beat, [`periods`] says.
+/// the beat, [`periods`] says, a slower one only when it is clear ([`SLOWER`]).
 fn tempo(onsets: &Onsets, frame_rate: f64) -> Option<(f64, f64)> {
     let frames = onsets.env.len();
     let lo = (frame_rate * 60.0 / 200.0).floor().max(2.0) as usize;
@@ -434,7 +442,9 @@ fn tempo(onsets: &Onsets, frame_rate: f64) -> Option<(f64, f64)> {
     let mut period = pulse(first)?;
     let found = periods(onsets, frame_rate, lo, hi);
     let same = |a: f64, b: f64| (a / b - 1.0).abs() <= SAME_TEMPO;
-    if let Some(&(best, _)) = found.first().filter(|(best, _)| !same(*best, period)) {
+    let first = found.iter().find(|(other, _)| same(*other, period)).map_or(0.0, |(_, score)| *score);
+    let gives_way = |best: f64, score: f64| best < period || first <= SLOWER * score || 60.0 * frame_rate / period > EIGHTHS_BPM;
+    if let Some(&(best, _)) = found.first().filter(|&&(best, score)| !same(best, period) && gives_way(best, score)) {
         let near = best.round() as usize;
         let lag = (near.saturating_sub(1).max(lo)..=(near + 1).min(hi)).max_by(|&a, &b| raw[a + 1 - lo].total_cmp(&raw[b + 1 - lo]));
         period = lag.and_then(pulse).unwrap_or(period);
@@ -710,6 +720,19 @@ fn off_the_beat(onsets: &Onsets, frames: &[usize]) -> Vec<usize> {
     if intervals >= MIN_INTERVALS && 4 * found.len() >= 3 * intervals { found } else { Vec::new() }
 }
 
+/// How many of `places` have one of `beats` no further than `reach` away. Both are in order, so both are
+/// gone through once.
+fn near_a_beat(places: &[usize], beats: &[usize], reach: usize) -> usize {
+    let mut beats = beats.iter().copied().peekable();
+    places
+        .iter()
+        .filter(|&&place| {
+            while beats.next_if(|&beat| beat + reach < place).is_some() {}
+            beats.peek().is_some_and(|&beat| beat <= place + reach)
+        })
+        .count()
+}
+
 /// The beats tracked with the onsets halfway between those of the first answer alone, where the lows start:
 /// what else plays between two beats (a pickup, a triplet) may be stronger there. None when they are not at
 /// three of four of the places the lows start at (`lows`), or cover less than that of the first beats.
@@ -725,7 +748,7 @@ fn track_between(env: &[f32], tracked: &[usize], frames: &[usize], lows: &[usize
     }
     let mut between = track_beats(&kept, period);
     trim_edges(&kept, &mut between, period);
-    let there = lows.iter().filter(|&&low| between.iter().any(|&t| t.abs_diff(low) <= reach)).count();
+    let there = near_a_beat(lows, &between, reach);
     (4 * there >= 3 * lows.len() && 4 * between.len() >= 3 * frames.len()).then_some(between)
 }
 
@@ -1376,6 +1399,62 @@ mod tests {
             });
             on_the_beat(&triplets, bpm, "triplets under drums");
         }
+    }
+
+    /// Every second beat of a fast piece is stronger, and two beats repeat a little better than one: the beat
+    /// stays the faster of the two, as the ear counts it.
+    #[test]
+    fn strong_and_weak_beats_of_a_fast_piece_are_all_beats() {
+        for bpm in [160.0, 166.0] {
+            on_the_beat(&song(bpm, soft_keys), bpm, "soft keys");
+        }
+        for bpm in [151.0, 160.0] {
+            let claps = |t: f64, i: usize, b: f64| {
+                0.1 * clap(since(t, b, 1.0, 2.0), i) + 0.05 * hat(since(t, b, 0.0, 1.0), i) + 0.02 * hat(since(t, b, 0.5, 1.0), i)
+            };
+            on_the_beat(&song(bpm, claps), bpm, "claps on two and four");
+        }
+        let broken = song(148.0, |t, i, b| {
+            let place = (t / b) % 4.0;
+            let low = 0.05 * bass(since(t, b, 0.0, 4.0), root(t, b) / 2.0);
+            let drum = 0.15 * kick((if place < 2.5 { place } else { place - 2.5 }) * b);
+            drum + 0.12 * snare(since(t, b, 1.0, 2.0), i) + 0.03 * hat(since(t, b, 0.0, 0.5), i) + low
+        });
+        let broken = detect(&[&broken], SR).expect("beats");
+        assert!((broken.bpm - 148.0).abs() < 1.5, "a broken beat: {} for 148 BPM", broken.bpm);
+        for (weak, bpm) in [(0.5, 145.0), (0.5, 151.0), (0.5, 160.0), (0.5, 166.0), (0.3, 145.0), (0.3, 151.0), (0.3, 160.0)] {
+            let level = |t: f64, b: f64| if ((t / b) as usize).is_multiple_of(2) { 1.0 } else { weak };
+            let claps = song(bpm, |t, i, b| 0.15 * level(t, b) * clap(since(t, b, 0.0, 1.0), i));
+            on_the_beat(&claps, bpm, &format!("claps, every second one {weak} as loud"));
+            let kicks = song(bpm, |t, _, b| 0.2 * level(t, b) * kick(since(t, b, 0.0, 1.0)));
+            on_the_beat(&kicks, bpm, &format!("kicks, every second one {weak} as loud"));
+        }
+    }
+
+    /// The two scores of the envelope alone: equal peaks at every beat, whatever rises there in turn.
+    #[test]
+    fn a_pulse_gives_way_to_a_slower_one_only_when_that_is_clear() {
+        let at = |frames: usize, every: usize| (0..frames).map(move |t| t % every == 0);
+        let env: Vec<f32> = at(3000, 40).map(|on| if on { 1.0 } else { 0.0 }).collect();
+        for weak in [0.5, 0.3, 0.1] {
+            let rise: Vec<f32> = env.iter().enumerate().map(|(t, v)| if t % 80 == 0 { *v } else { weak * *v }).collect();
+            let onsets = Onsets { env: env.clone(), rise, low: vec![0.0; 3000], n: 1024, hop: 256 };
+            let (period, confidence) = tempo(&onsets, 100.0).expect("a pulse");
+            assert!((period - 40.0).abs() < 0.5, "{period} frames for 40, every second rise {weak}");
+            assert!(weak > 0.3 || confidence < 0.6, "{confidence}, every second rise {weak}");
+        }
+    }
+
+    /// Every place counts once, whichever side of it the beat is on, and a beat may answer for two.
+    #[test]
+    fn places_near_a_beat_are_counted_once() {
+        assert_eq!(near_a_beat(&[10, 20, 30, 41, 52], &[8, 12, 22, 33, 39, 60], 2), 3);
+        assert_eq!(near_a_beat(&[10, 12], &[11], 1), 2);
+        assert_eq!((near_a_beat(&[], &[1], 3), near_a_beat(&[1], &[], 3)), (0, 0));
+        let every = |step: usize| (0..2000).step_by(step).collect::<Vec<_>>();
+        let (places, beats) = (every(7), every(11));
+        let one_by_one = places.iter().filter(|place| beats.iter().any(|&beat| usize::abs_diff(beat, **place) <= 2)).count();
+        assert_eq!(near_a_beat(&places, &beats, 2), one_by_one);
     }
 
     /// Music of 75 BPM and of 150 may be the same sounds. Whichever is answered, not with confidence; a beat

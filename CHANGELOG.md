@@ -135,8 +135,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   have no beat; they had one of about 70 to 130 beats a minute.
 - The tempo of slow and of fast music is its own: of 90 beats a minute 120 or 180 were reported, and of 150 and more
   often half, where sixteenths, triplets or a bass on every eighth repeat as evenly as the beat. Where half or twice the
-  tempo fits the music nearly as well, `Beats::confidence` is low. When the beats move to the kick, no other note
-  between two beats takes them.
+  tempo fits the music nearly as well, `Beats::confidence` is low; the slower one is taken only when it fits clearly
+  better, so a fast piece keeps its tempo when every second beat is softer. When the beats move to the kick, no other
+  note between two beats takes them.
 - A save reaches the disk before it takes the document's name, keeps the file's permissions and never mixes with
   another; exports made at once to one name each get a file.
 - `kition gateway --drafts`, `--guard` and `--require-basis` hold for the agents of the gateway.
