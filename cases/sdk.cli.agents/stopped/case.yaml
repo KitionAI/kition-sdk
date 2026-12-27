@@ -3,10 +3,12 @@ id: sdk.cli.agents/stopped
 feature: sdk.cli.agents
 intent: >-
   Claude Code takes no name twice, so kition agent add takes the old entry out before it gives the new one.
-  What it took out is kept beside Claude Code's file until then: when kition is stopped in between, the next
-  kition agent puts it back first, whichever folder it is run in, and keeps it when Claude Code does not take
-  it. A file there that kition did not write stays and is named. Two kition agent take turns at one agent,
-  also with Kition homes of their own. Stand-ins for claude and codex, and a home of the test's own.
+  What it took out is kept beside Claude Code's file until Claude Code has one again. When kition is stopped
+  in between, the next kition agent add for the same scope and folder registers with the app and folder that
+  were there; another folder or scope gets nothing of it, and kition agent remove forgets it. A file there
+  that kition did not write stays and is named, and no entry is taken out that could not be kept. Two kition
+  agent take turns at one agent, also with Kition homes of their own. Stand-ins for claude and codex, and a
+  home of the test's own.
 layer: gate
 dimension: ai
 source:
@@ -15,7 +17,7 @@ source:
   license: owned
 input: []
 steps:
-  - cargo-test: { package: kition-cli, test: agent, filter: an_entry_that_was_taken_out_when_kition_was_stopped_comes_back }
+  - cargo-test: { package: kition-cli, test: agent, filter: an_entry_that_was_taken_out_when_kition_was_stopped_is_kept }
   - cargo-test: { package: kition-cli, test: agent, filter: two_with_other_homes_take_turns_at_one_agent }
 expected:
   - actual: out:exit

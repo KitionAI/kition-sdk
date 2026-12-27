@@ -168,6 +168,14 @@ impl Home {
             return Ok(None);
         }
         let kept = crate::fetch::scratch(&self.kept(), name);
+        // A link may lead to a folder that is cleaned, `tmp/` for one.
+        if std::fs::symlink_metadata(self.kept()).is_ok_and(|there| there.file_type().is_symlink()) {
+            return Err(format!(
+                "{} is in the way, and {} is a link: move the first elsewhere, then try again",
+                there.display(),
+                self.kept().display()
+            ));
+        }
         std::fs::create_dir_all(self.kept()).and_then(|()| std::fs::rename(there, &kept)).map_err(|error| {
             format!("{} is in the way and cannot be moved to {}: {error}: move it elsewhere, then try again", there.display(), kept.display())
         })?;

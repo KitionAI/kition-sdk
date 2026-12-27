@@ -9,7 +9,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A folder in the place of a kit version that is installed, and is not a complete version, moves to `kept/` in the
   Kition home. It was deleted, with whatever a person had put in it.
 - `kition agent add claude` loses no registration when it is stopped between taking out the old one and giving the new
-  one: the next `kition agent` puts it back. Two `kition agent` with different `KITION_HOME` take turns at one agent.
+  one: run again for the same folder and scope, it goes on with the app and folder that were there. Two `kition agent`
+  with different `KITION_HOME` take turns at one agent.
 - The embed server takes a file write only from a person whose link lets them edit. A person who may only comment saves
   the document data, where their comments are.
 - `kition agent add` run by a `kition` that Kition Desktop put in the Kition home (`desktop/bin/<version>/`) registers

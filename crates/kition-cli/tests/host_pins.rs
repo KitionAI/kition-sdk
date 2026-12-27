@@ -493,6 +493,9 @@ fn the_editor_of_a_kit_of_the_app_is_in_the_app() {
     assert_eq!(editor(), "in Kition Desktop");
     scene.put("0.1.0");
     assert_eq!(editor(), "in Kition Desktop", "also when the program is downloaded");
+    scene.put("0.2.0");
+    std::fs::write(scene.home.join("kits/fake/pinned"), "0.2.0\n").unwrap();
+    assert_eq!(editor(), "none", "the app has the editor of 0.1.0 alone");
 }
 
 /// `kition kit` and the app have one version of a kit, and a version a person gives stays the

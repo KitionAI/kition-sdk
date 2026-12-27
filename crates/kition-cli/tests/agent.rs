@@ -429,62 +429,74 @@ fn an_entry_that_could_not_be_renewed_is_put_back() {
 }
 
 /// What was taken out for the new entry is not lost when `kition` is stopped before Claude Code has that: it is
-/// kept beside Claude Code's file, and the next `kition agent` puts it back first, wherever it is run.
+/// kept beside Claude Code's file, and the next `kition agent add` for the same folder goes on from it. Nobody
+/// else gets it, and nothing comes back that was not asked for.
 #[test]
-fn an_entry_that_was_taken_out_when_kition_was_stopped_comes_back() {
-    use std::os::unix::fs::PermissionsExt;
+fn an_entry_that_was_taken_out_when_kition_was_stopped_is_kept() {
     let mut scene = Scene::new();
-    let (first, kition_path) = (scene.project.clone(), kition_path());
-    let taken = scene.person.join(".claude.json.kition-taken");
-    scene.has("claude", &["-s", "local"], &OLD);
-
-    // The stand-in never answers to `add`; kition is killed there.
-    let stub = scene.stubs.join("claude");
-    let slow = STUB.replacen("did=\"$2\"\n", "did=\"$2\"\n[ \"$did\" != add ] || exec sleep 30\n", 1);
+    let (first, own) = (scene.project.clone(), kition_path());
+    let kept = |scene: &Scene| -> Vec<PathBuf> {
+        let files = std::fs::read_dir(&scene.person).unwrap().map(|file| file.unwrap().path());
+        files.filter(|file| file.file_name().unwrap().to_string_lossy().starts_with(".claude.json.kition-")).collect()
+    };
+    // The stand-in never comes to `add`; kition is killed there.
+    let slow = STUB.replacen("did=\"$2\"\n", "did=\"$2\"\n[ \"$did\" != add ] || exec sleep 20\n", 1);
     assert_ne!(slow, STUB);
-    std::fs::write(&stub, slow).unwrap();
-    let mut command = kition(&scene.root.join("home"));
-    let mut stopped = scene.around(command.args(["agent", "add", "claude"]), true).spawn().unwrap();
-    let start = std::time::Instant::now();
-    while scene.logged().len() < 2 {
-        assert!(start.elapsed() < std::time::Duration::from_secs(60), "it did not begin");
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    stopped.kill().unwrap();
-    stopped.wait().unwrap();
-    assert!(scene.saved("claude").is_none() && taken.is_file());
-    assert_eq!(words(&read(&taken)["server"]).unwrap(), OLD);
-    std::fs::write(&stub, STUB).unwrap();
-    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let stub = scene.stubs.join("claude");
+    let stop = |scene: &Scene| {
+        let _ = std::fs::remove_dir_all(scene.stubs.join("claude.d"));
+        scene.has("claude", &["-s", "local"], &OLD);
+        std::fs::write(&stub, &slow).unwrap();
+        let mut command = kition(&scene.root.join("home"));
+        let mut stopped = scene.around(command.args(["agent", "add", "claude"]), true).spawn().unwrap();
+        let start = std::time::Instant::now();
+        while scene.logged().len() < 2 {
+            assert!(start.elapsed() < std::time::Duration::from_secs(60), "it did not begin");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        stopped.kill().unwrap();
+        stopped.wait().unwrap();
+        std::fs::write(&stub, STUB).unwrap();
+        assert!(scene.saved("claude").is_none());
+        let [file] = kept(scene).try_into().unwrap();
+        assert_eq!(words(&read(&file)["server"]).unwrap(), OLD);
+        file
+    };
 
-    // One that is not taken back stays kept.
-    std::fs::write(scene.stubs.join("claude.d/refuses"), "add\n").unwrap();
-    let (ok, out, err) = scene.agent(&["add", "claude"], true);
-    assert!(!ok && err.contains("did not take back the registration that was there. It is kept in") && taken.is_file(), "{out}{err}");
-
-    // From another folder: the first has its own again, and what was asked for is done.
+    // Another folder and another scope have nothing to do with it.
+    let file = stop(&scene);
+    std::fs::remove_file(&scene.log).unwrap();
     scene.project = scene.root.join("other");
     std::fs::create_dir(&scene.project).unwrap();
-    std::fs::remove_file(&scene.log).unwrap();
     let (ok, out, err) = scene.agent(&["add", "claude", "--scope", "user"], true);
-    assert!(ok && err.contains("putting back the one that was there") && !taken.exists(), "{out}{err}");
-    let back = format!("{}|mcp add -s local kition -- {}", first.display(), OLD.join(" "));
-    let asked = format!("{}|mcp add -s user kition -- {kition_path} mcp", scene.project.display());
-    assert_eq!(scene.logged(), [back, asked]);
+    assert!(ok, "{out}{err}");
+    assert_eq!(scene.logged(), [format!("{}|mcp add -s user kition -- {own} mcp", scene.project.display())]);
+    assert!(file.is_file());
 
-    // A renewal that ends keeps nothing.
-    scene.project = first;
-    std::fs::remove_dir_all(scene.stubs.join("claude.d")).unwrap();
-    scene.has("claude", &["-s", "local"], &OLD);
+    // Claude Code does not take it: it stays kept. Then it does, with the app and folder that were there.
+    scene.project.clone_from(&first);
+    std::fs::write(scene.stubs.join("claude.d/refuses"), "add\n").unwrap();
     let (ok, out, err) = scene.agent(&["add", "claude"], true);
-    assert!(ok && !taken.exists() && !err.contains("putting back"), "{out}{err}");
-    assert_eq!(scene.saved("claude").unwrap()[0], kition_path);
+    assert!(!ok && file.is_file(), "{out}{err}");
+    let (ok, out, err) = scene.agent(&["add", "claude"], true);
+    assert!(ok && out.contains("being renewed when kition was stopped"), "{out}{err}");
+    assert_eq!(scene.saved("claude").unwrap(), [&[own.as_str()][..], &OLD[1..]].concat());
+    assert!(kept(&scene).is_empty());
 
-    // What kition does not write there is somebody's.
-    std::fs::write(&taken, "{}").unwrap();
-    let (ok, out, err) = scene.agent(&["remove", "claude"], true);
-    assert!(!ok && err.contains("is not what `kition agent add` keeps there"), "{out}{err}");
-    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "{}");
+    // Who removes it does not want it back.
+    stop(&scene);
+    let (_, out, err) = scene.agent(&["remove", "claude", "--scope", "project"], true);
+    assert!(kept(&scene).is_empty(), "{out}{err}");
+
+    // What kition did not write there is somebody's, and nothing is taken out that could not be kept.
+    let file = stop(&scene);
+    scene.has("claude", &["-s", "local"], &OLD);
+    for mine in ["", "{}"] {
+        std::fs::write(&file, mine).unwrap();
+        let (ok, out, err) = scene.agent(&["add", "claude"], true);
+        assert!(!ok && err.contains("is where `kition agent add` keeps a registration, and is not one"), "{out}{err}");
+        assert_eq!((std::fs::read_to_string(&file).unwrap().as_str(), scene.saved("claude").unwrap()), (mine, OLD.map(str::to_owned).to_vec()));
+    }
 }
 
 /// Claude Code keeps an entry of its local scope under the folder of the repository. One that serves another
@@ -745,13 +757,14 @@ fn two_with_other_homes_take_turns_at_one_agent() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let mut second = start("another home");
-    std::thread::sleep(std::time::Duration::from_secs(1));
-    assert_eq!((second.try_wait().unwrap(), scene.logged().len()), (None, 1), "it waits");
+    // It says so before it waits.
+    let mut said = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(second.stderr.take().unwrap()), &mut said).unwrap();
+    let waits = (second.try_wait().unwrap(), scene.logged().len());
     std::fs::write(&go, "").unwrap();
-    assert!(first.wait().unwrap().success());
-    let ended = second.wait_with_output().unwrap();
-    let said = String::from_utf8_lossy(&ended.stderr);
-    assert!(ended.status.success() && said.contains("another kition is changing what Codex has registered"), "{said}");
+    assert!(said.contains("another kition is changing what Codex has registered"), "{said}");
+    assert_eq!(waits, (None, 1), "it waits");
+    assert!(first.wait().unwrap().success() && second.wait().unwrap().success());
     assert_eq!(scene.logged().len(), 2);
 }
 

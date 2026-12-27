@@ -202,8 +202,9 @@ fn list(store: &Store, source: &Source, app: Option<&HostPins>, json: bool) -> E
         } else if newer(&row["inUse"], &row["latest"]) {
             installed.push_str(" (newer than the index)");
         }
-        // The app has the editor of each of its kits inside it: the one a gateway would show is another.
-        let editor = match app.filter(|_| !row["wanted"].is_null() && row["editor"]["inUse"] != true) {
+        // The app has the editor of each of its kits inside it, at the version it wants and no other.
+        let has_it = !row["wanted"].is_null() && (row["inUse"].is_null() || row["inUse"] == row["wanted"]);
+        let editor = match app.filter(|_| has_it && row["editor"]["inUse"] != true) {
             Some(app) => format!("in {}", app.host),
             None => editor_text(&row["editor"]),
         };

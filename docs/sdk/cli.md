@@ -27,8 +27,8 @@ If you know Docker, `kition` plays the same roles for kits:
 | a mounted volume | the workspace folder (`--workspace`), the only folder the kits read and write |
 | the daemon | [`kition gateway`](#the-gateway): the one process that holds one workspace's kits and editors |
 
-The likeness ends there: Kition Desktop carries its own kits and does not use this store
-([below](#the-store)); a kit runs as a process of your system, not in a container (`--sandbox`
+The likeness ends there: Kition Desktop has the kits' editors inside it, and only the programs it
+downloads are in this store ([below](#the-store)); a kit runs as a process of your system, not in a container (`--sandbox`
 puts it in the operating system's sandbox), and a gateway serves one workspace, not the whole
 machine.
 
@@ -445,9 +445,9 @@ file that cannot be read is left alone, with an error.
   when one is not there, `agent add` says so. A registration that you added to (a variable in `env`,
   a time limit, another option of `kition mcp`) would lose that, so it stays as it is, and `agent
   add` prints the command and arguments to set in it by hand. When Claude Code does not take the new
-  one, the old one comes back; when `agent add` is stopped in between, the next `kition agent add claude`
-  or `kition agent remove claude` puts it back first (until then it is in `.claude.json.kition-taken`
-  beside Claude Code's file).
+  one, the old one comes back; when `agent add` is stopped in between, run it again for the same folder
+  and scope: it goes on with the app and folder that were there (until then they are kept in a file
+  `.claude.json.kition-…` beside Claude Code's).
 - In Cursor's file `agent add` changes the command and arguments of the server `kition` and nothing
   else: what you added to it stays, as do every other server and setting, the order of the keys and
   the file's permissions. It is written to a temporary file beside it and renamed into place; when the
