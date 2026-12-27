@@ -988,6 +988,9 @@ fn a_kit_that_takes_a_hosts_step_in_the_editors_form_is_told() {
     let wrote = json!([{ "command": "comment.reply", "params": {} }]);
     let of_host = kition_kit::comments::author_of(&kition_kit::kdm::Origin::system("test"));
     assert_eq!(check_host_steps(&wrote, || 0, author(json!(of_host))), Ok(0));
+    let drawn = json!([{ "command": "shape.set", "params": {} }]);
+    let told = check_host_steps(&drawn, || 0, author(json!(of_host))).unwrap_err();
+    assert!(told.starts_with(r#"step 0: answer.author is "agent:test" for an agent"#), "only a comment has a writer: {told}");
     let told = check_host_steps(&wrote, || 0, authors(json!("shape:1"), json!("slide:1"))).unwrap_err();
     assert_eq!(told, r#"step 0: answer.author is "shape:1" for an agent, "slide:1" for a host"#);
     let told = check_host_steps(&wrote, || 0, author(Value::Null)).unwrap_err();
