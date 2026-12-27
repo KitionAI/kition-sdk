@@ -276,6 +276,12 @@ fn kit() -> KitInfo {
 }
 
 #[test]
+fn the_oldest_kition_reaches_the_server() {
+    assert_eq!(Headless::<Grid>::new(kit()).oldest_kition(), None);
+    assert_eq!(Headless::<Grid>::new(kit()).with_oldest_kition([0, 2, 12]).oldest_kition(), Some([0, 2, 12]));
+}
+
+#[test]
 fn saves_every_format_the_manifest_gives_the_edit_role() {
     let mut manifest: serde_json::Value = serde_json::from_str(include_str!("../../../examples/grid-kit/kit.json")).unwrap();
     let formats = manifest["formats"].as_array_mut().unwrap();

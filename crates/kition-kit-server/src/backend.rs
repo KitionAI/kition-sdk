@@ -237,6 +237,11 @@ pub trait KitBackend: Send + 'static {
     /// `kit.<name>`, matching `kit.json`.
     fn kit_id(&self) -> &str;
     fn kit_version(&self) -> &str;
+    /// The oldest Kition the kit works with: an older one is refused at `kit.initialize`, in words that say
+    /// so to its person. By default every one that speaks the protocol does.
+    fn oldest_kition(&self) -> Option<crate::KitionVersion> {
+        None
+    }
     /// Called once before serving, for backends that notify on their own (focus changes,
     /// edits made in the kit's own user interface).
     fn attach_notifier(&mut self, _notifier: Notifier) {}

@@ -801,6 +801,8 @@ async fn initialize<B: KitBackend>(shared: &Arc<Shared<B>>, connection: &mut Con
     if init.token != shared.token {
         return Err(RpcError::kit(ErrorReason::Unauthorized));
     }
+    let client = init.client.clone();
+    with_backend(shared, move |b| crate::kition_version::check(b.kit_id(), b.oldest_kition(), &client)).await?;
     match init.role {
         Role::Host => {
             {
@@ -1073,9 +1075,11 @@ mod tests {
     }
 
     /// A backend that only says what it serves.
+    #[derive(Default)]
     struct Serving {
         identity: bool,
         templates: bool,
+        oldest_kition: Option<crate::KitionVersion>,
     }
 
     impl KitBackend for Serving {
@@ -1084,6 +1088,9 @@ mod tests {
         }
         fn kit_version(&self) -> &str {
             "0.0.0"
+        }
+        fn oldest_kition(&self) -> Option<crate::KitionVersion> {
+            self.oldest_kition
         }
         fn capabilities(&self) -> Value {
             json!({ "surfaces": ["headless"], "features": ["view.describe"] })
@@ -1134,10 +1141,51 @@ mod tests {
     /// identity (the first step is the fork, TI1), and by no other.
     #[test]
     fn the_template_feature_needs_the_formats_and_the_file_identity() {
-        let features = |identity: bool, templates: bool| capabilities_of(&mut Serving { identity, templates })["features"].clone();
+        let features =
+            |identity: bool, templates: bool| capabilities_of(&mut Serving { identity, templates, ..Serving::default() })["features"].clone();
         assert_eq!(features(true, true), json!(["view.describe", "file.identity", "template.instantiate"]));
         assert_eq!(features(false, true), json!(["view.describe"]));
         assert_eq!(features(true, false), json!(["view.describe", "file.identity"]));
+    }
+
+    /// What `kit.initialize` answers a client of this name and version on a connection of its own, and the
+    /// connection, which ends when it is dropped.
+    async fn initialized(shared: &Arc<Shared<Serving>>, role: &str, name: &str, version: &str) -> (Value, Box<dyn std::any::Any>) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let (ours, theirs) = tokio::io::duplex(1 << 16);
+        let (reader, writer) = tokio::io::split(theirs);
+        tokio::spawn(connection(Arc::clone(shared), Box::new(reader), Box::new(writer)));
+        let (read, mut write) = tokio::io::split(ours);
+        let params = json!({ "protocolVersion": PROTOCOL_VERSION, "token": "token", "role": role, "client": { "name": name, "version": version } });
+        let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "kit.initialize", "params": params });
+        write.write_all(format!("{request}\n").as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        let mut read = tokio::io::BufReader::new(read);
+        read.read_line(&mut answer).await.unwrap();
+        (serde_json::from_str(&answer).unwrap(), Box::new((read, write)))
+    }
+
+    /// A shipped Kition shows its person the message of the refusal and nothing else of it.
+    #[tokio::test]
+    async fn an_older_kition_than_the_kit_works_with_is_refused_in_plain_words() {
+        let kit = |oldest_kition| shared_for_tests(Serving { oldest_kition, ..Serving::default() }, "token");
+        let shared = kit(Some([0, 2, 12]));
+        for host in ["Kition", "kition-kit-host"] {
+            let (refused, _) = initialized(&shared, "host", host, "0.2.9").await;
+            let message = refused["error"]["message"].as_str().unwrap_or_default();
+            assert_eq!(message, "kit.test needs Kition 0.2.12 or newer, and this is Kition 0.2.9. Update Kition to use it.", "{refused}");
+            assert_eq!((&refused["error"]["code"], &refused["error"]["data"]["reason"]), (&json!(-32004), &json!("unsupported_protocol")));
+        }
+        // Nothing of a refused host is left: another one is the kit's host, and its agents are asked the same.
+        let (host, _open) = initialized(&shared, "host", "Kition", "0.2.12").await;
+        assert_eq!(host["result"]["kit"]["id"], "kit.test", "{host}");
+        assert_eq!(initialized(&shared, "agent", "Kition", "0.2.11").await.0["error"]["code"], -32004);
+        let (agent, _) = initialized(&shared, "agent", "Kition", "0.2.2026122615").await;
+        assert!(agent["result"].is_object(), "{agent}");
+        for (oldest, name, what) in [(Some([0, 2, 12]), "my-app", "a host that is not Kition"), (None, "Kition", "a kit that names no version")] {
+            let (host, _) = initialized(&kit(oldest), "host", name, "0.1.0").await;
+            assert!(host["result"].is_object(), "{what}: {host}");
+        }
     }
 
     #[test]

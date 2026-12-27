@@ -289,8 +289,17 @@ lists it in that connection's `capabilities.features`, not in its manifest.
 Kition's client asks for it itself and puts the answer together, so a host on
 `kition-kit-host` sees one answer.
 
-A version mismatch fails with `-32004 unsupported_protocol`. A host MUST
-refuse a kit whose `kit.version` differs from its package manifest's
+Another `protocolVersion` fails with `-32004 unsupported_protocol`.
+
+A kit may name the oldest Kition it works with
+(`KitBackend::oldest_kition`, `Headless::with_oldest_kition`). An older one, by
+the `client` it sends (`Kition`, or `kition-kit-host` for a kit it starts on
+its own, with Kition's version), fails with `-32004` too: the message names the
+kit, the version it needs and the one that asked, and says to update Kition, so
+a host shows it as it is. A client of another name, or whose version is not
+three numbers, is not refused.
+
+A host MUST refuse a kit whose `kit.version` differs from its package manifest's
 version (H11, [host contract](../kits/host.md)): it stops the process and
 answers an error that names the executable, both versions, and what to do
 (rebuild the executable at the manifest's version, or install the matching
@@ -1014,7 +1023,7 @@ keep their meaning. Kit errors carry a stable string `data.reason`:
 | -32001 | `unauthorized` | Wrong token |
 | -32002 | `not_initialized` | Method called before `kit.initialize` |
 | -32003 | `role_forbidden` | Method not allowed for the client role |
-| -32004 | `unsupported_protocol` | Protocol version mismatch |
+| -32004 | `unsupported_protocol` | Protocol version mismatch, or a Kition older than the kit works with (section 4) |
 | -32010 | `document_not_found` | Unknown `documentId` |
 | -32011 | `document_dirty` | Close without `discardChanges` on a dirty document |
 | -32012 | `unsupported_format` | Format cannot be opened, saved, or exported |

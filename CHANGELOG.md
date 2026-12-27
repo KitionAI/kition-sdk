@@ -143,6 +143,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `kition gateway --drafts`, `--guard` and `--require-basis` hold for the agents of the gateway.
 - `kition gateway` stops cleanly on a signal sent as soon as it says that it is ready. It ended at once and left its
   lockfile.
+- A kit can say the oldest Kition it works with (`Headless::with_oldest_kition`, `KitBackend::oldest_kition`). An older
+  one, also one that is out already, is refused when it starts the kit and shows the kit's sentence: which version the
+  kit needs, and that updating Kition repairs it.
 - A save through a file handle that is refused at its last chunk drops the chunks before it, which count no more toward
   the host's caps, and can be sent again.
 - Kits start in a workspace that is the person's home folder on Windows.

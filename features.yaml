@@ -2271,7 +2271,7 @@ features:
       - regressions/issue-kit-binary-identity
     since: "2026-11-16"
   - id: sdk.agent.version-lock-step
-    title: A kit executable of another version than its manifest is refused at start, with what to do
+    title: A kit executable of another version than its manifest is refused at start, and an older Kition than a kit works with by the kit, with what to do
     dimension: [ai, robustness]
     priority: P1
     status: has
@@ -2279,9 +2279,11 @@ features:
       - crates/kition-kits/src/manager.rs
       - crates/kition-kits/tests/version_lock.rs
       - crates/kition-kit-mock/src/kit.rs
+      - crates/kition-kit-server/src/kition_version.rs
       - docs/platform/kits/host.md
     cases:
       - regressions/issue-kit-version-lock-step
+      - regressions/issue-kit-needs-a-newer-kition
     since: "2026-11-16"
   - id: sdk.embed.open
     title: An embedded editor opens linked files and web addresses through the page (KitEmbed EM25)
