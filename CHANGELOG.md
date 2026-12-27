@@ -249,8 +249,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   answer and its text: for each file and each page too, the first 20 and how many more there are. Only `note` was
   passed on, so a Lottie export from Kition Motion dropped an expression without a word.
 - The Matroska test now compares the final AC-3 block's duration as stored in the file.
-  ffprobe 6.1 reported a full frame even when the file specified a shorter block.
-  Playback and file handling are unchanged.
+  ffprobe 6.1 reported a full frame even when the file specified a shorter block. CI makes the
+  Matroska comparisons with ffprobe. Playback and file handling are unchanged.
 
 ## 0.2.2026122615
 

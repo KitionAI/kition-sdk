@@ -13,5 +13,5 @@ steps:
   - cargo-test: { package: kition-media-matroska, test: oracle, filter: ac3_block_duration_overrides_the_track_default }
   - cargo-test: { package: kition-media-matroska, test: oracle, filter: mjpeg_ac3 }
 expected:
-  - { actual: exit, compare: exit, value: 0 }
+  - { actual: "out:exit", compare: exit, value: 0 }
 since: "2026-12-26"

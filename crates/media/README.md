@@ -61,4 +61,5 @@ to create fixtures and compare decoded samples. The shared test helpers accept
 `KITION_MEDIA_FFMPEG`, `KITION_MEDIA_FFPROBE` and `KITION_MEDIA_FIXTURES_DIR`. Without the
 tools, or with an FFmpeg that cannot make a fixture, such a test prints `SKIPPED` and passes;
 with `KITION_MEDIA_REQUIRE_ORACLES=1` it fails, with what FFmpeg said. CI installs FFmpeg for
-`oracle_demux` and `oracle_mux` of `kition-media-isobmff` alone and sets that variable for them.
+`oracle_demux` and `oracle_mux` of `kition-media-isobmff` and `oracle` of `kition-media-matroska`
+alone and sets that variable for them.
