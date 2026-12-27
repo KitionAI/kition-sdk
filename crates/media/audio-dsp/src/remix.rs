@@ -3,11 +3,15 @@
 //!
 //! ```text
 //! mono mix ─► STFT (≈46 ms Hann, ¼ hop) ─► log-magnitude spectral flux = onset envelope
-//!          ─► tempo: autocorrelation of the envelope, 50–200 BPM, log-Gaussian prior at 120 BPM
+//!          ─► tempo: of the periods of 50–200 BPM, the one at whose first four multiples the
+//!             envelope, all that rises and the lows repeat best (mean autocorrelation), with a
+//!             log-Gaussian prior at 120 BPM; a slow one with as much halfway between its beats
+//!             as on them counts less
 //!          ─► beats: dynamic programming (onset strength + penalty on beat-to-beat deviation
 //!             from the period, squared log ratio), backtracked from the strongest end. A second
-//!             grid, tracked between these beats, takes their place when the lows (kick, bass)
-//!             start there in nearly every interval and its onsets are about as strong
+//!             grid, tracked halfway between these beats, takes their place when the lows (kick,
+//!             bass) start there in nearly every interval, it is where they start, and its onsets
+//!             are about as strong
 //!          ─► per beat: 12-bin chroma and 12 mel cepstra (26 mel bands, DCT-II, c0 dropped)
 //!          ─► beat self-similarity S(i, j) = 0.6 · cos(chroma) + 0.4 · (1 + cos(z-scored cepstra)) / 2
 //! plan:  output = piece₀ ⧺ piece₁ ⧺ … ⧺ piece_k; each joint leaves the source at a beat boundary
@@ -289,52 +293,158 @@ fn onsets(x: &[f32], sr: u32) -> Onsets {
     Onsets { env, rise, low, n, hop }
 }
 
-/// Beat period in envelope frames from the autocorrelation (50–200 BPM, prior centred at 120 BPM),
-/// and how strongly the envelope repeats at it (0 … 1, see [`Beats::confidence`]). None when
-/// the envelope has no pulse that repeats ([`MIN_PULSE`], [`MIN_REPEAT`]).
-fn tempo(env: &[f32], frame_rate: f64) -> Option<(f64, f64)> {
-    let mean = env.iter().sum::<f32>() / env.len().max(1) as f32;
-    let e: Vec<f32> = env.iter().map(|v| v - mean).collect();
+/// How many beats on the tempo is asked about: a period repeats at each of its multiples, and what is not
+/// the beat (a third or two thirds of it, a dotted note) at few of them.
+const REPEATS: usize = 4;
+/// Two periods are the same tempo when they differ by no more than this.
+const SAME_TEMPO: f64 = 0.03;
+/// A period this slow and slower (BPM) may be two beats: then it is asked what starts halfway…
+const MAY_BE_TWO: f64 = 101.0;
+/// …and counts this much less when as much of the lows starts there as on the beats, nothing less when
+/// only this part of it does.
+const TWO_BEATS: f64 = 0.3;
+const LOWS_HALFWAY: f64 = 0.6;
+/// Without lows all that rises is asked. The quiet notes between the beats are more of it: under a slow
+/// clap they reach 0.71.
+const ANY_HALFWAY: f64 = 0.75;
+/// The tempo is clear while the next best one has this part of its score and less; the confidence falls to
+/// [`UNCLEAR`] of itself for one as good.
+const CLEAR: f64 = 0.75;
+const UNCLEAR: f64 = 0.3;
+
+/// The mean over time of `signal(t) · signal(t + lag)`, without its mean.
+struct Repeats(Vec<f32>);
+
+impl Repeats {
+    fn new(signal: &[f32]) -> Repeats {
+        let mean = signal.iter().sum::<f32>() / signal.len().max(1) as f32;
+        Repeats(signal.iter().map(|v| v - mean).collect())
+    }
+
+    fn at(&self, lag: usize) -> f64 {
+        self.0.iter().zip(&self.0[lag..]).map(|(a, b)| (*a as f64) * (*b as f64)).sum::<f64>() / (self.0.len() - lag) as f64
+    }
+}
+
+/// How much less a tempo counts the further it is from 120 BPM.
+fn prior(bpm: f64) -> f64 {
+    (-0.5 * (bpm / 120.0).log2().powi(2)).exp()
+}
+
+/// Of what `signal` has on the beats of a `period`, the part it has halfway between them. The beats are
+/// where it has most.
+fn halfway(signal: &[f32], period: f64) -> f64 {
+    let mean = |first: f64| {
+        let beats = (0..).map(|k| (first + k as f64 * period).round() as usize).take_while(|&t| t < signal.len());
+        let (sum, count) = beats.fold((0f64, 0usize), |(sum, count), t| (sum + local_max(signal, t, 1) as f64, count + 1));
+        sum / count.max(1) as f64
+    };
+    let (mut on, mut first) = (0.0, 0.0);
+    for t in 0..period.ceil() as usize {
+        let here = mean(t as f64);
+        if here > on {
+            (on, first) = (here, t as f64);
+        }
+    }
+    if on > 0.0 { mean((first + period / 2.0) % period) / on } else { 0.0 }
+}
+
+/// The periods between `lo` and `hi` frames the sound may have, each with its score, best first.
+fn periods(onsets: &Onsets, frame_rate: f64, lo: usize, hi: usize) -> Vec<(f64, f64)> {
+    let frames = onsets.env.len();
+    let sum = |signal: &[f32]| signal.iter().map(|v| *v as f64).sum::<f64>();
+    let lows = sum(&onsets.low) >= LOW_SHARE as f64 * sum(&onsets.rise);
+    let mut signals = vec![&onsets.env, &onsets.rise];
+    signals.extend(lows.then_some(&onsets.low));
+    // how much they repeat at each lag, in parts of what they are
+    let mut repeats = vec![0f64; (REPEATS * hi + 2).min(frames)];
+    for signal in &signals {
+        let near = |t: usize| signal.get(t).copied().unwrap_or(0.0);
+        let smooth: Vec<f32> = (0..frames).map(|t| (t.checked_sub(1).map_or(0.0, near) + 2.0 * near(t) + near(t + 1)) / 4.0).collect();
+        let of = Repeats::new(&smooth);
+        let power = of.at(0);
+        if power > 0.0 {
+            repeats.iter_mut().enumerate().for_each(|(lag, sum)| *sum += of.at(lag) / power / signals.len() as f64);
+        }
+    }
+    let at = |lag: f64| {
+        let (whole, part) = (lag as usize, lag.fract());
+        let of = |lag: usize| repeats.get(lag).copied().unwrap_or(0.0);
+        of(whole) * (1.0 - part) + of(whole + 1) * part
+    };
+    let quarters: Vec<(f64, f64)> = (4 * lo..=4 * hi)
+        .map(|quarter| {
+            let period = quarter as f64 / 4.0;
+            let lags = (1..=REPEATS).map(|k| k as f64 * period).filter(|&lag| lag <= frames as f64 / 2.0);
+            let (sum, count) = lags.fold((0f64, 0usize), |(sum, count), lag| (sum + at(lag), count + 1));
+            (period, sum / count.max(1) as f64)
+        })
+        .collect();
+    let peaks = quarters.windows(3).filter(|w| w[1].1 > 0.0 && w[1].1 >= w[0].1 && w[1].1 > w[2].1).map(|w| w[1]);
+    let mut found: Vec<(f64, f64)> = peaks
+        .map(|(period, repeats)| {
+            let bpm = 60.0 * frame_rate / period;
+            let two = if bpm > MAY_BE_TWO {
+                0.0
+            } else {
+                let (signal, least) = if lows { (&onsets.low, LOWS_HALFWAY) } else { (&onsets.rise, ANY_HALFWAY) };
+                ((halfway(signal, period) - least) / (1.0 - least)).clamp(0.0, 1.0)
+            };
+            (period, repeats * prior(bpm) * (1.0 - TWO_BEATS * two))
+        })
+        .collect();
+    found.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.total_cmp(&b.0)));
+    found
+}
+
+/// Beat period in envelope frames (50–200 BPM), and how strongly the envelope repeats at it (0 … 1, see
+/// [`Beats::confidence`]). None when the envelope has no pulse that repeats ([`MIN_PULSE`], [`MIN_REPEAT`]).
+///
+/// The envelope alone says whether there is a pulse, and where exactly; which of the periods that repeat is
+/// the beat, [`periods`] says.
+fn tempo(onsets: &Onsets, frame_rate: f64) -> Option<(f64, f64)> {
+    let frames = onsets.env.len();
     let lo = (frame_rate * 60.0 / 200.0).floor().max(2.0) as usize;
-    let hi = ((frame_rate * 60.0 / 50.0).ceil() as usize).min(e.len() / 2);
+    let hi = ((frame_rate * 60.0 / 50.0).ceil() as usize).min(frames / 2);
     if hi <= lo + 2 {
         return None;
     }
-    let ac = |lag: usize| -> f64 { e.iter().zip(&e[lag..]).map(|(a, b)| (*a as f64) * (*b as f64)).sum::<f64>() / (e.len() - lag) as f64 };
-    let raw: Vec<f64> = (lo - 1..=hi + 1).map(ac).collect();
-    let weighted = |k: usize| {
-        let lag = (lo - 1 + k) as f64;
-        let bpm = 60.0 * frame_rate / lag;
-        raw[k] * (-0.5 * ((bpm / 120.0).log2() / 1.0).powi(2)).exp()
-    };
-    let (mut best, mut bk) = (f64::MIN, 0usize);
-    for k in 1..raw.len() - 1 {
-        let w = weighted(k);
-        if w > best {
-            best = w;
-            bk = k;
-        }
-    }
-    let power = ac(0);
-    if best <= 0.0 || power <= 0.0 || raw[bk] <= MIN_PULSE * power {
-        return None;
-    }
-    // parabolic refinement on the raw autocorrelation
-    let (a, b, c) = (raw[bk - 1], raw[bk], raw[bk + 1]);
-    let den = a - 2.0 * b + c;
-    let d = if den < 0.0 { (0.5 * (a - c) / den).clamp(-0.5, 0.5) } else { 0.0 };
-    let period = (lo - 1 + bk) as f64 + d;
+    let envelope = Repeats::new(&onsets.env);
+    let raw: Vec<f64> = (lo - 1..=hi + 1).map(|lag| envelope.at(lag)).collect();
+    let power = envelope.at(0);
     // the normalised autocorrelation at k beat periods (`hi` ≤ half the envelope, so k = 2 is in range)
-    let at = |k: f64| -> Option<f64> {
-        let lag = (period * k).round() as usize;
-        (lag < e.len()).then(|| ac(lag) / power)
+    let at = |period: f64, k: usize| -> Option<f64> {
+        let lag = (period * k as f64).round() as usize;
+        (lag < frames).then(|| envelope.at(lag) / power)
     };
-    if at(2.0)? < MIN_REPEAT || at(3.0).is_some_and(|r| r < MIN_REPEAT) {
-        return None;
+    // the period at a lag, refined by a parabola, when the envelope has a pulse there that repeats
+    let pulse = |lag: usize| -> Option<f64> {
+        let k = lag + 1 - lo;
+        if raw[k] <= 0.0 || power <= 0.0 || raw[k] <= MIN_PULSE * power {
+            return None;
+        }
+        let (a, b, c) = (raw[k - 1], raw[k], raw[k + 1]);
+        let den = a - 2.0 * b + c;
+        let d = if den < 0.0 { (0.5 * (a - c) / den).clamp(-0.5, 0.5) } else { 0.0 };
+        let period = lag as f64 + d;
+        (at(period, 2)? >= MIN_REPEAT && at(period, 3).is_none_or(|r| r >= MIN_REPEAT)).then_some(period)
+    };
+    let weighted = |lag: usize| raw[lag + 1 - lo] * prior(60.0 * frame_rate / lag as f64);
+    let first = (lo..=hi).max_by(|&a, &b| weighted(a).total_cmp(&weighted(b)).then(b.cmp(&a)))?;
+    let mut period = pulse(first)?;
+    let found = periods(onsets, frame_rate, lo, hi);
+    let same = |a: f64, b: f64| (a / b - 1.0).abs() <= SAME_TEMPO;
+    if let Some(&(best, _)) = found.first().filter(|(best, _)| !same(*best, period)) {
+        let near = best.round() as usize;
+        let lag = (near.saturating_sub(1).max(lo)..=(near + 1).min(hi)).max_by(|&a, &b| raw[a + 1 - lo].total_cmp(&raw[b + 1 - lo]));
+        period = lag.and_then(pulse).unwrap_or(period);
     }
-    let pulses: Vec<f64> = (1..=4).filter_map(|k| at(k as f64).filter(|_| (period * k as f64) <= e.len() as f64 / 2.0)).collect();
+    let score = |this: bool| found.iter().find(|(other, _)| same(*other, period) == this).map(|(_, score)| *score);
+    let next = score(false).map_or(0.0, |next| score(true).map_or(1.0, |own| next / own));
+    let clear = 1.0 - (1.0 - UNCLEAR) * ((next - CLEAR) / (1.0 - CLEAR)).clamp(0.0, 1.0);
+    let pulses: Vec<f64> = (1..=REPEATS).filter(|&k| period * k as f64 <= frames as f64 / 2.0).filter_map(|k| at(period, k)).collect();
     let confidence = (pulses.iter().sum::<f64>() / pulses.len().max(1) as f64).clamp(0.0, 1.0);
-    Some((period, confidence))
+    Some((period, confidence * clear))
 }
 
 /// Dynamic-programming beat tracker: frame indices of beats.
@@ -509,7 +619,8 @@ pub struct Beats {
     pub bpm: f64,
     /// How strongly the onset envelope repeats at the beat period: the mean normalised
     /// autocorrelation at one to four periods, 0 … 1 (speech and noise have no beat at all; music
-    /// with a steady beat scores about 0.3 and more).
+    /// with a steady beat scores about 0.3 and more). Less, down to 0.3 of it, when another tempo
+    /// fits the music nearly as well: half or twice this one, most often.
     pub confidence: f64,
 }
 
@@ -585,30 +696,37 @@ fn steady(x: &[f32], frames: &[usize], period: f64, n: usize, hop: usize) -> boo
     on < NOTHING_STARTS || on < STANDS_OUT * [0.25, 0.5, 0.75].into_iter().filter_map(after).fold(f32::INFINITY, f32::min)
 }
 
-/// Whether the lows start halfway between `frames` and hardly on them, in nearly every interval: a
-/// melody with many overtones on every eighth note is louder in the envelope than a kick, whichever
-/// of the two notes of a beat it plays.
-fn off_the_beat(onsets: &Onsets, frames: &[usize]) -> bool {
+/// Where the lows start halfway between `frames` and hardly on them, when they do in nearly every interval
+/// (nothing otherwise): a melody with many overtones on every eighth note is louder in the envelope than a
+/// kick, whichever of the two notes of a beat it plays.
+fn off_the_beat(onsets: &Onsets, frames: &[usize]) -> Vec<usize> {
     let low = |t: usize| local_max(&onsets.low, t, 2);
-    let there = |w: &&[usize]| {
+    let there = |w: &[usize]| {
         let middle = w[0].midpoint(w[1]);
-        low(middle) > OFF_BEAT * low(w[0]).max(low(w[1])) && low(middle) >= LOW_SHARE * local_max(&onsets.rise, middle, 2)
+        (low(middle) > OFF_BEAT * low(w[0]).max(low(w[1])) && low(middle) >= LOW_SHARE * local_max(&onsets.rise, middle, 2)).then_some(middle)
     };
     let intervals = frames.len().saturating_sub(1);
-    intervals >= MIN_INTERVALS && 4 * frames.windows(2).filter(there).count() >= 3 * intervals
+    let found: Vec<usize> = frames.windows(2).filter_map(there).collect();
+    if intervals >= MIN_INTERVALS && 4 * found.len() >= 3 * intervals { found } else { Vec::new() }
 }
 
-/// The beats tracked with the onsets around the first answer left out.
-fn track_between(env: &[f32], tracked: &[usize], period: f64) -> Vec<usize> {
-    let mut rest = env.to_vec();
-    let reach = (period / 4.0).round() as usize;
-    for &t in tracked {
-        let end = (t + reach + 1).min(rest.len());
-        rest[t.saturating_sub(reach)..end].fill(0.0);
+/// The beats tracked with the onsets halfway between those of the first answer alone, where the lows start:
+/// what else plays between two beats (a pickup, a triplet) may be stronger there. None when they are not at
+/// three of four of the places the lows start at (`lows`), or cover less than that of the first beats.
+fn track_between(env: &[f32], tracked: &[usize], frames: &[usize], lows: &[usize], period: f64) -> Option<Vec<usize>> {
+    let half = (period / 2.0).round() as usize;
+    let reach = (period / 8.0).round().max(2.0) as usize;
+    let (first, last) = (*tracked.first()?, *tracked.last()?);
+    let middles = tracked.windows(2).map(|w| w[0].midpoint(w[1])).chain(first.checked_sub(half)).chain([last + half]);
+    let mut kept = vec![0f32; env.len()];
+    for middle in middles {
+        let near = middle.saturating_sub(reach).min(env.len())..(middle + reach + 1).min(env.len());
+        kept[near.clone()].copy_from_slice(&env[near]);
     }
-    let mut frames = track_beats(&rest, period);
-    trim_edges(&rest, &mut frames, period);
-    frames
+    let mut between = track_beats(&kept, period);
+    trim_edges(&kept, &mut between, period);
+    let there = lows.iter().filter(|&&low| between.iter().any(|&t| t.abs_diff(low) <= reach)).count();
+    (4 * there >= 3 * lows.len() && 4 * between.len() >= 3 * frames.len()).then_some(between)
 }
 
 fn track(channels: &[&[f32]], sample_rate: u32) -> Result<Tracked, RemixError> {
@@ -618,19 +736,21 @@ fn track(channels: &[&[f32]], sample_rate: u32) -> Result<Tracked, RemixError> {
     let onsets = onsets(&mono, sample_rate);
     let (env, n, hop) = (&onsets.env, onsets.n, onsets.hop);
     let frame_rate = sample_rate as f64 / hop as f64;
-    let (period, confidence) = tempo(env, frame_rate).ok_or(RemixError::NoBeat)?;
+    let (period, confidence) = tempo(&onsets, frame_rate).ok_or(RemixError::NoBeat)?;
     let tracked = track_beats(env, period);
     let mut frames = tracked.clone();
     trim_edges(env, &mut frames, period);
-    if steady(&mono, &frames, period, n, hop) {
-        return Err(RemixError::NoBeat);
-    }
-    if off_the_beat(&onsets, &frames) {
+    let lows = off_the_beat(&onsets, &frames);
+    if !lows.is_empty() {
         // the period, and with it the confidence, is the same for both grids
-        let between = track_between(env, &tracked, period);
-        if strength(env, &between) >= AS_STRONG * strength(env, &frames) {
+        let between = track_between(env, &tracked, &frames, &lows, period);
+        if let Some(between) = between.filter(|between| strength(env, between) >= AS_STRONG * strength(env, &frames)) {
             frames = between;
         }
+    }
+    // asked of the beats there are now: a soft click halfway between them may have been the louder onset
+    if steady(&mono, &frames, period, n, hop) {
+        return Err(RemixError::NoBeat);
     }
     let attacks = frames.iter().map(|&t| attack(t, n, hop)).collect();
     Ok(Tracked { mono, attacks, period: period * hop as f64, confidence })
@@ -1183,6 +1303,109 @@ mod tests {
                 0.1 * clap(since(t, b, 1.0, 2.0), i) + 0.05 * hat(since(t, b, 0.0, 1.0), i) + 0.02 * hat(since(t, b, 0.5, 1.0), i)
             });
             on_the_beat(&back, bpm, "claps on two and four");
+        }
+    }
+
+    /// A kick, struck `q` seconds ago.
+    fn kick(q: f64) -> f64 {
+        (q / 0.004).min(1.0) * (-q * 14.0).exp() * (std::f64::consts::TAU * (52.0 * q + 3.2 * (1.0 - (-q * 30.0).exp()))).sin()
+    }
+
+    fn pluck(q: f64, hz: f64) -> f64 {
+        (q / 0.008).min(1.0) * (-q * 16.0).exp() * sine(hz, q)
+    }
+
+    fn found(bpm: f64, sound: impl Fn(f64, usize, f64) -> f64) -> Beats {
+        detect(&[&song(bpm, sound)], SR).unwrap_or_else(|error| panic!("{bpm} BPM: {error}"))
+    }
+
+    /// Drums on every beat and a run of sixteenths: a dotted eighth repeats in it about as evenly as the beat.
+    fn run_of_sixteenths(t: f64, i: usize, b: f64) -> f64 {
+        let (q, step) = (since(t, b, 0.0, 0.25), (t / b * 4.0) as usize);
+        let chord = [[220.0, 261.63, 329.63], [174.61, 220.0, 261.63], [261.63, 329.63, 392.0], [196.0, 246.94, 293.66]][(t / b / 4.0) as usize % 4];
+        let note = chord[step % 3] * if step % 8 >= 4 { 2.0 } else { 1.0 };
+        let lead = (q / 0.003).min(1.0) * (-q * 18.0).exp() * (0.019 * sine(note, t).signum() + 0.018 * sine(note * 2.0, t));
+        let beat = since(t, b, 0.0, 1.0);
+        let low = 0.06 * (beat * 40.0).min(1.0) * (-beat * 3.0).exp() * sine(chord[0] / 2.0, t);
+        0.16 * kick(beat) + 0.07 * snare(since(t, b, 1.0, 2.0), i) + low + lead + 0.015 * (-q * 90.0).exp() * noise(i)
+    }
+
+    /// Soft chords and a melody every two beats, a bass on every beat, a kick on one and three and a shaker
+    /// between the beats.
+    fn soft_keys(t: f64, _: usize, b: f64) -> f64 {
+        let chord = [[349.23, 440.0, 523.25], [261.63, 329.63, 392.0], [293.66, 349.23, 440.0], [233.08, 293.66, 349.23]][(t / b / 4.0) as usize % 4];
+        let two = since(t, b, 0.0, 2.0);
+        let keys: f64 = chord.iter().map(|&hz| sine(hz, t) + 0.25 * sine(2.0 * hz, t) * (-two * 4.0).exp()).sum();
+        let q = since(t, b, 0.0, 1.0);
+        let fifth = if (t / b) as usize % 4 >= 2 { 1.5 } else { 1.0 };
+        let melody = [523.25, 587.33, 698.46, 587.33, 523.25, 440.0, 523.25, 698.46][(t / b / 2.0) as usize % 8];
+        0.016 * (two / 0.01).min(1.0) * (-two * 1.6).exp() * keys
+            + 0.075 * (q / 0.01).min(1.0) * (-q * 2.2).exp() * sine(chord[0] / 4.0 * fifth, t)
+            + 0.09 * kick(two)
+            + 0.03 * (two / 0.006).min(1.0) * (-two * 2.5).exp() * sine(melody, t)
+            + 0.009 * (-since(t, b, 0.5, 1.0) * 60.0).exp() * sine(6100.0, t) * sine(7900.0, t)
+    }
+
+    /// The tempo of a slow, a medium and a fast piece is its own, not that of its eighths or dotted notes.
+    #[test]
+    fn slow_and_fast_music_has_its_own_tempo() {
+        for bpm in [80.0, 90.0, 100.0, 120.0, 150.0, 160.0, 170.0] {
+            on_the_beat(&song(bpm, run_of_sixteenths), bpm, "a run of sixteenths");
+        }
+        for bpm in [80.0, 90.0, 100.0, 120.0] {
+            on_the_beat(&song(bpm, soft_keys), bpm, "soft keys");
+        }
+        for bpm in [90.0, 100.0, 120.0, 150.0] {
+            let rock = song(bpm, |t, i, b| {
+                0.14 * kick(since(t, b, 0.0, 2.0))
+                    + 0.1 * snare(since(t, b, 1.0, 2.0), i)
+                    + 0.03 * hat(since(t, b, 0.0, 0.5), i)
+                    + 0.08 * bass(since(t, b, 0.0, 0.5), root(t, b) / 2.0)
+            });
+            on_the_beat(&rock, bpm, "drums over eighths of a bass");
+        }
+    }
+
+    /// Triplets repeat three times as often as the beat, and two of them at a tempo half as fast again.
+    #[test]
+    fn a_triplet_accompaniment_leaves_the_tempo_to_the_beat() {
+        for bpm in [80.0, 90.0, 100.0, 120.0, 150.0, 160.0] {
+            let triplets = song(bpm, |t, i, b| {
+                let note = root(t, b) * [2.0, 2.5, 3.0][(t / b * 3.0) as usize % 3];
+                0.14 * kick(since(t, b, 0.0, 1.0)) + 0.05 * snare(since(t, b, 1.0, 2.0), i) + 0.06 * pluck(since(t, b, 0.0, 1.0 / 3.0), note)
+            });
+            on_the_beat(&triplets, bpm, "triplets under drums");
+        }
+    }
+
+    /// Music of 75 BPM and of 150 may be the same sounds. Whichever is answered, not with confidence; a beat
+    /// nobody would count otherwise has all of it.
+    #[test]
+    fn a_tempo_that_may_be_another_is_not_sure() {
+        for bpm in [150.0, 160.0] {
+            let unsure = found(bpm, soft_keys);
+            assert!([1.0, 0.5].iter().any(|k| (unsure.bpm - bpm * k).abs() < 1.5), "{} for {bpm} BPM", unsure.bpm);
+            assert!(unsure.confidence < 0.6, "{} for {bpm} BPM", unsure.confidence);
+        }
+        for bpm in [100.0, 110.0, 120.0] {
+            let sure = found(bpm, run_of_sixteenths);
+            assert!(sure.confidence > 0.75, "{} for {bpm} BPM", sure.confidence);
+        }
+    }
+
+    /// Between the beats of a loud chord off the beat there are two others: the kick, and a pickup shortly
+    /// before it that is louder than the kick in all but the lows.
+    #[test]
+    fn the_beats_move_to_the_kick_and_not_to_a_louder_note_near_it() {
+        let stab = |q: f64, hz: f64| (q / 0.006).min(1.0) * (-q * 16.0).exp() * saw(hz, q, 2500.0);
+        for bpm in [80.0, 90.0, 100.0, 120.0, 130.0] {
+            let music = song(bpm, |t, _, b| {
+                0.14 * kick(since(t, b, 0.0, 1.0))
+                    + 0.05 * stab(since(t, b, 0.5, 1.0), root(t, b) * 3.0)
+                    + 0.04 * stab(since(t, b, -0.2, 1.0), root(t, b) * 2.0)
+                    + 0.025 * stab(since(t, b, 0.0, 1.0), root(t, b) * 2.0)
+            });
+            on_the_beat(&music, bpm, "a pickup before every kick");
         }
     }
 
