@@ -255,7 +255,7 @@ the file (`run_on_draft`). All agent connections share one draft per file. On `k
 `kition gateway` it is headless even with the file open in an editor (`kits.headless_drafts()`).
 `drafts.rs` keeps it in the file's document data, `.kition/data/<fileId>/drafts/`: a fork of the
 file's KDM state (`model.export`, `model.open`) in `kdmState` mode, or a copy of the file in `file`
-mode when the fork fails. Runs store their steps there. Answers name its state and version
+mode for a kit that has no such call. Runs store their steps there. Answers name its state and version
 (`content_version`). The agent calls `<prefix>_draft_ready`; only the person merges or discards
 (`kition mcp drafts`, the gateway's `/api/v1/kits/drafts`). A merge is `stale` when the file or its
 data changed since the fork, unless the person overwrites (changed comments only with the `versions`

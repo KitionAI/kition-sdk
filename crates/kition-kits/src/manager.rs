@@ -143,7 +143,20 @@ pub enum KitError {
     Model { code: String, index: Option<usize>, message: String, step: Option<usize> },
 }
 
+/// What the error of a method a kit does not serve starts with ([`KitError::is_missing_method`]).
+const NO_METHOD: &str = "method not found";
+
 impl KitError {
+    /// Whether the kit has no such method, which is another answer than the refusal of this one call.
+    pub(crate) fn is_missing_method(&self) -> bool {
+        matches!(self, Self::Kit { message, .. } if message.starts_with(NO_METHOD))
+    }
+
+    /// Whether the file opens with a password that was not given, or with another one.
+    pub(crate) fn wants_password(&self) -> bool {
+        matches!(self, Self::Kit { reason: Some(ErrorReason::PasswordRequired | ErrorReason::PasswordIncorrect), .. })
+    }
+
     /// Whether the kit's process failed the request, not the kit's answer to it: it did not start in
     /// time, stopped, or did not answer. The next request starts it again and may succeed.
     pub(crate) fn unreached(&self) -> bool {
@@ -167,6 +180,8 @@ impl KitError {
                     Some(detail) if !detail.is_empty() => format!("{}: {detail}", error.message),
                     _ => error.message.clone(),
                 };
+                let unnamed = error.code == kition_kit_process_protocol::RpcError::METHOD_NOT_FOUND && !message.starts_with(NO_METHOD);
+                let message = if unnamed { format!("{NO_METHOD}: {message}") } else { message };
                 let errors = error.data.as_ref().and_then(|data| data.get("errors")).and_then(Value::as_array).cloned().unwrap_or_default();
                 Self::Kit { reason: error.reason(), message, errors, step: error.step() }
             }
@@ -959,19 +974,24 @@ impl KitManager {
 
     /// `model.open` of a draft of the workspace file `path`, with a handle to read that file by as it is
     /// now: the kit keeps the file's rules in the draft, and when the draft is written over it. The
-    /// handle writes nothing. None goes with it when the file is gone: a merge writes nothing then.
+    /// handle writes nothing. A file the kit cannot be given refuses the draft, as the kit would take it
+    /// for its own. Only a draft that is read or edited while its file is gone opens without; one that is
+    /// written over the file (`merging`) never does.
     pub(crate) async fn open_draft_state(
         &self,
         caller: Caller,
         kit: &'static KitDefinition,
         path: &str,
+        merging: bool,
         mut params: Value,
     ) -> Result<Value, KitError> {
         let running = self.running(kit).await?;
         let file = self.resolve(path)?;
-        if file.is_file()
-            && let Some(relative) = self.relative(&file)
-        {
+        let gone = matches!(std::fs::symlink_metadata(&file), Err(error) if error.kind() == std::io::ErrorKind::NotFound);
+        if merging || !gone {
+            let relative = self.relative(&file).filter(|_| file.is_file());
+            let relative =
+                relative.ok_or_else(|| KitError::InvalidPath(format!("`{path}` is no workspace file that its draft can be read against")))?;
             let granted = running.files.document(&relative, true, false).map_err(|error| granted_error(&error))?;
             params["file"] = Value::String(granted.handle);
         }
@@ -1542,15 +1562,6 @@ impl KitManager {
             self.read_document_data(kit, &running, path, &state, reread).await?;
         }
         self.view(kit, &running, caller, state).await
-    }
-
-    /// Whether the workspace file `path` opens only with a password, given or not.
-    pub(crate) async fn is_encrypted(&self, path: &str) -> bool {
-        match self.open(Caller::Agent, path).await {
-            Ok(view) => view.encrypted,
-            Err(KitError::Kit { reason, .. }) => matches!(reason, Some(ErrorReason::PasswordRequired | ErrorReason::PasswordIncorrect)),
-            Err(_) => false,
-        }
     }
 
     /// After `file.open` of the workspace file `path` answered `state`: what the document read of

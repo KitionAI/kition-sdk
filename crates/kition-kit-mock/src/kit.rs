@@ -124,8 +124,8 @@ const GRID_SCHEMA: &str = r#"{
 static MODEL: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_SCHEMA").map_or(true, |value| value.trim() != "none"));
 
 /// Opt-in KDM state transport for draft review tests. `export` deliberately refuses `model.open`
-/// so the host keeps a file draft; `full` also opens snapshots. The default still exercises a
-/// kit without KDM state transport.
+/// so the host keeps a file draft; `full` also opens snapshots; `refuse` has `model.open` and opens
+/// no snapshot with it. The default still exercises a kit without KDM state transport.
 static KDM_STATE: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_KDM_STATE").unwrap_or_default());
 
 /// `KITION_KIT_MOCK_FILE_KDM_STATE=1`: the file keeps the document's KDM state (as the board, table,
@@ -1341,7 +1341,7 @@ impl Kit {
                     Ok(json!({}))
                 })
             }
-            "model.export" if *FILE_KDM_STATE || matches!(KDM_STATE.as_str(), "full" | "export") => {
+            "model.export" if *FILE_KDM_STATE || matches!(KDM_STATE.as_str(), "full" | "export" | "refuse") => {
                 let id = document_param(&params)?;
                 // A file that keeps its KDM state answers as a kit on the change exchange does
                 // (`with_kdm_state_port`): the KDM state's changes since `since`, every change without
@@ -1401,7 +1401,8 @@ impl Kit {
                 state.documents.push(document);
                 Ok(answer)
             }
-            "model.save" if KDM_STATE.as_str() == "full" => {
+            "model.open" if KDM_STATE.as_str() == "refuse" => Err(RpcError::kit_detail(ErrorReason::UnsupportedFormat, "this file is not drafted")),
+            "model.save" if matches!(KDM_STATE.as_str(), "full" | "export" | "refuse") => {
                 let id = document_param(&params)?;
                 self.with_document(&id, |document| {
                     if document.foreign {

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-copy-over-anothers-file
+feature: sdk.agent.headless-drafts
+intent: >-
+  A draft that is a copy of its file was merged without a word to the kit, so it could go over a file that
+  another program had put there since and that the kit does not write over. The kit is asked about the file
+  that is there, as it is for a draft made from the KDM state.
+layer: gate
+source: { kind: issue, from: "a review of the changes for the next release", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: drafts, filter: a_copy_does_not_go_over_a_file_the_kit_would_not_write }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 900

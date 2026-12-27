@@ -111,6 +111,10 @@ impl<D: KitSessionDocument> BatchTarget for SessionTarget<'_, D> {
     }
 }
 
+/// What [`KdmStatePort::model_open_kdm_state`] answers in a kit that has none of its own: that kit has no
+/// `model.open`, which is another answer than the refusal of one document.
+pub const NO_KDM_OPEN: &str = "this kit cannot open a document from its KDM state yet";
+
 /// An engine that exchanges changes with other KDM states of its document: every contract 2 kit's
 /// engine has these members (`exportChanges`, `importChanges`, `executeAs` in JavaScript).
 pub trait KdmStatePort {
@@ -146,7 +150,7 @@ pub trait KdmStatePort {
     where
         Self: Sized,
     {
-        Err("this kit cannot open a document from its KDM state yet".into())
+        Err(NO_KDM_OPEN.into())
     }
     /// Opens the KDM state of a draft of the file `name` (KHP A12), as
     /// [`KdmStatePort::model_open_kdm_state`] opens one with no file. `file` reads that file as it is

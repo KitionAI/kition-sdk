@@ -636,7 +636,10 @@ A kit built on the Kit Data Model lists these features in `kit.initialize`'s
 
 The batch and the KDM state methods are specified in
 [the object model reference](object-model.md) (Headless kits); diagnostics in
-[`KitAgent 1.4`](../sets/agent.md) A21 to A23.
+[`KitAgent 1.4`](../sets/agent.md) A21 to A23. A kit that opens no document
+from its KDM state answers `model.open` with `-32601 method not found`; any
+other error refuses this one draft, and a host makes no copy of the file in its
+place.
 
 A kit also answers these `model.*` methods, specified elsewhere:
 `model.version`, `model.changes`, `model.derived` and `model.carried`

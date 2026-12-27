@@ -13,6 +13,7 @@ source: { kind: issue, from: "a review of Kition Vector", license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-kits, test: drafts, filter: a_draft_does_not_go_over_a_file_the_kit_would_not_write }
+  - cargo-test: { package: kition-kits, test: drafts, filter: a_draft_whose_file_the_kit_cannot_be_given_is_refused }
   - cargo-test: { package: kition-headless, filter: tests::a_draft_opens_with_the_file_it_is_of }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }

@@ -289,6 +289,90 @@ async fn a_draft_does_not_go_over_a_file_the_kit_would_not_write() {
     assert_eq!(std::fs::read(&file).unwrap(), bytes);
 }
 
+/// regressions/issue-draft-the-kit-refuses: a kit that drafts files by their KDM state and does not open
+/// this one refuses the draft. No copy of the file is made in its place, whose merge would put over the
+/// file what the kit would not write there.
+#[tokio::test]
+async fn a_draft_the_kit_refuses_is_not_made_as_a_copy() {
+    let (_kit, executable) = kdm_state_kit();
+    let launcher = std::fs::read_to_string(&executable).unwrap();
+    std::fs::write(&executable, launcher.replace("KDM_STATE=full", "KDM_STATE=refuse")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    let (mut server, mut child) = start(workspace, &executable).await;
+    let step = json!({ "command": "text.append", "params": { "text": " and more" } });
+    let ran = server.tool("example_run", json!({ "path": "Plan.example", "draft": true, "steps": [step] })).await;
+    assert_eq!(ran["isError"], true, "{ran}");
+    assert!(ran.to_string().contains("this file is not drafted"), "the kit's reason is told: {ran}");
+    let live = server.tool("example_run", json!({ "path": "Plan.example", "draft": false, "steps": [step] })).await;
+    assert_eq!(live["isError"], false, "the file itself is edited as before: {live}");
+    drop(server);
+    let _ = child.kill().await;
+    let (listed, ok) = drafts(workspace, &executable, &["list"]).await;
+    assert!(ok, "{listed}");
+    assert_eq!(listed["drafts"], json!([]));
+}
+
+/// regressions/issue-copy-over-anothers-file: a draft that is a copy of its file has been asked nothing
+/// about the file that is there when it is merged. The kit is asked then: not one another program made
+/// since, not one that does not open.
+#[tokio::test]
+async fn a_copy_does_not_go_over_a_file_the_kit_would_not_write() {
+    let (_kit, executable) = copying_kit();
+    let launcher = std::fs::read_to_string(&executable).unwrap();
+    std::fs::write(&executable, launcher.replace("KITION_KIT_MOCK_AS=", "KITION_KIT_MOCK_FOREIGN='made elsewhere' KITION_KIT_MOCK_AS=")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    let file = workspace.join("Plan.example");
+    std::fs::write(&file, "plan").unwrap();
+    draft_with(workspace, &executable, json!([{ "command": "text.append", "params": { "text": " and more" } }])).await;
+    let (listed, _) = drafts(workspace, &executable, &["list"]).await;
+    assert_eq!(listed["drafts"][0]["mode"], "file", "{listed}");
+    for (theirs, why) in [
+        ("made elsewhere, with content no kit reads", "another program made this file"),
+        ("SEALED, and nobody knows how", "encrypted in a way this kit does not know"),
+    ] {
+        std::fs::write(&file, theirs).unwrap();
+        let (refused, ok) = drafts(workspace, &executable, &["merge", "Plan.example", "--overwrite"]).await;
+        assert!(!ok, "{refused}");
+        assert!(refused["error"]["message"].as_str().unwrap_or_default().contains(why), "{refused}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+    }
+    // Over a file of the kit's own it goes as before.
+    std::fs::write(&file, "another plan").unwrap();
+    let (merged, ok) = drafts(workspace, &executable, &["merge", "Plan.example", "--overwrite"]).await;
+    assert!(ok, "{merged}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "plan and more");
+}
+
+/// regressions/issue-draft-over-anothers-file: a kit that is told nothing of the file a draft is of takes
+/// the draft for a document of its own. One whose file is there and cannot be handed to the kit is refused;
+/// one whose file is gone still opens, to be read and edited, and is merged over nothing.
+#[tokio::test]
+async fn a_draft_whose_file_the_kit_cannot_be_given_is_refused() {
+    let (_kit, executable) = kdm_state_kit();
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    let file = workspace.join("Plan.example");
+    std::fs::write(&file, "plan").unwrap();
+    let run = json!({ "path": "Plan.example", "draft": true, "steps": [{ "command": "text.append", "params": { "text": " and more" } }] });
+    draft_with(workspace, &executable, run["steps"].clone()).await;
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let (mut server, mut child) = start(workspace, &executable).await;
+    let refused = server.tool("example_run", run.clone()).await;
+    assert_eq!(refused["isError"], true, "{refused}");
+    std::fs::remove_dir(&file).unwrap();
+    let ran = server.tool("example_run", run).await;
+    assert_eq!(ran["isError"], false, "{ran}");
+    drop(server);
+    let _ = child.kill().await;
+    let (refused, ok) = drafts(workspace, &executable, &["merge", "Plan.example", "--overwrite"]).await;
+    assert!(!ok, "{refused}");
+    assert!(!file.exists());
+}
+
 #[path = "support/binary.rs"]
 mod binary;
 use binary::mock_binary;

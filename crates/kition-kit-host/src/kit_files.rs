@@ -71,13 +71,14 @@ impl KitFiles {
 
     /// A handle on the workspace file `path` for `file.open` or `file.saveAs`: `read` and
     /// `write` on an existing file, `read`, `create` and `write` on a new one (its first save makes
-    /// it, H3). `read_only` grants `read` alone. `own` admits the host's own hidden files.
+    /// it, H3). `read_only` grants `read` alone, on a file that is there. `own` admits the host's own
+    /// hidden files.
     pub fn document(&self, path: &str, read_only: bool, own: bool) -> Result<FileStat, FileError> {
         let exists = self.store.exists(path, own);
         let rights: &[Right] = match (exists, read_only) {
-            (true, true) => &[Right::Read],
+            (_, true) => &[Right::Read],
             (true, false) => &[Right::Read, Right::Write],
-            (false, _) => &[Right::Read, Right::Create, Right::Write],
+            (false, false) => &[Right::Read, Right::Create, Right::Write],
         };
         self.store.grant_document(&self.session, &self.principal, path, rights, own)
     }

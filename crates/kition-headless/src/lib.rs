@@ -44,7 +44,7 @@ use kition_kit::dispatch::{self, Gate, Refusal, RefusalCode, Role};
 use kition_kit::kdm::live_port::LiveRequest;
 use kition_kit::schema::{params_schema, value_schema};
 use kition_kit::session::KitSessionDocument;
-use kition_kit::session::model::{self, Exchange, KdmStatePort, ModelError, ModelErrorCode};
+use kition_kit::session::model::{self, Exchange, KdmStatePort, ModelError, ModelErrorCode, NO_KDM_OPEN};
 use kition_kit::{KitCommand, KitDocument, OpenError};
 use kition_kit_server::protocol::methods::{FilesResolve, FontsList, FontsMatch, FontsRead};
 use kition_kit_server::protocol::{
@@ -1236,8 +1236,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         let kdm_state = hooks.kdm_state;
         let (add_blobs, blobs_since) = (hooks.add_blobs, hooks.blobs_since);
         if method == "model.open" {
-            let open_kdm_state = open_kdm_state
-                .ok_or_else(|| RpcError::kit_detail(ErrorReason::UnsupportedFormat, "this kit cannot open a document from its KDM state"))?;
+            let open_kdm_state = open_kdm_state.ok_or_else(|| self.no_kdm_open())?;
             return self.open_kdm_state(open_kdm_state, open_draft, &params);
         }
         let id = params.get("documentId").and_then(Value::as_str).ok_or_else(|| RpcError::invalid_params("`documentId` is a string"))?;
@@ -1469,6 +1468,12 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         Ok((doc, read.version))
     }
 
+    /// The kit has no `model.open`: a host makes its drafts as copies of the file. A document that the kit
+    /// refuses to open is another answer.
+    fn no_kdm_open(&self) -> RpcError {
+        RpcError::new(RpcError::METHOD_NOT_FOUND, format!("model.open: {} opens no document from its KDM state", self.kit.id))
+    }
+
     /// `model.open`: a document from a KDM state (`snapshot`, `blobs`, base64), with no file. It is
     /// named `name` (a file name in one of the kit's formats) and is never written unless saved.
     /// `file` is a handle on the file it is a draft of: the engine reads it to keep the file's rules
@@ -1492,7 +1497,10 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
                 open_draft(name, &|| host.read(file).map(|read| read.bytes).map_err(|error| error.to_string()), &snapshot, &blobs)
             }
         };
-        let doc = opened.map(hosted).map_err(|message| RpcError::kit_detail(ErrorReason::UnsupportedFormat, message))?;
+        let doc = opened.map(hosted).map_err(|message| match message.as_str() {
+            NO_KDM_OPEN => self.no_kdm_open(),
+            _ => RpcError::kit_detail(ErrorReason::UnsupportedFormat, message),
+        })?;
         let id = self.next;
         self.next += 1;
         let read_only = params.get("readOnly") == Some(&Value::Bool(true));
@@ -1790,7 +1798,7 @@ impl<D: KitSessionDocument + Send + 'static> Headless<D> {
             batch: |doc, _, request, read_only| model::session_batch(doc, request, read_only),
             kdm_state: |doc, _| Ok(doc.session().kdm_state()),
             open: None,
-            open_draft: |_, _, _, _| Err("this kit cannot open a document from its KDM state".into()),
+            open_draft: |_, _, _, _| Err(NO_KDM_OPEN.into()),
             import: |doc, bytes| KitSessionDocument::import_changes(doc, bytes).map(|_| ()),
             export: |doc, since| kition_kit::session::__export_changes(doc, since),
             add_blobs: |_, blobs| if blobs.is_empty() { Ok(()) } else { Err("this kit's changes carry no blobs".into()) },

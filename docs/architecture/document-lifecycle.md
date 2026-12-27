@@ -189,24 +189,25 @@ with that origin, as one undo step in the person's scope, since the person appro
 what the person changed meanwhile. A merge that changes nothing makes no undo step. The draft
 lives in that page only.
 
-**Headless.** With `draft: true`, `kition mcp` keeps one draft per file in the file's document
-data, `.kition/data/<fileId>/drafts/` (`crates/kition-kits/src/drafts.rs`): a fork of the KDM
-state (`model.export`, reopened with `model.open`), or a copy of the file when the fork fails. The
-person reviews it through `kition gateway`'s `/api/v1/kits/drafts`, `/api/v1/kits/drafts/compare`,
-`/merge` and `/discard`, or `kition mcp drafts`, never through an agent's tool. A merge writes the
-draft's saved bytes (`model.save`, or the copy) over the file. Each state of a draft opens with a
-handle on the file as it is then, so a kit that does not write over what another program made
-refuses the agent's edits in the draft and the merge, as in the file. A merge of a KDM-state fork then
-keeps the draft's comments part beside the file as a save does, over the generation the fork read
-(`draft.json` `dataRead`, `dataGeneration`). When it could not, the file is merged, the draft is
-kept, and the answer carries `warnings` and `draftKept: true`; a fork that did not read the data,
-and a copy of the file, leave the stored part as it is. Every merge answers `sha256` and the
-versions it left, `versions: { file, data }` (the merged file's SHA-256, and the data's version
-after its own commit, or as found): a comparison of a kept draft with those versions holds only the
-merge's own changes. Merging a kept draft again is a plain merge, which is refused as `stale`; the
-person then chooses to merge with overwrite, naming the versions compared. A comparison whose
-original does not read (`versions.file: null`) offers only Discard, and no merge is offered without
-a comparison that read.
+**Headless.** With `draft: true`, `kition mcp` keeps one draft per file in the file's document data,
+`.kition/data/<fileId>/drafts/` (`crates/kition-kits/src/drafts.rs`): a fork of the KDM state
+(`model.export`, reopened with `model.open`), or a copy of the file for a kit that has no such call.
+A kit that has it and refuses the file refuses the draft. The person reviews it through `kition
+gateway`'s `/api/v1/kits/drafts`, `/api/v1/kits/drafts/compare`, `/merge` and `/discard`, or `kition
+mcp drafts`, never through an agent's tool. A merge writes the draft's saved bytes (`model.save`, or
+the copy) over the file. Each state of a draft opens with a handle on the file as it is then, so a
+kit that does not write over what another program made refuses the agent's edits in the draft and
+the merge, as in the file; a copy goes over a file that changed since only when the kit opens that
+file and would save it (`model.save`). A merge of a KDM-state fork then keeps the draft's comments
+part beside the file as a save does, over the generation the fork read (`draft.json` `dataRead`,
+`dataGeneration`). When it could not, the file is merged, the draft is kept, and the answer carries
+`warnings` and `draftKept: true`; a fork that did not read the data, and a copy of the file, leave
+the stored part as it is. Every merge answers `sha256` and the versions it left, `versions: { file,
+data }` (the merged file's SHA-256, and the data's version after its own commit, or as found): a
+comparison of a kept draft with those versions holds only the merge's own changes. Merging a kept
+draft again is a plain merge, which is refused as `stale`; the person then chooses to merge with
+overwrite, naming the versions compared. A comparison whose original does not read (`versions.file:
+null`) offers only Discard, and no merge is offered without a comparison that read.
 
 **What can go wrong.** In a page, a merge where both sides changed the same thing is refused,
 naming each collision, and changes nothing; a person who may not edit cannot merge (`read-only`),
