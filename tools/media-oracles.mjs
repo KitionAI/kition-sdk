@@ -120,6 +120,7 @@ function main(asked) {
     process.stdout.write(output)
     const left = missing(expected, output)
     if (status !== 0) failed.push(`${crate}: cargo test failed`)
+    if (expected.length === 0) failed.push(`${crate}: its tests name no comparison`)
     for (const test of left) failed.push(`${crate}: did not run and pass: ${test}`)
     console.log(`media-oracles: ${crate}: ${expected.length - left.length} of ${expected.length} comparisons passed in ${Math.round((Date.now() - began) / 1000)} s\n`)
   }

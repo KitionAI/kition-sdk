@@ -99,7 +99,7 @@ export function readFamily(data = readData()) {
   })
   const listed = new Set(kits.map((info) => info.kit))
   for (const [name, entry] of Object.entries(data.repositories)) {
-    // A kit whose entry says `family: false` is not published yet, and nobody is sent to it.
+    // A kit whose entry says `family: false` is in no product line yet, and nobody is sent to it.
     if (entry.profile === 'kit' && entry.family !== false && !listed.has(name.replace(/^kition-/, ''))) fail(`kit entry ${name} is in no product line`)
   }
   return { tagline: family.tagline, org: family.org, products: family.products, lines, kits }

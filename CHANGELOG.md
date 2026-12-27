@@ -213,7 +213,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   in a player.
 - `kition gateway --drafts`, `--guard` and `--require-basis` hold for the agents of the gateway.
 - The recorded drum kit lists all six of its toms (`acousticDrums` of `kition-media-synth`); four were heard and not
-  listed. Its toms are called as those of the synthesized kit are.
+  listed. Its toms are called as those of the synthesized kit are: `lowTom` is pitch 45 and `highTom` 50, which were 43
+  and 48.
 - `kition gateway` stops cleanly on a signal sent as soon as it says that it is ready. It ended at once and left its
   lockfile.
 - A kit can say the oldest Kition it works with (`Headless::with_oldest_kition`, `KitBackend::oldest_kition`). An older
