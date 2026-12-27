@@ -144,6 +144,11 @@ The engine contract is specified member by member in
     pickers offer them beside its own. Choosing one is a command like any
     other, and its files are lent after the command ran.
 
+  An engine whose documents name no family implements none of them: Kition
+  Board, Music, Note and Table have no choice of font. Neither does Kition
+  Scene: its text becomes geometry that modifiers, physics and exports use, so
+  it has to have the same shape on every computer.
+
   `kition-fontbook` keeps the faces and follows these rules for a kit: names in
   any language, the nearest style and what it lacks, the batch, the faces of a
   collection, the licence to embed. A kit uses it rather than a list of its own.
