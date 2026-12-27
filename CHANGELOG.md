@@ -313,6 +313,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - No kit opens who a comment is by to its agents: `false` in `agent.editorOnly` for the `author` or the `name` of a
   comment command is an error of the manifest (`kition_kit::schema::stays_closed`, `kit.schema.json`). `created` opens
   as before.
+- An agent and the person it acts for are two authors, whatever the host's ids look like
+  (`kition_kit::comments::author_of`): a comment by the agent of `u_42` has the author `agent:u_42`. It had `u_42`, the
+  person's own id, and the agent could change what the person had written; only an id with `person:` before it was told
+  apart. An agent is matched by its id alone (`is_own`): a comment read from a file, its author a name, is a person's who
+  has the name, never an agent's that is called so.
 - An undo of a comment that opened a thread leaves the thread with what somebody else wrote in it since; it took their
   replies with it. A redo of a deletion the reply came after leaves it too (KitModel M23). A thread that holds no
   comment is in no list (`kition_kdm::comment::threads`, `@kition/sdk/kdm`'s `commentThreads`).

@@ -357,16 +357,19 @@ your ids.
 - **Ids go in and come out unchanged.** The id `identity.user()` gives is the `author` of what the
   person writes, and the ids `people.mention` gives are the `person` of each mention. The same
   strings come back in `comment.list`, in the events and in the comments part, so you look them up in
-  your own user table. `editor.commands.run` runs as the person's agent: a comment it writes has the
-  person's name, and the person's id as its `author` when the id has no `person:` prefix (`u_42`);
-  an id `person:<p>` is written as `agent:<p>`. An agent working headless writes as an agent's
-  principal (`agent:local` for the person `kition mcp` serves).
+  your own user table. An agent and the person it acts for are two authors: `editor.commands.run`
+  runs as the person's agent, and a comment it writes has the person's name and the `author`
+  `agent:u_42` for the person `u_42` (`agent:<p>` for an id `person:<p>`). So neither changes the
+  text of the other's comments, and one who may only comment does not delete what their agent wrote.
+  An agent working headless writes as an agent too (`agent:local` for the person `kition mcp`
+  serves).
 - **A name is a snapshot.** Each comment keeps `name`, the person's name when they wrote it. The
   kit's panel shows that name (or the `author` id when there is none). The `comments` event adds
   `user`, your current name and avatar from `identity.users`; prefer it, so a renamed person shows
   their new name in your UI. Whose comment it is goes by the id. Only a comment whose author is a
   name and no id (read from a file that keeps names, below) goes by the name: it is the person's
   own when that name is their `identity.user()` name, so two people with the same name both own it.
+  An agent owns none by its name.
 - **Office files keep names, not ids.** A `.docx`, `.xlsx` or `.pptx` keeps each comment's author as
   the format does, by name: your user id is not written into the file. The kit keeps the id in the
   document's data (its KDM state, and the comments part, which gives it back when the file is read

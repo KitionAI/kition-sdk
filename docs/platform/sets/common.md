@@ -292,6 +292,12 @@ and reads `time` in seconds, as every time.
   the host's own person gives `author`, `name` and `created`; an agent's and a host step's are
   refused whatever the value, their own name and `null` too (Kition's agent tools close the three
   for every kit), and an agent's comment carries its own name.
+  An agent and the person it acts for are two authors. The origin of an agent's change names the
+  person (A11); a comment it writes has the author `agent:<id>`, `<id>` the person's id without a
+  `person:` before it: `agent:u_42` for the agent of `u_42`, `agent:local` for that of
+  `person:local`. An agent named itself (`agent:helper`) writes as that, one whose host names
+  nobody as `agent`. `kition_kit::comments::author_of` says so for every kit; no kit writes, edits or
+  deletes an agent's comment under the bare principal of its origin.
   A kit has no author name of its own and no preference for one: a comment
   written by a call that names no author (an agent's, a script's) takes the
   host's identity when the call carries one, and otherwise an empty name,
@@ -335,7 +341,8 @@ and reads `time` in seconds, as every time.
   matched by that name (`name`, else `author`): the person's own when it is
   their display name, `document.comments.name` (or their id itself). Two
   people with the same display name both own such a comment; a person whose
-  host gives no name owns none. The panel (`@kition/kit-editor`
+  host gives no name owns none. That is for a person: an agent is matched by
+  id alone, whatever it is called, its person's name too. The panel (`@kition/kit-editor`
   `commentRights`) and the shared commands (`kition_kit::comments::is_own`,
   the caller's `name`: `Caller::with_person_name`, set by the editor with the
   kit module member `setCommentName(name)`, `KitSession::set_comment_name`,
@@ -760,5 +767,7 @@ lists the same kits: a kit leaves both when its package has the one form.
 | CM-C2a | Sheet | `comment.list` answers a bare list. A thread is named by its `cell` too, and `comment.delete` takes a `range`; without either a command takes the selection. Deleting a thread's first comment deletes the thread, and `comment.add` on a cell that has a thread answers in that thread. The writes do not say what they answer. |
 | CM-C2a | Slide | `comment.list` answers a bare list. `comment.add` without `anchor` takes the selected shape, else the current slide. `comment.edit` and `comment.delete` take the thread as `id` beside `comment`, and `comment.delete` an `all`. The writes answer in forms of their own, and do not say so. |
 | CM-C2a | PDF | `comment.add` and `comment.edit` make and restyle markup too, so `anchor` and `body` are not required. `comment.edit` and `comment.reply` take a `comment` beside the thread's `id`, and `comment.delete` a list of `ids`; deleting a thread's first comment deletes the thread. `comment.list` answers a `count` too, `comment.edit` and `comment.move` what they changed, `comment.delete` its steps. `comment.resolve` takes an `author` and a `name`. PDF stays here until markup has a command of its own. |
+| CM-C5 | Every kit | An agent's comment has the bare id of its person as author when that id has no `person:` before it; Film, Layout and Motion write every id so, and Sheet the agent's name alone. |
 | CM-C12 | Doc, Sheet, Slide | An agent may change the text of another author's comment. |
+| CM-C12 | PDF | A step the page runs for a person (`editor.commands.run`) changes the comments of a file whose author has the person's name. |
 | CM-C4 | Design, PDF, Sheet, Slide | A thread whose place is gone is not listed with `orphaned: true`. |

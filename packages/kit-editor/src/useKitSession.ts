@@ -679,7 +679,11 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       await menusFor(opened())
       return [...(menus.current.commands?.values() ?? [])]
     }
-    /** An agent's step: the agent's origin, so the kit runs it in its agent face (`executeAs`), on the document or the draft alike. */
+    /**
+     * An agent's step: the agent's origin, so the kit runs it in its agent face (`executeAs`), on the document or the draft alike.
+     * Its principal is the person the agent acts for (KHP A11), never the author of what it writes: a comment's is
+     * `agent:<id>` (`kition_kit::comments::author_of`, KitCommon CM-C5).
+     */
     const agentOrigin = (): Origin => ({ kind: 'agent', principal: host.init.document.comments?.me ?? 'agent', label: 'ai/run' })
     peer.handle('ai/inspect', async (params) => {
       const isDraft = params?.draft === true

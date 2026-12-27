@@ -3625,8 +3625,8 @@ features:
     dimension: [ai, collab]
     priority: P1
     status: has
-    paths: [crates/kition-kits/src/definitions.rs, crates/kition-kits/src/tools.rs, schemas/kit.schema.json, tools/check-manifest.mjs]
-    cases: [sdk.agent.comment-author/closed-params, sdk.agent.comment-author/closed-name]
+    paths: [crates/kition-kits/src/definitions.rs, crates/kition-kits/src/tools.rs, crates/kition-kit/src/comments.rs, schemas/kit.schema.json, tools/check-manifest.mjs]
+    cases: [sdk.agent.comment-author/closed-params, sdk.agent.comment-author/closed-name, sdk.agent.comment-author/two-authors]
     since: "2026-12-11"
 
   - id: sdk.kit.comments

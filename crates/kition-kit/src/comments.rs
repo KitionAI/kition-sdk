@@ -25,7 +25,8 @@
 //!   thread only when every comment in it is theirs); one who may only view changes nothing
 //!   (`read-only`). Refusals of someone else's comment are `invalid-params: … only its author …`.
 //!   A comment whose author is only a name (read from a file that keeps names, not user ids:
-//!   [`is_own`]) is the caller's own when that name is the caller's display name ([`Caller::name`]).
+//!   [`is_own`]) is a person's own when that name is their display name ([`Caller::name`]). An agent
+//!   and the person it acts for are two authors ([`author_of`]): neither changes the other's words.
 //! - `comment.add`, `comment.reply` and `comment.edit` take the people the text mentions
 //!   (`mentions`, `kdm.CommentMentions`: `{person, name, start, length}` in UTF-16 units of `body`),
 //!   checked (inside the body, between characters, not overlapping, covering `@` and the name) and
@@ -202,7 +203,8 @@ pub struct Caller {
     /// The display name of a comment written without `name`: an agent's own name, the label of
     /// its origin (`claude-code-x3k9`, the host's `originLabel`, Kit Process Protocol section 6);
     /// a person's, the name the host gives them (`document.comments.name`, [`Caller::with_person_name`]).
-    /// A comment whose author is only a name is the caller's own when it is this name ([`is_own`]).
+    /// A comment whose author is only a name is a person's own when it is this name, never an
+    /// agent's ([`is_own`]).
     pub name: Option<String>,
     /// What the caller may do with comments ([`Role`]): [`Role::Edit`] unless the session says
     /// otherwise ([`Caller::with_role`], [`crate::session::KitSession::comment_caller`]).
@@ -216,10 +218,10 @@ impl Caller {
     }
 
     /// The caller of a command run with `origin`, at `now` (ISO 8601 UTC). An agent runs for the
-    /// person the host serves (KHP A11: origin `agent`, principal `person:local`), but what it writes
-    /// is its own: its comments are written as the agent of that person (`agent:local`), whether or
-    /// not the host names it (the name is only its display name, [`Caller::name`]). An agent
-    /// origin whose principal is already an agent's (`agent:helper`) writes as that principal.
+    /// person the host serves (KHP A11: origin `agent`, principal `person:local` or the host's own id
+    /// of them, `u_42`), but what it writes is its own: its comments are written as the agent of that
+    /// person ([`author_of`]), whether or not the host names it (the name is only its display name,
+    /// [`Caller::name`]).
     pub fn at(origin: &Origin, now: impl Into<String>) -> Self {
         Self {
             principal: author_of(origin),
@@ -270,13 +272,29 @@ impl Caller {
 /// person the step runs for ([`Caller::serving`]).
 pub const RUN_LABEL: &str = "ai/run";
 
-/// The principal a comment by `origin` is written as ([`Caller::at`]): an agent acting for the
-/// person `person:<p>` writes as `agent:<p>`; any other origin as its principal.
+/// The principal a comment by `origin` is written as ([`Caller::at`]). An agent's origin names the
+/// person it acts for (KHP A11), and a comment it writes is not that person's: the agent of
+/// `person:<p>` writes as `agent:<p>`, and that of any other id a host has for its person (`u_42`)
+/// as `agent:<id>`. An agent named itself (`agent:helper`) writes as that, and one whose host names
+/// nobody as `agent`. Any other origin writes as its principal. The one place that says so: a kit
+/// with comment commands of its own asks it too.
 pub fn author_of(origin: &Origin) -> String {
-    match origin.principal.strip_prefix("person:") {
-        Some(person) if origin.kind == OriginKind::Agent => format!("agent:{person}"),
-        _ => origin.principal.clone(),
+    let principal = origin.principal.as_str();
+    if origin.kind != OriginKind::Agent || is_agent(principal) {
+        return principal.to_owned();
     }
+    match principal.strip_prefix("person:").unwrap_or(principal) {
+        "" => AGENT.to_owned(),
+        person => format!("{AGENT}:{person}"),
+    }
+}
+
+/// The agent of a host that names nobody it acts for (`agentPort` without an identity).
+const AGENT: &str = "agent";
+
+/// Whether `principal` is an agent's ([`author_of`]): `agent`, or `agent:<id>`.
+fn is_agent(principal: &str) -> bool {
+    principal.strip_prefix(AGENT).is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
 }
 
 /// Now, ISO 8601 UTC to the second (`2026-12-10T09:30:00Z`), by the kits' one clock
@@ -324,10 +342,15 @@ fn author_of_comment(tx: &Tx<'_>, comment: &ObjectId) -> (String, Option<String>
 /// standard's name-only authors). An author that is a principal id (not empty, and not the comment's
 /// name) is matched by id. An author that is only a name, as a file that keeps names and no user
 /// ids gives it (empty, the same as `name`, or a comment without `name`), is matched by that name
-/// (`name`, else `author`): the caller's own when it is `who_name`, or `who` itself.
+/// (`name`, else `author`): the caller's own when it is `who_name`, or `who` itself. That is how a
+/// person's own comments of an imported file are found; an agent ([`author_of`]) is matched by id
+/// alone, whatever it is called: a name is no proof, and it may be the person's.
 pub fn is_own(author: &str, name: Option<&str>, who: &str, who_name: Option<&str>) -> bool {
     if author == who {
         return true;
+    }
+    if is_agent(who) {
+        return false;
     }
     let shown = name.filter(|name| !name.is_empty()).unwrap_or(author);
     let principal = !author.is_empty() && author != shown;
@@ -2225,6 +2248,85 @@ mod tests {
         // An agent keeps its own name; the person's is for a person.
         let agent = Origin { kind: OriginKind::Agent, principal: "person:robin".into(), label: Some("claude-code-x3k9".into()) };
         assert_eq!(Caller::at(&agent, "2026-12-10T09:30:00Z").with_person_name(Some("Robin")).name.as_deref(), Some("claude-code-x3k9"));
+    }
+
+    /// Case sdk.agent.comment-author/two-authors: an agent and the person it acts for are two
+    /// authors, whatever the host's ids look like. Neither changes the other's words, and an agent
+    /// open to comment alone neither deletes nor moves them.
+    #[test]
+    fn an_agent_and_its_person_are_two_authors_whatever_their_id() {
+        for (person, agent) in [
+            ("u_42", "agent:u_42"),
+            ("person:u_42", "agent:u_42"),
+            ("user:ann@example.org", "agent:user:ann@example.org"),
+            ("agent:helper", "agent:helper"),
+            ("agent", "agent"),
+            ("", "agent"),
+            ("agentur", "agent:agentur"),
+        ] {
+            assert_eq!(author_of(&Origin::agent(person)), agent, "the agent of {person:?}");
+            assert_eq!(author_of(&Origin::person(person)), person, "a person is who they are");
+        }
+
+        let mut doc = document();
+        let (robin, agent) = (Origin::person("u_42"), Origin::agent("u_42").with_label("claude-code-x3k9"));
+        let at = json!({ "point": { "x": 0, "y": 0 } });
+        let thread = id_of(run(&mut doc, &robin, "comment.add", json!({ "anchor": at, "body": "Robin's words" })));
+        let reply = id_of(run(&mut doc, &agent, "comment.reply", json!({ "id": thread, "body": "The agent's words" })));
+        let read = |doc: &KdmState| -> Vec<(Value, Value)> {
+            let comments = list(doc, &json!({})).unwrap()["threads"][0]["comments"].clone();
+            comments.as_array().unwrap().iter().map(|comment| (comment["author"].clone(), comment["body"].clone())).collect()
+        };
+        let written = [(json!("u_42"), json!("Robin's words")), (json!("agent:u_42"), json!("The agent's words"))];
+        assert_eq!(read(&doc), written);
+        let first = list(&doc, &json!({})).unwrap()["threads"][0]["comments"][0]["id"].clone();
+        for (origin, role, command, params) in [
+            (&agent, Role::Edit, "comment.edit", json!({ "id": first, "body": "x" })),
+            (&robin, Role::Edit, "comment.edit", json!({ "id": reply, "body": "x" })),
+            (&agent, Role::Comment, "comment.delete", json!({ "id": first })),
+            (&agent, Role::Comment, "comment.delete", json!({ "id": thread })),
+            (&agent, Role::Comment, "comment.move", json!({ "id": thread, "anchor": at })),
+        ] {
+            let refused = run_as(&mut doc, origin, role, command, params.clone()).unwrap_err().to_string();
+            assert!(refused.contains("only its author"), "{command} {params}: {refused}");
+        }
+        assert_eq!(read(&doc), written, "a refusal changes nothing");
+        run(&mut doc, &agent, "comment.edit", json!({ "id": reply, "body": "The agent's own" })).unwrap();
+        assert_eq!(read(&doc)[1], (json!("agent:u_42"), json!("The agent's own")));
+    }
+
+    /// Case sdk.agent.comment-author/two-authors: a comment whose author is only a name (read from a
+    /// file) is the person's who has it, never an agent's, whatever the agent is called: by its
+    /// person's name (a step the page runs for them) or by a label it chose.
+    #[test]
+    fn an_agent_owns_no_comment_by_its_name() {
+        for (author, name) in [("Robin", Some("Robin")), ("", Some("Robin")), ("Robin", None)] {
+            assert!(!is_own(author, name, "agent:robin", Some("Robin")), "{author:?} {name:?}");
+            assert!(!is_own(author, name, "agent", Some("Robin")), "{author:?} {name:?}");
+            assert!(is_own(author, name, "u_42", Some("Robin")), "the person's own: {author:?} {name:?}");
+        }
+        assert!(is_own("agent:robin", None, "agent:robin", None) && is_own("agent:robin", Some("Robin"), "agent:robin", Some("Other")));
+
+        let mut doc = document();
+        let at = json!({ "point": { "x": 0, "y": 0 } });
+        let read = json!({ "anchor": at, "author": "Robin", "name": "Robin", "body": "From the file" });
+        let thread = id_of(run(&mut doc, &Origin::person("person:import"), "comment.add", read));
+        let comment = list(&doc, &json!({})).unwrap()["threads"][0]["comments"][0]["id"].clone();
+        let mut serving = |origin: &Origin, role: Role, command: &str, params: Value| {
+            run_by(&mut doc, origin, &Caller::serving(origin, role, Some("Robin")), command, params).map_err(|error| error.to_string())
+        };
+        for label in [RUN_LABEL, "Robin"] {
+            let agent = Origin::agent("person:robin").with_label(label);
+            for (role, command, params) in [
+                (Role::Edit, "comment.edit", json!({ "id": comment, "body": "x" })),
+                (Role::Comment, "comment.delete", json!({ "id": comment })),
+                (Role::Comment, "comment.move", json!({ "id": thread, "anchor": at })),
+            ] {
+                let refused = serving(&agent, role, command, params).unwrap_err();
+                assert!(refused.contains("only its author"), "{label} {command}: {refused}");
+            }
+        }
+        serving(&Origin::person("u_42"), Role::Comment, "comment.edit", json!({ "id": comment, "body": "Edited by Robin" })).unwrap();
     }
 
     /// `comment.add`, `comment.reply` and `comment.edit` take the people the text mentions, check

@@ -1266,6 +1266,13 @@ describe('the panel offers what the one comment permission rule allows (KitCommo
     const nobody = commentRights(null, false)
     expect([nobody.canEdit(mine), nobody.canDelete(mine)]).toEqual([false, false])
   })
+  it('takes what their agent wrote for another author\'s, though it carries their name (sdk.agent.comment-author/two-authors)', () => {
+    const agents = { id: 'comment:8', author: 'agent:u_42', name: 'Robin', body: "The agent's", created: '2026-12-26T09:00:00Z' }
+    const robins = { ...agents, id: 'comment:9', author: 'u_42', body: "Robin's" }
+    const [editor, commenter] = [commentRights('u_42', true, 'Robin'), commentRights('u_42', false, 'Robin')]
+    expect([editor.canEdit(agents), editor.canDelete(agents), commenter.canEdit(agents), commenter.canDelete(agents)]).toEqual([false, true, false, false])
+    expect([editor.canEdit(robins), commenter.canDelete(robins)]).toEqual([true, true])
+  })
   it("lets a commenter delete only their own comment of a thread holding someone else's reply, never the thread (doc's commentRights, review 2 #15)", async () => {
     const thread = { id: 'thread:t9', anchor: { ids: ['p-1'] }, resolved: false, comments: [mine, theirs] }
     const rights = commentRights('user:me', false)
