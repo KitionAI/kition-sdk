@@ -97,7 +97,8 @@ function run(crate) {
   try {
     // Every target, so that no list of them can leave one out.
     const done = spawnSync(process.env.CARGO || 'cargo', ['test', '--no-fail-fast', '-p', `kition-media-${crate}`, '--tests'], {
-      cwd: ROOT, stdio: ['ignore', to, to], env: { ...process.env, KITION_MEDIA_REQUIRE_ORACLES: '1' },
+      // Without colours, whatever the caller set: `passed` reads the lines as text.
+      cwd: ROOT, stdio: ['ignore', to, to], env: { ...process.env, CARGO_TERM_COLOR: 'never', KITION_MEDIA_REQUIRE_ORACLES: '1' },
     })
     if (done.error) throw done.error
     return { status: done.status, output: fs.readFileSync(log, 'utf8') }

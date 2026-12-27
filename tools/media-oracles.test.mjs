@@ -64,7 +64,7 @@ describe('the comparisons', () => {
 })
 
 describe('the tool', () => {
-  /** A cargo that writes `said` and notes how it was called. */
+  /** A cargo that writes `said`, in the colours a CI run asks for unless it is told not to, and notes how it was called. */
   function run(said, status, ...args) {
     const calls = path.join(root, 'calls')
     const cargo = path.join(root, 'cargo.mjs')
@@ -73,10 +73,11 @@ describe('the tool', () => {
     fs.writeFileSync(cargo, `#!${process.execPath}
 import fs from 'node:fs'
 fs.appendFileSync(${JSON.stringify(calls)}, [process.env.KITION_MEDIA_REQUIRE_ORACLES, ...process.argv.slice(2)].join(' ') + '\\n')
-process.stdout.write(fs.readFileSync(${JSON.stringify(path.join(root, 'said'))}))
+const said = fs.readFileSync(${JSON.stringify(path.join(root, 'said'))}, 'utf8')
+process.stdout.write(process.env.CARGO_TERM_COLOR === 'never' ? said : said.replace(/^ +Running/gm, '\\x1b[1m\\x1b[92m$&\\x1b[0m'))
 process.exitCode = ${status}
 `, { mode: 0o755 })
-    const done = spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8', env: { ...process.env, CARGO: cargo } })
+    const done = spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8', env: { ...process.env, CARGO: cargo, CARGO_TERM_COLOR: 'always' } })
     return { status: done.status, stderr: done.stderr, calls: fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n') : [] }
   }
 
