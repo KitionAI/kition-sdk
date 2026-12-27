@@ -987,6 +987,28 @@ describe('useKitEditorState', () => {
     expect(await editor.query('format.state')).toEqual({ ok: true })
   })
 
+  // regressions/issue-disabled-from-the-first-drawing
+  it('shows a command as disabled from the first drawing of a document that refuses it, and of the next one', async () => {
+    const drawn: string[] = []
+    const opened = (id: string, off: string) => ({
+      doc: { id, commandList: ['edit.cut', 'edit.copy'].map((name) => ({ ...command(name, ['Edit']), enabled: name !== off })), disabledCommands: () => new Promise<string[]>(() => undefined) },
+      change: { revision: 0 },
+    }) as unknown as KitSession<unknown>
+    const host = { ui: store() } as unknown as HostConnection
+    function Probe({ session }: { session: KitSession<unknown> }) {
+      const editor = useKitEditorState(session, host, (key) => key, 'k')
+      drawn.push(['edit.cut', 'edit.copy'].filter((id) => editor.enabled(id)).join())
+      return null
+    }
+    const [first, second] = [opened('a', 'edit.cut'), opened('b', 'edit.copy')]
+    render(<Probe session={first} />)
+    await act(async () => undefined)
+    expect(new Set(drawn.splice(0))).toEqual(new Set(['edit.copy']))
+    render(<Probe session={second} />)
+    await act(async () => undefined)
+    expect(new Set(drawn)).toEqual(new Set(['edit.cut']))
+  })
+
   it("reports a failed command through the editor's report, instead of a toast", async () => {
     const run = vi.fn(async () => {
       throw new Error('the engine refused')

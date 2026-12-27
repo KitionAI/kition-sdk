@@ -153,10 +153,12 @@ export function exportFields(command: Pick<KitCommand, 'schema'> | undefined, op
       continue
     }
     const base = { name: name === 'dpi' ? 'scale' : name, label: phrase(node.title ?? humanize(name === 'dpi' ? 'scale' : name)), ...(formats ? { formats } : {}), ...(node.default !== undefined ? { default: node.default } : {}) }
-    const limits = { ...(node.minimum !== undefined ? { min: node.minimum } : {}), ...(node.maximum !== undefined ? { max: node.maximum } : {}) }
+    // `dpi` is drawn as the scale it is of the document's resolution, its limits and its default too.
+    const per = name === 'dpi' ? (options.ppi ?? 72) : 1
+    const limits = { ...(node.minimum !== undefined ? { min: node.minimum / per } : {}), ...(node.maximum !== undefined ? { max: node.maximum / per } : {}) }
     let field: ExportField | null = null
-    if ((name === 'scale' || name === 'dpi') && (node.type === 'number' || node.type === 'integer')) field = { ...base, kind: 'scale', ...(options.ppi ? { ppi: options.ppi } : {}), ...(name === 'scale' ? limits : {}) }
-    else if (name === 'quality' && (node.type === 'integer' || node.type === 'number')) field = { ...base, kind: 'slider' }
+    if ((name === 'scale' || name === 'dpi') && (node.type === 'number' || node.type === 'integer')) field = { ...base, kind: 'scale', ...(options.ppi ? { ppi: options.ppi } : {}), ...(typeof node.default === 'number' ? { default: node.default / per } : {}), ...limits }
+    else if (name === 'quality' && (node.type === 'integer' || node.type === 'number')) field = { ...base, kind: 'slider', ...limits }
     // A boolean `background` (a white page or none) is a check box, not a colour.
     else if (name === 'background' && node.type !== 'boolean') field = { ...base, kind: 'color' }
     // A boolean without a default may be left unset: the engine's own default then holds.
@@ -251,7 +253,9 @@ function limited(field: ExportField, entry: number): number | undefined {
     case 'size': return within(field.min ?? 1, field.max ?? 100000, Math.round(entry))
     case 'slider': {
       const [min, max, step] = [field.min ?? 0, field.max ?? 100, field.step && field.step > 0 ? field.step : 1]
-      return within(min, max, Number((min + Math.round((entry - min) / step) * step).toFixed(10)))
+      // On a step: the last one before the limit, where the limit is none itself. The dialog refuses any other value.
+      const last = Math.floor(Number(((max - min) / step).toFixed(10)))
+      return Number((min + Math.min(last, Math.max(0, Math.round((entry - min) / step))) * step).toFixed(10))
     }
     default: return undefined
   }

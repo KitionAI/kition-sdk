@@ -917,6 +917,30 @@ describe('the export destination and the selected format (CM-F3, CM-F8, CM-F11)'
     expect(await shownAndSent(fake, 'quality')).toEqual([100, 100])
   })
 
+  // regressions/issue-export-slider-between-steps
+  it('brings a slider to its last step, not to a limit that is none', async () => {
+    const slider: ExportField = { name: 'level', label: 'Level', kind: 'slider', min: 0, max: 10, step: 3 }
+    const at = (level: number, field = slider) => withinLimits({ format: 'png', level }, () => [field]).level
+    expect([at(100), at(-4), at(5), at(9)]).toEqual([9, 0, 6, 9])
+    expect(at(1, { ...slider, max: 0.3, step: 0.1 }), 'a limit that is a step').toBe(0.3)
+    const fake = fakeEditor({ commands: [command('file.export', { level: { type: 'integer', minimum: 0, maximum: 10, default: 3 } })] })
+    remember({ format: 'png', level: 100 })
+    render(frame(fake.editor, { fields: () => [slider] }))
+    openExport()
+    expect(await shownAndSent(fake, 'level')).toEqual([9, 9])
+  })
+
+  // regressions/issue-export-slider-between-steps
+  it('keeps the limits and the default of quality and dpi', () => {
+    const limited = command('file.export', { format: { type: 'string', required: true }, quality: { type: 'integer', minimum: 10, maximum: 90 }, dpi: { type: 'number', minimum: 36, maximum: 288, default: 144 } })
+    const fields = exportFields(limited, { formats: ['png'], ppi: 72 })
+    expect(fields).toEqual([
+      { name: 'quality', label: 'Quality', kind: 'slider', min: 10, max: 90 },
+      { name: 'scale', label: 'Scale', kind: 'scale', ppi: 72, min: 0.5, max: 4, default: 2 },
+    ])
+    expect(exportParams(withinLimits({ format: 'png', quality: 100, scale: 8 }, () => fields), { fields, command: limited, ppi: 72 })).toEqual({ format: 'png', quality: 90, dpi: 288 })
+  })
+
   it('brings a number down when its limit falls while the dialog is open', async () => {
     const movie = command('file.export', { duration: { type: 'integer', minimum: 1, maximum: 5000, default: 1000 }, rate: { type: 'string', enum: ['low', 'high'], default: 'low' } })
     const fake = fakeEditor({ commands: [movie] })

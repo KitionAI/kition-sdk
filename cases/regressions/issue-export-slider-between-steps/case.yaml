@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-export-slider-between-steps
+feature: sdk.editor.export
+intent: >-
+  A remembered number over the limit of a slider was brought to the limit also where the slider has no step
+  there, so the dialog refused it and could export the default. It goes to the last step below the limit.
+  The fields for quality and dpi keep the limits and the default the kit gives them.
+layer: gate
+source: { kind: issue, from: "a review of the changes for the next release", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useExport.test.tsx, -t, "brings a slider to its last step|keeps the limits and the default of quality and dpi"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60

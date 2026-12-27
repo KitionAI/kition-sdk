@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-disabled-from-the-first-drawing
+feature: sdk.editor.shell-habits
+intent: >-
+  A command that the opened document does not take could be pressed for a moment, as the page learnt which
+  ones are disabled after the first picture. It has that from the command list that comes with the document.
+layer: gate
+source: { kind: issue, from: "a review of the changes for the next release", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/editor.test.tsx, -t, "shows a command as disabled from the first drawing"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 60

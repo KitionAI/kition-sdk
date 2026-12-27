@@ -890,7 +890,11 @@ export function useKitEditorState<T>(
   const commandList = useRef<KitCommand[]>([])
   if (doc) commandList.current = doc.commandList
   const commands = commandList.current
-  const [disabled, setDisabled] = useState<ReadonlySet<string>>(new Set())
+  /** The commands the engine refused when it was last asked, and of which document. */
+  const [refusing, setRefusing] = useState<{ doc: unknown; ids: ReadonlySet<string> }>({ doc: null, ids: new Set() })
+  // A document just opened says in its list what it refuses: a command it cannot run is never shown as one it can.
+  const refusedAtOpening = useMemo(() => new Set((doc?.commandList ?? []).filter((command) => command.enabled === false).map((command) => command.id)), [doc])
+  const disabled: ReadonlySet<string> = !doc || refusing.doc === doc ? refusing.ids : refusedAtOpening
   const [dialog, setDialogState] = useState<{ command: KitCommand; values: Record<string, unknown> } | null>(null)
   const latestDefaults = useRef(defaults)
   latestDefaults.current = defaults
@@ -937,7 +941,7 @@ export function useKitEditorState<T>(
       .catch(() => [] as string[])
       .then((off) => {
         if (stale) return
-        setDisabled(new Set(off))
+        setRefusing({ doc, ids: new Set(off) })
         setListed({ doc, revision })
       })
     return () => {
