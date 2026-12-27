@@ -656,6 +656,74 @@ mod tests {
         assert_eq!(mine.snapshot().unwrap(), theirs.snapshot().unwrap());
     }
 
+    /// A draft and the document's comments: whichever side takes a thread away while the other
+    /// writes in it, the merge is refused and both keep their words (data model D8); and an undo of
+    /// a merge that opened a thread leaves what somebody wrote in it since. A draft has no undo of
+    /// what was there before it, and what it made and took back is nothing (D2).
+    #[test]
+    fn a_merge_takes_nobodys_reply() {
+        let (agent, bob) = (Origin::agent("person:local"), Origin::person("bob"));
+        let answer = |doc: &mut KdmState, origin: &Origin, thread: &ObjectId, who: &str| {
+            doc.transact(origin, |tx| reply(tx, thread, &said(who, "Because.", "2026-12-26T10:01:00Z"))).unwrap()
+        };
+        let opened = || {
+            let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
+            let thread = asks(&mut doc, &agent, "agent:local");
+            let draft = doc.fork(ActorId::random()).unwrap();
+            let base = draft.version();
+            (doc, draft, base, thread)
+        };
+
+        // The document's undo took the thread, the draft wrote in it.
+        let (mut doc, mut draft, base, thread) = opened();
+        answer(&mut draft, &agent, &thread, "agent:local");
+        assert!(doc.undo_in(UndoScope::Agent).unwrap().is_done());
+        let refused = doc.merge_changes(&draft.export_changes(&base).unwrap(), &agent).unwrap_err().to_string();
+        assert!(refused.contains("collides"), "{refused}");
+        assert_eq!(writers(&draft), vec![vec!["agent:local", "agent:local"]], "the draft keeps the reply");
+
+        // The draft deletes the thread, somebody wrote in it in the document, before an undo or not.
+        for undone in [false, true] {
+            let (mut doc, mut draft, base, thread) = opened();
+            draft.transact(&agent, |tx| delete_thread(tx, &thread)).unwrap();
+            answer(&mut doc, &bob, &thread, "bob");
+            if undone {
+                assert!(doc.undo_in(UndoScope::Agent).unwrap().is_done());
+            }
+            let kept = writers(&doc);
+            let refused = doc.merge_changes(&draft.export_changes(&base).unwrap(), &agent).unwrap_err().to_string();
+            assert!(refused.contains("collides"), "{refused}");
+            assert_eq!(writers(&doc), kept);
+            assert!(kept[0].contains(&"bob".to_owned()), "{kept:?}");
+        }
+
+        // An undo that left the thread for a reply, and a reply in the draft: both replies stay.
+        let (mut doc, mut draft, base, thread) = opened();
+        answer(&mut draft, &agent, &thread, "agent:local");
+        answer(&mut doc, &bob, &thread, "bob");
+        assert!(doc.undo_in(UndoScope::Agent).unwrap().is_done());
+        doc.merge_changes(&draft.export_changes(&base).unwrap(), &agent).unwrap();
+        assert_eq!(writers(&doc), vec![vec!["bob", "agent:local"]]);
+
+        // The draft opened the thread; the undo of its merge, the person's step, leaves the reply.
+        // One it opened and took back is not there at all, and there is nothing of the document's
+        // for it to undo.
+        let (mut doc, mut draft, base, _) = opened();
+        assert!(!draft.undo_in(UndoScope::Agent).unwrap().is_done());
+        asks(&mut draft, &agent, "agent:local");
+        assert!(draft.undo_in(UndoScope::Agent).unwrap().is_done());
+        let second = asks(&mut draft, &agent, "agent:local");
+        doc.merge_changes(&draft.export_changes(&base).unwrap(), &agent).unwrap();
+        assert_eq!(threads(&doc).unwrap().len(), 2);
+        answer(&mut doc, &bob, &second, "bob");
+        assert!(doc.undo_in(UndoScope::Person).unwrap().is_done(), "bob's own reply is undone first");
+        answer(&mut doc, &Origin::system("host"), &second, "bob");
+        assert!(doc.undo_in(UndoScope::Person).unwrap().is_done(), "then the merge");
+        let left: Vec<_> = threads(&doc).unwrap().into_iter().filter(|left| left.id == second).collect();
+        assert_eq!(left.iter().map(|left| left.comments.len()).collect::<Vec<_>>(), [1], "the reply stays");
+        assert_eq!(left[0].comments[0].author, "bob");
+    }
+
     #[test]
     fn threads_sort_by_when_they_opened_and_other_types_are_refused() {
         let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();

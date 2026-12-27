@@ -7,7 +7,8 @@ intent: >-
   what others wrote in it (KitModel M23); a redo puts the comment back in its place. The same holds
   for a redo of a deletion the reply came after, for a step taken back without a redo, and for an
   undo that waits for the server while a reply is agreed. A thread nobody else wrote in goes whole,
-  and a thread without a comment is in no list.
+  and a thread without a comment is in no list. The merge of a draft takes no reply either: it is
+  refused where one side deleted a thread, or undid it, and the other wrote in it.
 layer: gate
 source: { kind: issue, from: "review of the one form of the comment commands: an undo took the reply (2026-12-26)", license: owned }
 input: []
