@@ -297,7 +297,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   is refused: the selection is the person's, and the comment went where they had last clicked.
 - An agent gives a comment no `name`: `comment.add#name` and `comment.reply#name` are closed to agents in every kit, as
   `author` and `created` are. A comment carries the agent's own name; with a `name` it could pass for a person's.
-  `author` and `name` of `comment.resolve`, `comment.mark` and `comment.setReviewState` are closed too.
+  `author` and `name` of `comment.resolve`, `comment.mark` and `comment.setReviewState` are closed too. The shared
+  commands (`kition_kit::comments::write`) refuse `name`, `author` and `created` from every caller but a person whatever
+  the value, `null` and the caller's own name too.
 - No kit opens who a comment is by to its agents: `false` in `agent.editorOnly` for the `author` or the `name` of a
   comment command is an error of the manifest (`kition_kit::schema::stays_closed`, `kit.schema.json`). `created` opens
   as before.
