@@ -204,7 +204,7 @@ fn a_shared_comment_write_holds_what_it_reads_without_kit_code() {
             ("comment.reply", json!({ "id": thread, "body": "Me too" }), json!(["resolved", "anchor"])),
             ("comment.resolve", json!({ "id": thread }), json!(["resolved", "anchor"])),
             ("comment.move", json!({ "id": thread, "anchor": { "ids": ["page"] } }), json!(["resolved", "anchor"])),
-            ("comment.delete", json!({ "id": thread }), json!(["resolved", "anchor"])),
+            ("comment.delete", json!({ "id": thread }), json!(["resolved", "anchor", "comments"])),
             ("comment.edit", json!({ "id": comment, "body": "Mine" }), json!(["body"])),
             ("comment.delete", json!({ "id": comment }), json!(["body"])),
         ] {
