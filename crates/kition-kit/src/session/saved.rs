@@ -24,8 +24,8 @@ pub struct SavedState {
     /// The state whose bytes `save` gave before the document took something in ([`SavedState::took_in`]), until the
     /// host says whether they reached the file: they are then what it holds, and not the document.
     given_before: RefCell<Option<KdmState>>,
-    /// Bytes were given before those of [`SavedState::given`] and the host said nothing of them: the file may hold
-    /// them, whatever becomes of the later ones, until a save is marked.
+    /// Bytes of another state than `file` were given before those of [`SavedState::given`] and the host said nothing
+    /// of them: the file may hold them, whatever becomes of the later ones, until a save is marked.
     superseded: Cell<bool>,
     /// The document is `file`: so [`SavedState::stepped`] found it, and nothing changed it since.
     is_file: bool,
@@ -56,15 +56,25 @@ impl SavedState {
 
     /// An undo, a redo or a step taken back made the document `state`, or a live submission was answered.
     pub fn stepped(&mut self, state: &KdmState) {
-        self.is_file = self.file.as_ref().is_some_and(|file| state.same_content(file));
-        let known = self.given.get_mut().is_none() && !self.superseded.get();
-        self.unsaved = !(known && self.is_file);
+        self.is_file = self.is_the_file(state);
+        self.unsaved = !(self.is_file && self.known());
+    }
+
+    /// Whether the file holds `file`, whatever becomes of the bytes the host said nothing of: they are those of
+    /// `file` itself, or there are none.
+    fn known(&self) -> bool {
+        let same = |given: &RefCell<Option<KdmState>>| given.borrow().as_ref().is_none_or(|given| self.is_the_file(given));
+        !self.superseded.get() && same(&self.given) && same(&self.given_before)
+    }
+
+    fn is_the_file(&self, state: &KdmState) -> bool {
+        self.file.as_ref().is_some_and(|file| state.same_content(file))
     }
 
     /// [`crate::KitDocument::save`] gave the bytes of `state` for the file.
     pub fn gave(&self, state: &KdmState) {
         let earlier = self.given.replace(copy(state)).or_else(|| self.given_before.take());
-        if earlier.is_some() {
+        if earlier.is_some_and(|earlier| !self.is_the_file(&earlier)) {
             self.superseded.set(true);
         }
     }
@@ -97,11 +107,15 @@ impl SavedState {
     /// `state` now. `same`: it is nothing but what they hold. Otherwise the document has changes of its own on
     /// top, and no undo comes back to what the file holds: that would take back what was taken in.
     ///
-    /// The answer to a save under way is still about the bytes it gave, not about the document that took this in.
+    /// The answer to a save under way is still about the bytes it gave, not about the document that took this in: until
+    /// it comes, they may yet be written over what the file holds.
     pub fn took_in(&mut self, state: &KdmState, same: bool) {
         let given = self.given.take().or_else(|| self.given_before.take());
         *self = if same { Self::opened(state) } else { Self::new_document() };
         self.given_before.replace(given);
+        if same {
+            self.unsaved = !self.known();
+        }
     }
 }
 
@@ -272,6 +286,42 @@ mod tests {
         doc.undo();
         doc.state.transact(&Origin::system("time"), |tx| tx.set(&ObjectId::from_string("root"), "changedAt", "2026-12-27T00:00:00Z".into())).unwrap();
         doc.saved.stepped(&doc.state);
+        assert!(!doc.saved.unsaved());
+    }
+
+    /// A save is under way when its file, which does not hold it yet, is read again: it may be written after that.
+    #[test]
+    fn a_save_that_may_come_after_the_file_was_read_again_leaves_the_document_unsaved() {
+        let mut doc = Doc::new();
+        doc.title("a");
+        doc.saved.gave(&doc.state);
+        doc.undo();
+        doc.saved.took_in(&doc.state, true);
+        assert!(doc.saved.unsaved(), "`a` may be written yet");
+        doc.title("b");
+        doc.undo();
+        assert!(doc.saved.unsaved());
+        // Another save, which fails, says nothing of the first.
+        doc.saved.gave(&doc.state);
+        doc.saved.dropped();
+        assert!(doc.saved.unsaved());
+        doc.saved.gave(&doc.state);
+        doc.saved.saved(&doc.state);
+        assert!(!doc.saved.unsaved());
+    }
+
+    /// Whatever became of a save of what the file held already, the file holds that.
+    #[test]
+    fn a_save_of_what_the_file_holds_needs_no_answer() {
+        let mut doc = Doc::new();
+        doc.saved.gave(&doc.state);
+        doc.title("a");
+        doc.undo();
+        assert!(!doc.saved.unsaved());
+        doc.saved.gave(&doc.state);
+        doc.saved.dropped();
+        doc.title("b");
+        doc.undo();
         assert!(!doc.saved.unsaved());
     }
 
