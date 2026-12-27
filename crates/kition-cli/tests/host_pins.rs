@@ -128,14 +128,8 @@ impl Scene {
 
     /// [`Scene::named`] with the `kition mcp` that `command` starts.
     fn served(&self, command: &mut Command, started: impl FnOnce(&Value)) -> Vec<String> {
-        let mut child = command
-            .arg("--workspace")
-            .arg(&self.workspace)
-            .env("KITION_NPM_REGISTRY", self.server.url(""))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+        command.arg("--workspace").arg(&self.workspace).env("KITION_NPM_REGISTRY", self.server.url(""));
+        let mut child = support::start(command.stdin(Stdio::piped()).stdout(Stdio::piped()));
         let mut stdin = child.stdin.take().unwrap();
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let mut ask = |id: u64, method: &str, params: Value| {
@@ -387,6 +381,7 @@ fn a_program_that_leaves_a_version_leaves_it_to_the_others() {
         scene.put("0.2.0");
         assert!(store.prune("fake").is_empty(), "the server uses it");
     });
+    let _alone = support::no_program_starts();
     // Nobody uses it: a damaged one is replaced.
     std::fs::remove_file(&manifest).unwrap();
     store.add(&again).unwrap();
@@ -397,6 +392,7 @@ fn a_program_that_leaves_a_version_leaves_it_to_the_others() {
 /// A clean-up that cannot move a version aside leaves its file to the program that waits for it.
 #[test]
 fn a_clean_up_that_fails_takes_no_version_from_another() {
+    let _alone = support::no_program_starts();
     let scene = Scene::new();
     let store = Store::new(Home::at(&scene.home));
     scene.put("0.1.0");
@@ -657,9 +653,11 @@ fn a_pipe_in_the_place_of_a_file_is_not_waited_for() {
     std::fs::create_dir_all(place("desktop/bin")).unwrap();
     std::fs::create_dir_all(place("kits/fake/0.2.0")).unwrap();
     for pipe in [place("kits/host.json"), place("kits/fake/pinned"), place("kits/fake/0.2.0/kit.json"), place("desktop/bin/current"), kept] {
+        let _starting = support::starting();
         assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success(), "{}", pipe.display());
     }
     let answered = |command: &mut Command| {
+        let _starting = support::starting();
         let start = Instant::now();
         let output = kition_cli::run::within(command, Duration::from_secs(60)).unwrap();
         assert!(start.elapsed() < Duration::from_secs(30), "{:?}", start.elapsed());

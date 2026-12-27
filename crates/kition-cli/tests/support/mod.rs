@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256, Sha512};
@@ -298,9 +299,33 @@ pub fn kition(home: &Path) -> std::process::Command {
     command
 }
 
+/// Read while a program is started, written by a test that needs that none is.
+static STARTS: RwLock<()> = RwLock::new(());
+
+/// What a test holds while it starts a program beside a test that asks for [`no_program_starts`]:
+/// [`start`] does, and so must whatever starts one in another way.
+pub fn starting() -> RwLockReadGuard<'static, ()> {
+    STARTS.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// No test of this file starts a program until the answer is dropped. A program that is being started has a
+/// copy of every file this process has open, and with it the file's lock, until its own code begins: the lock
+/// outlives the file here for a moment. A program that finds a version taken waits for that; a test that
+/// drops a lock and looks once whether it is free holds this.
+pub fn no_program_starts() -> RwLockWriteGuard<'static, ()> {
+    STARTS.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Starts `command`; it runs its own code when this answers.
+pub fn start(command: &mut Command) -> Child {
+    let _starting = starting();
+    command.spawn().unwrap()
+}
+
 /// Runs `command`: whether it succeeded, its stdout and its stderr.
-pub fn run(command: &mut std::process::Command) -> (bool, String, String) {
-    let output = command.stdin(std::process::Stdio::null()).output().unwrap();
+pub fn run(command: &mut Command) -> (bool, String, String) {
+    let child = start(command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()));
+    let output = child.wait_with_output().unwrap();
     (output.status.success(), String::from_utf8_lossy(&output.stdout).into_owned(), String::from_utf8_lossy(&output.stderr).into_owned())
 }
 
