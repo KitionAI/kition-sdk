@@ -66,9 +66,8 @@ A kit whose own format embeds its model writes a ZIP with these entries, in this
 - A reader refuses the whole file rather than open part of it: a wrong `mimetype`, a missing
   entry, an unsafe entry name, a size over the limits, a newer `formatVersion`.
 
-`kition-container` reads and writes this file for a format. Board, cad, design, doc, film, layout,
-motion, scene, sheet, slide (`.kslide`) and table (`.ktable`) use it. Photo (`.kphoto`) and vector
-(`.kvector`, a JSON file) have containers of their own.
+`kition-container` reads and writes this file for a format. Every kit whose own format is such a file
+uses it: board, cad, design, doc, film, layout, motion, photo, scene, sheet, slide, table and vector.
 
 ## 4. The content encoding
 

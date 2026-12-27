@@ -12,5 +12,5 @@ input: []
 steps:
   - cargo-test: { package: kition-container, filter: every_entry_uses_the_same_creator_system_on_all_platforms }
 expected:
-  - { actual: exit, compare: exit, value: 0 }
+  - { actual: "out:exit", compare: exit, value: 0 }
 since: "2026-12-26"
