@@ -14,6 +14,8 @@ pub const QUARTER: u64 = 10_080;
 const TEMPO: u32 = 500_000;
 /// The channel of percussion, counted from 0.
 const DRUMS: u8 = 9;
+/// The last port there is.
+const MAX_PORT: u8 = 127;
 /// The most a time in a file can be.
 const MAX_DELTA: u64 = 0x0FFF_FFFF;
 
@@ -440,9 +442,31 @@ fn put_track(out: &mut Vec<u8>, mut messages: Vec<(u64, u8, Vec<u8>)>) {
     out.extend(track);
 }
 
+/// The port and the channel each track plays on: what a channel is set to holds for every track on it, so
+/// a port has fifteen of the pitched ones, and percussion, which is the tenth channel of any port, is on
+/// one port only where it is set the same. Of the 128 ports there are, the last takes what is beyond it.
+fn places(tracks: &[MidiTrack]) -> Vec<(u8, u8)> {
+    let mut pitched = (0..=MAX_PORT).flat_map(|port| (0..16).filter(|channel| *channel != DRUMS).map(move |channel| (port, channel)));
+    let mut beyond = (0..16).filter(|channel| *channel != DRUMS).map(|channel| (MAX_PORT, channel)).cycle();
+    let mut kits = Vec::new();
+    let place = |track: &MidiTrack| {
+        if !track.drums {
+            return pitched.next().or_else(|| beyond.next()).unwrap_or_default();
+        }
+        let set = (track.program, track.volume, track.pan);
+        let port = kits.iter().position(|kit| *kit == set).unwrap_or_else(|| {
+            kits.push(set);
+            kits.len() - 1
+        });
+        (u8::try_from(port).unwrap_or(MAX_PORT).min(MAX_PORT), DRUMS)
+    };
+    tracks.iter().map(place).collect()
+}
+
 impl MidiSong {
     /// The piece as a file of format 1: its tempos, meters, key and markers, then a track each. The
-    /// tracks take the channels in turn, percussion the tenth.
+    /// tracks take the channels in turn, percussion the tenth. Where the sixteen channels do not hold
+    /// them, or two drum kits are set differently, each track says the port it is on as well.
     pub fn write(&self) -> Vec<u8> {
         let mut out = b"MThd\0\0\0\x06\0\x01".to_vec();
         out.extend((self.tracks.len() as u16 + 1).to_be_bytes());
@@ -459,10 +483,13 @@ impl MidiSong {
         }
         song.extend(self.markers.iter().map(|(at, name)| (*at, 4, meta(0x06, name.as_bytes()))));
         put_track(&mut out, song);
-        let mut channels = (0u8..16).filter(|channel| *channel != DRUMS).cycle();
-        for track in &self.tracks {
-            let channel = if track.drums { DRUMS } else { channels.next().unwrap_or(0) };
+        let places = places(&self.tracks);
+        let ports = places.iter().any(|(port, _)| *port > 0);
+        for (track, (port, channel)) in self.tracks.iter().zip(places) {
             let mut messages = vec![(0, 0, meta(0x03, track.name.as_bytes()))];
+            if ports {
+                messages.push((0, 0, meta(0x21, &[port])));
+            }
             if let Some(program) = track.program {
                 messages.push((0, 1, vec![0xC0 | channel, program & 0x7F]));
             }
