@@ -976,6 +976,17 @@ fn a_kit_that_takes_a_hosts_step_in_the_editors_form_is_told() {
     assert_eq!(check_host_steps(&steps, || 0, kit(|origin| kition_kit::dispatch::takes_listed_form(origin.kind))), Ok(2));
     let told = check_host_steps(&steps, || 0, kit(|origin| origin.kind == kition_kit::kdm::OriginKind::Agent)).unwrap_err();
     assert_eq!(told, r#"step 0: answer.id is "shape:1" for an agent, 1 for a host"#);
+    // Who wrote a comment differs, and is a name in both answers.
+    let author = |host: Value| {
+        move |_: &mut u32, _: &Value, origin: &kition_kit::kdm::Origin| {
+            let agent = origin.kind == kition_kit::kdm::OriginKind::Agent;
+            Ok(json!({ "author": if agent { json!("agent:test") } else { host.clone() } }))
+        }
+    };
+    let wrote = json!([{ "command": "comment.reply", "params": {} }]);
+    assert_eq!(check_host_steps(&wrote, || 0, author(json!("system:test"))), Ok(0));
+    let told = check_host_steps(&wrote, || 0, author(Value::Null)).unwrap_err();
+    assert_eq!(told, r#"step 0: answer.author is "agent:test" for an agent, null for a host"#);
     let named = json!([{ "command": "shape.set", "params": { "id": "shape:9" } }]);
     let told = check_host_steps(&named, || 0, kit(|origin| origin.kind == kition_kit::kdm::OriginKind::Agent)).unwrap_err();
     assert_eq!(told, r#"a host's step 0 ("shape.set"): no shape "shape:9""#);
