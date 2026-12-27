@@ -231,10 +231,10 @@ const SOMETHING_STARTS: f32 = 0.06;
 /// beating of a chord anywhere: something starts where this many times more is new at the beats than
 /// at the least of the other three.
 const STANDS_OUT: f32 = 3.0;
-/// The end of a short sound can be its loudest onset, as of a beep that is cut off: the beat is there then,
-/// and what starts is this much of the spectrum up to so many onset frames before.
-const SHORT_SOUND: f32 = 0.5;
-const SHORT_FRAMES: i64 = 4;
+/// A short sound stands alone when it has no more than this part of its loudest energy for a quarter of a
+/// beat before it and after it. The beating of a chord never has: it is that quiet for a few hundredths of its
+/// period, and between louder parts.
+const ALONE: f64 = 0.01;
 /// The lows that tell the beat from the notes between two beats: the range of a kick and a bass.
 const LOW_HZ: f64 = 150.0;
 /// The lows start halfway between two beats when they rise there this many times more than on
@@ -703,14 +703,46 @@ fn starting(x: &[f32], frames: &[usize], n: usize, hop: usize, later: i64) -> Op
 }
 
 /// Whether nothing starts at `frames`: a steady tone or chord, whose ripple repeats by chance as
-/// evenly as a beat ([`NOTHING_STARTS`], [`SOMETHING_STARTS`], [`STANDS_OUT`], [`SHORT_SOUND`]).
+/// evenly as a beat ([`NOTHING_STARTS`], [`SOMETHING_STARTS`], [`STANDS_OUT`]).
 fn steady(x: &[f32], frames: &[usize], period: f64, n: usize, hop: usize) -> bool {
     let after = |beats: f64| starting(x, frames, n, hop, (beats * period * hop as f64).round() as i64);
     let Some(on) = after(0.0).filter(|&on| on < SOMETHING_STARTS) else { return false };
-    if (1..=SHORT_FRAMES).any(|k| starting(x, frames, n, hop, -k * n as i64).is_some_and(|new| new >= SHORT_SOUND)) {
-        return false;
-    }
     on < NOTHING_STARTS || on < STANDS_OUT * [0.25, 0.5, 0.75].into_iter().filter_map(after).fold(f32::INFINITY, f32::min)
+}
+
+/// Where the short sound at the attack `at` starts (samples), when it stands alone ([`ALONE`]).
+fn alone(x: &[f32], at: i64, period: f64, hop: usize) -> Option<i64> {
+    let hop = hop as i64;
+    let quarter = (period / 4.0 / hop as f64).ceil() as i64;
+    // the energy of the hops around the attack, the first of them half a beat before it; silence off the source
+    let sample = |i: i64| usize::try_from(i).ok().and_then(|i| x.get(i)).map_or(0.0, |&v| f64::from(v));
+    let first = at - 2 * quarter * hop;
+    let hops: Vec<f64> = (0..4 * quarter).map(|k| (0..hop).map(|i| sample(first + k * hop + i).powi(2)).sum()).collect();
+    let quarter = quarter as usize;
+    let near = quarter..2 * quarter + 2;
+    let loudest = near.max_by(|&a, &b| hops[a].total_cmp(&hops[b]))?;
+    let quiet = |k: &usize| hops[*k] <= ALONE * hops[loudest];
+    let before = (0..loudest).rev().find(quiet)?;
+    let after = (loudest..hops.len()).find(quiet)?;
+    let stands =
+        before + 1 >= quarter && after + quarter <= hops.len() && (before + 1 - quarter..before).chain(after..after + quarter).all(|k| quiet(&k));
+    // from the last quiet hop on: the sound may start in it
+    let from = first + before as i64 * hop;
+    let loud = |i: i64| sample(i).powi(2) * hop as f64 >= ALONE * hops[loudest];
+    if stands { (from..from + 2 * hop).find(|&i| loud(i)) } else { None }
+}
+
+/// Where the short sounds at `attacks` start, when they are such, standing alone: the loudest onset of a beep
+/// that is cut off can be its end, where nothing starts.
+fn starts_of_short_sounds(x: &[f32], attacks: &[i64], period: f64, hop: usize) -> Option<Vec<i64>> {
+    let starts: Vec<Option<i64>> = attacks.iter().map(|&at| alone(x, at, period, hop)).collect();
+    let mut late: Vec<i64> = attacks.iter().zip(&starts).filter_map(|(&at, start)| Some(at - (*start)?)).collect();
+    if late.is_empty() || 4 * late.len() < 3 * attacks.len() {
+        return None;
+    }
+    late.sort_unstable();
+    let late = late[late.len() / 2];
+    Some(attacks.iter().zip(starts).map(|(&at, start)| start.unwrap_or(at - late)).collect())
 }
 
 /// Where the lows start halfway between `frames` and hardly on them, when they do in nearly every interval
@@ -778,11 +810,14 @@ fn track(channels: &[&[f32]], sample_rate: u32) -> Result<Tracked, RemixError> {
             frames = between;
         }
     }
+    let attacks: Vec<i64> = frames.iter().map(|&t| attack(t, n, hop)).collect();
+    if let Some(attacks) = starts_of_short_sounds(&mono, &attacks, period * hop as f64, hop) {
+        return Ok(Tracked { mono, attacks, period: period * hop as f64, confidence });
+    }
     // asked of the beats there are now: a soft click halfway between them may have been the louder onset
     if steady(&mono, &frames, period, n, hop) {
         return Err(RemixError::NoBeat);
     }
-    let attacks = frames.iter().map(|&t| attack(t, n, hop)).collect();
     Ok(Tracked { mono, attacks, period: period * hop as f64, confidence })
 }
 
@@ -1536,6 +1571,17 @@ mod tests {
         }
     }
 
+    /// The beating of four close tones swells and fades at a regular pace, and is no sound that starts.
+    #[test]
+    fn a_held_chord_that_swells_has_no_beat() {
+        let held: Vec<f32> = (0..SR as usize * 8)
+            .map(|i| {
+                [220.0, 226.0, 232.0, 238.0].map(|f| 0.1 * (std::f64::consts::TAU * f * i as f64 / f64::from(SR)).sin()).iter().sum::<f64>() as f32
+            })
+            .collect();
+        assert_eq!(detect(&[&held], SR), Err(RemixError::NoBeat));
+    }
+
     /// A counting leader: a tone of 1 kHz for a 24th of a second at each second, cut off at both ends.
     #[test]
     fn a_beep_every_second_has_a_beat() {
@@ -1546,6 +1592,11 @@ mod tests {
                 .collect();
             let found = detect(&[&beeps], sr).unwrap_or_else(|e| panic!("{long} s at {sr}: {e}"));
             assert!((found.bpm - 60.0).abs() < 0.5, "{long} s at {sr}: {} BPM", found.bpm);
+            assert!(found.beats.len() >= 28, "{long} s at {sr}: {:?}", found.beats);
+            for beat in found.beats {
+                let second = beat as f64 / f64::from(sr);
+                assert!((second - second.round()).abs() < 0.015, "{long} s at {sr}: a beat at {second} s");
+            }
             assert!(analyze(&[&beeps], sr).is_ok(), "{long} s at {sr}");
         }
     }
