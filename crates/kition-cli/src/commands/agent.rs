@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use kition_cli::home::read_small;
+use kition_cli::home::{Home, read_small};
 use kition_cli::index::short_name;
 use kition_cli::launcher::Started;
 use kition_cli::run::within;
