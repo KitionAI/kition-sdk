@@ -352,6 +352,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   11.1 says what each still does otherwise. In a kit with the shared commands (`kition_kit::comments::write`), an agent's
   `comment.add` or `comment.move` without `anchor` (left out, `null`, `{}`) is refused: the selection is the person's,
   and the comment went where they had last clicked.
+- One person cannot write a comment as another: only the person who runs the page (`person:local`) gives `author`, `name`
+  and `created`, which is how a host says who they are. A command whose origin names somebody else writes as that person
+  (`kition_kit::comments::Caller::serving`).
 - That holds for every caller but the person at the kit's own editor: a host's step with `origin: "system"` and a page's
   `editor.commands.run` are refused too when they leave `anchor` out, or give a comment a `name`, an `author` or a
   `created`. Give the `anchor`, and leave the three out.
