@@ -4,13 +4,14 @@ feature: sdk.cli.agents
 intent: >-
   A program that `kition` asks something (an agent's own command, a kit) is stopped when it does not end in its
   time. What it had started went on: an npm launcher was stopped and the program behind it was not. Now all of
-  them end.
+  them end, and so they do when a person stops `kition agent` with Ctrl+C.
 layer: gate
 dimension: robustness
 source: { kind: issue, from: "review of the SDK batch of problems-close-1226", license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-cli, filter: what_a_program_started_ends_with_it }
+  - cargo-test: { package: kition-cli, test: agent, filter: what_a_person_stops_registers_nothing }
 expected:
   - { actual: "out:cargo-test", compare: exit, value: 0 }
 timeout_s: 900

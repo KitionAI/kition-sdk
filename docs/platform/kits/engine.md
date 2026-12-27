@@ -52,7 +52,8 @@ The engine contract is specified member by member in
   although it moves the revision, and the next change leaves some again.
   Kition takes a failed agent call back by undo and sees by this that
   nothing of it stays (KHP A53); otherwise it reads the file again, and the
-  undo steps of the agent's earlier calls are lost.
+  undo steps of the agent's earlier calls are lost. A kit with a KDM state
+  keeps this in `kition_kit::session::SavedState`.
   `kition_headless::agent_ready::check` runs this for every kit. A kit whose
   file holds its KDM document writes `content_snapshot()` there (data model
   7.3), which depends on the state alone: a document saved again unchanged

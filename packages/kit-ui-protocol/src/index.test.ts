@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { HOST_SERVICES, checkStoredDocumentData, unreadableDocumentData, unreadableDocumentDataComments, parseKitionComments, isTemplateThumbnail, parseTemplate, parseTemplateList, TEMPLATE_LIST_LIMIT, TEMPLATE_THUMBNAIL_LIMIT, serviceAllowed, parseClipboardContent, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isDocumentRelativePath, isGeneratePurpose, linkPathFrom, LINK_TEXT_LIMIT, LINKS_CHANGED_LIMIT, parseLinksChanged, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
+import { HOST_SERVICES, KITION_COMMENTS_FORMAT, checkStoredDocumentData, fitComments, unreadableDocumentData, unreadableDocumentDataComments, parseKitionComments, isTemplateThumbnail, parseTemplate, parseTemplateList, TEMPLATE_LIST_LIMIT, TEMPLATE_THUMBNAIL_LIMIT, serviceAllowed, parseClipboardContent, parseCommentAnchor, parseServiceParams, parseDocumentPermissions, parseWatermark, GENERATE_PURPOSES, KitPeer, KitRpcError, hostRequestErrorReason, isDocumentRelativePath, isGeneratePurpose, linkPathFrom, LINK_TEXT_LIMIT, LINKS_CHANGED_LIMIT, parseLinksChanged, parseKitView, parseLinksPickParams, parsePeers, parsePresence, parseSchemaReport, PRESENCE_SELECTION_LIMIT, type HostPeer, type KitSidePeer } from './index'
 
 /** A connected host/kit pair of peers, over a real `MessageChannel`. */
 function peers() {
@@ -279,6 +279,42 @@ describe('host services and the document`s permissions (UI-V3, UI-V4)', () => {
     expect(parseServiceParams({ service: 'comment.create', params: { anchor: { ids: ['p'] }, text: 'evil\u2066' } })).toBeNull()
     expect(parseServiceParams({ service: 'people.notify', params: { people: ['u1'], message: 'bell\u0007' } })).toBeNull()
     expect(parseServiceParams({ service: 'file.rename', params: { name: 'a\u202egpj.exe' } })).toBeNull()
+  })
+})
+
+describe('fitComments', () => {
+  const thread = (anchor: object, comment: object = {}) => ({
+    id: 'thread:t1',
+    anchor: { ids: ['p1'], field: 'body', range: { start: 2, end: 5 }, quote: 'abc', kitOwn: 7, ...anchor },
+    resolved: false,
+    comments: [{ id: 'comment:c1', author: 'u_42', name: 'Ada', body: '@Bo right?', mentions: [{ person: 'u_7', name: 'Bo', start: 0, length: 3 }], ...comment }],
+  })
+  const part = (threads: unknown[]) => parseKitionComments({ format: KITION_COMMENTS_FORMAT, role: 'home', file: { sha256: '0'.repeat(64) }, threads })
+  const kept = (value: object) => part(fitComments([value]))!.threads[0]!
+
+  it('leaves what a part holds as it is', () => {
+    expect(fitComments([thread({})])).toEqual([thread({})])
+  })
+
+  // As the Rust `KitionComments::from_list` does (`what_a_part_does_not_hold_is_made_to_fit`).
+  it('keeps a comment on a long passage, or with characters a part does not hold', () => {
+    const long = thread({ quote: 'x'.repeat(501), label: 'y'.repeat(501) })
+    expect(part([long])).toBeNull()
+    expect(kept(long).anchor).toEqual({ ids: ['p1'], field: 'body', range: { start: 2, end: 5 }, quote: 'x'.repeat(500), label: 'y'.repeat(500), kitOwn: 7 })
+    expect(kept(thread({ quote: `${'x'.repeat(499)}\u{1f600}` })).anchor.quote).toBe('x'.repeat(499))
+    const odd = kept(thread({ quote: 'one\ntwo\u200e three', label: '\u202eall' })).anchor
+    expect([odd.quote, 'label' in odd]).toEqual(['one\ntwo', false])
+
+    const said = kept(thread({}, { body: '@Bo \u200fright\u000b', name: 'Ada\u202e L' })).comments[0]!
+    expect([said.body, said.name, said.mentions?.length]).toEqual(['@Bo \u200bright\u200b', 'Ada L', 1])
+    const cut = kept(thread({}, { body: `${'z'.repeat(9_999)}@Bo`, mentions: [{ person: 'u_7', name: 'Bo', start: 9_999, length: 3 }] })).comments[0]!
+    expect([cut.body.length, cut.mentions]).toEqual([10_000, undefined])
+  })
+
+  it('leaves what a kit gets wrong for the part to refuse', () => {
+    for (const wrong of [null, 'a thread', thread({}, { mentions: [{ person: 'u_7', name: 'Ada', start: 0, length: 3 }] }), thread({}, { body: 'a\u000b', mentions: [3] })]) {
+      expect(part(fitComments([wrong]))).toBeNull()
+    }
   })
 })
 

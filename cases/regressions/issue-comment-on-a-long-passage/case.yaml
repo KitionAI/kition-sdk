@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-comment-on-a-long-passage
+feature: sdk.host.comments-part
+intent: >-
+  A comment on more than 500 characters, or with a character a comments part does not hold, made the whole
+  part unreadable: none of the document's comments was kept with its file. The quoted text is now given up
+  to there, and what else does not fit is made to fit.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: "review of the kit round of problems-close-1226", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, filter: what_a_part_does_not_hold_is_made_to_fit }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-ui-protocol/src/index.test.ts, -t, fitComments] }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+  - { actual: "out:exec", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

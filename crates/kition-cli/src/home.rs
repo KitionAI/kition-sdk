@@ -152,11 +152,12 @@ impl Home {
     }
 
     /// Held by a program that puts files in `resources/` for a kit that is not in the store yet: nobody
-    /// takes them for files that no kit lists meanwhile. An error while another one removes those; `None` on
-    /// a disk without locks.
+    /// takes them for files that no kit lists meanwhile. One that removes those is waited for, and an error
+    /// when it goes on; `None` on a disk without locks. Whoever holds this waits for nothing else that a
+    /// kition holds: no file is removed meanwhile.
     pub fn share_resources(&self) -> Result<Option<File>, String> {
         let _ = std::fs::create_dir_all(self.locks());
-        match hold(&self.resources_lock()) {
+        match hold_for(&self.resources_lock(), CLEANING) {
             Ok(file) => Ok(Some(file)),
             Err(NotHeld::NotPossible(_)) => Ok(None),
             Err(NotHeld::Taken) => Err("another kition is removing the files no kit lists: try again in a moment".to_owned()),
@@ -166,14 +167,15 @@ impl Home {
     /// Held by the program that removes the files no kit lists; an error while another one brings some.
     /// The kits' lists are read once it is held.
     pub fn clean_resources(&self) -> Result<Option<File>, String> {
-        in_turn(&self.resources_lock(), Duration::from_secs(10))
+        in_turn(&self.resources_lock(), CLEANING, &mut || {})
             .map_err(|_| "another kition is bringing files for a kit: try again in a moment".to_owned())
     }
 
     /// The turn of this program at what `name` keeps (an app's list of servers), until the answer is
     /// dropped: of two that read it, change it and write it back, the second reads what the first wrote.
-    pub fn turn_at(&self, name: &str, limit: Duration) -> Result<Option<File>, String> {
-        in_turn(&self.locks().join(format!("app-{name}.lock")), limit)
+    /// `waiting` is called when another program has it, before this one waits.
+    pub fn turn_at(&self, name: &str, limit: Duration, waiting: &mut dyn FnMut()) -> Result<Option<File>, String> {
+        in_turn(&self.locks().join(format!("app-{name}.lock")), limit, waiting)
             .map_err(|_| "another kition is changing the same registrations and is not done: try again in a moment".to_owned())
     }
 
@@ -211,6 +213,9 @@ pub(crate) enum NotHeld {
 /// How long a program that deletes a version is waited for. It takes a moment.
 const DELETING: Duration = Duration::from_secs(3);
 
+/// How long one that removes the files no kit lists, or brings some, is waited for.
+const CLEANING: Duration = Duration::from_secs(10);
+
 /// The file at `path`, made when it is not there. Nobody deletes such a file: a program that waits for
 /// it, or has it, would then hold another than the next program asks for.
 fn lock_file(path: &Path) -> Result<File, NotHeld> {
@@ -223,12 +228,17 @@ fn lock_file(path: &Path) -> Result<File, NotHeld> {
 /// it alone is waited for: what the file stands for may be gone then, which is the caller's to see.
 /// [`NotHeld::Taken`] when that program does not let go.
 pub(crate) fn hold(path: &Path) -> Result<File, NotHeld> {
+    hold_for(path, DELETING)
+}
+
+/// [`hold`], waiting `limit` at most.
+fn hold_for(path: &Path, limit: Duration) -> Result<File, NotHeld> {
     let (file, start) = (lock_file(path)?, Instant::now());
     loop {
         match file.try_lock_shared() {
             Ok(()) => return Ok(file),
             Err(TryLockError::Error(error)) => return Err(NotHeld::NotPossible(error)),
-            Err(TryLockError::WouldBlock) if start.elapsed() > DELETING => return Err(NotHeld::Taken),
+            Err(TryLockError::WouldBlock) if start.elapsed() > limit => return Err(NotHeld::Taken),
             Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
         }
     }
@@ -236,17 +246,23 @@ pub(crate) fn hold(path: &Path) -> Result<File, NotHeld> {
 
 /// Has the file at `path` alone until the answer is dropped, waiting `limit` at most for the programs that
 /// have it: they do one after another what must not be done at once. `None` when the disk has no locks.
-pub(crate) fn in_turn(path: &Path, limit: Duration) -> Result<Option<File>, NotHeld> {
+/// `waiting` is called once, before it waits.
+pub(crate) fn in_turn(path: &Path, limit: Duration, waiting: &mut dyn FnMut()) -> Result<Option<File>, NotHeld> {
     if let Some(folder) = path.parent() {
         let _ = std::fs::create_dir_all(folder);
     }
-    let start = Instant::now();
+    let (start, mut waits) = (Instant::now(), false);
     loop {
         match hold_alone(path) {
             Ok(file) => return Ok(Some(file)),
             Err(NotHeld::NotPossible(_)) => return Ok(None),
             Err(NotHeld::Taken) if start.elapsed() > limit => return Err(NotHeld::Taken),
-            Err(NotHeld::Taken) => std::thread::sleep(Duration::from_millis(50)),
+            Err(NotHeld::Taken) => {
+                if !std::mem::replace(&mut waits, true) {
+                    waiting();
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
         }
     }
 }

@@ -391,6 +391,8 @@ impl Store {
         // The files the kit was carried here with go where every kit reads them; its own folder
         // keeps none.
         let carried = [staged.join(OWN_FOLDER), path.join(OWN_FOLDER), path.with_file_name(OWN_FOLDER)];
+        // The kit first: another program may have it for as long as a download takes.
+        let held = self.hold(&name, &mut || waiting(&name))?;
         // Until the kit is in its place nothing lists them.
         let _sharing = self.home.share_resources()?;
         if let Some(lock) = kition_resources::Lock::beside(&staged).map_err(|why| format!("{shown}: {why}: refused"))? {
@@ -400,7 +402,6 @@ impl Store {
             }
         }
         let _ = std::fs::remove_dir_all(&carried[0]);
-        let held = self.hold(&name, &mut || waiting(&name))?;
         let outcome = if held.has(&version) { Outcome::Present(version) } else { held.place(&staged, &version)? };
         Ok((name, outcome))
     }
@@ -605,7 +606,7 @@ impl Held {
             let kept = entry.file_name().to_string_lossy().into_owned();
             // A version whose kit.json is gone may be in use as well as a whole one.
             let Ok(version) = Version::parse(&kept) else {
-                if matches!(kept.as_str(), PINNED | crate::editors::UI_FOLDER | ".DS_Store") || kept.starts_with(PINNING) {
+                if matches!(kept.as_str(), PINNED | crate::editors::UI_FOLDER) || kept.starts_with(PINNING) || of_the_system(&kept) {
                     continue;
                 }
                 return Err(format!("{} is not of {name}: put it elsewhere, then try again", entry.path().display()));
@@ -644,6 +645,11 @@ impl Held {
         }
         removed
     }
+}
+
+/// A file that the system leaves in a folder it shows or keeps on a disk of another kind: nobody's work.
+fn of_the_system(name: &str) -> bool {
+    matches!(name, ".DS_Store" | "desktop.ini" | "Thumbs.db") || name.starts_with("._")
 }
 
 /// The path of an archive entry inside the folder it unpacks to: relative, with no `..`, no root

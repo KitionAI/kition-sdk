@@ -34,7 +34,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { MessageSquareIcon, MessageSquarePlusIcon } from '@kition/tessera/icons/react'
 import { Button, CommentThread, ICON_STROKE, IconButton, toast, type CommentAnchor as PanelAnchor, type CommentData, type CommentMarkerProps, type CommentPerson, type CommentThreadData, type CommentThreadProps, type CommentsPanelProps } from '@kition/tessera/ui'
 import { commentMentions, type CommentMention } from '@kition/kdm'
-import { parseCommentAnchor, SERVICE_MESSAGE_LIMIT, SERVICE_PEOPLE_LIMIT, type KitCommentAnchor, type KitShownThread } from '@kition/kit-ui-protocol'
+import { fitCommentAnchor, parseCommentAnchor, SERVICE_MESSAGE_LIMIT, SERVICE_PEOPLE_LIMIT, type KitCommentAnchor, type KitShownThread } from '@kition/kit-ui-protocol'
 import { useKitEditor } from './editor'
 import { commentsHomeOf } from './engine/kitModule'
 import { useUi } from './uiContext'
@@ -558,7 +558,7 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
     async (mentions: readonly CommentMention[] | undefined, body: string, anchor: unknown) => {
       const people = mentionedPeople(mentions ?? [])
       if (!people.length || !offers('people.notify')) return
-      const at = parseCommentAnchor(anchor)
+      const at = anchor && typeof anchor === 'object' ? parseCommentAnchor(fitCommentAnchor(anchor)) : null
       try {
         await host.service('people.notify', { people, message: noticeText(body), ...(at ? { anchor: at } : {}) })
       } catch {
@@ -628,8 +628,8 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
           toast.info(asked.refused)
           return
         }
-        const at = asked
-        if (!at) return
+        if (!asked) return
+        const at = fitCommentAnchor(asked)
         try {
           const made = await host.service('comment.create', { anchor: at, text: body })
           if (made?.thread) await notify(mentions, body, at)

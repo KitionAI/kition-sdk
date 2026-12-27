@@ -399,9 +399,9 @@ async fn stop_reason(
     }
 }
 
-/// Listens for the signals that stop the gateway, from this call on; what it answers waits for one.
+/// Listens for the signals that stop a command, from this call on; what it answers waits for one.
 #[cfg(unix)]
-fn stop_signals() -> impl Future<Output = &'static str> {
+pub(super) fn stop_signals() -> impl Future<Output = &'static str> {
     use tokio::signal::unix::{SignalKind, signal};
     let listeners = (signal(SignalKind::interrupt()), signal(SignalKind::terminate()), signal(SignalKind::hangup()));
     async move {

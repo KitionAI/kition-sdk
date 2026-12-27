@@ -7,7 +7,7 @@
  */
 import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFileEncrypted, kitModuleFontHooks, kitModuleResources, kitModuleResourcesToOpen, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitFontsAnswer, KitModelChanges, KitToolMethod } from './kitEngine'
-import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, sha256Hex, type KitDiagnostic, type KitionComments } from '@kition/kit-ui-protocol'
+import { KITION_COMMENTS_FORMAT, checkAxisMoves, fitComments, parseKitionComments, sha256Hex, type KitDiagnostic, type KitionComments } from '@kition/kit-ui-protocol'
 import { LentFonts, parseFontUses, type KitFontAsk, type KitFontHooks } from './lentFonts'
 import { parseResources, type PackageResources } from './packageResources'
 import { lendFiles, lendHandle } from './lentFiles'
@@ -716,7 +716,7 @@ function commentsPart(open: KitModuleDocument): KitionComments | null | undefine
   if (!Array.isArray(threads)) throw new Error("the kit's comment.list answer has no threads array")
   if (!threads.length) return null
   const extension = /\.[^./]+$/.exec(docName ?? '')?.[0].toLowerCase() ?? ''
-  const part = parseKitionComments({ format: KITION_COMMENTS_FORMAT, role: commentsHome.includes(extension) ? 'home' : 'mirror', file: { sha256: fileSha256 }, threads })
+  const part = parseKitionComments({ format: KITION_COMMENTS_FORMAT, role: commentsHome.includes(extension) ? 'home' : 'mirror', file: { sha256: fileSha256 }, threads: fitComments(threads) })
   if (!part) throw new Error("the kit's comment.list answer is not a kition-comments/1 part")
   return part
 }

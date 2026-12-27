@@ -8,6 +8,9 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
+use rustix::process::Pid;
+
 /// The most that a program may say on each of its outputs.
 const SAID: usize = 1024 * 1024;
 
@@ -17,9 +20,12 @@ const SAID: usize = 1024 * 1024;
 /// with its outputs open may not have said all; that one is stopped too, except on Windows, which does not tell
 /// whose it was. An answer that cannot be read whole, for it is too long or its output fails, is an error too,
 /// never a part of it.
+///
+/// On Unix the program is apart from this one's terminal, so Ctrl+C there ends this program alone: one that
+/// must not leave it running calls [`stop_all`] before it ends.
 pub fn within(command: &mut Command, limit: Duration) -> std::io::Result<Output> {
     let until = Instant::now() + limit;
-    let mut child = apart(command).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let mut child = start(command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
     let said = [child.stdout.take().map(heard), child.stderr.take().map(heard)];
     loop {
         match has_ended(&mut child) {
@@ -28,6 +34,7 @@ pub fn within(command: &mut Command, limit: Duration) -> std::io::Result<Output>
             ended => {
                 stop_with_its_own(&child);
                 let _ = child.kill();
+                let_go(&child);
                 let _ = child.wait();
                 ended?;
                 return Err(late(limit, "it did not end"));
@@ -42,25 +49,57 @@ pub fn within(command: &mut Command, limit: Duration) -> std::io::Result<Output>
             Err(late(limit, "it ended, and what it says did not"))
         })
     });
+    let_go(&child);
     let status = child.wait()?;
     Ok(Output { status, stdout: stdout?, stderr: stderr? })
 }
 
-/// Has `command` start its program apart from this one's, in a process group that all it starts is in.
+/// Starts the program of `command` apart from this one's, in a process group that all it starts is in, which
+/// [`stop_all`] stops until [`let_go`] is told of it.
 #[cfg(unix)]
-fn apart(command: &mut Command) -> &mut Command {
-    std::os::unix::process::CommandExt::process_group(command, 0)
+fn start(command: &mut Command) -> std::io::Result<Child> {
+    let mut started = started();
+    let child = std::os::unix::process::CommandExt::process_group(command, 0).spawn()?;
+    started.push(Pid::from_child(&child));
+    Ok(child)
 }
 #[cfg(not(unix))]
-fn apart(command: &mut Command) -> &mut Command {
-    command
+fn start(command: &mut Command) -> std::io::Result<Child> {
+    command.spawn()
+}
+
+/// `child` is about to be waited for: its number, and its process group's, may be another program's then.
+#[cfg(unix)]
+fn let_go(child: &Child) {
+    started().retain(|group| *group != Pid::from_child(child));
+}
+#[cfg(not(unix))]
+fn let_go(_: &Child) {}
+
+/// The process groups of the programs that [`within`] waits for.
+#[cfg(unix)]
+fn started() -> std::sync::MutexGuard<'static, Vec<Pid>> {
+    static STARTED: std::sync::Mutex<Vec<Pid>> = std::sync::Mutex::new(Vec::new());
+    STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Stops every program that [`within`] waits for, with all it started, and has it start no other. For a
+/// program that is about to end: whoever waits in [`within`] waits for good. On Windows Ctrl+C in a terminal
+/// reaches them all by itself.
+#[cfg(unix)]
+pub fn stop_all() {
+    let started = started();
+    for group in started.iter() {
+        let _ = rustix::process::kill_process_group(*group, rustix::process::Signal::KILL);
+    }
+    std::mem::forget(started);
 }
 
 /// Whether `child` has ended. Its number stays its own, and its process group's, until it is waited for: what
 /// it started can be stopped after it, and never another program that got the number.
 #[cfg(unix)]
 fn has_ended(child: &mut Child) -> std::io::Result<bool> {
-    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+    use rustix::process::{WaitId, WaitIdOptions, waitid};
     let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
     Ok(waitid(WaitId::Pid(Pid::from_child(child)), options)?.is_some())
 }
@@ -72,7 +111,7 @@ fn has_ended(child: &mut Child) -> std::io::Result<bool> {
 /// Stops `child` and the programs it started: its process group, which is there as long as one of them runs.
 #[cfg(unix)]
 fn stop_with_its_own(child: &Child) {
-    let _ = rustix::process::kill_process_group(rustix::process::Pid::from_child(child), rustix::process::Signal::KILL);
+    let _ = rustix::process::kill_process_group(Pid::from_child(child), rustix::process::Signal::KILL);
 }
 /// Stops `child`, which runs, and the programs it started: npm's `claude.cmd` is a `cmd.exe` that starts node.
 #[cfg(windows)]
@@ -138,14 +177,15 @@ mod tests {
     #[test]
     fn what_a_program_started_ends_with_it() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("pid");
         for left_behind in [false, true] {
+            // One of its own: the second round does not read what the first one wrote.
+            let file = dir.path().join(format!("pid-{left_behind}"));
             let last = if left_behind { "" } else { "; wait" };
             let error =
                 within(shell(&format!("sleep 60 & echo $! > \"$PID_FILE\"{last}")).env("PID_FILE", &file), Duration::from_secs(1)).unwrap_err();
             assert_eq!(error.kind(), ErrorKind::TimedOut);
             let pid = std::fs::read_to_string(&file).unwrap().trim().parse().unwrap();
-            let pid = rustix::process::Pid::from_raw(pid).unwrap();
+            let pid = Pid::from_raw(pid).unwrap();
             let start = Instant::now();
             while rustix::process::test_kill_process(pid).is_ok() {
                 assert!(start.elapsed() < Duration::from_secs(20), "it goes on (left behind: {left_behind})");

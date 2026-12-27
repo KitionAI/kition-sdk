@@ -169,7 +169,10 @@ pub fn run(args: &[String]) -> ExitCode {
     if agent == Agent::Codex && scope == Some(Scope::Project) {
         return fail("Codex keeps its MCP servers for the user only (~/.codex/config.toml): leave out --scope, or give --scope user");
     }
-    let _turn = match Home::from_env().and_then(|home| home.turn_at(agent.name(), TURN)) {
+    #[cfg(unix)]
+    end_with_what_it_runs();
+    let wait = &mut || eprintln!("kition: another kition is changing what {} has registered: waiting for it", agent.title());
+    let _turn = match Home::from_env().and_then(|home| home.turn_at(agent.name(), TURN, wait)) {
         Ok(turn) => turn,
         Err(message) => return fail(message),
     };
@@ -185,6 +188,26 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(false) => ExitCode::FAILURE,
         Err(message) => fail(message),
     }
+}
+
+/// From here Ctrl+C ends the command of an agent that this one waits for too: what a person stopped registers
+/// nothing any more.
+#[cfg(unix)]
+fn end_with_what_it_runs() {
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
+    let signals = {
+        let _entered = runtime.enter();
+        super::gateway::stop_signals()
+    };
+    std::thread::spawn(move || {
+        let code = match runtime.block_on(signals) {
+            "SIGHUP" => 129,
+            "SIGTERM" => 143,
+            _ => 130,
+        };
+        kition_cli::run::stop_all();
+        std::process::exit(code);
+    });
 }
 
 fn fail(message: impl std::fmt::Display) -> ExitCode {

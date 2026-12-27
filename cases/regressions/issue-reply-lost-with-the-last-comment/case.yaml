@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-reply-lost-with-the-last-comment
+feature: sdk.kit.comments
+intent: >-
+  While others edit, somebody deletes the only comment of a thread and somebody else has replied to it
+  before that reaches the server: the reply was deleted with the thread. It stays now. A thread that is
+  deleted itself still goes with its replies.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: "review of the kit round of problems-close-1226", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, filter: a_reply_agreed_before_the_last_comment_is_deleted_stays }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

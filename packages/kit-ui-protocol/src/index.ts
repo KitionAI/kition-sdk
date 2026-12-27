@@ -1131,6 +1131,79 @@ function mentionsFit(body: string, mentions: Array<{ person: string; name: strin
   return true
 }
 
+/** `text` up to the last character within `limit`, each as long as `length` says. */
+function shorten(text: string, limit: number, length: (char: string) => number) {
+  let used = 0
+  let end = 0
+  for (const char of text) {
+    used += length(char)
+    if (used > limit) return text.slice(0, end)
+    end += char.length
+  }
+  return text
+}
+const units = (char: string) => char.length
+const one = () => 1
+
+const inBody = (char: string) => char === '\r' || isBodyText(char)
+
+/**
+ * `anchor` with a `quote` and a `label` up to where `parseCommentAnchor` takes them: over 500 units, or at
+ * a character it refuses. What it is on may be a whole chapter, and is told by the rest of it.
+ */
+export function fitCommentAnchor<A extends object>(anchor: A): A {
+  const fitted = { ...anchor } as Record<string, unknown>
+  for (const [key, allowed] of [['quote', inBody], ['label', isLineText]] as const) {
+    const text = fitted[key]
+    if (typeof text !== 'string') continue
+    const chars = [...text]
+    const refused = chars.findIndex((char) => !allowed(char))
+    const kept = shorten(refused < 0 ? text : chars.slice(0, refused).join(''), ANCHOR_TEXT_LIMIT, units)
+    if (kept) fitted[key] = kept
+    else delete fitted[key]
+  }
+  return fitted as A
+}
+
+/**
+ * `threads` (a `comment.list` answer) with their text as a comments part holds it, for
+ * `parseKitionComments` refuses the whole part for one thread: its anchor as `fitCommentAnchor` gives
+ * it, a comment's text, name and author up to their limit; a control or bidirectional formatting
+ * character of a comment becomes a space of no width, and one of a name is left out. The Rust
+ * `KitionComments::from_list` does the same. What is not text stays as it is, for
+ * `parseKitionComments` to judge.
+ */
+export function fitComments(threads: unknown[]): unknown[] {
+  const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+  const named = (text: string) => [...text].filter(isLineText).join('')
+  const fitComment = (comment: unknown) => {
+    if (!isObject(comment)) return comment
+    const fitted = { ...comment }
+    if (typeof comment.author === 'string') fitted.author = shorten(named(comment.author), COMMENTS_PART_ID_LIMIT, units)
+    if (typeof comment.name === 'string') fitted.name = shorten(named(comment.name), COMMENTS_PART_NAME_LIMIT, one)
+    if (typeof comment.body !== 'string') return fitted
+    // Each is one unit long, as the space is: the mentions stay where they are.
+    const body = [...shorten(comment.body, COMMENTS_PART_BODY_LIMIT, one)].map((char) => (inBody(char) ? char : '\u200b')).join('')
+    if (body === comment.body) return fitted
+    fitted.body = body
+    if (Array.isArray(comment.mentions)) fitted.mentions = comment.mentions.filter((mention) => !isMention(mention) || mentionsFit(body, [mention]))
+    return fitted
+  }
+  return threads.map((thread) => {
+    if (!isObject(thread)) return thread
+    const fitted = { ...thread }
+    if (isObject(thread.anchor)) fitted.anchor = fitCommentAnchor(thread.anchor)
+    if (Array.isArray(thread.comments)) fitted.comments = thread.comments.map(fitComment)
+    return fitted
+  })
+}
+
+type Mention = NonNullable<KitionComment['mentions']>[number]
+function isMention(value: unknown): value is Mention {
+  const { person, name, start, length } = (value ?? {}) as Record<string, unknown>
+  return typeof person === 'string' && typeof name === 'string' && Number.isSafeInteger(start) && Number.isSafeInteger(length) && (start as number) >= 0
+}
+
 /** The members of an anchor `parseCommentAnchor` checks. */
 const ANCHOR_MEMBERS = new Set(['ids', 'field', 'range', 'point', 'area', 'page', 'quote', 'label', 'time', 'node'])
 
@@ -1180,9 +1253,8 @@ export function parseKitionComments(value: unknown): KitionComments | null {
       if (!Array.isArray(mentions)) return null
       const read: NonNullable<KitionComment['mentions']> = []
       for (const mention of mentions as unknown[]) {
-        const { person, name, start, length } = (mention ?? {}) as Record<string, unknown>
-        if (typeof person !== 'string' || typeof name !== 'string' || !Number.isSafeInteger(start) || !Number.isSafeInteger(length) || (start as number) < 0) return null
-        read.push({ person, name, start: start as number, length: length as number })
+        if (!isMention(mention)) return null
+        read.push({ person: mention.person, name: mention.name, start: mention.start, length: mention.length })
       }
       if (!mentionsFit(comment.body, read)) return null
       comments.push({

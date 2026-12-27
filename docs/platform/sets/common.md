@@ -275,7 +275,7 @@ author, a time, a text, replies, and whether it is resolved.
 | `range` | `{ start, end }` | A range of text or cells in that field |
 | `point` | `{ x, y }` | A point, in document units, relative to the object or the page |
 | `page` | string | The page, slide, sheet or artboard |
-| `quote` | string | The anchored text, for showing the thread when the anchor is gone |
+| `quote` | string | The anchored text (the comments part holds its first 500 UTF-16 code units), for showing the thread when the anchor is gone |
 | `label` | string | A short name of the place ("B4", "Slide 3") |
 | `area` | `{ x, y, width, height }` | A rectangle the thread is about (a selection's bounds), in the units of `point`, relative to the same object or page |
 | `time` | integer (`kdm.Tick`) | A time the thread is about, on the composition's or sequence's time |

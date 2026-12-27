@@ -651,15 +651,42 @@ fn two_at_one_agent_take_turns() {
     let other = std::fs::File::create(locks.join("app-codex.lock")).unwrap();
     other.lock().unwrap();
     let mut command = kition(&scene.root.join("home"));
-    let mut waiting = scene.around(command.args(["agent", "add", "codex"]), true).spawn().unwrap();
+    let command = command.args(["agent", "add", "codex"]).stderr(std::process::Stdio::piped());
+    let mut waiting = scene.around(command, true).spawn().unwrap();
     // Another agent's is not held up by it.
     let (ok, out, err) = scene.agent(&["add", "cursor", "--scope", "user"], true);
     assert!(ok, "{out}{err}");
     std::thread::sleep(std::time::Duration::from_millis(500));
     assert_eq!((waiting.try_wait().unwrap(), scene.logged()), (None, Vec::new()), "it waits");
     drop(other);
-    assert!(waiting.wait().unwrap().success());
+    let ended = waiting.wait_with_output().unwrap();
+    assert!(ended.status.success());
+    let said = String::from_utf8_lossy(&ended.stderr);
+    assert_eq!(said.matches("another kition is changing what Codex has registered: waiting for it").count(), 1, "{said}");
     assert_eq!(scene.logged().len(), 1, "{:?}", scene.logged());
+}
+
+/// Ctrl+C ends the agent's command too, which is apart from the terminal: it registers nothing afterwards.
+#[test]
+fn what_a_person_stops_registers_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let scene = Scene::new();
+    // One that takes its time, and says when it began and that it went on.
+    let stub = "#!/bin/sh\necho began >> \"$STUB_LOG\"\nsleep 3\necho went on >> \"$STUB_LOG\"\n";
+    std::fs::write(scene.stubs.join("codex"), stub).unwrap();
+    std::fs::set_permissions(scene.stubs.join("codex"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut command = kition(&scene.root.join("home"));
+    let mut stopped = scene.around(command.args(["agent", "add", "codex"]), true).spawn().unwrap();
+    let start = std::time::Instant::now();
+    while scene.logged().is_empty() {
+        assert!(start.elapsed() < std::time::Duration::from_secs(60), "it did not begin");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let pid = stopped.id().to_string();
+    assert!(std::process::Command::new("kill").args(["-INT", &pid]).status().unwrap().success());
+    assert_eq!(stopped.wait().unwrap().code(), Some(130));
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    assert_eq!(scene.logged(), ["began"]);
 }
 
 /// `kition agent list` and `kition doctor` say what a person set by name, from the agents' files alone.

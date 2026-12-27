@@ -158,6 +158,10 @@ fn a_file_of_somebodys_in_a_kits_folder_is_not_removed() {
     assert!(why.contains("mine.txt"), "{why}");
     assert_eq!(std::fs::read_to_string(folder.join("mine.txt")).unwrap(), "mine");
     std::fs::rename(folder.join("mine.txt"), machine.home.root().join("mine.txt")).unwrap();
+    // What the system leaves in a folder is nobody's.
+    for name in [".DS_Store", "._pinned", "desktop.ini", "Thumbs.db"] {
+        std::fs::write(folder.join(name), "the system's").unwrap();
+    }
     assert_eq!(shelf.remove("note"), Ok(true));
 }
 

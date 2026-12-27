@@ -446,7 +446,8 @@ page?, quote?, label?, time?, node? }`. It names `ids` (objects of the document)
   and the kit moves the anchor as the text around it changes. Do not build an anchor yourself, and
   do not change its members.
 - **Show `label` and `quote` to people.** `label` names the place ("B4", "Slide 3"); `quote` is the
-  text the thread is on. They are plain text, at most 500 UTF-16 code units each.
+  text the thread is on, or its beginning when the thread is on more. They are plain text, at most 500
+  UTF-16 code units each.
 - `area`, `time` and `node` are `since 0.2.6`: a rectangle in the units of `point` (a selection in an
   image), a time on a composition or sequence, and a node of a kit's own tree by its number (a layer
   in a design). A kit uses the members its documents have. A time is stored in ticks (254,016,000,000
@@ -627,7 +628,7 @@ with 0.2.
 | `range` | `{ start, end }` | A range of text or cells in `field` | 0.2.0 |
 | `point` | `{ x, y }` | A point in document units, on the object or the page | 0.2.0 |
 | `page` | `string` | The page, slide, sheet or artboard, by id | 0.2.0 |
-| `quote` | `string` | The text it is on, at most 500 UTF-16 code units | 0.2.0 |
+| `quote` | `string` | The text it is on, or the beginning of it: at most 500 UTF-16 code units | 0.2.0 |
 | `label` | `string` | A short name of the place, at most 500 UTF-16 code units | 0.2.0 |
 | `area` | `{ x, y, width, height }` | A rectangle in the units of `point` | 0.2.6 |
 | `time` | integer | A time in ticks (an agent's tools give seconds) | 0.2.6 |

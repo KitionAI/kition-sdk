@@ -5,6 +5,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A comment on more than 500 characters, or with a character that the comments part does not hold, no longer keeps all
+  comments of the document from being stored: its `quote` is the beginning of the text, and what else does not fit is
+  made to fit (`KitionComments::from_list`, `fitComments` and `fitCommentAnchor` in the page). A kit that finds a
+  comment's place by its `quote` takes one of 500 units for the beginning of it.
+- While others edit, a reply that was agreed before the only comment of its thread is deleted stays, and so does the
+  thread. It went with them.
 - The page of a comment's place reads as its tool id in an answer to an agent, also in a kit that chooses the ids of
   its pages itself. It read as the document's own id, which nothing else calls the page by.
 - A time in a value of several kinds (`variants` in a kit's schema) is in seconds to an agent, as every other time:
@@ -20,6 +26,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A host that brings no program of its kits compares and merges the drafts an agent left beside files with the program
   the person has: `KitManager::with_review_programs` finds it, for a review alone. Without one a draft's command is
   refused as `not_installed`, no longer as `unavailable`, so the host can say what to download.
+- `kition_kit::session::SavedState` says whether a document has unsaved changes, for every kit with a KDM state: what
+  the file holds, the bytes of a save under way, one that failed, an undo back to the file, a file read again.
 - `KitDocument::save_dropped` (`saveDropped` in the page) tells a kit once that the bytes of its last `save` did not
   reach the document's file: the write failed, or they were for a copy (a template, a draft, `model.save`). It does
   nothing unless the kit has it. `KitEngine.save()` is such a copy; what is written to the file comes from
@@ -103,10 +111,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   does not end in its time. An answer that is cut or not complete by then is an error (`kition_cli::run`, with the
   feature `program`).
 - A program that `kition` stops takes what it had started with it: behind an npm launcher the program itself went on.
+  Ctrl+C ends the agent's command that `kition agent` waits for too.
   A pipe in the place of a kit's lock, a kit's list of shared files, npm's settings or a local kit index is not waited
   for either (`kition_resources::open_plain`, `read_plain`).
-- Two `kition agent` at one agent take turns, and Cursor's file is changed anew when another program changed it
-  meanwhile: the later one put back what the first had changed.
+- Two `kition agent` at one agent take turns, and the later one says that it waits; Cursor's file is changed anew when
+  another program changed it meanwhile: the later one put back what the first had changed.
 - `kition resources clean` and Kition Desktop's clean-up wait for a kit that is being installed; they could remove the
   shared files that had just arrived for it. Deleting a kit on Desktop's page also removes what is left of one that
   has no program (`Shelf::remove`).

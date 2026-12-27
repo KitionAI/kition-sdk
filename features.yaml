@@ -2889,6 +2889,7 @@ features:
       - regressions/issue-unkept-data-asks-for-ever
       - regressions/issue-new-document-data-refused-for-good
       - regressions/issue-unkept-comments-reread
+      - regressions/issue-comment-on-a-long-passage
     since: "2026-12-18"
   - id: sdk.editor.comment-rights
     title: "One comment permission rule by the person's role (edit, comment, view), applied by the shared comment commands and offered alike by the panel, and mentions taken, checked and kept by comment.add, comment.reply and comment.edit (KitCommon CM-C12, CM-C13)"
@@ -3649,7 +3650,7 @@ features:
     priority: P1
     status: partial
     paths: [crates/kition-kit/src/comments.rs, crates/kition-kdm/src/comment.rs, crates/kition-kit/src/testing/comments.rs, crates/kition-headless/src/comments_ready.rs, crates/kition-kit-mock/src/comments/shared.rs, docs/platform/sets/common.md, tools/check-common.mjs]
-    cases: [sdk.kit.comments/one-way, sdk.kit.comments/contract, regressions/issue-comment-navigation, regressions/issue-undo-of-a-comment-took-the-replies, regressions/issue-deleting-a-thread-with-an-unread-reply]
+    cases: [sdk.kit.comments/one-way, sdk.kit.comments/contract, regressions/issue-comment-navigation, regressions/issue-undo-of-a-comment-took-the-replies, regressions/issue-deleting-a-thread-with-an-unread-reply, regressions/issue-reply-lost-with-the-last-comment]
     since: "2026-12-11"
 
   - id: sdk.kit.comment-quote

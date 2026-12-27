@@ -739,7 +739,9 @@ format page.
   another writer's with it: a thread somebody else wrote in since stays, with
   what they wrote ([undo across later
   changes](../undo-across-remote-edits.md)). A thread is gone with its last
-  comment, and no reader lists one that holds none. A kit whose file format keeps comments maps them onto these objects
+  comment, and no reader lists one that holds none; while others edit, the
+  deletion of that comment leaves the thread to a reply that was agreed first,
+  and the deletion of the whole thread does not. A kit whose file format keeps comments maps them onto these objects
   on import and back on export. An editor shows the threads others wrote as
   read-only history (a person may still add their own). `kition_kdm::comment`
   (`add_thread`, `reply`, `set_resolved`, `delete_comment`, `threads`
