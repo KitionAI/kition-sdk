@@ -204,18 +204,23 @@ check('the edit moves revision, sets dirty, and changes pixels', () => {
   assert(edited.some((value, index) => value !== full[index]), 'the render did not change')
 })
 check('save leaves the document dirty until markSaved, and reopens the same', () => {
-  doc.save()
+  const reopens = (bytes, which) => {
+    const reopened = Document.open(name, bytes)
+    const pixels = reopened.render(0, 0, 1, reopened.width, reopened.height)
+    reopened.free()
+    assert(pixels.length === edited.length && pixels.every((value, index) => value === edited[index]), `${which} reopened to different pixels`)
+  }
+  const first = doc.save()
   assert(doc.dirty, 'save marked the document saved; only markSaved may')
+  reopens(first, 'the saved bytes')
   // Engine contract E4, optional: the bytes did not reach the file.
   doc.saveDropped?.()
   assert(doc.dirty, 'saveDropped marked the document saved; only markSaved may')
-  const bytes = doc.save()
+  const again = doc.save()
+  assert(doc.dirty, 'the save after saveDropped marked the document saved; only markSaved may')
   doc.markSaved()
   assert(!doc.dirty, 'markSaved left the document dirty')
-  const reopened = Document.open(name, bytes)
-  const pixels = reopened.render(0, 0, 1, reopened.width, reopened.height)
-  reopened.free()
-  assert(pixels.length === edited.length && pixels.every((value, index) => value === edited[index]), 'the saved bytes reopened to different pixels')
+  reopens(again, 'the bytes saved after saveDropped')
 })
 check('a value under the hand is taken back alone, with nothing left to redo', () => {
   // Engine contract E14b, optional: without it a preview's next value cannot take the last one's place.

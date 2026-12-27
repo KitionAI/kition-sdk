@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-contract-check-both-saves
+feature: sdk.testing.contract
+intent: >-
+  The check of a kit's document saves twice, the first save as one that did not reach its file, and read
+  only the second again: a kit whose first save was damaged passed. Both are read again and compared. The
+  check of a file with a password printed what the kit said, the password with it when a kit repeated it,
+  and took any answer for a damaged file; it says in its own words what is wrong, and a damaged file has to
+  be told as one that does not read.
+layer: gate
+source: { kind: issue, from: "a review of the changes for the next release", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit, filter: both_saves_are_read_again_and_neither_is_the_file }
+  - cargo-test: { package: kition-kit, filter: an_encrypted_file_asks_for_its_password }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 900

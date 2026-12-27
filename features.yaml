@@ -2017,6 +2017,17 @@ features:
     cases:
       - sdk.embed.url/service
     since: "2026-11-16"
+  - id: sdk.testing.contract
+    title: Kits can test that a document opens, edits, saves and opens again as the engine contract says, a failed save and a file with a password included
+    dimension: [function, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kit/src/testing.rs
+      - tools/check-sdk.mjs
+    cases:
+      - regressions/issue-contract-check-both-saves
+    since: "2026-12-26"
   - id: sdk.testing.unknown-params
     title: Kits can test that commands refuse unknown parameters
     dimension: [ai, robustness]
