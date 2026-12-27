@@ -160,7 +160,6 @@ export function createEmbedServer(config: EmbedServerConfig) {
     const bearer = /^Bearer (\S+)$/.exec(request.headers.authorization ?? '')?.[1]
     const session = readSession(config.secret, bearer, now())
     if (!session) throw new Refusal(401, 'no session')
-    const writes = session.perms.edit || session.perms.comment
     if (request.method === 'GET' && path === '/v1/file') {
       const read = await callback(session, 'GET', '', null)
       if (!read.ok) throw new Refusal(read.status === 404 ? 404 : 502, `the integrator answered ${read.status}`)
@@ -175,9 +174,10 @@ export function createEmbedServer(config: EmbedServerConfig) {
       return json(response, 200, { version: head.headers.get(VERSION_HEADER) })
     }
     if (request.method === 'PUT' && (path === '/v1/file' || path === DATA_PATH)) {
-      if (!writes) throw new Refusal(403, 'this session is read-only')
-      const payload = await body(request, maxBytes)
       const data = path === DATA_PATH
+      // A person who may only comment saves the document data, where their comments are, never the file.
+      if (!session.perms.edit && !(data && session.perms.comment)) throw new Refusal(403, session.perms.comment ? 'this session may only comment' : 'this session is read-only')
+      const payload = await body(request, maxBytes)
       if (data && !splitDocumentData(payload)) throw new Refusal(400, 'the document data is the KDM state\'s length, the KDM state, then the comments part (JSON, `null`, or nothing)')
       const headers: Record<string, string> = {}
       for (const name of data ? ['if-match', 'if-none-match', FILE_STAMP_HEADER] : ['if-match']) {

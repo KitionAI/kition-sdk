@@ -91,6 +91,7 @@ async function keyPair() {
 
 const EDIT: OpenPerms = { edit: true, comment: true, download: true, share: false, export: true }
 const VIEW: OpenPerms = { edit: false, comment: false, download: false, share: false, export: false }
+const COMMENT: OpenPerms = { ...VIEW, comment: true }
 
 async function setUp() {
   const fake = await integrator()
@@ -209,6 +210,22 @@ describe('the embed server (URL embedding, L8)', () => {
     expect((await fetch(`${service.url}/v1/file`)).status).toBe(401)
     const tampered = config!.session.replace(/\.[^.]+$/, `.${Buffer.alloc(32).toString('base64url')}`)
     expect((await fetch(`${service.url}/v1/file`, { headers: { authorization: `Bearer ${tampered}` } })).status).toBe(401)
+  })
+
+  it('lets a person who may only comment save the document data, and refuses their write of the file', async () => {
+    const { open, token, service, fake } = await setUp()
+    const { config } = await open(await token({ perms: COMMENT }))
+    expect(config!.mode).toBe('comment')
+    const auth = { authorization: `Bearer ${config!.session}` }
+    const file = await fetch(`${service.url}/v1/file`, { method: 'PUT', headers: { ...auth, 'if-match': 'v1' }, body: 'not a comment' })
+    expect(file.status).toBe(403)
+    expect(fake.files.get('res-1')!.version).toBe(1)
+    expect(new TextDecoder().decode(fake.files.get('res-1')!.bytes)).toBe('hello')
+    expect(fake.seen.some((call) => call.method === 'PUT')).toBe(false)
+    const comments = new TextEncoder().encode('{"format":"kition-comments/1"}')
+    const saved = await fetch(`${service.url}/v1/document-data`, { method: 'PUT', headers: { ...auth, 'if-none-match': '*', 'x-kition-file-stamp': 'v1' }, body: documentDataBody(null, comments) })
+    expect(saved.status).toBe(200)
+    expect(splitDocumentData(fake.kdmStates.get('res-1')!.body)!.comments).toEqual(comments)
   })
 
   it('shows a viewer without the kit`s ribbon tabs when the page asks for toolbar=none, and refuses other values', async () => {

@@ -83,6 +83,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `FileWrite::Save` (`protects`). `Commits::replacing` and `Host::write_document` take `protects`: a host that keeps
   the file as it was does not keep it then. `ErrorReason` and the tools' `ErrorCode` have two more variants, for a
   password that is missing or wrong.
+- The embed server takes a file write only from a person whose link lets them edit. It also took one from a person who
+  may only comment: their editor never sends it, but a request made by hand replaced the file. They save the document
+  data, where their comments are, as before.
 - `kition agent add` run by a `kition` that Kition Desktop put in the Kition home (`desktop/bin/<version>/`) registers
   the path beside the versions, `desktop/bin/kition`, so the agent still starts `kition` when Kition Desktop brings
   another one.

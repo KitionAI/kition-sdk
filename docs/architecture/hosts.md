@@ -26,7 +26,7 @@ the [host contract](../platform/kits/host.md).
 | `kition mcp` | native executables, or the gateway's when it relays | the workspace folder | `.kition/data/<fileId>/` (comments part on save, drafts) | as `kition serve`; none on the agent connection | one agent per connection | [agent.md](../sdk/agent.md) |
 | A script with `@kition/sdk/script/node` | WebAssembly in Node (`openKitPackage`), or `kition serve` (`openHeadless`) | the script's own bytes, or the workspace folder | none in process | none in process | one script | [script.md](../sdk/script.md) |
 | The development host | WebAssembly in the kit's iframe | an in-memory workspace in the page | in memory, for the page load, when asked | files, links, assets, host actions, identity; some always on, others when a test or query asks | one person; others played by tests | [levels.md](../platform/kits/levels.md), [kit editors](../platform/kits/ui.md) |
-| Kition Desktop | WebAssembly in a Web Worker | the workspace folder | `.kition/data/<fileId>/`, its own implementation | printing and other host actions; no sharing, no version history (as this repository's pages state) | one person | [host-actions.md](../platform/sets/host-actions.md) |
+| Kition Desktop | WebAssembly in a Web Worker | the workspace folder | `.kition/data/<fileId>/`, in the SDK's store (`kition-document-store`) | printing and other host actions; no sharing, no version history (as this repository's pages state) | one person | [host-actions.md](../platform/sets/host-actions.md) |
 
 "Services" are the Kit UI protocol capabilities the host's code offers in `ui/initialize`, or the
 `hostServices` it lists in the Kit Process Protocol's `kit.initialize`. Every browser host builds
@@ -220,7 +220,7 @@ also read in Desktop's own code.
   Worker (H1).
 - Files are a workspace folder; the file id is the workspace index's
   ([document-data standard](../standards/document-data.md) D17). Document data is the same
-  `.kition/data/<fileId>/` layout, written by its own implementation, and attachments are in
+  `.kition/data/<fileId>/` layout, written by the SDK's `kition-document-store`, and attachments are in
   `.kition/objects/` ([KDM](../sdk/kdm.md)). While it holds the store's writer lock, `kition mcp`
   and `kition serve` do not write the comments part, and their saves say so in `warnings`
   ([on a workspace folder](../sdk/document-data.md#on-a-workspace-folder)).

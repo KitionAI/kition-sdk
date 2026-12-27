@@ -2023,6 +2023,7 @@ features:
       - packages/embed/src/mount.ts
     cases:
       - sdk.embed.url/service
+      - regressions/issue-embed-comment-writes-file
     since: "2026-11-16"
   - id: sdk.testing.contract
     title: Kits can test that a document opens, edits, saves and opens again as the engine contract says, a failed save and a file with a password included

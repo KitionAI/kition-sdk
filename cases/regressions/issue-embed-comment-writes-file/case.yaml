@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-embed-comment-writes-file
+feature: sdk.embed.url
+intent: >-
+  A person whose link lets them comment and not edit saves the document data, where their comments
+  are, and the embed server refuses their write of the file before it calls the integrator.
+layer: gate
+dimension: security
+source:
+  kind: issue
+  from: the embed server took a file write from a session that may only comment (review of 2026-12-26)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/embed-server/test/service.test.ts, -t, may only comment]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [security]
+since: "2026-12-26"
+timeout_s: 60
