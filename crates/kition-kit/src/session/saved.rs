@@ -111,8 +111,10 @@ impl SavedState {
     /// it comes, they may yet be written over what the file holds.
     pub fn took_in(&mut self, state: &KdmState, same: bool) {
         let given = self.given.take().or_else(|| self.given_before.take());
+        let superseded = self.superseded.take();
         *self = if same { Self::opened(state) } else { Self::new_document() };
         self.given_before.replace(given);
+        self.superseded.set(superseded);
         if same {
             self.unsaved = !self.known();
         }
@@ -305,6 +307,21 @@ mod tests {
         doc.saved.gave(&doc.state);
         doc.saved.dropped();
         assert!(doc.saved.unsaved());
+        doc.saved.gave(&doc.state);
+        doc.saved.saved(&doc.state);
+        assert!(!doc.saved.unsaved());
+    }
+
+    /// The same of a save another one followed before the file was read again.
+    #[test]
+    fn a_save_another_followed_may_still_come_after_the_file_was_read_again() {
+        let mut doc = Doc::new();
+        doc.title("a");
+        doc.saved.gave(&doc.state);
+        doc.undo();
+        doc.saved.gave(&doc.state);
+        doc.saved.took_in(&doc.state, true);
+        assert!(doc.saved.unsaved(), "`a` may be written yet");
         doc.saved.gave(&doc.state);
         doc.saved.saved(&doc.state);
         assert!(!doc.saved.unsaved());

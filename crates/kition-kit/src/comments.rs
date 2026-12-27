@@ -568,8 +568,8 @@ fn author(params: &Value, caller: &Caller) -> Result<String> {
 }
 
 /// Whether `text` is a time as comments keep it, `YYYY-MM-DDTHH:MM:SS` with optional fractions and
-/// `Z` (ISO 8601 UTC).
-fn is_time(text: &str) -> bool {
+/// `Z` (ISO 8601 UTC). A kit with comment commands of its own asks it too.
+pub fn is_time(text: &str) -> bool {
     let bytes = text.as_bytes();
     let digits = |range: std::ops::Range<usize>| bytes.get(range).is_some_and(|part| part.iter().all(u8::is_ascii_digit));
     let at = |index: usize, byte: u8| bytes.get(index) == Some(&byte);
