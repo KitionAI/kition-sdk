@@ -12,5 +12,5 @@ input: []
 steps:
   - cargo-test: { package: kition-kits, filter: inspect_continuations_respect_the_requested_end }
 expected:
-  - { actual: "out:exit", compare: exit, value: 0 }
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
 since: "2026-12-26"

@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-append-after-abridged-edit
+feature: sdk.agent.premise-guard
+intent: >-
+  A step that states no premise and changes content an earlier step of the run edited is refused even
+  where the premise plan tells both edits in the same words: the order of members that have no ids of
+  their own, an object named by its type alone, a text told without its marks. A step that only
+  appends still runs.
+layer: gate
+source: { kind: probe, from: "a reorder after an edit of the same root read as the earlier edit alone", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: an_edit_that_does_not_say_the_whole_value }
+  - cargo-test: { package: kition-kits, test: premise_guard, filter: an_append_after_an_edit_of_the_same_object }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"
