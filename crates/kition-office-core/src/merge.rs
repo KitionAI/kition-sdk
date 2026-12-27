@@ -1176,6 +1176,8 @@ struct Merge<'a> {
     needs: BTreeSet<&'a str>,
     /// How much may still be written again of what only the file knows.
     room: usize,
+    /// Where the file has the signs the kit reads as others that a paragraph has got already.
+    given: HashSet<usize>,
     odd: Option<Odd>,
     depth: usize,
 }
@@ -1215,8 +1217,8 @@ impl<'a> Merge<'a> {
         // Far below where the numbers end: some programs give them at random.
         let mark = numbers.into_iter().filter(|id| *id < 1 << 30).max().unwrap_or(0);
         let room = MAX_COPIES.0 + MAX_COPIES.1 * (file.text.len() + now.text.len());
-        let (new, needs) = (BTreeMap::new(), BTreeSet::new());
-        Ok(Merge { grammar, file, base, now, literal, spaces, gone, ids, used, ranges, marks, mark, new, needs, room, odd: None, depth: 0 })
+        let (new, needs, given) = (BTreeMap::new(), BTreeSet::new(), HashSet::new());
+        Ok(Merge { grammar, file, base, now, literal, spaces, gone, ids, used, ranges, marks, mark, new, needs, room, given, odd: None, depth: 0 })
     }
 
     /// The whole part.
@@ -1516,9 +1518,9 @@ impl<'a> Merge<'a> {
 
     /// Whether what is `inside` a paragraph now has the words of `now`: all of them where the file and
     /// the kit's reading of it have the same, else no more or fewer than those two are apart by. A sign
-    /// that the kit wrote as another, and that is as it was, is the file's again. What has paragraphs in
-    /// it was looked at in each.
-    fn settled(&self, file: &Tag<'a>, base: &Tag<'a>, now: &Tag<'a>, inside: &mut String) -> bool {
+    /// that the kit wrote as another, and that is as it was, is the file's again, in one paragraph. What
+    /// has paragraphs in it was looked at in each.
+    fn settled(&mut self, file: &Tag<'a>, base: &Tag<'a>, now: &Tag<'a>, inside: &mut String) -> bool {
         /// The words, and where the signs among them begin. `None` where one of them is an end.
         fn words(side: &Side<'_>, from: usize, to: usize) -> Option<(Vec<u32>, HashMap<usize, usize>)> {
             let (mut words, mut signs, mut parted) = (Vec::new(), HashMap::new(), false);
@@ -1580,25 +1582,28 @@ impl<'a> Merge<'a> {
             found
         };
         let mut back: Vec<(usize, &str)> = own.iter().filter(|(_, at)| !like(inside, **at)).filter_map(|(y, at)| Some((*at, sign(y)?))).collect();
-        // No more of them than the file has: one of those may be there already, beside one that is new.
-        let mut left: HashMap<&str, isize> = HashMap::new();
-        for at in there.values().filter(|at| like(self.file.text, **at)) {
-            *left.entry(whole(&self.file, *at, file)).or_default() += 1;
+        // No more of them than the file has, less those another paragraph got: one of those may be there
+        // already, beside one that is new.
+        let mut left: HashMap<&str, Vec<usize>> = HashMap::new();
+        for at in there.values().filter(|at| like(self.file.text, **at) && !self.given.contains(at)) {
+            left.entry(whole(&self.file, *at, file)).or_default().push(*at);
         }
+        let mut given = Vec::new();
+        let mut take = |sign: &str| left.get_mut(sign).and_then(Vec::pop).map(|at| given.push(at)).is_some();
         let here: &str = inside;
-        let kept = own.values().filter(|at| like(here, **at)).map(|at| &here[*at..end_of(here, *at, here.len())]);
-        kept.for_each(|sign| *left.entry(sign).or_default() -= 1);
+        let kept = own.iter().filter(|(_, at)| like(here, **at));
+        let gone = kept.filter(|(_, at)| !take(&here[**at..end_of(here, **at, here.len())]));
+        let gone: Vec<(usize, &str)> = gone.filter_map(|(y, at)| Some((*at, whole(&self.now, *after.get(y)?, now)))).collect();
         back.sort_unstable();
-        back.retain(|(_, sign)| {
-            let left = left.entry(*sign).or_default();
-            *left -= 1;
-            *left >= 0
-        });
+        back.retain(|(_, sign)| take(sign));
+        back.extend(gone);
+        back.sort_unstable();
         // From the last on, so that the places of the others hold.
         for (at, sign) in back.into_iter().rev() {
             let end = end_of(inside, at, inside.len());
             inside.replace_range(at..end, sign);
         }
+        self.given.extend(given);
         true
     }
 
@@ -2237,15 +2242,16 @@ impl<'a> Merge<'a> {
         let begins = out.len();
         self.piece(source.copied(), base, now, out);
         if let Some(source) = source.filter(|_| self.odd.is_none() && self.grammar.likes) {
-            let piece = self.signed(source, out[begins..].to_owned());
+            let piece = self.signed(source, was, out[begins..].to_owned());
             out.truncate(begins);
             out.push_str(&piece);
         }
     }
 
     /// The text of a piece of the file's `source` with its own signs for those the kit reads as others,
-    /// where the piece is in it word by word.
-    fn signed(&self, source: &Tag<'a>, mut piece: String) -> String {
+    /// where the piece is in it word by word and the sign is as the kit wrote it in `was`. Each of the
+    /// file's is in one piece: another like it is a new one.
+    fn signed(&mut self, source: &Tag<'a>, was: &[Tag<'a>], mut piece: String) -> String {
         let read = |side: &Side<'_>, from: usize, to: usize| {
             let (mut words, mut signs) = (Vec::new(), Vec::new());
             side.each(from, to, &mut |word, among| match among {
@@ -2269,16 +2275,35 @@ impl<'a> Merge<'a> {
             return piece;
         }
         let places: Vec<usize> = theirs.windows(words.len()).enumerate().filter(|(_, own)| *own == words).map(|(at, _)| at).collect();
-        let whole = |at: usize| &self.file.text[at..end_of(self.file.text, at, source.end)];
-        for (nth, at) in signs.into_iter().rev().filter(|(_, at)| !self.likes(&piece, *at)).collect::<Vec<_>>() {
-            let mut own = places.iter().map(|place| there.iter().find(|(word, _)| *word == place + nth).map(|(_, at)| *at));
-            let Some(Some(first)) = own.next().filter(|first| first.is_some_and(like)) else { continue };
-            // Where the words are there twice, both have to say the same.
-            if own.all(|other| other.is_some_and(|other| whole(other) == whole(first))) {
-                let end = end_of(&piece, at, piece.len());
-                piece.replace_range(at..end, whole(first));
+        // How the kit wrote each of the file's.
+        let mut written: HashMap<usize, &str> = HashMap::new();
+        for base in was {
+            let (words, signs) = read(&self.base, base.start, base.end);
+            let [front, back] = both_ways(&words, &theirs);
+            for (word, _) in &there {
+                let own = front.get(word).filter(|own| Some(*own) == back.get(word));
+                if let Some((_, at)) = own.and_then(|own| signs.iter().find(|(word, _)| word == own)) {
+                    written.entry(*word).or_insert(&self.base.text[*at..end_of(self.base.text, *at, base.end)]);
+                }
             }
         }
+        let whole = |at: usize| &self.file.text[at..end_of(self.file.text, at, source.end)];
+        let mut given = Vec::new();
+        for (nth, at) in signs.into_iter().rev().filter(|(_, at)| !self.likes(&piece, *at)).collect::<Vec<_>>() {
+            let sign = at..end_of(&piece, at, piece.len());
+            let own = |place: &usize| {
+                let (word, at) = there.iter().find(|(word, _)| *word == place + nth)?;
+                (like(*at) && written.get(word) == Some(&&piece[sign.clone()])).then_some(*at)
+            };
+            let Some(own) = places.iter().map(own).collect::<Option<Vec<_>>>() else { continue };
+            // Where the words are there twice, both have to say the same.
+            let same = own.iter().all(|at| own.first().is_some_and(|first| whole(*at) == whole(*first)));
+            if let Some(at) = own.into_iter().filter(|_| same).find(|at| !self.given.contains(at) && !given.contains(at)) {
+                piece.replace_range(sign, whole(at));
+                given.push(at);
+            }
+        }
+        self.given.extend(given);
         piece
     }
 
