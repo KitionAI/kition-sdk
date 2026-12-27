@@ -9,6 +9,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   comments of the document from being stored: its `quote` is the beginning of the text, and what else does not fit is
   made to fit (`KitionComments::from_list`, `fitComments` and `fitCommentAnchor` in the page). A kit that finds a
   comment's place by its `quote` takes one of 500 units for the beginning of it.
+- A reply or an edit of a comment that is refused, because somebody else has the thread or it is gone, gives its text back
+  to the field, with the next `@kition/tessera`. The text was gone.
 - While others edit, a reply that was agreed before the only comment of its thread is deleted stays, and so does the
   thread. It went with them.
 - The page of a comment's place reads as its tool id in an answer to an agent, also in a kit that chooses the ids of

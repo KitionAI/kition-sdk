@@ -645,6 +645,22 @@ describe('mentions in comments (CM-C11, people.mention, people.notify)', () => {
     expect(services(fake, 'people.notify').slice(1)).toEqual([{ people: ['u:bo'], message: '@Bo again', anchor: { ids: ['shape-1'], label: 'Slide 2' } }])
   })
 
+  it('says whether a reply and an edit were written, so that their field gives the text back when not', async () => {
+    const list = [{ id: 't1', anchor: { page: 's1' }, resolved: false, comments: [{ id: 'c1', author: 'user:me', body: 'First', created: '2026-12-01T09:15:00Z' }] }]
+    const fake = await opened({ commands: declaring, list })
+    const answers: unknown[] = []
+    const send = (call: () => unknown) => act(async () => void answers.push(await call()))
+    for (const reason of ['failed', 'cancelled']) {
+      fake.run.mockRejectedValueOnce({ data: { reason } })
+      await send(() => panel().onReply!('t1', 'Lost?'))
+      fake.run.mockRejectedValueOnce({ data: { reason } })
+      await send(() => thread().onEdit!('c1', 'Lost too?'))
+    }
+    await send(() => panel().onReply!('t1', 'Written'))
+    await send(() => panel().onEdit!('t1', 'c1', 'Written too'))
+    expect(answers).toEqual([false, false, false, false, true, true])
+  })
+
   it('notifies only after the comment is posted, only the people an edit adds, at most 256 with 2,000 characters, and never fails the comment', async () => {
     const list = [{ id: 't1', anchor: { page: 's1' }, resolved: false, comments: [{ id: 'c1', author: 'user:me', body: '@Bo', created: '2026-12-01T09:15:00Z', mentions: MENTIONS }] }]
     const fake = await opened({ commands: declaring, services: ['people.notify'], list })

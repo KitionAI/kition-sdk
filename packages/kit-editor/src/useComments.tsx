@@ -257,8 +257,8 @@ export type CommentsController = {
   /** The `mentions` the text records (CM-C11) go with it, and the people they name are told. */
   /** `suggestion`: the text the commented text should become (`comment.add`'s `suggest`). */
   add: (body: string, anchor?: CommentAnchor, mentions?: readonly CommentMention[], suggestion?: string) => Promise<void>
-  reply: (thread: string, body: string, mentions?: readonly CommentMention[], suggestion?: string) => Promise<void>
-  edit: (thread: string, comment: string, body: string, mentions?: readonly CommentMention[]) => Promise<void>
+  reply: (thread: string, body: string, mentions?: readonly CommentMention[], suggestion?: string) => Promise<boolean>
+  edit: (thread: string, comment: string, body: string, mentions?: readonly CommentMention[]) => Promise<boolean>
   resolve: (thread: string, resolved: boolean) => Promise<void>
   remove: (thread: string, comment?: string) => Promise<void>
   move: (thread: string, anchor: CommentAnchor) => Promise<void>
@@ -770,10 +770,13 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
   // comment's for an edit, the comment's or the thread's for a delete. A kit that has not moved to
   // them yet takes the thread's `id` and the comment's `comment`.
   const shared = session.sharedComments === true
+  // A reply and an edit answer whether they were written: the field gives the text back when not.
   const reply = useCallback(
     async (thread: string, body: string, mentions?: readonly CommentMention[], suggestion?: string) => {
       setReplying(null)
-      if (await run('comment.reply', { id: thread, body, ...suggested('comment.reply', suggestion) }, mentions)) await notify(mentions, body, threadsNow.current.find((item) => item.id === thread)?.anchor)
+      const written = await run('comment.reply', { id: thread, body, ...suggested('comment.reply', suggestion) }, mentions)
+      if (written) await notify(mentions, body, threadsNow.current.find((item) => item.id === thread)?.anchor)
+      return written
     },
     [notify, run, suggested],
   )
@@ -782,9 +785,9 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
       // Only the people the edit adds are told; the comment's earlier mentions were told when it was posted.
       const before = threadsNow.current.find((item) => item.id === thread)?.comments.find((item) => item.id === comment) as { mentions?: readonly CommentMention[] } | undefined
       const known = new Set((before?.mentions ?? []).map((mention) => mention.person))
-      if (await run('comment.edit', shared ? { id: comment, body } : { id: thread, comment, body }, mentions, true)) {
-        await notify(mentions?.filter((mention) => !known.has(mention.person)), body, threadsNow.current.find((item) => item.id === thread)?.anchor)
-      }
+      const written = await run('comment.edit', shared ? { id: comment, body } : { id: thread, comment, body }, mentions, true)
+      if (written) await notify(mentions?.filter((mention) => !known.has(mention.person)), body, threadsNow.current.find((item) => item.id === thread)?.anchor)
+      return written
     },
     [notify, run, shared],
   )
@@ -881,10 +884,11 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
         keyboardBack()
       },
       onReply: (thread, body, mentions, suggestion) => {
-        void reply(thread, body, mentions, suggestion)
+        const written = reply(thread, body, mentions, suggestion)
         keyboardBack()
+        return written
       },
-      ...(editor.byId.has('comment.edit') ? { onEdit: (thread: string, comment: string, body: string, mentions?: readonly CommentMention[]) => void edit(thread, comment, body, mentions) } : {}),
+      ...(editor.byId.has('comment.edit') ? { onEdit: (thread: string, comment: string, body: string, mentions?: readonly CommentMention[]) => edit(thread, comment, body, mentions) } : {}),
       onDelete: (thread, comment) => void remove(thread, comment),
       onResolve: (thread, resolved) => void resolve(thread, resolved),
       isOrphaned: orphaned,
@@ -905,10 +909,11 @@ export function useComments(options: CommentsOptions = {}, frame: CommentsFrame 
         selected: selected === id,
         autoFocus: true,
         onReply: (body, mentions, suggestion) => {
-          void reply(id, body, mentions, suggestion)
+          const written = reply(id, body, mentions, suggestion)
           keyboardBack()
+          return written
         },
-        ...(editor.byId.has('comment.edit') ? { onEdit: (comment: string, body: string, mentions?: readonly CommentMention[]) => void edit(id, comment, body, mentions) } : {}),
+        ...(editor.byId.has('comment.edit') ? { onEdit: (comment: string, body: string, mentions?: readonly CommentMention[]) => edit(id, comment, body, mentions) } : {}),
         onDelete: (comment) => void remove(id, comment),
         onResolve: (resolved) => void resolve(id, resolved),
         onClose: () => {
