@@ -84,7 +84,8 @@ pub fn spec(name: &str) -> Option<Vec<String>> {
     })
 }
 
-/// Generate (once) and return the path of a fixture; `None` if generation failed (encoder missing).
+/// Generate (once) and return the path of a fixture; `None` after printing `SKIPPED` when ffmpeg does not
+/// make it, which is a failure with `KITION_MEDIA_REQUIRE_ORACLES=1`.
 pub fn fixture(ffmpeg: &Path, name: &str) -> Option<PathBuf> {
     let dir = fixture_dir();
     let out = dir.join(name);
@@ -113,7 +114,7 @@ pub fn fixture(ffmpeg: &Path, name: &str) -> Option<PathBuf> {
     };
     if !ok {
         let _ = std::fs::remove_file(&tmp);
-        eprintln!("could not generate {name} (encoder unavailable?); skipping");
+        kition_media_testkit::skip(name, "ffmpeg did not make it (what it said is above)");
         return None;
     }
     std::fs::rename(&tmp, &out).unwrap(); // atomic: concurrent generators race harmlessly
