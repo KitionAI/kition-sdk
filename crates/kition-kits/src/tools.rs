@@ -5131,6 +5131,59 @@ fn refuse_create_size(kit: &KitDefinition, input: &Value) -> Result<(), KitToolE
     Err(KitToolError::invalid(format!("{}'s new documents have no size of their own: leave `size` out. Nothing was created.", kit.name)))
 }
 
+/// Why no document was made at `path` from `from`. A refusal of what `from` makes
+/// (`template_unsupported`) is told in the call's own words (agent interface R11): the kit names the
+/// file it was to write, which is another than `path` when that name was taken, and not what the call
+/// may give instead.
+fn refuse_from(kit: &KitDefinition, path: &str, from: &str, error: KitError) -> KitToolError {
+    let unsupported = matches!(&error, KitError::Kit { reason: Some(ErrorReason::TemplateUnsupported), .. });
+    let refused = KitToolError::from(error);
+    if !unsupported {
+        return refused;
+    }
+    let extension_of = |name: &str| name.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
+    let listed = |extensions: &[String]| extensions.iter().map(|extension| format!(".{extension}")).collect::<Vec<_>>().join(", ");
+    let formats = template_formats(kit);
+    let wanted = extension_of(path);
+    let source = extension_of(from);
+    let made = formats.iter().find(|(own, _)| own.contains(&source)).map(|(_, written)| written).filter(|written| !written.contains(&wanted));
+    let created: Vec<String> = made.into_iter().flatten().filter(|written| kit.creates.iter().any(|(known, _)| known == written)).cloned().collect();
+    let sources: Vec<String> = formats.iter().filter(|(_, written)| written.contains(&wanted)).flat_map(|(own, _)| own.clone()).collect();
+    let (path, from) = (json!(path), json!(from));
+    let mut said = match made {
+        None => format!("`from` is {from}: {}.", refused.message.trim_end_matches('.')),
+        Some(written) if created.is_empty() => format!(
+            "`path` is {path}: a new document made from {from} is a {} file, which {} does not make.",
+            listed(written),
+            tool_name(kit, Action::Create)
+        ),
+        Some(_) => {
+            format!("`path` is {path}: a new document made from {from} is a {0} file. Give a `path` that ends in {0}.", listed(&created))
+        }
+    };
+    if !sources.is_empty() && !sources.contains(&source) {
+        said.push_str(&format!(" For a .{wanted} file, give `from` one of these: {}.", listed(&sources)));
+    }
+    said.push_str(" Nothing was created.");
+    KitToolError { message: said, ..refused }
+}
+
+/// The kit's manifest formats as a new document is made from them: a format's own extensions, and
+/// those of the format the document is written in (`instantiatesAs`, else the same).
+fn template_formats(kit: &KitDefinition) -> Vec<(Vec<String>, Vec<String>)> {
+    let manifest: Value = serde_json::from_str(kit.manifest).unwrap_or_default();
+    let extensions =
+        |format: &Value| format["extensions"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_ascii_lowercase).collect();
+    let formats = manifest["formats"].as_array().cloned().unwrap_or_default();
+    formats
+        .iter()
+        .map(|format| {
+            let written = format["instantiatesAs"].as_str().and_then(|id| formats.iter().find(|other| other["id"] == id)).unwrap_or(format);
+            (extensions(format), extensions(written))
+        })
+        .collect()
+}
+
 /// `<prefix>_create`: a new file through the kit (KHP A41); the result lists it (A30).
 async fn create(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -> KitToolResult {
     let path = kit_path(input, kit)?;
@@ -5176,7 +5229,7 @@ async fn create(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -
         options.insert("source".into(), source.clone());
     }
     let view = match from {
-        Some(template) => kits.create_from(Caller::Agent, kit, &path, template).await?,
+        Some(from) => kits.create_from(Caller::Agent, kit, &path, from).await.map_err(|error| refuse_from(kit, &path, from, error))?,
         None => kits.create_at(Caller::Agent, &path, options).await?,
     };
     let written = view.path.clone().unwrap_or(path);

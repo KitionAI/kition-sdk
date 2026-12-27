@@ -241,9 +241,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `resources/` the kits share. They told an integrator to unpack the npm package, which has none.
 - Following the `more` hints on a long page now stops at the end of that page. A later
   hint used to extend the request to the end of the document.
-- `template.instantiate`, and so `<prefix>_create` with `from`, refuses with `template_unsupported` a new file
-  named as another of the kit's formats than the one it is written in, and writes nothing. It wrote the source's
-  bytes under that name: an OpenDocument package as `.xlsx`, HTML text as `.docx`.
+- `template.instantiate` refuses with `template_unsupported` a new file named as another of the kit's formats than
+  the one it is written in, and writes nothing. It wrote the source's bytes under that name: an OpenDocument package
+  as `.xlsx`, HTML text as `.docx`. `<prefix>_create` with `from` answers this as `unsupported`, with the `path` and
+  the `from` it was given and what to give instead.
 - `<prefix>_export` passes on the `warnings` a kit's export command answers, what the file does not hold, in the
   answer and its text. Only `note` was passed on, so a Lottie export from Kition Motion dropped an expression
   without a word.
