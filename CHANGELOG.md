@@ -5,6 +5,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.2026122801
+
 - `<prefix>_commands` finds in a document open in its editor what it finds in the closed file: several ids, phrases
   between commas, and the closest by spelling. It found only a command with every word of the query. A host that has no
   `<prefix>_create` is no longer told to use it.
