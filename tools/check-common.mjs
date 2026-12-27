@@ -294,7 +294,8 @@ function parameterNames(command) {
 
 /**
  * Loads a built engine (a wasm-pack folder, or a ts-worker module) and answers its commands:
- * `{ commands, agentCommands }`, the second null for an engine without an agent face of its own.
+ * `{ commands, agentCommands, agentError }`, the second null for an engine without an agent face of
+ * its own, and for one whose agent face fails, with why in the third.
  */
 export async function engineCommands(dir, manifest) {
   const { module, class: className, runtime } = manifest.engine ?? {}
@@ -308,7 +309,13 @@ export async function engineCommands(dir, manifest) {
   const size = manifest.creates?.[0]?.size ?? {}
   const doc = Document.create('Untitled', size.width ?? 612, size.height ?? 792)
   try {
-    return { commands: JSON.parse(doc.commands()), agentCommands: typeof doc.agentCommands === 'function' ? JSON.parse(doc.agentCommands()) : null }
+    const commands = JSON.parse(doc.commands())
+    // The rules of the editor's list are checked also when the agent's does not load.
+    try {
+      return { commands, agentCommands: typeof doc.agentCommands === 'function' ? JSON.parse(doc.agentCommands()) : null, agentError: null }
+    } catch (error) {
+      return { commands, agentCommands: null, agentError: error instanceof Error ? error.message : String(error) }
+    }
   } finally {
     doc.free?.()
   }
@@ -529,7 +536,7 @@ export async function checkCommon(repo, options = {}) {
   let commands = null
   let agentCommands = null
   let source = 'none'
-  /** Why an engine that is there gave no commands. */
+  /** Why an engine that is there gave no commands, or none for an agent. */
   let broken = null
   if (options.commands) {
     const read = JSON.parse(fs.readFileSync(options.commands, 'utf8'))
@@ -540,7 +547,11 @@ export async function checkCommon(repo, options = {}) {
     const candidates = options.module ? [options.module] : [path.join(repo, 'web', 'public', 'engine'), path.join(repo, 'web', 'dist', 'engine')]
     for (const dir of candidates) {
       try {
-        ;({ commands, agentCommands } = (await engineCommands(path.resolve(dir), manifest)) ?? { commands: null, agentCommands: null })
+        const engine = await engineCommands(path.resolve(dir), manifest)
+        commands = engine?.commands ?? null
+        agentCommands = engine?.agentCommands ?? null
+        if (engine) broken = engine.agentError && `the engine in ${path.relative(repo, path.resolve(dir))} does not list an agent's commands: ${engine.agentError}`
+        if (engine?.agentError) note('engine', 'unchecked', broken)
       } catch (error) {
         broken = `the engine in ${path.relative(repo, path.resolve(dir))} did not load: ${error instanceof Error ? error.message : String(error)}`
         note('engine', 'unchecked', broken)
@@ -604,10 +615,10 @@ export async function checkCommon(repo, options = {}) {
   const kit = String(manifest.id).replace(/^kit\./, '')
   const kept = Boolean(manifest.collaboration?.comments)
   const comments = kept || [commands, agentCommands].some((listed) => (listed ?? []).some((command) => Object.hasOwn(COMMENT_COMMANDS, command.id)))
-  if (!commands) {
+  if (!commands || broken) {
     // An engine that is there and does not answer what an agent may do is no reason to pass: it was
-    // given, or the kit says it keeps comments.
-    if (broken && (options.module || kept)) note('CM-C2a', COMMENT_TODO.includes(kit) ? 'warn' : 'fail', broken)
+    // given, or the kit has comments.
+    if (broken && (options.module || comments)) note('CM-C2a', COMMENT_TODO.includes(kit) ? 'warn' : 'fail', broken)
     else note('CM-C2a', 'unchecked', broken ?? 'no command list')
   } else if (!comments) note('CM-C2a', 'n/a')
   else {
@@ -782,6 +793,7 @@ export async function checkPublished({ kits, modules = MODULES } = {}) {
       const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'kit.json'), 'utf8'))
       const engine = await engineCommands(path.join(dir, 'engine'), manifest)
       if (!engine) throw new Error('the package has no engine')
+      if (engine.agentError) throw new Error(`the engine does not list an agent's commands: ${engine.agentError}`)
       const verdict = commentVerdict(kit, agentCatalogue(engine.agentCommands ?? engine.commands, manifest), { published: true })
       reports.push({ kit, source: kits ? dir : `${source.name}@${source.version}`, ...verdict })
     } catch (error) {

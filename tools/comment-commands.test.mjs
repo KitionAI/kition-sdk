@@ -239,19 +239,33 @@ describe('check-common --repo (CM-C2a)', () => {
     const dir = repository(right(), { manifest: ENGINE })
     engine(dir, right(), `return ${JSON.stringify(JSON.stringify(right()))}`)
     expect(await rule(dir, {})).toMatchObject({ status: 'pass' })
-    const broken = (manifest) => {
-      const repo = repository(right(), { manifest: { ...ENGINE, ...manifest } })
-      engine(repo, right(), "throw new Error('no agent face')")
+    const broken = (manifest, commands = right()) => {
+      const repo = repository(commands, { manifest: { ...ENGINE, ...manifest } })
+      engine(repo, commands, "throw new Error('no agent face')")
       return repo
     }
     const kept = { collaboration: { comments: { home: ['.sample'] } } }
-    const failure = { status: 'fail', messages: ['the engine in web/public/engine did not load: no agent face'] }
+    const failure = { status: 'fail', messages: ["the engine in web/public/engine does not list an agent's commands: no agent face"] }
     expect(await rule(broken(kept), {})).toMatchObject(failure)
     const given = broken({})
     expect(await rule(given, { module: path.join(given, 'web/public/engine') })).toMatchObject(failure)
     expect((await rule(broken({ ...kept, id: `kit.${COMMENT_TODO[0]}` }), {})).status).toBe('warn')
-    // A kit that says nothing of comments is not known to have any.
-    expect((await rule(broken({}), {})).status).toBe('unchecked')
+    // The editor's list has them, or the kit keeps them without a command; one with neither is not
+    // known to have any.
+    expect(await rule(broken({}), {})).toMatchObject(failure)
+    expect(await rule(broken(kept, []), {})).toMatchObject(failure)
+    expect((await rule(broken({}, []), {})).status).toBe('unchecked')
+    // The rules of the editor's own list are checked all the same.
+    const half = broken({}, right().filter((command) => command.id === 'comment.add'))
+    const { rules } = await checkCommon(half, {})
+    expect(rules.find((entry) => entry.rule === 'CM-C2')).toMatchObject({ status: 'fail' })
+    // A build that does not load says nothing against the next one, which does.
+    const rebuilt = repository(right(), { manifest: { ...ENGINE, ...kept } })
+    engine(rebuilt, right(), `return ${JSON.stringify(JSON.stringify(right()))}`)
+    fs.renameSync(path.join(rebuilt, 'web/public'), path.join(rebuilt, 'web/dist'))
+    engine(rebuilt, right(), '')
+    fs.writeFileSync(path.join(rebuilt, 'web/public/engine/engine.js'), "throw new Error('half a build')\n")
+    expect((await rule(rebuilt, {})).status).toBe('pass')
     // Without an engine there is nothing to read yet.
     expect((await rule(repository(right(), { manifest: ENGINE }), {})).status).toBe('unchecked')
   })
