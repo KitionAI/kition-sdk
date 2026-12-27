@@ -7,15 +7,19 @@
 //! programs and the person's home folder come from the environment (`PATH`, `HOME`, `USERPROFILE`
 //! on Windows), so tests run against stand-ins and a home of their own.
 //!
-//! Two `kition agent` take turns at one agent, and Cursor's file is read again just before it is replaced:
-//! what another program put in it meanwhile stays.
+//! Two `kition agent` take turns at one agent, whichever Kition home each has, and Cursor's file is read
+//! again just before it is replaced: what another program put in it meanwhile stays. A registration that
+//! Claude Code's command has to take out before it takes the new one is kept beside its file until then
+//! ([`Taken`]).
 
+use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use kition_cli::home::{Home, read_small};
 use kition_cli::index::short_name;
@@ -171,9 +175,8 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     #[cfg(unix)]
     end_with_what_it_runs();
-    let wait = &mut || eprintln!("kition: another kition is changing what {} has registered: waiting for it", agent.title());
-    let _turn = match Home::from_env().and_then(|home| home.turn_at(agent.name(), TURN, wait)) {
-        Ok(turn) => turn,
+    let _turns = match turns(agent) {
+        Ok(turns) => turns,
         Err(message) => return fail(message),
     };
     let outcome = match command {
@@ -188,6 +191,26 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(false) => ExitCode::FAILURE,
         Err(message) => fail(message),
     }
+}
+
+/// The turn of this program at what `agent` has registered: in this Kition home, and in the one every person
+/// has, for a `kition` with another `KITION_HOME` changes the same files. All take the two in this order, and
+/// each under its own name, for the homes may be one.
+fn turns(agent: Agent) -> Result<[Option<File>; 2], String> {
+    let mut said = false;
+    let mut wait = || {
+        if !std::mem::replace(&mut said, true) {
+            eprintln!("kition: another kition is changing what {} has registered: waiting for it", agent.title());
+        }
+    };
+    let start = Instant::now();
+    let here = Home::from_env()?.turn_at(agent.name(), TURN, &mut wait)?;
+    let rest = TURN.saturating_sub(start.elapsed());
+    let everywhere = match person_home() {
+        Ok(home) => Home::at(home.join(".kition")).turn_at(&format!("{}-of-every-home", agent.name()), rest, &mut wait)?,
+        Err(_) => None,
+    };
+    Ok([here, everywhere])
 }
 
 /// From here Ctrl+C ends the command of an agent that this one waits for too: what a person stopped registers
@@ -355,6 +378,7 @@ fn add_to_claude(server: &Server, scope: &str, project: &Path) -> Result<bool, S
     let program = program_of(Agent::Claude)?;
     let file = claude_file()?;
     let there = claude_entries(&file, scope, project)?;
+    let taken = Taken::beside(&file, scope, project);
     let run = |args: &[String]| run_tool(Agent::Claude, &program, args, project);
     let put = |entry: &Ours| run(&add_args(Some(scope), entry));
     let (mine, above): (Vec<_>, Vec<_>) = there.iter().partition(|entry| entry.is_of(project));
@@ -366,7 +390,14 @@ fn add_to_claude(server: &Server, scope: &str, project: &Path) -> Result<bool, S
                 folders.join("; ")
             ));
         }
-        let output = put(&server.entry())?;
+        // One that was taken out when `kition` was stopped goes on where it was.
+        let was = if there.is_empty() { taken.read()? } else { None };
+        let new = was.as_ref().map_or_else(|| server.entry(), |was| server.renewed(was));
+        let output = put(&new)?;
+        if output.status.success() && was.is_some() {
+            println!("the app and folder are those of the registration that was being renewed when kition was stopped");
+            forget_when_back(&taken, &new, &file, scope, project)?;
+        }
         if output.status.success() || !said(&output).contains("already exists") {
             return Ok(output.status.success());
         }
@@ -381,21 +412,95 @@ fn add_to_claude(server: &Server, scope: &str, project: &Path) -> Result<bool, S
         return Ok(true);
     }
     change.fits_the_command(Agent::Claude, &place, ": ")?;
+    let Some(old) = &change.old else { return Err(format!("{place} is gone: run this again")) };
+    taken.keep(old)?;
     let problem = match run(&remove_args(Some(scope))) {
         Ok(output) if output.status.success() => match put(&change.new) {
-            Ok(output) if output.status.success() => return Ok(true),
+            Ok(output) if output.status.success() => return forget_when_back(&taken, &change.new, &file, scope, project).map(|()| true),
             Ok(_) => "Claude Code did not take the new registration".to_owned(),
             Err(problem) => problem,
         },
         Ok(_) => "Claude Code did not take the old registration away".to_owned(),
         Err(problem) => problem,
     };
-    let Some(old) = &change.old else { return Err(problem) };
-    Err(match put(old) {
+    let problem = match put(old) {
         Ok(output) if output.status.success() => format!("{problem}. The one that was there is back"),
         Ok(output) if said(&output).contains("already exists") => format!("{problem}. There still is one: `kition agent list` says which"),
         _ => format!("{problem}, and the one that was there could not be put back. This does it: claude {}", quoted(&add_args(Some(scope), old))),
-    })
+    };
+    // What is kept stays when it did not come back, and this problem is the one to say.
+    let _ = forget_when_back(&taken, old, &file, scope, project);
+    Err(problem)
+}
+
+/// Forgets what is `taken` once Claude Code's `file` has the registration `back`: that its command ended well
+/// does not say so, and another program's server of that name is not it.
+fn forget_when_back(taken: &Taken, back: &Ours, file: &Path, scope: &str, project: &Path) -> Result<(), String> {
+    let there = claude_entries(file, scope, project)?;
+    let is_back = there.iter().filter_map(|entry| Ours::read(&entry.entry)).any(|ours| ours.words() == back.words());
+    if is_back { taken.forget().map(drop) } else { Ok(()) }
+}
+
+/// What `kition agent add` keeps of a registration that Claude Code's command takes out before it takes the new
+/// one, beside Claude Code's file: `{ of: { scope, project }, server: { command, args } }`, with nothing of a
+/// person's in it. It goes when Claude Code has one again. When `kition` was stopped in between, the next
+/// `kition agent add` for the same scope and folder goes on from it; nothing is put back without being asked for.
+struct Taken {
+    file: PathBuf,
+    of: Value,
+}
+
+impl Taken {
+    /// Beside Claude Code's `file`, for `scope`; `project` is told apart in the local one.
+    fn beside(file: &Path, scope: &str, project: &Path) -> Self {
+        let project = (scope != claude_scope(Scope::User)).then(|| project.display().to_string());
+        let of = json!({ "scope": scope, "project": project });
+        let key = hex::encode(&Sha256::digest(of.to_string().as_bytes())[..8]);
+        Self { file: file.with_file_name(format!(".claude.json.kition-{key}")), of }
+    }
+
+    /// The registration that is kept. An error when something else is there: that is somebody's.
+    fn read(&self) -> Result<Option<Ours>, String> {
+        let is_file = match std::fs::symlink_metadata(&self.file) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(format!("cannot read {}: {error}", self.file.display())),
+            Ok(there) => there.is_file(),
+        };
+        let text = if is_file { text_of(&self.file)? } else { None };
+        let old = text.and_then(|text| {
+            let kept = serde_json::from_str::<Value>(&text).ok()?;
+            // To the letter: with anything else in it, it is a person's.
+            Ours::read(&kept["server"]).filter(|old| self.text(old) == text)
+        });
+        old.map(Some).ok_or_else(|| {
+            let file = self.file.display();
+            format!("{file} is where `kition agent add` keeps a registration, and is not one: move it elsewhere, then run this again")
+        })
+    }
+
+    fn text(&self, old: &Ours) -> String {
+        let words = old.words();
+        format!("{}\n", json!({ "of": self.of, "server": { "command": words[0], "args": words[1..] } }))
+    }
+
+    /// Keeps `old`. One that is there already is of an earlier time, and stays until this one has its place.
+    fn keep(&self, old: &Ours) -> Result<(), String> {
+        let before = self.read()?.map(|before| self.text(&before));
+        if replace(&self.file, before.as_deref(), &self.text(old))? {
+            Ok(())
+        } else {
+            Err(format!("{} came there a moment ago: run this again", self.file.display()))
+        }
+    }
+
+    /// Whether one was kept.
+    fn forget(&self) -> Result<bool, String> {
+        if self.read()?.is_none() {
+            return Ok(false);
+        }
+        let deleted = std::fs::remove_file(&self.file);
+        deleted.map(|()| true).map_err(|error| format!("cannot delete {}, which is not needed any more: {error}", self.file.display()))
+    }
 }
 
 fn claude_scope(scope: Scope) -> &'static str {
@@ -560,10 +665,15 @@ fn remove(agent: Agent, scope: Option<Scope>, project: &Path) -> Result<bool, St
     let removed = match agent {
         Agent::Claude => {
             let (program, file) = (program_of(agent)?, claude_file()?);
-            let mut going = Vec::new();
+            let (mut going, mut forgot) = (Vec::new(), false);
             let mut elsewhere = Vec::new();
             for scope in scopes.into_iter().map(claude_scope) {
                 let there = claude_entries(&file, scope, project)?;
+                // Nor is one to come back that was taken out.
+                if there.is_empty() && Taken::beside(&file, scope, project).forget()? {
+                    println!("forgot the registration that was being renewed when kition was stopped");
+                    forgot = true;
+                }
                 // Which of several goes is Claude Code's to say.
                 let sure = there.len() == 1;
                 for entry in &there {
@@ -581,13 +691,17 @@ fn remove(agent: Agent, scope: Option<Scope>, project: &Path) -> Result<bool, St
                 elsewhere
                     .push(format!("mcpServers.{SERVER} in {} is there for all who have the folder: it stays", project.join(".mcp.json").display()));
             }
-            if going.is_empty() && left.is_empty() && elsewhere.is_empty() {
+            if going.is_empty() && !forgot && left.is_empty() && elsewhere.is_empty() {
                 eprintln!("kition: kition is not registered with Claude Code (looked in {})", file.display());
             }
             left.append(&mut elsewhere);
-            let mut removed = !going.is_empty();
+            let mut removed = forgot || !going.is_empty();
             for scope in going {
-                removed &= run_tool(agent, &program, &remove_args(Some(scope)), project)?.status.success();
+                let done = run_tool(agent, &program, &remove_args(Some(scope)), project)?.status.success();
+                if done {
+                    Taken::beside(&file, scope, project).forget()?;
+                }
+                removed &= done;
             }
             removed
         }

@@ -5,6 +5,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `kition kit list` says `in Kition Desktop` under EDITOR for a kit of the app, no longer `-` or `missing`.
+- A folder in the place of a kit version that is installed, and is not a complete version, moves to `kept/` in the
+  Kition home. It was deleted, with whatever a person had put in it.
+- `kition agent add claude` loses no registration when it is stopped between taking out the old one and giving the new
+  one: run again for the same folder and scope, it goes on with the app and folder that were there. Two `kition agent`
+  with different `KITION_HOME` take turns at one agent.
 - A comment on more than 500 characters, or with a character that the comments part does not hold, no longer keeps all
   comments of the document from being stored: its `quote` is the beginning of the text, and what else does not fit is
   made to fit (`KitionComments::from_list`, `fitComments` and `fitCommentAnchor` in the page). A kit that finds a

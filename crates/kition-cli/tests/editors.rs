@@ -125,6 +125,14 @@ fn install_and_upgrade_bring_the_editor_and_list_info_and_doctor_name_it() {
     assert_eq!(check("editor bare")["status"], "info", "{doctor}");
     assert_eq!(check("editor bare")["fix"], "kition kit install bare");
 
+    // One that is not whole gives its place to the whole one, and what a person put in it is kept.
+    std::fs::remove_file(editor.join("index.html")).unwrap();
+    std::fs::write(editor.join("mine.txt"), "mine").unwrap();
+    let (ok, out, err) = run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).args(["kit", "install", "fake@0.1.0", "--index", &index]));
+    assert!(ok && editor.join("index.html").is_file() && !editor.join("mine.txt").exists(), "{out}{err}");
+    let kept: Vec<_> = std::fs::read_dir(home.join("kept")).unwrap().map(|kept| kept.unwrap().path()).collect();
+    assert_eq!((kept.len(), std::fs::read_to_string(kept[0].join("mine.txt")).unwrap().as_str()), (1, "mine"));
+
     // A removed editor is installed again with the kit (first use repairs it), then upgraded.
     std::fs::remove_dir_all(&editor).unwrap();
     let (_, out, _) = run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).args(["kit", "list", "--index", &index]));

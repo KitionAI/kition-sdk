@@ -2817,6 +2817,7 @@ features:
       - sdk.cli.agents/desktop-command
       - sdk.cli.agents/last-use
       - sdk.cli.agents/renew
+      - sdk.cli.agents/stopped
       - regressions/issue-agent-registration-lost
       - regressions/issue-stopped-program-goes-on
     since: "2026-11-18"

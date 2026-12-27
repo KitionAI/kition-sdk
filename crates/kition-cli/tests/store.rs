@@ -312,6 +312,50 @@ fn concurrent_installs_of_one_version_end_with_one_folder() {
     assert!(contents(&home.tmp()).is_empty(), "{:?}", contents(&home.tmp()));
 }
 
+/// A folder in a version's place that is not one, with a person's file in it: the version is installed there,
+/// and the file is kept.
+#[test]
+fn what_is_in_the_place_of_a_version_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let served = dir.path().join("served");
+    std::fs::create_dir_all(&served).unwrap();
+    IndexBuilder::new().kit(&served, "fake", "kfake", &[("0.1.0", P, kit_archive("fake", "0.1.0", P, "kfake", "kition-fake", b"x"))]).write(&served);
+    let server = Server::start(&served);
+    let home = Home::at(dir.path().join("home"));
+    let loaded = load(&home, server.url("kits-index.json"), &server);
+    let store = Store::new(home.clone());
+    let place = home.kits().join("fake/0.1.0");
+
+    // An empty one is nobody's loss.
+    std::fs::create_dir_all(&place).unwrap();
+    assert_eq!(store.install(&loaded, "fake", None).unwrap().1, Outcome::Installed(Version::new(0, 1, 0)));
+    assert!(!home.root().join("kept").exists());
+
+    for (at, mine) in ["mine", "mine again"].into_iter().enumerate() {
+        std::fs::remove_file(place.join("kit.json")).unwrap();
+        std::fs::create_dir_all(place.join("notes")).unwrap();
+        std::fs::write(place.join("notes/mine.txt"), mine).unwrap();
+        assert_eq!(store.install(&loaded, "fake", None).unwrap().1, Outcome::Installed(Version::new(0, 1, 0)));
+        assert!(store.kit("fake").is_some() && !place.join("notes").exists());
+        let mut kept: Vec<String> = contents(&home.root().join("kept"))
+            .iter()
+            .map(|name| std::fs::read_to_string(home.root().join("kept").join(name).join("notes/mine.txt")).unwrap())
+            .collect();
+        kept.sort();
+        assert_eq!(kept, ["mine", "mine again"][..=at]);
+        assert!(contents(&home.tmp()).is_empty(), "{:?}", contents(&home.tmp()));
+    }
+
+    // One that cannot be kept stays where it is.
+    std::fs::remove_file(place.join("kit.json")).unwrap();
+    std::fs::write(place.join("mine.txt"), "mine").unwrap();
+    std::fs::remove_dir_all(home.root().join("kept")).unwrap();
+    std::fs::write(home.root().join("kept"), "").unwrap();
+    let error = store.install(&loaded, "fake", None).unwrap_err();
+    assert!(error.contains("is in the way and cannot be moved to"), "{error}");
+    assert_eq!(std::fs::read_to_string(place.join("mine.txt")).unwrap(), "mine");
+}
+
 /// Another program (Kition's desktop app) adds a kit by renaming a complete folder into
 /// `kits/<kit>/<version>/`; an incomplete one is not a kit.
 #[test]
