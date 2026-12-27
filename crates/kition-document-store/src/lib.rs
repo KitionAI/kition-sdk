@@ -428,6 +428,8 @@ pub fn remove_replaced(root: &Path) -> io::Result<Vec<&'static str>> {
 #[derive(Default)]
 struct Guards {
     held: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Who of this process commits next.
+    commits: lock::Line,
 }
 
 impl Guards {
@@ -531,8 +533,12 @@ impl DocumentStore {
             return first;
         }
         // The commit lock before the entry's guard, as `commit` takes them.
+        let mut turn = self.guards.commits.turn()?;
         let _commit = match lock::CommitLock::hold(&self.root) {
-            Ok(held) => Some(held),
+            Ok(held) => {
+                turn.got_on();
+                Some(held)
+            }
             Err(error) if error.to_string().starts_with(STORE_BUSY) => return Err(error),
             Err(_) => None,
         };
@@ -545,7 +551,9 @@ impl DocumentStore {
     fn commit<T>(&self, access: Access, file_id: &str, work: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
         validate_file_id(file_id)?;
         access.check()?;
+        let mut turn = self.guards.commits.turn()?;
         let _commit = lock::CommitLock::take(&self.root)?;
+        turn.got_on();
         self.with_entry(file_id, work)
     }
 

@@ -21,6 +21,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A kit sets how many undo steps are kept, 100 until it does: `KdmState::set_undo_limit`
   (`KitSession::set_undo_limit`). Live editing keeps no more either, where a typing group that the server agreed to
   in part made one step too many.
+- Threads of one process that write documents' data to one workspace take turns in the order they came. On a slow
+  computer one of them could fail with `DOCUMENT_STORE_BUSY` although no write took long.
 - An editor has its command list with the document (`KitEngine.commandList`): the command bar, the menus and the
   shortcuts were empty for a moment after opening. A command that the document does not take is disabled from the
   first picture.

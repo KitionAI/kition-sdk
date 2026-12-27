@@ -28,12 +28,14 @@
 //! it while its holder is suspended and frees it when the holder ends, so it needs no age. Under it
 //! the committing process reads `store.lock` again: one that was taken over since its last heartbeat
 //! writes nothing. It covers the processes of one computer; two devices sharing a folder by file
-//! sync have `store.lock` alone.
+//! sync have `store.lock` alone. The threads of one process ask for it one at a time, in the order
+//! they came ([`Line`]).
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, Instant};
 use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
@@ -380,6 +382,85 @@ pub(crate) fn unclaim(root: &Path, path: &Path, me: &LockRecord) {
     }
 }
 
+/// The threads of this process that want one store's commit lock. The system gives it to whoever asks
+/// first after it is free: one that asked every now and then met the others' commits each time, and
+/// gave up although none of them took long.
+pub(crate) struct Line {
+    waiting: Mutex<Waiting>,
+    moved: Condvar,
+    /// How long nobody may get on before a thread gives up.
+    patience: Duration,
+}
+
+#[derive(Default)]
+struct Waiting {
+    /// The number of the thread that came last.
+    last: u64,
+    /// Whose turn it is, then who comes after.
+    turns: VecDeque<u64>,
+    /// When a thread that got the commit lock was done with it.
+    got_on: Option<Instant>,
+}
+
+impl Default for Line {
+    fn default() -> Self {
+        Self { waiting: Mutex::default(), moved: Condvar::new(), patience: SHORT_WAIT }
+    }
+}
+
+impl Line {
+    fn waiting(&self) -> MutexGuard<'_, Waiting> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits for the threads that came before this one, as long as they get on: `STORE_BUSY` when
+    /// none has for `SHORT_WAIT`.
+    pub(crate) fn turn(&self) -> io::Result<Turn<'_>> {
+        let came = Instant::now();
+        let mut waiting = self.waiting();
+        waiting.last += 1;
+        let number = waiting.last;
+        waiting.turns.push_back(number);
+        loop {
+            let still = waiting.got_on.map_or(came, |got_on| got_on.max(came)).elapsed();
+            let Some(left) = self.patience.checked_sub(still).filter(|left| !left.is_zero()) else {
+                waiting.turns.retain(|turn| *turn != number);
+                self.moved.notify_all();
+                return Err(io::Error::other(format!("{STORE_BUSY}: this process is writing to the store for {} s", still.as_secs())));
+            };
+            if waiting.turns.front() == Some(&number) {
+                return Ok(Turn { line: self, number, got_on: false });
+            }
+            waiting = self.moved.wait_timeout(waiting, left).unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+}
+
+/// A thread's turn to ask for the commit lock, until dropped.
+pub(crate) struct Turn<'a> {
+    line: &'a Line,
+    number: u64,
+    got_on: bool,
+}
+
+impl Turn<'_> {
+    /// The thread has the commit lock: those after it wait on.
+    pub(crate) fn got_on(&mut self) {
+        self.got_on = true;
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        let mut waiting = self.line.waiting();
+        waiting.turns.retain(|turn| *turn != self.number);
+        if self.got_on {
+            waiting.got_on = Some(Instant::now());
+        }
+        self.line.moved.notify_all();
+    }
+}
+
 /// The right to commit to `root`'s store, held until dropped (see the module documentation).
 pub(crate) struct CommitLock {
     /// Closing the file frees the system's lock on it. `None`: this file system has no locks.
@@ -404,11 +485,11 @@ impl CommitLock {
         let path = ensure_store(root)?.join(COMMIT_LOCK);
         assert_safe(root, &path, true)?;
         let file = fs::OpenOptions::new().write(true).create(true).truncate(false).open(&path)?;
-        let deadline = std::time::Instant::now() + SHORT_WAIT;
+        let deadline = Instant::now() + SHORT_WAIT;
         loop {
             match file.try_lock() {
                 Ok(()) => return Ok(Self { _file: Some(file) }),
-                Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() >= deadline => {
+                Err(fs::TryLockError::WouldBlock) if Instant::now() >= deadline => {
                     return Err(io::Error::other(format!("{STORE_BUSY}: {} stays taken", path.display())));
                 }
                 Err(fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
@@ -570,6 +651,8 @@ impl Drop for FileLock {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use super::*;
 
     fn workspace() -> (tempfile::TempDir, PathBuf) {
@@ -774,5 +857,62 @@ mod tests {
         assert!(lock_made(file, &path).is_none(), "another taker's file");
         assert!(path.exists());
         drop(held);
+    }
+
+    fn line(patience: Duration) -> Arc<Line> {
+        Arc::new(Line { patience, ..Line::default() })
+    }
+
+    /// Waits until `count` threads are in the line, the one whose turn it is among them.
+    fn in_line(line: &Line, count: usize) {
+        while line.waiting().turns.len() < count {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn threads_take_turns_in_the_order_they_came() {
+        let line = line(SHORT_WAIT);
+        let (done, order) = mpsc::channel();
+        let first = line.turn().unwrap_or_else(|error| panic!("{error}"));
+        let threads: Vec<_> = (1..=4)
+            .map(|name| {
+                let (own, done) = (Arc::clone(&line), done.clone());
+                let thread = std::thread::spawn(move || {
+                    let mut turn = own.turn().unwrap_or_else(|error| panic!("{error}"));
+                    turn.got_on();
+                    let _ = done.send(name);
+                });
+                in_line(&line, name + 1);
+                thread
+            })
+            .collect();
+        assert!(order.try_recv().is_err(), "nobody goes before the first is done");
+        drop(first);
+        for thread in threads {
+            assert!(thread.join().is_ok());
+        }
+        assert_eq!(order.try_iter().collect::<Vec<_>>(), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_thread_waits_as_long_as_the_line_gets_on() {
+        let line = line(Duration::from_millis(50));
+        let held = line.turn().unwrap_or_else(|error| panic!("{error}"));
+        let refused = line.turn().err().map(|error| error.to_string()).unwrap_or_default();
+        assert!(refused.starts_with(STORE_BUSY), "{refused}");
+        assert_eq!(line.waiting().turns.len(), 1, "who gave up is not in the line any more");
+
+        // The threads before this one get on, for longer than it would wait for one of them.
+        line.waiting().got_on = Some(Instant::now() + Duration::from_secs(3600));
+        let next = {
+            let line = Arc::clone(&line);
+            std::thread::spawn(move || line.turn().map(drop).is_ok())
+        };
+        in_line(&line, 2);
+        std::thread::sleep(Duration::from_millis(150));
+        assert!(!next.is_finished());
+        drop(held);
+        assert!(next.join().is_ok_and(|got| got));
     }
 }

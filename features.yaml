@@ -2840,6 +2840,7 @@ features:
       - crates/kition-document-store/**
     cases:
       - regressions/issue-store-read-between-commits
+      - regressions/issue-store-busy-by-its-own-threads
       - sdk.host.document-store/store
       - regressions/issue-commit-after-takeover
       - regressions/issue-damaged-checkpoint-state
