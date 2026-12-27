@@ -231,6 +231,10 @@ const SOMETHING_STARTS: f32 = 0.06;
 /// beating of a chord anywhere: something starts where this many times more is new at the beats than
 /// at the least of the other three.
 const STANDS_OUT: f32 = 3.0;
+/// The end of a short sound can be its loudest onset, as of a beep that is cut off: the beat is there then,
+/// and what starts is this much of the spectrum up to so many onset frames before.
+const SHORT_SOUND: f32 = 0.5;
+const SHORT_FRAMES: i64 = 4;
 /// The lows that tell the beat from the notes between two beats: the range of a kick and a bass.
 const LOW_HZ: f64 = 150.0;
 /// The lows start halfway between two beats when they rise there this many times more than on
@@ -699,10 +703,13 @@ fn starting(x: &[f32], frames: &[usize], n: usize, hop: usize, later: i64) -> Op
 }
 
 /// Whether nothing starts at `frames`: a steady tone or chord, whose ripple repeats by chance as
-/// evenly as a beat ([`NOTHING_STARTS`], [`SOMETHING_STARTS`], [`STANDS_OUT`]).
+/// evenly as a beat ([`NOTHING_STARTS`], [`SOMETHING_STARTS`], [`STANDS_OUT`], [`SHORT_SOUND`]).
 fn steady(x: &[f32], frames: &[usize], period: f64, n: usize, hop: usize) -> bool {
     let after = |beats: f64| starting(x, frames, n, hop, (beats * period * hop as f64).round() as i64);
     let Some(on) = after(0.0).filter(|&on| on < SOMETHING_STARTS) else { return false };
+    if (1..=SHORT_FRAMES).any(|k| starting(x, frames, n, hop, -k * n as i64).is_some_and(|new| new >= SHORT_SOUND)) {
+        return false;
+    }
     on < NOTHING_STARTS || on < STANDS_OUT * [0.25, 0.5, 0.75].into_iter().filter_map(after).fold(f32::INFINITY, f32::min)
 }
 
@@ -1526,6 +1533,20 @@ mod tests {
             for hz in [&[196.0, 233.08, 293.66][..], &[65.4, 98.0, 130.8, 164.8], &[130.8, 196.4], &[220.0, 233.08, 246.94, 261.63]] {
                 assert_eq!(detect(&[&held(hz, sr)], sr), Err(RemixError::NoBeat), "a chord of {hz:?} Hz at {sr}");
             }
+        }
+    }
+
+    /// A counting leader: a tone of 1 kHz for a 24th of a second at each second, cut off at both ends.
+    #[test]
+    fn a_beep_every_second_has_a_beat() {
+        for (sr, long) in [(48_000, 1.0 / 24.0), (SR, 1.0 / 24.0), (48_000, 0.1)] {
+            let beeps: Vec<f32> = (0..sr as usize * 30)
+                .map(|i| i as f64 / sr as f64)
+                .map(|t| if t.fract() < long { 0.1 * (std::f64::consts::TAU * 1000.0 * t).sin() as f32 } else { 0.0 })
+                .collect();
+            let found = detect(&[&beeps], sr).unwrap_or_else(|e| panic!("{long} s at {sr}: {e}"));
+            assert!((found.bpm - 60.0).abs() < 0.5, "{long} s at {sr}: {} BPM", found.bpm);
+            assert!(analyze(&[&beeps], sr).is_ok(), "{long} s at {sr}");
         }
     }
 
