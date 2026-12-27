@@ -23,7 +23,7 @@ kit, chosen by the file's extension: read `kit` for `<prefix>` below (`kit_inspe
 2. **Find commands.** `<prefix>_commands { path, query }` searches by keywords; use the ids and
    parameter notes it returns, never guessed ones.
 3. **Edit.** `<prefix>_run { path, steps: [{ command, params }] }` runs steps in order and saves.
-   For many small changes to objects, `<prefix>_query` then `<prefix>_batch`. A new file:
+   `<prefix>_query` reads objects by id, for the values a step needs. A new file:
    `<prefix>_create { path }`. Another format: `<prefix>_export { path, to }`.
 4. **Check.** `<prefix>_check { path }` after every edit. Fix each `error`, then `warning`
    diagnostic and check again; match on `code`, not on the message.
