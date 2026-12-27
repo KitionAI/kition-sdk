@@ -35,7 +35,9 @@ fn taken(path: &str) -> KitError {
 pub enum FileWrite<'a> {
     /// Saves `document`, the file an editor opened: only that file is replaced, and only while it is
     /// the version `expected` names, when it names one.
-    Save { document: &'a str, expected: Option<ExpectedVersion<'a>> },
+    /// `protects` says that the bytes open only with a password and that the file may not: it is not
+    /// kept as it was then (document-data standard, D21).
+    Save { document: &'a str, expected: Option<ExpectedVersion<'a>>, protects: bool },
     /// Makes a new file (a new document, or an export); an existing file is never replaced.
     New,
 }
@@ -1132,6 +1134,7 @@ impl KitManager {
     /// Replaces the workspace file `path` with `bytes` when its content is still the one whose
     /// SHA-256 is `expected` (what a check that it did not change read); `Ok(false)`, nothing
     /// written, when it changed since. The comparison is made just before the write.
+    /// Never of an encrypted document: a draft of one is not made, nor merged over one.
     pub(crate) fn replace_file_if(&self, path: &str, bytes: &[u8], expected: &str) -> Result<bool, KitError> {
         let file = self.resolve(path)?;
         let unread = |error: std::io::Error| KitError::Kit {
@@ -1147,7 +1150,7 @@ impl KitManager {
             return Ok(false);
         }
         let expected = ExpectedVersion { stamp: &stamp, of: kition_document_store::file_stamp };
-        match self.write_file(path, bytes, FileWrite::Save { document: path, expected: Some(expected) }) {
+        match self.write_file(path, bytes, FileWrite::Save { document: path, expected: Some(expected), protects: false }) {
             Err(KitError::Kit { reason: Some(ErrorReason::FileConflict), .. }) => Ok(false),
             written => written.map(|_| true),
         }
@@ -1310,7 +1313,7 @@ impl KitManager {
             let own = path.starts_with(".kition/");
             let handle = self.document_grant(&running, &path, own, true)?.handle;
             let before = self.version_for(&running, &path);
-            let (_, state) = self.open_handle(kit, Caller::User, Arc::clone(&running), &path, handle, None).await?;
+            let (_, state) = self.open_handle(kit, Caller::User, Arc::clone(&running), &path, handle, None, None).await?;
             let wire = running.wire_id(&state.document_id);
             running.document_ids.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), wire);
             // The document under this id is a new one (its process was reclaimed or restarted): what
@@ -1487,8 +1490,11 @@ impl KitManager {
     }
 
     /// `file.open` of the workspace file `path`, whose handle is `handle`, remembered as that
-    /// document's file. A file that asks for its password is opened again with the one this process
-    /// was given for it, when it was given one.
+    /// document's file. A `password` given with the call is the only one tried, and is kept in memory
+    /// once it opened an encrypted file. Without one, a file that asks for its password, or that is
+    /// not opened by the one its open document has, is opened again with those this process was given:
+    /// its own, then the one for every file.
+    #[allow(clippy::too_many_arguments)]
     async fn open_handle(
         &self,
         kit: &'static KitDefinition,
@@ -1497,56 +1503,58 @@ impl KitManager {
         path: &str,
         handle: String,
         create: Option<CreateDocument>,
+        password: Option<&Password>,
     ) -> Result<(Arc<RunningKit>, DocumentState), KitError> {
-        let mut params = DocumentOpenParams { file: handle.clone(), read_only: None, create, password: None };
+        let wants_password = |opened: &Result<DocumentState, ClientError>| {
+            matches!(opened, Err(ClientError::Rpc(error))
+                if matches!(error.reason(), Some(ErrorReason::PasswordRequired | ErrorReason::PasswordIncorrect)))
+        };
+        let mut params = DocumentOpenParams { file: handle.clone(), read_only: None, create, password: password.cloned() };
         let mut opened = running.call::<methods::DocumentOpen>(caller, &params).await;
-        if matches!(&opened, Err(ClientError::Rpc(error)) if error.reason() == Some(ErrorReason::PasswordRequired)) {
-            let given = {
+        if password.is_none() && wants_password(&opened) {
+            let given: Vec<Password> = {
                 let passwords = self.passwords();
-                passwords.files.get(path).or(passwords.any.as_ref()).cloned()
+                passwords.files.get(path).into_iter().chain(passwords.any.as_ref()).cloned().collect()
             };
-            if given.is_some() {
-                params.password = given;
+            for given in given {
+                params.password = Some(given);
                 opened = running.call::<methods::DocumentOpen>(caller, &params).await;
+                if !wants_password(&opened) {
+                    break;
+                }
             }
         }
         let state: DocumentState = opened.map_err(|error| KitError::from_client(kit, error))?;
+        if let Some(password) = password.filter(|_| state.encrypted) {
+            self.passwords().files.insert(path.to_owned(), password.clone());
+        }
         running.files.opened(&running.wire_id(&state.document_id), &handle);
         Ok((running, state))
     }
 
-    /// [`KitManager::open`] with the password of an encrypted file. It is kept in memory, for when
-    /// the kit's process starts again; one that does not open the file is not kept.
+    /// [`KitManager::open`] with the password of an encrypted file, also of one that is open already: it
+    /// has to open the file. It is kept in memory, for when the kit's process starts again; one that does
+    /// not open the file is not kept.
     pub async fn open_with_password(&self, caller: Caller, path: &str, password: &str) -> Result<DocumentView, KitError> {
-        let file = self.relative(&self.resolve(path)?).ok_or_else(|| KitError::InvalidPath("the file is not in the workspace".into()))?;
-        let before = self.passwords().files.insert(file.clone(), Password::new(password));
-        let opened = self.open(caller, path).await;
-        if opened.is_err() {
-            let mut passwords = self.passwords();
-            match before {
-                Some(before) => passwords.files.insert(file, before),
-                None => passwords.files.remove(&file),
-            };
-        }
-        opened
+        self.open_in(caller, path, false, Some(&Password::new(password))).await
     }
 
     /// Opens a workspace file in the kit that handles its extension.
     pub async fn open(&self, caller: Caller, path: &str) -> Result<DocumentView, KitError> {
-        self.open_in(caller, path, false).await
+        self.open_in(caller, path, false, None).await
     }
 
     /// [`KitManager::open`] for a file Kition keeps itself under `.kition/` (a draft's copies).
     pub(crate) async fn open_own(&self, caller: Caller, path: &str) -> Result<DocumentView, KitError> {
-        self.open_in(caller, path, true).await
+        self.open_in(caller, path, true, None).await
     }
 
-    async fn open_in(&self, caller: Caller, path: &str, own: bool) -> Result<DocumentView, KitError> {
+    async fn open_in(&self, caller: Caller, path: &str, own: bool, password: Option<&Password>) -> Result<DocumentView, KitError> {
         let key = self.relative(&self.resolve_in(path, own)?);
-        self.in_document(key, self.open_in_inner(caller, path, own)).await
+        self.in_document(key, self.open_in_inner(caller, path, own, password)).await
     }
 
-    async fn open_in_inner(&self, caller: Caller, path: &str, own: bool) -> Result<DocumentView, KitError> {
+    async fn open_in_inner(&self, caller: Caller, path: &str, own: bool, password: Option<&Password>) -> Result<DocumentView, KitError> {
         let path = self.relative(&self.resolve_in(path, own)?).ok_or_else(|| KitError::InvalidPath("the file is not in the workspace".into()))?;
         let path = path.as_str();
         let kit = self.kit_for_path(path).ok_or_else(|| KitError::InvalidPath(format!("no kit opens `{path}`")))?;
@@ -1556,7 +1564,7 @@ impl KitManager {
             self.take_out_unkept(kit, &running, path).await?;
         }
         let before = self.version_for(&running, path);
-        let (running, state) = self.open_handle(kit, caller, running, path, handle, None).await?;
+        let (running, state) = self.open_handle(kit, caller, running, path, handle, None, password).await?;
         let reread = self.inner.reads.opened(&state.document_id, state.dirty, before, self.version_for(&running, path));
         if !own {
             self.read_document_data(kit, &running, path, &state, reread).await?;
@@ -1682,8 +1690,8 @@ impl KitManager {
             .transpose()
             .map_err(|error| KitError::InvalidPath(error.to_string()))?;
         let handle = grant.handle;
-        let (_, state) =
-            self.open_handle(kit, caller, running, &path, handle, Some(CreateDocument { format: format.to_owned(), options: Some(options) })).await?;
+        let create = CreateDocument { format: format.to_owned(), options: Some(options) };
+        let (_, state) = self.open_handle(kit, caller, running, &path, handle, Some(create), None).await?;
         let saved = DocumentRef { document_id: state.document_id.clone() };
         let save = async {
             if let Some(source) = source {
@@ -2567,7 +2575,7 @@ impl KitManager {
         }
         let commits = self.inner.originals.as_deref().map(|originals| originals as &dyn kition_kit_host::files::Commits);
         if let Some(commits) = commits.filter(|_| !new) {
-            commits.replacing(&target);
+            commits.replacing(&target, matches!(write, FileWrite::Save { protects: true, .. }));
         }
         // Asked again once the bytes are on the disk: a large file takes a while.
         let written = kition_kit_host::files::write_whole_if(&target, bytes, new, still).map_err(|error| match error.kind() {

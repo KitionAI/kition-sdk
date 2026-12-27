@@ -49,7 +49,8 @@ class NoteDocument {
     return this.password !== null
   }
   execute(command: string) {
-    if (command === 'text.insert') {
+    if (command === 'file.protect' || command === 'text.insert') {
+      if (command === 'file.protect') this.password = SECRET
       this.text += '!'
       this.revision += 1n
       this.dirty = true
@@ -57,7 +58,7 @@ class NoteDocument {
     return '{}'
   }
   inspect = () => JSON.stringify({ text: this.text })
-  commands = () => JSON.stringify([{ id: 'text.insert', title: 'Insert', menu: ['Edit'], shortcut: null, enabled: true, mutates: true }])
+  commands = () => JSON.stringify([{ id: 'text.insert', title: 'Insert', menu: ['Edit'], shortcut: null, enabled: true, mutates: true }, { id: 'file.protect', title: 'Protect', menu: ['Edit'], shortcut: null, enabled: true, mutates: true }])
   disabledCommands = () => '[]'
   render = () => new Uint8Array()
   renderArea = () => new Uint8Array()
@@ -213,6 +214,8 @@ describe('an encrypted file in the editor', () => {
     await act(async () => void (await session().run('text.insert')))
     await act(async () => void (await session().save()))
     expect(disk.text).toBe(`LOCKED ${SECRET}\nsecret text!`)
+    // The file as it was needed the password too: a host may keep it.
+    expect(told.filter((line) => line.startsWith('host/write') && line.includes('"protects":true'))).toEqual([])
     expect(session().dirty).toBe(false)
     expect(told.filter((line) => /^(host\/kdmStateWrite|kdmState)/.test(line))).toEqual([])
     await expect(session().kdmState.exportChanges(new ArrayBuffer(0))).rejects.toThrow('encrypted')
@@ -255,6 +258,29 @@ describe('an encrypted file in the editor', () => {
     await give(SECRET)
     expect(session().state).toEqual({ text: 'secret text' })
     expect(session().conflict).toBe(false)
+  })
+
+  // regressions/issue-encrypted-stored-data
+  it('tells the host which save gives the file its password, and which file it is not known of', async () => {
+    const { disk, hostPeer, told, session } = await editorOn('plain text', true)
+    const saves = async (command: string) => {
+      told.length = 0
+      await act(async () => void (await session().run(command)))
+      await act(async () => void (await session().save()))
+      expect(disk.text.startsWith(`LOCKED ${SECRET}\n`)).toBe(true)
+      expect(told.some((line) => line.startsWith('host/kdmStateWrite'))).toBe(false)
+      return told.some((line) => line.startsWith('host/write') && line.includes('"protects":true'))
+    }
+    expect(await saves('file.protect')).toBe(true)
+    expect(await saves('text.insert')).toBe(false)
+    // Another program's file, which the person saves over: nobody asked it for a password.
+    Object.assign(disk, { text: 'another plan', stamp: 'v2' })
+    await act(async () => void (await session().run('text.insert')))
+    hostPeer.notify('document/fileChanged', { version: 'v2' })
+    await settle()
+    expect(session().conflict).toBe(true)
+    await act(async () => void (await session().keepMine()))
+    expect(await saves('text.insert')).toBe(true)
   })
 
   it('keeps document data of a file anybody opens, as before', async () => {

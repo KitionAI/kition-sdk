@@ -161,7 +161,7 @@ mod tests {
             ([first.bytes, rest.bytes].concat(), rest.version)
         };
         let save = |bytes: &[u8], expected: &str| {
-            store.write(&session, PERSON, &handle, WriteChunk { bytes, offset: 0, last: true, expected: Some(expected) }, false)
+            store.write(&session, PERSON, &handle, WriteChunk { bytes, offset: 0, last: true, expected: Some(expected), protects: false }, false)
         };
         let change_unseen = |bytes: &[u8]| {
             let time = std::fs::metadata(&file).unwrap().modified().unwrap();
@@ -195,7 +195,7 @@ mod tests {
     fn a_change_right_after_a_save_is_a_change() {
         struct After;
         impl crate::files::Commits for After {
-            fn replacing(&self, _: &Path) {}
+            fn replacing(&self, _: &Path, _: bool) {}
             fn replaced(&self, file: &Path) {
                 let time = std::fs::metadata(file).unwrap().modified().unwrap();
                 let mut theirs = std::fs::read(file).unwrap();
@@ -217,7 +217,13 @@ mod tests {
             let read = store.read(&session, PERSON, &handle, 0, None).unwrap().version;
             let mine = vec![b'm'; size];
             let save = |expected: &str| {
-                store.write(&session, PERSON, &handle, WriteChunk { bytes: &mine, offset: 0, last: true, expected: Some(expected) }, false)
+                store.write(
+                    &session,
+                    PERSON,
+                    &handle,
+                    WriteChunk { bytes: &mine, offset: 0, last: true, expected: Some(expected), protects: false },
+                    false,
+                )
             };
             let saved = save(&read).unwrap().unwrap();
             let (version, content) = store.document_now(&session, PERSON, "a.grid").unwrap();
@@ -245,7 +251,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(store.stat(&session, PERSON, &handle).unwrap().version.as_deref(), Some(version.as_str()));
-        let chunk = WriteChunk { bytes: b"mine", offset: 0, last: true, expected: Some(&version) };
+        let chunk = WriteChunk { bytes: b"mine", offset: 0, last: true, expected: Some(&version), protects: false };
         store.write(&session, PERSON, &handle, chunk, false).unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"mine");
     }

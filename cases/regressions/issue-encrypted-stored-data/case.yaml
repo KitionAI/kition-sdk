@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-encrypted-stored-data
+feature: sdk.host.encrypted-files
+intent: >-
+  What holds the content of a file with a password could still be kept or taken in beside it: by a save
+  asked just after the command that set the password, by stored data used before the engine was asked, by
+  comments that went from the encrypted file into a plain one, and by the copy of the file as it was. The
+  engine is asked as each of them runs, and a document that is not known to be plain counts as protected.
+layer: gate
+source: { kind: issue, from: "a review of the changes for the next release", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.storedData.test.ts, packages/gateway-page/test/page.test.ts, -t, "gives the engine nothing that is stored|keeps nothing beside a document from the moment|makes the file anew only for a save over no version"] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/filePassword.test.tsx, -t, "tells the host which save gives the file its password"] }
+  - cargo-test: { package: kition-headless, filter: an_encrypted_document_gives_out_no_state }
+  - cargo-test: { package: kition-headless, filter: a_save_says_that_it_gives_the_file_its_password }
+  - cargo-test: { package: kition-kits, test: password, filter: the_save_that_protects_a_file_keeps_no_copy_of_it_in_the_clear }
+  - cargo-test: { package: kition-kits, test: password, filter: comments_of_an_encrypted_file_do_not_pass_to_a_plain_one }
+  - cargo-test: { package: kition-kits-http, test: files, filter: a_save_under_a_password_keeps_no_copy_of_the_file_as_it_was }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 900

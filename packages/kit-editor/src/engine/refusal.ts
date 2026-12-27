@@ -58,6 +58,9 @@ export class KitEngineRefusal extends Error {
   }
 }
 
+/** The refusal of what would keep, share or take in the content of a document that opens only with a password (document data D21). */
+export const encryptedRefusal = (what: string) => new KitEngineRefusal(UNSUPPORTED_REASON, `${what}: the document is encrypted, and nothing of its content is kept beside its file`)
+
 /**
  * The file is encrypted (engine contract E25): no password was given (`password-required`), or the
  * one given does not open it (`password-incorrect`). It holds nothing of the password.

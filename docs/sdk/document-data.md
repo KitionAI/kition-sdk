@@ -234,7 +234,8 @@ The kit always opens the file first. The file is the record of the document's co
 opens from its bytes alone. The kit reads none of its document data into it and commits none, as
 what you keep would hold its content in the clear. The person has the comments the file's format
 holds, and no version history, live editing or agent's draft. What you kept before the file had a
-password is not read, replaced or deleted; delete it when the person asks for that.
+password is not read, replaced or deleted; delete it when the person asks for that. A `host/write` whose
+`protects` is `true` gives the file its password: keep no copy of the file as it was.
 
 ## When the data does not read
 

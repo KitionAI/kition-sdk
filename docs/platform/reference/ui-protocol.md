@@ -535,12 +535,16 @@ document's lent files by the path the host answered (UI-N3).
 
 ### `host/write` (request)
 
-`{ "path", "bytes": ArrayBuffer, "mode": "save", "expected"? }`
+`{ "path", "bytes": ArrayBuffer, "mode": "save", "expected"?, "protects"? }`
 answers `{ "path", "version" }`.
 
 - `save` replaces the document's file atomically (H4). With `expected`, the
   host refuses (`reason: "conflict"`) when the file's version is no longer
   `expected`.
+- `protects` is `true` when the bytes open only with a password and the file
+  they replace may not: a host that keeps the file as it was before a save does
+  not keep it then
+  ([document data](../../sdk/document-data.md#opening-a-document) D21).
 - `path` MUST be the document's own path (`document.path` of
   `ui/initialize`); the host refuses any other path (`not-allowed`), whatever
   its extension. A read-only document refuses every `host/write`

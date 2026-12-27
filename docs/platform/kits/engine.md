@@ -357,9 +357,14 @@ The engine contract is specified member by member in
   - `encrypted` says whether the next save writes a file that opens only with
     a password; the engine keeps the password in memory for that save, and
     never saves the file open to anybody unless a command took the password
-    away.
+    away. A host asks at the moment it keeps or gives out anything that holds
+    the document's content, so it is true as soon as a command set the password.
+  - `fileEncrypted(name, bytes)` (`KitDocument::file_encrypted`) says whether a
+    file needs a password. A host that has stored data of the file asks it
+    before it uses them, so it does not open the document.
+  - A draft takes no password: it is kept where anybody could read it.
   - No message, `inspect` answer, command result or log line holds a password.
-  - A kit without encrypted formats implements neither: every file is `open`'s.
+  - A kit without encrypted formats implements none of the three: every file is `open`'s.
 
 
 ## Engine contract 2

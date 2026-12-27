@@ -298,6 +298,8 @@ pub struct WriteChunk<'a> {
     pub offset: u64,
     pub last: bool,
     pub expected: Option<&'a str>,
+    /// The write gives the file its password ([`Commits::replacing`]).
+    pub protects: bool,
 }
 
 /// A write in progress: a temporary file beside the target, removed unless it was committed.
@@ -476,8 +478,9 @@ impl Session {
 
 /// What a host does about the workspace files its kits' commits write (`files/write`).
 pub trait Commits: Send + Sync {
-    /// The kit is about to replace `file`, which is still as it was.
-    fn replacing(&self, file: &Path);
+    /// The kit is about to replace `file`, which is still as it was; `protects` when the new
+    /// bytes open only with a password and `file`, as far as is known, does not: no copy of it may stay.
+    fn replacing(&self, file: &Path, protects: bool);
     /// The kit replaced `file`.
     fn replaced(&self, file: &Path);
     /// The kit made the new file `file`.
@@ -1026,8 +1029,9 @@ impl GrantStore {
             };
             let staging = grant.staging.take();
             let staged = std::mem::take(&mut grant.staged);
-            let committed =
-                staging.ok_or(FileError::Io).and_then(|staging| commit(&workspace, grant, staging, expected.as_deref(), self.commits.as_deref()));
+            let committed = staging
+                .ok_or(FileError::Io)
+                .and_then(|staging| commit(&workspace, grant, staging, expected.as_deref(), chunk.protects, self.commits.as_deref()));
             let version = match committed {
                 Ok(version) => version,
                 Err(refused) => {
@@ -1543,6 +1547,7 @@ fn commit(
     grant: &mut Grant,
     mut staging: Staging,
     expected: Option<&str>,
+    protects: bool,
     commits: Option<&dyn Commits>,
 ) -> Result<String, FileError> {
     let passed = std::mem::take(&mut staging.passed);
@@ -1555,7 +1560,7 @@ fn commit(
         };
         as_read()?;
         if let Some(commits) = commits {
-            commits.replacing(&real);
+            commits.replacing(&real, protects);
             // Keeping the file as it was may copy all of it: another program may have saved it meanwhile.
             as_read()?;
         }
@@ -1659,7 +1664,7 @@ mod tests {
         let stat = store.grant_document(&session, "person:local", "a.grid", &[Right::Read, Right::Write], false).unwrap();
         let version = stat.version;
         let write = |bytes: &[u8], offset, last| {
-            let chunk = WriteChunk { bytes, offset, last, expected: version.as_deref().filter(|_| last) };
+            let chunk = WriteChunk { bytes, offset, last, expected: version.as_deref().filter(|_| last), protects: false };
             store.write(&session, "person:local", &stat.handle, chunk, false)
         };
         write(b"one", 0, false).unwrap();
@@ -1691,7 +1696,7 @@ mod tests {
         let stat = store.grant_document(&session, "person:local", "a.grid", &[Right::Read, Right::Write], false).unwrap();
         let version = stat.version.unwrap();
         let write = |bytes: &[u8], offset, expected: Option<&str>, unsaved| {
-            let chunk = WriteChunk { bytes, offset, last: offset > 0, expected };
+            let chunk = WriteChunk { bytes, offset, last: offset > 0, expected, protects: false };
             store.write(&session, "person:local", &stat.handle, chunk, unsaved)
         };
         // A cap the save fits under once: the chunks that were dropped count no more.
@@ -1713,7 +1718,7 @@ mod tests {
     fn a_file_saved_while_its_original_is_kept_is_not_replaced() {
         struct Meanwhile;
         impl Commits for Meanwhile {
-            fn replacing(&self, file: &Path) {
+            fn replacing(&self, file: &Path, _: bool) {
                 std::fs::write(file, b"saved by another program").unwrap();
             }
             fn replaced(&self, _: &Path) {}
@@ -1727,7 +1732,7 @@ mod tests {
             SessionRequest { kit: "kit.grid", principal: "person:local", document: None, manifest: FilesManifest::default(), read_only: false };
         let session = store.open_session(request).unwrap();
         let stat = store.grant_document(&session, "person:local", "a.grid", &[Right::Read, Right::Write], false).unwrap();
-        let chunk = WriteChunk { bytes: b"mine", offset: 0, last: true, expected: stat.version.as_deref() };
+        let chunk = WriteChunk { bytes: b"mine", offset: 0, last: true, expected: stat.version.as_deref(), protects: false };
         assert!(matches!(store.write(&session, "person:local", &stat.handle, chunk, false), Err(FileError::Conflict(_))));
         assert_eq!(std::fs::read(root.join("a.grid")).unwrap(), b"saved by another program");
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1, "nothing staged is left");
@@ -1739,7 +1744,7 @@ mod tests {
     fn a_save_answers_its_own_version() {
         struct After;
         impl Commits for After {
-            fn replacing(&self, _: &Path) {}
+            fn replacing(&self, _: &Path, _: bool) {}
             fn replaced(&self, file: &Path) {
                 std::fs::write(file, b"saved by another program").unwrap();
             }
@@ -1758,7 +1763,7 @@ mod tests {
         let new = store.grant_document(&session, "person:local", "b.grid", &[Right::Read, Right::Write, Right::Create], false).unwrap();
         for (handle, version, file) in [(there.handle, there.version, "a.grid"), (new.handle, None, "b.grid")] {
             let write = |expected: Option<&str>| {
-                store.write(&session, "person:local", &handle, WriteChunk { bytes: b"mine", offset: 0, last: true, expected }, false)
+                store.write(&session, "person:local", &handle, WriteChunk { bytes: b"mine", offset: 0, last: true, expected, protects: false }, false)
             };
             let answered = write(version.as_deref()).unwrap();
             assert!(matches!(write(answered.as_deref()), Err(FileError::Conflict(_))), "{file}");

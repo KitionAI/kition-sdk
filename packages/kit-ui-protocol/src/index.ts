@@ -1618,7 +1618,8 @@ export type HostNotifications = {
 export type KitToHost = {
   'host/read': [{ path: string; offset?: number; length?: number }, { bytes: ArrayBuffer; version: string; size: number }]
   'host/stamp': [{ path: string }, { version: string | null }]
-  'host/write': [{ path: string; bytes: ArrayBuffer; mode: WriteMode; expected?: string | null }, { path: string; version: string }]
+  /** `protects`: the bytes open only with a password and the file they replace may not, so the host keeps no copy of that file. */
+  'host/write': [{ path: string; bytes: ArrayBuffer; mode: WriteMode; expected?: string | null; protects?: boolean }, { path: string; version: string }]
   'host/pick': [{ purpose: string; accept: string[] }, { path: string | null }]
   'host/openAgent': [{ prompt?: string }, Record<string, never>]
   'host/kdmStateRead': [{ path: string }, KdmStateAndComments | StoredCommentsOnly | null]

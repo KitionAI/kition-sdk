@@ -171,6 +171,13 @@ impl Held {
         Some(taken.threads.clone())
     }
 
+    /// The comments held for the file `path` stay held, and go when its document `document_id` closes.
+    fn follow(&self, document_id: &str, path: &str) {
+        if let Some(taken) = self.taken().get_mut(path) {
+            document_id.clone_into(&mut taken.document_id);
+        }
+    }
+
     /// The comments held for the file `path` are in a document again, or stored.
     fn settled(&self, path: &str) {
         self.taken().remove(path);
@@ -290,14 +297,18 @@ pub(crate) async fn bring_in(kits: &KitManager, kit: &KitDefinition, running: &R
 
 async fn reconciled(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str, refresh: bool) -> Read {
     let Some(store) = kits.document_store() else { return Read::At(Generation::NONE) };
-    // What was kept before the file had a password is not brought in, and not written over (D21).
-    if stored_generation(kits, path) != Some(Generation::NONE) && is_encrypted(running, document_id).await.unwrap_or(false) {
-        return Read::Unread;
-    }
     let unread = |why: String| {
         eprintln!("[kition] {}: {why}; they are not written over while this document is open", kit.id);
         Read::Unread
     };
+    if stored_generation(kits, path) != Some(Generation::NONE) {
+        // What was kept before the file had a password is not brought in, and not written over (D21).
+        match is_encrypted(running, document_id).await {
+            Ok(false) => {}
+            Ok(true) => return Read::Unread,
+            Err(error) => return unread(format!("what is kept beside {path} is not brought in: {error}")),
+        }
+    }
     let file_id = match store.recognize(path) {
         Ok(Some(file_id)) => file_id,
         Ok(None) => return Read::At(Generation::NONE),
@@ -351,10 +362,13 @@ pub(crate) fn stored_generation(kits: &KitManager, path: &str) -> Option<Generat
 }
 
 /// Whether the open document `document_id` is encrypted: nothing that holds its content is kept beside
-/// its file, where anybody could read it (document data D21).
-async fn is_encrypted(running: &RunningKit, document_id: &str) -> Result<bool, ClientError> {
-    let list = running.call::<methods::DocumentList>(Caller::User, &Empty {}).await?;
-    Ok(list.documents.iter().any(|document| document.document_id == document_id && document.encrypted))
+/// its file, where anybody could read it (document data D21). The error, also of a kit that does not
+/// list the document, says that this is not known: a caller keeps and brings in nothing then.
+async fn is_encrypted(running: &RunningKit, document_id: &str) -> Result<bool, String> {
+    let list = running.call::<methods::DocumentList>(Caller::User, &Empty {}).await;
+    let list = list.map_err(|error| format!("whether it opens with a password is not known: {error}"))?;
+    let document = list.documents.iter().find(|document| document.document_id == document_id);
+    document.map(|document| document.encrypted).ok_or_else(|| "whether it opens with a password is not known: its kit does not list it".to_owned())
 }
 
 /// Whether the kit lists the comments of the open document `document_id` (`comment.list` is one of
@@ -428,7 +442,7 @@ pub(crate) async fn take_out(kits: &KitManager, kit: &KitDefinition, running: &R
     match before_reread(kit, running, path, document_id, root).await {
         Unkept::Nothing => Ok(()),
         Unkept::Part(part) => {
-            let encrypted = is_encrypted(running, document_id).await.map_err(|error| error.to_string())?;
+            let encrypted = is_encrypted(running, document_id).await?;
             held.take(path, document_id, recorded.read, threads_of(&part), encrypted);
             Ok(())
         }
@@ -458,6 +472,20 @@ pub(crate) async fn only_there(kits: &KitManager, kit: &KitDefinition, running: 
 pub(crate) async fn bring_back(kits: &KitManager, kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str) -> Result<(), String> {
     let held = kits.held_data();
     let incarnation = running.incarnation(document_id);
+    let of_encrypted = held.taken().get(path).is_some_and(|taken| taken.encrypted);
+    if of_encrypted {
+        // Into a document that opens without a password they do not go: they would be kept beside its
+        // file, or in it, where anybody could read them. It lets them go when it closes.
+        let kept_from = match is_encrypted(running, document_id).await {
+            Ok(true) => None,
+            Ok(false) => Some("they are of the file that opened with a password, and it opens without one now".to_owned()),
+            Err(why) => Some(why),
+        };
+        if let Some(why) = kept_from {
+            held.follow(document_id, path);
+            return Err(not_back(path, &why));
+        }
+    }
     let (Some(root), Some(threads)) = (kits.workspace_dir(), held.hand_over(document_id, path, &incarnation)) else { return Ok(()) };
     let there = match before_reread(kit, running, path, document_id, root).await {
         Unkept::Nothing => Vec::new(),
@@ -472,7 +500,6 @@ pub(crate) async fn bring_back(kits: &KitManager, kit: &KitDefinition, running: 
         return Ok(());
     };
     eprintln!("[kition] {}: the comments of {path} that a save had not kept could not be brought into the document read again: {error}", kit.id);
-    let of_encrypted = held.taken().get(path).is_some_and(|taken| taken.encrypted);
     if of_encrypted || is_encrypted(running, document_id).await.unwrap_or(true) {
         return Err(not_back(path, &format!("{error}; {ENCRYPTED}")));
     }

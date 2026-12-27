@@ -5,7 +5,7 @@
  * file is, and a failing engine cannot take the page down. Requests are
  * answered in the order they arrive.
  */
-import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFontHooks, kitModuleResources, kitModuleResourcesToOpen, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
+import { commentsHomeOf, createKitModuleDocument, forkKitModuleKdmState, kitModuleCommands, kitModuleFileEncrypted, kitModuleFontHooks, kitModuleResources, kitModuleResourcesToOpen, loadKitModule, openKitModuleDocument, type KitModuleDocument, type KitModuleManifest, type KitModuleKdmState } from './kitModule'
 import type { KitCallContext, KitEngineEvent, KitEngineInfo, KitEngineRequest, KitEngineResponse, KitEngineSchema, KitFontsAnswer, KitModelChanges, KitToolMethod } from './kitEngine'
 import { KITION_COMMENTS_FORMAT, checkAxisMoves, parseKitionComments, sha256Hex, type KitDiagnostic, type KitionComments } from '@kition/kit-ui-protocol'
 import { LentFonts, parseFontUses, type KitFontAsk, type KitFontHooks } from './lentFonts'
@@ -13,7 +13,7 @@ import { parseResources, type PackageResources } from './packageResources'
 import { lendFiles, lendHandle } from './lentFiles'
 import { KitModelError, batchWrites, modelSupport } from './kitModel'
 import { READ_ONLY_RULES, ReadOnlyError, commentCommands, commentObjectsOf, commenterHistory, editsDocument } from './readOnly'
-import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, RESOURCES_REASON, REVISION_REASON, UNSUPPORTED_REASON, KitPasswordError, commandFailure, paramsRefusal, passwordRefusal } from './refusal'
+import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, RESOURCES_REASON, REVISION_REASON, UNSUPPORTED_REASON, KitPasswordError, commandFailure, encryptedRefusal, paramsRefusal, passwordRefusal } from './refusal'
 import type { ChangeAudit, Origin } from '@kition/kdm'
 import { watched } from './engineStopped'
 
@@ -1281,6 +1281,9 @@ function closedResult(value: unknown): boolean {
   } catch { return false }
 }
 
+/** Whether the file `open` is saved to opens only with a password, as the engine says it now (engine contract E25). */
+const isEncrypted = (open: KitModuleDocument) => open.encrypted === true
+
 /**
  * The document whose bytes went out for its file, until the page says what became of them (`markSaved`,
  * `saveDropped`). A copy taken meanwhile tells the engine nothing: what it said would be about the file's.
@@ -1307,17 +1310,22 @@ function finishClosed(open: KitModuleDocument, result: unknown) {
  * Opens file bytes with their stored KDM state when given. A snapshot the engine cannot read opens
  * the file plainly (UI-R1) and is told (`unread`): it may be the only copy of the document's
  * comments and history, so the editor does not write over it in this session (#1). An encrypted
- * file opens with its `password` alone, whatever is stored (document data D21).
+ * file opens with its `password` alone, whatever is stored (document data D21): the engine is asked
+ * whether the file is one before it gets anything that is stored.
  */
 function openWithStored(sdk: Awaited<ReturnType<typeof loadKitModule>>, manifest: KitModuleManifest, name: string, bytes: Uint8Array, stored: KitModuleKdmState | null, password: string | null, unread: (why: string) => void) {
-  if (password !== null || !stored) {
+  if (password !== null || !stored || kitModuleFileEncrypted(sdk, manifest, name, bytes)) {
     const open = openKitModuleDocument(sdk, manifest, name, bytes, null, password)
     if (!stored || open.encrypted === true) return open
     // Not encrypted any more (saved without its password meanwhile): with what is stored, as any file.
     open.free()
   }
   try {
-    return openKitModuleDocument(sdk, manifest, name, bytes, stored)
+    const open = openKitModuleDocument(sdk, manifest, name, bytes, stored)
+    if (!isEncrypted(open)) return open
+    // It took what is stored of a file that opens only with a password.
+    open.free()
+    return openKitModuleDocument(sdk, manifest, name, bytes)
   } catch (error) {
     if (passwordRefusal(error)) throw error
     console.warn('[kit] the stored KDM state does not open; the file opens without it', error)
@@ -1486,7 +1494,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       const open = opened()
       const bytes = open.save(docName)
       gaveBytes(open, request.copy === true)
-      return { value: { bytes: bytes.buffer, revision: Number(open.revision) }, transfer: [bytes.buffer] }
+      return { value: { bytes: bytes.buffer, revision: Number(open.revision), encrypted: isEncrypted(open) }, transfer: [bytes.buffer] }
     }
     case 'invoke': {
       const open = opened() as unknown as Record<string, unknown>
@@ -1536,9 +1544,11 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       // one step: a checkpoint keeps exactly the saved state (UI-R6), never a later one.
       const bytes = open.save(docName)
       gaveBytes(open, request.copy === true)
+      const encrypted = isEncrypted(open)
       let kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; version: ArrayBuffer; comments?: KitionComments | null } | null = null
       let kdmStateError: string | undefined
-      if (keepsKdmState(open)) {
+      // The engine is asked as the bytes are taken: a command before this one may have protected it (D21).
+      if (!encrypted && keepsKdmState(open)) {
         try {
           const snapshot = member(open, 'snapshot')().buffer as ArrayBuffer
           const blobs = member(open, 'blobs')().buffer as ArrayBuffer
@@ -1553,14 +1563,14 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
         }
       }
       const transfer: Transferable[] = [bytes.buffer, ...(kdmState ? [kdmState.snapshot, kdmState.blobs, kdmState.version] : [])]
-      return { value: { bytes: bytes.buffer, kdmState, revision: Number(open.revision), ...(kdmStateError !== undefined ? { kdmStateError } : {}) }, transfer }
+      return { value: { bytes: bytes.buffer, kdmState, revision: Number(open.revision), encrypted, ...(kdmStateError !== undefined ? { kdmStateError } : {}) }, transfer }
     }
     case 'kdmStateSnapshot': {
       // The KDM state alone, with the version it holds, and no file bytes: what a commenter's comments
       // are kept in (a read-only document is not saved). Null for an engine that keeps none; an
       // engine that keeps one and fails to take it fails the call, so the comments are not lost unseen.
       const open = opened()
-      if (!keepsKdmState(open)) return { value: null }
+      if (isEncrypted(open) || !keepsKdmState(open)) return { value: null }
       // A commenter's write carries the comments part too, for the file as it was read; none made
       // (`undefined`) leaves the stored one as it is.
       const comments = commentsPart(open)
@@ -1578,6 +1588,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     }
     case 'kdmStateExport': {
       const open = opened()
+      if (isEncrypted(open)) throw encryptedRefusal('its state is not given out')
       const since = new Uint8Array(request.since)
       const changes = member(open, 'exportChanges')(since)
       const blobs = kdmStateBlobsSince(open, since)
@@ -1585,6 +1596,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     }
     case 'kdmStateImport': {
       const open = opened()
+      if (isEncrypted(open)) throw encryptedRefusal('no state from elsewhere comes in')
       if (request.blobs.byteLength) member(open, 'addBlobs')(new Uint8Array(request.blobs))
       const damage = JSON.parse(member(open, 'importChanges')(new Uint8Array(request.changes))) as unknown
       // Another KDM state's changes may be a newer kit's (M5a).
@@ -1602,6 +1614,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     case 'liveAccept': {
       const open = opened()
       if (!supportsLive(open)) throw new KitEngineRefusal(UNSUPPORTED_REASON, 'the engine has no live KDM state')
+      if (isEncrypted(open)) throw encryptedRefusal('it is not edited with others live')
       if (request.method === 'liveExport') {
         const { changes, axisMoves } = open.exportLiveBatch?.() ?? { changes: open.exportLive() }
         if (axisMoves !== undefined) checkAxisMoves(axisMoves)
@@ -1663,6 +1676,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     case 'kdmStateMerge': {
       const open = opened()
       if (readOnly) throw new ReadOnlyError('the draft merge')
+      if (isEncrypted(open)) throw encryptedRefusal('no draft is merged into it')
       const merge = engineMember(open, 'mergeChanges', 'merge a draft')
       // An engine whose documents carry no media has no blobs to add.
       if (request.blobs.byteLength && typeof open.addBlobs === 'function') open.addBlobs(new Uint8Array(request.blobs))
@@ -1686,6 +1700,7 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
     case 'kdmStateRestore': {
       const open = opened()
       if (readOnly) throw new ReadOnlyError('the restore')
+      if (isEncrypted(open)) throw encryptedRefusal('no earlier state comes back')
       const restore = engineMember(open, 'restoreState', 'restore an earlier state')
       if (request.blobs.byteLength && typeof open.addBlobs === 'function') open.addBlobs(new Uint8Array(request.blobs))
       const damage = JSON.parse(restore(new Uint8Array(request.snapshot), encodeOrigin(request.origin))) as unknown

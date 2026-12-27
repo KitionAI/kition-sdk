@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-password-of-an-open-document
+feature: sdk.host.encrypted-files
+intent: >-
+  A password given for a file that was open already was kept without a try, so a typo came out only when the
+  kit started again; and one given after another program had changed the password was never tried. A
+  password given has to open the file, and only one that did is kept.
+layer: gate
+source: { kind: issue, from: "a review of the changes for the next release", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: a_password_for_an_open_document_opens_its_file_or_is_refused }
+  - cargo-test: { package: kition-kits, test: password, filter: a_password_given_for_an_open_file_has_to_open_it }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 900

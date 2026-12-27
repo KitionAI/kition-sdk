@@ -303,10 +303,17 @@ fn host_service_shapes_match_the_schema() {
     round_trip("filesListResult", &FilesListResult { files: vec![stat] });
     round_trip(
         "filesWriteParams",
-        &FilesWriteParams { handle: HANDLE.into(), data: "R1JJRA==".into(), offset: 0, last: Some(true), expected: Some("v1".into()) },
+        &FilesWriteParams {
+            handle: HANDLE.into(),
+            data: "R1JJRA==".into(),
+            offset: 0,
+            last: Some(true),
+            expected: Some("v1".into()),
+            protects: Some(true),
+        },
     );
-    let chunk = serde_json::to_value(FilesWriteParams { handle: HANDLE.into(), data: String::new(), offset: 0, last: Some(true), expected: None })
-        .unwrap_or_else(|err| panic!("{err}"));
+    let chunk = FilesWriteParams { handle: HANDLE.into(), data: String::new(), offset: 0, last: Some(true), expected: None, protects: None };
+    let chunk = serde_json::to_value(chunk).unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(chunk["final"], true, "the wire name is `final`");
     round_trip("filesWriteResult", &FilesWriteResult { version: Some("v2".into()) });
     round_trip("filesWriteResult", &FilesWriteResult::default());

@@ -159,7 +159,13 @@ impl HostService for KitFiles {
             "storage.write" => {
                 let write: FilesWriteParams = params(request)?;
                 let bytes = base64::decode(&write.data).ok_or_else(|| RpcError::invalid_params("`data` is base64"))?;
-                let chunk = WriteChunk { bytes: &bytes, offset: write.offset, last: write.last == Some(true), expected: write.expected.as_deref() };
+                let chunk = WriteChunk {
+                    bytes: &bytes,
+                    offset: write.offset,
+                    last: write.last == Some(true),
+                    expected: write.expected.as_deref(),
+                    protects: write.protects == Some(true),
+                };
                 let version = store.write(session, principal, &write.handle, chunk, false).map_err(|error| file_error(&error))?;
                 Ok(match version {
                     Some(version) => json!({ "version": version }),

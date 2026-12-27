@@ -8,6 +8,7 @@
  */
 import type { DraftComparison, DraftInfo, DraftOrigin, DraftSummary } from '@kition/kit-ui-protocol'
 import type { KitEngine } from './kitEngine'
+import { encryptedRefusal } from './refusal'
 
 /** What a draft needs from the live document (`useKitDocument`'s `draft`). */
 export type KitDraftHost = {
@@ -56,6 +57,11 @@ const versionOf = ({ id, engine: { info } }: Open) => `${id}-${info.kdmState ? h
 
 const NO_DRAFT = 'there is no draft of this document: run the agent with `draft: true` first'
 
+/** Protection is set in the document itself: merging a draft would carry a protected document's content into a plain one (document data D21). */
+function takesNoPassword(engine: KitEngine) {
+  if (engine.info.encrypted) throw encryptedRefusal('a draft takes no password: undo it there or discard the draft, and set it in the document itself')
+}
+
 /** The draft of one open document. Calls are answered in the order they are made. */
 export class KitDraft {
   private current: Open | null = null
@@ -97,6 +103,8 @@ export class KitDraft {
   /**
    * `call` on the draft's engine (opened as `engine` opens it), after the calls made before it and
    * before those made later: no comparison, review, merge or other run meets part of an agent's run.
+   * A draft takes no password: a run that gave it one is refused, and so is all that is asked of the
+   * draft until the password is off again.
    */
   work<T>(create: boolean, call: (engine: KitEngine) => Promise<T>): Promise<T> {
     return this.serial(async () => {
@@ -111,7 +119,10 @@ export class KitDraft {
         this.current = { id: hex(crypto.getRandomValues(new Uint8Array(8))), engine, base, state: 'open' }
         this.tell()
       }
-      return call(this.current.engine)
+      const { engine } = this.current
+      const answer = await call(engine)
+      takesNoPassword(engine)
+      return answer
     })
   }
 
@@ -141,7 +152,8 @@ export class KitDraft {
   }
 
   /** The draft's changes since it was forked, with their blobs. */
-  private changes(open: Open) {
+  private async changes(open: Open) {
+    takesNoPassword(open.engine)
     return open.engine.kdmStateExport(open.base.slice(0))
   }
 

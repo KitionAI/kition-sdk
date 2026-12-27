@@ -73,11 +73,12 @@ export async function unusedPath(gateway: Gateway, path: string) {
 }
 
 /** Writes the workspace file `path`: a save of `document` over `expected`, or a new file. Answers its version. */
-export async function writeFile(gateway: Gateway, path: string, bytes: ArrayBuffer, save: { document: string; expected?: string | null } | null) {
+export async function writeFile(gateway: Gateway, path: string, bytes: ArrayBuffer, save: { document: string; expected?: string | null; protects?: boolean } | null) {
   const query = new URLSearchParams({ path })
   if (save) {
     query.set('document', save.document)
     if (save.expected) query.set('expected', save.expected)
+    if (save.protects) query.set('protects', 'true')
   }
   const answer = await gateway.json<{ version?: string | null }>(`api/v1/kits/files?${query}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes })
   return answer?.version ?? (await stampFile(gateway, path)) ?? ''
@@ -234,7 +235,7 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
       return { bytes: file.bytes, version: file.stamp ?? '', size: file.size }
     },
     stamp: async ({ path: wanted }) => ({ version: await stampFile(gateway, readable(wanted, document)) }),
-    write: async ({ path: wanted, bytes, mode, expected }) => {
+    write: async ({ path: wanted, bytes, mode, expected, protects }) => {
       if (mode === 'save') {
         if (readOnly) throw new Error(`${document} is open read-only`)
         const path = own(wanted)
@@ -242,7 +243,7 @@ export function hostHandlers(gateway: Gateway, kit: string, document: string, re
           // Over no version, with no file there: the person kept the edits of a file that was moved or
           // deleted (`keepMine`). It is made anew, and replaces none that came there meanwhile.
           const anew = expected === null && (await stampFile(gateway, path)) === null
-          const version = await writeFile(gateway, path, bytes, anew ? null : { document: path, expected: expected ?? held.version })
+          const version = await writeFile(gateway, path, bytes, anew ? null : { document: path, expected: expected ?? held.version, protects })
           held.version = version
           return { path, version }
         } catch (error) {

@@ -61,6 +61,8 @@ export type SaveExtras = {
   checkpoint?: KitCheckpointRequest
   /** Hears the checkpoint recorded, or `null` when none was (no capability, no KDM state, refused). */
   recorded?: (checkpoint: KitCheckpoint | null) => void
+  /** The file's bytes open only with a password and the file they replace may not: the host is told, and keeps no copy of that file (document data D21). */
+  protects?: boolean
   /** The person's view state, written after the file (capability `view-state`); a failure is only logged. */
   viewState?: KitViewState | null
   /** Hears that the host failed to store the KDM state (the error is also logged); the file is saved all the same. */
@@ -87,7 +89,7 @@ export function isDataConflict(error: unknown) {
  * it for `VIEW_STATE_MS` at most. Answers the file's new stamp.
  */
 export async function writeWithKdmState(host: KitHost, path: string, bytes: Uint8Array, kdmState: KitSavedKdmState | null, expected?: string | null, extras: SaveExtras = {}): Promise<string | null> {
-  const written = await host.write(path, bytes, expected)
+  const written = await (extras.protects ? host.write(path, bytes, expected, true) : host.write(path, bytes, expected))
   const stamp = written || (await host.stamp(path).catch(() => null))
   let recorded: KitCheckpoint | null = null
   if (kdmState && stamp && host.kdmStateWrite) {

@@ -318,6 +318,8 @@ struct Open<D> {
     unsaved: bool,
     /// The file's version as last read or written here: a save replaces only this version.
     version: Option<String>,
+    /// The version of the file that is known to open only with a password.
+    encrypted: Option<String>,
     /// The file changed since `version` while the document has unsaved edits (Kit Process Protocol section 5).
     conflict: bool,
     /// The object model's scratch KDM state, for documents served through their [`KdmStatePort`].
@@ -393,6 +395,17 @@ pub const DOCUMENT_DATA_FEATURES: [&str; 2] = ["model.reconcileComments", "model
 /// by a kit whose documents open from a KDM state: what a server's headless kit pool needs to render
 /// previews, export, validate changes, and run batches on a sync room's state.
 pub const KDM_STATE_FEATURES: [&str; 4] = ["model.open", "model.import", "model.export", "model.save"];
+
+/// The calls that give out or take in the content of a document beside its file: none is answered for
+/// one that opens only with a password, asked of the engine as the call runs (document data D21).
+const BESIDE_THE_FILE: [&str; 6] = ["model.export", "model.import", "model.liveStart", "model.liveExport", "model.liveReceive", "model.liveAccept"];
+
+fn encrypted_refusal() -> RpcError {
+    RpcError::kit_detail(
+        ErrorReason::UnsupportedFormat,
+        "the document opens only with a password: its state is not given out, shared or changed from elsewhere",
+    )
+}
 
 /// `model.changes`: what changed in `kdm_state` since `since` (a receipt, KDM
 /// `KdmState::changes_since`) and its version now; `changes` is `null` with `unavailable` when its
@@ -1248,6 +1261,9 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             self.borrow_command_fonts(index, batch_fonts_asked(&params))?;
         }
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
+        if BESIDE_THE_FILE.contains(&method) && open.doc.encrypted() {
+            return Err(encrypted_refusal());
+        }
         let answer = match method {
             "model.describe" => describe(&mut open.doc, &mut open.exchange).map(|mut answer| {
                 if open.doc.blob_source().is_some() {
@@ -1460,7 +1476,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         // What the engine measures text with while it reads the file is there before it does.
         let first = D::package_resources_to_open(name, &read.bytes);
         self.resources.give::<D>(self.host.as_ref(), &first, RESOURCES_WAIT).map_err(|missing| missing.error("the file was not opened"))?;
-        let doc = D::open_with_password(name, &read.bytes, password).map(hosted).map_err(|refusal| match refusal {
+        let doc = D::open_with_password(name, &read.bytes, password).map(hosted).map_err(|refusal| match refusal.without(password) {
             OpenError::PasswordRequired => RpcError::kit(ErrorReason::PasswordRequired),
             OpenError::PasswordIncorrect => RpcError::kit(ErrorReason::PasswordIncorrect),
             OpenError::Unreadable(message) => RpcError::kit_detail(ErrorReason::UnsupportedFormat, message),
@@ -1510,6 +1526,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             name: name.to_owned(),
             file: None,
             password: None,
+            encrypted: None,
             read_only,
             unsaved: true,
             version: None,
@@ -1543,6 +1560,9 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
                 kition_kit::kdm::comments_part::parse(&text).map_err(|why| RpcError::invalid_params(format!("`part` is a comments part: {why}")))?;
             let damage = reconcile(&mut open.doc, &part).map_err(|why| RpcError::kit_detail(ErrorReason::InvalidParams, why))?;
             return Ok(json!({ "damage": damage }));
+        }
+        if open.doc.encrypted() {
+            return Err(encrypted_refusal());
         }
         let (snapshot, version) = state(&mut open.doc, &mut open.exchange).map_err(|why| RpcError::kit_detail(ErrorReason::IoError, why))?;
         let blobs = match blobs_since {
@@ -1875,6 +1895,9 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
             let info = self.info(index)?;
             let replaced = self.docs.get(index).is_some_and(|open| open.version.is_some() && open.version != stat.version);
             if info.dirty || !replaced {
+                if let Some(given) = password {
+                    self.check_password(index, request.file, given)?;
+                }
                 return Ok(info);
             }
             Some(index)
@@ -1913,6 +1936,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         self.next += 1;
         self.docs.push(Open {
             id,
+            encrypted: version.clone().filter(|_| doc.encrypted()),
             doc,
             name: stat.name,
             file: Some(request.file.to_owned()),
@@ -1970,7 +1994,9 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         self.lend_for(open.file.as_deref());
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         let bytes = open.doc.save(Some(&name)).map_err(|message| RpcError::kit_detail(ErrorReason::IoError, message))?;
-        let version = match host.write(&handle, &bytes, expected.as_deref()) {
+        let encrypted = open.doc.encrypted();
+        let protects = encrypted && (expected.is_none() || expected != open.encrypted);
+        let version = match host.write_document(&handle, &bytes, expected.as_deref(), protects) {
             Ok(version) => version,
             Err(error) => {
                 if let Some(open) = self.docs.get_mut(index) {
@@ -1987,6 +2013,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
             open.file = Some(handle);
             open.unsaved = false;
             open.version = Some(version.clone());
+            open.encrypted = encrypted.then(|| version.clone());
             open.conflict = false;
         }
         Ok((self.info(index)?, Written { name, version }))
@@ -2533,6 +2560,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         let (mut doc, version) = self.read(&file, &name, open.password.as_ref().map(Password::reveal))?;
         self.preserve_reread(index, &mut doc, previous_version.as_ref() != Some(&version))?;
         if let Some(open) = self.docs.get_mut(index) {
+            open.encrypted = doc.encrypted().then(|| version.clone());
             open.doc = doc;
             open.version = Some(version);
             open.unsaved = false;
@@ -2543,7 +2571,22 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
     }
 }
 
-impl<D: KitDocument> Headless<D> {
+impl<D: KitDocument + Send + 'static> Headless<D> {
+    /// A password given for a document that is open already opens its file, or the call is refused:
+    /// the caller may keep it for the next time. One that a plain document does not need is ignored.
+    fn check_password(&mut self, index: usize, file: &str, given: &str) -> Result<(), RpcError> {
+        let Some(open) = self.docs.get(index) else { return Ok(()) };
+        if !open.doc.encrypted() || open.password.as_ref().is_some_and(|held| held.reveal() == given) {
+            return Ok(());
+        }
+        let name = open.name.clone();
+        self.read(file, &name, Some(given))?;
+        if let Some(open) = self.docs.get_mut(index) {
+            open.password = Some(Password::new(given));
+        }
+        Ok(())
+    }
+
     fn preserve_reread(&mut self, index: usize, fresh: &mut D, outside: bool) -> Result<(), RpcError> {
         let open = &mut self.docs[index];
         fresh.carry_kdm_state_objects(&open.doc).map_err(RpcError::internal)?;

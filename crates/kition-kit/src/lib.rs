@@ -669,6 +669,18 @@ impl OpenError {
     pub const REQUIRED: &str = "password-required";
     pub const INCORRECT: &str = "password-incorrect";
 
+    /// The same refusal without an engine's message that repeats the password it was given, which no
+    /// error may hold (engine contract E25).
+    #[doc(hidden)]
+    pub fn without(self, password: Option<&str>) -> Self {
+        match self {
+            Self::Unreadable(message) if password.is_some_and(|password| !password.is_empty() && message.contains(password)) => {
+                Self::Unreadable("the file does not read".into())
+            }
+            other => other,
+        }
+    }
+
     #[doc(hidden)]
     pub fn thrown(self) -> String {
         match self {
@@ -737,6 +749,14 @@ pub trait KitDocument: Sized {
     /// encrypted does not need is ignored. By default no file is encrypted: `open`.
     fn open_with_password(name: &str, bytes: &[u8], _password: Option<&str>) -> Result<Self, OpenError> {
         Self::open(name, bytes).map_err(OpenError::Unreadable)
+    }
+    /// Whether `bytes` open only with a password, told from the start of the file without reading it.
+    /// A host asks before it gives an engine anything it stored for the file, as an engine that opens
+    /// what is stored may never look at the file itself (document data D21). A kit that answers
+    /// [`OpenError::PasswordRequired`] says so here too; `false` for a file it does not know. By
+    /// default `false`.
+    fn file_encrypted(_name: &str, _bytes: &[u8]) -> bool {
+        false
     }
     /// Whether the file the next save writes opens only with a password: the one it was opened with,
     /// or one a command set since. What a host keeps beside the file of such a document would hold
@@ -1486,7 +1506,13 @@ macro_rules! __export_kit_document_paste {
                 pub fn open_with_password(name: &str, bytes: &[u8], password: Option<String>) -> Result<WebDocument, JsError> {
                     <$document as $crate::KitDocument>::open_with_password(name, bytes, password.as_deref())
                         .map(Self)
-                        .map_err(|refusal| error(refusal.thrown()))
+                        .map_err(|refusal| error(refusal.without(password.as_deref()).thrown()))
+                }
+
+                /// `KitDocument::file_encrypted` (engine contract E25).
+                #[wasm_bindgen(js_name = fileEncrypted)]
+                pub fn file_encrypted(name: &str, bytes: &[u8]) -> bool {
+                    <$document as $crate::KitDocument>::file_encrypted(name, bytes)
                 }
 
                 pub fn create(name: &str, width: u32, height: u32) -> Result<WebDocument, JsError> {

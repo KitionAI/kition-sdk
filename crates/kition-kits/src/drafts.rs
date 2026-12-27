@@ -643,6 +643,11 @@ pub(crate) async fn reload(kits: &KitManager, kit: &'static KitDefinition, path:
 pub(crate) async fn persist(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<Option<String>, KitToolError> {
     let comments = match store_draft(kits, kit, path, id, true).await? {
         Stored::Kept(comments) => comments,
+        Stored::Protected => {
+            // The draft goes back to what is stored of it, which has no password.
+            let _ = reload(kits, kit, path, id).await;
+            return Err(protected(path));
+        }
         Stored::Newer => {
             return Err(KitToolError::new(
                 ErrorCode::Conflict,
@@ -666,6 +671,7 @@ pub(crate) async fn flush(kits: &KitManager, kit: &'static KitDefinition, path: 
     match store_draft(kits, kit, path, id, false).await? {
         Stored::Kept(comments) => comments,
         Stored::Newer => Ok(()),
+        Stored::Protected => Err(protected(path)),
     }
 }
 
@@ -675,6 +681,17 @@ enum Stored {
     Kept(Result<(), KitToolError>),
     /// Nothing: the stored draft is not the one the document `id` was opened from or last stored.
     Newer,
+    /// Nothing: a command gave the draft a password, and what is stored of it anybody can read.
+    Protected,
+}
+
+fn protected(path: &str) -> KitToolError {
+    KitToolError::new(
+        ErrorCode::Unsupported,
+        format!(
+            "the draft of `{path}` takes no password, as it is kept where anybody could read it: nothing of this call was stored. Set the password in the file itself, without `draft`."
+        ),
+    )
 }
 
 /// Stores the draft's state, or its copy of the file and the comments beside it, over the draft the
@@ -683,6 +700,10 @@ enum Stored {
 async fn store_draft(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str, edited: bool) -> Result<Stored, KitToolError> {
     let (folder, meta) = found(kits, path)?;
     let file_mode = is_file_mode(&meta);
+    let document = kits.document(Caller::Agent, kit.id, id).await?;
+    if document.encrypted {
+        return Ok(Stored::Protected);
+    }
     let exported = if file_mode { None } else { Some(kits.model(Caller::Agent, kit.id, id, "model.export", serde_json::Map::new()).await?) };
     // Held from the comparison to the last part written: no other process stores between them.
     let _lock = lock(kits, path, &folder)?;
@@ -706,7 +727,7 @@ async fn store_draft(kits: &KitManager, kit: &'static KitDefinition, path: &str,
     } else {
         // A copy with nothing to save is left as it is: writing it again could change its bytes, and
         // with them the draft's version, with no edit made.
-        if kits.document(Caller::Agent, kit.id, id).await?.dirty {
+        if document.dirty {
             kits.save(Caller::Agent, kit.id, id).await?;
         }
         keep_copy_comments(kits, kit, path, &folder, id).await

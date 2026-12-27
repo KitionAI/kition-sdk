@@ -94,6 +94,12 @@ impl Host {
     /// (`KitFiles 1.1` FA9). A replacing write carries `expected`, the version the kit read; a
     /// new file's first commit carries none. Answers the committed version.
     pub fn write(&self, handle: &str, bytes: &[u8], expected: Option<&str>) -> Result<String, RpcError> {
+        self.write_document(handle, bytes, expected, false)
+    }
+
+    /// [`Host::write`] for a document's file. `protects` says that `bytes` open only with a password
+    /// and the file they replace may open without: the host then keeps no copy of that file.
+    pub fn write_document(&self, handle: &str, bytes: &[u8], expected: Option<&str>, protects: bool) -> Result<String, RpcError> {
         let mut offset = 0usize;
         loop {
             let end = (offset + FILE_CHUNK).min(bytes.len());
@@ -104,6 +110,7 @@ impl Host {
                 offset: offset as u64,
                 last: last.then_some(true),
                 expected: if last { expected.map(str::to_owned) } else { None },
+                protects: (last && protects).then_some(true),
             };
             let written = self.request::<methods::FilesWrite>(&chunk)?;
             if last {

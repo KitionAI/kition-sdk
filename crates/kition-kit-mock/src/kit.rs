@@ -152,12 +152,24 @@ fn foreign_refusal() -> RpcError {
 }
 
 /// The first line of an encrypted file: this and its password (the mock's stand-in for encryption).
-/// The file asks for the password, and a save writes the line again.
+/// The file asks for the password, and a save writes the line again. A file that starts with
+/// `SEALED` is encrypted in a way the mock does not know, and does not read.
 const LOCKED: &str = "LOCKED ";
+
+/// `KITION_KIT_MOCK_PROTECTS=1`: the command `file.protect` takes `password`, which the document's file
+/// opens with from its next save on.
+static PROTECTS: LazyLock<bool> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_PROTECTS").is_some_and(|value| value == "1"));
+
+fn encrypted_refusal() -> RpcError {
+    RpcError::kit_detail(ErrorReason::UnsupportedFormat, "the document opens only with a password: its state is not given out")
+}
 
 /// The text of a file, whose password `password` must be when it has one ([`LOCKED`]), and the
 /// password it was opened with. One that starts with `TORN` under its lock is damaged.
 fn unlocked(text: String, password: Option<&str>) -> Result<(String, Option<String>), RpcError> {
+    if text.starts_with("SEALED") {
+        return Err(RpcError::kit_detail(ErrorReason::UnsupportedFormat, "the file is encrypted in a way this kit does not know"));
+    }
     let Some((held, body)) = text.strip_prefix(LOCKED).and_then(|rest| rest.split_once('\n')) else { return Ok((text, None)) };
     match password {
         None => Err(RpcError::kit(ErrorReason::PasswordRequired)),
@@ -1015,12 +1027,20 @@ impl Kit {
 
     /// Writes `text` to the file of `handle` and commits it; answers the committed version.
     fn write_file(&self, handle: &str, text: &str, expected: Option<String>) -> Result<String, RpcError> {
-        self.write_bytes(handle, text.as_bytes(), expected)
+        self.write_bytes(handle, text.as_bytes(), expected, false)
     }
 
-    /// Writes `bytes` to the file of `handle` in one chunk and commits them.
-    fn write_bytes(&self, handle: &str, bytes: &[u8], expected: Option<String>) -> Result<String, RpcError> {
-        let chunk = FilesWriteParams { handle: handle.to_owned(), data: base64::encode(bytes), offset: 0, last: Some(true), expected };
+    /// Writes `bytes` to the file of `handle` in one chunk and commits them; `protects` when they give
+    /// the file its password.
+    fn write_bytes(&self, handle: &str, bytes: &[u8], expected: Option<String>, protects: bool) -> Result<String, RpcError> {
+        let chunk = FilesWriteParams {
+            handle: handle.to_owned(),
+            data: base64::encode(bytes),
+            offset: 0,
+            last: Some(true),
+            expected,
+            protects: protects.then_some(true),
+        };
         self.ask::<methods::FilesWrite>(&chunk)?.version.ok_or_else(|| RpcError::kit_detail(ErrorReason::IoError, "the host committed no version"))
     }
 
@@ -1353,6 +1373,9 @@ impl Kit {
                     _ => kition_kdm::Version::empty(),
                 };
                 self.with_document(&id, |document| {
+                    if document.password.is_some() {
+                        return Err(encrypted_refusal());
+                    }
                     let kdm_state = document.model()?;
                     let bytes = if *FILE_KDM_STATE { kdm_state.export_changes(&since) } else { kdm_state.snapshot() };
                     Ok(json!({ "changes": base64::encode(&bytes.map_err(|error| RpcError::internal(error.to_string()))?) }))
@@ -1730,6 +1753,17 @@ impl Kit {
                 self.broadcast::<methods::DocumentDidChangeState>(&state, step);
                 return to_value(state);
             }
+            // A password given for a document that is open opens its file, or is refused.
+            let held = self.with_document(&id, |document| Ok(document.password.clone()))?;
+            if let (Some(held), Some(given)) = (held, params.password.as_ref().map(Password::reveal))
+                && held != given
+            {
+                let password = unlocked(self.read_file(&params.file)?.0, Some(given))?.1;
+                self.with_document(&id, |document| {
+                    document.password = password;
+                    Ok(())
+                })?;
+            }
             return to_value(self.with_document(&id, |document| Ok(document.state()))?);
         }
         if stat.name.rsplit_once('.').map(|(_, extension)| extension) != Some(IDENTITY.1.as_str()) {
@@ -1848,7 +1882,7 @@ impl Kit {
         let empty = kition_package::Objects::new();
         let sources = [package.as_ref().map_or(&empty, |package| &package.objects), &extra];
         let composed = kition_package::instance::compose(&IDENTITY.0, &target, document, comments, &sources).map_err(RpcError::internal)?;
-        let version = self.write_bytes(&params.target, &composed.bytes, None)?;
+        let version = self.write_bytes(&params.target, &composed.bytes, None, false)?;
         to_value(TemplateInstantiateResult {
             name: target,
             version,
@@ -1890,10 +1924,11 @@ impl Kit {
         if let Some(snapshot) = &kdm_state {
             contents = format!("{contents}{KDM_STATE_MARK}{}", base64::encode(snapshot));
         }
-        if let Some(password) = password {
+        if let Some(password) = &password {
             contents = format!("{LOCKED}{password}\n{contents}");
         }
-        let version = match self.write_file(&handle, &contents, expected) {
+        let protects = password.is_some() && !self.read_file(&handle).is_ok_and(|(there, _)| there.starts_with(LOCKED));
+        let version = match self.write_bytes(&handle, contents.as_bytes(), expected, protects) {
             Ok(version) => version,
             Err(error) => {
                 if error.reason() == Some(ErrorReason::FileConflict) && own_file {
@@ -2066,6 +2101,21 @@ impl Kit {
                 keywords: Vec::new(),
             });
         }
+        if *PROTECTS {
+            commands.push(CommandInfo {
+                id: "file.protect".into(),
+                title: "Protect".into(),
+                description: None,
+                group: "file".into(),
+                params: json!({ "type": "object", "properties": { "password": { "type": "string" } } }),
+                output: None,
+                mutates: true,
+                enabled: !read_only,
+                menu: Vec::new(),
+                shortcut: None,
+                keywords: Vec::new(),
+            });
+        }
         if crate::threads::on() {
             for (id, title, mutates, params) in [
                 (
@@ -2220,6 +2270,16 @@ impl Kit {
                     return Err(RpcError::kit(ErrorReason::CommandDisabled));
                 }
                 crate::threads::add(document.model()?, body, &Origin::system("comment")).map_err(failed)?;
+                document.dirty = true;
+                Ok(document.state())
+            })?;
+            self.broadcast::<methods::DocumentDidChangeState>(&state, step);
+            return to_value(CommandsExecuteResult { changed: true, result: None });
+        }
+        if *PROTECTS && params.command == "file.protect" {
+            let password = params.params.get("password").and_then(Value::as_str).map(str::to_owned);
+            let state = self.with_document(&params.document_id, |document| {
+                document.password = password;
                 document.dirty = true;
                 Ok(document.state())
             })?;

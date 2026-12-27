@@ -160,6 +160,21 @@ async fn the_file_an_editor_first_saves_over_is_kept() {
     assert_eq!(store.originals("art/new.mocktext").unwrap().list().unwrap(), []);
 }
 
+/// regressions/issue-encrypted-stored-data: the bytes of a save open only with a password, and the editor
+/// says so: a copy of the file as it was would be readable by anybody (D21).
+#[tokio::test]
+async fn a_save_under_a_password_keeps_no_copy_of_the_file_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("note.mocktext"), b"as another program wrote it");
+    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(&MOCK, None)]);
+    let uri = api("/kits/files?path=note.mocktext&document=note.mocktext&protects=true");
+    let saved = send(&support::app(&kits), Request::builder().method("PUT").uri(uri).body(Body::from("locked")).unwrap()).await;
+    assert_eq!(saved.status, StatusCode::OK);
+    assert_eq!(std::fs::read(dir.path().join("note.mocktext")).unwrap(), b"locked");
+    let store = kition_document_store::DocumentStore::new(dir.path().canonicalize().unwrap());
+    assert_eq!(store.originals("note.mocktext").unwrap().list().unwrap(), []);
+}
+
 /// A save that cannot keep the file as it was still saves: the work in the editor is the person's
 /// newest.
 #[tokio::test]
@@ -192,7 +207,7 @@ async fn a_change_while_the_save_is_written_is_not_replaced() {
     let stamp = kition_document_store::file_stamp(&std::fs::metadata(note).unwrap());
     let save = |of| {
         let expected = Some(ExpectedVersion { stamp: &stamp, of });
-        kits.write_file("note.mocktext", b"mine", FileWrite::Save { document: "note.mocktext", expected })
+        kits.write_file("note.mocktext", b"mine", FileWrite::Save { document: "note.mocktext", expected, protects: false })
     };
     let refused = save(stamp_then_change).unwrap_err();
     assert!(refused.to_string().contains("changed since the editor read it"), "{refused}");
@@ -214,7 +229,7 @@ fn a_save_of_a_document_that_went_with_its_folder_is_refused_as_changed() {
     std::fs::rename(dir.path().join("notes"), dir.path().join("archive")).unwrap();
     let expected = Some(ExpectedVersion { stamp: &stamp, of: kition_document_store::file_stamp });
     let save = |write| kits.write_file("notes/plan.mocktext", b"mine", write);
-    let refused = save(FileWrite::Save { document: "notes/plan.mocktext", expected }).unwrap_err();
+    let refused = save(FileWrite::Save { document: "notes/plan.mocktext", expected, protects: false }).unwrap_err();
     assert!(refused.to_string().contains("changed since the editor read it"), "{refused}");
     assert!(!dir.path().join("notes").exists());
     // The person kept the edits: a new file, its folder made again.

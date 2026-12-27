@@ -358,14 +358,18 @@ client passes for that agent's run (A29), and they expire when the run ends.
 `name` is the file's display name (a last segment, FA3). `encrypted` is `true` for a document whose
 next save writes a file that opens only with a password, and left out otherwise.
 
-**Encrypted files.** A host opens a file without `password` first. A kit whose engine reads encrypted
-files ([engine contract](../kits/engine.md) E25) fails such a one `-32024 password_required`; the host
-asks the person, or takes the password it was given in advance, and sends `file.open` again with it.
-A wrong password fails `-32025 password_incorrect`, a damaged file `-32012 unsupported_format`. The
-kit holds the password in memory while the document is open, for its saves and for reading the file
-again (`file.reload`, `file.didChangeOnDisk`). A password is a credential: neither side logs it,
-writes it to a file or puts it in an error, and a host sends it only for a file that asked for it. The
-host keeps nothing beside such a file that holds its content ([document data](../../sdk/document-data.md#opening-a-document) D21).
+**Encrypted files.** A host opens a file without `password` first. A kit whose engine reads
+encrypted files ([engine contract](../kits/engine.md) E25) fails such a one `-32024
+password_required`; the host asks the person, or takes the password it was given in advance, and
+sends `file.open` again with it. A wrong password fails `-32025 password_incorrect`, a damaged file
+`-32012 unsupported_format`. The kit holds the password in memory while the document is open, for
+its saves and for reading the file again (`file.reload`, `file.didChangeOnDisk`). A `password` sent
+for a document that is open already has to open its file as well, and is held from then on; a wrong
+one fails as above and changes nothing. For such a document the kit answers no `model.state`,
+`model.export`, `model.import`, `model.liveStart` or other `model.live*` request (`-32012`). A
+password is a credential: neither side logs it, writes it to a file or puts it in an error, and a
+host sends it only for a file that asked for it. The host keeps nothing beside such a file that
+holds its content ([document data](../../sdk/document-data.md#opening-a-document) D21).
 
 **Conflicts.** A document is in conflict when its file changed since the kit
 read it while the document has unsaved edits. On `file.didChangeOnDisk`
@@ -404,7 +408,7 @@ host connection carries them; an agent client never serves them.
 | `storage.stat` | `handle` | stat (`{ handle, name, kind, size?, mime?, version, rights }`, FA3) |
 | `storage.read` | `handle`, optional `offset`, optional `length` (at most 8 MiB) | `{ data, version, size }`, `data` base64 |
 | `storage.list` | `handle` (a folder, `read`) | `{ files: stat[] }` |
-| `storage.write` | `handle`, `data` (base64, at most 8 MiB), `offset`, optional `final`, optional `expected` | `{}`, or `{ version }` when `final` |
+| `storage.write` | `handle`, `data` (base64, at most 8 MiB), `offset`, optional `final`, optional `expected`, optional `protects` (with `final`: the bytes open only with a password and the file they replace may not, so the host keeps no copy of that file) | `{}`, or `{ version }` when `final` |
 | `storage.new` | `suggestedName`, optional `mime`, optional `folder` (a handle), optional `documentId` (create beside that document) | stat of a new `create` handle |
 | `storage.resolve` | `documentId`, or `file` (the document's handle, while `file.open` still runs), and `link` (the path as the document stores it) | stat of a `read` handle for the lent file, resolved against the document's folder and confined as H3 and LR2; for a kit that lists `links`, also for a target of the document's links (section 5.4). A path that passes every check and names no file fails `-32023 file_not_found`; one that fails a check fails `-32018 file_not_allowed`, whether it exists or not (section 10) |
 | `storage.release` | `handles` | `{}` |

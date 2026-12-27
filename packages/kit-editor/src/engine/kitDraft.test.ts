@@ -153,6 +153,22 @@ describe('KitDraft', () => {
     await expect(draft.merge(origin)).rejects.toThrow(/no draft/)
   })
 
+  // regressions/issue-draft-takes-no-password
+  it('refuses a run that set a password on the draft, and gives nothing of it until it is off again', async () => {
+    const { draft, engines, merged } = draftOf()
+    const info = (await draft.engine(true)).info as { encrypted?: boolean }
+    const protect = draft.work(true, async () => {
+      info.encrypted = true
+      return 'done'
+    })
+    await expect(protect).rejects.toMatchObject({ reason: 'unsupported', message: expect.stringContaining('a draft takes no password') })
+    await draft.ready()
+    await expect(draft.merge({ kind: 'agent', principal: 'agent' })).rejects.toMatchObject({ reason: 'unsupported' })
+    expect(merged).toEqual([])
+    expect(await draft.work(true, async () => ((info.encrypted = false), 'undone'))).toBe('undone')
+    expect(engines).toHaveLength(1)
+  })
+
   it('discards without touching the document, and closes with it', async () => {
     const { draft, engines, merged, host } = draftOf()
     await draft.engine(true)

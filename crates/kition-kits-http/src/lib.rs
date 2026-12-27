@@ -335,6 +335,10 @@ struct WriteFileQuery {
     /// refused as `file_conflict` (409) when the file is another version now, so an edit made
     /// meanwhile (an agent's headless run, a merged draft) is never overwritten unseen.
     expected: Option<String>,
+    /// The bytes open only with a password and the file may not: it is not kept as it was
+    /// (document data D21).
+    #[serde(default)]
+    protects: bool,
 }
 
 async fn write_file(
@@ -346,9 +350,11 @@ async fn write_file(
     let path = workspace_path(&query.path)?;
     let expected = query.expected.as_deref().filter(|expected| !expected.is_empty());
     let write = match query.document.as_deref() {
-        Some(document) => {
-            FileWrite::Save { document: workspace_path(document)?, expected: expected.map(|stamp| ExpectedVersion { stamp, of: kit_files::stamp }) }
-        }
+        Some(document) => FileWrite::Save {
+            document: workspace_path(document)?,
+            expected: expected.map(|stamp| ExpectedVersion { stamp, of: kit_files::stamp }),
+            protects: query.protects,
+        },
         None => FileWrite::New,
     };
     let written = state.kits.write_file(path, &body, write).map_err(app_error)?;
@@ -1082,7 +1088,13 @@ async fn write_chunk(
             &query.session,
             &caller.principal,
             &handle,
-            kition_kit_host::files::WriteChunk { bytes: &body, offset: query.offset, last: query.last, expected: query.expected.as_deref() },
+            kition_kit_host::files::WriteChunk {
+                bytes: &body,
+                offset: query.offset,
+                last: query.last,
+                expected: query.expected.as_deref(),
+                protects: false,
+            },
         )
         .await
         .map_err(file_error)?;

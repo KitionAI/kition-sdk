@@ -2483,6 +2483,10 @@ features:
       - packages/kit-editor/src/engine/useKitDocument.ts
     cases:
       - regressions/issue-open-with-a-password
+      - regressions/issue-encrypted-stored-data
+      - regressions/issue-draft-takes-no-password
+      - regressions/issue-password-of-an-open-document
+      - regressions/issue-draft-over-a-locked-file
     since: "2026-12-26"
   - id: sdk.host.lent-files
     title: Engines read the files a document refers to through the host, and tell a missing file (file_not_found) from a refused one

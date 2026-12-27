@@ -7,7 +7,7 @@ import { NOTHING, owedDamage } from './owedDamage'
 import type { RasterRect } from './rasterViewport'
 import { isDataConflict, kdmStateToOpen, writeWithKdmState } from './kdmState'
 import { ReadOnlyError } from './readOnly'
-import { KitEngineRefusal, KitPasswordError, UNSUPPORTED_REASON } from './refusal'
+import { KitPasswordError, encryptedRefusal } from './refusal'
 import type { Origin } from '@kition/kdm'
 import type { AxisMove, RestoreOrigin } from '@kition/kit-ui-protocol'
 
@@ -277,9 +277,6 @@ type DataPermission = 'none' | 'reading' | 'consumed' | 'conflict'
  */
 export type KitPasswordQuestion = 'required' | 'incorrect'
 
-/** What is not done with an encrypted document, as its content would leave the file's encryption (document data D21). */
-const encryptedRefusal = (what: string) => new KitEngineRefusal(UNSUPPORTED_REASON, `${what}: the document is encrypted, and nothing of its content is kept beside its file`)
-
 /** How many saves in a row the engine may fail to give the document data before it counts as unsaved work no more. */
 export const READ_OUT_TRIES = 3
 
@@ -334,6 +331,8 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
   const describeRef = useRef(describe)
   describeRef.current = describe
   const stampRef = useRef<string | null>(null)
+  /** The version of the file that is known to open only with a password: a save over another one may give the file its password. */
+  const lockedAt = useRef<string | null>(null)
   const busyRef = useRef(false)
   const [doc, setDoc] = useState<KitEngine | null>(null)
   const [info, setInfo] = useState<KitEngineInfo | null>(null)
@@ -680,6 +679,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       const previous = docRef.current
       docRef.current = next
       stampRef.current = stamp
+      lockedAt.current = next.info.encrypted ? stamp : null
       anew.current = false
       locked.current = null
       password.current = next.info.encrypted && password.current ? { ...password.current, tried: true } : null
@@ -984,6 +984,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       const view = viewStateRef.current?.()
       const left = await writeWithKdmState(host, path, bytes, kdmState && !partRead.current ? withoutUnreadPart(kdmState) : kdmState, anew.current && now === null ? null : known, {
         ...(checkpoint ? { checkpoint, recorded: (answer: KitCheckpoint | null) => void (recorded = answer) } : {}),
+        protects: saved.encrypted && (!known || lockedAt.current !== known),
         ...(view !== undefined ? { viewState: view } : {}),
         unkept: () => {
           if (stays()) notKept()
@@ -1006,9 +1007,10 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       prepared = false
       if (!stays()) return { recorded, written: null }
       stampRef.current = left
+      lockedAt.current = saved.encrypted ? left : null
       anew.current = false
       // An encrypted document has no document data left to keep (D21).
-      if (open.info.encrypted) pendData(false)
+      if (saved.encrypted) pendData(false)
       // Only a file that reached the disk counts as saved, and only if nothing changed since the
       // bytes were taken: the engine compares `revision` in order with the edits sent before.
       await open.markSaved(revision)

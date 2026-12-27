@@ -783,11 +783,17 @@ A call on a file that opens only with a password answers `password-required`, an
 none is in a conversation, a call's log or a receipt. The person puts it in the environment variable
 `KITION_DOCUMENT_PASSWORD` of the server that runs the kits (`kition mcp`, or `kition gateway` when it
 serves the workspace) and starts it again, or opens the file in an editor attached to the gateway and
-types it there. In an `mcpServers` file that is the server's `env`.
+types it there. Do not write it into an `mcpServers` file: that file stays on the disk, and may be shared.
+Give it when the server starts: where the app replaces `${NAME}` in that file with a variable of its own
+environment, write `"env": { "KITION_DOCUMENT_PASSWORD": "${KITION_DOCUMENT_PASSWORD}" }`; elsewhere let
+the server's `command` be a script that reads the password from the system's keychain or a secret store
+into the variable and then starts `kition mcp`.
 
 The kits read and save the file as any other, encrypted as it was. Nothing that holds its content is
 kept beside it in `.kition/`, so it has no version history and a call with `draft: true` is refused as
-`unsupported`: the agent edits the file itself.
+`unsupported`: the agent edits the file itself. A draft takes no password either: set it in the file. What
+was kept while the file opened without one (its comments and history, the file as it was before the first
+save, a draft) stays as it is until the person deletes it.
 
 ## Open embed (`agentPort`)
 

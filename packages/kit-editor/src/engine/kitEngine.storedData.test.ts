@@ -17,9 +17,9 @@ vi.mock('./kitModule', async (actual) => {
   return {
     ...real,
     loadKitModule: async () => fake.module ?? {},
-    openKitModuleDocument: (sdk: never, manifest: never, name: never, bytes: never, stored: never) => {
+    openKitModuleDocument: (sdk: never, manifest: never, name: never, bytes: never, stored: never, password: never) => {
       // An engine module of its own: the real opening, with what that module has.
-      if (fake.module) return real.openKitModuleDocument(sdk, manifest, name, bytes, stored)
+      if (fake.module) return real.openKitModuleDocument(sdk, manifest, name, bytes, stored, password)
       if (stored && fake.refuseStored) throw new Error('schema 9 is newer than this engine')
       return fake.doc
     },
@@ -187,5 +187,54 @@ describe('the engine worker and the stored document data', () => {
     expect(await role({ kitId: 'kit.test', module: 'kit', documentClass: 'Doc', collaboration: { comments: { home: ['.MD'] } } })).toBe('home')
     expect(await role({ kitId: 'kit.test', module: 'kit', documentClass: 'Doc', collaboration: { comments: { home: ['.html'] } } })).toBe('mirror')
     expect(await role({ kitId: 'kit.test' } as KitModuleManifest)).toBe('mirror')
+  })
+})
+
+/** Document data D21: nothing of an encrypted file's content is kept beside it, whenever it was protected. */
+describe('the engine worker and a file that opens only with a password', () => {
+  // regressions/issue-encrypted-stored-data
+  it('gives the engine nothing that is stored for it: asked first, or told by the document it opened', async () => {
+    for (const asks of [true, false]) {
+      fakeDocument([thread])
+      Object.assign(fake.doc as object, { encrypted: true })
+      const calls: string[] = []
+      const opener = (name: string) => () => (calls.push(name), fake.doc)
+      fake.module = { Doc: { ...(asks ? { fileEncrypted: () => true } : {}), openWithPassword: opener('password'), openWithKdmState: opener('stored'), open: opener('plain') } }
+      try {
+        const answer = await open({ stored: stored(part([thread])), follow: true }, { kitId: 'kit.test', module: 'kit_test.js', documentClass: 'Doc' } as KitModuleManifest)
+        expect(calls, asks ? 'the file was asked' : 'what was opened with it was let go').toEqual(asks ? ['password'] : ['stored', 'password'])
+        expect(answer).toMatchObject({ encrypted: true })
+      } finally {
+        fake.module = null
+      }
+    }
+  })
+
+  // regressions/issue-encrypted-stored-data
+  it('keeps nothing beside a document from the moment it is protected, and shares nothing of it', async () => {
+    fakeDocument([thread])
+    const given: string[] = []
+    const gives = (name: string) => () => (given.push(name), name === 'importChanges' || name === 'mergeChanges' || name === 'restoreState' ? '{}' : new Uint8Array([7]))
+    Object.assign(fake.doc as object, { encrypted: false, ...Object.fromEntries(['snapshot', 'exportChanges', 'importChanges', 'mergeChanges', 'restoreState', 'exportLive', 'receiveLive'].map((name) => [name, gives(name)])) })
+    await open({ stored: null, follow: true })
+    expect((await handle({ method: 'saveWithKdmState' })).value).toMatchObject({ encrypted: false, kdmState: { snapshot: new Uint8Array([7]).buffer } })
+
+    // A command protects it: the engine says so before the page has heard.
+    given.length = 0
+    ;(fake.doc as { encrypted: boolean }).encrypted = true
+    expect((await handle({ method: 'saveWithKdmState' })).value).toMatchObject({ encrypted: true, kdmState: null })
+    expect((await handle({ method: 'save' })).value).toMatchObject({ encrypted: true })
+    expect((await handle({ method: 'kdmStateSnapshot' })).value).toBeNull()
+    const none = new ArrayBuffer(0)
+    const origin = { kind: 'human', principal: 'person' } as const
+    for (const request of [
+      { method: 'kdmStateExport', since: none },
+      { method: 'kdmStateImport', changes: none, blobs: none },
+      { method: 'kdmStateMerge', changes: none, blobs: none, origin },
+      { method: 'kdmStateRestore', snapshot: none, blobs: none, origin },
+    ] as Parameters<typeof handle>[0][]) {
+      await expect(handle(request), request.method).rejects.toMatchObject({ reason: 'unsupported', message: expect.stringContaining('encrypted') })
+    }
+    expect(given, 'the engine gave and took nothing').toEqual([])
   })
 })

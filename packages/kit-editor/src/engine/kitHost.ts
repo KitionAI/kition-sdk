@@ -50,8 +50,10 @@ export type KitHost = {
   /**
    * Replaces the file with `bytes` only if `expected` still matches; answers the new stamp. The
    * bytes are given away: a host may transfer their buffer, so the caller does not read them again.
+   * `protects`: they open only with a password and the file they replace may not, so a host that keeps
+   * files as they were before Kition wrote over them does not keep that one (document data D21).
    */
-  write: (path: string, bytes: Uint8Array, expected?: string | null) => Promise<string | null | void>
+  write: (path: string, bytes: Uint8Array, expected?: string | null, protects?: boolean) => Promise<string | null | void>
   /**
    * The document's KDM state as the host stored it at the last save (the Kit UI protocol's `kdm-state`
    * capability), whatever the file's stamp since; its comments part alone when no KDM state of this

@@ -381,6 +381,8 @@ type KitModuleClass = {
   open?: (name: string, bytes: Uint8Array) => KitModuleDocument
   /** `open` for a file that may be encrypted; throws `password-required` or `password-incorrect` (engine contract E25). */
   openWithPassword?: (name: string, bytes: Uint8Array, password?: string) => KitModuleDocument
+  /** Whether a file opens only with a password, without opening it (engine contract E25). */
+  fileEncrypted?: (name: string, bytes: Uint8Array) => boolean
   /**
    * Opens a file with the KDM state stored for it (a file format that cannot hold one, like PSD).
    * `fileUnchanged`: the file has not changed since the KDM state was stored, so the engine keeps
@@ -467,6 +469,11 @@ export function openKitModuleDocument(module: KitModuleExports, manifest: KitMod
   }
   if (typeof documentClass.openWithPassword === 'function') return documentClass.openWithPassword(name, bytes, password ?? undefined)
   return documentClass.open!(name, bytes)
+}
+
+/** Whether `bytes` open only with a password, as the engine tells without opening them (engine contract E25). */
+export function kitModuleFileEncrypted(module: KitModuleExports, manifest: KitModuleManifest, name: string, bytes: Uint8Array): boolean {
+  return (module?.[manifest.documentClass] as KitModuleClass | undefined)?.fileEncrypted?.(name, bytes) === true
 }
 
 /** Reopen the current KDM state for a premise plan when the live session cannot fork with its undo history; `copied` hears that the document gave its bytes for it. */

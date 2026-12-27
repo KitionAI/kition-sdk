@@ -326,6 +326,9 @@ describe('the gateway page saves over a file that was moved or deleted', () => {
     // Over no version while a file is there: the version this page holds of it, as ever.
     await save(null)
     expect(Object.fromEntries(puts.at(-1)!)).toEqual({ path: 'notes/a.md', document: 'notes/a.md', expected: '"2"' })
+    // Bytes that give the file its password are said to: the gateway keeps no copy of the file as it was.
+    await host.write!({ path: 'notes/a.md', bytes: new ArrayBuffer(1), mode: 'save', expected: stamp, protects: true })
+    expect(puts.at(-1)!.get('protects')).toBe('true')
   })
 })
 

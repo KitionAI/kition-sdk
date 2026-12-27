@@ -610,6 +610,10 @@ pub struct FilesWriteParams {
     /// On the final chunk of a replacing write: the version the kit read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
+    /// On the final chunk: the bytes open only with a password, and the file they replace, as far as
+    /// the kit knows, does not. The host keeps no copy of that file, which anybody could read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protects: Option<bool>,
 }
 
 /// `{}`, or the committed version after the final chunk.

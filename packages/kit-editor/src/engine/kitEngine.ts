@@ -553,8 +553,8 @@ export class KitEngine {
    * file (`save`), and neither is called.
    */
   async serialize(copy = false) {
-    const saved = (await this.call({ method: 'save', ...(copy ? { copy } : {}) })) as { bytes: ArrayBuffer; revision: number }
-    return { bytes: new Uint8Array(saved.bytes), revision: saved.revision }
+    const saved = (await this.call({ method: 'save', ...(copy ? { copy } : {}) })) as { bytes: ArrayBuffer; revision: number; encrypted: boolean }
+    return { bytes: new Uint8Array(saved.bytes), revision: saved.revision, encrypted: saved.encrypted }
   }
 
   /**
@@ -565,8 +565,8 @@ export class KitEngine {
    * still save, and no KDM state is kept with them. With `copy` as for `serialize`.
    */
   async saveWithKdmState(copy = false) {
-    const saved = (await this.call({ method: 'saveWithKdmState', ...(copy ? { copy } : {}) })) as { bytes: ArrayBuffer; kdmState: KitSavedKdmState | null; revision: number; kdmStateError?: string }
-    return { bytes: new Uint8Array(saved.bytes), kdmState: saved.kdmState, revision: saved.revision, ...(saved.kdmStateError !== undefined ? { kdmStateError: saved.kdmStateError } : {}) }
+    const saved = (await this.call({ method: 'saveWithKdmState', ...(copy ? { copy } : {}) })) as { bytes: ArrayBuffer; kdmState: KitSavedKdmState | null; revision: number; encrypted: boolean; kdmStateError?: string }
+    return { bytes: new Uint8Array(saved.bytes), kdmState: saved.kdmState, revision: saved.revision, encrypted: saved.encrypted, ...(saved.kdmStateError !== undefined ? { kdmStateError: saved.kdmStateError } : {}) }
   }
 
   /**
