@@ -86,6 +86,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - The embed server takes a file write only from a person whose link lets them edit. It also took one from a person who
   may only comment: their editor never sends it, but a request made by hand replaced the file. They save the document
   data, where their comments are, as before.
+- The embed server takes a file write only from a person whose link lets them edit. A person who may only comment saves
+  the document data, where their comments are.
 - `kition agent add` run by a `kition` that Kition Desktop put in the Kition home (`desktop/bin/<version>/`) registers
   the path beside the versions, `desktop/bin/kition`, so the agent still starts `kition` when Kition Desktop brings
   another one.

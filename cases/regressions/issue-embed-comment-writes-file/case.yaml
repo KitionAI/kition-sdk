@@ -8,7 +8,7 @@ layer: gate
 dimension: security
 source:
   kind: issue
-  from: the embed server took a file write from a session that may only comment (review of 2026-12-26)
+  from: a review of the embed server's permissions, 2026-12-26
   license: owned
 input: []
 steps:
