@@ -6,7 +6,11 @@
 //! from the file each agent keeps, and what cannot be read is never taken for nothing. The agents'
 //! programs and the person's home folder come from the environment (`PATH`, `HOME`, `USERPROFILE`
 //! on Windows), so tests run against stand-ins and a home of their own.
+//!
+//! Two `kition agent` take turns at one agent, whichever Kition home each has. A registration that
+//! Claude Code's command has to take out before it takes the new one is kept beside its file until then.
 
+use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -27,6 +31,9 @@ const SERVER: &str = "kition";
 
 /// How long an agent's command is waited for.
 const ANSWER: Duration = Duration::from_secs(60);
+
+/// How long another `kition agent` is waited for: it may have three commands of the agent to wait for.
+const TURN: Duration = Duration::from_secs(200);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
@@ -160,6 +167,10 @@ pub fn run(args: &[String]) -> ExitCode {
     if agent == Agent::Codex && scope == Some(Scope::Project) {
         return fail("Codex keeps its MCP servers for the user only (~/.codex/config.toml): leave out --scope, or give --scope user");
     }
+    let _turns = match turns(agent) {
+        Ok(turns) => turns,
+        Err(message) => return fail(message),
+    };
     let outcome = match command {
         "add" => {
             let scope = scope.unwrap_or(if agent == Agent::Codex { Scope::User } else { Scope::Project });
@@ -172,6 +183,24 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(false) => ExitCode::FAILURE,
         Err(message) => fail(message),
     }
+}
+
+/// The turn of this program at what `agent` has registered: in this Kition home, and in the one every person
+/// has, for a `kition` with another `KITION_HOME` changes the same files. All take the two in this order, and
+/// each under its own name, for the homes may be one.
+fn turns(agent: Agent) -> Result<[Option<File>; 2], String> {
+    let mut said = false;
+    let mut wait = || {
+        if !std::mem::replace(&mut said, true) {
+            eprintln!("kition: another kition is changing what {} has registered: waiting for it", agent.title());
+        }
+    };
+    let here = Home::from_env()?.turn_at(agent.name(), TURN, &mut wait)?;
+    let everywhere = match person_home() {
+        Ok(home) => Home::at(home.join(".kition")).turn_at(&format!("{}-of-every-home", agent.name()), TURN, &mut wait)?,
+        Err(_) => None,
+    };
+    Ok([here, everywhere])
 }
 
 fn fail(message: impl std::fmt::Display) -> ExitCode {
@@ -318,6 +347,7 @@ impl Change {
 fn add_to_claude(server: &Server, scope: &str, project: &Path) -> Result<bool, String> {
     let program = program_of(Agent::Claude)?;
     let file = claude_file()?;
+    put_back(&program, &file)?;
     let there = claude_entries(&file, scope, project)?;
     let run = |args: &[String]| run_tool(Agent::Claude, &program, args, project);
     let put = |entry: &Ours| run(&add_args(Some(scope), entry));
@@ -345,6 +375,12 @@ fn add_to_claude(server: &Server, scope: &str, project: &Path) -> Result<bool, S
         return Ok(true);
     }
     change.fits_the_command(Agent::Claude, &place, ": ")?;
+    let Some(old) = &change.old else { return Err(format!("{place} is gone: run this again")) };
+    let taken = taken_file(&file);
+    let words = old.words();
+    let kept = json!({ "scope": scope, "project": project.display().to_string(), "server": { "command": words[0], "args": words[1..] } });
+    replace(&taken, &format!("{kept}\n"))?;
+    let forget = Forget(&taken);
     let problem = match run(&remove_args(Some(scope))) {
         Ok(output) if output.status.success() => match put(&change.new) {
             Ok(output) if output.status.success() => return Ok(true),
@@ -354,12 +390,57 @@ fn add_to_claude(server: &Server, scope: &str, project: &Path) -> Result<bool, S
         Ok(_) => "Claude Code did not take the old registration away".to_owned(),
         Err(problem) => problem,
     };
-    let Some(old) = &change.old else { return Err(problem) };
     Err(match put(old) {
         Ok(output) if output.status.success() => format!("{problem}. The one that was there is back"),
         Ok(output) if said(&output).contains("already exists") => format!("{problem}. There still is one: `kition agent list` says which"),
-        _ => format!("{problem}, and the one that was there could not be put back. This does it: claude {}", quoted(&add_args(Some(scope), old))),
+        _ => {
+            // The next `kition agent` tries again.
+            std::mem::forget(forget);
+            format!("{problem}, and the one that was there could not be put back. This does it: claude {}", quoted(&add_args(Some(scope), old)))
+        }
     })
+}
+
+/// Where a registration is kept that was taken out of Claude Code's `file` for its new one, until that is
+/// there: `{ scope, project, server: { command, args } }`, with nothing of a person's in it. It is there
+/// afterwards only when `kition agent add` was stopped in between, or Claude Code took neither.
+fn taken_file(file: &Path) -> PathBuf {
+    file.with_file_name(".claude.json.kition-taken")
+}
+
+/// Deletes the file when it is dropped.
+struct Forget<'a>(&'a Path);
+
+impl Drop for Forget<'_> {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.0);
+    }
+}
+
+/// Puts back what a `kition agent add` that was stopped had taken out of Claude Code's `file`, unless there is
+/// one again.
+fn put_back(program: &Path, file: &Path) -> Result<(), String> {
+    let taken = taken_file(file);
+    let Some(text) = text_of(&taken)? else { return Ok(()) };
+    let kept = serde_json::from_str::<Value>(&text).ok().and_then(|kept| {
+        let scope = [Scope::Project, Scope::User].map(claude_scope).into_iter().find(|scope| kept["scope"] == *scope)?;
+        let old = Ours::read(&kept["server"]).filter(Ours::is_plain)?;
+        Some((scope, PathBuf::from(kept["project"].as_str()?), old))
+    });
+    let (scope, project, old) =
+        kept.ok_or_else(|| format!("{} is not what `kition agent add` keeps there: move it elsewhere, then run this again", taken.display()))?;
+    let is_back = claude_entries(file, scope, &project)?.iter().any(|entry| entry.is_of(&project));
+    // A folder that is gone needs none, and the user's is of no folder.
+    let folder = if project.is_dir() { Some(project.as_path()) } else { file.parent().filter(|_| scope == claude_scope(Scope::User)) };
+    if let Some(folder) = folder.filter(|_| !is_back) {
+        eprintln!("kition: a `kition agent add` was stopped before Claude Code had the new registration: putting back the one that was there");
+        let output = run_tool(Agent::Claude, program, &add_args(Some(scope), &old), folder)?;
+        if !output.status.success() && !said(&output).contains("already exists") {
+            return Err(format!("Claude Code did not take back the registration that was there. It is kept in {}: run this again", taken.display()));
+        }
+    }
+    drop(Forget(&taken));
+    Ok(())
 }
 
 fn claude_scope(scope: Scope) -> &'static str {
@@ -498,6 +579,7 @@ fn remove(agent: Agent, scope: Option<Scope>, project: &Path) -> Result<bool, St
     let removed = match agent {
         Agent::Claude => {
             let (program, file) = (program_of(agent)?, claude_file()?);
+            put_back(&program, &file)?;
             let mut going = Vec::new();
             let mut elsewhere = Vec::new();
             for scope in scopes.into_iter().map(claude_scope) {
@@ -581,6 +663,15 @@ fn read_config(file: &Path) -> Result<Option<(String, Value)>, String> {
         return Err(format!("{shown}: it, or its mcpServers, is not a JSON object: fix it, then run this again"));
     }
     Ok(Some((text, config)))
+}
+
+/// The text of `file`; `None` when it is not there or empty.
+fn text_of(file: &Path) -> Result<Option<String>, String> {
+    match read_small(file) {
+        Ok(text) => Ok(Some(text).filter(|text| !text.trim().is_empty())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("cannot read {}: {error}", file.display())),
+    }
 }
 
 /// The server `kition` among the `mcpServers` of `config`.

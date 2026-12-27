@@ -144,6 +144,36 @@ impl Home {
         self.root.join("locks")
     }
 
+    /// The turn of this program at what `name` keeps (an app's list of servers), until the answer is
+    /// dropped: of two that read it, change it and write it back, the second reads what the first wrote.
+    /// `waiting` is called when another program has it, before this one waits.
+    pub fn turn_at(&self, name: &str, limit: Duration, waiting: &mut dyn FnMut()) -> Result<Option<File>, String> {
+        in_turn(&self.locks().join(format!("app-{name}.lock")), limit, waiting)
+            .map_err(|_| "another kition is changing the same registrations and is not done: try again in a moment".to_owned())
+    }
+
+    /// `kept/`: what was in the place of something kition installed and is not known to be kition's. Only the
+    /// person deletes it.
+    pub fn kept(&self) -> PathBuf {
+        self.root.join("kept")
+    }
+
+    /// Moves `there`, which is in the place of something that is to be installed, into `kept/`, under a name of
+    /// its own that begins with `name`; answers where it is, or `None` when it was an empty folder, which goes.
+    /// When it cannot be moved it stays, and that is an error.
+    pub(crate) fn keep_aside(&self, there: &Path, name: &str) -> Result<Option<PathBuf>, String> {
+        let is_folder = std::fs::symlink_metadata(there).is_ok_and(|there| there.is_dir());
+        // The system deletes no folder that has something in it.
+        if is_folder && std::fs::remove_dir(there).is_ok() {
+            return Ok(None);
+        }
+        let kept = crate::fetch::scratch(&self.kept(), name);
+        std::fs::create_dir_all(self.kept()).and_then(|()| std::fs::rename(there, &kept)).map_err(|error| {
+            format!("{} is in the way and cannot be moved to {}: {error}: move it elsewhere, then try again", there.display(), kept.display())
+        })?;
+        Ok(Some(kept))
+    }
+
     /// `data/`: what a gateway keeps for a person beside a workspace, never in it (view state),
     /// one folder per workspace.
     pub fn data(&self) -> PathBuf {
@@ -206,6 +236,29 @@ pub(crate) fn hold(path: &Path) -> Result<File, NotHeld> {
             Err(TryLockError::Error(error)) => return Err(NotHeld::NotPossible(error)),
             Err(TryLockError::WouldBlock) if start.elapsed() > DELETING => return Err(NotHeld::Taken),
             Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+/// Has the file at `path` alone until the answer is dropped, waiting `limit` at most for the programs that
+/// have it: they do one after another what must not be done at once. `None` when the disk has no locks.
+/// `waiting` is called once, before it waits.
+pub(crate) fn in_turn(path: &Path, limit: Duration, waiting: &mut dyn FnMut()) -> Result<Option<File>, NotHeld> {
+    if let Some(folder) = path.parent() {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    let (start, mut waits) = (Instant::now(), false);
+    loop {
+        match hold_alone(path) {
+            Ok(file) => return Ok(Some(file)),
+            Err(NotHeld::NotPossible(_)) => return Ok(None),
+            Err(NotHeld::Taken) if start.elapsed() > limit => return Err(NotHeld::Taken),
+            Err(NotHeld::Taken) => {
+                if !std::mem::replace(&mut waits, true) {
+                    waiting();
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
         }
     }
 }

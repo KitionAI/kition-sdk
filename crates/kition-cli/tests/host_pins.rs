@@ -478,6 +478,23 @@ fn the_kits_of_the_app_are_listed() {
     assert!(err.contains("at the version Kition Desktop uses") && !err.contains("not listed here"), "{err}");
 }
 
+/// The app has the editors of its kits inside it: the list does not call one missing that a person has.
+#[test]
+fn the_editor_of_a_kit_of_the_app_is_in_the_app() {
+    let scene = Scene::new();
+    let editor = || {
+        let (ok, out, err) = run(kition(&scene.home).args(["kit", "list"]).env("KITION_INDEX", &scene.index));
+        assert!(ok, "{err}");
+        let row = out.lines().find(|line| line.starts_with("fake")).unwrap();
+        row.split("  ").map(str::trim).filter(|cell| !cell.is_empty()).nth(3).unwrap().to_owned()
+    };
+    assert_eq!(editor(), "-", "without the app");
+    write(&scene.home, &scene.pins.to_string());
+    assert_eq!(editor(), "in Kition Desktop");
+    scene.put("0.1.0");
+    assert_eq!(editor(), "in Kition Desktop", "also when the program is downloaded");
+}
+
 /// `kition kit` and the app have one version of a kit, and a version a person gives stays the
 /// person's.
 #[test]

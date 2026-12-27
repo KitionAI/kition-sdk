@@ -8,7 +8,9 @@ intent: >-
   settings, the order of the keys, the file's permissions and a link stay. Claude Code and Codex write an
   entry whole from a command line, so one with anything of the person's in it (env, another option, a
   setting that is false or empty) stays as it is, and what to set by hand is said. Claude Code takes no
-  name twice, so its entry goes first, and comes back when the new one is not taken. An entry that starts
+  name twice, so its entry goes first, and comes back when the new one is not taken; when kition is stopped
+  in between, the next kition agent puts it back. Two kition agent take turns at one agent, also with
+  Kition homes of their own. An entry that starts
   anything else, one of another folder, and a file that cannot be read are left by add and by remove.
   What a person set is said by name in every message, list and doctor, and no value of it is ever in a
   message or on a command line. Stand-ins for claude and codex that keep what they are told, and a home of
@@ -23,6 +25,8 @@ input: []
 steps:
   - cargo-test: { package: kition-cli, test: agent, filter: a_registration_that_is_renewed_keeps_its_app_and_folder }
   - cargo-test: { package: kition-cli, test: agent, filter: an_entry_that_could_not_be_renewed_is_put_back }
+  - cargo-test: { package: kition-cli, test: agent, filter: an_entry_that_was_taken_out_when_kition_was_stopped_comes_back }
+  - cargo-test: { package: kition-cli, test: agent, filter: two_with_other_homes_take_turns_at_one_agent }
   - cargo-test: { package: kition-cli, test: agent, filter: an_entry_of_the_repository_is_renewed_only_where_it_belongs }
   - cargo-test: { package: kition-cli, test: agent, filter: an_entry_with_something_of_the_persons_stays_as_it_is }
   - cargo-test: { package: kition-cli, test: agent, filter: cursors_file_keeps_all_else_as_it_is_written }

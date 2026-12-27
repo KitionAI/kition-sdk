@@ -428,6 +428,65 @@ fn an_entry_that_could_not_be_renewed_is_put_back() {
     assert_eq!(scene.saved("claude").unwrap(), OLD);
 }
 
+/// What was taken out for the new entry is not lost when `kition` is stopped before Claude Code has that: it is
+/// kept beside Claude Code's file, and the next `kition agent` puts it back first, wherever it is run.
+#[test]
+fn an_entry_that_was_taken_out_when_kition_was_stopped_comes_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut scene = Scene::new();
+    let (first, kition_path) = (scene.project.clone(), kition_path());
+    let taken = scene.person.join(".claude.json.kition-taken");
+    scene.has("claude", &["-s", "local"], &OLD);
+
+    // The stand-in never answers to `add`; kition is killed there.
+    let stub = scene.stubs.join("claude");
+    let slow = STUB.replacen("did=\"$2\"\n", "did=\"$2\"\n[ \"$did\" != add ] || exec sleep 30\n", 1);
+    assert_ne!(slow, STUB);
+    std::fs::write(&stub, slow).unwrap();
+    let mut command = kition(&scene.root.join("home"));
+    let mut stopped = scene.around(command.args(["agent", "add", "claude"]), true).spawn().unwrap();
+    let start = std::time::Instant::now();
+    while scene.logged().len() < 2 {
+        assert!(start.elapsed() < std::time::Duration::from_secs(60), "it did not begin");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    stopped.kill().unwrap();
+    stopped.wait().unwrap();
+    assert!(scene.saved("claude").is_none() && taken.is_file());
+    assert_eq!(words(&read(&taken)["server"]).unwrap(), OLD);
+    std::fs::write(&stub, STUB).unwrap();
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    // One that is not taken back stays kept.
+    std::fs::write(scene.stubs.join("claude.d/refuses"), "add\n").unwrap();
+    let (ok, out, err) = scene.agent(&["add", "claude"], true);
+    assert!(!ok && err.contains("did not take back the registration that was there. It is kept in") && taken.is_file(), "{out}{err}");
+
+    // From another folder: the first has its own again, and what was asked for is done.
+    scene.project = scene.root.join("other");
+    std::fs::create_dir(&scene.project).unwrap();
+    std::fs::remove_file(&scene.log).unwrap();
+    let (ok, out, err) = scene.agent(&["add", "claude", "--scope", "user"], true);
+    assert!(ok && err.contains("putting back the one that was there") && !taken.exists(), "{out}{err}");
+    let back = format!("{}|mcp add -s local kition -- {}", first.display(), OLD.join(" "));
+    let asked = format!("{}|mcp add -s user kition -- {kition_path} mcp", scene.project.display());
+    assert_eq!(scene.logged(), [back, asked]);
+
+    // A renewal that ends keeps nothing.
+    scene.project = first;
+    std::fs::remove_dir_all(scene.stubs.join("claude.d")).unwrap();
+    scene.has("claude", &["-s", "local"], &OLD);
+    let (ok, out, err) = scene.agent(&["add", "claude"], true);
+    assert!(ok && !taken.exists() && !err.contains("putting back"), "{out}{err}");
+    assert_eq!(scene.saved("claude").unwrap()[0], kition_path);
+
+    // What kition does not write there is somebody's.
+    std::fs::write(&taken, "{}").unwrap();
+    let (ok, out, err) = scene.agent(&["remove", "claude"], true);
+    assert!(!ok && err.contains("is not what `kition agent add` keeps there"), "{out}{err}");
+    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "{}");
+}
+
 /// Claude Code keeps an entry of its local scope under the folder of the repository. One that serves another
 /// folder of it is not this folder's.
 #[test]
@@ -639,6 +698,61 @@ fn a_file_that_cannot_be_read_is_not_taken_for_an_empty_one() {
     let (ok, out, err) = scene.agent(&["add", "claude", "--scope", "user"], true);
     assert!(!ok && err.contains("does not say what it is, so it stays as it is"), "{out}{err}");
     assert_eq!(scene.logged().len(), 1, "{:?}", scene.logged());
+}
+
+/// Two `kition agent` do not read what one agent keeps at once, for the second would write over what the
+/// first did: it waits, and starts none of the agent's commands meanwhile.
+#[test]
+fn two_at_one_agent_take_turns() {
+    let scene = Scene::new();
+    let locks = scene.root.join("home/locks");
+    std::fs::create_dir_all(&locks).unwrap();
+    let other = std::fs::File::create(locks.join("app-codex.lock")).unwrap();
+    other.lock().unwrap();
+    let mut command = kition(&scene.root.join("home"));
+    let command = command.args(["agent", "add", "codex"]).stderr(std::process::Stdio::piped());
+    let mut waiting = scene.around(command, true).spawn().unwrap();
+    // Another agent's is not held up by it.
+    let (ok, out, err) = scene.agent(&["add", "cursor", "--scope", "user"], true);
+    assert!(ok, "{out}{err}");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!((waiting.try_wait().unwrap(), scene.logged()), (None, Vec::new()), "it waits");
+    drop(other);
+    let ended = waiting.wait_with_output().unwrap();
+    assert!(ended.status.success());
+    let said = String::from_utf8_lossy(&ended.stderr);
+    assert_eq!(said.matches("another kition is changing what Codex has registered: waiting for it").count(), 1, "{said}");
+    assert_eq!(scene.logged().len(), 1, "{:?}", scene.logged());
+}
+
+/// Two with Kition homes of their own change the same files of an agent: they take turns as well.
+#[test]
+fn two_with_other_homes_take_turns_at_one_agent() {
+    let scene = Scene::new();
+    // Holds its turn until it is let go.
+    let go = scene.root.join("go");
+    let slow = format!("#!/bin/sh\necho began >> \"$STUB_LOG\"\nwhile [ ! -e '{}' ]; do sleep 0.05; done\n", go.display());
+    std::fs::write(scene.stubs.join("codex"), slow).unwrap();
+    let start = |home: &str| {
+        let mut command = kition(&scene.root.join(home));
+        let command = command.args(["agent", "add", "codex"]).stderr(std::process::Stdio::piped());
+        scene.around(command, true).spawn().unwrap()
+    };
+    let mut first = start("home");
+    let began = std::time::Instant::now();
+    while scene.logged().is_empty() {
+        assert!(began.elapsed() < std::time::Duration::from_secs(60), "it did not begin");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let mut second = start("another home");
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    assert_eq!((second.try_wait().unwrap(), scene.logged().len()), (None, 1), "it waits");
+    std::fs::write(&go, "").unwrap();
+    assert!(first.wait().unwrap().success());
+    let ended = second.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&ended.stderr);
+    assert!(ended.status.success() && said.contains("another kition is changing what Codex has registered"), "{said}");
+    assert_eq!(scene.logged().len(), 2);
 }
 
 /// `kition agent list` and `kition doctor` say what a person set by name, from the agents' files alone.

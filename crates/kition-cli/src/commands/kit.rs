@@ -202,9 +202,14 @@ fn list(store: &Store, source: &Source, app: Option<&HostPins>, json: bool) -> E
         } else if newer(&row["inUse"], &row["latest"]) {
             installed.push_str(" (newer than the index)");
         }
+        // The app has the editor of each of its kits inside it: the one a gateway would show is another.
+        let editor = match app.filter(|_| !row["wanted"].is_null() && row["editor"]["inUse"] != true) {
+            Some(app) => format!("in {}", app.host),
+            None => editor_text(&row["editor"]),
+        };
         let files: Vec<String> =
             row["extensions"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|extension| format!(".{extension}")).collect();
-        table.push([text(&row["name"]), text(&row["displayName"]), installed, editor_text(&row["editor"]), text(&row["latest"]), files.join(" ")]);
+        table.push([text(&row["name"]), text(&row["displayName"]), installed, editor, text(&row["latest"]), files.join(" ")]);
     }
     let widths: Vec<usize> = (0..6).map(|column| table.iter().map(|row| row[column].chars().count()).max().unwrap_or(0)).collect();
     for row in &table {
