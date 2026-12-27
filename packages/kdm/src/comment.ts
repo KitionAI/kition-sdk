@@ -129,7 +129,8 @@ export function commentMentions(value: unknown): CommentMention[] {
 
 /**
  * The document's comment threads, oldest first (by their first comment's `created`, a thread whose
- * first comment has no time first, then id), with their live comments in order. Empty for a schema without the comment types.
+ * first comment has no time first, then id), with their live comments in order. A thread is gone with
+ * its last comment: one that holds none is left out. Empty for a schema without the comment types.
  */
 export function commentThreads(kdmState: KdmState): CommentThread[] {
   const types = kdmState.schema.types
@@ -154,6 +155,7 @@ export function commentThreads(kdmState: KdmState): CommentThread[] {
         ...(mentions.length ? { mentions } : {}),
       })
     }
+    if (!comments.length) continue
     threads.push({ id, anchor: asAnchor(kdmState.get(id, 'anchor')), resolved: kdmState.get(id, 'resolved') === true, comments })
   }
   const opened = (thread: CommentThread) => thread.comments[0]?.created ?? ''

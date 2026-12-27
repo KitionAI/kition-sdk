@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-undo-of-a-comment-took-the-replies
+feature: sdk.kit.comments
+intent: >-
+  An agent's comment.add, a person's reply, then the agent's undo: the undo deleted the thread it
+  had opened, and the reply with it. An undo takes back its own comment and leaves the thread with
+  what others wrote in it (KitModel M23); a redo puts the comment back in its place. The same holds
+  for a redo of a deletion the reply came after, for a step taken back without a redo, and for an
+  undo that waits for the server while a reply is agreed. A thread nobody else wrote in goes whole,
+  and a thread without a comment is in no list.
+layer: gate
+source: { kind: issue, from: "review of the one form of the comment commands: an undo took the reply (2026-12-26)", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, filter: "comment::tests" }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kdm/test/comment.test.ts] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 900

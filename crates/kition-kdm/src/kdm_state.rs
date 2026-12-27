@@ -1156,7 +1156,8 @@ impl KdmState {
     /// undo's are ([`KdmState::undo_or_redo`]), but only where what they wrote still stands. An object
     /// deleted since is not listed again. While others edit, no bookkeeping time goes back (L5), and
     /// what others put under a node the changes made stays as a root (L6). Answers the operations
-    /// applied, for the caller to log, and what kept a later value.
+    /// applied, for the caller to log, and what kept a later value. A comment thread somebody else
+    /// wrote in since stays, with what they wrote (M23).
     fn take_out_of_state(&mut self, own: &[(u64, Ops)]) -> (Vec<Op>, Changes) {
         use crate::store::transform::{Tie, through_with};
         let schema = Arc::clone(&self.schema);
@@ -1169,7 +1170,11 @@ impl KdmState {
             let later = self.carried_over(*seq, &backward, &cancelled);
             let (carried, _) = through_with(backward, &later, tie);
             let mut deleted: Option<HashSet<ObjectId>> = None;
+            let replied = self.store.threads_others_wrote_in(&carried);
             for op in carried {
+                if op.deletes_one_of(&replied) {
+                    continue;
+                }
                 if self.live.is_some() && self.promote_live_children(&op, &mut applied).is_err() {
                     continue;
                 }
@@ -1308,7 +1313,13 @@ impl KdmState {
                     through(backward, &later)
                 };
                 exact &= !moved;
+                let replied = self.store.threads_others_wrote_in(&ops);
                 for op in ops {
+                    // A thread somebody else wrote in since stays, with what they wrote (M23).
+                    if op.deletes_one_of(&replied) {
+                        exact = false;
+                        continue;
+                    }
                     // An operation with nothing left to act on (its object gone) is skipped.
                     let Some(fitted) = self.store.fit(op.clone()) else {
                         exact = false;

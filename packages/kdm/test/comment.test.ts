@@ -68,6 +68,20 @@ describe('comments', () => {
     ])
   })
 
+  it('leaves out a thread that holds no comment: it is gone with its last one', () => {
+    const doc = KdmState.load(
+      schema(),
+      content([
+        `"${OLDER}":{"$type":"CommentThread","anchor":{"ids":["root"]}}`,
+        `"${THREAD}":{"$type":"CommentThread","anchor":{"ids":["root"]},"comments":["${FIRST}"]}`,
+        `"${FIRST}":{"$type":"Comment","author":"alice","body":"Is this right?"}`,
+      ]),
+    )
+    expect(commentThreads(doc)).toEqual([
+      { id: THREAD, anchor: { ids: ['root'] }, resolved: false, comments: [{ id: FIRST, author: 'alice', body: 'Is this right?' }] },
+    ])
+  })
+
   it('reads a comment whose time is not known without `created`, its thread first', () => {
     const doc = KdmState.load(
       schema(),

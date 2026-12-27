@@ -57,6 +57,12 @@ origin kind labelled `undo`, the inverses of its parts, last part first:
    taken back only from the characters that still hold what the step wrote.
    The object is still reported as changed. While several people edit, rule
    L8 of the [data model](data-model.md) holds instead.
+4. **Others' comments kept.** A step that made a comment thread (or, for a
+   redo, deleted one) leaves the thread when it holds a comment the step does
+   not delete: what somebody else wrote in it since
+   (`Store::threads_others_wrote_in`, M23). The step's own comment goes, and
+   a redo puts it back in its place. While others edit, an undo that waits
+   for the server's order does the same for a reply agreed before it.
 
 Redo does the same with the step the undo made, and pushes it back on the
 undo stack.

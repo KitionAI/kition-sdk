@@ -272,6 +272,10 @@ impl KdmState {
             } else {
                 ops
             };
+            // An undo of a comment that waits here leaves the thread others wrote in meanwhile (M23);
+            // a deletion of the thread does not: the reply came too late.
+            let mut replied = next.store.threads_others_wrote_in(&ops);
+            replied.retain(|thread| ops.iter().any(|op| matches!(op, Op::Delete { id, undo: true, .. } if id == thread)));
             let mut ops = VecDeque::from(ops);
             while let Some(op) = ops.pop_front() {
                 if let Op::Create { id, object, .. } = &op
@@ -280,6 +284,9 @@ impl KdmState {
                     theirs.insert(id.clone());
                 }
                 for op in replayed(op, &next.store, &next.schema, &mut lives, makes) {
+                    if op.deletes_one_of(&replied) {
+                        continue;
+                    }
                     // Others deleted the object; one the author did not have yet is not missing.
                     let missing = matches!(&op, Op::ListInsert { item, .. } if !next.store.contains(item) && !unmade.contains(item));
                     if missing || is_on(&op, &theirs, &next.store, &next.schema) {

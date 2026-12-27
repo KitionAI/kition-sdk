@@ -734,7 +734,12 @@ format page.
   ISO 8601 UTC, and `body` text. Comments MUST NOT be stored in the content
   (no comment marks or fields on content objects), and content MUST NOT
   reference a comment: a change that touches only `CommentThread` and
-  `Comment` objects is then a comment, which is all a commenter may make. A kit whose file format keeps comments maps them onto these objects
+  `Comment` objects is then a comment, which is all a commenter may make. An
+  undo or a redo takes back or repeats its own comment and MUST NOT take
+  another writer's with it: a thread somebody else wrote in since stays, with
+  what they wrote ([undo across later
+  changes](../undo-across-remote-edits.md)). A thread is gone with its last
+  comment, and no reader lists one that holds none. A kit whose file format keeps comments maps them onto these objects
   on import and back on export. An editor shows the threads others wrote as
   read-only history (a person may still add their own). `kition_kdm::comment`
   (`add_thread`, `reply`, `set_resolved`, `delete_comment`, `threads`

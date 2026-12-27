@@ -439,7 +439,9 @@ fn read_comment(kdm_state: &KdmState, id: &ObjectId) -> Result<Comment> {
 }
 
 /// The document's comment threads, oldest first (by their first comment's `created`, a thread
-/// whose first comment has no time first, then id), with their live comments in order. Empty for a schema without the comment types.
+/// whose first comment has no time first, then id), with their live comments in order. A thread is
+/// gone with its last comment: one that holds none (an undo took its last one back) is left out.
+/// Empty for a schema without the comment types.
 pub fn threads(kdm_state: &KdmState) -> Result<Vec<CommentThread>> {
     let types = &kdm_state.schema().types;
     if !types.contains_key(COMMENT_THREAD_TYPE) || !types.contains_key(COMMENT_TYPE) {
@@ -455,6 +457,9 @@ pub fn threads(kdm_state: &KdmState) -> Result<Vec<CommentThread>> {
                 comments.push(read_comment(kdm_state, &comment)?);
             }
         }
+        if comments.is_empty() {
+            continue;
+        }
         let resolved = kdm_state.get(&id, "resolved").ok().and_then(|value| value.as_bool()).unwrap_or(false);
         out.push(CommentThread { id: id.clone(), anchor: kdm_state.get(&id, "anchor")?, resolved, comments });
     }
@@ -469,7 +474,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::{ActorId, DocId, Origin, Schema};
+    use crate::{ActorId, DocId, Origin, Schema, UndoScope};
 
     fn schema() -> Arc<Schema> {
         let text = format!(
@@ -549,6 +554,106 @@ mod tests {
         doc.transact(&Origin::person("alice"), |tx| delete_comment(tx, &thread, &first)).unwrap();
         assert!(threads(&doc).unwrap().is_empty());
         assert!(!doc.exists(&thread));
+    }
+
+    /// Who wrote each comment of each thread, as [`threads`] reads them.
+    fn writers(doc: &KdmState) -> Vec<Vec<String>> {
+        threads(doc).unwrap().into_iter().map(|thread| thread.comments.into_iter().map(|comment| comment.author).collect()).collect()
+    }
+
+    fn asks(doc: &mut KdmState, origin: &Origin, who: &str) -> ObjectId {
+        let anchor = CommentAnchor::object(&ObjectId::from_string("root"));
+        doc.transact(origin, |tx| add_thread(tx, &anchor, &said(who, "Why?", "2026-12-26T10:00:00Z"))).unwrap().0
+    }
+
+    /// Case regressions/issue-undo-of-a-comment-took-the-replies: an undo takes back its own
+    /// comment, and the thread stays with what somebody else wrote in it; a redo puts the comment
+    /// back in its place, and with the last comment the thread is gone.
+    #[test]
+    fn undoing_the_comment_that_opened_a_thread_leaves_the_replies_of_others() {
+        let (agent, bob) = (Origin::agent("person:local"), Origin::person("bob"));
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let thread = asks(&mut doc, &agent, "agent:local");
+        doc.transact(&bob, |tx| reply(tx, &thread, &said("bob", "Because.", "2026-12-26T10:01:00Z"))).unwrap();
+
+        assert!(doc.undo_in(UndoScope::Agent).unwrap().is_done());
+        assert_eq!(writers(&doc), vec![vec!["bob"]]);
+        assert_eq!(threads(&doc).unwrap()[0].id, thread, "the thread is the one it was");
+        assert_eq!(doc.objects_of_type(COMMENT_TYPE).len(), 1, "no comment is left without a thread");
+        assert!(doc.redo_in(UndoScope::Agent).unwrap().is_done());
+        assert_eq!(writers(&doc), vec![vec!["agent:local", "bob"]]);
+
+        // The reply taken back as well: nobody's words are left, and a redo gives them back.
+        assert!(doc.undo_in(UndoScope::Agent).unwrap().is_done());
+        assert!(doc.undo_in(UndoScope::Person).unwrap().is_done());
+        assert!(threads(&doc).unwrap().is_empty());
+        assert!(doc.redo_in(UndoScope::Person).unwrap().is_done());
+        assert_eq!(writers(&doc), vec![vec!["bob"]]);
+
+        // A thread nobody else wrote in goes whole, as before.
+        let mut alone = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let thread = asks(&mut alone, &agent, "agent:local");
+        alone.transact(&agent, |tx| reply(tx, &thread, &said("agent:local", "And why?", "2026-12-26T10:01:00Z"))).unwrap();
+        assert!(alone.undo_in(UndoScope::Agent).unwrap().is_done());
+        assert!(alone.undo_in(UndoScope::Agent).unwrap().is_done());
+        assert!(!alone.exists(&thread) && alone.objects_of_type(COMMENT_TYPE).is_empty());
+    }
+
+    /// The same for a redo of a deletion the reply came after, for a step taken back without a
+    /// redo, and for an undo with nothing of its own left in the thread, which is passed over.
+    #[test]
+    fn no_way_back_takes_a_reply_it_did_not_write() {
+        let (agent, bob) = (Origin::agent("person:local"), Origin::person("bob"));
+        let answer = |doc: &mut KdmState, thread: &ObjectId| {
+            doc.transact(&bob, |tx| reply(tx, thread, &said("bob", "Because.", "2026-12-26T10:01:00Z"))).unwrap()
+        };
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let thread = asks(&mut doc, &agent, "agent:local");
+        doc.transact(&agent, |tx| delete_thread(tx, &thread)).unwrap();
+        assert!(doc.undo_in(UndoScope::Agent).unwrap().is_done());
+        answer(&mut doc, &thread);
+        assert!(doc.redo_in(UndoScope::Agent).unwrap().is_done());
+        assert_eq!(writers(&doc), vec![vec!["bob"]]);
+
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let thread = asks(&mut doc, &agent, "agent:local");
+        let step = doc.undo_step(UndoScope::Agent);
+        answer(&mut doc, &thread);
+        assert!(doc.take_back_step(UndoScope::Agent, step).unwrap());
+        assert_eq!(writers(&doc), vec![vec!["bob"]]);
+
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let thread = asks(&mut doc, &agent, "agent:local");
+        answer(&mut doc, &thread);
+        let first = doc.list(&thread, "comments").unwrap().remove(0);
+        doc.transact(&bob, |tx| delete_comment(tx, &thread, &first)).unwrap();
+        assert!(!doc.undo_in(UndoScope::Agent).unwrap().is_done());
+        assert_eq!(writers(&doc), vec![vec!["bob"]]);
+    }
+
+    /// While several people edit, an undo that waits for the server is carried over a reply that
+    /// was agreed before it: the reply stays there too, and both documents are one.
+    #[test]
+    fn an_undo_that_waits_leaves_a_reply_agreed_before_it() {
+        let actor = |id: u64| ActorId::from_u64(id).unwrap();
+        let line = KdmState::create(schema(), DocId::new(), actor(1)).unwrap();
+        let (mut mine, mut theirs) = (line.fork(actor(2)).unwrap(), line.fork(actor(3)).unwrap());
+        mine.start_live(0).unwrap();
+        theirs.start_live(0).unwrap();
+        let agreed = |author: &mut KdmState, peer: &mut KdmState, seq: u64| {
+            let bytes = author.export_live().unwrap();
+            author.accept_live(seq, &bytes).unwrap();
+            peer.receive_live(seq, &bytes).unwrap();
+        };
+        let thread = asks(&mut mine, &Origin::agent("person:local"), "agent:local");
+        agreed(&mut mine, &mut theirs, 1);
+        assert!(mine.undo_in(UndoScope::Agent).unwrap().is_done());
+        theirs.transact(&Origin::person("bob"), |tx| reply(tx, &thread, &said("bob", "Because.", "2026-12-26T10:01:00Z"))).unwrap();
+        agreed(&mut theirs, &mut mine, 2);
+        assert_eq!(writers(&mine), vec![vec!["bob"]]);
+        agreed(&mut mine, &mut theirs, 3);
+        assert_eq!(writers(&theirs), vec![vec!["bob"]]);
+        assert_eq!(mine.snapshot().unwrap(), theirs.snapshot().unwrap());
     }
 
     #[test]

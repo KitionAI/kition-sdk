@@ -297,6 +297,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   is refused: the selection is the person's, and the comment went where they had last clicked.
 - An agent gives a comment no `name`: `comment.add#name` and `comment.reply#name` are closed to agents in every kit, as
   `author` and `created` are. A comment carries the agent's own name; with a `name` it could pass for a person's.
+- An undo of a comment that opened a thread leaves the thread with what somebody else wrote in it since; it took their
+  replies with it. A redo of a deletion the reply came after leaves it too (KitModel M23). A thread that holds no
+  comment is in no list (`kition_kdm::comment::threads`, `@kition/sdk/kdm`'s `commentThreads`).
 - `kition_kit::testing::check_comments` is the contract of the seven commands as a test, from an agent's side, and
   `kition_headless::comments_ready::check` runs it on a kit's headless executable.
 - `tools/check-common.mjs` compares the comment commands an agent is offered with their one form (CM-C2a), in a kit's
