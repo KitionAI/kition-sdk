@@ -123,7 +123,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   again while its document is open: `kition-container`'s `Format::write_over` takes the packed bytes of the assets that
   did not change from what the last save wrote. The first save after an open compresses all of them, as every save did
   (over four seconds for a song with 104 MB of recordings). `Format::write` gives the same bytes on Windows as
-  elsewhere.
+  elsewhere. An asset that is packed already (a PNG, a JPEG, an MP3, a movie) is stored, not compressed once more, and
+  `Written::compressed` says how many entries a save compressed.
 - An object that one change puts in a list before it makes the object stays in the list when others change the document
   meanwhile. Its entry was dropped as if they had deleted it, and the object was left where nothing showed it.
 - A save refuses what a reader would refuse for how it was packed (`kition-container`): a recording of almost 512 MB that

@@ -15,11 +15,13 @@
 //! KDM's business.
 //!
 //! A self-contained file carries copies of assets, as entries `assets/<sha256>` (asset standard,
-//! K3). A recording or a mesh is far larger than the document, so while a document is open a save
-//! does not compress it again: [`Format::write_over`] is given what the last save wrote
-//! ([`Written`]) and takes the packed bytes of the assets from there. Nothing is taken from a file
-//! that was read: how its entries were packed cannot be told from it, and the same document is the
-//! same bytes whatever file it came from. So the first save after an open packs every asset.
+//! K3). One whose content is packed already (an MP3, a PNG, a movie: told by its first bytes) is
+//! stored, every other one is deflated. A recording or a mesh is far larger than the document, so
+//! while a document is open a save does not compress it again: [`Format::write_over`] is given what
+//! the last save wrote ([`Written`]) and takes the packed bytes of the assets from there. Nothing is
+//! taken from a file that was read: how its entries were packed cannot be told from it, and the same
+//! document is the same bytes whatever file it came from. So the first save after an open compresses
+//! every asset that is not stored.
 //!
 //! The reader refuses, opening nothing and never panicking: a first entry that is not a stored
 //! `mimetype` holding the format's media type, or a `meta.json` that names another format
@@ -152,6 +154,7 @@ pub struct Container {
 #[derive(Clone)]
 pub struct Written {
     bytes: Vec<u8>,
+    compressed: usize,
 }
 
 impl Written {
@@ -163,6 +166,12 @@ impl Written {
     /// The file, for a caller that does not save over it.
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
+    }
+
+    /// How many of its [`Container::extra`] entries this save compressed: none of those that are
+    /// stored, and none it took from the save before it.
+    pub fn compressed(&self) -> usize {
+        self.compressed
     }
 }
 
@@ -303,9 +312,9 @@ impl Format {
 
     /// [`Format::write`], for a document that is saved more than once while it is open: `previous`
     /// is what its last save wrote (None at the first one). An asset ([`ASSETS`]) in it with the same
-    /// content is copied as it is packed there and not compressed again, so the recordings, pictures
-    /// and meshes that did not change cost a save one unpacking, to compare them, and one copy. The
-    /// file is the one [`Format::write`] writes, byte for byte.
+    /// content is copied as it is packed there and not compressed again, so the recordings and meshes
+    /// that did not change cost a save one unpacking, to compare them, and one copy. The file is the
+    /// one [`Format::write`] writes, byte for byte.
     pub fn write_over(&self, container: &Container, previous: Option<&Written>) -> Result<Written, ContainerError> {
         let io = |error: std::io::Error| damaged(error.to_string());
         let zip_io = |error: zip::result::ZipError| damaged(error.to_string());
@@ -319,6 +328,7 @@ impl Format {
         let known_sizes = [(MIMETYPE, self.media_type.len()), (META, json.len()), (CONTENT, container.content.len())];
         fits(known_sizes.into_iter().chain(extra.iter().map(|(name, bytes)| (name.as_str(), bytes.len()))))?;
         let mut out = Cursor::new(Vec::new());
+        let mut compressed = 0;
         {
             let mut zip = zip::ZipWriter::new(&mut out);
             // The fixed date and system whatever features and target the zip crate is built with:
@@ -334,12 +344,18 @@ impl Format {
             zip.write_all(&container.content).map_err(io)?;
             let mut held = previous.and_then(|previous| zip::ZipArchive::new(Cursor::new(previous.bytes())).ok());
             for (name, bytes) in extra {
+                if name.starts_with(ASSETS) && is_packed(bytes) {
+                    zip.start_file(name.as_str(), stored).map_err(zip_io)?;
+                    zip.write_all(bytes).map_err(io)?;
+                    continue;
+                }
                 if let Some(entry) = held.as_mut().and_then(|held| held_asset(held, name, bytes)) {
                     zip.raw_copy_file_touch(entry, zip::DateTime::default(), Some(ENTRY_MODE)).map_err(zip_io)?;
                     continue;
                 }
                 #[cfg(test)]
                 tests::COMPRESSED.with_borrow_mut(|names| names.push(name.clone()));
+                compressed += 1;
                 zip.start_file(name.as_str(), deflate).map_err(zip_io)?;
                 zip.write_all(bytes).map_err(io)?;
             }
@@ -347,8 +363,46 @@ impl Format {
         }
         let bytes = out.into_inner();
         opens_again(&bytes)?;
-        Ok(Written { bytes })
+        Ok(Written { bytes, compressed })
     }
+}
+
+/// Whether an asset's content is in a format that packs it, by its first bytes: compressing it again
+/// takes its time and hardly makes it smaller. Told from the content alone, so the same document is
+/// the same bytes; a format this does not know is deflated.
+fn is_packed(bytes: &[u8]) -> bool {
+    // Pictures (PNG, JPEG, GIF), sound (FLAC, Ogg, MP3 with a tag), Matroska and WebM, web fonts, and
+    // ZIP, gzip and Zstandard.
+    const STARTS: [&[u8]; 13] = [
+        b"\x89PNG\r\n\x1a\n",
+        b"\xff\xd8\xff",
+        b"GIF87a",
+        b"GIF89a",
+        b"fLaC",
+        b"OggS",
+        b"ID3",
+        b"\x1aE\xdf\xa3",
+        b"wOFF",
+        b"wOF2",
+        b"PK\x03\x04",
+        b"\x1f\x8b\x08",
+        b"\x28\xb5\x2f\xfd",
+    ];
+    // The ISO base media format (MP4, MOV, M4A, HEIF, AVIF) and WebP name themselves after a length.
+    let named = |at: usize, name: &[u8]| bytes.get(at..at + name.len()) == Some(name);
+    STARTS.iter().any(|start| bytes.starts_with(start))
+        || named(4, b"ftyp")
+        || (named(0, b"RIFF") && named(8, b"WEBP"))
+        || matches!(bytes, [0xff, second, third, ..] if is_mpeg_audio(*second, *third))
+}
+
+/// Whether these follow 0xFF at the start of a frame of MPEG audio, Layer II or III, or of AAC (ADTS).
+fn is_mpeg_audio(second: u8, third: u8) -> bool {
+    let adts = second & 0xf6 == 0xf0 && (third >> 2) & 0xf < 13;
+    let version = second & 0x18 != 0x08;
+    let layer = matches!(second & 0x06, 0x02 | 0x04);
+    let rate = !matches!(third >> 4, 0 | 0xf) && third & 0x0c != 0x0c;
+    adts || (second & 0xe0 == 0xe0 && version && layer && rate)
 }
 
 /// The permissions every entry has, which are the ZIP writer's own for a file.

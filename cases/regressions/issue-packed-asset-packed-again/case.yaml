@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-packed-asset-packed-again
+feature: sdk.file.container
+intent: >-
+  An asset whose content is packed already (a PNG, a JPEG, an MP3, an AAC file, a movie) is stored in a document's
+  file, by the first save too; every save deflated it, which took time and made it no smaller. What an asset is, its
+  first bytes say, whatever its name; a WAV or an SVG is deflated as before. The file is the same bytes whether it is
+  written new or over the last save.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: "assets that begin as files of each format do", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-container, filter: an_asset_that_is_packed_already_is_stored }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 600
