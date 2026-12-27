@@ -426,6 +426,54 @@ fn an_asset_the_last_save_wrote_is_not_compressed_again() {
     }
 }
 
+/// Between two saves only the assets that had to be compressed are kept, once however many saves there
+/// are, and no more of them than the caller says.
+#[test]
+fn what_is_kept_of_a_saved_file_is_the_assets_it_compressed() {
+    let song = [&b"ID3\x04\0"[..], &recording(9, 400_000)].concat();
+    for f in FORMATS {
+        let recordings = [(asset(1), recording(1, 100_000)), (asset(2), recording(2, 100_000))];
+        let mut document = Container { extra: [vec![(asset(3), song.clone())], recordings.to_vec()].concat(), ..sample() };
+        let whole = f.write(&document).unwrap();
+        let mut first = f.write_over(&document, None).unwrap();
+        assert_eq!(first.take_bytes(usize::MAX), whole);
+        assert!(first.bytes().is_empty());
+        // Half of a recording is its first four bits, always 0.
+        assert!((80_000..150_000).contains(&first.kept()), "the two recordings, packed, and not the song: {}", first.kept());
+
+        document.content = b"another title".to_vec();
+        let (mut second, none) = compressed_by(|| f.write_over(&document, Some(&first)).unwrap());
+        assert_eq!((none, second.compressed()), (Vec::new(), 0));
+        assert_eq!(second.take_bytes(usize::MAX), f.write(&document).unwrap(), "the same bytes as a file written new");
+        assert!(Arc::ptr_eq(second.kept.as_ref().unwrap(), first.kept.as_ref().unwrap()), "not a second time in memory");
+
+        // One is gone: it is not kept on.
+        document.extra.pop();
+        let (mut third, none) = compressed_by(|| f.write_over(&document, Some(&second)).unwrap());
+        assert_eq!(none, Vec::<String>::new());
+        assert_eq!(third.take_bytes(usize::MAX), f.write(&document).unwrap());
+        assert!(third.kept() < 75_000, "{}", third.kept());
+
+        // Room for one of two, and for none.
+        document.extra.extend(recordings[1..].iter().cloned());
+        let whole = f.write(&document).unwrap();
+        for (most, again) in [(80_000, vec![asset(2)]), (10_000, vec![asset(1), asset(2)])] {
+            let mut last = f.write_over(&document, None).unwrap();
+            assert_eq!(last.take_bytes(most), whole);
+            assert!(last.kept() <= most, "{} of {most}", last.kept());
+            let (next, compressed) = compressed_by(|| f.write_over(&document, Some(&last)).unwrap());
+            assert_eq!(compressed, again);
+            assert_eq!(next.bytes(), whole);
+        }
+
+        // Nothing in the file can be used again: nothing is kept.
+        document.extra.truncate(1);
+        let mut last = f.write_over(&document, None).unwrap();
+        last.take_bytes(usize::MAX);
+        assert_eq!(last.kept(), 0);
+    }
+}
+
 /// An asset whose content is packed already is stored, by the first save too, whatever it is called;
 /// one that is not is deflated, also when it only begins a little like one that is.
 #[test]

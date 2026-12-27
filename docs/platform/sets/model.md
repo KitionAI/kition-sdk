@@ -874,9 +874,11 @@ first bytes) is stored, every other one is deflated. A kit
 that writes such files saves with `Format::write_over`, which is given what
 the last save wrote while the document is open (`Written`): an asset in it with
 the same content is copied as it is packed there, and only another one is
-compressed. The contents are compared, not the names and checksums alone. The
-file is the one `Format::write` writes. Nothing is copied from a file that was read, since
-it does not say how its entries were packed: the first save after an open
+compressed. The contents are compared, not the names and checksums alone. The kit
+moves the file out with `Written::take_bytes` and says how many bytes of such
+assets it can keep in memory for the next save. The file is the one
+`Format::write` writes. Nothing is copied from a file that was read, since it
+does not say how its entries were packed: the first save after an open
 compresses every asset that is not stored.
 
 A copy sent to someone else is a **package**: the document file with the
