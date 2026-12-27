@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-container-creator-system
+feature: sdk.file.container
+intent: >-
+  Writing the same parts uses the same ZIP creator system on every platform, including
+  for extra entries. Saving an unchanged Table sample on Windows used to change one
+  byte per entry in its central directory.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: "Table sample round trips on Windows", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-container, filter: every_entry_uses_the_same_creator_system_on_all_platforms }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-26"
