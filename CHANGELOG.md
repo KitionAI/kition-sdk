@@ -28,6 +28,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   refused as `not_installed`, no longer as `unavailable`, so the host can say what to download.
 - `kition_kit::session::SavedState` says whether a document has unsaved changes, for every kit with a KDM state: what
   the file holds, the bytes of a save under way, one that failed, an undo back to the file, a file read again.
+  A save that was not answered stays in question until the next one, and the time of a change (`bookkeeping`) is
+  nothing to save (`KdmState::same_content`).
 - `KitDocument::save_dropped` (`saveDropped` in the page) tells a kit once that the bytes of its last `save` did not
   reach the document's file: the write failed, or they were for a copy (a template, a draft, `model.save`). It does
   nothing unless the kit has it. `KitEngine.save()` is such a copy; what is written to the file comes from

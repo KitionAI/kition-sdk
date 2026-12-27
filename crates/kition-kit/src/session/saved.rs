@@ -1,7 +1,7 @@
 //! Whether a document has unsaved changes (engine contract E4), kept in one place for every kit whose
 //! document is a KDM state.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use kition_kdm::KdmState;
 
@@ -21,6 +21,9 @@ pub struct SavedState {
     /// The state whose bytes `save` gave, until the host says whether they reached the file. It says neither when
     /// the document changed while they were written (E4): the file may then hold this state or `file`.
     given: RefCell<Option<KdmState>>,
+    /// Other bytes were given before those of [`SavedState::given`] and the host said nothing of them: the file
+    /// may hold them, whatever becomes of the later ones, until a save is marked.
+    superseded: Cell<bool>,
     unsaved: bool,
 }
 
@@ -47,13 +50,16 @@ impl SavedState {
 
     /// An undo, a redo or a step taken back made the document `state`, or a live submission was answered.
     pub fn stepped(&mut self, state: &KdmState) {
-        let known = self.given.get_mut().is_none();
-        self.unsaved = !(known && self.file.as_ref().is_some_and(|file| state.same_state(file)));
+        let known = self.given.get_mut().is_none() && !self.superseded.get();
+        self.unsaved = !(known && self.file.as_ref().is_some_and(|file| state.same_content(file)));
     }
 
     /// [`crate::KitDocument::save`] gave the bytes of `state` for the file.
     pub fn gave(&self, state: &KdmState) {
-        *self.given.borrow_mut() = copy(state);
+        let earlier = self.given.replace(copy(state));
+        if earlier.is_some_and(|earlier| !earlier.same_content(state)) {
+            self.superseded.set(true);
+        }
     }
 
     /// [`crate::KitDocument::mark_saved`]: the bytes given last are in the file. The document, `state` now, may
@@ -62,6 +68,7 @@ impl SavedState {
         match self.given.take() {
             Some(given) => {
                 self.file = Some(given);
+                self.superseded.set(false);
                 self.stepped(state);
             }
             None => *self = Self::opened(state),
@@ -69,7 +76,7 @@ impl SavedState {
     }
 
     /// [`crate::KitDocument::save_dropped`]: the bytes given last did not reach the file, which holds what it
-    /// held before.
+    /// held before them.
     pub fn dropped(&mut self) {
         self.given.take();
     }
@@ -102,7 +109,7 @@ mod tests {
 
     impl Doc {
         fn new() -> Self {
-            let schema = r#"{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": { "Doc": { "fields": { "title": { "kind": "string" } } } } }"#;
+            let schema = r#"{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": { "Doc": { "fields": { "title": { "kind": "string" }, "changedAt": { "kind": "string", "optional": true, "bookkeeping": true } } } } }"#;
             let state = KdmState::create(Arc::new(Schema::parse(schema).unwrap()), DocId::new(), ActorId::random()).unwrap();
             Self { saved: SavedState::opened(&state), state }
         }
@@ -168,6 +175,39 @@ mod tests {
         assert!(doc.saved.unsaved(), "the file may hold `a`");
         doc.saved.gave(&doc.state);
         doc.saved.saved(&doc.state);
+        assert!(!doc.saved.unsaved());
+    }
+
+    /// A save that was not answered may have reached the file, and one after it that fails takes nothing of
+    /// that back: undone to what the file held before both, the document is not known to be what it holds.
+    #[test]
+    fn a_failed_save_after_one_that_is_not_answered_leaves_the_document_unsaved() {
+        let mut doc = Doc::new();
+        doc.title("a");
+        doc.saved.gave(&doc.state);
+        doc.undo();
+        doc.saved.gave(&doc.state);
+        doc.saved.dropped();
+        doc.redo();
+        doc.undo();
+        assert!(doc.saved.unsaved(), "the file may hold `a`");
+        doc.saved.gave(&doc.state);
+        doc.saved.saved(&doc.state);
+        assert!(!doc.saved.unsaved());
+        doc.redo();
+        doc.undo();
+        assert!(!doc.saved.unsaved());
+    }
+
+    /// The time of the last change is a stamp, not content (`KitModel` M4d): an undo while others edit
+    /// leaves it, and the document is what its file holds all the same.
+    #[test]
+    fn a_time_the_undo_leaves_is_nothing_to_save() {
+        let mut doc = Doc::new();
+        doc.title("a");
+        doc.undo();
+        doc.state.transact(&Origin::system("time"), |tx| tx.set(&ObjectId::from_string("root"), "changedAt", "2026-12-27T00:00:00Z".into())).unwrap();
+        doc.saved.stepped(&doc.state);
         assert!(!doc.saved.unsaved());
     }
 
