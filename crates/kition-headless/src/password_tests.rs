@@ -164,6 +164,26 @@ fn a_password_for_an_open_document_opens_its_file_or_is_refused() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+const NO_CALL: &str = "this test makes no such call";
+
+/// The object model of a kit that has none: a test sets the calls it makes, and any other fails.
+fn no_model_hooks() -> ModelHooks<Locked> {
+    fn no_call() -> ModelError {
+        ModelError::new(ModelErrorCode::InvalidValue, None, NO_CALL)
+    }
+    ModelHooks {
+        describe: |_, _| Err(no_call()),
+        batch: |_, _, _, _| Err(no_call()),
+        kdm_state: |_, _| Err(no_call()),
+        open: None,
+        open_draft: |_, _, _, _| Err(NO_CALL.into()),
+        import: |_, _| Err(NO_CALL.into()),
+        export: |_, _| Err(NO_CALL.into()),
+        add_blobs: |_, _| Err(NO_CALL.into()),
+        blobs_since: |_, _| Err(NO_CALL.into()),
+    }
+}
+
 /// regressions/issue-encrypted-stored-data: the engine is asked as a call runs, so a document that a command
 /// just protected gives nothing out beside its file, and takes nothing in.
 #[test]
@@ -171,15 +191,11 @@ fn an_encrypted_document_gives_out_no_state() {
     let _turn = lent_turn();
     let (root, folder, mut kit) = served("state");
     kit.model = Some(ModelHooks {
-        describe: |_, _| unreachable!(),
-        batch: |_, _, _, _| unreachable!(),
-        kdm_state: |_, _| unreachable!(),
-        open: None,
-        open_draft: |_, _, _, _| unreachable!(),
         import: |_, _| Ok(()),
         export: |_, _| Ok(vec![7]),
         add_blobs: |_, _| Ok(()),
         blobs_since: |_, _| Ok(Vec::new()),
+        ..no_model_hooks()
     });
     kit.data = Some(DataHooks { reconcile: |_, _| Ok(Value::Null), state: |_, _| Ok((vec![7], vec![1])) });
     std::fs::write(root.join("plain.grid"), GridDocument::create("plain.grid", 2, 2).unwrap().save(None).unwrap()).unwrap();
@@ -206,17 +222,7 @@ fn a_kit_without_kdm_drafts_has_no_model_open() {
     let _turn = lent_turn();
     let (root, _folder, mut kit) = served("drafts");
     let mut answer = |open: Option<OpenKdmState<Locked>>| {
-        kit.model = Some(ModelHooks {
-            describe: |_, _| unreachable!(),
-            batch: |_, _, _, _| unreachable!(),
-            kdm_state: |_, _| unreachable!(),
-            open,
-            open_draft: |_, _, _, _| unreachable!(),
-            import: |_, _| unreachable!(),
-            export: |_, _| unreachable!(),
-            add_blobs: |_, _| unreachable!(),
-            blobs_since: |_, _| unreachable!(),
-        });
+        kit.model = Some(ModelHooks { open, ..no_model_hooks() });
         kit.model("model.open", json!({ "name": "a.grid", "snapshot": "" })).unwrap_err()
     };
     assert_eq!(answer(None).code, RpcError::METHOD_NOT_FOUND);
