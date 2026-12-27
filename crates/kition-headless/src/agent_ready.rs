@@ -97,6 +97,8 @@ struct Package {
     edit: Vec<Step>,
     /// Its `other`, when it has one: steps that write something else than `steps` do, for `undo`.
     other: Vec<Step>,
+    /// Its `editor`, when it has one: the `steps` and the `other` of the person and the host, for `undo`.
+    editor: Option<(Vec<Step>, Vec<Step>)>,
     /// The commands the fenced examples of `README.md` and `agent/guide.md` name.
     shown: Vec<examples::Shown>,
 }
@@ -161,7 +163,7 @@ impl Package {
             Err(e) => errors.push(format!("agent/checks.json: {e} (K17)")),
         }
         let edit_file = conformance.join("edit.json");
-        let (mut edit, mut other) = (Vec::new(), Vec::new());
+        let (mut edit, mut other, mut editor) = (Vec::new(), Vec::new(), None);
         let steps = |steps: &Value| -> Vec<Step> {
             let step = |step: &Value| Some((step["command"].as_str()?.to_owned(), step["params"].as_object().cloned().unwrap_or_default()));
             steps.as_array().into_iter().flatten().filter_map(step).collect()
@@ -177,11 +179,29 @@ impl Package {
                     if other.is_empty() && !json["other"].is_null() {
                         errors.push("conformance/edit.json has an `other` without steps".into());
                     }
+                    if !json["editor"].is_null() {
+                        let of_the_editor = (steps(&json["editor"]["steps"]), steps(&json["editor"]["other"]));
+                        if of_the_editor.0.is_empty() || (of_the_editor.1.is_empty() && !json["editor"]["other"].is_null()) {
+                            errors.push("conformance/edit.json has an `editor` whose `steps` or `other` has no steps".into());
+                        }
+                        editor = Some(of_the_editor);
+                    }
                 }
                 Err(e) => errors.push(format!("conformance/edit.json: {e}")),
             }
         }
-        (Self { manifest: manifest.clone(), basic, codes, checks, edit, other, shown: examples::read(repo) }, errors)
+        (Self { manifest: manifest.clone(), basic, codes, checks, edit, other, editor, shown: examples::read(repo) }, errors)
+    }
+
+    /// The agent's steps, and its other ones.
+    fn agents(&self) -> (&[Step], &[Step]) {
+        (&self.edit, &self.other)
+    }
+
+    /// The steps of the person and the host, and their other ones: `editor`'s, or the agent's where all
+    /// three write the same way.
+    fn editors(&self) -> (&[Step], &[Step]) {
+        self.editor.as_ref().map_or(self.agents(), |(steps, other)| (steps, other))
     }
 
     /// `basic`'s file name; a phase that opens it does not run without it, and says so.

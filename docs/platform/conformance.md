@@ -147,7 +147,10 @@ and `edit.json` (`steps`: a command and params that change the document).
 `kition_headless::agent_ready::check` needs a second edit to tell whose step an
 undo takes back. It tries `steps` with one text or number another. A kit where
 that writes over the first edit, or changes nothing, gives `other` in
-`edit.json`: steps that write something else than `steps` do.
+`edit.json`: steps that write something else than `steps` do. Where a person and
+a host write otherwise than an agent does (other names for the objects, or a
+change where the agent writes the whole file), `edit.json` also has
+`editor: { steps, other? }`, the same two for those.
 The same check asks `model.derived` of the document, as it is and after the
 steps, and fails when a value the object model declares is left out for an
 object of its type (`null` says that it has none).

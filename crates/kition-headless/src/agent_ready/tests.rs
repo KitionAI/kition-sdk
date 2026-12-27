@@ -325,6 +325,11 @@ fn another_edit_without_steps_is_told() {
     assert_eq!(check(&repo), Ok(()));
     edit(json!([]));
     assert_eq!(check(&repo), Err(vec!["package: conformance/edit.json has an `other` without steps".to_owned()]));
+    for editor in [json!({}), json!({ "steps": [] }), json!({ "steps": set(0), "other": [] })] {
+        std::fs::write(repo.join("conformance/edit.json"), json!({ "steps": set(0), "editor": editor }).to_string()).unwrap();
+        let failures = check(&repo).unwrap_err();
+        assert!(has(&failures, "package: conformance/edit.json has an `editor` whose `steps` or `other` has no steps"), "{editor}: {failures:#?}");
+    }
     let _ = std::fs::remove_dir_all(repo);
 }
 

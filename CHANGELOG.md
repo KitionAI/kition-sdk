@@ -264,7 +264,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   it as the person's, or whose undo puts back a whole earlier document, fail the check now, and so do an undo that
   takes back nothing after a host's change and one that leaves something of the person's step. The second edit both
   checks need is `edit.json`'s `steps` with another text or number, or its new `other` steps. Where neither can be
-  told from the first, the check says `not exercised` and fails.
+  told from the first, the check says `not exercised` and fails. A kit whose person and host write otherwise than its
+  agent gives those steps in `edit.json`'s new `editor`.
 - The canvas maps a point left of or above the document, or of the canvas, like any other: a layer dragged past the
   picture's left edge is drawn where its frame is, and a zoom about a point there keeps it still.
 - `KitCanvasHandle.redraw()` draws a kit's marks again over the pixels the canvas has. A kit had no way to before a

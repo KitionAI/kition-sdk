@@ -95,7 +95,8 @@ impl LinesDocument {
                 let most = params["most"].as_u64().ok_or("`most` is missing")?;
                 return if self.lines.len() as u64 > most { Err(format!("there are more than {most} lines")) } else { Ok(json!({})) };
             }
-            "line.add" | "line.put" | "line.number" | "line.mark" => {
+            "line.call" if origin.kind != OriginKind::Agent => return Err("only an agent calls a line".into()),
+            "line.add" | "line.put" | "line.number" | "line.mark" | "line.call" => {
                 let text = if command == "line.mark" { "marked" } else { params["text"].as_str().ok_or("`text` is missing")? };
                 // `line.number` puts the number of lines there were after the text.
                 let text = if command == "line.number" { format!("{text} {}", self.lines.len()) } else { text.to_owned() };
@@ -214,6 +215,7 @@ impl KitDocument for LinesDocument {
             command("line.put", json!({ "text": { "type": "string", "required": true } })),
             command("line.number", json!({ "text": { "type": "string", "required": true } })),
             command("line.mark", json!({ "on": { "type": "boolean", "required": true } })),
+            command("line.call", json!({ "text": { "type": "string", "required": true } })),
             command("line.limit", json!({ "most": { "type": "integer", "required": true } })),
             command("edit.undo", json!({})),
             command("edit.redo", json!({})),
@@ -247,13 +249,18 @@ fn undo_phase(fault: Fault, steps: &Value) -> Result<(), Vec<String>> {
 
 /// [`undo_phase`] with the `other` steps of `edit.json`.
 fn undo_phase_with(fault: Fault, steps: &Value, other: &Value) -> Result<(), Vec<String>> {
+    undo_phase_of(fault, &json!({ "steps": steps, "other": other }))
+}
+
+/// [`undo_phase`] with all of `edit.json`.
+fn undo_phase_of(fault: Fault, edit: &Value) -> Result<(), Vec<String>> {
     let _turn = lent_turn();
     FAULT.set(fault);
     let repo = std::env::temp_dir().join(format!("kition-undo-phase-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(repo.join("conformance")).unwrap();
     std::fs::write(repo.join("conformance/basic.lines"), "one").unwrap();
-    std::fs::write(repo.join("conformance/edit.json"), json!({ "steps": steps, "other": other }).to_string()).unwrap();
+    std::fs::write(repo.join("conformance/edit.json"), edit.to_string()).unwrap();
     let (package, _) = Package::read(&serde_json::from_str(MANIFEST).unwrap(), &repo);
     let workspace = Workspace::new(&repo, "undo").unwrap();
     let mut kit = Headless::<LinesDocument>::new(KitInfo::from_manifest(MANIFEST, &[], &[]).unwrap());
@@ -371,6 +378,36 @@ fn a_check_without_a_second_edit_does_not_pass() {
     // One that does what `edit.json` does is none.
     let failures = undo_phase_with(Fault::None, &steps, &steps).unwrap_err();
     assert!(failures.len() == 2 && failures.iter().all(|failure| failure.starts_with("not exercised: ")), "{failures:#?}");
+}
+
+/// An agent may write otherwise than a person and a host do. What those two write is in `editor`, and what
+/// the agent writes is checked with its own steps still.
+// regressions/issue-host-change-in-person-undo
+#[test]
+fn a_person_and_a_host_who_write_otherwise_than_an_agent_have_steps_of_their_own() {
+    let call = |text: &str| json!([{ "command": "line.call", "params": { "text": text } }]);
+    let failures = undo_phase(Fault::None, &call("two")).unwrap_err();
+    assert!(failures.len() == 1 && failures[0].contains("a host's change (origin `system`) is refused"), "{failures:#?}");
+
+    let edit = |other: Value| json!({ "steps": call("two"), "editor": { "steps": two_lines(), "other": other } });
+    assert_eq!(undo_phase_of(Fault::None, &edit(Value::Null)), Ok(()));
+    // What the package names is what the host writes: one that does what `steps` does is none.
+    let failures = undo_phase_of(Fault::None, &edit(two_lines())).unwrap_err();
+    assert!(
+        failures.len() == 1 && failures[0].starts_with("not exercised: no host's change") && failures[0].contains("an `editor`"),
+        "{failures:#?}"
+    );
+    for (fault, told) in [
+        (Fault::JoinsSteps, "undoing the agent's last call took back the call before it too"),
+        (Fault::ForgetsBackAtTheSave, "undone back to the save, `edit.undo` did not take back the call before it"),
+        (Fault::HostIsThePerson, "canUndo was false and is true"),
+        (Fault::UndoesToASnapshot, "took a host's change (origin `system`) back with their own step"),
+        (Fault::UndoesTheLast, "took back a host's change (origin `system`) in place of their own step"),
+        (Fault::LeavesEmptyLinesAfterAHost, "did not leave what the host's change alone leaves"),
+    ] {
+        let failures = undo_phase_of(fault, &edit(Value::Null)).unwrap_err();
+        assert!(failures.len() == 1 && failures[0].contains(told), "{fault:?}: {failures:#?}");
+    }
 }
 
 /// A second edit that runs on the file and is refused after the first one leaves half of itself behind:

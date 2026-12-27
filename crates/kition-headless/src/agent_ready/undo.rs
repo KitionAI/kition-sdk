@@ -16,6 +16,10 @@
 //! `edit.json`, or without them its `steps` with one text or number another ([`others`]). Each is tried
 //! where the check needs it, on a document of its own. Where none will do the check says that it was not
 //! exercised, which is a failure: nothing is known then.
+//!
+//! What a person and a host write may be other commands than an agent's, or other names for the same
+//! objects: a kit whose agent writes the whole file at once has no change of a host's beside it. Such a
+//! package has an `editor` in `edit.json` with the `steps` and the `other` of those two.
 
 use std::collections::BTreeMap;
 
@@ -70,7 +74,7 @@ impl<B: KitBackend> Bench<'_, B> {
     /// The second edit that runs after `steps` were saved, and leaves neither what the file holds then
     /// nor what it held before.
     fn second_call(&mut self, package: &Package) -> Result<Option<Vec<Step>>, Vec<String>> {
-        for other in seconds(package) {
+        for other in seconds(package.agents()) {
             let told_apart = self.fresh(|document| {
                 let original = document.content().ok()?;
                 document.run(&package.edit, Origin::Agent).ok()?;
@@ -90,8 +94,8 @@ impl<B: KitBackend> Bench<'_, B> {
     /// The second edit a host can make after the person's `steps` with each of the two to be seen in what
     /// both leave, and what the host's leaves alone.
     fn hosts_edit(&mut self, package: &Package) -> Result<Option<(Vec<Step>, Content)>, Vec<String>> {
-        let steps = package.edit.as_slice();
-        for other in seconds(package) {
+        let (steps, _) = package.editors();
+        for other in seconds(package.editors()) {
             let Some(host) = self.after(&[(other.as_slice(), Origin::System)])? else { continue };
             let Some(two) = self.after(&[(steps, Origin::User), (other.as_slice(), Origin::System)])? else { continue };
             let ([was, alone], [original, persons, both]) = (host.held.as_slice(), two.held.as_slice()) else { continue };
@@ -176,10 +180,11 @@ fn refused_again(error: &RpcError) -> String {
 /// How many edits are tried to find one that can be told from the one of `edit.json`.
 const TRIES: usize = 32;
 
-/// The edits that may be the second one, each made when it is tried: a kit refuses those that name
-/// something else than what is there, and takes the others.
-fn seconds(package: &Package) -> Box<dyn Iterator<Item = Vec<Step>> + '_> {
-    if package.other.is_empty() { Box::new(others(&package.edit).take(TRIES)) } else { Box::new(std::iter::once(package.other.clone())) }
+/// The edits that may be the second one after `steps`: the package's `other`, or else `steps` varied, each
+/// made when it is tried. A kit refuses those that name something else than what is there, and takes the
+/// others.
+fn seconds<'a>((steps, other): (&'a [Step], &'a [Step])) -> Box<dyn Iterator<Item = Vec<Step>> + 'a> {
+    if other.is_empty() { Box::new(others(steps).take(TRIES)) } else { Box::new(std::iter::once(other.to_vec())) }
 }
 
 /// `steps` with one text or one number in their parameters another, each such edit in turn.
@@ -234,7 +239,7 @@ fn varied_members(members: &Map<String, Value>, leaf: Others) -> impl Iterator<I
 
 pub(super) fn undo<B: KitBackend>(package: &Package, kit: &mut B, workspace: &Workspace) -> Result<(), Vec<String>> {
     let basic = package.basic()?;
-    let steps = package.edit.as_slice();
+    let (steps, _) = package.agents();
     let mut bench = Bench { kit, workspace, basic, bytes: read(&workspace.root.join(basic))? };
     // `act` tells of an edit that is missing, is refused or leaves the document as it was.
     if bench.after(&[(steps, Origin::Agent)])?.is_none_or(|ran| ran.held[0] == ran.held[1]) {
@@ -261,6 +266,7 @@ pub(super) fn undo<B: KitBackend>(package: &Package, kit: &mut B, workspace: &Wo
         Err(failure) => failures.push(failure),
     }
     // A kit that cannot keep a host's change out of its undo steps refuses it.
+    let (steps, _) = package.editors();
     let refused = |e: RpcError| e.code == ErrorReason::CommandDisabled.code();
     if !bench.fresh(|document| document.run(steps, Origin::System).is_err_and(refused))? {
         match bench.fresh(|document| hosts_change_alone(document, steps))? {
@@ -272,7 +278,8 @@ pub(super) fn undo<B: KitBackend>(package: &Package, kit: &mut B, workspace: &Wo
                 }
                 None => failures.push(format!(
                     "not exercised: no host's change (origin `system`) was found that can be told from the person's own step beside it, so nothing \
-                     shows that the person's `edit.undo` takes back theirs and leaves the host's (M12): {GIVE_OTHER}"
+                     shows that the person's `edit.undo` takes back theirs and leaves the host's (M12): {GIVE_OTHER}; where a person \
+                     and a host write otherwise than an agent, an `editor` with the `steps` and `other` of those two"
                 )),
             },
             Ok(()) => {}
