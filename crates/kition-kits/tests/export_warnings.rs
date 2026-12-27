@@ -21,8 +21,8 @@ fn kit() -> &'static KitDefinition {
     KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
 }
 
-/// The open editor of `Anim.expwarn`: `run` answers the file, with the `warnings` and `note` the
-/// call's parameters name.
+/// The open editor of `Anim.expwarn`: `run` answers the file, with the `warnings`, `note` and `files`
+/// the call's parameters name.
 fn editor(kits: &KitManager) {
     let bridge = kits.bridge().clone();
     let (session, mut rx) = bridge.connect();
@@ -35,7 +35,7 @@ fn editor(kits: &KitManager) {
                 Some("kit/documents") => json!({ "result": { "documents": [document] } }),
                 _ => {
                     let mut result = json!({ "data": base64::engine::general_purpose::STANDARD.encode("{}") });
-                    for said in ["warnings", "note"] {
+                    for said in ["warnings", "note", "files"] {
                         if !params[said].is_null() {
                             result[said] = params[said].clone();
                         }
@@ -75,6 +75,18 @@ async fn an_exports_warnings_reach_the_agent() {
     let (answer, text) = export(&kits, json!({ "warnings": ["expression not exported"], "note": "The sheet is empty." })).await;
     assert_eq!((&answer["note"], &answer["warnings"]), (&json!("The sheet is empty."), &json!(["expression not exported"])), "{answer}");
     assert!(text.ends_with(" The sheet is empty. Warnings: expression not exported."), "{text}");
+
+    // Several files, each with what it lost: the file's name comes first.
+    let (answer, _) = export(&kits, json!({ "files": [{ "name": "Icon.xml", "warnings": ["blur left out"] }, { "name": "Logo.xml" }] })).await;
+    assert_eq!(answer["warnings"], json!(["Icon.xml: blur left out"]), "{answer}");
+
+    // However many a kit answers, the answer says how many there were and stays short.
+    let many: Vec<String> = (0..10_000).map(|layer| format!("layer {layer}: {}", "x".repeat(1_000))).collect();
+    let (answer, text) = export(&kits, json!({ "warnings": many })).await;
+    let listed: Vec<&str> = answer["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    assert_eq!((listed.len(), listed[20]), (21, "and 9980 more"));
+    assert!(listed[19].starts_with("layer 19: xxx") && listed[..20].iter().all(|warning| warning.chars().count() == 301), "{answer}");
+    assert!(text.len() < 8_000 && text.ends_with("; and 9980 more."), "{} characters", text.len());
 
     // A kit that lost nothing adds nothing, whether it says so with an empty list or not at all.
     for options in [json!({ "warnings": [] }), json!({})] {

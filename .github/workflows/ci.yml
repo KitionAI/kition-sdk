@@ -24,9 +24,9 @@ jobs:
       # Every crate's tests run to the end, so one run shows every failure.
       - run: cargo test --no-fail-fast
       # The runner has no ffmpeg, and without it the tests that compare with it print SKIPPED and
-      # pass. The MP4 reader and writer are compared here: a skip is a failure, and so is a file
-      # that ffmpeg does not make for the comparison.
-      - name: Compare MP4 files with ffmpeg
+      # pass. The MP4 and Matroska readers and writers are compared here: a skip is a failure, and so
+      # is a file that ffmpeg does not make for the comparison.
+      - name: Compare MP4 and Matroska files with ffmpeg
         env:
           KITION_MEDIA_REQUIRE_ORACLES: '1'
         run: |
@@ -34,6 +34,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           ffmpeg -version | head -1
           cargo test -p kition-media-isobmff --test oracle_demux --test oracle_mux
+          cargo test -p kition-media-matroska --test oracle
       # A kit's engine in the browser is a 32-bit program. What reads files counts places in them, so
       # its tests run on a 32-bit target as well.
       - name: Read document files on a 32-bit target

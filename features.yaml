@@ -1575,6 +1575,7 @@ features:
       - regressions/issue-undo-of-several-steps
       - regressions/issue-editor-basis-unchecked
       - regressions/issue-kition-scene-12
+      - regressions/issue-append-after-abridged-edit
       - sdk.agent.premise-guard/call-premises
       - regressions/issue-declared-hold-scope
       - regressions/issue-c8-fix-16-batch-places
@@ -1744,6 +1745,7 @@ features:
       - regressions/issue-large-movie-in-one-message
       - regressions/issue-export-times-in-seconds
       - regressions/issue-export-warnings-dropped
+      - regressions/issue-export-page-warnings-dropped
       - sdk.agent.export-outputs/headless
       - sdk.agent.export-outputs/open-editor
       - regressions/issue-many-unfinished-answers
@@ -3693,7 +3695,7 @@ features:
       - crates/kition-kit-process-protocol/src/template.rs
       - crates/kition-kit-process-protocol/src/error.rs
       - schemas/kit-process-protocol.schema.json
-    cases: [sdk.template.instantiate/composed-headless, sdk.template.instantiate/through-a-kit-process, sdk.template.instantiate/package-format, sdk.template.instantiate/engine-refusals, sdk.template.instantiate/text-links, regressions/issue-template-target-extension]
+    cases: [sdk.template.instantiate/composed-headless, sdk.template.instantiate/through-a-kit-process, sdk.template.instantiate/package-format, sdk.template.instantiate/engine-refusals, sdk.template.instantiate/text-links, regressions/issue-template-target-extension, regressions/issue-create-refusal-own-words]
     since: "2026-12-19"
 
   - id: sdk.template.format-function

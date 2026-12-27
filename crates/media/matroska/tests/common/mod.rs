@@ -84,7 +84,8 @@ pub fn spec(name: &str) -> Option<Vec<String>> {
     })
 }
 
-/// Generate (once) and return the path of a fixture; `None` if generation failed (encoder missing).
+/// Generate (once) and return the path of a fixture; `None` after printing `SKIPPED` if generation
+/// failed (encoder missing), which `KITION_MEDIA_REQUIRE_ORACLES=1` makes a failure.
 pub fn fixture(ffmpeg: &Path, name: &str) -> Option<PathBuf> {
     let dir = fixture_dir();
     let out = dir.join(name);
@@ -113,19 +114,26 @@ pub fn fixture(ffmpeg: &Path, name: &str) -> Option<PathBuf> {
     };
     if !ok {
         let _ = std::fs::remove_file(&tmp);
-        eprintln!("could not generate {name} (encoder unavailable?); skipping");
+        kition_media_testkit::oracle::skip(name, "ffmpeg did not make it (encoder unavailable?)");
         return None;
     }
     std::fs::rename(&tmp, &out).unwrap(); // atomic: concurrent generators race harmlessly
     Some(out)
 }
 
-pub fn ffprobe_json(ffprobe: &Path, path: &Path, container_timing: bool) -> Value {
-    let mut probe = Command::new(ffprobe);
-    if container_timing {
-        probe.args(["-fflags", "+noparse+nofillin"]);
-    }
-    let out = probe
+pub fn ffprobe_json(ffprobe: &Path, path: &Path) -> Value {
+    probed(ffprobe, &[], path)
+}
+
+/// [`ffprobe_json`] with the packets' timing as the file stores it: none from the codecs' parsers and
+/// none filled in.
+pub fn ffprobe_stored_json(ffprobe: &Path, path: &Path) -> Value {
+    probed(ffprobe, &["-fflags", "+noparse+nofillin"], path)
+}
+
+fn probed(ffprobe: &Path, options: &[&str], path: &Path) -> Value {
+    let out = Command::new(ffprobe)
+        .args(options)
         .args(["-v", "error", "-show_packets", "-show_streams", "-show_format", "-show_chapters", "-of", "json"])
         .arg(path)
         .output()

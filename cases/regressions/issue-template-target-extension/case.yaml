@@ -15,7 +15,7 @@ input: []
 steps:
   - cargo-test: { package: kition-headless, filter: a_target_named_as_another_of_the_formats_is_refused }
 expected:
-  - actual: out:cargo-test
+  - actual: out:exit
     compare: exit
     value: 0
 since: "2026-12-25"

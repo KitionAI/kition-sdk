@@ -10,14 +10,15 @@ use std::path::Path;
 
 /// Compare every packet (file order) and stream parameter against ffprobe.
 fn compare(ffprobe: &Path, path: &Path) -> (MkvFile, Vec<Packet>) {
+    let json = ffprobe_json(ffprobe, path);
     let bytes = std::fs::read(path).unwrap();
     let mut d = Demuxer::from_slice(&bytes).unwrap();
     let name = path.file_name().unwrap().to_string_lossy().to_string();
     let file = d.file().clone();
     // ffprobe 6.1's AC-3 parser reports a full coded frame (32 ms) even when the
-    // final BlockDuration is shorter. Other fixtures rely on parser-derived timing.
-    let has_ac3 = file.tracks.iter().any(|t| t.codec == Codec::Ac3);
-    let json = ffprobe_json(ffprobe, path, has_ac3);
+    // final BlockDuration is shorter: the durations of AC-3 packets are compared with those the
+    // file stores. Everything else is compared with what ffprobe says by itself.
+    let stored = file.tracks.iter().any(|t| t.codec == Codec::Ac3).then(|| ffprobe_stored_json(ffprobe, path));
     let streams = json["streams"].as_array().unwrap();
     assert_eq!(streams.len(), file.tracks.len(), "{name}: stream count");
     for (i, st) in streams.iter().enumerate() {
@@ -41,6 +42,10 @@ fn compare(ffprobe: &Path, path: &Path) -> (MkvFile, Vec<Packet>) {
     let packets: Vec<Packet> = d.by_ref().collect::<Result<_>>().unwrap();
     let ff = json["packets"].as_array().unwrap();
     assert_eq!(packets.len(), ff.len(), "{name}: packet count");
+    let stored = stored.as_ref().map(|json| json["packets"].as_array().unwrap());
+    if let Some(stored) = stored {
+        assert_eq!(packets.len(), stored.len(), "{name}: stored packet count");
+    }
     let (mut pts_checked, mut dur_checked) = (0, 0);
     for (i, (p, f)) in packets.iter().zip(ff).enumerate() {
         let ctx = format!("{name}: packet {i} (track {})", p.track);
@@ -61,10 +66,16 @@ fn compare(ffprobe: &Path, path: &Path) -> (MkvFile, Vec<Packet>) {
             assert!((pts - p.pts).abs() <= p.lace as i64, "{ctx}: pts ffprobe {pts} vs {}", p.pts);
             pts_checked += 1;
         }
-        let duration = int(&f["duration"]);
-        if file.tracks[p.track].codec == Codec::Ac3 {
-            assert!(duration.is_some() && p.duration > 0, "{ctx}: missing AC-3 duration");
-        }
+        let duration = match stored {
+            Some(stored) if file.tracks[p.track].codec == Codec::Ac3 => {
+                let f = &stored[i];
+                assert_eq!((int(&f["stream_index"]), int(&f["pts"])), (Some(p.track as i64), Some(p.pts)), "{ctx}: the stored packet");
+                let duration = int(&f["duration"]);
+                assert!(duration.is_some() && p.duration > 0, "{ctx}: missing AC-3 duration");
+                duration
+            }
+            _ => int(&f["duration"]),
+        };
         if let Some(dur) = duration
             && p.duration != 0
         {
@@ -277,7 +288,11 @@ fn ac3_block_duration_overrides_the_track_default() {
 
 #[test]
 fn mjpeg_ac3() {
-    let Some((_, f, _)) = run("mjpeg_ac3.mkv") else { return };
+    let Some((_, f, packets)) = run("mjpeg_ac3.mkv") else { return };
+    let audio = f.track_of_kind(TrackKind::Audio).unwrap();
+    assert_eq!(f.tracks[audio].codec, Codec::Ac3);
+    let durations: Vec<_> = packets.iter().filter(|p| p.track == audio).map(|p| p.duration).collect();
+    assert!(durations.last().is_some_and(|last| *last < durations[0]), "the file ends with a short block: {durations:?}");
     assert_eq!(f.info.title.as_deref(), Some("Kition Film test"));
     assert!(f.info.muxing_app.starts_with("Lavf"));
     assert!(f.tags.iter().flat_map(|t| &t.simple).any(|s| s.name == "ENCODER"));
