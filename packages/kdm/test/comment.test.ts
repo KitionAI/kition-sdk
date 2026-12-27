@@ -99,8 +99,11 @@ describe('comments', () => {
   })
 
   it('reads an anchor that names neither objects nor a page as none (CM-C3)', () => {
-    const doc = KdmState.load(schema(), content([`"${OLDER}":{"$type":"CommentThread","anchor":{"object":"root"},"comments":[]}`]))
-    expect(commentThreads(doc)).toEqual([{ id: OLDER, anchor: null, resolved: false, comments: [] }])
+    const doc = KdmState.load(
+      schema(),
+      content([`"${OLDER}":{"$type":"CommentThread","anchor":{"object":"root"},"comments":["${FIRST}"]}`, `"${FIRST}":{"$type":"Comment","author":"alice","body":"Here"}`]),
+    )
+    expect(commentThreads(doc)).toEqual([{ id: OLDER, anchor: null, resolved: false, comments: [{ id: FIRST, author: 'alice', body: 'Here' }] }])
   })
 
   it('has none without the comment types, and names its types', () => {
