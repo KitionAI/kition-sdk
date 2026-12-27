@@ -74,7 +74,7 @@ run's mode.
 | `<prefix>_batch` | `path`, `ops` (object-model operations, [`KitObjectModel 1.0`](object-model.md)), `load?` (objects to read back after the batch: `{ target, fields? }`), `save?`, `draft?` | The batch's result |
 | `<prefix>_check` | `path`, `code?`, `cursor?`, `draft?` | `{ diagnostics, truncated? }` and a summary (A22) |
 | `<prefix>_create` | `path` (the new file), `kind?` (the `id` of a `creates` entry), `from?` (a template file to start from), `size?` | `files` (A30) |
-| `<prefix>_export` | `path` (the document), `to` (the new file), `format?` (an `exports` extension; default the extension of `to`), `options?`, `draft?` | `files` (A30), `note?` (what to know about the file) |
+| `<prefix>_export` | `path` (the document), `to` (the new file), `format?` (an `exports` extension; default the extension of `to`), `options?`, `draft?` | `files` (A30), `note?` (what to know about the file), `warnings?` (what the file does not hold) |
 | `<prefix>_draft_ready`, `<prefix>_draft_reopen` | `path` | `{ path, state, version }`, the draft's state (A12) |
 
 An answer of any other tool that worked on the draft carries the draft's state
@@ -820,7 +820,12 @@ them yet.
   stem with what tells the outputs apart in their `suggestedName`s and their
   own extensions (`mix - Drums.wav`), as CM-F11 names them. The host writes
   nothing when an output is not whole. A `note` in the command's answer (for
-  example that the one sheet a CSV holds is empty) goes into the tool's answer.
+  example that the one sheet a CSV holds is empty) goes into the tool's answer,
+  and so do its `warnings`, texts that say what the file does not hold (an
+  expression a Lottie file does not take). A warning of one file, in the
+  `warnings` of an entry of `files` or `outputs`, comes after that file's name,
+  and one of a page exported on its own after the page. The tool's answer lists
+  the first 20 and says how many more there are.
   The Kition SDK's `kition-headless` implements both from
   `KitDocument::create` and `KitDocument::save`, so a kit declares its
   formats and, for multi-file or long exports, an E16 output command.

@@ -1708,7 +1708,7 @@
             "type": "string"
           },
           "warnings": {
-            "description": "What the file does not hold, as the kit says it.",
+            "description": "What the file does not hold, as the kit says it: the first 20, then how many more there are.",
             "items": {
               "type": "string"
             },

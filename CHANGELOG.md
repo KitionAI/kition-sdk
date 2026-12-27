@@ -246,8 +246,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   as `.xlsx`, HTML text as `.docx`. `<prefix>_create` with `from` answers this as `unsupported`, with the `path` and
   the `from` it was given and what to give instead.
 - `<prefix>_export` passes on the `warnings` a kit's export command answers, what the file does not hold, in the
-  answer and its text. Only `note` was passed on, so a Lottie export from Kition Motion dropped an expression
-  without a word.
+  answer and its text: for each file and each page too, the first 20 and how many more there are. Only `note` was
+  passed on, so a Lottie export from Kition Motion dropped an expression without a word.
 - The Matroska test now compares the final AC-3 block's duration as stored in the file.
   ffprobe 6.1 reported a full frame even when the file specified a shorter block.
   Playback and file handling are unchanged.
