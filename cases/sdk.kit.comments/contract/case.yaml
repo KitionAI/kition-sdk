@@ -5,12 +5,17 @@ intent: >-
   One contract test of the seven comment commands from an agent's side (KitCommon CM-C2a, CM-C4,
   CM-C5, CM-C12), which every kit runs on its own headless executable: `comment.add` without
   `anchor` is refused although something is selected; each answer has its exact shape (`{ threads }`,
-  `{ id }`, `{}`); another form of a call is refused and the refusal names the right one; an agent
-  gives no author, name or time; a comment deleted by its own id leaves the others, and the thread
-  goes with its last; an agent changes nobody else's words, a commenter's agent deletes and moves its
-  own alone, a viewer's writes nothing; a save and an open keep the threads; an undo takes back the
-  agent's own step; a thread whose place is gone is `orphaned`. The helper names each of these that a
-  kit does wrong, and the mock kit passes it over the kit process protocol.
+  `{ id }`, `{}`), and each write does what it says; an anchor reads back as the kit has it, its time in
+  seconds; a filter lists what is so, a reply's author too; mentions are kept or refused; a place that
+  holds one thread refuses a second with the thread's id; another form of a call is refused and the
+  refusal names the right one; an agent gives no author, name or time, whatever the value; a refusal
+  has its code and leaves the document, its revision and its undo history as they were; a comment
+  deleted by its own id leaves the others, and the thread goes with its last; an agent changes nobody
+  else's words, a commenter's agent deletes and moves a thread only when its every comment is its own, a
+  viewer's writes nothing; a save and an open keep the threads where they were; an undo takes back the
+  agent's own step and nothing a person wrote; a thread whose place is gone is `orphaned`, with its
+  words. The helper names each of these that a kit does wrong, and the mock kit passes it over the kit
+  process protocol.
 layer: gate
 dimension: ai
 source: { kind: synthetic, from: crates/kition-kit/src/testing/comments.rs, license: owned }

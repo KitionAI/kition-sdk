@@ -2,7 +2,7 @@
 use std::time::Duration;
 
 use kition_kit::comments::Role;
-use kition_kit::testing::{CommentCaller, CommentKit, CommentPlaces, Orphan, check_comments};
+use kition_kit::testing::{CommentCaller, CommentKit, CommentPlace, CommentPlaces, CommentRefusal, Orphan, Selected, check_comments};
 use kition_kit_host::{ClientError, HeadlessKit, LaunchOptions};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -17,6 +17,13 @@ struct Mock {
     /// The workspace, and beside it the file that says what the person may do.
     folder: tempfile::TempDir,
     id: String,
+}
+
+/// A command's refusal, with the reason of the error's data as its code.
+fn refused(error: ClientError) -> CommentRefusal {
+    let data = |key: &str| error.rpc().and_then(|rpc| rpc.data.as_ref()?.get(key)?.as_str().map(str::to_owned));
+    let engine = CommentRefusal::new(data("detail").unwrap_or_default(), &data("reason").unwrap_or_default().replace('_', "-"));
+    CommentRefusal { words: said(error), ..engine }
 }
 
 fn said(error: ClientError) -> String {
@@ -57,20 +64,30 @@ impl Mock {
 impl CommentKit for Mock {
     fn places(&mut self) -> Result<CommentPlaces, String> {
         Ok(CommentPlaces {
-            anchor: json!({ "ids": ["circle"] }),
-            elsewhere: json!({ "ids": ["square"] }),
-            editor: None,
+            anchor: CommentPlace::new(json!({ "ids": ["circle"] })),
+            elsewhere: CommentPlace::new(json!({ "ids": ["square"] })),
             orphan: Orphan::After(vec![("shape.delete".to_owned(), json!({ "id": "circle" }))]),
         })
     }
 
-    fn run(&mut self, caller: CommentCaller, command: &str, params: Value) -> Result<Value, String> {
+    fn run(&mut self, caller: CommentCaller, command: &str, params: Value) -> Result<Value, CommentRefusal> {
         let origin = match caller {
             CommentCaller::Agent => "agent",
             CommentCaller::Person => "user",
         };
         let call = json!({ "documentId": self.id, "command": command, "params": params, "origin": origin });
-        Ok(self.request("command.execute", call)?["result"].clone())
+        let kit = self.kit().map_err(|error| CommentRefusal::new(error, "stopped"))?;
+        Ok(self.runtime.block_on(kit.request("command.execute", call, LIMIT)).map_err(refused)?["result"].clone())
+    }
+
+    fn state(&mut self) -> Result<Value, String> {
+        let open = self.request("file.list", json!({}))?;
+        let documents = open["documents"].as_array().ok_or_else(|| format!("no documents in {open}"))?;
+        documents.iter().find(|state| state["documentId"] == self.id.as_str()).cloned().ok_or_else(|| format!("{} is not open", self.id))
+    }
+
+    fn select(&mut self, _place: &CommentPlace) -> Result<Selected, String> {
+        Ok(Selected::Never("a page of the mock kit has no selection"))
     }
 
     fn set_role(&mut self, role: Role) -> Result<(), String> {

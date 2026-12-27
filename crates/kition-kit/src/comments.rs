@@ -104,7 +104,9 @@ pub trait Anchors {
 /// may be missing (the kit's editor means the selection by it); an agent names the place.
 fn anchor_of(tx: &Tx<'_>, command: &str, params: &Value, caller: &Caller, anchors: &dyn Anchors) -> Result<CommentAnchor> {
     let value = params.get("anchor").unwrap_or(&Value::Null);
-    if value.is_null() && !caller.person {
+    // `{}` and `{ "ids": null }` name no place either.
+    let empty = value.is_null() || value.as_object().is_some_and(|members| members.values().all(Value::is_null));
+    if empty && !caller.person {
         return Err(invalid(format!("{command} needs `anchor`, the place of the thread: {}. The selection is not used", anchors.notation())));
     }
     if !quote::is_quoted(value) {
@@ -811,6 +813,9 @@ pub fn navigate(command: &str, params: &Value, listed: &Value) -> Result<Value> 
 /// parameters (the anchor's from `anchors`) and its answer.
 pub fn commands(anchors: &dyn Anchors) -> Vec<KitCommand> {
     let anchor = anchors.notation();
+    // Whether an anchor holds a time: `comment.list` then marks its anchors as the parameters are
+    // marked, so an agent reads back the seconds it wrote.
+    let timed = anchors.schema().pointer("/properties/time").is_some();
     let thread = || required(string("The thread's id, `thread:…` as comment.list gives it"));
     let author = || string("The principal it is written as: the caller. Only the host's own person names it");
     let created = || string("When it was written, ISO 8601 UTC: now. Only the host's own person names it");
@@ -904,7 +909,7 @@ pub fn commands(anchors: &dyn Anchors) -> Vec<KitCommand> {
             id: id.into(),
             title: title.into(),
             description: description.into(),
-            output_schema: Some(output_schema(id)),
+            output_schema: Some(output_schema(id, timed)),
             mutates: id != "comment.list",
             enabled: true,
             params: Some(params),
@@ -914,8 +919,12 @@ pub fn commands(anchors: &dyn Anchors) -> Vec<KitCommand> {
         .collect()
 }
 
-/// What a comment command answers.
-fn output_schema(id: &str) -> Value {
+/// What a comment command answers; `timed`: the kit's anchors hold a time.
+fn output_schema(id: &str, timed: bool) -> Value {
+    let mut anchor = json!({ "type": "json", "required": true, "description": "Where it is, as comment.add and comment.move take it" });
+    if timed && let Some(anchor) = anchor.as_object_mut() {
+        anchor.insert("x-khp-type".into(), json!("kdm.CommentAnchor"));
+    }
     let comment = json!({ "type": "object", "additionalProperties": false, "properties": {
         "id": { "type": "string", "required": true, "description": "`comment:…`" },
         "author": { "type": "string", "required": true, "description": "The principal who wrote it" },
@@ -933,7 +942,7 @@ fn output_schema(id: &str) -> Value {
         "comment.list" => json!({ "type": "object", "additionalProperties": false, "properties": {
             "threads": { "type": "array", "required": true, "description": "The threads, oldest first", "items": { "type": "object", "additionalProperties": false, "properties": {
                 "id": { "type": "string", "required": true, "description": "`thread:…`" },
-                "anchor": { "type": "json", "required": true, "description": "Where it is, as comment.add and comment.move take it" },
+                "anchor": anchor,
                 "resolved": { "type": "boolean", "required": true },
                 "orphaned": { "type": "boolean", "description": "true when its place is gone from the document" },
                 "comments": { "type": "array", "required": true, "description": "Its comments in order; the first opened it", "items": comment },
@@ -1510,7 +1519,9 @@ mod tests {
             for (command, params) in [
                 ("comment.add", json!({ "body": "Where?" })),
                 ("comment.add", json!({ "anchor": null, "body": "Where?" })),
+                ("comment.add", json!({ "anchor": {}, "body": "Where?" })),
                 ("comment.move", json!({ "id": thread["id"] })),
+                ("comment.move", json!({ "id": thread["id"], "anchor": { "point": null } })),
             ] {
                 let refused = run(&origin, command, params).unwrap_err();
                 assert!(refused.contains(&format!("invalid-params: {command} needs `anchor`")), "{refused}");
@@ -1759,6 +1770,30 @@ mod tests {
             assert!(error.contains("names its place by quoted text"), "{refused}: {error}");
         }
         assert_eq!(kit.0.borrow().len(), 1, "nothing else reached the kit's check");
+    }
+
+    /// Where a kit's anchors hold a time, `comment.list` marks its anchors as the parameters are
+    /// marked: an agent reads back the seconds it wrote, not the ticks the kit keeps.
+    #[test]
+    fn the_list_of_a_kit_with_times_marks_its_anchors() {
+        struct Timeline;
+        impl Anchors for Timeline {
+            fn schema(&self) -> Value {
+                json!({ "type": "object", "x-khp-type": "kdm.CommentAnchor", "properties": { "time": { "type": "integer", "unit": "tick" } } })
+            }
+            fn notation(&self) -> String {
+                "{ time: number }".to_owned()
+            }
+            fn check(&self, _tx: &Tx<'_>, _value: &Value) -> Result<CommentAnchor> {
+                Ok(CommentAnchor::default())
+            }
+        }
+        let marked = |anchors: &dyn Anchors| {
+            let list = commands(anchors).remove(0).output_schema.unwrap();
+            list.pointer("/properties/threads/items/properties/anchor/x-khp-type").cloned()
+        };
+        assert_eq!(marked(&Timeline), Some(json!("kdm.CommentAnchor")));
+        assert_eq!(marked(&Page), None);
     }
 
     #[test]

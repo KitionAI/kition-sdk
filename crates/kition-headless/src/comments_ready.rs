@@ -1,7 +1,7 @@
 //! The contract of the seven comment commands ([`kition_kit::testing::check_comments`]) on a kit's
-//! headless backend, run as Kition's agent runs them: through the gate, on a file of
-//! `conformance/`, with the comments kept beside the file as a host keeps them. A kit runs it from
-//! its own tests beside [`crate::agent_ready::check`]:
+//! headless backend, run as Kition's agent runs them: through the gate, an agent's times in seconds,
+//! on a file of `conformance/`, with the comments kept beside the file as a host keeps them. A kit
+//! runs it from its own tests beside [`crate::agent_ready::check`]:
 //!
 //! ```ignore
 //! #[test]
@@ -11,12 +11,12 @@
 //!         file: "basic.sketch",
 //!         places: |_| {
 //!             Ok(CommentPlaces {
-//!                 anchor: json!({ "ids": ["shape:1"] }),
-//!                 elsewhere: json!({ "ids": ["shape:2"] }),
-//!                 editor: None,
+//!                 anchor: CommentPlace::new(json!({ "ids": ["shape:1"] })),
+//!                 elsewhere: CommentPlace::new(json!({ "ids": ["shape:2"] })),
 //!                 orphan: Orphan::After(vec![("shape.delete".into(), json!({ "ids": ["shape:1"] }))]),
 //!             })
 //!         },
+//!         select: Selection::Ids,
 //!         role: |doc, role| doc.session_mut().set_comment_role(role),
 //!         undoes: true,
 //!     };
@@ -24,15 +24,16 @@
 //! }
 //! ```
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use kition_kit::KitDocument;
 use kition_kit::comments::{COMMANDS, Role};
 use kition_kit::kdm::asset::sha256_hex;
 use kition_kit::kdm::comments_part::{CommentsRole, KitionComments};
-use kition_kit::testing::{CommentCaller, CommentKit, check_comments};
-pub use kition_kit::testing::{CommentPlaces, Orphan};
-use kition_kit_server::protocol::Origin;
+use kition_kit::testing::{CommentCaller, CommentKit, CommentRefusal, Selected, check_comments};
+pub use kition_kit::testing::{CommentPlace, CommentPlaces, Orphan};
+use kition_kit_server::protocol::{Origin, seconds};
 use kition_kit_server::{KitBackend, RpcError};
 use serde_json::{Map, Value, json};
 
@@ -50,15 +51,29 @@ pub struct Comments<D> {
     /// Where the threads go in that file. A kit whose file has nothing to comment on makes it first, with
     /// the commands it is given a way to run.
     pub places: fn(&mut RunAsAgent<'_>) -> Result<CommentPlaces, String>,
+    /// How a person selects what an anchor is on.
+    pub select: Selection<D>,
     /// Gives the document the role its host gives the person, as the editor's `setCommentRole` does.
     pub role: fn(&mut D, Role),
     /// Whether a comment write is a step an undo takes back ([`CommentKit::undoes`]).
     pub undoes: bool,
 }
 
-/// Checks that an agent is offered the seven comment commands, each saying what it answers, and runs
-/// [`check_comments`] on them. `repo` holds `conformance/`, `kit` makes a fresh backend. Returns every
-/// failure.
+/// How a person selects what an anchor is on, so that an agent's comment can be seen to leave it
+/// alone.
+pub enum Selection<D> {
+    /// The objects of the anchor's `ids`, as a step's `on` selects them
+    /// ([`KitDocument::set_context`]).
+    Ids,
+    /// The kit's own way, with the anchor as its editor sends it: the characters, the cells, the time.
+    By(fn(&mut D, &Value) -> Result<(), String>),
+    /// The kit has no selection a comment could go to: why.
+    Never(&'static str),
+}
+
+/// Checks that an agent is offered the seven comment commands, each saying what it answers, that
+/// selecting two places tells them apart, and runs [`check_comments`] on them. `repo` holds
+/// `conformance/`, `kit` makes a fresh backend. Returns every failure.
 pub fn check<D: KitDocument + Send + 'static>(
     manifest: &str,
     repo: &Path,
@@ -75,10 +90,11 @@ pub fn check<D: KitDocument + Send + 'static>(
         let workspace = Workspace::new(repo, "comments").map_err(|errors| errors.join("; "))?;
         kit.set_host(workspace.folder.host());
         let id = open(&mut kit, &workspace, comments.file).map_err(|errors| errors.join("; "))?;
-        Ok(Opened { kit, workspace, comments: &comments, id, part })
+        Ok(Opened { kit, workspace, comments: &comments, id, part, times: None })
     };
 
     let mut failures = fresh().and_then(|mut opened| opened.offered()).unwrap_or_else(|error| vec![error]);
+    failures.extend(fresh().and_then(|mut opened| opened.selects()).err().map(|error| format!("selection: {error}")));
     failures.extend(check_comments(fresh).err().unwrap_or_default());
     if failures.is_empty() { Ok(()) } else { Err(failures) }
 }
@@ -91,6 +107,8 @@ struct Opened<'a, D> {
     id: String,
     /// Whether the file keeps its comments, or the part beside it does (`collaboration.comments.home`).
     part: CommentsRole,
+    /// The commands whose parameters or answer hold a time, once read.
+    times: Option<HashMap<String, (Value, Option<Value>)>>,
 }
 
 impl<D: KitDocument + Send + 'static> Opened<'_, D> {
@@ -105,14 +123,65 @@ impl<D: KitDocument + Send + 'static> Opened<'_, D> {
         Ok(COMMANDS.iter().filter_map(missing).collect())
     }
 
-    fn run_as(&mut self, origin: Origin, command: &str, params: Value) -> Result<Value, String> {
-        let Value::Object(params) = params else { return Err(format!("{command}: the parameters are an object, not {params}")) };
-        self.kit.execute(&self.id, command, params, origin).map(|ran| ran.result.unwrap_or(Value::Null)).map_err(|error| said(&error))
+    /// That selecting one place and then the other is seen in what the editor shows, where the kit
+    /// says what that is ([`KitDocument::editor_state`]): a selection that selects nothing would let a
+    /// kit pass that puts an agent's comment on it.
+    fn selects(&mut self) -> Result<(), String> {
+        let places = CommentKit::places(self)?;
+        let mut shown = Vec::new();
+        for place in [&places.elsewhere, &places.anchor] {
+            if let Selected::Never(_) = self.select(place)? {
+                return Ok(());
+            }
+            shown.push(self.document()?.editor_state());
+        }
+        match shown.as_slice() {
+            [one, other] if one == other && !one.is_null() => Err(format!("selecting one place and then another leaves the editor as it was: {one}")),
+            _ => Ok(()),
+        }
+    }
+
+    fn document(&mut self) -> Result<&mut D, String> {
+        let index = self.kit.position(&self.id).map_err(|error| said(&error))?;
+        self.kit.docs.get_mut(index).map(|open| &mut open.doc).ok_or_else(|| "the document is closed".to_owned())
+    }
+
+    fn run_as(&mut self, origin: Origin, command: &str, params: Value) -> Result<Value, CommentRefusal> {
+        let Value::Object(params) = params else {
+            return Err(CommentRefusal::new(format!("{command}: the parameters are an object, not {params}"), "invalid-params"));
+        };
+        self.kit.execute(&self.id, command, params, origin).map(|ran| ran.result.unwrap_or(Value::Null)).map_err(|error| refusal(&error))
+    }
+
+    /// Runs a command as Kition's tools run an agent's: the times of its parameters and of its answer
+    /// are seconds, and the engine's are ticks, where the catalogue marks them.
+    fn run_as_agent(&mut self, command: &str, mut params: Value) -> Result<Value, CommentRefusal> {
+        let times = match self.times.take() {
+            Some(times) => times,
+            None => {
+                let listed = self.kit.agent_commands(Some(&self.id)).map_err(|error| refusal(&error))?;
+                let timed = |schema: &Value| seconds::holds_time(schema);
+                listed
+                    .into_iter()
+                    .filter(|command| timed(&command.params) || command.output.as_ref().is_some_and(timed))
+                    .map(|command| (command.id, (command.params, command.output)))
+                    .collect()
+            }
+        };
+        let schemas = self.times.insert(times).get(command).cloned();
+        if let Some((schema, _)) = &schemas {
+            seconds::ticks_in(schema, &mut params, "/params", "params").map_err(|why| CommentRefusal::new(why, "invalid-params"))?;
+        }
+        let mut answer = self.run_as(Origin::Agent, command, params)?;
+        if let Some((_, Some(schema))) = &schemas {
+            seconds::seconds_out(schema, &mut answer);
+        }
+        Ok(answer)
     }
 
     /// The comments part a host keeps of the document just saved: what the kit lists to the editor.
     fn part(&mut self) -> Result<Value, String> {
-        let list = self.run_as(Origin::User, "comment.list", json!({}))?;
+        let list = self.run_as(Origin::User, "comment.list", json!({})).map_err(|refusal| refusal.words)?;
         let list = if list.is_array() { json!({ "threads": list }) } else { list };
         let bytes = std::fs::read(self.workspace.root.join(self.comments.file)).map_err(|error| error.to_string())?;
         let part = KitionComments::from_list(self.part, &sha256_hex(&bytes), &list)
@@ -124,31 +193,42 @@ impl<D: KitDocument + Send + 'static> Opened<'_, D> {
 impl<D: KitDocument + Send + 'static> CommentKit for Opened<'_, D> {
     fn places(&mut self) -> Result<CommentPlaces, String> {
         let places = self.comments.places;
-        places(&mut |command, params| self.run_as(Origin::Agent, command, params))
+        places(&mut |command, params| self.run_as_agent(command, params).map_err(|refusal| refusal.words))
     }
 
-    fn run(&mut self, caller: CommentCaller, command: &str, params: Value) -> Result<Value, String> {
-        let origin = match caller {
-            CommentCaller::Agent => Origin::Agent,
-            CommentCaller::Person => Origin::User,
-        };
-        self.run_as(origin, command, params)
+    fn run(&mut self, caller: CommentCaller, command: &str, params: Value) -> Result<Value, CommentRefusal> {
+        match caller {
+            CommentCaller::Agent => self.run_as_agent(command, params),
+            CommentCaller::Person => self.run_as(Origin::User, command, params),
+        }
+    }
+
+    fn state(&mut self) -> Result<Value, String> {
+        let info = self.kit.document(&self.id).map_err(|error| said(&error))?;
+        let doc = self.document()?;
+        Ok(
+            json!({ "revision": doc.revision(), "dirty": info.dirty, "canUndo": info.can_undo, "canRedo": info.can_redo, "undoStep": doc.undo_step() }),
+        )
     }
 
     fn set_role(&mut self, role: Role) -> Result<(), String> {
-        let index = self.kit.position(&self.id).map_err(|error| said(&error))?;
-        let open = self.kit.docs.get_mut(index).ok_or("the document is closed")?;
-        (self.comments.role)(&mut open.doc, role);
+        let set = self.comments.role;
+        set(self.document()?, role);
         Ok(())
     }
 
-    /// The selection a step's `on` makes (`context.set`), where the kit has one and the anchor names
-    /// objects.
-    fn select(&mut self, anchor: &Value) -> Result<(), String> {
-        if let Some(ids) = anchor.get("ids").filter(|ids| ids.is_array()) {
-            let _ = self.kit.context_set(&self.id, &Map::from_iter([("on".to_owned(), ids.clone())]));
+    fn select(&mut self, place: &CommentPlace) -> Result<Selected, String> {
+        match self.comments.select {
+            Selection::Never(why) => return Ok(Selected::Never(why)),
+            Selection::By(select) => select(self.document()?, &place.for_editor())?,
+            Selection::Ids => {
+                let Some(ids) = place.anchor.get("ids").filter(|ids| ids.as_array().is_some_and(|ids| !ids.is_empty())) else {
+                    return Err(format!("the anchor {} names no `ids`: say how a person selects what it is on (`Selection::By`)", place.anchor));
+                };
+                self.kit.context_set(&self.id, &Map::from_iter([("on".to_owned(), ids.clone())])).map_err(|error| said(&error))?;
+            }
         }
-        Ok(())
+        Ok(Selected::Yes)
     }
 
     /// Saves, closes and opens the file as a host does: what the kit lists to it is kept beside the
@@ -158,6 +238,7 @@ impl<D: KitDocument + Send + 'static> CommentKit for Opened<'_, D> {
         let part = self.part()?;
         self.kit.close(&self.id, false).map_err(|error| said(&error))?;
         self.id = open(&mut self.kit, &self.workspace, self.comments.file).map_err(|errors| errors.join("; "))?;
+        self.times = None;
         match self.kit.model("model.reconcileComments", json!({ "documentId": self.id, "part": part })) {
             Err(error) if error.code != RpcError::METHOD_NOT_FOUND => {
                 Err(format!("the comments kept beside the file could not be brought in: {}", said(&error)))
@@ -169,6 +250,15 @@ impl<D: KitDocument + Send + 'static> CommentKit for Opened<'_, D> {
     fn undoes(&self) -> bool {
         self.comments.undoes
     }
+}
+
+/// An error as a refused command: its code is the one the engine's words begin with, else the reason
+/// it was answered with (`invalid_params`).
+fn refusal(error: &RpcError) -> CommentRefusal {
+    let data = |key: &str| error.data.as_ref().and_then(|data| data.get(key)).and_then(Value::as_str);
+    let reason = data("reason").unwrap_or("failed").replace('_', "-");
+    let engine = CommentRefusal::new(data("detail").unwrap_or(&error.message), &reason);
+    CommentRefusal { words: said(error), ..engine }
 }
 
 /// Every word of an error its caller reads: the message, and the detail or the list of what is wrong.
