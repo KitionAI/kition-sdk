@@ -5,38 +5,66 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
-- A draft of a file another program made no longer goes over it. `model.open` takes `file`, a handle on the file the
-  state is a draft of, when a draft opens and when it is merged; a kit that does not write over every file reads it in
-  `KdmStatePort::model_open_draft` and refuses an agent's edit and the save as it does in the file. A kit that does not
-  have the member opens a draft as before.
+- A draft of a file another program made no longer goes over it, in a kit that says so. `model.open` takes `file`, a
+  handle on the file the state is a draft of, when a draft opens and when it is merged; a kit that does not write
+  over every file reads it in `KdmStatePort::model_open_draft` and refuses an agent's edit and the save as it does
+  in the file. A kit without the member takes the draft for a document of its own, as before: a kit that opens files
+  it does not write back (Kition Vector and its `.svg` files) has to implement it when it takes this SDK. When the
+  kit refuses to open the draft, the draft is refused; it was made as a copy of the file, and only a kit that has no
+  `model.open` gets a copy now. A copy is merged only over a file the kit would write over itself.
 - `KitDocument::save_dropped` (`saveDropped` in the page) tells a kit once that the bytes of its last `save` did not
   reach the document's file: the write failed, or they were for a copy (a template, a draft, `model.save`). It does
-  nothing unless the kit has it. `KitEngine.save()` is such a copy; what is written to the file comes from `serialize`.
-- A kit sets how many undo steps are kept, 100 until it does: `KdmState::set_undo_limit` (`KitSession::set_undo_limit`).
+  nothing unless the kit has it. `KitEngine.save()` is such a copy; what is written to the file comes from
+  `serialize`. A copy made while a save has no answer yet is told nothing of. A kit that keeps what `save` gave
+  until it hears of the file (Kition Film and Kition Motion do) has to forget it in `save_dropped`, or its document
+  stays unsaved after a failed write and an undo.
+- A kit sets how many undo steps are kept, 100 until it does: `KdmState::set_undo_limit`
+  (`KitSession::set_undo_limit`). Live editing keeps no more either, where a typing group that the server agreed to
+  in part made one step too many.
 - An editor has its command list with the document (`KitEngine.commandList`): the command bar, the menus and the
-  shortcuts were empty for a moment after opening.
-- The export dialog brings a number that is over its limit to the limit, one it kept from another document too, and
-  exports what it shows; it showed such a number and exported the default. `formatDefaults` no longer goes over the
-  person's last values.
-- A command's parameter notation with a second object that is no form of the parameters (`{…} + {…}`), or with brackets
-  that do not close, is a problem of the command (`testing::check_commands`); the object was dropped and nothing said so.
-  A note between two forms (`{…} (bisect) | {…}`) no longer hides the forms after it.
-- Undoing a mark on text (`tx.text_mark`) leaves the characters that an agent, the person or an import marked with the
-  same key since, as undo already left a register and a map key. It put the older value over theirs.
+  shortcuts were empty for a moment after opening. A command that the document does not take is disabled from the
+  first picture.
+- The export dialog brings a number that is over its limit to the limit (a slider to its last step), one it kept
+  from another document too, and exports what it shows; it showed such a number and exported the default.
+  `formatDefaults` no longer goes over the person's last values. `quality` and `dpi` keep the limits and the default
+  the kit gives them.
+- A command's parameter notation with a second object that is no form of the parameters (`{…} + {…}`), or with
+  brackets that do not close, is a problem of the command (`testing::check_commands`); the object was dropped and
+  nothing said so. A note between two forms (`{…} (bisect) | {…}`) no longer hides the forms after it. Kition
+  Photo's release from before this SDK has such notations (its adjustment layers), so its check fails with this SDK
+  until they are written as one object, as its next version has them.
+- Undoing a mark on text (`tx.text_mark`) leaves the characters that an agent, the person or an import marked with
+  the same key since, as undo already left a register and a map key. It put the older value over theirs. A step
+  whose marks are all set over is passed over, and the same undo takes back the step before it; an undo that wrote
+  nothing leaves no step to redo. In live editing Undo still sets a mark, a register and a map key back over what
+  others wrote since (data model L8).
 - A file that opens only with a password can be opened, by a kit that reads such files:
   `KitDocument::open_with_password` answers `OpenError::PasswordRequired`, `PasswordIncorrect` or `Unreadable`, and
-  `KitDocument::encrypted` says that the next save writes one (engine contract E25; `testing::check_password` checks a
-  kit's). The editor asks for the password in a dialog and again for a wrong one, and sends the host
-  `document/passwordRequired`, on which a host uncovers the frame (`mountKit`'s `handlers.passwordRequired`). Without a
-  window, `file.open` and `documents.open` take `password`, `kition mcp`, `kition serve` and `kition gateway` read
-  `KITION_DOCUMENT_PASSWORD`, and the error codes are `password_required` and `password_incorrect`. The password stays in
-  the memory of the kit and of the program that opened the file. Nothing is kept beside such a file (document data D21):
-  it has no version history, draft or live editing, and no comments its format cannot hold.
+  `KitDocument::encrypted` says that the next save writes one (engine contract E25; `testing::check_password` checks
+  a kit's, and `KitDocument::file_encrypted` says whether a file needs one). The editor asks for the password in a
+  dialog and again for a wrong one, and sends the host `document/passwordRequired`, on which a host uncovers the
+  frame (`mountKit`'s `handlers.passwordRequired`). Without a window, `file.open` and `documents.open` take
+  `password`, `kition mcp`, `kition serve` and `kition gateway` read `KITION_DOCUMENT_PASSWORD`, and the error codes
+  are `password_required` and `password_incorrect`. The password stays in the memory of the kit and of the program
+  that opened the file; one that is given has to open the file, also when it is open already. Nothing is kept beside
+  such a file (document data D21): it has no version history, draft or live editing, no comments its format cannot
+  hold, and no copy of the file as it was before the save that protected it. What was kept earlier stays until the
+  person deletes it. A draft takes no password. A kit that reads encrypted files implements all three hooks.
 - `kition_kit::testing::check_contract` tries bytes that no format takes, so it also holds for a kit whose format
-  takes plain text, such as an HTML page.
-- A change that waits for a font keeps its place in the editor: text typed after a file was placed no longer
-  comes before the file's text. Drawing, reading and saving go on meanwhile, and a person's work does not
-  wait for an agent's.
+  takes plain text, such as an HTML page. It and `tools/check-sdk.mjs` read both of the document's saves again, not
+  the second alone.
+- A change that waits for a font keeps its place in the editor: text typed after a file was placed no longer comes
+  before the file's text. Drawing, reading and saving go on meanwhile, and a person's work does not wait for an
+  agent's. The document is unsaved until the change is made, so a save that left it out does not say that everything
+  is saved. A host that does not answer for its fonts holds no change for good, and a change that waited is refused
+  when another document is open by then.
+- What an undo group does after others deleted all that it had changed is an undo step of its own in live editing.
+  One undo took it back together with the step from before the group.
+- Rust programs that build these values by hand name the new fields: `DocumentState`, `DocumentInfo` and
+  `DocumentView` (`encrypted`), `DocumentOpenParams` (`password`), `FilesWriteParams`, `WriteChunk` and
+  `FileWrite::Save` (`protects`). `Commits::replacing` and `Host::write_document` take `protects`: a host that keeps
+  the file as it was does not keep it then. `ErrorReason` and the tools' `ErrorCode` have two more variants, for a
+  password that is missing or wrong.
 - `kition agent add` run by a `kition` that Kition Desktop put in the Kition home (`desktop/bin/<version>/`) registers
   the path beside the versions, `desktop/bin/kition`, so the agent still starts `kition` when Kition Desktop brings
   another one.
