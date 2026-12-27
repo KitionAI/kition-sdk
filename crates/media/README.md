@@ -60,6 +60,7 @@ The Rust runtime works without the FFmpeg executable. Some tests use FFmpeg and 
 to create fixtures and compare decoded samples. The shared test helpers accept
 `KITION_MEDIA_FFMPEG`, `KITION_MEDIA_FFPROBE` and `KITION_MEDIA_FIXTURES_DIR`. Without the
 tools, or with an FFmpeg that cannot make a fixture, such a test prints `SKIPPED` and passes;
-with `KITION_MEDIA_REQUIRE_ORACLES=1` it fails, with what FFmpeg said. CI sets it in the job
-`media-oracles`, which compares the containers, APV and what `codecs` opens with one release of
-FFmpeg, built from its source by `tools/media-ffmpeg.mjs`.
+with `KITION_MEDIA_REQUIRE_ORACLES=1` it fails, with what FFmpeg said. CI does so in the job
+`media-oracles`, with one release of FFmpeg built from its source by `tools/media-ffmpeg.mjs`:
+`node tools/media-oracles.mjs` runs the tests of the containers, APV, MPEG-2 and what `codecs`
+opens, and fails when a test that compares with FFmpeg was not run. A new one is found by itself.

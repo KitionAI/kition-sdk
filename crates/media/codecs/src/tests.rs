@@ -400,7 +400,24 @@ fn webm_vp9_seeks_bit_exact() {
 #[test]
 fn webm_vp9_altref_superframes_seek_bit_exact() {
     // Good-quality encode with alternate reference frames: hidden frames packed into superframes.
-    check_vp9_seeks("noise_vp9_altref.webm", "WebM", "yuv420p", &["-speed", "4", "-auto-alt-ref", "1", "-lag-in-frames", "16"], 60);
+    let name = "noise_vp9_altref.webm";
+    check_vp9_seeks(name, "WebM", "yuv420p", &["-speed", "4", "-auto-alt-ref", "1", "-lag-in-frames", "16"], 60);
+    // An encoder that made none of them would have compared nothing this test is about.
+    let Ok(bytes) = std::fs::read(kition_media_testkit::fixtures_dir("codecs").join(name)) else { return };
+    let stats = vp9_stats(&bytes);
+    assert_eq!(stats.shown, 60, "{stats:?}");
+    assert!(stats.hidden > 0 && stats.superframes > 0, "{name} has no hidden frame in a superframe: {stats:?}");
+}
+
+/// What the VP9 decoder counts in the video of a WebM file.
+fn vp9_stats(webm: &[u8]) -> kition_media_vp9::DecodeStats {
+    let mut packets = kition_media_matroska::Demuxer::from_slice(webm).unwrap();
+    let mut decoder = kition_media_vp9::Decoder::new();
+    while let Some(packet) = packets.next_packet().unwrap() {
+        decoder.decode(&packet.data, packet.pts).unwrap();
+    }
+    decoder.flush();
+    decoder.stats()
 }
 
 #[test]

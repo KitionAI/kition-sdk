@@ -44,7 +44,9 @@ describe('the job media-oracles', () => {
   it('fails without FFmpeg and compares every container, APV and what codecs opens', () => {
     expect(job).toContain("KITION_MEDIA_REQUIRE_ORACLES: '1'")
     expect(job).toContain('node tools/media-ffmpeg.mjs')
-    for (const crate of ['isobmff', 'matroska', 'apv', 'mpeg2v', 'codecs']) expect(job).toContain(`-p kition-media-${crate}`)
+    // Which crates that is, and that each comparison ran, is tools/media-oracles.test.mjs.
+    expect(job).toMatch(/^ {6}- run: node tools\/media-oracles\.mjs$/m)
+    expect(job).toMatch(/^ {4}permissions:\n {6}contents: read\n {4}\S/m)
     expect(workflow).not.toMatch(/apt-get install[^\n]* ffmpeg/)
   })
 })

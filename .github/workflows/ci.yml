@@ -87,6 +87,8 @@ jobs:
   media-oracles:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
     env:
       RUST_MIN_STACK: "8388608"
       KITION_MEDIA_REQUIRE_ORACLES: '1'
@@ -112,12 +114,8 @@ jobs:
           "$HOME/media-ffmpeg/bin/ffmpeg" -version
           echo "KITION_MEDIA_FFMPEG=$HOME/media-ffmpeg/bin/ffmpeg" >> "$GITHUB_ENV"
           echo "KITION_MEDIA_FFPROBE=$HOME/media-ffmpeg/bin/ffprobe" >> "$GITHUB_ENV"
-      - run: >-
-          cargo test --no-fail-fast -p kition-media-isobmff -p kition-media-matroska -p kition-media-apv
-          -p kition-media-mpeg2v --test oracle --test oracle_demux --test oracle_mux
-      - run: >-
-          cargo test --no-fail-fast -p kition-media-codecs --lib --test media_oracle --test mp4_oracle
-          --test matroska_audio_oracle --test mxf_oracle --test mpeg_oracle --test ogg_oracle
+      # Every test of these crates, and each comparison in their sources has to be among those that passed.
+      - run: node tools/media-oracles.mjs
   # The kition command line on Windows, where locks, programs and paths are not as elsewhere.
   cli-windows:
     runs-on: windows-2025
