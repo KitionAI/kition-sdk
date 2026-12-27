@@ -2747,6 +2747,7 @@ features:
       - sdk.cli.agents/desktop-command
       - sdk.cli.agents/last-use
       - sdk.cli.agents/renew
+      - sdk.cli.agents/stopped
     since: "2026-11-18"
   - id: sdk.cli.doctor
     title: "kition doctor checks the home, the PATH, the kit index (or its kept copy's age), each installed kit started and asked kit.initialize, and the agents' registrations, ends each failed check with the command that fixes it, and exits 1 when any failed"
