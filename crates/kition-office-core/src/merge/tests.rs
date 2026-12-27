@@ -213,7 +213,6 @@ fn a_section_that_no_longer_ends_leaves_nothing() {
     assert_eq!(merged(&paragraph(end), base, "<w:p><w:r><w:t>One</w:t></w:r></w:p>"), paragraph(""));
 }
 
-/// The table and the text of a drawing with this in it, merged.
 /// A letter in a frame is a paragraph of its own whose properties are the frame's: a paragraph that
 /// is in none any more has nothing of them, and one that is put in one brings nothing along. A frame
 /// the kit does not read stays with what it is around.
@@ -261,6 +260,24 @@ fn a_sign_read_as_another_stays_in_a_piece() {
     assert!(out.find("One") < out.find(tab) && out.find(tab) < out.find("two") && out.find("three") < out.find("<w:tab/>"), "{out}");
 }
 
+/// A word in a frame of which the kit has only the first letter in one: what is left of the rest of it
+/// and of the paragraph after it has the properties of that paragraph.
+#[test]
+fn what_is_left_of_a_framed_word_is_in_no_frame() {
+    let paragraph = |properties: &str, text: &str| format!("<w:p>{properties}<w:r><w:t>{text}</w:t></w:r></w:p>");
+    let (framed, high) = ("<w:pPr><w:frame/></w:pPr>", "<w:pPr><w:own/><w:frame/></w:pPr>");
+    let next = "<w:pPr><w:own w:is=\"2\"/></w:pPr>";
+    let end = paragraph("", "End");
+    let file = [paragraph(high, "THE"), paragraph(next, "quick brown fox"), end.clone()].concat();
+    let base = [paragraph(framed, "T"), paragraph("", "HEquick brown fox"), end.clone()].concat();
+    assert_eq!(merged(&file, &base, &(paragraph("", "! brown fox") + &end)), paragraph(next, "! brown fox") + &end);
+    // The letter alone changed.
+    let now = [paragraph(framed, "S"), paragraph("", "HEquick brown fox"), end.clone()].concat();
+    let out = merged(&file, &base, &now);
+    assert_eq!((out.matches("<w:frame/>").count(), out.matches(next).count()), (1, 1), "{out}");
+}
+
+/// The table and the text of a drawing with this in it, merged.
 fn drawn(file: &str, base: &str, now: &str) -> String {
     let none = Leads::new();
     let root = |inside: &str| format!("<a:txBody xmlns:a=\"A\" xmlns:r=\"R\">{inside}</a:txBody>");

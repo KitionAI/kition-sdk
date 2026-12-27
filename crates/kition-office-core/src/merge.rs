@@ -2211,9 +2211,17 @@ impl<'a> Merge<'a> {
         let letters = words(&self.now, now);
         let holds = |a: &[u32], b: &[u32]| b.is_empty() || a.windows(b.len()).any(|there| there == b);
         // One with namespaces of its own keeps what is in it.
-        let mut from = theirs.iter().filter(|tag| tag.name == now.name && !Attributes(tag.attributes).any(|one| declares(one.name)));
-        let first = from.clone().next();
-        let near = from.find(|tag| {
+        let mut from: Vec<&Tag<'a>> =
+            theirs.iter().filter(|tag| tag.name == now.name && !Attributes(tag.attributes).any(|one| declares(one.name))).collect();
+        // Of several, one that is in a frame, or in none, as this is.
+        if self.grammar.turns && from.len() > 1 {
+            let framed = self.framed(&self.now, now);
+            if from.iter().any(|tag| self.framed(&self.file, tag) == framed) {
+                from.retain(|tag| self.framed(&self.file, tag) == framed);
+            }
+        }
+        let first = from.first().copied();
+        let near = from.into_iter().find(|tag| {
             let own = words(&self.file, tag);
             !own.is_empty() && (holds(&own, &letters) || holds(&letters, &own))
         });
