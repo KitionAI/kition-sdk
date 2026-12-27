@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-comment-page-by-own-id
+feature: sdk.agent.tool-ids
+intent: >-
+  The page of a comment's place reads as the page's tool id in an answer to an agent, also when the kit
+  chose the page's object id itself. It read as that object id, which nothing else calls the page by.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-kdm/tests/tool_ids.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: tool_ids, filter: a_reply_shows_the_page_of_a_comments_place_by_its_tool_id }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-26"

@@ -5,6 +5,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- The page of a comment's place reads as its tool id in an answer to an agent, also in a kit that chooses the ids of
+  its pages itself. It read as the document's own id, which nothing else calls the page by.
 - A time in a value of several kinds (`variants` in a kit's schema) is in seconds to an agent, as every other time:
   a keyframe of Time Remap and the stretch a render covers in Kition Motion, the range of a subclip in Kition Film.
   It was the kit's ticks, and one an agent wrote was taken for ticks.

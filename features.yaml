@@ -1188,6 +1188,7 @@ features:
       - regressions/issue-one-id-space-tools
       - regressions/issue-c8-fix-19-reference-replies
       - regressions/issue-reply-chosen-ids
+      - regressions/issue-comment-page-by-own-id
     since: "2026-11-16"
   - id: sdk.agent.previews
     title: An inspect preview is drawn at the call's target, scale and size, by the kit's declared render command or its screenshot; what neither can draw fails the preview instead of a silent whole-document image

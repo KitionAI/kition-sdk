@@ -1100,9 +1100,9 @@ of 22 base-62 digits; also a member name whose `:`-separated parts all are) wher
 other object id (one the kit or the host chose, such as `project` for a singleton or a UUID in
 hyphenated form) only as the value, or an item of the value,
 of a member that holds references: `id`, `ids`, `object`, `objects`, `target`, `targets`,
-`selection`, `parent`, or a name ending in `Id` or `Ids`. A member name that spells a chosen id,
-and a value elsewhere that equals one (`"note": "project"`), stay as the kit wrote them; text
-that contains an id stays literal. The document's own values (`model/batch` loads of a `json`
+`selection`, `parent`, `page` (of a comment's place), or a name ending in `Id` or `Ids`. A member
+name that spells a chosen id, and a value elsewhere that equals one (`"note": "project"`), stay as
+the kit wrote them; text that contains an id stays literal. The document's own values (`model/batch` loads of a `json`
 or `map` field) use `ToolIds::show_json`, where every exact known id is a reference.
 
 ## In the open editor
