@@ -463,15 +463,17 @@ fn an_entry_that_was_taken_out_when_kition_was_stopped_is_kept() {
         file
     };
 
-    // Another folder and another scope have nothing to do with it.
+    // Another scope and another folder have nothing to do with it.
     let file = stop(&scene);
-    std::fs::remove_file(&scene.log).unwrap();
+    let (ok, out, err) = scene.agent(&["add", "claude", "--scope", "user"], true);
+    assert!(ok && scene.logged().last().unwrap().ends_with(&format!("|mcp add -s user kition -- {own} mcp")), "{out}{err}");
     scene.project = scene.root.join("other");
     std::fs::create_dir(&scene.project).unwrap();
-    let (ok, out, err) = scene.agent(&["add", "claude", "--scope", "user"], true);
+    let (ok, out, err) = scene.agent(&["add", "claude"], true);
     assert!(ok, "{out}{err}");
-    assert_eq!(scene.logged(), [format!("{}|mcp add -s user kition -- {own} mcp", scene.project.display())]);
+    assert_eq!(scene.saved("claude").unwrap(), [own.as_str(), "mcp", "--workspace", scene.project.to_str().unwrap()]);
     assert!(file.is_file());
+    std::fs::remove_file(scene.stubs.join("claude.d/local")).unwrap();
 
     // Claude Code does not take it: it stays kept. Then it does, with the app and folder that were there.
     scene.project.clone_from(&first);
@@ -485,13 +487,16 @@ fn an_entry_that_was_taken_out_when_kition_was_stopped_is_kept() {
 
     // Who removes it does not want it back.
     stop(&scene);
-    let (_, out, err) = scene.agent(&["remove", "claude", "--scope", "project"], true);
-    assert!(kept(&scene).is_empty(), "{out}{err}");
+    let (ok, out, err) = scene.agent(&["remove", "claude", "--scope", "project"], true);
+    assert!(ok && out.contains("forgot the registration") && kept(&scene).is_empty(), "{out}{err}");
+    let (ok, out, err) = scene.agent(&["remove", "claude", "--scope", "project"], true);
+    assert!(!ok && err.contains("not registered"), "{out}{err}");
 
     // What kition did not write there is somebody's, and nothing is taken out that could not be kept.
     let file = stop(&scene);
+    let noted = std::fs::read_to_string(&file).unwrap().replacen('{', "{\"note\": \"mine\", ", 1);
     scene.has("claude", &["-s", "local"], &OLD);
-    for mine in ["", "{}"] {
+    for mine in ["", "{}", noted.as_str()] {
         std::fs::write(&file, mine).unwrap();
         let (ok, out, err) = scene.agent(&["add", "claude"], true);
         assert!(!ok && err.contains("is where `kition agent add` keeps a registration, and is not one"), "{out}{err}");
