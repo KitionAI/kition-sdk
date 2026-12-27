@@ -27,6 +27,9 @@ pub struct SavedState {
     /// Bytes of another state than `file` were given before those of [`SavedState::given`] and the host said nothing
     /// of them: the file may hold them, whatever becomes of the later ones, until a save is marked.
     superseded: Cell<bool>,
+    /// The same of bytes of `file` itself: they say nothing while the file is that, and may yet be written over
+    /// another one read in its place.
+    repeated: Cell<bool>,
     /// The document is `file`: so [`SavedState::stepped`] found it, and nothing changed it since.
     is_file: bool,
     unsaved: bool,
@@ -73,9 +76,9 @@ impl SavedState {
 
     /// [`crate::KitDocument::save`] gave the bytes of `state` for the file.
     pub fn gave(&self, state: &KdmState) {
-        let earlier = self.given.replace(copy(state)).or_else(|| self.given_before.take());
-        if earlier.is_some_and(|earlier| !self.is_the_file(&earlier)) {
-            self.superseded.set(true);
+        if let Some(earlier) = self.given.replace(copy(state)).or_else(|| self.given_before.take()) {
+            let kind = if self.is_the_file(&earlier) { &self.repeated } else { &self.superseded };
+            kind.set(true);
         }
     }
 
@@ -86,6 +89,7 @@ impl SavedState {
             Some(given) => {
                 self.file = Some(given);
                 self.superseded.set(false);
+                self.repeated.set(false);
                 self.stepped(state);
             }
             None => *self = Self::opened(state),
@@ -111,10 +115,13 @@ impl SavedState {
     /// it comes, they may yet be written over what the file holds.
     pub fn took_in(&mut self, state: &KdmState, same: bool) {
         let given = self.given.take().or_else(|| self.given_before.take());
-        let superseded = self.superseded.take();
+        let repeated = self.repeated.take();
+        let another = !self.is_the_file(state);
+        let superseded = self.superseded.take() || (repeated && another);
         *self = if same { Self::opened(state) } else { Self::new_document() };
         self.given_before.replace(given);
         self.superseded.set(superseded);
+        self.repeated.set(repeated && !another);
         if same {
             self.unsaved = !self.known();
         }
@@ -322,6 +329,24 @@ mod tests {
         doc.saved.gave(&doc.state);
         doc.saved.took_in(&doc.state, true);
         assert!(doc.saved.unsaved(), "`a` may be written yet");
+        doc.saved.gave(&doc.state);
+        doc.saved.saved(&doc.state);
+        assert!(!doc.saved.unsaved());
+    }
+
+    /// What the file holds is given twice and only the second save is told to have failed: the first may yet be
+    /// written over another file read in its place, and is nothing to one that is the same.
+    #[test]
+    fn a_save_of_what_the_file_held_may_still_come_after_another_file_was_read() {
+        let mut doc = Doc::new();
+        doc.saved.gave(&doc.state);
+        doc.saved.gave(&doc.state);
+        doc.saved.dropped();
+        doc.saved.took_in(&doc.state, true);
+        assert!(!doc.saved.unsaved(), "it is the same file");
+        doc.title("b");
+        doc.saved.took_in(&doc.state, true);
+        assert!(doc.saved.unsaved(), "what the file held before may be written over `b` yet");
         doc.saved.gave(&doc.state);
         doc.saved.saved(&doc.state);
         assert!(!doc.saved.unsaved());
