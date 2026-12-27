@@ -25,15 +25,19 @@ const code = (value) => `\`${value}\``
 
 /**
  * The commands and parameters Kition closes to agents in every kit (`kition_kit::schema::AGENT_CLOSED`):
- * the reads its tools already do, a comment's author and time, the undo scope. A kit opens one for
- * its agents with `false` in `agent.editorOnly`.
+ * the reads its tools already do, a comment's author, name and time, the undo scope. A kit opens one
+ * for its agents with `false` in `agent.editorOnly`, but for a comment's author and name
+ * ({@link staysClosed}).
  */
-export const AGENT_CLOSED = ['file.inspect', 'file.render', 'file.export', 'comment.add#author', 'comment.add#created', 'comment.add#name', 'comment.reply#author', 'comment.reply#created', 'comment.reply#name', 'comment.edit#author', 'comment.move#author', 'comment.delete#author', 'edit.undo#scope', 'edit.redo#scope']
+export const AGENT_CLOSED = ['file.inspect', 'file.render', 'file.export', 'comment.add#author', 'comment.add#created', 'comment.add#name', 'comment.reply#author', 'comment.reply#created', 'comment.reply#name', 'comment.edit#author', 'comment.resolve#author', 'comment.resolve#name', 'comment.move#author', 'comment.delete#author', 'comment.mark#author', 'comment.mark#name', 'comment.setReviewState#author', 'comment.setReviewState#name', 'edit.undo#scope', 'edit.redo#scope']
+
+/** Who a comment is by: closed to agents whatever a kit's manifest says (`kition_kit::schema::stays_closed`). */
+export const staysClosed = (key) => AGENT_CLOSED.includes(key) && /^comment\.[^#]+#(author|name)$/.test(key)
 
 /** `agent.editorOnly` with Kition's closures added (the kit's own key wins), as `[key, closed]` pairs. */
 function closures(manifest) {
   const declared = manifest.agent?.editorOnly ?? {}
-  const entries = Object.entries(declared).map(([key, instead]) => [key, instead !== false])
+  const entries = Object.entries(declared).map(([key, instead]) => [key, instead !== false || staysClosed(key)])
   for (const key of AGENT_CLOSED) if (!Object.hasOwn(declared, key)) entries.push([key, true])
   return entries
 }

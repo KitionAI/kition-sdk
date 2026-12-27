@@ -143,6 +143,14 @@ describe('agentCatalogue', () => {
     expect(listed.some((command) => command.id === 'file.export')).toBe(true)
   })
 
+  it('leaves out who a comment is by whatever the manifest says', () => {
+    const schema = { id: { type: 'string' }, author: { type: 'string' }, name: { type: 'string' }, created: { type: 'string' } }
+    const commands = ['comment.add', 'comment.resolve', 'comment.setReviewState'].map((id) => ({ id, title: id, menu: [], schema, mutates: true }))
+    const open = Object.fromEntries(commands.flatMap(({ id }) => ['author', 'name'].map((param) => [`${id}#${param}`, false])))
+    const opened = agentCatalogue(commands, { agent: { editorOnly: { ...open, 'comment.add#created': false } } })
+    expect(opened.map((command) => Object.keys(command.schema))).toEqual([['id', 'created'], ['id', 'created'], ['id', 'created']])
+  })
+
   it("is what the writing format documents, and its header says it is the agent's catalogue", () => {
     const text = writingFormat({ manifest, commands: listed, engineVersion: '1.0.0' })
     expect(text).not.toContain('`cell.set`')

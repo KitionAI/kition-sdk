@@ -160,7 +160,8 @@ if (serves('template.instantiate') && !serves('file.identity')) {
   fail('headless.features', `lists template.instantiate without file.identity; an instance is forked first (KitTemplates TI1) ${PLATFORM('K9')}`)
 }
 // agent.editorOnly (platform K21): what an agent uses instead of each command, or `false` for a
-// command or parameter Kition closes to agents in every kit, which opens it for the kit's agents.
+// command or parameter Kition closes to agents in every kit, which opens it for the kit's agents;
+// never for who a comment is by.
 const closedByDefault = Object.keys(schema.properties.agent.properties.editorOnly.properties)
 for (const [command, instead] of Object.entries(manifest.agent?.editorOnly ?? {})) {
   if (closedByDefault.includes(command) && instead !== false && (typeof instead !== 'string' || instead === '')) {

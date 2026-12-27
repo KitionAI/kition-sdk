@@ -452,10 +452,19 @@ describe('check-manifest export commands (platform K21)', () => {
   it('takes false in agent.editorOnly only for a command or parameter Kition closes to agents by default', () => {
     const opened = checkManifest(exporting([png()], { editorOnly: { 'file.render': false, 'file.inspect': 'example_inspect', 'comment.add#created': false, 'edit.undo#scope': false } }))
     expect(opened.out).not.toContain('FAIL')
-    for (const editorOnly of [{ 'shape.insert': false }, { 'file.properties': false }, { 'comment.add#body': false }, { 'edit.undo#steps': false }, { 'file.render': true }, { 'file.render': '' }]) {
+    for (const editorOnly of [{ 'shape.insert': false }, { 'file.properties': false }, { 'comment.add#name': false }, { 'comment.add#body': false }, { 'edit.undo#steps': false }, { 'file.render': true }, { 'file.render': '' }]) {
       const refused = checkManifest(exporting([png()], { editorOnly }))
       expect(refused.code).not.toBe(0)
       expect(refused.out).toContain(`agent.editorOnly.${Object.keys(editorOnly)[0]}`)
+    }
+  })
+
+  it('lets no kit open who a comment is by', () => {
+    for (const key of ['comment.add#author', 'comment.add#name', 'comment.reply#author', 'comment.reply#name', 'comment.edit#author', 'comment.resolve#author', 'comment.resolve#name', 'comment.move#author', 'comment.delete#author', 'comment.mark#name', 'comment.setReviewState#author']) {
+      const refused = checkManifest(exporting([png()], { editorOnly: { [key]: false } }))
+      expect(refused.code, key).not.toBe(0)
+      expect(refused.out).toContain(`agent.editorOnly.${key}`)
+      expect(checkManifest(exporting([png()], { editorOnly: { [key]: 'leave it out' } })).out).not.toContain('FAIL')
     }
   })
 

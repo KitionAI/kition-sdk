@@ -297,6 +297,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   is refused: the selection is the person's, and the comment went where they had last clicked.
 - An agent gives a comment no `name`: `comment.add#name` and `comment.reply#name` are closed to agents in every kit, as
   `author` and `created` are. A comment carries the agent's own name; with a `name` it could pass for a person's.
+  `author` and `name` of `comment.resolve`, `comment.mark` and `comment.setReviewState` are closed too.
+- No kit opens who a comment is by to its agents: `false` in `agent.editorOnly` for the `author` or the `name` of a
+  comment command is an error of the manifest (`kition_kit::schema::stays_closed`, `kit.schema.json`). `created` opens
+  as before.
 - An undo of a comment that opened a thread leaves the thread with what somebody else wrote in it since; it took their
   replies with it. A redo of a deletion the reply came after leaves it too (KitModel M23). A thread that holds no
   comment is in no list (`kition_kdm::comment::threads`, `@kition/sdk/kdm`'s `commentThreads`).

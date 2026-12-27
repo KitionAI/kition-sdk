@@ -7866,6 +7866,33 @@ mod tests {
         assert!(editor_only_params(worded, "comment.reply").iter().all(|(param, _)| *param != "created"));
     }
 
+    /// Who a comment is by is closed on every comment command, on those that set a thread's state
+    /// too, and no kit opens it: a manifest that says `false` is refused, naming the key.
+    #[test]
+    fn no_kit_opens_a_comments_author_or_name_to_agents() {
+        let manifest =
+            |agent: Value| json!({ "id": "kit.x", "name": "X", "formats": [{ "id": "x", "extensions": ["x"], "role": "edit" }], "agent": agent });
+        let plain = KitDefinition::from_manifest(&manifest(json!({ "prefix": "x" }))).unwrap_or_else(|error| panic!("{error}"));
+        for command in ["comment.resolve", "comment.mark", "comment.setReviewState"] {
+            for (param, says) in [("author", "a state is set as you"), ("name", "a state carries your own name")] {
+                let steps = |params: Value| json!({ "steps": [{ "command": command, "params": params }] });
+                let refused = refuse_editor_only(plain, Action::Run, &steps(json!({ "id": "thread:1", param: "Bob" })))
+                    .err()
+                    .unwrap_or_else(|| panic!("{command}#{param} refused"));
+                assert_eq!(refused.code, ErrorCode::InvalidParams, "{command}#{param}");
+                assert!(refused.message.contains(&format!("{command} without it: {says}")), "{}", refused.message);
+                assert!(refuse_editor_only(plain, Action::Run, &steps(json!({ "id": "thread:1" }))).is_ok(), "{command} without {param}");
+            }
+        }
+        for key in
+            ["comment.add#author", "comment.add#name", "comment.reply#name", "comment.edit#author", "comment.resolve#name", "comment.delete#author"]
+        {
+            let refused = KitDefinition::from_manifest(&manifest(json!({ "prefix": "x", "editorOnly": { key: false } }))).err().unwrap_or_default();
+            assert!(refused.contains(&format!("`agent.editorOnly.{key}` is `false`, and no kit opens it")), "{key}: {refused}");
+            assert!(KitDefinition::from_manifest(&manifest(json!({ "prefix": "x", "editorOnly": { key: "leave it out" } }))).is_ok(), "{key} worded");
+        }
+    }
+
     /// A kit's manifest says which forms of a shared value its commands take (`agent.values`): a
     /// kit that takes the text object only lists `text?: office.TextBody`, and its colours in the
     /// variants it names.

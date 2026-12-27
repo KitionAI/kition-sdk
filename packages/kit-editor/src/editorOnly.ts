@@ -4,7 +4,8 @@
  * steps, live and on the draft, before any step runs, in the words of Kition's agent tools
  * (kition-kits `refuse_editor_only`). Kition closes some in every kit (`AGENT_CLOSED_PARAMS`, as
  * `kition_kit::schema::AGENT_CLOSED`): a comment's author, name and time, which the kit writes for its
- * caller, and the author a move or delete acts as (an agent's is its caller). A kit opens one of those for its agents with `false`.
+ * caller, and the author and name the other comment commands act as (an agent's is its caller). A
+ * kit opens the time for its agents with `false`, never the author or the name.
  */
 
 /**
@@ -20,11 +21,20 @@ export const AGENT_CLOSED_PARAMS: Readonly<Record<string, string>> = {
   'comment.reply#created': 'comment.reply without it: a comment is dated when it is written',
   'comment.reply#name': 'comment.reply without it: a comment carries your own name',
   'comment.edit#author': 'comment.edit without it: a comment is changed as you, and only by its author',
+  'comment.resolve#author': 'comment.resolve without it: a state is set as you',
+  'comment.resolve#name': 'comment.resolve without it: a state carries your own name',
   'comment.move#author': 'comment.move without it: a thread is moved as you',
   'comment.delete#author': 'comment.delete without it: a comment is deleted as you',
+  'comment.mark#author': 'comment.mark without it: a state is set as you',
+  'comment.mark#name': 'comment.mark without it: a state carries your own name',
+  'comment.setReviewState#author': 'comment.setReviewState without it: a state is set as you',
+  'comment.setReviewState#name': 'comment.setReviewState without it: a state carries your own name',
 }
 
-/** `kit.json`'s `agent.editorOnly`: each key a command, a family (`<namespace>.*`) or `<command>#<parameter>`, with what an agent uses instead, or `false` to open one Kition closes. */
+/** Who a comment is by: closed to agents whatever a kit's manifest says (`kition_kit::schema::stays_closed`). */
+const staysClosed = (key: string): boolean => Object.hasOwn(AGENT_CLOSED_PARAMS, key) && /#(author|name)$/.test(key)
+
+/** `kit.json`'s `agent.editorOnly`: each key a command, a family (`<namespace>.*`) or `<command>#<parameter>`, with what an agent uses instead, or `false` to open one Kition closes (never a comment's author or name). */
 export type KitEditorOnly = Readonly<Record<string, unknown>>
 
 /** The parameters of `command` an agent may not give, each with what it uses instead. */
@@ -40,8 +50,10 @@ export function editorOnlyParams(editorOnly: KitEditorOnly | undefined, command:
   }
   for (const [key, instead] of Object.entries(AGENT_CLOSED_PARAMS)) {
     const at = key.indexOf('#')
-    if (key.slice(0, at) !== command || Object.hasOwn(declared, key)) continue
-    out.push([key.slice(at + 1), instead])
+    const param = key.slice(at + 1)
+    if (key.slice(0, at) !== command || out.some(([worded]) => worded === param)) continue
+    if (Object.hasOwn(declared, key) && !staysClosed(key)) continue
+    out.push([param, instead])
   }
   return out
 }

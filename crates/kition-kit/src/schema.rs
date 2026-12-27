@@ -1117,10 +1117,11 @@ pub fn refuse_unknown(command: &str, schema: &Value, params: &Value) -> Result<(
 /// The commands and parameters (`<command>#<parameter>`) Kition closes to agents in every kit:
 /// the reads the agent tools already do (`<prefix>_inspect`, its preview, `<prefix>_export`; not
 /// `file.properties`, which also writes a document's title and metadata), the author, name and time
-/// of a comment, which the kit writes for its caller (and the author `comment.move` and
-/// `comment.delete` act as: an agent moves and deletes as its caller), and the undo scope of `edit.undo` and
-/// `edit.redo`, which Kition's tools set to the agent's own. A kit opens one for its agents with
-/// `false` in `agent.editorOnly`; Kition's tools still run them for the agent.
+/// of a comment, which the kit writes for its caller (and the author and name the other comment
+/// commands act as: an agent moves, deletes, resolves and marks as its caller), and the undo scope of
+/// `edit.undo` and `edit.redo`, which Kition's tools set to the agent's own. A kit opens one for its
+/// agents with `false` in `agent.editorOnly`, but for who a comment is by ([`stays_closed`]);
+/// Kition's tools still run them for the agent.
 pub const AGENT_CLOSED: &[&str] = &[
     "file.inspect",
     "file.render",
@@ -1132,11 +1133,26 @@ pub const AGENT_CLOSED: &[&str] = &[
     "comment.reply#created",
     "comment.reply#name",
     "comment.edit#author",
+    "comment.resolve#author",
+    "comment.resolve#name",
     "comment.move#author",
     "comment.delete#author",
+    "comment.mark#author",
+    "comment.mark#name",
+    "comment.setReviewState#author",
+    "comment.setReviewState#name",
     "edit.undo#scope",
     "edit.redo#scope",
 ];
+
+/// Whether `key`, one of [`AGENT_CLOSED`], stays closed to agents whatever a kit's manifest says:
+/// the `author` and the `name` of a comment command. An agent that gave them could write as a
+/// person, and what is a person's own is told by them (KitCommon CM-C2a, CM-C12). A manifest words
+/// the refusal; `false` there is an error of the manifest.
+#[must_use]
+pub fn stays_closed(key: &str) -> bool {
+    AGENT_CLOSED.contains(&key) && key.starts_with("comment.") && (key.ends_with("#author") || key.ends_with("#name"))
+}
 
 /// The text `agent.editorOnly` gives for `command`, what an agent uses instead: its exact key, else
 /// the longest family key `<namespace>.*` whose namespace begins the command's id (`effect.*`
@@ -1187,7 +1203,7 @@ pub fn form_key(command: &str) -> String {
 
 /// The parameters of `command` an agent is not offered, by `kit.json`'s `agent.editorOnly`
 /// (`manifest_agent` is its `agent` object): its `<command>#<parameter>` keys and those of
-/// [`AGENT_CLOSED`] the kit does not open (`false`); and the written form the kit declares for the
+/// [`AGENT_CLOSED`] the kit does not open (`false`, which opens none that [`stays_closed`]); and the written form the kit declares for the
 /// command (`<command>#*`, [`form_key`]), if any.
 #[must_use]
 pub fn agent_withheld(manifest_agent: &Value, command: &str) -> (Vec<String>, Option<String>) {
@@ -1197,7 +1213,7 @@ pub fn agent_withheld(manifest_agent: &Value, command: &str) -> (Vec<String>, Op
         declared.into_iter().flatten().filter(|(_, instead)| instead.is_string()).filter_map(|(key, _)| param(key)).collect();
     for key in AGENT_CLOSED {
         if let Some(param) = param(key)
-            && declared.and_then(|declared| declared.get(*key)).is_none()
+            && (stays_closed(key) || declared.and_then(|declared| declared.get(*key)).is_none())
             && !withheld.contains(&param)
         {
             withheld.push(param);
@@ -1799,6 +1815,29 @@ mod tests {
         // A kit that opens a closed member offers it again.
         let opened = json!({ "editorOnly": { "comment.add#created": false } });
         assert_eq!(agent_withheld(&opened, "comment.add").0, ["author", "name"]);
+    }
+
+    /// Who a comment is by is nobody's to open: the author and the name of every comment command
+    /// stay closed to agents, also in a kit whose manifest says `false`.
+    #[test]
+    fn the_author_and_name_of_a_comment_stay_closed_whatever_the_manifest_says() {
+        for (command, closed) in [
+            ("comment.add", vec!["author", "created", "name"]),
+            ("comment.reply", vec!["author", "created", "name"]),
+            ("comment.edit", vec!["author"]),
+            ("comment.move", vec!["author"]),
+            ("comment.delete", vec!["author"]),
+            ("comment.resolve", vec!["author", "name"]),
+            ("comment.mark", vec!["author", "name"]),
+            ("comment.setReviewState", vec!["author", "name"]),
+        ] {
+            assert_eq!(agent_withheld(&json!({}), command).0, closed, "{command}");
+            let all: Map<String, Value> = closed.iter().map(|param| (format!("{command}#{param}"), json!(false))).collect();
+            let opened = agent_withheld(&json!({ "editorOnly": all }), command).0;
+            assert_eq!(opened, closed.iter().filter(|param| **param != "created").copied().collect::<Vec<_>>(), "{command}: `created` alone opens");
+        }
+        assert!(stays_closed("comment.add#name") && !stays_closed("comment.add#created") && !stays_closed("edit.undo#scope"));
+        assert!(!stays_closed("shape.set#name"), "another command's `name` is the kit's own");
     }
 
     #[test]
