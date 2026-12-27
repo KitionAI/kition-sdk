@@ -76,7 +76,9 @@ export async function runModeSmoke({ kit, config, browser: type, createServer, l
     page.on('pageerror', (error) => errors.push(error.message))
     watch.step(`${name}: open the editor`)
     await page.goto(`${origin}/dev.html?modes=${modes}&locale=${locale}`)
-    await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 90000 })
+    // Open once the host holds its connection: the status line says " open in " in the same step, and
+    // the document's first change replaces it before a frame may be drawn.
+    await page.waitForFunction(() => Boolean(window.devHost?.connection()), null, { timeout: 90000 })
     const frame = page.frameLocator('#kit')
     return { context, page, frame, errors, watch, tabs: await hasRibbonTabs(frame) }
   }
