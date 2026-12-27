@@ -493,6 +493,52 @@ fn an_open_typing_group_can_span_two_distinct_submissions() {
     assert_eq!(a.text(&shape, "label").unwrap(), "Aabcd");
 }
 
+/// regressions/issue-undo-limit-after-live-grouping: the batch the server agreed to parts the open typing
+/// group in two steps, which are no more than the kit keeps.
+#[test]
+fn parting_an_open_group_keeps_no_more_steps_than_the_limit() {
+    for limit in [1, 2] {
+        let Document { line, shape, .. } = document();
+        let mut a = editor(&line, 2);
+        a.set_undo_limit(limit);
+        let depth = |a: &KdmState| a.undo_depth(kition_kdm::UndoScope::Person);
+        a.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, "0")).unwrap();
+        a.accept_live(1, &pending(&a)).unwrap();
+        a.begin_undo_group().unwrap();
+        a.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, "A")).unwrap();
+        let first = pending(&a);
+        a.transact(&person(), |tx| tx.text_insert(&shape, "label", 1, "B")).unwrap();
+        a.accept_live(2, &first).unwrap();
+        assert_eq!(depth(&a), limit);
+        a.end_undo_group();
+        for typed in ["C", "D"] {
+            a.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, typed)).unwrap();
+            assert_eq!(depth(&a), limit);
+        }
+    }
+}
+
+/// Others delete the object the open group wrote on, and nothing is left of its step: what the group does
+/// next is a step of its own, and undoing it leaves the step from before the group.
+#[test]
+fn a_group_whose_step_comes_to_nothing_joins_no_step_from_before_it() {
+    let Document { line, shape, page, .. } = document();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    let title = |r: &mut KdmState, title: &str| r.transact(&person(), |tx| tx.set(&page, "title", json!(title))).unwrap();
+    title(&mut a, "before");
+    a.begin_undo_group().unwrap();
+    a.transact(&person(), |tx| tx.set(&shape, "x", json!(5))).unwrap();
+    b.transact(&person(), |tx| tx.delete(&shape)).unwrap();
+    submit(&mut b, &mut a, 1);
+    title(&mut a, "in the group");
+    a.end_undo_group();
+    for left in ["before", "old"] {
+        assert!(a.undo().unwrap().is_done());
+        assert_eq!(a.get(&page, "title").unwrap(), json!(left));
+    }
+    assert!(!a.undo().unwrap().is_done());
+}
+
 /// What the server has agreed to is not taken back under it: a group that began before that stays
 /// open and whole, and what is written after it reaches the others.
 #[test]

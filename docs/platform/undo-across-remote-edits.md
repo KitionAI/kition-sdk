@@ -61,12 +61,13 @@ origin kind labelled `undo`, the inverses of its parts, last part first:
 Redo does the same with the step the undo made, and pushes it back on the
 undo stack.
 
-A step that changes nothing this way (every object it wrote is gone, or its
-own changes cancel out: Enter then Backspace in one group, a value written
-and written back) is passed over: the same undo or redo takes back the step
-below it, and what the passed steps replayed joins that one change.
-`can_undo` counts such a step until an undo passes over it; an undo that
-finds nothing to take back changes nothing and answers false.
+A step that changes nothing this way (every object it wrote is gone, others
+marked every character it marked again, or its own changes cancel out: Enter
+then Backspace in one group, a value written and written back) is passed over:
+the same undo or redo takes back the step below it, and what the passed steps
+replayed joins that one change. `can_undo` counts such a step until an undo
+passes over it; an undo that finds nothing to take back changes nothing and
+answers false.
 
 When a step is one change, nothing moved it and nothing was kept, the undo
 logs the same operations read backwards instead of copying them, so undoing

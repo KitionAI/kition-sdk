@@ -230,11 +230,38 @@ fn an_undone_mark_leaves_the_characters_someone_else_marked_since() {
     // The agent's own undo takes its mark back; what it wrote over is there again.
     assert!(kdm_state.undo_in(UndoScope::Agent).unwrap().is_done());
     assert_eq!(delta(&kdm_state), vec![run("Hello world", link("mine"))]);
+}
 
-    // Marked over whole, nothing of the step is written back, and the step is spent.
-    kdm_state.transact(&agent, |tx| tx.text_mark(&id("p1"), "text", 0, 11, "link", json!("agent"))).unwrap();
-    assert!(kdm_state.undo().unwrap().is_done());
-    assert_eq!(delta(&kdm_state), vec![run("Hello world", link("agent"))]);
+/// regressions/issue-undo-of-a-mark-set-over
+#[test]
+fn an_undo_passes_over_a_mark_someone_else_set_over_whole() {
+    let mut kdm_state = paragraph(1, "Hello world");
+    let agent = Origin::agent("user:test");
+    let bold = |value: bool| json!({ "bold": value });
+    kdm_state.transact(&person(), |tx| tx.text_insert(&id("p1"), "text", 11, "!")).unwrap();
+    kdm_state.transact(&person(), |tx| tx.text_mark(&id("p1"), "text", 0, 5, "bold", json!(true))).unwrap();
+    kdm_state.transact(&agent, |tx| tx.text_mark(&id("p1"), "text", 0, 5, "bold", json!(false))).unwrap();
+    let (before, version) = (delta(&kdm_state), kdm_state.version());
+    assert_eq!(before, vec![run("Hello", bold(false)), TextRun::new(" world!")]);
+
+    // The agent's value stays, and the same undo takes back what the person did before the mark.
+    let outcome = kdm_state.undo().unwrap();
+    assert!(outcome.is_done());
+    assert_eq!(outcome.passed.len(), 1);
+    assert_eq!(delta(&kdm_state), vec![run("Hello", bold(false)), TextRun::new(" world")]);
+    // One redo gives that back, and nothing is left to do again.
+    assert!(kdm_state.redo().unwrap().is_done());
+    assert_eq!(delta(&kdm_state), before);
+    assert!(!kdm_state.can_redo());
+    assert_ne!(kdm_state.version(), version);
+
+    // With nothing before it, the undo says that it did nothing, and there is nothing to redo.
+    let mut alone = peer(&paragraph(1, "Hello"), 2);
+    alone.transact(&person(), |tx| tx.text_mark(&id("p1"), "text", 0, 5, "bold", json!(true))).unwrap();
+    alone.transact(&agent, |tx| tx.text_mark(&id("p1"), "text", 0, 5, "bold", json!(false))).unwrap();
+    let version = alone.version();
+    assert!(!alone.undo().unwrap().is_done());
+    assert_eq!((alone.version(), alone.can_undo(), alone.can_redo()), (version, false, false));
 }
 
 #[test]

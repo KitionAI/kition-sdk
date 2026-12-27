@@ -1277,7 +1277,7 @@ impl KdmState {
     /// inverses, last first, carried over the changes made since ([`through`]), each fitted to
     /// the state ([`Store::fit`]); a register, a map key or a character's mark someone else wrote
     /// since keeps that value ([`KdmState::where_it_stands`]). A step that changes nothing that way
-    /// (its objects gone, or its own changes cancelling out) is passed over, and the one below it is
+    /// (its objects gone, its marks all set over, or its own changes cancelling out) is passed over, and the one below it is
     /// taken back in the same call; what the passed steps replayed joins that change. Answers the
     /// steps passed over and the one taken back.
     fn undo_or_redo(&mut self, scope: UndoScope, undo: bool) -> Result<UndoOutcome> {
@@ -1320,11 +1320,13 @@ impl KdmState {
                         continue;
                     }
                     exact &= fitted == op;
+                    // A mark counts by the characters it still writes; one set over on all of them does nothing.
+                    let marks = matches!(fitted, Op::TextMark { .. });
                     let writes = if self.live.is_some() {
                         vec![fitted]
                     } else {
                         let (writes, whole) = self.where_it_stands(fitted, &mut kept_changes);
-                        kept |= !whole;
+                        kept |= !whole && !marks;
                         exact &= whole;
                         writes
                     };
@@ -1366,20 +1368,18 @@ impl KdmState {
             Some(ops) => ops,
             None => Ops::plain(applied),
         };
-        let step = self.undo.next_number();
-        let parts = if ops.is_empty() {
-            Vec::new()
-        } else {
+        // One that only kept what others wrote wrote nothing: there is nothing to do again.
+        if !ops.is_empty() {
+            let step = self.undo.next_number();
             let origin = Origin::new(if scope == UndoScope::Agent { OriginKind::Agent } else { OriginKind::Person }, "kdm").with_label(if undo {
                 "undo"
             } else {
                 "redo"
             });
             let seq = self.commit(&origin, ops.clone(), self.schema.schema_version, cancelled);
-            vec![Part { seq, ops, step }]
-        };
-        let limit = self.undo.limit;
-        self.undo.of(scope).push_replayed(undo, Step { parts, touches }, limit);
+            let limit = self.undo.limit;
+            self.undo.of(scope).push_replayed(undo, Step { parts: vec![Part { seq, ops, step }], touches }, limit);
+        }
         Ok(outcome)
     }
 
@@ -1512,8 +1512,7 @@ impl KdmState {
     pub fn set_undo_limit(&mut self, steps: usize) {
         self.undo.limit = steps.max(1);
         for history in [&mut self.undo.person, &mut self.undo.agent] {
-            let over = history.undo.len().saturating_sub(self.undo.limit);
-            history.undo.drain(..over);
+            history.keep_newest(self.undo.limit);
         }
     }
 
@@ -2443,11 +2442,16 @@ impl History {
     /// Pushes an undo step, dropping the oldest beyond `limit`.
     fn push(&mut self, step: Step, limit: usize) {
         self.undo.push(step);
-        if self.undo.len() > limit {
-            let oldest = self.undo.remove(0);
-            if let Some(before) = &mut self.before {
-                before.oldest = Some(oldest);
-            }
+        self.keep_newest(limit);
+    }
+
+    /// Drops the oldest undo steps beyond `limit`; the last of them comes back when the open undo
+    /// group is cancelled ([`History::restore`]).
+    fn keep_newest(&mut self, limit: usize) {
+        let over = self.undo.len().saturating_sub(limit);
+        let oldest = self.undo.drain(..over).next_back();
+        if let (Some(oldest), Some(before)) = (oldest, &mut self.before) {
+            before.oldest = Some(oldest);
         }
     }
 

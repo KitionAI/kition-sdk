@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-undo-of-a-mark-set-over
+feature: sdk.model.plain-store
+intent: >-
+  A person made a word bold and an agent marked the whole word again. The person's Undo wrote nothing, said
+  that it had undone a step, and left an empty one to redo. It passes over that step now, as over any step
+  that others took back, and an Undo that wrote nothing leaves nothing to redo.
+layer: gate
+source: { kind: issue, from: "SDK regression suite", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kdm, test: marks, filter: an_undo_passes_over_a_mark_someone_else_set_over_whole }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-26"

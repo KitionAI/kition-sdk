@@ -111,6 +111,20 @@ fn a_kit_sets_how_many_undo_steps_are_kept() {
     assert_eq!(depths(&kdm_state), (1, 0), "the last step can always be undone");
 }
 
+/// A register that someone else wrote since keeps its value: that undo wrote nothing, and leaves nothing to
+/// do again.
+#[test]
+fn an_undo_that_wrote_nothing_leaves_no_step_to_redo() {
+    let mut kdm_state = kdm_state();
+    let (page, _) = page_with_shape(&mut kdm_state);
+    for (origin, title) in [(person(), "mine"), (agent(), "the agent's")] {
+        kdm_state.transact(&origin, |tx| tx.set(&page, "title", json!(title))).unwrap();
+    }
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(kdm_state.get(&page, "title").unwrap(), json!("the agent's"));
+    assert!(!kdm_state.can_redo());
+}
+
 // ---- G2: an undone deletion finds a place in a tree that changed ----
 
 #[test]

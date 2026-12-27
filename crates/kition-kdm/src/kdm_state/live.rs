@@ -114,6 +114,8 @@ impl KdmState {
         }
         for history in [&mut self.undo.person, &mut self.undo.agent] {
             history.group_submission(live.agreed, end);
+            // Parting the open group made one step more of it.
+            history.keep_newest(self.undo.limit);
         }
         self.log.keep_named_after(end);
         self.set_agreed(live, seq, end);
@@ -353,8 +355,13 @@ impl KdmState {
                         }
                     });
                 }
-                stack.retain(|s| !s.parts.is_empty());
             }
+            let left = |step: &Step| !step.parts.is_empty();
+            // The open group's step may go with them. What the group does next is a step of its own then,
+            // and not a part of the one under it.
+            history.grouped &= history.undo.last().is_some_and(left);
+            history.undo.retain(left);
+            history.redo.retain(left);
         }
         next.log.keep_named_after(end);
         next.log.trim();
