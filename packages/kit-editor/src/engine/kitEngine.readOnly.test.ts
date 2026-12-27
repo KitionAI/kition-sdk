@@ -14,7 +14,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { KitModuleDocument, KitModuleManifest } from './kitModule'
 import { commentCommands, commentObjectsOf, editsDocument, hiddenInReadOnly, isReadOnlyError, refusedReadOnly } from './readOnly'
 
-const fake = vi.hoisted(() => ({ doc: null as unknown, log: [] as string[][] }))
+const fake = vi.hoisted(() => ({
+  doc: null as unknown,
+  log: [] as string[][],
+  /** The line of changes the log is on, and what everybody agreed on of it (`kdmDocument`'s `live`). */
+  line: 0,
+  agreed: null as number | null,
+  /** A version's bytes: its line in the first 16, its number at the end. */
+  at: (line: number, seq: number) => {
+    const bytes = new Uint8Array(24)
+    bytes[0] = line
+    bytes[23] = seq
+    return bytes
+  },
+}))
 vi.mock('./kitModule', async (actual) => ({
   ...(await actual<typeof import('./kitModule')>()),
   loadKitModule: async () => ({}),
@@ -24,18 +37,21 @@ vi.mock('./kitModule', async (actual) => ({
 
 vi.mock('@kition/kdm', async (actual) => {
   const kdm = await actual<typeof import('@kition/kdm')>()
-  type Token = { snapshot?: number; after?: number }
+  type Token = { line: number; snapshot?: number; after?: number }
   const read = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes)) as Token
   /** Follows the fake engine's log (`fake.log`, the object types each change touched, in order). */
   class ChangeAudit {
-    private constructor(private seq: number) {}
+    private constructor(
+      private line: number,
+      private seq: number,
+    ) {}
     static load(bytes: Uint8Array) {
       const token = read(bytes)
       if (token.snapshot === undefined) throw new Error('not a snapshot')
-      return new ChangeAudit(token.snapshot)
+      return new ChangeAudit(token.line, token.snapshot)
     }
     version() {
-      return { encode: () => new Uint8Array([this.seq]) }
+      return { encode: () => fake.at(this.line, this.seq) }
     }
     follow(bytes: Uint8Array) {
       this.touched(bytes)
@@ -46,10 +62,11 @@ vi.mock('@kition/kdm', async (actual) => {
       const fields = new Map<string, Set<string>>()
       const made = new Set<string>()
       if (token.snapshot !== undefined) {
+        this.line = token.line
         this.seq = token.snapshot
         return { objects, fields, made, outside: true }
       }
-      if (token.after !== this.seq) throw new Error('stale')
+      if (token.line !== this.line || token.after !== this.seq) throw new Error('stale')
       fake.log.slice(this.seq).forEach((entries, index) =>
         entries.forEach((entry) => {
           const [type, field] = entry.replace(/^\+/, '').split('.')
@@ -419,14 +436,19 @@ type Step = { apply: () => void; revert: () => void; types: string[] }
  * KDM state is made when its version is first asked for, as an engine's is.
  */
 function kdmDocument(lazy = false) {
-  fake.log = []
+  Object.assign(fake, { log: [], line: 0, agreed: null })
+  // The first change after what everybody agreed on begins a line of its own.
+  const logged = (types: string[]) => {
+    if (fake.agreed === fake.log.length) fake.line += 1
+    fake.log.push(types)
+  }
   const doc_ = { body: 'Hello', threads: 0 }
   const undoSteps: Step[] = []
   const redoSteps: Step[] = []
   const state = { ran: [] as string[], undone: 0, dirty: false, made: !lazy }
   const run = (step: Step) => {
     step.apply()
-    fake.log.push(step.types)
+    logged(step.types)
   }
   const write = (step: Step) => {
     run(step)
@@ -449,7 +471,7 @@ function kdmDocument(lazy = false) {
     const step = undoSteps.pop()
     if (!step) return false
     step.revert()
-    fake.log.push(step.types)
+    logged(step.types)
     redoSteps.push(step)
     return true
   }
@@ -512,9 +534,12 @@ function kdmDocument(lazy = false) {
     },
     version: () => {
       state.made = true
-      return new Uint8Array([fake.log.length])
+      return fake.at(fake.line, fake.log.length)
     },
-    exportChanges: (since: Uint8Array) => new TextEncoder().encode(JSON.stringify(since.byteLength ? { after: since[0] } : { snapshot: fake.log.length })),
+    exportChanges: (since: Uint8Array) =>
+      new TextEncoder().encode(
+        JSON.stringify(since.byteLength && since[0] === fake.line ? { line: fake.line, after: since[23] } : { line: fake.line, snapshot: fake.log.length }),
+      ),
     importChanges: () => {
       fake.log.push(['Doc'])
       return '{"kind":"full"}'
@@ -540,6 +565,11 @@ function kdmDocument(lazy = false) {
     threads: () => doc_.threads,
     canUndo: () => undoSteps.length > 0,
     ownerEdit: (text: string) => write(insert(0, text)),
+    /** Others edit too, and agreed on all there is now. */
+    live: () => {
+      Object.assign(fake, { line: 0, agreed: fake.log.length })
+      ;(fake.doc as KitModuleDocument).exportLive = () => new TextEncoder().encode(JSON.stringify({ line: 0, after: fake.agreed }))
+    },
   }
 }
 
@@ -596,6 +626,24 @@ describe('the engine worker, read-only for a commenter', () => {
     for (const command of ['text.insert', 'edit.undo', 'file.save']) expect(isReadOnlyError(await refusal(execute(command))), command).toBe(true)
     expect(state.ran).toEqual([])
     expect(text()).toBe('Hello')
+  })
+
+  it('keeps a comment while others edit, and still refuses what is more than one', async () => {
+    const { threads, text, state, live } = kdmDocument()
+    await openAs('commenter')
+    live()
+    await execute('comment.add')
+    expect(threads()).toBe(1)
+    // Before and after the others have it.
+    await execute('comment.add')
+    live()
+    await execute('comment.add')
+    expect(threads()).toBe(3)
+    live()
+    expect(isReadOnlyError(await refusal(execute('comment.sneak')))).toBe(true)
+    expect([threads(), text(), state.undone]).toEqual([3, 'Hello', 1])
+    await execute('comment.add')
+    expect(threads()).toBe(4)
   })
 
   it("undoes and redoes the commenter's own comments, and nothing before them", async () => {

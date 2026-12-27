@@ -1057,6 +1057,9 @@ async function commentRules(open: KitModuleDocument): Promise<CommentRules | nul
   return typeof open.version === 'function' && typeof open.exportChanges === 'function' ? await (kdm ??= import('@kition/kdm')) : null
 }
 
+/** Whether two versions of a KDM state are on one line of changes, which their first 16 bytes name. */
+const sameLine = (one: Uint8Array, other: Uint8Array) => one.subarray(0, 16).join() === other.subarray(0, 16).join()
+
 /**
  * Runs a comment command of a commenter's read-only session under the comment backstop: when its
  * change touches anything but `CommentThread` and `Comment` objects and the objects and fields the
@@ -1081,7 +1084,13 @@ function commentGuarded<T>(open: KitModuleDocument, command: string, call: () =>
   if (currentVersion(open) === before) return { value, changed: false }
   let comment = false
   try {
-    comment = touchesOnlyComments(audit.touched(exportChanges(audit.version().encode())), commentObjects)
+    const since = audit.version().encode()
+    // While others edit, the first change after what everybody agreed on begins a line of its own: the
+    // changes since then are the live ones, the changes since a version would be the whole document.
+    const live = typeof open.exportLive === 'function' && !sameLine(since, open.version())
+    comment = touchesOnlyComments(audit.touched(live ? open.exportLive!() : exportChanges(since)), commentObjects)
+    // The audit is on the agreed line, where another's change may take the number: it starts anew.
+    if (live) audit = null
   } catch {
     // A change the backstop cannot read is not taken as a comment.
   }

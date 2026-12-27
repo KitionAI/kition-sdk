@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-commenter-comment-while-others-edit
+feature: sdk.editor.read-only
+intent: >-
+  While others edited the document too, the first comment of a person who may only comment was taken
+  for a change of the whole document, undone and refused. It stays, and a command that changes more
+  than comments is refused still.
+layer: gate
+dimension: collab
+source:
+  kind: synthetic
+  from: packages/kit-editor/src/engine/kitEngine.readOnly.test.ts
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.readOnly.test.ts, -t, "keeps a comment while others edit"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60
