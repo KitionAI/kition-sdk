@@ -211,9 +211,13 @@ Update the Rust SDK, editor worker and host together.
   states no premise for step 0 (`text.append`), which changes objects that
   exist (…) and names none of them …"): its `under` answers
   `premises: [{id, fields: [...]}]` (the fields it reads; `[]` for an object it
-  writes from what it holds now). An id that names nothing (an absence, an
-  object deleted since `basis`) and an object id where the type has a tool id
-  stand.
+  writes from what it holds now). The plan tells the edits of the run's earlier
+  steps again. They are not this step's where the plan says the whole value and
+  it is the same; an excerpt, a size, an object named by its type alone and a
+  text told without its marks do not say it, and an item without a tool id that
+  changed its place counts as an edit of the object that holds it. An id that
+  names nothing (an absence, an object deleted since `basis`) and an object id
+  where the type has a tool id stand.
 - Raw `_batch` writes require a type's `batchOps` premise contract, including
   calls without `basis`. Declare a command mapping for operations that read
   command-specific inputs, or `{ "direct": true }` when the SDK's ordinary

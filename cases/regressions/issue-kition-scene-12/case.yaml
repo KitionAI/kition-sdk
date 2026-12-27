@@ -4,7 +4,8 @@ feature: sdk.agent.premise-guard
 intent: >-
   A step that only appends an object and issues its key can follow a guarded edit
   of the same root. A second write to content still needs a premise, even on a
-  field that the first step changed.
+  field that the first step changed, on the order of members that have no ids of
+  their own, and where the plan does not say the whole value.
 layer: gate
 source:
   kind: issue
@@ -13,6 +14,8 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-kits, filter: an_append_after_a_root_edit }
+  - cargo-test: { package: kition-kits, filter: an_edit_that_does_not_say_the_whole_value }
+  - cargo-test: { package: kition-kits, test: premise_guard, filter: an_append_after_an_edit_of_the_same_object }
 expected:
-  - { actual: exit, compare: exit, value: 0 }
+  - { actual: "out:exit", compare: exit, value: 0 }
 since: "2026-12-26"
