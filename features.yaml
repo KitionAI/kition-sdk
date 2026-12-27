@@ -1135,6 +1135,7 @@ features:
       - regressions/issue-older-session-draft
       - regressions/issue-draft-state-read
       - regressions/issue-draft-list-links
+      - regressions/issue-draft-review-without-a-program
       - regressions/issue-draft-over-anothers-file
       - regressions/issue-draft-the-kit-refuses
       - regressions/issue-copy-over-anothers-file

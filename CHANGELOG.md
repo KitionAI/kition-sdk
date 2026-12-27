@@ -12,6 +12,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   it does not write back (Kition Vector and its `.svg` files) has to implement it when it takes this SDK. When the
   kit refuses to open the draft, the draft is refused; it was made as a copy of the file, and only a kit that has no
   `model.open` gets a copy now. A copy is merged only over a file the kit would write over itself.
+- A host that brings no program of its kits compares and merges the drafts an agent left beside files with the program
+  the person has: `KitManager::with_review_programs` finds it, for a review alone. Without one a draft's command is
+  refused as `not_installed`, no longer as `unavailable`, so the host can say what to download.
 - `KitDocument::save_dropped` (`saveDropped` in the page) tells a kit once that the bytes of its last `save` did not
   reach the document's file: the write failed, or they were for a copy (a template, a draft, `model.save`). It does
   nothing unless the kit has it. `KitEngine.save()` is such a copy; what is written to the file comes from

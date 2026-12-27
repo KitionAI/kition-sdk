@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-draft-review-without-a-program
+feature: sdk.agent.headless-drafts
+intent: >-
+  A host that shows kits in editors and brings none of their programs lists the drafts an agent left beside files,
+  and could neither compare nor merge one: both sides are made by the kit's program. The host names the program
+  the person has, which a review runs and nothing else does: the agent's tools stay as they were. Without one the
+  refusal has a code of its own.
+layer: gate
+dimension: function
+source: { kind: issue, from: "review of Kition Desktop 0.2.2026122611, problems-close-1226", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: draft_compare, filter: a_host_without_the_kits_program_reviews_a_draft_with_the_one_it_finds }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 900
+since: "2026-12-26"

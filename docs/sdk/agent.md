@@ -771,7 +771,8 @@ refused as `stale` (the file is the merged one now); the person then merges with
 the versions of a comparison that read.
 
 A refusal prints `{ "error": { code, message, data? } }` and exits with status 1 (`not-found`,
-`stale` with `changed` and `versions` in `data`, `unsaved`, `invalid`, or a tool's error code). A
+`stale` with `changed` and `versions` in `data`, `unsaved`, `invalid`, `not_installed` when the kit's
+program is not there, or a tool's error code). A
 file's KDM state is rebuilt each time a kit opens the file, so a draft merges onto the version it
 forked from: the merge writes the draft as the file when the file is unchanged since (and only when
 it is still the file the check read). Kition's own agent keeps drafts in the person's open editor

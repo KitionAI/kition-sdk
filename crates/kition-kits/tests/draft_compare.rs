@@ -183,3 +183,32 @@ async fn review_bounds_full_texts_and_created_values_too() {
     }
     f.kits.shutdown().await;
 }
+
+/// A host that shows the kit in its editor and brings no program of it: a review runs the one the person has,
+/// and the agent's tools are the same as without it.
+#[tokio::test]
+async fn a_host_without_the_kits_program_reviews_a_draft_with_the_one_it_finds() {
+    let f = Fixture::new("dcfound", "KITION_KIT_MOCK_KDM_STATE=full KITION_KIT_MOCK_PARTS=tracks", "20:1=0+2|2=2+2", true);
+    f.call("batch", json!({ "draft": true, "ops": [{ "op": "set", "target": "1", "field": "opacity", "value": 40.0 }] })).await;
+    let before = f.compare().await;
+
+    let kit = f.kits.definitions().next().unwrap_or_else(|| panic!("no kit"));
+    let host = || KitManager::new(Some(f.workspace.path().to_path_buf()), vec![(kit, None)]).with_editors();
+    let without = host();
+    let refused = drafts::compare(&without, &f.path, false).await;
+    assert!(refused.is_err_and(|error| error.code == "not_installed"));
+
+    let launcher = f.launcher.clone();
+    let found = host().with_review_programs(std::sync::Arc::new(move |id| (id == "kit.dcfound").then(|| launcher.clone())));
+    let compared = drafts::compare(&found, &f.path, false).await.unwrap_or_else(|error| panic!("{}", error.message));
+    assert_eq!(compared["diff"], before["diff"]);
+    assert_eq!(compared["version"], before["version"]);
+    assert!(!found.has_executable("kit.dcfound"));
+    let names = |kits: &KitManager| tools::installed(kits).into_iter().map(|tool| tool.name).collect::<Vec<_>>();
+    assert_eq!(names(&found), names(&without));
+
+    let merged = drafts::merge(&found, &f.path, false, None).await.unwrap_or_else(|error| panic!("{}", error.message));
+    assert_eq!(merged["merged"], true, "{merged}");
+    let text = std::fs::read_to_string(f.workspace.path().join(&f.path)).unwrap_or_default();
+    assert!(text.contains("40"), "{text}");
+}

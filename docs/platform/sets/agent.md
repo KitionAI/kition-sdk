@@ -601,6 +601,10 @@ port (section 8.4) instead.
   `not-open`, naming the file and the kit's editor; one the editor cannot run
   answers `unavailable`. Without the flag, a kit without its executable offers
   no tools; a kit with its executable offers every tool either way.
+  A draft an agent left beside a file is compared and merged by the kit's program:
+  such a host names where one is, if the person has it
+  (`KitManager::with_review_programs`), and without one the review is refused as
+  `not_installed`.
 
 ### 8.4 The embed's agent port
 
