@@ -473,8 +473,10 @@ fn body(params: &Value) -> Result<String> {
 
 /// What a shared comment write ([`WRITES`]) that names a thread or a comment by `id` reads of it,
 /// by the same typed id the guard reads in others' changes: a thread's `resolved` and `anchor`
-/// (`comment.reply`, `comment.resolve`, `comment.move`, `comment.delete` of a thread), a comment's
-/// `body` (`comment.edit`, `comment.delete` of a comment); never where it is. `None` for
+/// (`comment.reply`, `comment.resolve`, `comment.move`, `comment.delete` of a thread), and for the
+/// delete, which takes every comment of the thread with it, its `comments` and what is in them, so
+/// a reply the caller has not read is refused and not deleted; a comment's `body` (`comment.edit`,
+/// `comment.delete` of a comment); never where it is. `None` for
 /// `comment.add` (it makes a new thread and holds nothing), another command, or an id of
 /// neither form. Kition states it for every kit with the shared commands
 /// ([`with_premise`]), so a reply over another writer's resolve is refused, not written over it.
@@ -485,6 +487,8 @@ pub fn premise(command: &str, params: &Value) -> Option<crate::Premise> {
     let id = params.get("id").and_then(Value::as_str)?;
     let fields: &[&str] = if id.starts_with(COMMENT) {
         &["body"]
+    } else if id.starts_with(THREAD) && command == "comment.delete" {
+        &["resolved", "anchor", "comments"]
     } else if id.starts_with(THREAD) {
         &["resolved", "anchor"]
     } else {

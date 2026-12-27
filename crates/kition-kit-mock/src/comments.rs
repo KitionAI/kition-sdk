@@ -59,7 +59,10 @@ pub fn text_of(kdm_state: &KdmState) -> Result<String, String> {
     kdm_state.content_snapshot().map(|bytes| json!(bytes).to_string()).map_err(|e| e.to_string())
 }
 
-pub fn under(command: &str, params: &Map<String, Value>) -> Value {
+pub fn under(command: &str, params: &Map<String, Value>) -> Option<Value> {
+    if *SHARED {
+        return shared::under(command, params);
+    }
     let fields = match command {
         "comment.reply" => json!(["comments"]),
         "comment.resolve" => json!(["resolved"]),
@@ -71,7 +74,7 @@ pub fn under(command: &str, params: &Map<String, Value>) -> Value {
     if !fields.is_null() {
         premise["fields"] = fields;
     }
-    json!({"objects":[],"premises":[premise]})
+    Some(json!({"objects":[],"premises":[premise]}))
 }
 
 pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {

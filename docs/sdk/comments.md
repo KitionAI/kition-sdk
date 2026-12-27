@@ -559,7 +559,7 @@ way.
 | `not-found` | no thread or comment with that id ("`comment.list` gives the ids"); an anchor naming an object or page the document does not have; `comment.goto` of a thread whose place is gone; (experimental) a quoted text the document does not have, with nearby text of the document when there is some |
 | `invalid-value` | (experimental) a quoted text found in several places and not told apart, with up to ten of the places; an `occurrence` past the last |
 | `read-only` | a person in `comment` mode ran a command that changes more than comments; a person in `view` mode changed anything; your agent in the open editor wrote anything in `comment` or `view` mode |
-| `conflict` | (agent tools, with `basis`) another writer changed what the command depends on since the agent read it (a thread's resolution or anchor, a comment's text), such as a reply to a thread someone resolved; nothing ran |
+| `conflict` | (agent tools, with `basis`) another writer changed what the command depends on since the agent read it (a thread's resolution or anchor, a comment's text; for the delete of a whole thread every comment in it), such as a reply to a thread someone resolved, or the delete of a thread someone replied in; nothing ran |
 
 Your services refuse by throwing an error with a `reason`, in your `services`:
 

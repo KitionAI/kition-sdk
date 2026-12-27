@@ -5,7 +5,7 @@
 //! (`edit`, `comment` or `view`; `edit` without the file), read at each command.
 use std::sync::{Arc, LazyLock};
 
-use kition_kdm::comment::{COMMENT_THREAD_TYPE_JSON, COMMENT_TYPE_JSON, CommentAnchor};
+use kition_kdm::comment::{COMMENT_THREAD_TOOL_ID_JSON, COMMENT_THREAD_TYPE_JSON, COMMENT_TOOL_ID_JSON, COMMENT_TYPE_JSON, CommentAnchor};
 use kition_kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, Schema, Tx, UndoScope};
 use kition_kit::comments::{self, Anchors, Caller, Role};
 use kition_kit::session::KitError;
@@ -15,12 +15,16 @@ use crate::tracks::Edited;
 
 pub static SHARED: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_COMMENTS").is_ok_and(|mode| mode == "shared"));
 static SCHEMA: LazyLock<String> = LazyLock::new(|| {
-    let typed = |def: &str| serde_json::from_str::<Value>(def).unwrap();
+    let typed = |def: &str, tool: &str| {
+        let mut def: Value = serde_json::from_str(def).unwrap();
+        def["toolId"] = serde_json::from_str(tool).unwrap();
+        def
+    };
     json!({ "kdm": 1, "kit": "kit.mock", "schemaVersion": 1, "root": "Page", "types": {
         "Page": { "fields": {} },
         "Shape": { "fields": { "name": { "kind": "string" } } },
-        "CommentThread": typed(COMMENT_THREAD_TYPE_JSON),
-        "Comment": typed(COMMENT_TYPE_JSON)
+        "CommentThread": typed(COMMENT_THREAD_TYPE_JSON, COMMENT_THREAD_TOOL_ID_JSON),
+        "Comment": typed(COMMENT_TYPE_JSON, COMMENT_TOOL_ID_JSON)
     } })
     .to_string()
 });
@@ -84,6 +88,11 @@ fn list(kdm_state: &KdmState, params: &Value) -> Result<Value, String> {
         }
     }
     Ok(listed)
+}
+
+/// What a call depends on: what Kition states of a comment write for every kit.
+pub fn under(command: &str, params: &Map<String, Value>) -> Option<Value> {
+    comments::with_premise(command, &Value::Object(params.clone()), None).and_then(|under| serde_json::to_value(under).ok())
 }
 
 pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {

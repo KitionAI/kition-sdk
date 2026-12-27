@@ -157,6 +157,45 @@ async fn shared_comment_batches_match_commands_and_refuse_deleted_reply_targets(
     }
 }
 
+/// `comment.delete` of a whole thread takes every comment in it, so it holds them: one written or
+/// changed since the agent read the thread refuses it, and nothing is deleted. What happens in
+/// another thread does not. The premise is the one Kition states for every kit
+/// (`kition_kit::comments::premise`).
+#[tokio::test]
+async fn deleting_a_thread_holds_the_comments_in_it() {
+    async fn act(f: &Fixture, agent: &str, command: &str, params: Value) -> String {
+        let basis = f.revision(agent).await;
+        let answer = f.ok(agent, "run", json!({"basis":basis,"steps":[{"command":command,"params":params}]})).await;
+        answer["completed"][0]["result"]["id"].as_str().unwrap_or_default().to_owned()
+    }
+    for change in ["none", "reply", "edit", "unrelated"] {
+        let f = Fixture::new("commentthreads", "KITION_KIT_MOCK_ORDER=list KITION_KIT_MOCK_COMMENTS=shared", "").expect("build mock");
+        let held = act(&f, ME, "comment.add", json!({"anchor":{"ids":["circle"]},"body":"Why a circle?"})).await;
+        let answer = act(&f, OTHER, "comment.reply", json!({"id":held,"body":"It rolls."})).await;
+        let beside = act(&f, OTHER, "comment.add", json!({"anchor":{"ids":["square"]},"body":"Why a square?"})).await;
+        assert!(held.starts_with("thread:") && answer.starts_with("comment:") && beside.starts_with("thread:"), "{held} {answer} {beside}");
+        let basis = f.revision(ME).await;
+        match change {
+            "reply" => _ = act(&f, OTHER, "comment.reply", json!({"id":held,"body":"And it is round."})).await,
+            "edit" => _ = act(&f, OTHER, "comment.edit", json!({"id":answer,"body":"It does not roll."})).await,
+            "unrelated" => _ = act(&f, OTHER, "comment.reply", json!({"id":beside,"body":"It stands."})).await,
+            _ => {}
+        }
+        let before = f.read();
+        let result = f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"comment.delete","params":{"id":held}}]})).await;
+        if matches!(change, "reply" | "edit") {
+            let refused = result.expect_err("a comment the agent has not read must refuse the delete of its thread");
+            assert_conflict(&refused);
+            assert_eq!(conflict(&refused, &held)["reason"], "changed", "{change}: {refused}");
+            assert_eq!(f.read(), before, "{change}: nothing is deleted");
+        } else {
+            assert!(result.is_ok(), "{change}: {result:?}");
+            assert_ne!(f.read(), before, "{change}: the thread is gone");
+        }
+        f.shutdown().await;
+    }
+}
+
 #[tokio::test]
 async fn raw_contracts_also_cover_references_returned_by_commands() {
     for declared in [false, true] {
