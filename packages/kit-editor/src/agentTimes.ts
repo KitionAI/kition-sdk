@@ -288,9 +288,10 @@ export function asSeconds(schema: unknown): unknown {
 
 /**
  * The fields of an object model's types that hold times: by type, then by field, each field's description.
- * `alike` names the ones that hold the same time in every type that has a field of that name.
+ * `alike` names the ones that hold the same time in every type that has a field of that name;
+ * `links` the fields that hold other objects, by type and field: a path goes on through them.
  */
-export type TimedFields = Map<string, Map<string, Node>> & { alike: ReadonlySet<string> }
+export type TimedFields = Map<string, Map<string, Node>> & { alike: ReadonlySet<string>; links: ReadonlyMap<string, ReadonlyMap<string, { one: boolean; of: string }>> }
 
 /** Whether a field's description holds a time anywhere. */
 function defHoldsTime(def: unknown, depth = 0): boolean {
@@ -316,32 +317,90 @@ export function timedFields(described: Record<string, unknown>): TimedFields {
   const out = new Map<string, Map<string, Node>>()
   /** By a field's name, the times the types hold in one of that name; null for a type that holds none there. */
   const times = new Map<string, Set<string | null>>()
+  const links = new Map<string, Map<string, { one: boolean; of: string }>>()
   for (const [type, def] of Object.entries(isObject(described.types) ? described.types : {})) {
     const timed = new Map<string, Node>()
     for (const [name, field] of isObject(def) && isObject(def.fields) ? Object.entries(def.fields) : []) {
       const whole = writtenOut(field, definitions, 0) as Node
       const holds = defHoldsTime(whole)
+      if (isObject(field) && typeof field.of === 'string' && ['ref', 'list', 'map'].includes(String(field.kind))) {
+        links.set(type, (links.get(type) ?? new Map()).set(name, { one: field.kind === 'ref', of: field.of }))
+      }
       if (holds) timed.set(name, whole)
       times.set(name, (times.get(name) ?? new Set()).add(holds ? JSON.stringify({ ...whole, description: undefined }) : null))
     }
     if (timed.size) out.set(type, timed)
   }
-  return Object.assign(out, { alike: new Set([...times].filter(([, found]) => found.size === 1 && !found.has(null)).map(([name]) => name)) })
+  return Object.assign(out, { links, alike: new Set([...times].filter(([, found]) => found.size === 1 && !found.has(null)).map(([name]) => name)) })
 }
 
-/** The field of a `set` that holds a time in some type of the model, and not the same one in every type that has it: the type of the object says what it is. */
-const askedOfType = (op: Record<string, unknown>, fields: TimedFields): string | null =>
-  op.op === 'set' && typeof op.field === 'string' && !fields.alike.has(op.field) && [...fields.values()].some((of) => of.has(op.field as string)) ? op.field : null
+/** The description of the member or entry `key` of a value `def` describes, where every variant that has it agrees. */
+function memberAt(def: Node, key: string): Node | null {
+  const whole = sharedOf(def.type) ?? def
+  if (isObject(whole.items) && (key === '*' || /^\d+$/.test(key))) return whole.items as Node
+  const own = describedMember(whole, key)
+  if (own || !isObject(whole.variants)) return own
+  const found: Node[] = []
+  for (const variant of Object.values(whole.variants)) {
+    const member = isObject(variant) ? describedMember(sharedOf(variant.type) ?? variant, key) : null
+    if (member) found.push(member)
+  }
+  return found.length > 0 && found.every((other) => JSON.stringify(other) === JSON.stringify(found[0])) ? found[0] : null
+}
 
 /**
- * The type of the object each `set` of `ops` writes to, where the field alone does not say whether it holds a time:
+ * What a `set` or a `map.set` writes to: its field, and the way on from there (`range.duration`, `clips/0/start`, an entry's key).
+ * A dot parts a path; a slash does where that leads to nothing, since a key of a map may have one in it.
+ */
+function placeOf(op: Record<string, unknown>, fields: TimedFields): string[] | null {
+  if (typeof op.field !== 'string') return null
+  if (op.op === 'set') {
+    const dotted = op.field.split('.')
+    return op.field.includes('/') && !defsAt(fields, dotted).length ? op.field.split(/[./]/) : dotted
+  }
+  return op.op === 'map.set' && typeof op.key === 'string' ? [op.field, op.key] : null
+}
+
+/** The description of the time, or of the value with times in it, at `place` from an object of the type `type`. */
+function defAt(fields: TimedFields, type: string, place: string[]): Node | null {
+  let of: string | null = type
+  let def: Node | null = null
+  for (let at = 0; at < place.length; at += 1) {
+    if (def) {
+      def = memberAt(def, place[at])
+    } else if (of !== null) {
+      const link: { one: boolean; of: string } | undefined = fields.links.get(of)?.get(place[at])
+      def = fields.get(of)?.get(place[at]) ?? null
+      of = link?.of ?? null
+      // Past the item's index or the entry's key.
+      if (!def && link && !link.one) at += 1
+    }
+    if (!def && of === null) return null
+  }
+  return def
+}
+
+/** The description at `place` from each type that has one there. */
+function defsAt(fields: TimedFields, place: string[]): Node[] {
+  const types = new Set([...fields.keys(), ...fields.links.keys()])
+  return [...types].map((type) => defAt(fields, type, place)).filter((def): def is Node => def !== null)
+}
+
+/** Whether a `set` or a `map.set` writes a time in some type of the model, and not the same one in every type that has the field: the type of the object says what it is. */
+const askedOfType = (op: Record<string, unknown>, fields: TimedFields): boolean => {
+  const place = placeOf(op, fields)
+  return place !== null && !fields.alike.has(place[0]) && defsAt(fields, place).length > 0
+}
+
+/**
+ * The type of the object each `set` and `map.set` of `ops` writes to, where the field alone does not say whether it holds a time:
  * that of the object an earlier operation of the batch makes, else what `typeOf` answers for the target
  * (undefined: it is not known).
  */
 export function typesSet(ops: Array<Record<string, unknown>>, fields: TimedFields, typeOf: (target: string) => Promise<string | undefined>): Promise<Array<string | undefined>> {
   return Promise.all(ops.map(async (op, index) => {
     const { target } = op
-    if (askedOfType(op, fields) === null || typeof target !== 'string') return undefined
+    if (!askedOfType(op, fields) || typeof target !== 'string') return undefined
     const made = ops.slice(0, index).reverse().find((before) => before.op === 'create' && (before.ref === target || before.id === target))
     return made ? String(made.type) : typeOf(target)
   }))
@@ -349,8 +408,8 @@ export function typesSet(ops: Array<Record<string, unknown>>, fields: TimedField
 
 /**
  * A batch's operation with the agent's seconds as ticks: a command's parameters by its schema, a
- * `create`'s fields by its type, a `set`'s value by the type `type` of the object it writes to
- * ({@link typesSet}). A wrong form throws, naming it, and so does a `set` of an object whose type has to be
+ * `create`'s fields by its type, the value of a `set` or a `map.set` by the type `type` of the object it writes to
+ * ({@link typesSet}). A wrong form throws, naming it, and so does a write to an object whose type has to be
  * known and is not.
  */
 export function opInTicks(op: Record<string, unknown>, fields: TimedFields, paramsSchema: (command: string) => unknown, type?: string): Record<string, unknown> {
@@ -363,10 +422,11 @@ export function opInTicks(op: Record<string, unknown>, fields: TimedFields, para
     const timed = fields.get(String(op.type))
     return timed ? { ...op, fields: Object.fromEntries(Object.entries(op.fields).map(([name, value]) => [name, timed.has(name) ? stored(timed.get(name)!, value, name) : value])) } : op
   }
-  if (op.op === 'set' && typeof op.field === 'string') {
-    const field = op.field
-    if (askedOfType(op, fields) !== null && type === undefined) throw new Error(`\`${field}\` is a time in objects of some types and not of others, and the type of \`${String(op.target)}\` is not known here: give the object by an id the document has`)
-    const timed = type === undefined ? [...fields.values()].map((of) => of.get(field)).find((def) => def !== undefined) : fields.get(type)?.get(field)
+  const place = placeOf(op, fields)
+  if (place) {
+    const field = place.join('.')
+    if (askedOfType(op, fields) && type === undefined) throw new Error(`\`${field}\` is a time in objects of some types and not of others, and the type of \`${String(op.target)}\` is not known here: give the object by an id the document has`)
+    const timed = type === undefined ? defsAt(fields, place)[0] : defAt(fields, type, place)
     return timed ? { ...op, value: stored(timed, op.value, field) } : op
   }
   return op

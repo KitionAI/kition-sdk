@@ -37,6 +37,7 @@ use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use package_files::{Missing, PackageFiles};
 
@@ -1111,6 +1112,11 @@ fn writes_out(command: &str) -> bool {
     ["file.export", "file.print", "file.render", "file.package"].iter().any(|name| command.starts_with(name))
 }
 
+/// All requests for files during a call share its start time, including steps of a plan.
+fn command_deadline(started: Instant, command: &str, reads: bool) -> Instant {
+    started + if reads && !writes_out(command) { READ_WAIT } else { RESOURCES_WAIT }
+}
+
 /// RGBA8 as a PNG.
 fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, RpcError> {
     let mut out = Vec::new();
@@ -1188,7 +1194,12 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     /// (`KitDocument::command_fonts`), before any of them does, and gives the engine the files of the
     /// kit's package they need. One that measures text and cannot have its files is refused: it would
     /// store places that are wrong wherever the files are there.
-    fn borrow_command_fonts<'a>(&mut self, index: usize, commands: impl IntoIterator<Item = (&'a str, &'a Value)>) -> Result<(), RpcError> {
+    fn borrow_command_fonts<'a>(
+        &mut self,
+        index: usize,
+        commands: impl IntoIterator<Item = (&'a str, &'a Value)>,
+        until: Instant,
+    ) -> Result<(), RpcError> {
         let Some(open) = self.docs.get_mut(index) else { return Ok(()) };
         let uses: Vec<_> = commands.into_iter().flat_map(|(command, params)| open.doc.command_fonts(command, params)).collect();
         if uses.is_empty() {
@@ -1197,10 +1208,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         if self.fonts.lend::<D>(self.host.as_ref(), &uses) {
             open.doc.resources_came();
         }
-        self.resources
-            .settle(self.host.as_ref(), &mut open.doc, RESOURCES_WAIT)
-            .map(|_| ())
-            .map_err(|missing| missing.error("the document was not changed"))
+        self.resources.settle(self.host.as_ref(), &mut open.doc, until).map(|_| ()).map_err(|missing| missing.error("the document was not changed"))
     }
 
     /// Runs `read`, which changes nothing, on document `index` once the files the document needs are
@@ -1209,19 +1217,19 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     fn with_resources<T>(
         &mut self,
         index: usize,
-        limit: std::time::Duration,
+        until: Instant,
         mut read: impl FnMut(&mut D) -> Result<T, RpcError>,
     ) -> Result<(T, Option<Missing>), RpcError> {
         let document = || RpcError::kit(ErrorReason::DocumentNotFound);
         let open = self.docs.get_mut(index).ok_or_else(document)?;
-        let mut missing = self.resources.settle(self.host.as_ref(), &mut open.doc, limit).err();
-        let mut answer = self.resources.run_with_background(self.host.as_ref(), &mut open.doc, &mut read)?;
+        let mut missing = self.resources.settle(self.host.as_ref(), &mut open.doc, until).err();
+        let mut answer = self.resources.run_with_background(self.host.as_ref(), &mut open.doc, until, &mut read)?;
         for _ in 0..FONT_ROUNDS {
             if missing.is_some() {
                 break;
             }
             let open = self.docs.get_mut(index).ok_or_else(document)?;
-            match self.resources.settle(self.host.as_ref(), &mut open.doc, limit) {
+            match self.resources.settle(self.host.as_ref(), &mut open.doc, until) {
                 Ok(false) => break,
                 Ok(true) => answer = read(&mut open.doc)?,
                 Err(left) => missing = Some(left),
@@ -1271,7 +1279,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         self.lend_for(file.as_deref());
         if method == "model.batch" {
             self.read_id_prefixes(index);
-            self.borrow_command_fonts(index, batch_fonts_asked(&params))?;
+            self.borrow_command_fonts(index, batch_fonts_asked(&params), Instant::now() + RESOURCES_WAIT)?;
         }
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         if BESIDE_THE_FILE.contains(&method) && open.doc.encrypted() {
@@ -1488,7 +1496,9 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         self.lend_for(Some(file));
         // What the engine measures text with while it reads the file is there before it does.
         let first = D::package_resources_to_open(name, &read.bytes);
-        self.resources.give::<D>(self.host.as_ref(), &first, RESOURCES_WAIT).map_err(|missing| missing.error("the file was not opened"))?;
+        self.resources
+            .give::<D>(self.host.as_ref(), &first, Instant::now() + RESOURCES_WAIT)
+            .map_err(|missing| missing.error("the file was not opened"))?;
         let doc = D::open_with_password(name, &read.bytes, password).map(hosted).map_err(|refusal| match refusal.without(password) {
             OpenError::PasswordRequired => RpcError::kit(ErrorReason::PasswordRequired),
             OpenError::PasswordIncorrect => RpcError::kit(ErrorReason::PasswordIncorrect),
@@ -1610,6 +1620,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     /// when the agent runs it, and has the parameters its schema states. The gate holds for what
     /// the engine dispatches while it runs ([`kition_kit::dispatch::may_run`]).
     fn run_command(&mut self, id: &str, command: &str, params: Map<String, Value>, acting: Acting<'_>) -> Result<Executed, RpcError> {
+        let started = Instant::now();
         let index = self.position(id)?;
         self.read_id_prefixes(index);
         let open = self.docs.get(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
@@ -1631,16 +1642,17 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             ));
         }
         self.lend_for(open.file.as_deref());
-        self.borrow_command_fonts(index, [(command, &params)])?;
         let run_as = self.run_as;
         let reads = gate.allowed(command, &params).is_ok_and(|spec| !spec.mutates);
         // A file written or drawn without a font it needs is a wrong one: it is made again with it.
         let writes_file = reads && writes_out(command);
+        let until = command_deadline(started, command, reads);
+        self.borrow_command_fonts(index, [(command, &params)], until)?;
         // What another read measures, it measures with the fonts the document has. It runs once: it may
         // move the selection or the playhead.
         if reads && !writes_file {
             let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
-            if let Err(missing) = self.resources.settle(self.host.as_ref(), &mut open.doc, READ_WAIT) {
+            if let Err(missing) = self.resources.settle(self.host.as_ref(), &mut open.doc, until) {
                 eprintln!("{}: {command} is answered without {missing}", self.kit.id);
             }
         }
@@ -1659,13 +1671,13 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             })
         };
         let result = if writes_file {
-            let (result, missing) = self.with_resources(index, RESOURCES_WAIT, run)?;
+            let (result, missing) = self.with_resources(index, until, run)?;
             if let Some(missing) = missing {
                 return Err(missing.error("nothing was written"));
             }
             result
         } else {
-            self.resources.run_with_background(self.host.as_ref(), &mut open.doc, run)?
+            self.resources.run_with_background(self.host.as_ref(), &mut open.doc, until, run)?
         };
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         if result["closed"] == true {
@@ -1681,6 +1693,22 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         }
         let result = self.reply(id, result)?;
         Ok(Executed { changed, result: (!result.is_null()).then_some(result) })
+    }
+
+    /// Run a step on the plan's copy with the same caller and wait as an agent command.
+    fn plan_step(&mut self, doc: &mut D, command: &str, given: Value, started: Instant) -> Result<Value, RpcError> {
+        let gate = CommandGate::new(&self.kit, doc.commands(), Role::Agent).with_id_prefixes(self.id_prefixes.as_ref());
+        let reads = gate.allowed(command, &given).is_ok_and(|spec| !spec.mutates);
+        let until = command_deadline(started, command, reads);
+        let uses = doc.command_fonts(command, &given);
+        if !uses.is_empty() {
+            if self.fonts.lend::<D>(self.host.as_ref(), &uses) {
+                doc.resources_came();
+            }
+            self.resources.settle(self.host.as_ref(), doc, until).map_err(|missing| missing.error("the document was not changed"))?;
+        }
+        let step = |doc: &mut D| execute_gated(gate.clone(), doc, self.run_as, command, given.clone(), &agent_origin(None));
+        self.resources.run_with_background(self.host.as_ref(), doc, until, step)
     }
 
     /// Runs an editor-state hook (`hook`) on document `id`, which must leave the document as it was:
@@ -2054,7 +2082,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         self.lend_for(open.file.as_deref());
         let options = options.cloned().map(Value::Object).unwrap_or(Value::Object(Map::new()));
         let write = |doc: &mut D| doc.export(&format, &options).map_err(|message| RpcError::kit_detail(ErrorReason::UnsupportedFormat, message));
-        let (bytes, missing) = self.with_resources(index, RESOURCES_WAIT, write)?;
+        let (bytes, missing) = self.with_resources(index, Instant::now() + RESOURCES_WAIT, write)?;
         if let Some(missing) = missing {
             return Err(missing.error("nothing was exported"));
         }
@@ -2147,7 +2175,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
             Ok((doc.render(0.0, 0.0, scale, width, height).map_err(RpcError::internal)?, width, height))
         };
         // A preview shows what there is; a file that did not come says so on standard error.
-        let ((rgba, width, height), missing) = self.with_resources(index, PREVIEW_WAIT, draw)?;
+        let ((rgba, width, height), missing) = self.with_resources(index, Instant::now() + PREVIEW_WAIT, draw)?;
         if let Some(missing) = missing {
             eprintln!("{}: the preview is drawn without {missing}", self.kit.id);
         }
@@ -2159,7 +2187,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         let open = self.docs.get(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         self.lend_for(open.file.as_deref());
         let read = |doc: &mut D| Ok((doc.inspect().map_err(RpcError::internal)?, doc.summary()));
-        let ((inspected, summary), missing) = self.with_resources(index, PREVIEW_WAIT, read)?;
+        let ((inspected, summary), missing) = self.with_resources(index, Instant::now() + PREVIEW_WAIT, read)?;
         if let Some(missing) = missing {
             eprintln!("{}: the description is made without {missing}", self.kit.id);
         }
@@ -2177,8 +2205,9 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
         self.lend_for(open.file.as_deref());
         // It checks what the document looks and sounds like, so with the files both need.
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
-        let silent = self.resources.settle_background(self.host.as_ref(), &mut open.doc, PREVIEW_WAIT).err();
-        let (mut found, missing) = self.with_resources(index, PREVIEW_WAIT, |doc| Ok(doc.check()))?;
+        let until = Instant::now() + PREVIEW_WAIT;
+        let silent = self.resources.settle_background(self.host.as_ref(), &mut open.doc, until).err();
+        let (mut found, missing) = self.with_resources(index, until, |doc| Ok(doc.check()))?;
         for missing in [silent, missing].into_iter().flatten() {
             eprintln!("{}: the document is checked without {missing}", self.kit.id);
         }
@@ -2253,6 +2282,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
     }
 
     fn context_plan(&mut self, id: &str, params: &Map<String, Value>) -> Result<Value, RpcError> {
+        let started = Instant::now();
         let index = self.position(id)?;
         match params.get("action").and_then(Value::as_str) {
             Some(action @ ("begin" | "advance")) => {
@@ -2367,23 +2397,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     }
                     // The step runs as `command.execute` runs it for the agent, and fails as it
                     // would: its own error, which names the step (`data.step`).
-                    let gate = CommandGate::new(&self.kit, plan.doc.commands(), Role::Agent).with_id_prefixes(self.id_prefixes.as_ref());
-                    let uses = plan.doc.command_fonts(command, &given);
-                    if !uses.is_empty() {
-                        if self.fonts.lend::<D>(self.host.as_ref(), &uses) {
-                            plan.doc.resources_came();
-                        }
-                        self.resources
-                            .settle(self.host.as_ref(), &mut plan.doc, RESOURCES_WAIT)
-                            .map_err(|missing| missing.error("the document was not changed").at_step(first_step + at))?;
-                    }
-                    // The step runs for whom the run does (`command.execute` with origin `agent`): a
-                    // write that checks its caller (a comment's author) plans as it will run.
-                    let step = |doc: &mut D| execute_gated(gate.clone(), doc, self.run_as, command, given.clone(), &agent_origin(None));
-                    let result = self
-                        .resources
-                        .run_with_background(self.host.as_ref(), &mut plan.doc, step)
-                        .map_err(|error| error.at_step(first_step + at))?;
+                    let result = self.plan_step(&mut plan.doc, command, given, started).map_err(|error| error.at_step(first_step + at))?;
                     // Closing can destroy the KDM state and editor state. There is no next
                     // premise to read, and the consumed scratch plan is released here.
                     if result["closed"] == true {

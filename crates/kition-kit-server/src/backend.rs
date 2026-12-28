@@ -5,10 +5,12 @@
 //! [`Host`], the host's `storage.*` services (protocol section 5.1).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 
 use crate::identity::FileIdentity;
+use crate::protocol::launch::REQUEST_TIMEOUT;
 use crate::protocol::methods::{self, HostServiceMethod};
 use crate::protocol::{
     Appearance, ErrorReason, FILE_CHUNK, FileStat, FilesReadParams, FilesWriteParams, InstantiateFormatParams, InstantiatedFormat, Origin, RpcError,
@@ -19,6 +21,13 @@ use crate::template::TemplateFormat;
 /// Sends one request to the host and waits for its answer, from a backend's worker thread.
 pub trait HostCall: Send + Sync {
     fn call(&self, method: &str, params: Value) -> Result<Value, RpcError>;
+
+    /// [`HostCall::call`] that waits for the answer no longer than `within`, where the host is one that
+    /// is waited for.
+    fn call_within(&self, method: &str, params: Value, within: Duration) -> Result<Value, RpcError> {
+        let _ = within;
+        self.call(method, params)
+    }
 }
 
 /// The host as a backend reaches it: the services it said it serves (`hostServices`) and its
@@ -48,8 +57,13 @@ impl Host {
 
     /// A typed request to the host.
     pub fn request<M: HostServiceMethod>(&self, params: &M::Params) -> Result<M::Result, RpcError> {
+        self.request_within::<M>(params, REQUEST_TIMEOUT)
+    }
+
+    /// [`Host::request`] that waits for the answer no longer than `within`.
+    pub fn request_within<M: HostServiceMethod>(&self, params: &M::Params, within: Duration) -> Result<M::Result, RpcError> {
         let params = serde_json::to_value(params).map_err(|error| RpcError::internal(error.to_string()))?;
-        let answer = self.link.call(M::NAME, params)?;
+        let answer = self.link.call_within(M::NAME, params, within)?;
         serde_json::from_value(answer)
             .map_err(|error| RpcError::kit_detail(ErrorReason::IoError, format!("the host's answer to {}: {error}", M::NAME)))
     }

@@ -13,10 +13,12 @@ use kition_kit_server::protocol::{HOST_SERVICE_RESOURCES, ResourceStatus, Resour
 use kition_kit_server::{ErrorReason, Host, RpcError};
 use kition_resources::{Folder, Lock};
 
-use crate::{FONT_ROUNDS, RESOURCES_WAIT};
+use crate::FONT_ROUNDS;
 
 /// How long to wait before the host is asked again about a file on its way.
 const AGAIN: Duration = Duration::from_millis(100);
+/// How long the host still has to answer when the call's time is over: it may have the file by now.
+const LATE: Duration = Duration::from_secs(1);
 
 /// The files the kit brings, and where they are on this machine.
 #[derive(Default)]
@@ -82,20 +84,20 @@ impl PackageFiles {
 
     /// Gives the engine what `document` needs to be drawn until it asks for nothing more. Answers
     /// whether anything came.
-    pub(crate) fn settle<D: KitDocument>(&self, host: Option<&Host>, document: &mut D, limit: Duration) -> Result<bool, Missing> {
-        self.settle_those(host, document, limit, D::package_resources)
+    pub(crate) fn settle<D: KitDocument>(&self, host: Option<&Host>, document: &mut D, until: Instant) -> Result<bool, Missing> {
+        self.settle_those(host, document, until, D::package_resources)
     }
 
     /// The same with what nothing it draws depends on, such as the recordings a song plays.
-    pub(crate) fn settle_background<D: KitDocument>(&self, host: Option<&Host>, document: &mut D, limit: Duration) -> Result<bool, Missing> {
-        self.settle_those(host, document, limit, D::background_resources)
+    pub(crate) fn settle_background<D: KitDocument>(&self, host: Option<&Host>, document: &mut D, until: Instant) -> Result<bool, Missing> {
+        self.settle_those(host, document, until, D::background_resources)
     }
 
     fn settle_those<D: KitDocument>(
         &self,
         host: Option<&Host>,
         document: &mut D,
-        limit: Duration,
+        until: Instant,
         needed: impl Fn(&D) -> Vec<String>,
     ) -> Result<bool, Missing> {
         let mut came = false;
@@ -105,7 +107,7 @@ impl PackageFiles {
                 if paths.is_empty() {
                     break;
                 }
-                let gave = self.give::<D>(host, &paths, limit);
+                let gave = self.give::<D>(host, &paths, until);
                 if !matches!(gave, Ok(false)) {
                     document.resources_came();
                 }
@@ -121,23 +123,24 @@ impl PackageFiles {
         &self,
         host: Option<&Host>,
         document: &mut D,
+        until: Instant,
         mut run: impl FnMut(&mut D) -> Result<T, RpcError>,
     ) -> Result<T, RpcError> {
         let refused = match run(document) {
             Err(error) if wants_files(&error) => error,
             answer => return answer,
         };
-        match self.settle_background(host, document, RESOURCES_WAIT) {
+        match self.settle_background(host, document, until) {
             Ok(true) => run(document),
             Ok(false) => Err(refused),
             Err(missing) => Err(missing.error("the document was not changed")),
         }
     }
 
-    /// Gives the engine the files at `paths`, waiting `limit` at most for those on their way. The
+    /// Gives the engine the files at `paths`, waiting until the call's deadline for those on their way. The
     /// engine gets those there are, also when some are missing; it is never told that one does not
     /// exist, so it asks again. Answers whether it took any.
-    pub(crate) fn give<D: KitDocument>(&self, host: Option<&Host>, paths: &[String], limit: Duration) -> Result<bool, Missing> {
+    pub(crate) fn give<D: KitDocument>(&self, host: Option<&Host>, paths: &[String], until: Instant) -> Result<bool, Missing> {
         if !self.any() || paths.is_empty() {
             return Ok(false);
         }
@@ -149,14 +152,15 @@ impl PackageFiles {
                 None => left.push(path.clone()),
             }
         }
-        let until = Instant::now() + limit;
         let mut missing = Vec::new();
         while !left.is_empty() {
             let Some(host) = host.filter(|host| host.serves(HOST_SERVICE_RESOURCES)) else {
                 missing.extend(left.drain(..).map(|path| (path, "no host gets it".to_owned())));
                 break;
             };
-            let files = match host.request::<ResourcesFetch>(&ResourcesFetchParams { paths: left.clone() }) {
+            // Late, the host still hears what is wanted, and has a moment to say that it is here.
+            let within = LATE.max(until.saturating_duration_since(Instant::now()));
+            let files = match host.request_within::<ResourcesFetch>(&ResourcesFetchParams { paths: left.clone() }, within) {
                 Ok(answer) => answer.files,
                 Err(error) => {
                     missing.extend(left.drain(..).map(|path| (path, error.message.clone())));
@@ -164,21 +168,22 @@ impl PackageFiles {
                 }
             };
             left.clear();
-            let late = Instant::now() >= until;
             for file in files {
                 match file.status {
                     ResourceStatus::Here => match self.read(&file.path) {
                         Some(bytes) => took |= D::add_package_resource(&file.path, bytes),
                         None => missing.push((file.path, "the file on this machine is not the right one".to_owned())),
                     },
-                    ResourceStatus::Coming if late => missing.push((file.path, "still being downloaded".to_owned())),
                     ResourceStatus::Coming => left.push(file.path),
                     ResourceStatus::Unavailable => missing.push((file.path, file.detail.unwrap_or_default())),
                     ResourceStatus::Unlisted => missing.push((file.path, "the kit does not list it".to_owned())),
                 }
             }
             if !left.is_empty() {
-                std::thread::sleep(AGAIN);
+                std::thread::sleep(AGAIN.min(until.saturating_duration_since(Instant::now())));
+                if Instant::now() >= until {
+                    missing.extend(left.drain(..).map(|path| (path, "still being downloaded".to_owned())));
+                }
             }
         }
         if missing.is_empty() { Ok(took) } else { Err(Missing(missing)) }

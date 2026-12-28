@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-catalogue-parameter-diagnostics
+feature: sdk.docs.integration
+intent: >-
+  A parameter declaration with mismatched brackets stops generation and names the file,
+  line, column and reason for each problem.
+layer: gate
+source: { kind: synthetic, from: tools/docs-gen/docs-gen.test.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/docs-gen/docs-gen.test.mjs, -t, "shows where each parameter declaration failed"] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

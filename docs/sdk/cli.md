@@ -180,8 +180,8 @@ or not, for a host that shows the download itself:
 `<kit> editor` for its editor package; the last line of a download has `done` equal to `total`). `kit upgrade <kit>`
 unpins the kit, installs its newest version, and removes the older ones; when the newer program or
 its editor does not come, or the index lists no editor for it and the kit has one here, the version
-in use stays as it is, with both. `kit remove` takes
-several kits, as `install` does. `<kit>` is the short name (`note`) or the kit id (`kit.note`).
+in use stays as it is, with both. `kit remove` takes several kits, as `install` does. It removes all
+versions, the editors and the version pin of each kit. `<kit>` is the short name (`note`) or the kit id (`kit.note`).
 
 `kit info <kit>` states what one kit is here and in the index:
 

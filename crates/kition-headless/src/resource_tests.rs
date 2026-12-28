@@ -224,6 +224,34 @@ fn a_command_that_measures_text_waits_for_its_file() {
     assert_eq!((engine().0, *shop.asked.lock().unwrap()), (true, 4));
 }
 
+/// A host that does not answer, and how long it was waited for.
+struct Silent(Mutex<Vec<std::time::Duration>>);
+
+impl HostCall for Silent {
+    fn call(&self, method: &str, _params: Value) -> Result<Value, RpcError> {
+        panic!("{method} waits without an end")
+    }
+    fn call_within(&self, _method: &str, _params: Value, within: std::time::Duration) -> Result<Value, RpcError> {
+        self.0.lock().unwrap().push(within);
+        Err(RpcError::internal("the host did not answer"))
+    }
+}
+
+#[test]
+fn a_host_that_does_not_answer_is_waited_for_no_longer_than_the_call() {
+    let root = scratch("resource-silent");
+    let files = PackageFiles::of(Some(lock()), &root.join("package"), None);
+    let silent = Arc::new(Silent(Mutex::default()));
+    let host = Host::new(vec!["resources".into()], Arc::clone(&silent) as Arc<dyn HostCall>);
+    let now = Instant::now();
+    for until in [now + READ_WAIT, now] {
+        assert!(files.give::<Lettered>(Some(&host), &[SONG.to_owned()], until).is_err());
+    }
+    let second = std::time::Duration::from_secs(1);
+    let waits = silent.0.lock().unwrap();
+    assert!(matches!(waits[..], [first, last] if first > second && first <= READ_WAIT && last <= second), "{waits:?}");
+}
+
 #[test]
 fn it_is_refused_when_the_file_cannot_be_had_and_runs_once_it_can() {
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -259,6 +287,53 @@ fn a_document_opens_and_a_preview_is_drawn_with_what_there_is() {
     *shop.late.lock().unwrap() = Some(1);
     let drawn = kit.screenshot(&id, &shot).unwrap();
     assert_eq!((*engine(), drawn.width, drawn.height), ((true, 1), 2, 2), "drawn once, with the file, and in the size it gives");
+}
+
+#[test]
+fn a_read_keeps_its_wait_for_a_background_file() {
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut kit, shop, id) = opened("resource-read-limit", "sung.grid", Some(1));
+    let index = kit.position(&id.unwrap()).unwrap();
+    let read = |doc: &mut Lettered| doc.execute("grid.exportPgm", json!({})).map_err(command_error);
+    let error = kit.with_resources(index, Instant::now(), read).unwrap_err();
+    assert!(detail(&error).contains("still being downloaded"));
+    assert_eq!(*shop.asked.lock().unwrap(), 1);
+    kit.with_resources(index, Instant::now() + READ_WAIT, read).unwrap();
+    assert!(*heard());
+}
+
+#[test]
+fn a_read_shares_one_deadline_across_files() {
+    let _lent = crate::test_support::lent_turn();
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut kit, shop, id) = opened("resource-deadline", "sung chinese.grid", Some(usize::MAX));
+    let index = kit.position(&id.unwrap()).unwrap();
+    let until = Instant::now() + std::time::Duration::from_millis(250);
+    let read = |doc: &mut Lettered| {
+        // The font used up the wait. The tune would arrive on a second request.
+        *shop.late.lock().unwrap() = Some(1);
+        doc.execute("grid.exportPgm", json!({})).map_err(command_error)
+    };
+    let error = kit.with_resources(index, until, read).unwrap_err();
+    assert!(detail(&error).contains(TUNE) && detail(&error).contains("still being downloaded"));
+    assert!(!*heard());
+    assert_eq!(*shop.late.lock().unwrap(), Some(0));
+}
+
+#[test]
+fn a_planned_read_keeps_the_short_wait() {
+    let _lent = crate::test_support::lent_turn();
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut kit, shop, id) = opened("resource-plan", "sung.grid", Some(1));
+    id.unwrap();
+    let mut doc = Lettered::open("sung.grid", &kit.docs[0].doc.save(None).unwrap()).unwrap();
+    let started = Instant::now() - READ_WAIT;
+    let error = kit.plan_step(&mut doc, "grid.exportPgm", json!({}), started).unwrap_err();
+    assert!(detail(&error).contains(TUNE) && detail(&error).contains("still being downloaded"));
+    assert_eq!(*shop.asked.lock().unwrap(), 1);
+    *shop.late.lock().unwrap() = Some(1);
+    kit.plan_step(&mut doc, "grid.set", json!({"x": 0, "y": 0, "grey": INK}), started).unwrap();
+    assert!(engine().0);
 }
 
 #[test]

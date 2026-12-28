@@ -115,7 +115,7 @@ const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-test
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))))
 
 /** The editor on `file`, with a KDM state stored beside it when `stored`. */
-async function editorOn(file: string, stored = false) {
+async function editorOn(file: string, stored = false, viewState?: () => { state: { page: number } }) {
   const reply = window.postMessage.bind(window)
   vi.stubGlobal('Worker', LocalWorker)
   vi.spyOn(window, 'postMessage').mockImplementation(((data: { id?: unknown; ok?: unknown }, ...rest: never[]) => {
@@ -165,7 +165,7 @@ async function editorOn(file: string, stored = false) {
   const host = await connection
   const current = {} as { session: ReturnType<typeof useKitSession<unknown>> }
   function Kit() {
-    current.session = useKitSession(host, manifest, (info) => info.inspected)
+    current.session = useKitSession(host, manifest, (info) => info.inspected, { viewState })
     return <KitEditorProvider editor={useKitEditorState(current.session, host, strings, 'k')}>{null}</KitEditorProvider>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
@@ -187,6 +187,20 @@ async function give(password: string) {
 }
 
 describe('an encrypted file in the editor', () => {
+  it('keeps the view only while the saved file opens without a password', async () => {
+    const view = vi.fn(() => ({ state: { page: 3 } }))
+    const { host, session } = await editorOn('plain text', false, view)
+    const write = vi.fn(async () => undefined)
+    host.files.viewState = { read: async () => ({ state: null }), write }
+    for (const command of ['text.insert', 'file.protect', 'text.insert']) {
+      await act(async () => void (await session().run(command)))
+      await act(async () => void (await session().save()))
+      expect(view).toHaveBeenCalledTimes(1)
+      expect(write).toHaveBeenCalledTimes(1)
+    }
+    expect(write).toHaveBeenCalledWith('a.note', { state: { page: 3 } })
+  })
+
   it('asks for its password, asks again for a wrong one, and opens with the right one', async () => {
     const log = [vi.spyOn(console, 'warn'), vi.spyOn(console, 'error'), vi.spyOn(console, 'log')]
     const { answer, disk, host, told, session } = await editorOn(`LOCKED ${SECRET}\nsecret text`, true)

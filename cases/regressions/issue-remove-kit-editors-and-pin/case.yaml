@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-remove-kit-editors-and-pin
+feature: sdk.cli.kit-commands
+intent: >-
+  The help for removing a kit and the message after removal both say that its editors
+  and version pin go with the programs.
+layer: gate
+source: { kind: synthetic, from: crates/kition-cli/tests/kits.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: kits, filter: removal_names_the_editors_and_version_pin }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

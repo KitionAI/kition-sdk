@@ -114,7 +114,13 @@ function lintOf(params) {
 export function parseCatalogue(text, kit) {
   if (!/^[a-z][a-z0-9-]*$/.test(kit)) throw new Error('invalid kit name')
   const source = ts.createSourceFile(`${kit}.ts`, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-  if (source.parseDiagnostics.length) throw new Error(`${kit}: invalid TypeScript catalogue`)
+  if (source.parseDiagnostics.length) {
+    const problems = source.parseDiagnostics.map(({ start, messageText }) => {
+      const { line, character } = source.getLineAndCharacterOfPosition(start ?? 0)
+      return `${source.fileName}:${line + 1}:${character + 1} ${ts.flattenDiagnosticMessageText(messageText, '\n')}`
+    })
+    throw new Error(`${kit}: invalid TypeScript catalogue\n${problems.join('\n')}`)
+  }
   const interfaces = source.statements.filter((node) => ts.isInterfaceDeclaration(node) && node.name.text.endsWith('Commands') && node.heritageClauses?.some((clause) => clause.types.some((type) => textOf(type.expression, source) === 'CommandMap')))
   if (interfaces.length !== 1) throw new Error(`${kit}: expected one Commands extends CommandMap interface`)
   const seen = new Set()

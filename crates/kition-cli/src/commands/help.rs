@@ -12,7 +12,7 @@ kits:
   kition kit list [--json]                 the kits in the index and those installed
   kition kit install <kit>[@<version>]...  install kits; --all installs every kit for here
   kition kit upgrade [<kit>]               move a kit, or every kit not pinned, to its newest
-  kition kit remove <kit>...               remove every version of kits
+  kition kit remove <kit>...               remove all versions, editors and version pins
   kition kit info <kit> [--json]           a kit's versions, files, protocol and agent tools
   kition kit add <path>                    put a kit built or copied here into the store
   kition kit pack <kit> [--out <folder>]   write the kit in use as an archive for kit add
@@ -56,7 +56,7 @@ usage: kition kit <command> [options]
   install --all                 install every kit in the index that this machine can run
   upgrade [<kit>]               move a kit, or every kit not pinned, to the newest version, and
                                 remove the older ones; Kition Desktop upgrades those it uses
-  remove <kit>...               remove every version of kits
+  remove <kit>...               remove all versions, editors and version pins
   info <kit> [--json]           a kit's versions, files, folder, protocol and agent tools
   add <path>                    put a kit built or copied here into the store
   pack <kit> [--out <folder>]   write the version in use as an archive that kit add takes
@@ -115,8 +115,8 @@ at its version, and are upgraded with Kition Desktop; with --index they go by th
 const KIT_REMOVE: &str = "\
 usage: kition kit remove <kit>...
 
-Removes every version of each kit named. One that a running program uses is not removed. A kit that
-fails does not stop the others; the exit status is 1 when any failed.
+Removes every version of each kit named, including its editors and version pin.
+A kit in use stays. A failure leaves the other removals to run and sets the exit status to 1.
 ";
 
 const KIT_INFO: &str = "\

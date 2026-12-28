@@ -1025,7 +1025,8 @@ without acquiring one. For agent steps, `useKitSession`'s `agentLeaseScope`
 option names each step's scope (a kit asks its engine, for example a
 `leaseScope` extra declared in `kit.json`), and the session takes and
 releases it, refuses held ones, and refuses a step that edits without a lease
-of its own while another session holds the whole document (`*`). For the
+of its own while another session holds the whole document (`*`). When
+`agentLeaseScope` throws, a step that edits holds `*`. For the
 object operations of an agent's batch, `agentObjectScopes(op, engine)` names the
 scopes: every object the operation changes, creates in, moves, or deletes with
 what is under it. Without the option, and when it answers `null` or no scope or
@@ -1846,7 +1847,7 @@ camera path).
 - `@kition/sdk/host`'s `mountKit` routes these to the handler `viewState` (`read`, `write`) and
   checks the value and its size; `@kition/sdk/editor` offers `readViewState` (`null` without the
   capability or on any failure) and `writeViewState` (does nothing without it, never throws), and
-  `useKitDocument`'s `viewState` option writes the value after each save.
+  `useKitDocument`'s `viewState` option writes the value after each save of an unencrypted file.
 - `@kition/sdk/dev-host` serves it for a kit's flow tests (`viewState: true` or `?view-state=1`):
   one value per workspace path, in memory for the page load, apart from the KDM state; it survives
   `devHost.reload()` and `devHost.open()`, and `devHost.history.viewState(path)` answers it.

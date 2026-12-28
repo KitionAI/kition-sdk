@@ -171,6 +171,26 @@ describe('times at the open editor’s agent boundary (as kition-kits tools::tim
       .toEqual([{ id: 'clip:1', type: 'Clip', fields: { start: 1.5, name: 'A', props: { frameHold: 1 } } }, { id: 'track:1', type: 'Track', fields: { name: 'V1' } }])
   })
 
+  it('converts a set through a path and an entry of a map', () => {
+    const fields = timedFields({
+      types: {
+        Clip: { fields: { range: { kind: 'json', type: 'kdm.TimeRange' }, cues: { kind: 'map', entries: { '*': { kind: 'integer', unit: 'tick' } } }, scale: { kind: 'json', members: { x: { kind: 'number' } } } } },
+        Sequence: { fields: { clips: { kind: 'list', of: 'Clip' }, main: { kind: 'ref', of: 'Clip' }, scale: { kind: 'json' } } },
+        Word: { fields: { range: { kind: 'json' } } },
+      },
+    })
+    const value = (op: Record<string, unknown>, type?: string) => opInTicks(op, fields, () => null, type).value
+    expect(value({ op: 'set', target: 'clip:1', field: 'range.duration', value: 2 }, 'Clip')).toBe(2 * SECOND)
+    expect(value({ op: 'set', target: 'word:1', field: 'range.duration', value: 2 }, 'Word')).toBe(2)
+    expect(value({ op: 'set', target: 'sequence:1', field: 'clips/0/range/start', value: 0.5 }, 'Sequence')).toBe(SECOND / 2)
+    expect(value({ op: 'set', target: 'sequence:1', field: 'main.range.start', value: 1 }, 'Sequence')).toBe(SECOND)
+    expect(value({ op: 'map.set', target: 'clip:1', field: 'cues', key: 'in.out', value: 1.5 })).toBe(1.5 * SECOND)
+    expect(value({ op: 'set', target: 'clip:1', field: 'cues.end', value: 3 })).toBe(3 * SECOND)
+    expect(value({ op: 'set', target: 'clip:1', field: 'cues.intro/outro', value: 3 })).toBe(3 * SECOND)
+    expect(value({ op: 'set', target: 'clip:1', field: 'scale.x', value: 2 }, 'Clip')).toBe(2)
+    expect(() => value({ op: 'set', target: 'gone:1', field: 'range.duration', value: 2 })).toThrow('is not known here')
+  })
+
   it('converts a time that is one of several kinds of a value, told by its tag or by its member', () => {
     const fields = timedFields({
       types: { Node: { fields: { keys: { kind: 'json', items: { type: 'Key' } }, span: { kind: 'json', type: 'Span' }, data: { kind: 'json', type: 'Data' } } } },

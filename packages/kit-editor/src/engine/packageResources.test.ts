@@ -287,6 +287,22 @@ describe('a worker with an engine that asks for files of its package', () => {
       return () => arrive()
     }
 
+    it('checks Undo after the first change gets its font', async () => {
+      await opened('kit.packagedFirstUndo', 'Report ')
+      const arrive = slowly()
+      const placed = place('中', { measured: true })
+      const disabled = ask({ method: 'disabledCommands' })
+      expect(await written()).toBe('Report ')
+      arrive()
+      expect((await placed).ok).toBe(true)
+      const answer = await disabled
+      expect(answer).toMatchObject({ ok: true, value: [] })
+      expect(await written()).toBe('Report 中')
+      expect((await ask({ method: 'execute', command: 'edit.undo', params: {} })).ok).toBe(true)
+      expect(await written()).toBe('Report ')
+      expect(await ask({ method: 'disabledCommands' })).toMatchObject({ value: ['edit.undo'] })
+    })
+
     it('comes after it: a file placed with a text to measure, then what is typed', async () => {
       const { files } = await opened('kit.packagedTurns', 'Report ')
       const arrive = slowly()

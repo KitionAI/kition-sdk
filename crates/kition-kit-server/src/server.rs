@@ -10,6 +10,7 @@ use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::io::BufReader;
@@ -113,6 +114,10 @@ struct HostLink {
 
 impl HostCall for HostLink {
     fn call(&self, method: &str, params: Value) -> Result<Value, RpcError> {
+        self.call_within(method, params, REQUEST_TIMEOUT)
+    }
+
+    fn call_within(&self, method: &str, params: Value, within: Duration) -> Result<Value, RpcError> {
         let (tx, rx) = std::sync::mpsc::channel();
         let id = {
             let mut requests = host_requests(&self.requests);
@@ -125,7 +130,7 @@ impl HostCall for HostLink {
             send(&out, Request { id: RequestId::Number(id), method: method.to_owned(), params: Some(params) }.to_value());
             id
         };
-        match rx.recv_timeout(REQUEST_TIMEOUT) {
+        match rx.recv_timeout(within.min(REQUEST_TIMEOUT)) {
             Ok(outcome) => outcome,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 host_requests(&self.requests).pending.remove(&id);

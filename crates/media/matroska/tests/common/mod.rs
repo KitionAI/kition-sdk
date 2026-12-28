@@ -18,11 +18,18 @@ pub fn fixture_dir() -> PathBuf {
 const V: &[&str] = &["-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25"];
 const A: &[&str] = &["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"];
 
+/// Tests make their fixtures at the same time, so a file one of them reads is never written in place.
 fn write_subs(dir: &Path) {
+    let write = |name: &str, text: &str| {
+        let out = dir.join(name);
+        let tmp = kition_media_testkit::temp_path(&out);
+        std::fs::write(&tmp, text).unwrap();
+        std::fs::rename(&tmp, &out).unwrap();
+    };
     let srt = "1\n00:00:00,200 --> 00:00:00,900\nHello\n\n2\n00:00:01,000 --> 00:00:01,500\nWorld <i>two</i>\n\n";
-    std::fs::write(dir.join("in.srt"), srt).unwrap();
+    write("in.srt", srt);
     let vtt = "WEBVTT\n\n00:00:00.200 --> 00:00:00.900\nHello\n\n00:00:01.000 --> 00:00:01.500\nWorld\n\n";
-    std::fs::write(dir.join("in.vtt"), vtt).unwrap();
+    write("in.vtt", vtt);
 }
 
 /// Every fixture `spec`/`fixture` knows.

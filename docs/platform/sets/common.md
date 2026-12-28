@@ -227,6 +227,8 @@ shared editor without reading its source:
   dialog open with its values. Export results are not reported in a status
   bar or inline.
   For one file, the notice uses the name the host actually wrote.
+  What the kit's answer says the file does not hold (`warnings`, [agent set](agent.md) A30) is in
+  the notice too.
   When the person chose a folder, the notice names the folder and Show reveals it.
   For a fallback `host/write`, success requires the host to return the path it wrote.
   An empty or missing path gives the shared reason “The host did not write {path}.”
@@ -756,18 +758,9 @@ lists the same kits: a kit leaves both when its package has the one form.
 
 | Rule | Where | What it does instead |
 | --- | --- | --- |
-| CM-C2a | Board, CAD, HTML, Note, Scene | `comment.move` and `comment.delete` are kept for a person. |
-| CM-C2a | Table, Vector | All seven commands are kept for a person. |
-| CM-C2a | Photo | `comment.move` and `comment.delete` are kept for a person. `comment.add`, `comment.reply` and `comment.edit` take no `mentions` (CM-C13). The writes do not say what they answer. |
-| CM-C2a | Design | `comment.move` and `comment.delete` are kept for a person, and deleting a thread's first comment deletes the thread. `comment.list` has four filters more (`frame`, `filter`, `sort`, `query`), lists the current page alone without `page`, and takes `author` as who asks. `comment.edit` takes a `name`. The writes do not say what they answer, and the empty answer is `{ "ok": true }`. |
-| CM-C2a | Layout | `comment.move` and `comment.delete` are kept for a person. `comment.list` has no filter. `comment.edit` takes the thread as `id` beside `comment`. The writes answer `{ thread, comment }` and `{ thread, resolved }`, and do not say so. |
-| CM-C2a | Film | `comment.move` and `comment.delete` are kept for a person. `comment.edit` takes the thread as `id` beside `comment`. The writes answer in forms of their own, and do not say so. A time is an anchor's `point.x`, not `time`. |
-| CM-C2a | Motion | `comment.edit` and `comment.delete` take the thread as `id` beside `comment`. No parameter is marked required. The writes answer in forms of their own, and do not say so. |
-| CM-C2a | Doc | `comment.list` answers a bare list. Without `anchor` or `id` a command takes the selection. `comment.edit` and `comment.delete` take the thread as `id` beside `comment`, and `comment.delete` an `all`; deleting a thread's first comment deletes the thread. The writes answer in forms of their own, and do not say so. |
-| CM-C2a | Sheet | `comment.list` answers a bare list. A thread is named by its `cell` too, and `comment.delete` takes a `range`; without either a command takes the selection. Deleting a thread's first comment deletes the thread, and `comment.add` on a cell that has a thread answers in that thread. The writes do not say what they answer. |
-| CM-C2a | Slide | `comment.list` answers a bare list. `comment.add` without `anchor` takes the selected shape, else the current slide. `comment.edit` and `comment.delete` take the thread as `id` beside `comment`, and `comment.delete` an `all`. The writes answer in forms of their own, and do not say so. |
+| CM-C2a | Slide | `comment.delete` does not mark `id` as required. |
 | CM-C2a | PDF | `comment.add` and `comment.edit` make and restyle markup too, so `anchor` and `body` are not required. `comment.edit` and `comment.reply` take a `comment` beside the thread's `id`, and `comment.delete` a list of `ids`; deleting a thread's first comment deletes the thread. `comment.list` answers a `count` too, `comment.edit` and `comment.move` what they changed, `comment.delete` its steps. `comment.resolve` takes an `author` and a `name`. PDF stays here until markup has a command of its own. |
 | CM-C5 | Every kit | An agent's comment has the bare id of its person as author when that id has no `person:` before it; Film, Layout and Motion write every id so, and Sheet the agent's name alone. |
 | CM-C12 | Doc, Sheet, Slide | An agent may change the text of another author's comment. |
 | CM-C12 | PDF | A step the page runs for a person (`editor.commands.run`) changes the comments of a file whose author has the person's name. |
-| CM-C4 | Design, PDF, Sheet, Slide | A thread whose place is gone is not listed with `orphaned: true`. |
+| CM-C4 | PDF | A thread whose place is gone is not listed with `orphaned: true`. |

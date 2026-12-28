@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-export-warnings-unseen
+feature: sdk.editor.export
+intent: >-
+  What an exported file does not hold (`warnings` of `file.export`'s answer, or of one of its outputs)
+  is in the notice of the export, the first three of them, each after its file's name when there are
+  several files. An agent was told; the person who exported from the dialog was not.
+layer: gate
+source:
+  kind: synthetic
+  from: "an export that answers warnings"
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useExport.test.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-27"
+timeout_s: 120

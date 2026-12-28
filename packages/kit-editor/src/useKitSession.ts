@@ -15,7 +15,7 @@ import type { KitCommand, KitModuleManifest } from './engine/kitModule'
 import { isFileChangedError, useKitDocument, type KitDocumentOptions, type KitRunOptions } from './engine/useKitDocument'
 import type { RasterRect } from './engine/rasterViewport'
 import { agentCommands, notAllowed, refusedStep, uiState } from './uiConfig'
-import { READ_ONLY_REASON, commentCommands, commenterHistory, isReadOnlyError, refusedReadOnly } from './engine/readOnly'
+import { READ_ONLY_REASON, commentCommands, commenterHistory, editsDocument, isReadOnlyError, refusedReadOnly } from './engine/readOnly'
 import { KitModelError, type ModelErrorData } from './engine/kitModel'
 import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, REVISION_REASON, UNSUPPORTED_REASON } from './engine/refusal'
 import { KitDraft, previewPng } from './engine/kitDraft'
@@ -273,7 +273,8 @@ export type KitSessionOptions = {
    * person sees a notice; with a kit that asks, a step that edits without a lease of its own is
    * refused the same way while another session holds the whole document (`*`). Not asked when
    * the host serves no leases (nobody to coordinate with) or for the agent's draft, which is
-   * never shared until the person merges it. An error asking counts as no lease.
+   * never shared until the person merges it. An error asking counts as the whole document (`*`)
+   * for a step that edits, and as none for one that does not.
    */
   agentLeaseScope?: (command: string, params: Record<string, unknown>, engine: KitEngine) => string | null | Promise<string | null>
   /**
@@ -302,7 +303,7 @@ export type KitSessionOptions = {
    * (`KitDocumentOptions.followFile`); without it, or when it answers `false`, the document reopens.
    */
   followFile?: KitDocumentOptions['followFile']
-  /** The person's view state kept with the host after each save (`KitDocumentOptions.viewState`, capability `view-state`). */
+  /** The person's view state kept with the host after each unencrypted save (`KitDocumentOptions.viewState`, capability `view-state`). */
   viewState?: KitDocumentOptions['viewState']
   /**
    * While an engine tool's gesture runs (a drag's moves), the engine's `inspect()` is not read
@@ -1091,12 +1092,18 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       }
       return planned
     }
-    /** The lease the kit says an agent's command needs (`agentLeaseScope`); empty when none. */
+    /** Whether the command edits, as far as the engine tells. */
+    const mayEdit = (command: string) => menus.current.commands?.get(command)?.mutates ?? true
+    /**
+     * The lease the kit says an agent's command needs (`agentLeaseScope`); empty when none. When the kit
+     * fails to say, an edit needs the whole document: more than it changes, never less. What a read-only
+     * document runs (a zoom, a read of the file's properties) needs none, whatever the command's flag.
+     */
     const agentScope = async (open: KitEngine, command: string, params: Record<string, unknown>): Promise<string> => {
       try {
         return (await latestOptions.current.agentLeaseScope?.(command, params, open)) || ''
       } catch {
-        return ''
+        return editsDocument({ id: command, mutates: mayEdit(command) }, params) ? '*' : ''
       }
     }
     /** The leases an object operation of a batch needs (`agentObjectScopes`): the whole document unless the kit names them. */
@@ -1148,7 +1155,8 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const leases = latestOptions.current.agentLeaseScope ? kitLeases(host) : null
       if (!leases?.available) return step()
       const scope = await agentScope(open, command, params)
-      const mutates = menus.current.commands?.get(command)?.mutates ?? true
+      // What a read-only document runs is no edit here either, whatever the command's flag.
+      const mutates = mayEdit(command) && editsDocument({ id: command, mutates: true }, params)
       const ttl = latestOptions.current.agentLeaseTtl
       const comment = declaredComments.has(command) || commenterHistory(command, comments) !== null
       return withAgentLease(leases, scope, mutates, comment ? { permission: 'comment', ttl } : ttl, step, (held, holder) => {

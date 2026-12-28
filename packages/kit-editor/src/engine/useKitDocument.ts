@@ -213,7 +213,7 @@ export type KitDocumentOptions = {
    */
   followFile?: (engine: KitEngine, stamp: string) => boolean | Promise<boolean>
   /**
-   * The person's view state to keep with the host after each save (Kit UI protocol section 7n,
+   * The person's view state to keep with the host after each unencrypted save (Kit UI protocol section 7n,
    * capability `view-state`): never in the file or the KDM state. A failed write never fails the
    * save; without the capability nothing is written. Read it back with `readViewState`.
    */
@@ -981,7 +981,7 @@ export function useKitDocument<T>(host: KitHost, manifest: KitModuleManifest, pa
       // The document data refused because it changed elsewhere: the conflict this raises stays
       // after the file is written, so the person chooses (reload, or keep theirs and commit again).
       let dataRefused = false
-      const view = viewStateRef.current?.()
+      const view = saved.encrypted ? undefined : viewStateRef.current?.()
       const left = await writeWithKdmState(host, path, bytes, kdmState && !partRead.current ? withoutUnreadPart(kdmState) : kdmState, anew.current && now === null ? null : known, {
         ...(checkpoint ? { checkpoint, recorded: (answer: KitCheckpoint | null) => void (recorded = answer) } : {}),
         protects: saved.encrypted && (!known || lockedAt.current !== known),

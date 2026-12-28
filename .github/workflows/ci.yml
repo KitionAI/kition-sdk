@@ -131,6 +131,7 @@ jobs:
       # Its tests start the mock kit's executable, and kition-kits-mcp once.
       - run: cargo build -p kition-kit-mock
       - run: cargo build -p kition-kits --bin kition-kits-mcp
+      - run: cargo check -p kition-kits-http --test grant_routes
       - run: cargo test -p kition-cli --no-fail-fast
   # The viewer example in Chromium (examples/viewer-chat): the Doc, Sheet, Slide, PDF and Note kit
   # packages from npm, opened read-only, with the Mock AI (no model is called).

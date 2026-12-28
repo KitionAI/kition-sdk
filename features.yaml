@@ -1,6 +1,6 @@
 format: 1
 kit: sdk
-updated: "2026-12-25"
+updated: "2026-12-27"
 gate_budget_s: 600
 features:
   - id: sdk.media.pipeline
@@ -193,7 +193,7 @@ features:
     priority: P0
     status: has
     paths: [crates/kition-kdm/src/store/**, crates/kition-kdm/src/kdm_state.rs, crates/kition-kdm/src/tx.rs, crates/kition-kdm/src/read.rs, crates/kition-kdm/src/content.rs, crates/kition-kdm/src/ids.rs, crates/kition-kdm/tests/versions.rs, crates/kition-kdm/tests/large/**, crates/kition-kdm/tests/large_map_memory.rs, crates/kition-kdm/tests/large_objects_memory.rs, crates/kition-kdm/tests/large_documents.rs, crates/kition-kdm/src/tool_ids.rs, crates/kition-kdm/tests/reply_costs.rs, crates/kition-kdm/tests/write_costs.rs, crates/kition-kdm/examples/write_path.rs, crates/kition-kit/src/session/web.rs, packages/kdm/src/store.ts, packages/kdm/test/cross-language.test.ts]
-    cases: [sdk.model.plain-store/ordered-changes, regressions/issue-kdm-undo-trimmed-log, regressions/issue-kdm-undo-tree-places, regressions/issue-kdm-import-schema-checks, regressions/issue-kdm-linear-costs, regressions/issue-kdm-undo-after-undo, regressions/issue-kdm-redo-order, regressions/issue-kdm-large-documents, regressions/issue-kdm-reply-costs, regressions/issue-kdm-write-path, regressions/issue-undo-group-over-log, regressions/issue-refused-import-reorders-tree, regressions/issue-undo-limit-of-the-kit, regressions/issue-undo-keeps-a-later-mark, regressions/issue-undo-of-a-mark-set-over]
+    cases: [sdk.model.plain-store/ordered-changes, regressions/issue-kdm-undo-trimmed-log, regressions/issue-kdm-undo-tree-places, regressions/issue-kdm-import-schema-checks, regressions/issue-kdm-linear-costs, regressions/issue-kdm-undo-after-undo, regressions/issue-kdm-redo-order, regressions/issue-kdm-large-documents, regressions/issue-kdm-reply-costs, regressions/issue-kdm-write-path, regressions/issue-undo-group-over-log, regressions/issue-refused-import-reorders-tree, regressions/issue-undo-limit-of-the-kit, regressions/issue-undo-keeps-a-later-mark, regressions/issue-undo-of-a-mark-set-over, regressions/issue-undo-limit-during-group]
     since: "2026-11-24"
   - id: sdk.model.undo-outcome
     title: An undo or a redo answers which steps it took off its stack, the steps passed over and the one taken back, each by its footprint
@@ -796,6 +796,7 @@ features:
       - sdk.docs.integration/catalogues
       - regressions/issue-writing-format-units
       - regressions/issue-docs-inline-comments
+      - regressions/issue-catalogue-parameter-diagnostics
     since: "2026-11-16"
   - id: sdk.env.readable-tasks
     title: Environment generation skips unreadable inputs and words ordinal and boolean references in the kit's terms
@@ -1043,6 +1044,7 @@ features:
       - regressions/issue-save-after-unanswered-view-state
       - regressions/issue-save-of-a-closed-opening
       - regressions/issue-save-dropped
+      - regressions/issue-undo-after-same-snapshot
     since: "2026-11-16"
   - id: sdk.editor.engine-stopped
     title: An engine that trapped is asked nothing more, and the editor offers to open the document again
@@ -1652,6 +1654,7 @@ features:
       - regressions/issue-agent-attachment-in-editor
       - regressions/issue-agent-batch-object-lease
       - regressions/issue-agent-batch-lease
+      - regressions/issue-agent-lease-unknown
       - regressions/issue-agent-own-undo-scope
       - regressions/issue-draft-call-state
       - sdk.agent.live-editor/atomic-run
@@ -2054,6 +2057,8 @@ features:
       - regressions/issue-unreadable-param-notes
       - regressions/issue-second-object-in-param-notes
       - regressions/issue-editor-typed-calls
+      - regressions/issue-parameter-notes-and-brackets
+      - regressions/issue-brackets-and-repeated-items
     since: "2026-11-16"
   - id: sdk.testing.ai-cases
     title: Kits check their eval cases with a dry run that calls no model; only a maintainer starts a real run
@@ -2513,6 +2518,7 @@ features:
       - regressions/issue-draft-takes-no-password
       - regressions/issue-password-of-an-open-document
       - regressions/issue-draft-over-a-locked-file
+      - regressions/issue-encrypted-view-state
     since: "2026-12-26"
   - id: sdk.host.lent-files
     title: Engines read the files a document refers to through the host, and tell a missing file (file_not_found) from a refused one
@@ -2654,6 +2660,7 @@ features:
       - regressions/issue-6
       - regressions/issue-8
       - regressions/issue-kit-home-race
+      - regressions/issue-kit-home-last-exit
       - regressions/issue-screenshot-scale
       - regressions/issue-headless-lent-turns
       - regressions/issue-session-keys-any-depth
@@ -2702,6 +2709,10 @@ features:
       - sdk.kpp.time-seconds/lists
       - regressions/issue-time-fields-each-call
       - regressions/issue-model-times-in-seconds
+      - regressions/issue-seconds-in-a-path
+      - regressions/issue-seconds-in-a-whole-field
+      - regressions/issue-seconds-in-a-shared-receipt
+      - regressions/issue-slash-in-a-plain-map-key
       - regressions/issue-time-among-kinds-in-ticks
     since: "2026-12-15"
   - id: sdk.cli.kit-store
@@ -2757,6 +2768,7 @@ features:
       - regressions/issue-kit-upgrade-editor-fails
       - regressions/issue-company-certificates
       - regressions/issue-kit-home-without-a-lock-service
+      - regressions/issue-remove-kit-editors-and-pin
     since: "2026-11-18"
   - id: sdk.cli.shelf
     title: "A host with editors of its own (Kition Desktop) shows and manages the kits' programs in kition's store: each kit's state against its editor's version, downloads with progress a few at a time, updates, removal, disk space, and the shared files with the unlisted ones removed; the programs are the ones the host pins with its editors, so the state needs no network, and a version a person pinned stays"
@@ -2852,6 +2864,7 @@ features:
     cases:
       - sdk.host.kits-http/routes
       - regressions/issue-mcp-http-connections
+      - regressions/issue-windows-test-imports
     since: "2026-11-19"
   - id: sdk.host.document-store
     title: "The workspace's document data is one SDK crate (kition-document-store) every local host shares: .kition/data/ with the path-to-fileId index, each document's KDM state, blobs, checkpoints and agent drafts in its fileId's folder, one writer of the host's parts by store.lock, short locks that let an agent keep drafts beside Kition Desktop, crash-safe writes, and reads that fail as errors instead of an empty store"
@@ -3358,7 +3371,7 @@ features:
     priority: P1
     status: has
     paths: [packages/kit-editor/src/useExport.tsx, packages/kit-editor/src/host.ts, packages/kit-editor/src/fileMenu.ts, packages/kit-editor/src/frame/FileMenu.tsx, packages/kit-editor/src/frame/EditorFrame.tsx, packages/kit-editor/src/editor.tsx, packages/kit-editor/src/files.ts, packages/kit-ui-protocol/src/index.ts, packages/kit-editor/src/useExport.test.tsx]
-    cases: [sdk.editor.export/dialog-and-notice, regressions/issue-empty-export-destination, sdk.editor.export/named-output-and-size, regressions/issue-export-format-fields, regressions/issue-export-scope-folder, regressions/issue-export-stopped-notice, regressions/issue-export-rows-one-icon, regressions/issue-export-over-the-old-pick, regressions/issue-export-range-left-blank, regressions/issue-export-blank-range-is-all, regressions/issue-export-value-over-the-limit, regressions/issue-export-slider-between-steps]
+    cases: [sdk.editor.export/dialog-and-notice, regressions/issue-empty-export-destination, sdk.editor.export/named-output-and-size, regressions/issue-export-format-fields, regressions/issue-export-scope-folder, regressions/issue-export-stopped-notice, regressions/issue-export-rows-one-icon, regressions/issue-export-over-the-old-pick, regressions/issue-export-range-left-blank, regressions/issue-export-blank-range-is-all, regressions/issue-export-value-over-the-limit, regressions/issue-export-slider-between-steps, regressions/issue-export-warnings-unseen]
     since: "2026-12-01"
   - id: sdk.editor.comments
     title: "One comment anchor in the protocol and KDM, and the shared comments panel, threads and markers in every kit editor (KitCommon CM-C)"
@@ -3434,7 +3447,7 @@ features:
     priority: P0
     status: has
     paths: [crates/kition-resources/**, crates/kition-cli/src/resources.rs, crates/kition-cli/src/commands/resources.rs, crates/kition-kit-host/src/resources.rs, crates/kition-kits-http/src/resources.rs, crates/kition-headless/src/package_files.rs, packages/kit-editor/src/engine/packageResources.ts, packages/kit-editor/src/resourceNotices.ts, packages/embed/src/mount.ts, tools/resources.mjs, tools/resource-kinds.json, docs/standards/kit-resources.md]
-    cases: [sdk.resources.shared/fetches, sdk.resources.shared/npm, sdk.resources.shared/home, sdk.resources.shared/program, sdk.resources.shared/lock, sdk.resources.shared/told, sdk.resources.shared/waits, sdk.resources.shared/e2e, regressions/issue-kept-file-damaged, regressions/issue-pipe-in-a-files-place, regressions/issue-pipe-under-the-kition-home, regressions/issue-change-passes-a-waiting-one, regressions/issue-change-waits-unsaved, regressions/issue-waiting-change-other-document, regressions/issue-host-fonts-unanswered]
+    cases: [sdk.resources.shared/fetches, sdk.resources.shared/npm, sdk.resources.shared/home, sdk.resources.shared/program, sdk.resources.shared/lock, sdk.resources.shared/told, sdk.resources.shared/waits, sdk.resources.shared/e2e, regressions/issue-kept-file-damaged, regressions/issue-pipe-in-a-files-place, regressions/issue-pipe-under-the-kition-home, regressions/issue-change-passes-a-waiting-one, regressions/issue-change-waits-unsaved, regressions/issue-waiting-change-other-document, regressions/issue-host-fonts-unanswered, regressions/issue-undo-while-fonts-load, regressions/issue-read-waits-for-package-file, regressions/issue-one-wait-for-a-read]
     since: "2026-12-24"
 
   - id: sdk.file.container
