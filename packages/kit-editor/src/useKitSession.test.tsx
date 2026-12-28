@@ -1401,7 +1401,7 @@ describe('useKitSession', () => {
       expect(notices[0]).toMatchObject({ title: expect.stringContaining('Alice'), color: personColor(alice.holder.principalId) })
     })
 
-    it('treats an error asking for the scope as no lease', async () => {
+    it('treats an error asking for the scope as the whole document', async () => {
       const { hostPeer, calls } = await leased({
         agentLeaseScope: () => {
           throw new Error('no extra')
@@ -1410,7 +1410,7 @@ describe('useKitSession', () => {
       await act(async () => {
         await hostPeer.request('ai/run', { steps: [{ command: 'image.crop' }], save: false })
       })
-      expect(calls).toEqual(['run image.crop'])
+      expect(calls).toEqual(['acquire * -', 'run image.crop', 'release *'])
     })
 
     it('asks nothing when the host serves no leases, or for the draft', async () => {
