@@ -683,11 +683,13 @@ fn member_def(def: &Value, path: Option<&str>) -> Option<Value> {
 
 /// Seconds as ticks in a `<prefix>_batch`'s operations (`ops`, at `pointer`): a `create`'s
 /// `fields` by its type, a `set`'s `value` by its `field` where every type with that field holds a
-/// time there alike.
+/// time there alike, a path into a field or a held object included, and a `map.set`'s `value` by
+/// its `field` and `key`.
 pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, pointer: &str) -> Result<(), String> {
     if timed.is_empty() {
         return Ok(());
     }
+    let all: Vec<&str> = timed.keys().map(String::as_str).collect();
     for (index, op) in ops.as_array_mut().into_iter().flatten().enumerate() {
         let at = format!("{pointer}/{index}");
         match op["op"].as_str() {
@@ -703,11 +705,28 @@ pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, poin
             }
             Some("set") => {
                 let Some(name) = op["field"].as_str().map(str::to_owned) else { continue };
-                let mut found = timed.values().filter_map(|fields| fields.get(&name)).filter(|field| link_of(field).is_none());
-                if let Some(field) = found.next().cloned()
+                let field = if name.contains(['.', '/']) {
+                    match path_agreed(timed, &all, &name.replace('/', ".")) {
+                        Some(At::Value(def)) => Some(def),
+                        _ => None,
+                    }
+                } else {
+                    timed.values().filter_map(|fields| fields.get(&name)).find(|field| link_of(field).is_none()).cloned()
+                };
+                if let Some(field) = field.filter(|field| link_of(field).is_none())
                     && let Some(value) = op.get_mut("value")
                 {
                     def_ticks_in(&field, value, &format!("{at}/value"), &name)?;
+                }
+            }
+            Some("map.set") => {
+                let (Some(name), Some(key)) = (op["field"].as_str(), op["key"].as_str()) else { continue };
+                let entry = timed.values().filter_map(|fields| fields.get(name)).find_map(|field| described_member(field, key));
+                let name = format!("{name}.{key}");
+                if let Some(entry) = entry
+                    && let Some(value) = op.get_mut("value")
+                {
+                    def_ticks_in(&entry, value, &format!("{at}/value"), &name)?;
                 }
             }
             _ => {}
@@ -1040,6 +1059,30 @@ mod tests {
         let mut checked = json!({ "diagnostics": [{ "code": "motion.gap", "severity": "warning", "message": "A gap.", "target": { "objectId": "layer:1", "time": TICKS / 4 } }] });
         diagnostics_out(&mut checked, &HashMap::new());
         assert_eq!(checked["diagnostics"][0]["target"]["time"], json!(0.25));
+    }
+
+    /// regressions/issue-seconds-in-a-path: these were written as given, seconds as ticks.
+    #[test]
+    fn a_path_and_a_map_entry_are_written_in_seconds() {
+        let described = json!({ "types": {
+            "Clip": { "fields": {
+                "range": { "kind": "json", "type": "kdm.TimeRange" },
+                "cues": { "kind": "map", "entries": { "*": { "kind": "integer", "unit": "tick" } } },
+                "scale": { "kind": "json", "members": { "x": { "kind": "number" } } }
+            } },
+            "Sequence": { "fields": { "clips": { "kind": "list", "of": "Clip" } } }
+        } });
+        let timed = timed_fields(&described);
+        let mut ops = json!([
+            { "op": "set", "target": "clip:1", "field": "range.duration", "value": 2 },
+            { "op": "set", "target": "sequence:1", "field": "clips/0/range/start", "value": 0.5 },
+            { "op": "map.set", "target": "clip:1", "field": "cues", "key": "in.out", "value": 1.5 },
+            { "op": "set", "target": "clip:1", "field": "scale.x", "value": 2 },
+            { "op": "set", "target": "clip:1", "field": "cues.end", "value": 3 }
+        ]);
+        ops_in(&timed, &mut ops, "/ops").unwrap();
+        let values: Vec<&Value> = ops.as_array().unwrap().iter().map(|op| &op["value"]).collect();
+        assert_eq!(values, [&json!(2 * TICKS), &json!(TICKS / 2), &json!(TICKS / 2 * 3), &json!(2), &json!(3 * TICKS)]);
     }
 
     /// regressions (kition-film, second pass): a receipt names a change's fields as a list and

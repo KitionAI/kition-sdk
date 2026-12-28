@@ -2700,6 +2700,7 @@ features:
       - sdk.kpp.time-seconds/lists
       - regressions/issue-time-fields-each-call
       - regressions/issue-model-times-in-seconds
+      - regressions/issue-seconds-in-a-path
       - regressions/issue-time-among-kinds-in-ticks
     since: "2026-12-15"
   - id: sdk.cli.kit-store

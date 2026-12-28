@@ -9,6 +9,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   was told.
 - An agent's edit holds the whole document while it runs when the kit cannot say which place it edits. It ran without a
   lease, also over what another session was editing.
+- A batch operation of an agent that writes a time through a path (`range.duration`) or as an entry of a map
+  (`map.set`) takes seconds, as a write of the whole field does. The number was stored as it was given.
 
 ## 0.2.2026122801
 
