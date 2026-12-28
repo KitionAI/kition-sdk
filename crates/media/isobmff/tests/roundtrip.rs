@@ -241,3 +241,27 @@ fn an_edit_is_as_long_as_the_sound_it_was_asked_for() {
     assert_eq!(written(Vec::new(), Some(1024)), (2005, 97_280, vec![edit(2005)], -1024), "to the end of the media, 96,256 samples");
     assert_eq!(written(vec![edit(2000)], None), (2000, 97_280, vec![edit(2000)], -1024), "the 96,000 samples of the sound");
 }
+
+/// Where the sound of an AAC track starts is said in full: every packet is in a `roll` group that needs the
+/// packet before it. Without one a player may take the encoder delay for 2112 samples, whatever the edit list
+/// says, and drop the start of the sound.
+#[test]
+fn an_aac_track_with_an_edit_list_has_its_roll_groups() {
+    let groups = |kind: u8, edits: Vec<Edit>, media_start: Option<i64>, packets: usize| {
+        let mut w = Mp4Writer::new(Cursor::new(Vec::new()), WriterOptions::new(Brand::Mp4)).unwrap();
+        let t = w.add_track(TrackConfig { edits, media_start, ..TrackConfig::new(entry(kind), 48_000) }).unwrap();
+        for i in 0..packets {
+            w.write_sample(t, WriteSample { data: &payload(0, i, 200), duration: 1024, composition_offset: 0, is_sync: true }).unwrap();
+        }
+        let f = open(w.finish().unwrap().into_inner().as_slice()).unwrap();
+        f.tracks[0].sample_groups.iter().map(|g| (g.grouping_type, g.runs.clone(), g.descriptions.clone())).collect::<Vec<_>>()
+    };
+    let edit = Edit { segment_duration: 2000, media_time: 1024, media_rate: 0x10000 };
+    // Every packet, the delay and the padding too; one packet before.
+    let every = vec![(FourCc(*b"roll"), vec![(95, 1)], vec![vec![0xFF, 0xFF]])];
+    assert_eq!(groups(2, Vec::new(), Some(1024), 95), every, "from the start of the sound");
+    assert_eq!(groups(2, vec![edit], None, 95), every, "with an edit list of its own");
+    assert!(groups(2, Vec::new(), None, 95).is_empty(), "no edit list: nothing is said of a delay");
+    assert!(groups(2, Vec::new(), Some(1024), 0).is_empty(), "no packets");
+    assert!(groups(0, Vec::new(), Some(1024), 95).is_empty(), "a video track");
+}
