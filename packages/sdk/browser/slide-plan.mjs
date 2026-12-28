@@ -13,7 +13,7 @@ let server
 let browser
 try {
   const shipped = process.argv[2]
-  let assets = path.join(import.meta.dirname, '../../sdk/dist/lib/assets')
+  let assets = path.join(import.meta.dirname, '../dist/lib/assets')
   let engine
   if (shipped) {
     assets = path.join(shipped, 'assets')

@@ -2219,6 +2219,7 @@ features:
     paths:
       - tools/sync-kit-fixtures.mjs
       - tools/sync-kit-fixtures.test.mjs
+      - published-kit-formats.json
       - crates/kition-kits/tests/fixtures/kits/**
     cases:
       - regressions/issue-kit-fixtures-stale
@@ -3069,6 +3070,7 @@ features:
       - crates/kition-cli/src/commands/mod.rs
       - crates/kition-kits/src/cli/mcp.rs
       - crates/kition-cli/tests/usage.rs
+      - crates/kition-kits/tests/usage.rs
       - docs/sdk/cli.md
     cases:
       - sdk.cli.usage/help-and-mistakes

@@ -110,6 +110,9 @@ export function declarationOf(part, source) {
   return `./dist/types/${part.dir}/${declaration}`
 }
 
+/** Whether an export serves only the tests of this workspace's packages (`./testing/typing-kit`): no package publishes it. */
+export const forTests = (key) => key.startsWith('./testing/')
+
 /**
  * Every subpath of @kition/sdk: [{ part, from, key, source, group, js, types, sdkOnly }] where
  * `from` is the old specifier (for an `sdkOnly` subpath, the one it would have been), `key` the
@@ -130,6 +133,7 @@ export function subpaths() {
     const manifest = manifestOf(part)
     const published = manifest.publishConfig?.exports ?? manifest.exports
     for (const [key, exported] of Object.entries(manifest.exports)) {
+      if (forTests(key)) continue
       const source = part.sources?.[key] ?? exported
       if (typeof source !== 'string' || !source.startsWith('./') || source.startsWith('./dist/')) throw new Error(`${part.name}: export ${key} names no source file in the workspace (give it in PARTS sources)`)
       const target = published[key]

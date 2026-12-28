@@ -10,9 +10,6 @@
 // - The SDK uses the base as a dependency only: it reads none of its files by their place in the
 //   repository and runs none of its programs from the shared target folder.
 //
-// What breaks a rule today is in the "known" list of tools/base-and-sdk.json. A finding that is not
-// there fails, and so does an entry that no longer holds, so the list only gets shorter.
-//
 // It reads the tracked manifests and sources; a place put together from single folder names
 // (`join("..").join("kition-kits")`) is not seen, and a
 // program is seen where a test asks `workspace_binary` for it. Exits 1 naming each finding, 2 when a file cannot
@@ -84,7 +81,7 @@ export function checkHalves(dir, list) {
   const files = trackedFiles(dir)
   const problems = []
   for (const part of list.base) if (list.sdk.includes(part)) problems.push(`${part} is in both halves`)
-  for (const part of halves.keys()) if (!files.some((file) => file.startsWith(`${part}/`))) problems.push(`${part} is in ${LIST} and not in the repository`)
+  for (const part of halves.keys()) if (!files.some((file) => file === part || file.startsWith(`${part}/`))) problems.push(`${part} is in ${LIST} and not in the repository`)
   const partOf = (file) => {
     const names = file.split('/')
     return [names.slice(0, 2).join('/'), names[0]].find((part) => halves.has(part))
@@ -170,16 +167,13 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   try {
     const list = JSON.parse(fs.readFileSync(path.join(root, LIST), 'utf8'))
     const { findings, problems, parts } = checkHalves(root, list)
-    const fresh = findings.filter((finding) => !list.known.includes(finding))
-    const gone = list.known.filter((finding) => !findings.includes(finding))
     for (const problem of problems) console.error(`FAIL ${problem}`)
-    for (const finding of fresh) {
+    for (const finding of findings) {
       const [rule, from, to] = finding.split('|')
       console.error(`FAIL ${from}: ${to}: ${FIX[rule]} (${rule})`)
     }
-    for (const finding of gone) console.error(`FAIL ${finding} no longer holds: remove it from "known" in ${LIST}`)
-    if (problems.length + fresh.length + gone.length) process.exitCode = 1
-    else console.log(`PASS the base uses nothing of the SDK but what is listed (${parts} parts, ${findings.length} known findings)`)
+    if (problems.length + findings.length) process.exitCode = 1
+    else console.log(`PASS the base uses nothing of the SDK, and the SDK uses the base as a dependency only (${parts} parts)`)
   } catch (error) {
     console.error(`FAIL ${error.message}`)
     process.exitCode = 2

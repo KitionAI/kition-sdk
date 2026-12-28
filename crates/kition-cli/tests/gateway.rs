@@ -12,13 +12,14 @@ mod support;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use kition_kits::definitions::EXAMPLE_MANIFEST;
 use serde_json::{Value, json};
-use support::{kition, workspace_binary};
+use support::kition;
 
 const FILE: &str = "notes/Plan.example";
 
@@ -30,8 +31,8 @@ struct Setup {
     kits: PathBuf,
 }
 
-fn setup() -> Option<Setup> {
-    let mock = workspace_binary("kition-kit-mock")?;
+fn setup() -> Setup {
+    let mock = kition_kit_mock::program().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let base = std::fs::canonicalize(dir.path()).unwrap();
     let (home, workspace, kits) = (base.join("home"), base.join("workspace"), base.join("kits"));
@@ -39,9 +40,8 @@ fn setup() -> Option<Setup> {
     std::fs::write(workspace.join(FILE), "plan").unwrap();
     let example = kits.join("example-ui");
     std::fs::create_dir_all(&example).unwrap();
-    let manifest_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kition-kits/tests/support/example.json");
-    std::fs::copy(&manifest_path, example.join("kit.json")).unwrap();
-    let manifest: Value = serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+    std::fs::write(example.join("kit.json"), EXAMPLE_MANIFEST).unwrap();
+    let manifest: Value = serde_json::from_str(EXAMPLE_MANIFEST).unwrap();
     let launcher = example.join("kition-example");
     std::fs::write(
         &launcher,
@@ -53,7 +53,7 @@ fn setup() -> Option<Setup> {
     )
     .unwrap();
     std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
-    Some(Setup { _dir: dir, home, workspace, kits })
+    Setup { _dir: dir, home, workspace, kits }
 }
 
 /// A running `kition gateway`: the process, its ready line, and its stdin (held open).
@@ -164,10 +164,7 @@ fn http(method: &str, url: &str, token: Option<&str>, body: Option<&Value>) -> (
 
 #[test]
 fn a_gateway_announces_itself_holds_its_workspace_and_stops_cleanly() {
-    let Some(setup) = setup() else {
-        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
-        return;
-    };
+    let setup = setup();
     let gateway = Gateway::start(&setup, &[]);
     let ready = &gateway.ready;
     assert_eq!(ready["kition"], "gateway-ready");
@@ -253,10 +250,7 @@ fn a_gateway_announces_itself_holds_its_workspace_and_stops_cleanly() {
 
 #[test]
 fn a_gateway_stops_with_its_stdin_or_when_idle() {
-    let Some(setup) = setup() else {
-        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
-        return;
-    };
+    let setup = setup();
     let mut gateway = Gateway::start(&setup, &["--stdin-lifetime"]);
     let lockfile = PathBuf::from(gateway.ready["lockfile"].as_str().unwrap());
     drop(gateway._stdin.take());
@@ -391,10 +385,7 @@ impl Client {
 
 #[test]
 fn kition_mcp_relays_to_the_gateway_and_serves_alone_when_it_is_gone() {
-    let Some(setup) = setup() else {
-        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
-        return;
-    };
+    let setup = setup();
     let read = || std::fs::read_to_string(setup.workspace.join(FILE)).unwrap();
     let gateway = Gateway::start(&setup, &[]);
     let editor = Editor::attach(&gateway);
@@ -452,7 +443,7 @@ fn kition_mcp_relays_to_the_gateway_and_serves_alone_when_it_is_gone() {
 /// itself, which serves every agent of the workspace, notes none.
 #[test]
 fn the_app_whose_calls_are_relayed_is_noted() {
-    let setup = setup().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
+    let setup = setup();
     let gateway = Gateway::start(&setup, &[]);
     let mut unnamed = Client::start(&setup, &[]);
     assert_eq!(unnamed.run()["result"]["isError"], false);
@@ -480,10 +471,7 @@ fn the_app_whose_calls_are_relayed_is_noted() {
 /// `kition mcp` serves in its own process and says so, never a silent call on another server.
 #[test]
 fn kition_mcp_serves_alone_beside_a_gateway_of_another_version() {
-    let Some(setup) = setup() else {
-        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
-        return;
-    };
+    let setup = setup();
     let gateway = Gateway::start(&setup, &[]);
     let editor = Editor::attach(&gateway);
     let path = gateway.ready["lockfile"].as_str().unwrap().to_owned();
@@ -510,10 +498,7 @@ fn kition_mcp_serves_alone_beside_a_gateway_of_another_version() {
 #[test]
 fn a_gateway_lends_the_fonts_of_the_folder_it_is_given() {
     use kition_fontbook::testing::TestFont;
-    let Some(setup) = setup() else {
-        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
-        return;
-    };
+    let setup = setup();
     let folder = setup.home.join("app-fonts");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("title.ttf"), TestFont::new("Folder Title").named("文件夹标题").build()).unwrap();

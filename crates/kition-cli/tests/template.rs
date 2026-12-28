@@ -3,8 +3,6 @@
 //! `.mocktpl` is a template format written as its text format). The result is printed as JSON;
 //! attachments and kept comments come back as a package; a new file that exists, a kit not
 //! installed, a kit without the feature and a template the kit refuses each fail and write nothing.
-//! Needs the mock kit built (`cargo build -p kition-kit-mock`); skipped locally with a note
-//! without it, required in CI.
 #![cfg(unix)]
 
 mod support;
@@ -13,12 +11,11 @@ use std::path::{Path, PathBuf};
 
 use kition_package::{Object, PackRequest, pack, unpack};
 use serde_json::{Value, json};
-use support::{kit_folder, kition, run, workspace_binary};
+use support::{kit_folder, kition, run};
 
 /// Installs the mock kit as `kit.<name>`, started through a script that sets `env` first.
 fn install(home: &Path, dir: &Path, mock: &Path, name: &str, env: &str) {
-    let mut manifest: Value =
-        serde_json::from_slice(&std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../kition-kit-mock/kit.json")).unwrap()).unwrap();
+    let mut manifest: Value = serde_json::from_str(kition_kit_mock::MANIFEST).unwrap();
     manifest["id"] = json!(format!("kit.{name}"));
     let script = format!("#!/bin/sh\n{env} exec '{}' \"$@\"\n", mock.display());
     let folder = kit_folder(dir, &format!("{name}-build"), &manifest, script.as_bytes());
@@ -26,11 +23,8 @@ fn install(home: &Path, dir: &Path, mock: &Path, name: &str, env: &str) {
     assert!(ok, "{err}");
 }
 
-fn setup() -> Option<(tempfile::TempDir, PathBuf, PathBuf)> {
-    let Some(mock) = workspace_binary("kition-kit-mock") else {
-        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
-        return None;
-    };
+fn setup() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let mock = kition_kit_mock::program().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
     let home = root.join("home");
@@ -39,12 +33,12 @@ fn setup() -> Option<(tempfile::TempDir, PathBuf, PathBuf)> {
     let work = root.join("work");
     std::fs::create_dir_all(work.join("templates")).unwrap();
     std::fs::create_dir_all(work.join("contracts")).unwrap();
-    Some((dir, home, work))
+    (dir, home, work)
 }
 
 #[test]
 fn template_new_makes_the_document_and_prints_the_result() {
-    let Some((_dir, home, work)) = setup() else { return };
+    let (_dir, home, work) = setup();
     std::fs::write(work.join("templates/lease.mocktpl"), "Terms\nMACRO\nEnd").unwrap();
     let (ok, out, err) = run(kition(&home)
         .args(["template", "new", "mock", "templates/lease.mocktpl", "contracts/flat.mocktext", "--author", "Ada", "--title", "Flat 4"])
@@ -99,7 +93,7 @@ fn template_new_makes_the_document_and_prints_the_result() {
 /// copied nor missing, and the new file is the plain document (KitTemplates 1.0 TA2, TA4, TA7).
 #[test]
 fn template_new_in_a_workspace_puts_the_attachments_into_its_store() {
-    let Some((_dir, home, work)) = setup() else { return };
+    let (_dir, home, work) = setup();
     let hash = |bytes: &[u8]| {
         use sha2::Digest;
         hex::encode(sha2::Sha256::digest(bytes))
@@ -140,7 +134,7 @@ fn template_new_in_a_workspace_puts_the_attachments_into_its_store() {
 
 #[test]
 fn template_new_refuses_and_writes_nothing() {
-    let Some((_dir, home, work)) = setup() else { return };
+    let (_dir, home, work) = setup();
     std::fs::write(work.join("templates/lease.mocktpl"), "Terms").unwrap();
     std::fs::write(work.join("templates/notes.txt"), "not the kit's").unwrap();
     std::fs::write(work.join("contracts/taken.mocktext"), "someone else's").unwrap();

@@ -12,7 +12,7 @@ use http::StatusCode;
 use kition_kits::{KitAgent, KitDefinition, KitManager, drafts};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use support::{api, app, call, mock_binary, write};
+use support::{api, app, call, write};
 
 static MOCK: KitDefinition = KitDefinition {
     id: "kit.mock",
@@ -82,10 +82,7 @@ fn kits(workspace: &Path, binary: PathBuf) -> KitManager {
 
 #[tokio::test]
 async fn the_person_reviews_merges_and_discards_headless_drafts() {
-    let Some(binary) = mock_binary() else {
-        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
-        return;
-    };
+    let binary = kition_kit_mock::program().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let workspace = &std::fs::canonicalize(dir.path()).unwrap();
     write(&workspace.join(FILE), b"hello");
@@ -170,7 +167,7 @@ async fn draft_routes_refuse_paths_outside_the_workspace() {
 /// edited it, and says that the draft changed.
 #[tokio::test]
 async fn a_merge_and_a_discard_take_only_the_draft_they_name() {
-    let binary = mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
+    let binary = kition_kit_mock::program().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let workspace = &std::fs::canonicalize(dir.path()).unwrap();
     write(&workspace.join(FILE), b"hello");

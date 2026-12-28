@@ -53,6 +53,9 @@ importers:
       '@kition/kdm':
         specifier: workspace:*
         version: link:../kdm
+      '@kition/kit-editor':
+        specifier: workspace:*
+        version: link:../kit-editor
       '@kition/kit-host':
         specifier: workspace:*
         version: link:../kit-host

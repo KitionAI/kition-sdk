@@ -280,7 +280,7 @@ async fn a_system_write_needs_the_hosts_token() {
 #[tokio::test]
 async fn a_client_that_goes_away_loses_nobodys_unsaved_work() {
     use std::os::unix::fs::PermissionsExt;
-    let mock = support::mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
+    let mock = kition_kit_mock::program().unwrap();
     let (dir, workspace) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (told, launcher) = (dir.path().join("wait"), dir.path().join("kition-lvgone"));
     let env = format!("KITION_KIT_MOCK_AS=kit.lvgone:lvgone KITION_KIT_MOCK_WAITS='{}'", told.display());

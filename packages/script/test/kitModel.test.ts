@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { openDocument, type ModelObject } from '../src/index'
 import { FakeKitModel } from './fakeKitModel'
 
-const schemaText = readFileSync(fileURLToPath(new URL('../../../crates/kition-kdm/tests/fixtures/test-schema.json', import.meta.url)), 'utf8')
+const schemaText = readFileSync(fileURLToPath(new URL('./fixtures/test-schema.json', import.meta.url)), 'utf8')
 const schema = JSON.parse(schemaText) as object
 
 interface Page extends ModelObject {

@@ -2,8 +2,8 @@
 // Builds the plugin's browser module, lib/client.js, from src/client/: one script DeepSeek
 // Harness's module loader runs (`window.__ModuleLoader__.load({ id, factory })`), with React from
 // the loader's `require` and everything else, @kition/gateway-page's protocol included, inside.
-// The table of the extensions each published kit opens is made here, from published-kits.json and
-// the kits' committed manifests (crates/kition-kits/tests/fixtures/kits/<kit>.json), never by hand.
+// The table of the extensions each published kit opens is made here, from published-kit-formats.json
+// (what the kits' committed manifests name), never by hand.
 // lib/client.js is committed: the package is installed from its archive with nothing built.
 //
 //   node build-client.mjs            write lib/client.js
@@ -20,17 +20,16 @@ export const MODULE_ID = '@kition/dsh-kits'
 
 /**
  * Each extension a published kit opens, and the kit: `{ md: { kit: 'note', view: false }, ... }`,
- * sorted. An extension a kit edits goes to the first kit in published-kits.json that edits it, as
+ * sorted. An extension a kit edits goes to the first published kit that edits it, as
  * the gateway's page chooses; one no kit edits but some kit only views (`view` formats: Vector's
  * .svg, Sheet's .csv) goes to the first that views it, and opens read-only.
  */
 export function extensionTable() {
-  const published = JSON.parse(fs.readFileSync(path.join(sdk, 'published-kits.json'), 'utf8'))
-  const manifests = published.map((kit) => [kit, JSON.parse(fs.readFileSync(path.join(sdk, 'crates/kition-kits/tests/fixtures/kits', `${kit}.json`), 'utf8'))])
+  const kits = JSON.parse(fs.readFileSync(path.join(sdk, 'published-kit-formats.json'), 'utf8'))
   const table = {}
   for (const role of ['edit', 'view']) {
-    for (const [kit, manifest] of manifests) {
-      for (const format of manifest.formats ?? []) {
+    for (const { kit, formats } of kits) {
+      for (const format of formats) {
         if (format.role !== role) continue
         for (const extension of format.extensions) table[extension.toLowerCase()] ??= { kit, view: role === 'view' }
       }
