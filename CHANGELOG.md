@@ -11,6 +11,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   block list: rows and lists, parts placed by constraints, rings, trees and pyramids (`smartart::items_laid_out` with
   the data model and the layout definition). It is scaled as before when its definition holds something not known, such
   as boxes sized by their text, or does not give the stored drawing. A document whose kit takes this SDK shows it.
+- The start of the sound of an MP4 with AAC is played by Apple's decoders too. The file did not say in full how much
+  the encoder put before the sound (its `roll` groups were missing), so they skipped about 23 ms more and lost a short
+  sound at the very start.
 
 ## 0.2.2026122801
 

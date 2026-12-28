@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-aac-start-in-apple-decoders
+feature: sdk.media.codecs
+intent: >-
+  A 10 ms tone at the very start of an exported MP4 was missing when macOS decoded the file. Its edit list skips the
+  1024 samples the AAC encoder puts first, but without `roll` sample groups Apple's decoders do not go by the list and
+  skip 2112. An AAC track with an edit list now has the groups: every packet needs the one before it. A track without
+  an edit list, an empty one and a video track have none.
+layer: gate
+dimension: conversion
+source: { kind: issue, from: kition-film issue 8, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-media-isobmff, test: roundtrip, filter: an_aac_track_with_an_edit_list_has_its_roll_groups }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 600

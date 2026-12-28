@@ -459,6 +459,23 @@ fn write_trak(b: &mut BoxBuf, t: &WTrack, movie_ts: u32, qt: bool, shift: u64, f
         }
     }
     b.end(m);
+    // AAC with an edit list: each packet needs the one before it to decode (ISO/IEC 14496-12 §8.9 and
+    // §10.1, `roll` with a distance of -1). Without these groups Apple's decoders take the encoder delay
+    // for 2112 samples whatever the edit list says, and the start of the sound is lost.
+    if tb.sample_count > 0 && !edits.is_empty() && matches!(t.cfg.entry.codec, CodecConfig::Aac(_)) {
+        let m = b.start_full(b"sgpd", 1, 0);
+        b.bytes(b"roll");
+        b.u32(2);
+        b.u32(1);
+        b.i16(-1);
+        b.end(m);
+        let m = b.start_full(b"sbgp", 0, 0);
+        b.bytes(b"roll");
+        b.u32(1);
+        b.u32(tb.sample_count.min(u32::MAX as u64) as u32);
+        b.u32(1);
+        b.end(m);
+    }
     b.end(stbl);
     b.end(minf);
     b.end(mdia);
