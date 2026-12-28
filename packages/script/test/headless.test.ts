@@ -10,7 +10,7 @@ import { KITS_SERVICE_TEMPLATE_CODES, KitProtocolConnection, KitProtocolError, K
 import type { ModelList, ModelObject, ModelText } from '../src/index'
 import { FakeKitModel } from './fakeKitModel'
 
-const schema = parseSchema(readFileSync(fileURLToPath(new URL('../../../crates/kition-kdm/tests/fixtures/test-schema.json', import.meta.url)), 'utf8'))
+const schema = parseSchema(readFileSync(fileURLToPath(new URL('./fixtures/test-schema.json', import.meta.url)), 'utf8'))
 const fakeKits = fileURLToPath(new URL('./fixtures/fake-kits.mjs', import.meta.url))
 
 interface Shape extends ModelObject {

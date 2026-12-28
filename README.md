@@ -301,7 +301,7 @@ The workspace links Kition Tessera, so clone
 
 ```sh
 pnpm install --frozen-lockfile
-cargo build -p kition-kit-mock   # host tests launch the mock kit's executable
+cargo build -p kition-kit-mock   # kition-kits' tests launch the mock kit's executable
 cargo test
 pnpm typecheck
 pnpm test

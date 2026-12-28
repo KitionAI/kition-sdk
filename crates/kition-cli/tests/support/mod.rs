@@ -14,16 +14,6 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGua
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256, Sha512};
 
-/// A built workspace binary, from the test executable's target folder.
-pub fn workspace_binary(name: &str) -> Option<PathBuf> {
-    let path = std::env::current_exe().ok().and_then(|exe| {
-        let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-        exe.parent()?.ancestors().map(|dir| dir.join(&name)).find(|path| path.is_file())
-    });
-    assert!(path.is_some() || std::env::var_os("CI").is_none(), "build {name} first (cargo build -p {name})");
-    path
-}
-
 /// A kit.json for `kit.<name>` at `version` speaking `protocol`, editing `.<extension>`.
 pub fn manifest(name: &str, version: &str, protocol: &str, extension: &str, executable: &str) -> Value {
     json!({

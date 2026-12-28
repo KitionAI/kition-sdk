@@ -5,7 +5,8 @@ use std::{env, error::Error, fs, path::PathBuf};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
-struct Manifest {
+struct Kit {
+    kit: String,
     formats: Vec<Format>,
 }
 
@@ -16,16 +17,14 @@ struct Format {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let published = "../../published-kits.json";
+    // What each published kit opens, in the order of published-kits.json (tools/sync-kit-fixtures.mjs writes it).
+    let published = "../../published-kit-formats.json";
     println!("cargo:rerun-if-changed={published}");
-    let kits: Vec<String> = serde_json::from_slice(&fs::read(published)?)?;
+    let kits: Vec<Kit> = serde_json::from_slice(&fs::read(published)?)?;
     let mut edits = BTreeMap::new();
     let mut views = BTreeMap::new();
-    for kit in kits {
-        let path = format!("../kition-kits/tests/fixtures/kits/{kit}.json");
-        println!("cargo:rerun-if-changed={path}");
-        let manifest: Manifest = serde_json::from_slice(&fs::read(path)?)?;
-        for format in manifest.formats {
+    for Kit { kit, formats } in kits {
+        for format in formats {
             let owners = match format.role.as_str() {
                 "edit" => &mut edits,
                 "view" => &mut views,

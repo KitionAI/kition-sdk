@@ -40,10 +40,7 @@ fn tool(id: u64, name: &str, arguments: Value) -> Value {
 #[tokio::test]
 async fn an_agent_draft_on_an_open_file_is_a_headless_draft() {
     let dir = tempfile::tempdir().unwrap();
-    let Some((kit, launcher)) = example_kit(dir.path()) else {
-        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
-        return;
-    };
+    let (kit, launcher) = example_kit(dir.path());
     let workspace = dir.path().join("workspace");
     write(&workspace.join(FILE), b"plan");
     kition_kits::tools::set_unified(true);

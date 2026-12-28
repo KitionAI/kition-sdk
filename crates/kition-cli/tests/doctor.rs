@@ -1,7 +1,6 @@
 //! `kition doctor`: each check, and the command that fixes a failed one. A kit that answers
-//! `kit.initialize` is the mock kit (`kition-kit-mock`, built with the workspace; when it is
-//! missing locally that part says so and passes, CI requires it); a kit that does not start is a
-//! shell script that exits at once.
+//! `kit.initialize` is the mock kit (`kition-kit-mock`); a kit that does not start is a shell
+//! script that exits at once.
 
 #![deny(unused_imports)]
 
@@ -10,7 +9,7 @@ mod support;
 use std::path::Path;
 
 use serde_json::Value;
-use support::{kit_folder, kition, run, workspace_binary};
+use support::{kit_folder, kition, run};
 
 fn check<'a>(report: &'a Value, name: &str) -> &'a Value {
     report["checks"].as_array().unwrap().iter().find(|check| check["name"] == name).unwrap_or_else(|| panic!("no check {name}: {report}"))
@@ -54,16 +53,11 @@ fn doctor_reports_each_check_and_how_to_fix_a_failed_one() {
     let index = support::IndexBuilder::new().write(&served).display().to_string();
     let kition_dir = Path::new(env!("CARGO_BIN_EXE_kition")).parent().unwrap().to_path_buf();
     let path = std::env::join_paths([kition_dir.as_path(), Path::new("/usr/bin"), Path::new("/bin")]).unwrap().to_string_lossy().into_owned();
-    let mock = workspace_binary("kition-kit-mock");
-    if let Some(mock) = &mock {
-        let manifest: Value =
-            serde_json::from_slice(&std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../kition-kit-mock/kit.json")).unwrap()).unwrap();
-        let folder = kit_folder(dir.path(), "mock-build", &manifest, &std::fs::read(mock).unwrap());
-        let (ok, _, err) = run(kition(&home).args(["kit", "add"]).arg(&folder));
-        assert!(ok, "{err}");
-    } else {
-        eprintln!("kition-kit-mock is not built: the kit that starts is skipped");
-    }
+    let mock = kition_kit_mock::program().unwrap();
+    let manifest: Value = serde_json::from_str(kition_kit_mock::MANIFEST).unwrap();
+    let folder = kit_folder(dir.path(), "mock-build", &manifest, &std::fs::read(mock).unwrap());
+    let (ok, _, err) = run(kition(&home).args(["kit", "add"]).arg(&folder));
+    assert!(ok, "{err}");
     #[cfg(unix)]
     {
         let broken = support::manifest("broken", "1.0.0", "kition-kit/1", "kbroken", "kition-broken");
@@ -84,11 +78,9 @@ fn doctor_reports_each_check_and_how_to_fix_a_failed_one() {
     assert!(ok, "{report}{err}");
     assert_eq!(check(&report, "PATH")["status"], "ok");
     assert_eq!(check(&report, "index")["status"], "ok");
-    if mock.is_some() {
-        let mock = check(&report, "kit mock");
-        assert_eq!(mock["status"], "ok", "{mock}");
-        assert!(mock["detail"].as_str().unwrap().contains("0.0.0 answers kit.initialize"), "{mock}");
-    }
+    let mock = check(&report, "kit mock");
+    assert_eq!(mock["status"], "ok", "{mock}");
+    assert!(mock["detail"].as_str().unwrap().contains("0.0.0 answers kit.initialize"), "{mock}");
 
     // The index read before, unreachable now: a warning with its age, not a failure.
     std::fs::remove_file(served.join("kits-index.json")).unwrap();
@@ -201,9 +193,8 @@ fn doctor_names_the_kition_a_terminal_starts_beside_kition_desktop() {
     std::fs::remove_file(&entry).unwrap();
     std::os::unix::fs::symlink(&program, &entry).unwrap();
     // A kit that answers, at a version of the person's.
-    let mock = workspace_binary("kition-kit-mock").expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
-    let manifest: Value =
-        serde_json::from_slice(&std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../kition-kit-mock/kit.json")).unwrap()).unwrap();
+    let mock = kition_kit_mock::program().unwrap();
+    let manifest: Value = serde_json::from_str(kition_kit_mock::MANIFEST).unwrap();
     let folder = kit_folder(dir.path(), "mock-build", &manifest, &std::fs::read(mock).unwrap());
     assert!(run(kition(&home).args(["kit", "add"]).arg(&folder)).0);
     let store = Store::new(Home::at(&home));

@@ -8,7 +8,7 @@ import { ExtensionHost, RpcPeer, type ExtensionNotice, type SandboxFactory } fro
 import { startRuntime } from '../src/runtime/index'
 import { FakeKitModel } from '../../script/test/fakeKitModel'
 
-const schema = parseSchema(readFileSync(fileURLToPath(new URL('../../../crates/kition-kdm/tests/fixtures/test-schema.json', import.meta.url)), 'utf8'))
+const schema = parseSchema(readFileSync(fileURLToPath(new URL('../../script/test/fixtures/test-schema.json', import.meta.url)), 'utf8'))
 
 /** A kit engine stand-in (the test schema: a page with a title and shapes) that answers the object model, with two commands. */
 function fakeKit(options: { readOnly?: boolean } = {}) {

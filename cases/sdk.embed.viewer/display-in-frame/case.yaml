@@ -9,7 +9,7 @@ dimension: function
 source: { kind: synthetic, from: sdk-v2 EM33, license: owned }
 input: []
 steps:
-  - exec: { cmd: [node, packages/kit-editor/browser/session.mjs, all] }
+  - exec: { cmd: [node, packages/embed/browser/viewer-display.mjs, all] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 requires: [chromium, webkit]

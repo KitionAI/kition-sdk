@@ -13,7 +13,7 @@ import { HANDOVER_ANSWER_MS, HANDOVER_HOLD_MS, HANDOVER_RESAVE_MS, HANDOVER_SETT
 import { memoryDocumentData } from '../src/documentData'
 import { EmbedError } from '../src/errors'
 import type { DocumentDataStore, EmbedOptions, TemplateProvider } from '../src/types'
-import { openTemplate, type KitTemplateEngine } from '../../kit-editor/src/templates'
+import { openTemplate, type KitTemplateEngine } from '@kition/kit-editor'
 import { fakeKit, NOTE_SCHEMA } from './fakeKit'
 import { memoryStorage } from './memoryStorage'
 

@@ -41,10 +41,7 @@ fn run(id: u64) -> Value {
 #[tokio::test]
 async fn a_tool_call_reaches_the_open_editor_and_runs_headless_without_one() {
     let dir = tempfile::tempdir().unwrap();
-    let Some((kit, launcher)) = example_kit(dir.path()) else {
-        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
-        return;
-    };
+    let (kit, launcher) = example_kit(dir.path());
     let workspace = dir.path().join("workspace");
     write(&workspace.join(FILE), b"plan");
     kition_kits::tools::set_unified(true);

@@ -146,30 +146,13 @@ pub async fn post_bridge(app: &Router, session: u64, message: Value) -> StatusCo
     call(app, "POST", &format!("{}?session={session}", api("/kits/bridge")), Some(message)).await.status
 }
 
-/// A built workspace binary, found from the test executable's folder.
-pub fn workspace_binary(name: &str) -> Option<PathBuf> {
-    let path = std::env::current_exe().ok().and_then(|exe| {
-        let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-        exe.parent()?.ancestors().map(|dir| dir.join(&name)).find(|path| path.is_file())
-    });
-    assert!(path.is_some() || std::env::var_os("CI").is_none(), "build {name} first (cargo build -p {name})");
-    path
-}
-
-pub fn mock_binary() -> Option<PathBuf> {
-    workspace_binary("kition-kit-mock")
-}
-
-/// The Example kit (kition-kits' `tests/support/example.json`), served by the mock kit standing
-/// in for it: a launcher in `dir` that starts the mock as `kit.example`. `None` without the mock.
+/// The Example kit, served by the mock kit standing in for it: a launcher in `dir` that starts the
+/// mock as `kit.example`.
 #[cfg(unix)]
-pub fn example_kit(dir: &Path) -> Option<(&'static KitDefinition, PathBuf)> {
+pub fn example_kit(dir: &Path) -> (&'static KitDefinition, PathBuf) {
     use std::os::unix::fs::PermissionsExt;
-    let mock = mock_binary()?;
-    let manifest: Value = serde_json::from_str(
-        &std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../kition-kits/tests/support/example.json")).unwrap(),
-    )
-    .unwrap();
+    let mock = kition_kit_mock::program().unwrap();
+    let manifest: Value = serde_json::from_str(kition_kits::definitions::EXAMPLE_MANIFEST).unwrap();
     let version = manifest["version"].as_str().unwrap_or_default().to_owned();
     let launcher = dir.join("kition-example");
     std::fs::write(
@@ -178,7 +161,7 @@ pub fn example_kit(dir: &Path) -> Option<(&'static KitDefinition, PathBuf)> {
     )
     .unwrap();
     std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
-    Some((KitDefinition::from_manifest(&manifest).unwrap(), launcher))
+    (KitDefinition::from_manifest(&manifest).unwrap(), launcher)
 }
 
 pub fn write(path: &Path, bytes: &[u8]) {

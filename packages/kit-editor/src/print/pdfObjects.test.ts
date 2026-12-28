@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { dictionary, printPdfObjects } from './pdfObjects'
 
 it('finds the print pages of a PDF with compressed objects and a cross-reference stream (EM33)', async () => {
-  const bytes = await readFile(new URL('../../../../examples/viewer-chat/files/quarterly-report.pdf', import.meta.url))
+  const bytes = await readFile(new URL('./quarterly-report.pdf', import.meta.url))
   const { trailer, resolve } = await printPdfObjects(bytes)
   const catalog = dictionary(await resolve(trailer.get('/Root')))
   const pages = dictionary(await resolve(catalog.get('/Pages')))

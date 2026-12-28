@@ -135,12 +135,20 @@ describe('check-halves', () => {
     expect(places('node ../b/run.mjs --all', ['packages/a'])).toEqual(['packages/b/run.mjs'])
   })
 
-  // A finding that is not listed is a new use across the halves: remove the use. An entry that no
-  // longer holds is removed from the list.
-  it('holds for this repository, but for what is listed', () => {
-    const list = JSON.parse(fs.readFileSync(path.join(root, LIST), 'utf8'))
-    const { findings, problems } = checkHalves(root, list)
+  it('takes one file of a folder as a part of the other half', () => {
+    const files = {
+      'schemas/index.schema.json': '{}',
+      'crates/kition-cli/src/index.rs': 'include_str!("../../../schemas/index.schema.json")\n',
+      'crates/kition-kdm/src/lib.rs': 'const A: &str = include_str!("../../../schemas/index.schema.json");\n',
+    }
+    const list = { base: HALVES.base, sdk: [...HALVES.sdk, 'schemas/index.schema.json'] }
+    expect(check(files, list)).toMatchObject({ findings: ['base-file|crates/kition-kdm/src/lib.rs|schemas/index.schema.json'], problems: [] })
+  })
+
+  // A finding is a new use across the halves: remove the use.
+  it('holds for this repository', () => {
+    const { findings, problems } = checkHalves(root, JSON.parse(fs.readFileSync(path.join(root, LIST), 'utf8')))
     expect(problems).toEqual([])
-    expect(findings).toEqual(list.known)
+    expect(findings).toEqual([])
   })
 })

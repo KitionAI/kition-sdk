@@ -93,38 +93,7 @@ export async function typingSession(page, origin) {
 
 // Run on the sources under Vite's development server.
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const { viewerDisplay } = await import('./display.mjs')
-  const { chromium, webkit } = await import('@playwright/test')
-  const { createServer } = await import('vite')
-  const here = path.dirname(fileURLToPath(import.meta.url))
-  const sdk = path.resolve(here, '..', '..', '..')
-  const which = process.argv[2] ?? 'chromium'
-  const server = await createServer({
-    root: here,
-    configFile: false,
-    logLevel: 'error',
-    resolve: { dedupe: ['react', 'react-dom'] },
-    esbuild: { jsx: 'automatic' },
-    worker: { format: 'es' },
-    server: { host: '127.0.0.1', port: 0, fs: { allow: [sdk, path.resolve(sdk, '..', 'kition-tessera')] } },
-  })
-  await server.listen()
-  const origin = `http://127.0.0.1:${server.httpServer.address().port}/`
-  let failures = 0
-  for (const name of which === 'all' ? ['chromium', 'webkit'] : [which]) {
-    const browser = await (name === 'webkit' ? webkit : chromium).launch()
-    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
-    try {
-      console.log(`PASS ${name}: ${(await typingSession(page, origin)).join(', ')}`)
-      await viewerDisplay(page, origin, sdk)
-      console.log(`PASS ${name}: restricted viewer display`)
-    } catch (error) {
-      failures += 1
-      console.log(`FAIL ${name}: ${error instanceof Error ? error.stack : String(error)}`)
-    } finally {
-      await browser.close()
-    }
-  }
-  await server.close()
+  const { runOnTypingKit } = await import('./typing-kit.mjs')
+  const failures = await runOnTypingKit(process.argv[2] ?? 'chromium', async (page, origin) => (await typingSession(page, origin)).join(', '))
   process.exit(failures ? 1 : 0)
 }

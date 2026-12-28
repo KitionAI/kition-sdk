@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { FakeKitModel } from './fakeKitModel'
 import { NotSyncedError, openDocument, PropertyNotLoadedError, portFromConnection, registerKit, type ModelList, type ModelObject, type ModelPort, type ModelText, type ModelTree } from '../src/index'
 
-const schemaText = readFileSync(fileURLToPath(new URL('../../../crates/kition-kdm/tests/fixtures/test-schema.json', import.meta.url)), 'utf8')
+const schemaText = readFileSync(fileURLToPath(new URL('./fixtures/test-schema.json', import.meta.url)), 'utf8')
 const schema = parseSchema(schemaText)
 
 interface Shape extends ModelObject {

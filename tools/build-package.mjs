@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 import ts from 'typescript'
 import { packageNoticeSection } from './bundled-notices.mjs'
+import { forTests } from './sdk-package.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const directory = process.cwd()
@@ -47,7 +48,7 @@ await build({
 })
 
 for (const [name, target] of Object.entries(exports)) {
-  if (typeof target !== 'string' || !/\.(?:css|html|mjs)$/.test(target)) continue
+  if (typeof target !== 'string' || forTests(name) || !/\.(?:css|html|mjs)$/.test(target)) continue
   const published = manifest.publishConfig.exports[name]
   const output = path.resolve(directory, typeof published === 'string' ? published : published.import)
   fs.mkdirSync(path.dirname(output), { recursive: true })

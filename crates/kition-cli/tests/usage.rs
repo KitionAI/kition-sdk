@@ -4,7 +4,7 @@
 
 mod support;
 
-use support::{kition, run, workspace_binary};
+use support::{kition, run};
 
 #[test]
 fn each_command_has_its_own_usage_and_a_mistake_names_the_closest() {
@@ -101,10 +101,4 @@ fn mcp_serves_the_folder_it_starts_in_and_says_so() {
     std::fs::create_dir_all(&other).unwrap();
     let (ok, _, err) = run(kition(&home).args(["mcp", "--no-install", "--index", &missing, "--workspace"]).arg(&other).current_dir(&workspace));
     assert!(ok && err.contains("(--workspace)") && err.contains("other"), "{err}");
-
-    // kition-kits-mcp has no store, and still needs --workspace.
-    if let Some(server) = workspace_binary("kition-kits-mcp") {
-        let output = std::process::Command::new(server).current_dir(&workspace).stdin(std::process::Stdio::null()).output().unwrap();
-        assert!(!output.status.success() && String::from_utf8_lossy(&output.stderr).contains("--workspace must name a folder"));
-    }
 }

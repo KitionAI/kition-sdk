@@ -1,14 +1,20 @@
-// EM33: exercise the checkout's shared shell with a host that supplies the viewer settings.
+// EM33: the viewer on the typing kit, with a host that supplies the viewer settings.
+//
+//   node packages/embed/browser/viewer-display.mjs [chromium|webkit|all]     (default: chromium)
 import assert from 'node:assert/strict'
+import path from 'node:path'
+import { runOnTypingKit } from '@kition/kit-editor/testing/typing-kit'
 import { expect } from '@playwright/test'
 
-export async function viewerDisplay(page, origin, sdk) {
+const embed = path.dirname(import.meta.dirname)
+
+async function viewerDisplay(page, origin) {
   // Only the host page is synthetic. The embed, frame, engine and theme are served by Vite.
   const url = new URL('display-test.html', origin).href
   await page.route(url, route => route.fulfill({ contentType: 'text/html', body: '<main style="position:fixed;inset:0"></main>' }))
   await page.goto(url)
-  await page.evaluate(async ({ sdk, origin }) => {
-    const { KitionViewer } = await import('/@fs/' + sdk + '/packages/embed/src/index.ts')
+  await page.evaluate(async ({ embed, origin }) => {
+    const { KitionViewer } = await import('/@fs/' + embed + '/src/index.ts')
     const viewer = await KitionViewer.mount(document.querySelector('main'), {
       file: { id: 'sample', name: 'Sample.typing' },
       kits: [{ id: 'kit.typing', url: origin, extensions: ['.typing'] }],
@@ -20,7 +26,7 @@ export async function viewerDisplay(page, origin, sdk) {
     })
     await viewer.ready()
     window.viewer = viewer
-  }, { sdk, origin })
+  }, { embed, origin })
   const frame = page.frameLocator('iframe')
   const watermark = frame.locator('.kui-watermark')
   const main = frame.locator('.kui-frame-main')
@@ -48,4 +54,7 @@ export async function viewerDisplay(page, origin, sdk) {
   assert.equal(await frame.locator('.kui-frame-top').evaluate(rightClick), false, 'the top bar shows no browser menu')
   assert.equal(await main.evaluate(rightClick), false, 'the document area shows no browser menu')
   await page.evaluate(() => window.viewer.destroy())
+  return 'restricted viewer display'
 }
+
+process.exit(await runOnTypingKit(process.argv[2] ?? 'chromium', viewerDisplay, [embed]) ? 1 : 0)

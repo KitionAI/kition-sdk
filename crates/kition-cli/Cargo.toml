@@ -56,6 +56,8 @@ ureq = { version = "3", default-features = false, features = ["platform-verifier
 rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
+kition-kit-mock = { path = "../kition-kit-mock" }
+kition-kits = { path = "../kition-kits", features = ["test-kits"] }
 kition-fontbook = { path = "../kition-fontbook", features = ["testing"] }
 kition-package = { path = "../kition-package" }
 jsonschema = { version = "0.58", default-features = false }

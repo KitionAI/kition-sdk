@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "@kition/kdm": "workspace:*",
+    "@kition/kit-editor": "workspace:*",
     "@kition/kit-host": "workspace:*",
     "@kition/kit-ui-protocol": "workspace:*",
     "@kition/sync": "workspace:*"

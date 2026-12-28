@@ -52,6 +52,25 @@ describe('sync-kit-fixtures', () => {
     expect(run(['--check', '--repos', repos, '--fixtures', fixtures]).status).toBe(0)
   })
 
+  it('writes what the published kits open, and --check reports a file that differs', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-fixtures-'))
+    const [fixtures, formats] = [path.join(dir, 'fixtures'), path.join(dir, 'formats.json')]
+    fs.mkdirSync(fixtures)
+    const kit = (name, ...list) => fs.writeFileSync(path.join(fixtures, `${name}.json`), JSON.stringify({ id: `kit.${name}`, formats: list }))
+    kit('vector', { id: 'svg', role: 'edit', extensions: ['svg'], mime: 'image/svg+xml' }, { id: 'ai', role: 'view', extensions: ['ai', 'eps'] })
+    kit('note', { id: 'note', role: 'edit', extensions: ['md'] })
+    const args = ['--repos', dir, '--fixtures', fixtures, '--formats', formats]
+
+    expect(run(['--check', ...args])).toMatchObject({ status: 1, output: expect.stringContaining('formats.json') })
+    expect(run(args).status).toBe(0)
+    // In the order of published-kits.json, a kit's formats in its own.
+    expect(JSON.parse(fs.readFileSync(formats, 'utf8'))).toEqual([
+      { kit: 'note', formats: [{ role: 'edit', extensions: ['md'] }] },
+      { kit: 'vector', formats: [{ role: 'edit', extensions: ['svg'] }, { role: 'view', extensions: ['ai', 'eps'] }] },
+    ])
+    expect(run(['--check', ...args]).status).toBe(0)
+  })
+
   it('passes --check where no kit repository is checked out', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-fixtures-'))
     const checked = run(['--check', '--repos', dir, '--fixtures', dir])

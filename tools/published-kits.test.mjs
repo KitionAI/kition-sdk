@@ -15,6 +15,7 @@ describe('published kit boundary', () => {
     expect(entries('plugins/claude-code/kition-kits/skills', '-editing')).toEqual(published)
     expect(entries('plugins/deepseek-harness/kition-kits/skills', '-editing')).toEqual(published)
     expect(entries('crates/kition-kits/tests/fixtures/kits', '.json')).toEqual(published)
+    expect(read('published-kit-formats.json').map(({ kit }) => kit)).toEqual(published)
     expect(entries('packages/script/kits', '.ts').filter((name) => name !== 'index')).toEqual(published)
     expect(read('sdk.json').kits).toEqual(published)
     const pkg = read('packages/script/package.json')

@@ -1,9 +1,6 @@
 //! `kition` as a person and an agent run it, against a kit index made on the spot: `kit list`
 //! with and without the index, through a proxy, and `kition mcp` installing the mock kit
 //! (`kition-kit-mock`) when the agent first names a `.mocktext` file, then announcing its tools.
-//!
-//! The mock kit executable is built with the workspace (`cargo build -p kition-kit-mock`); when
-//! it is missing locally, the tests that run it say so and pass. CI requires it.
 
 mod support;
 
@@ -14,7 +11,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use support::{Entry, IndexBuilder, Server, archive, workspace_binary};
+use support::{Entry, IndexBuilder, Server, archive};
 
 fn kition(home: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_kition"));
@@ -31,13 +28,12 @@ fn run(command: &mut Command) -> (bool, String, String) {
 /// An index in `dir` listing the mock kit (`mock`, `.mocktext`) built from the workspace's
 /// executable and its kit.json.
 fn mock_index(dir: &Path, mock: &Path) -> PathBuf {
-    let manifest = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../kition-kit-mock/kit.json")).unwrap();
     let program = std::fs::read(mock).unwrap();
     let exe = format!("package/kition-kit-mock{}", std::env::consts::EXE_SUFFIX);
     let package = support::package_json(&format!("@kition/mock-{}", kition_cli::home::platform()), "0.0.0");
     let bytes = archive(&[
         Entry::File("package/package.json", &package, 0o644),
-        Entry::File("package/kit.json", &manifest, 0o644),
+        Entry::File("package/kit.json", kition_kit_mock::MANIFEST.as_bytes(), 0o644),
         Entry::File(&exe, &program, 0o755),
     ]);
     IndexBuilder::new().kit(dir, "mock", "mocktext", &[("0.0.0", "kition-kit/1", bytes)]).write(dir)
@@ -291,10 +287,7 @@ fn the_time_an_app_calls_a_tool_is_kept() {
 
 #[test]
 fn mcp_installs_a_kit_when_the_agent_first_names_its_file() {
-    let Some(mock) = workspace_binary("kition-kit-mock") else {
-        eprintln!("kition-kit-mock is not built: skipped");
-        return;
-    };
+    let mock = kition_kit_mock::program().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let workspace = dir.path().join("workspace");
@@ -352,7 +345,7 @@ fn missing_skill_kit() {
         // An installed Slide kit offers kit_create, as in the workspace where Doc was missing.
         let staged = home.path().join("kits/slide/1.0.0");
         std::fs::create_dir_all(&staged).unwrap();
-        let mut manifest: Value = serde_json::from_str(include_str!("../../kition-kits/tests/fixtures/kits/slide.json")).unwrap();
+        let mut manifest: Value = serde_json::from_str(&kition_kits::definitions::fixture_manifest("slide")).unwrap();
         manifest["version"] = json!("1.0.0");
         std::fs::write(staged.join("kit.json"), manifest.to_string()).unwrap();
         std::fs::write(staged.join(format!("kition-slide{}", std::env::consts::EXE_SUFFIX)), b"x").unwrap();
@@ -376,10 +369,7 @@ fn missing_skill_kit() {
 
 #[test]
 fn mcp_says_how_to_install_when_it_may_not_and_when_offline() {
-    let Some(mock) = workspace_binary("kition-kit-mock") else {
-        eprintln!("kition-kit-mock is not built: skipped");
-        return;
-    };
+    let mock = kition_kit_mock::program().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let workspace = dir.path().join("workspace");
