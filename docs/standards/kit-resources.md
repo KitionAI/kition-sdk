@@ -72,7 +72,7 @@ On a person's machine the same folder is `~/.kition/resources/`.
 6. Test the binding: a document that needs the file names it, one that does not names nothing, and
    with the file taken nothing is named any more.
 
-The page needs no code of its own: `@kition/sdk/editor` reads the files and has the document drawn
+The page needs no code of its own: `@kition/base/editor` reads the files and has the document drawn
 again. A page that shows more than the engine draws, or that is about to export the sound, uses
 `KitEngine.onResources`, `KitEngine.background` and `KitEngine.backgroundSettled`.
 

@@ -69,17 +69,17 @@ on its own, implemented by one SDK package, and tested on its own.
 | --- | --- | --- |
 | [`KitModel 1.2`](sets/model.md) | Understand what a kit's document is: typed objects, identity, transactions, exchange, its file and its stored values. Every other set builds on it | inside every kit |
 | [`KitAgent 1.4`](sets/agent.md) | How Kition implements KHP: the Kit Process Protocol binding, the Kit AI bridge, the embed's agent port, DeepSeek Harness, the Agent Client Protocol, `kition-kits-mcp` | MCP server, headless executables |
-| [`KitFiles 1.2`](sets/files.md) | Let a kit read, create, and replace files beyond its document, and print, through handles the host grants | `@kition/sdk/host`, `@kition/sdk/editor`, headless executables |
-| [`KitHostActions 1.0`](sets/host-actions.md) | Print to a printer the person chooses in the kit's own dialog, run a command before a document closes, sign with the system's identities, mail, scan, convert other kits' files to PDF, and read an administrator's defaults, where Kition Desktop serves them, with a fallback for each | `@kition/sdk/editor`, `@kition/sdk/dev-host` |
-| [`KitLinks 1.0`](sets/links.md) | Let a document link other files: read linked files, show pictures of other kits' files, open files and web addresses in the host, list backlinks, and keep links working when files move | `@kition/sdk/host`, `@kition/sdk/editor`, headless executables |
-| [`KitPointer 1.0`](sets/pointer.md) | Know what every kit's pointer tools do with a gesture, what the person selected, and which object a point in a preview shows | `@kition/sdk/editor`, `@kition/sdk/dev-host` |
+| [`KitFiles 1.2`](sets/files.md) | Let a kit read, create, and replace files beyond its document, and print, through handles the host grants | `@kition/sdk/host`, `@kition/base/editor`, headless executables |
+| [`KitHostActions 1.0`](sets/host-actions.md) | Print to a printer the person chooses in the kit's own dialog, run a command before a document closes, sign with the system's identities, mail, scan, convert other kits' files to PDF, and read an administrator's defaults, where Kition Desktop serves them, with a fallback for each | `@kition/base/editor`, `@kition/base/dev-host` |
+| [`KitLinks 1.0`](sets/links.md) | Let a document link other files: read linked files, show pictures of other kits' files, open files and web addresses in the host, list backlinks, and keep links working when files move | `@kition/sdk/host`, `@kition/base/editor`, headless executables |
+| [`KitPointer 1.0`](sets/pointer.md) | Know what every kit's pointer tools do with a gesture, what the person selected, and which object a point in a preview shows | `@kition/base/editor`, `@kition/base/dev-host` |
 | [`KitEmbed 1.10`](sets/embed.md) | Put a kit's editor, or a read-only viewer of many kinds of file, in a web page with your storage and users | `@kition/sdk/embed` |
 | [`KitObjectModel 1.0`](sets/object-model.md) | Read and edit a document from code, in a page or Node | `@kition/sdk/script` |
 | [`KitCollab 1.3`](sets/collab.md) | Co-editing over the open sync protocol; provided by Kition One, not by the SDK's ways in | `@kition/sdk/sync` (protocol client and types only) |
 | [`KitExtensions 1.0`](sets/extensions.md) | Add commands and panels to kit editors | `@kition/sdk/extensions` |
 | [`KitText 1.0`](sets/text.md) | Index a document's words for search, also when they live outside the object model (PDF page text, text layers): `file.text`, the capability `document-text`, and the order a host reads words in | headless executables (`kition-headless`) |
 | [`KitDrawing 1.0`](sets/drawing.md) *(draft)* | Insert and edit shapes and text boxes the same way in every kit that holds drawing objects, by pointer or by command | inside every kit with drawing objects |
-| [`KitCommon 1.0`](sets/common.md) *(draft)* | Export, comment, zoom, find and print the same way in every kit: one command id and parameter set per shared action, one component, one place, one label | `@kition/tessera/ui`, `@kition/sdk/editor` |
+| [`KitCommon 1.0`](sets/common.md) *(draft)* | Export, comment, zoom, find and print the same way in every kit: one command id and parameter set per shared action, one component, one place, one label | `@kition/tessera/ui`, `@kition/base/editor` |
 
 The kits and the SDK are free in every form (embedded, single-user URL
 embedding, scripts, headless on any machine, servers included, and MCP), in

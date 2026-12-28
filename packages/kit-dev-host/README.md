@@ -8,12 +8,12 @@ and keep each document's KDM state, checkpoints and view state.
 An ES module with type declarations, for the browser.
 
 ```sh
-npm i @kition/sdk
+npm i @kition/base
 ```
 
 ```ts
 // dev.html holds <iframe id="kit">, <span id="status"> and <input id="file" type="file">.
-import { startDevHost } from '@kition/sdk/dev-host'
+import { startDevHost } from '@kition/base/dev-host'
 
 startDevHost({ sample: './sample/Sample.md', entry: './index.html', presence: true })
 
@@ -36,7 +36,7 @@ server of the kit's own:
 
   ```ts
   // vite.config.ts
-  import { devHostWorkspace } from '@kition/sdk/dev-host/vite'
+  import { devHostWorkspace } from '@kition/base/dev-host/vite'
   export default defineConfig({ plugins: [react(), devHostWorkspace()] })
 
   // src/devHost.ts
@@ -83,7 +83,7 @@ The page's own strings are in en-US and zh-CN (`?locale=`, else the browser's la
 checkpoints with it (section 7m: saved versions, record history), and `viewState: true` the
 person's view state (section 7n); `?kdm-state=1`, `?checkpoints=1` and `?view-state=1` do the same.
 All three are kept in memory for the page load, per workspace path, apart from the files.
-`@kition/sdk/host` checks every rule (lengths, origins, read-only documents, sizes) before the
+`@kition/base/host` checks every rule (lengths, origins, read-only documents, sizes) before the
 store runs. A checkpoint's `version` is the one the save's KDM state write carries (the version its
 snapshot holds, UI-R6); the store keeps that save's snapshot and blobs with the checkpoint, so
 `host/checkpointRead` answers them whatever was saved since.
@@ -109,7 +109,7 @@ snapshot holds, UI-R6); the store keeps that save's snapshot and blobs with the 
 // src/devHost.ts
 startDevHost({ sample: './sample/Poster.kdesign', checkpoints: true, viewState: true })
 
-// In the editor: useKitDocument / useKitSession from @kition/sdk/editor
+// In the editor: useKitDocument / useKitSession from @kition/base/editor
 const saved = await session.saveCheckpoint({ label: 'Sent to print' }) // null without the capability
 const { checkpoints } = (await listCheckpoints(host.files, path, { labelled: true })) ?? { checkpoints: [] }
 
@@ -124,11 +124,11 @@ const still = await page.evaluate(() => window.devHost.history.checkpoints('Note
 
 Four subpaths run in Node:
 
-- `@kition/sdk/dev-host/vite`: `devHostWorkspace`, the Vite plugin that serves the lent workspace (dev and preview servers).
+- `@kition/base/dev-host/vite`: `devHostWorkspace`, the Vite plugin that serves the lent workspace (dev and preview servers).
 
-- `@kition/sdk/dev-host/check-ui-ids`: `checkUiIds`, which checks that every control of the editor carries an element id the editor lists.
-- `@kition/sdk/dev-host/mode-smoke`: `runModeSmoke`, a smoke test of the editor in each display mode. It watches each page it opens with `watchPage`.
-- `@kition/sdk/dev-host/watch-page`: `watchPage`, which says which step a test was running when its page crashed or was closed under it.
+- `@kition/base/dev-host/check-ui-ids`: `checkUiIds`, which checks that every control of the editor carries an element id the editor lists.
+- `@kition/base/dev-host/mode-smoke`: `runModeSmoke`, a smoke test of the editor in each display mode. It watches each page it opens with `watchPage`.
+- `@kition/base/dev-host/watch-page`: `watchPage`, which says which step a test was running when its page crashed or was closed under it.
 
 `watchPage(page, { name?, log?, now? })` returns `{ step(label), current, closing(), stop() }`.
 Call `step(label)` before each step. A crash of the page is always printed (to `console.error`,
@@ -142,7 +142,7 @@ reports a crash as "Target crashed" and a close as "Target page, context or brow
 closed"; these lines tell which step and which object.
 
 ```js
-import { watchPage } from '@kition/sdk/dev-host/watch-page'
+import { watchPage } from '@kition/base/dev-host/watch-page'
 
 const watch = watchPage(page, { name: 'kit.sheet' })
 watch.step('open the comments panel')

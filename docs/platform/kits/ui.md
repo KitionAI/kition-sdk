@@ -20,7 +20,7 @@ shows it in an `<iframe>` and talks to it over the **UI protocol**.
   as UI-S1 to UI-S4 for `selection`, UI-N1 for `links`).
 - **U2** An embedded kit MUST draw with the host's theme tokens ([Kit UI protocol](../reference/ui-protocol.md)
   section 4), so every kit looks like the host it runs in. Kits SHOULD build
-  on the shared `@kition/sdk/editor` components, which use only those tokens.
+  on the shared `@kition/base/editor` components, which use only those tokens.
 - **U3** An embedded kit MUST ship its strings for `en-US` and SHOULD for the
   host's locales.
 - **U4** An embedded kit's engine still conforms to the [engine contract](engine.md), and its
@@ -31,7 +31,7 @@ shows it in an `<iframe>` and talks to it over the **UI protocol**.
   (WebKit starts audio contexts suspended). This applies to kit UIs as well.
 - **U5a** An embedded kit SHOULD honor UI configuration (UI protocol section 9) and, when it
   does, MUST follow rules UI-C1 to UI-C6 and give every element a person can press an id.
-  `@kition/sdk/editor` implements it for kits that declare their elements with `defineKitUi`.
+  `@kition/base/editor` implements it for kits that declare their elements with `defineKitUi`.
 - **U5b** A kit MAY declare a brand color, `ui.brand: { "light": "#rrggbb", "dark": "#rrggbb" }`
   in its manifest. `light` MUST give at least 4.5:1 with white text; `dark` at least 4.5:1
   with black text and 3:1 on `#1b1e23` and `#323232`. The kit uses it for its primary color
@@ -44,7 +44,7 @@ shows it in an `<iframe>` and talks to it over the **UI protocol**.
   video, motion, CAD, 3D, and code or page editors default to `menus` (the canvas or source needs
   the room; their commands are used less often than their tools); document, sheet, slide, PDF,
   and layout editors to `classic`. An editor without tabs (a records table with its own bars)
-  declares none: it shows Menus. Without it, `@kition/sdk/editor` opens in `classic`; a read-only
+  declares none: it shows Menus. Without it, `@kition/base/editor` opens in `classic`; a read-only
   document opens in `menus`. `useFrameMode()` returns the mode the frame shows, for anything a
   kit draws differently by mode.
 
@@ -87,14 +87,14 @@ For a custom people list, use `colourOf(peer.principal, peer.color)` for the swa
   its text input at the caret, groups undo per gesture (PT4), runs
   non-mutating tools in read-only documents (PT2), relays the selection
   (`selection/changed`), and draws the overlays in the kit's own style
-  (`@kition/sdk/editor` does).
+  (`@kition/base/editor` does).
 
 ## Editor tools
 
 - **U10** *Editor tools.* Tools a kit writes in its editor instead of its
-  engine (`@kition/sdk/editor`'s `KitTool`, or a DOM editor's own handling)
+  engine (`@kition/base/editor`'s `KitTool`, or a DOM editor's own handling)
   declare the same role, `mutates`, and hint as U8b, follow the behaviour of
-  `KitPointer 1.0` section 4 (using the shared key handling `@kition/sdk/editor`
+  `KitPointer 1.0` section 4 (using the shared key handling `@kition/base/editor`
   exports), report their selection (PT7, PT8), and meet PT2 to PT6. DOM
   editors (a `contenteditable` region, a code editor, SVG or HTML elements
   over the document) conform the same way as canvas editors (PT13).
@@ -105,7 +105,7 @@ For a custom people list, use `colourOf(peer.principal, peer.color)` for the swa
   worker's changes (engine commands, agents, a file changed outside) come back when
   the session reports a change, one exchange at a time, in order. An exchange reads the page's
   version only after the worker answered, so an edit made while it waits is still sent.
-  `@kition/sdk/editor`'s `WorkerRelay` does this; kits SHOULD use it rather than their own.
+  `@kition/base/editor`'s `WorkerRelay` does this; kits SHOULD use it rather than their own.
 
 - **U10b** *Kit-owned undo.* The frame's Undo and Redo (Edit menu, shortcuts,
   the first group of Classic's ribbon) show and run the engine's history unless the kit gives its own: a kit whose
@@ -121,7 +121,7 @@ For a custom people list, use `colourOf(peer.principal, peer.color)` for the swa
   and before what was pressed after it, and none is dropped while the engine is busy. A key whose
   effect needs an engine answer first is decided in that order and holds the input after it until
   it is decided: a shortcut the list of what can run (read after the last change) calls disabled
-  asks the engine and runs there (`@kition/sdk/editor`'s `runWhenEnabled`, through the session's
+  asks the engine and runs there (`@kition/base/editor`'s `runWhenEnabled`, through the session's
   `inOrder`, which also orders a kit's own multi-step decisions: a command run inside its work
   passes `inOrder: true`), and an editing key the engine tool's last answer does not take, pressed
   while an event that can change what the tool takes is still on its way (a press, a release, a
@@ -146,7 +146,7 @@ For a custom people list, use `colourOf(peer.principal, peer.color)` for the swa
 ## Common actions (`KitCommon 1.0`)
 
 The actions every kit shares ([`KitCommon 1.0`](../sets/common.md)) are drawn by Tessera's
-components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog of its own.
+components and connected by `@kition/base/editor`; a kit gives data, not a dialog of its own.
 
 - **U11** *File output.* `EditorFrame` offers File ▸ Export (one row per format of the manifest's
   `exports` then More Export Options…, or "Export…" for one; KitCommon CM-S1, CM-F9; no button in the top bar), opens the
@@ -156,7 +156,7 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
 
   ```tsx
   import manifest from '../../kit.json'
-  import { connectHost, EditorFrame, fileMenu, type ExportOptions } from '@kition/sdk/editor'
+  import { connectHost, EditorFrame, fileMenu, type ExportOptions } from '@kition/base/editor'
 
   const host = await connectHost({ id: manifest.id, version: manifest.version, exports: manifest.exports, exportData: manifest.agent.export.data })
 
@@ -382,7 +382,7 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     their name or id; Enter runs the chosen one. The frame's More menu has Keyboard Shortcuts…
     once the kit's commands have keys: the commands with keys by menu, then the frame's own keys.
   - A kit's browser test runs the shared editor test on its sample document
-    (`@kition/sdk/dev-host/common-smoke`: `checkCommonEditor(frame, { exports, comments, find,
+    (`@kition/base/dev-host/common-smoke`: `checkCommonEditor(frame, { exports, comments, find,
     zoom })` in its own Playwright test, or `runCommonSmoke` through its development host).
     For a kit with exports, the smoke types a name, exports the sample and checks the development
     host's `exportNames` for the names requested through `host/write` or `files/create`.
@@ -469,7 +469,7 @@ components and connected by `@kition/sdk/editor`; a kit gives data, not a dialog
     name, group or keys hold every word typed (`shortcutsFound(groups, typed)`), and says
     “No shortcut matches.” (`${testId}-shortcuts-empty`) when none does. A kit that kept its own
     searchable list for this can open the frame's with `useFrameShortcuts().show()` instead.
-  - The shared strings (CM-T1) are `SHARED_STRING_KEYS` of `@kition/sdk/editor`: every key that
+  - The shared strings (CM-T1) are `SHARED_STRING_KEYS` of `@kition/base/editor`: every key that
     starts with `common` (including `commonFindIn`, `commonFindText`, `commonFindNames`,
     `commonShortcutsSearch`, `commonShortcutsNone`, `commonMention`, `commonExportStopped`), and `exported`, `exportedMany`, `exportShow`, `exportDocumentFolder`,
     `commandPalette`, `commandPaletteHint`, `commandPaletteNone`, `commandUnavailable`,

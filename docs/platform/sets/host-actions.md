@@ -19,7 +19,7 @@ described in RFC 2119.
 
 | | |
 | --- | --- |
-| Status | Specified in edition 2026.11. Served by Kition Desktop (`kition` `src/features/kits/kition/kitHostActions.ts`; native side `src-tauri/src/{printing,signing,mail,scanning,policy}.rs`). The kit side is `connectHost().hostActions` in `@kition/sdk/editor`; `@kition/sdk/dev-host` offers them as a browser can, or scripted for tests (section 8) |
+| Status | Specified in edition 2026.11. Served by Kition Desktop (`kition` `src/features/kits/kition/kitHostActions.ts`; native side `src-tauri/src/{printing,signing,mail,scanning,policy}.rs`). The kit side is `connectHost().hostActions` in `@kition/base/editor`; `@kition/base/dev-host` offers them as a browser can, or scripted for tests (section 8) |
 | Binding | [Kit UI protocol](../reference/ui-protocol.md) section 7j: `host/action` `{ id, params }`, each action listed as the capability `action:<id>`. No new method: a kit reaches them through today's `@kition/sdk` |
 | Related | [`KitFiles 1.2`](files.md) FA11 (`files/print`, the fallback for printing; its printer rule names HA5), FA19 (`files/openDocument`, to open a converted PDF) |
 | Host side | HA1 to HA15 below |
@@ -175,7 +175,7 @@ way or does not offer.
 
 ## 7. The kit side: `connectHost().hostActions`
 
-`@kition/sdk/editor`'s host connection carries `hostActions`, beside
+`@kition/base/editor`'s host connection carries `hostActions`, beside
 `kitFiles`. Each helper checks the capability first: for an action the host
 does not list it throws `KitHostActionUnavailable` (test it with
 `isHostActionUnavailable(error)`) without asking, so the kit falls back;
@@ -205,7 +205,7 @@ which `@kition/sdk/host` re-exports for hosts; a host serves them through
 
 ## 8. The development host
 
-`@kition/sdk/dev-host` offers them as a browser can: only
+`@kition/base/dev-host` offers them as a browser can: only
 `policy.preferences`, answering empty, or the `policy` the page gives
 (`startDevHost({ policy: { preferences, locked } })`), so a kit's dev page
 shows every fallback of section 6. For a kit's flow tests, `hostActions:
@@ -248,5 +248,5 @@ nothing converted. `hostActionRequests` keeps every request.
 
 | Who | Test |
 | --- | --- |
-| Kits | A flow test through `@kition/sdk/dev-host`: without `hostActions` every feature falls back (section 6); with them scripted, the kit's print dialog lists the development printer and submits a job with the person's settings (`printJobs`), and a refusal is shown to the person |
+| Kits | A flow test through `@kition/base/dev-host`: without `hostActions` every feature falls back (section 6); with them scripted, the kit's print dialog lists the development printer and submits a job with the person's settings (`printJobs`), and a refusal is shown to the person |
 | Hosts | HA1 to HA15 in Chromium and WebKit: an unlisted id refused `not-allowed`; print actions offered only with `files.print`; a gesture-less request refused `no-gesture`; a value the printer does not offer refused before it reaches the system; `sign.digest` answers only after the host's own confirmation |

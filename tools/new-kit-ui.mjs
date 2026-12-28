@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Scaffolds a kit's own editor (the Kition kit platform's kit editors, docs/platform/kits/ui.md) in `<repo>/web`: a Vite + React app on
-// @kition/sdk/editor and @kition/tessera, its engine built to WebAssembly into `public/engine`, and
-// a development host (@kition/sdk/dev-host).
+// @kition/base/editor and @kition/tessera, its engine built to WebAssembly into `public/engine`, and
+// a development host (@kition/base/dev-host).
 // Existing files are kept, so it can be run again to add what is missing.
 //
 //   node tools/new-kit-ui.mjs --repo ./example-kit --id example.notes --name Notes \
@@ -21,6 +21,7 @@ for (const key of ['repo', 'id', 'name', 'crate', 'module', 'class', 'sample', '
 }
 const web = path.resolve(args.repo, 'web')
 const slug = args.id.replace(/^kit\./, '')
+const base = JSON.parse(fs.readFileSync(new URL('../packages/base/package.json', import.meta.url), 'utf8')).version
 
 const files = {
   'package.json': `${JSON.stringify(
@@ -33,7 +34,7 @@ const files = {
       type: 'module',
       scripts: { engine: 'sh scripts/build-engine.sh', dev: 'vite', build: 'tsc --noEmit && vite build', typecheck: 'tsc --noEmit' },
       dependencies: {
-        '@kition/sdk': '^0.2.2026122801',
+        '@kition/base': `^${base}`,
         '@kition/tessera': '^0.2.0',
         react: '^19.2.5',
         'react-dom': '^19.2.5',
@@ -58,10 +59,10 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   resolve: {
-    // One React for the page, whatever @kition/sdk and @kition/tessera resolve to.
+    // One React for the page, whatever @kition/base and @kition/tessera resolve to.
     dedupe: ['react', 'react-dom'],
   },
-  optimizeDeps: { exclude: ['@kition/sdk'] },
+  optimizeDeps: { exclude: ['@kition/base'] },
   worker: { format: 'es' },
   server: {
     port: ${Number(args.port)},
@@ -142,8 +143,8 @@ wasm-pack build crates/${args.crate} --target web --release --no-typescript --ou
 rm -f "$web/public/engine/.gitignore" "$web/public/engine/package.json"
 `,
   'src/main.tsx': `import { createRoot } from 'react-dom/client'
-import { connectHost, createKitStrings, defineKitUi } from '@kition/sdk/editor'
-import '@kition/sdk/editor/styles.css'
+import { connectHost, createKitStrings, defineKitUi } from '@kition/base/editor'
+import '@kition/base/editor/styles.css'
 import './app.css'
 import { App } from './App'
 import { CATALOGS } from './strings'
@@ -167,11 +168,11 @@ void connectHost({ id: '${args.id}', version: '0.2.0', capabilities: ['ai'], bra
 })
 `,
   'src/devHost.ts': `/** The development host (dev.html): opens \`public/sample/${args.sample}\`, or a file chosen in the page. */
-import { startDevHost } from '@kition/sdk/dev-host'
+import { startDevHost } from '@kition/base/dev-host'
 
 startDevHost({ sample: './sample/${args.sample}' })
 `,
-  'src/engine.ts': `import type { KitModuleManifest } from '@kition/sdk/editor'
+  'src/engine.ts': `import type { KitModuleManifest } from '@kition/base/editor'
 
 /** The engine, from this package's own folder. */
 export function engineManifest(): KitModuleManifest {

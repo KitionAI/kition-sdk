@@ -22,7 +22,7 @@ The levels a kit and a host reach, as Kition's tools report them. Integrators us
 | Level | A kit | A host |
 | --- | --- | --- |
 | **L1 Engine** | Passes `check_contract` (Rust) and `tools/check-sdk.mjs` (built module); manifest valid | Runs kits per H1 to H8 |
-| **L2 Editor** | L1, plus `ui` and `creates` declared; commands complete (E6); its editor passes a flow test through `@kition/sdk/dev-host` in Chromium and WebKit, and `check-ui-ids` when it honors UI configuration (U5a) | L1, plus U1 to U5; e2e in Chromium and WebKit |
+| **L2 Editor** | L1, plus `ui` and `creates` declared; commands complete (E6); its editor passes a flow test through `@kition/base/dev-host` in Chromium and WebKit, and `check-ui-ids` when it honors UI configuration (U5a) | L1, plus U1 to U5; e2e in Chromium and WebKit |
 | **L3 Agent** | L2, plus schemas for agent-facing commands (E7, A5) and the three document tools (A3) | L2, plus the Kit AI bridge (A7 to A10) |
 | **L4 Harness** | L3, plus registered in `@kition/dsh-kits` (D1) | L3, plus D2 to D4 |
 
@@ -36,10 +36,10 @@ Tests:
   [the manifest](manifest.md)). It
   reports the levels the manifest supports, L5 included (below).
 - A kit's editor flow test (each kit's `web/tests/flow.mjs`) mounts the
-  editor in `@kition/sdk/dev-host`, a host of the UI protocol with an
+  editor in `@kition/base/dev-host`, a host of the UI protocol with an
   in-memory workspace, and drives it in Chromium and WebKit: it opens the
   document, edits it, and saves it through `host/write`. A kit that honors UI configuration also runs
-  `checkUiIds` from `@kition/sdk/dev-host/check-ui-ids` (U5a).
+  `checkUiIds` from `@kition/base/dev-host/check-ui-ids` (U5a).
 - Host e2e suites in Chromium and WebKit, with mock servers that behave like
   the host's real file server.
 - Harness checks: every exposed tool's schema is a valid `ParameterSchemaSpec`

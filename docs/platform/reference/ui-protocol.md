@@ -13,7 +13,7 @@ deeper: ../kits/ui.md, ../kits/host.md
 | Version | 1 |
 | Part of | [Kition kit platform](../index.md) edition 2026.11 ([index](../index.md#32-versions-and-editions)) |
 | Host library | `@kition/sdk/host` (packages/kit-host (Kition SDK: `packages/kit-host`)) |
-| Kit library | `@kition/sdk/editor` (packages/kit-editor (Kition SDK: `packages/kit-editor`)) |
+| Kit library | `@kition/base/editor` (packages/kit-editor (Kition SDK: `packages/kit-editor`)) |
 | License | Apache-2.0 |
 
 A kit with an **embedded UI** draws its whole editor itself: menus, ribbon,
@@ -161,7 +161,7 @@ MAY carry `{ reason }` with a [Kit Process Protocol](kit-process-protocol.md) re
   commands its `kit.json` lists as `collaboration.comments.commands` (Kit Harness
   Protocol 2.0 K13) and no other edit, and Undo and Redo
   of what those commands did in the session, never of anything else. Its
-  menus hide what it refuses a commenter instead of showing it disabled. `@kition/sdk/editor`'s
+  menus hide what it refuses a commenter instead of showing it disabled. `@kition/base/editor`'s
   `useComments` takes `me` and `name` as the author of what the person writes (`KitCommon`
   CM-C5) and `canComment` for its comment components. Absent, a kit treats the person as
   unknown, allowed to comment unless `readOnly`, and others' threads as
@@ -357,7 +357,7 @@ for the person (label `ai/run`), so the steps are the agent's undo steps
 ([`KitModel 1.1`](../sets/model.md) M12a): the person's Undo keeps them, a step
 `edit.undo` takes back only the agent's own, and `edit.undo` with
 `{ "scope": "agent" }` lets the person take back the agent's last change.
-`@kition/sdk/editor` does both.
+`@kition/base/editor` does both.
 
 **A host's own change.** With `origin: "system"` the steps are not the
 agent's: they are a change the host makes on the person's behalf through the
@@ -421,7 +421,7 @@ the run before any step runs, with `data` `{ reason: "invalid-params",
 command, step }`. A step that uses a name whose step created no single object
 fails with the same `data`, and the run is rolled back as below. Strings that
 look like references are read as such only in a run where some step has `as`.
-`@kition/sdk/editor` does this, on the live document and on the draft.
+`@kition/base/editor` does this, on the live document and on the draft.
 
 **What the kit keeps for a person.** An agent's step (not a host's own
 change) that gives a parameter the kit keeps for a person (`kit.json`
@@ -431,7 +431,7 @@ change) that gives a parameter the kit keeps for a person (`kit.json`
 `-32000`, the message of Kition's agent tools (``step <n>: `<parameter>` of
 `<command>` is the editor's, not an agent's parameter: use <what the kit
 says>. Nothing was run.``) and `data` `{ reason: "invalid-params", command,
-step }`. `@kition/sdk/editor` reads them from the `agent` the kit passes to
+step }`. `@kition/base/editor` reads them from the `agent` the kit passes to
 `connectHost` (its `kit.json` `agent`).
 
 **What an agent's write changed.** A kit whose engine keeps a KDM state
@@ -501,7 +501,7 @@ agent `ai/run` on the live document at a time, so a rollback never takes
 back another run's steps. Two failures are not rolled back: a step refused
 for another session's lease (section 7b: the steps before it stay, and
 `data` is as that section says) and a host's own change (`origin:
-"system"`), which is a step of no undo history. `@kition/sdk/editor` does all
+"system"`), which is a step of no undo history. `@kition/base/editor` does all
 of this; the agent's tools answer the error with `index`, `completed`,
 `rolledBack`, `editedMeanwhile` and `saved: false`
 ([agent tools](../sets/agent.md)).
@@ -641,7 +641,7 @@ for the host's locales; it falls back to `en-US`.
   handshake, and MUST NOT navigate the frame away from its entry. A file
   dragged over or dropped on the frame where the kit takes none is refused
   (`dragover` and `drop` cancelled), so the browser never opens it in place
-  of the editor; `@kition/sdk/editor`'s `connectHost` installs this
+  of the editor; `@kition/base/editor`'s `connectHost` installs this
   (`guardFileDrops`), after every handler of the kit.
 - **UI-K5** Host shortcuts are forwarded (`host/shortcut`), never handled.
 - **UI-K6** Typed text MUST work with input methods (IME composition for
@@ -672,7 +672,7 @@ for the host's locales; it falls back to `en-US`.
   a kit still flags those as edits; a selection command flagged `mutates`
   (one that writes a mask or a layer) is refused. KDM state imports (section 7)
   still apply, so the document shows other people's edits; the kit's KDM state gains no local changes.
-  `@kition/sdk/editor` implements this in its engine worker, which every engine
+  `@kition/base/editor` implements this in its engine worker, which every engine
   call passes, by the rules it exports as `READ_ONLY_RULES`. (Those rules
   refuse every engine-tool event today, `pointer`, `toolKey`, and
   `toolText` included, so a viewer of an engine-tool kit cannot select or
@@ -720,7 +720,7 @@ for the host's locales; it falls back to `en-US`.
   `host/kdmStateWrite`, `kdmState/changed` or `asset.put` for it, refuses
   `kdmState/export` and the live messages, lists no `live-editing`,
   `touched-objects`, `draft` or `draft-model`, and lets a commenter only read.
-  `@kition/sdk/editor` does all of this.
+  `@kition/base/editor` does all of this.
 
 ## 6. Host obligations
 
@@ -957,7 +957,7 @@ so a host can tell its own change from the next `kdmState/changed`. A
 read-only document refuses a batch with any operation (`read-only`) and
 answers one that only loads.
 
-`@kition/sdk/editor` lists `model` when the document's engine answers it: an
+`@kition/base/editor` lists `model` when the document's engine answers it: an
 engine with `modelBatch` and `modelDescribe` (`export_kit_session!`) runs the
 batch itself, as one step of its own undo history.
 
@@ -1019,7 +1019,7 @@ foreign lease in that color. Hovering it or attempting the edit shows the holder
   (`*`): more than it changes, never less. It does not run beside an `ai/run`. The agent's draft (section 7d)
   takes no leases: only its merge reaches the document.
 
-`@kition/sdk/editor`'s `kitLeases(host)`, `useLeases()`, and `useLease(scope)` do
+`@kition/base/editor`'s `kitLeases(host)`, `useLeases()`, and `useLease(scope)` do
 the kit's side. With a host that does not serve `lease`, permitted edits proceed
 without acquiring one. For agent steps, `useKitSession`'s `agentLeaseScope`
 option names each step's scope (a kit asks its engine, for example a
@@ -1111,7 +1111,7 @@ it or discards it. A kit that keeps drafts lists `draft` in its
   merge reaches the document, as this person's change. Closing the kit drops
   the draft.
 
-`@kition/sdk/editor` serves this capability for every contract 2 engine: the
+`@kition/base/editor` serves this capability for every contract 2 engine: the
 draft is a second engine (its own worker) opened with the document's bytes
 and KDM state (`openWithKdmState`). The document's engine compares the draft's
 changes with the document (`compareChanges`) and merges them (`mergeChanges`,
@@ -1178,7 +1178,7 @@ its selection lists `presence` in its answer.
   `presence/set`, so a script hears what the person selects.
 
 `kitPresence(host)` and `usePresence(host, local)` serve the kit's side.
-`CollaborationOverlay` in `@kition/sdk/editor` subscribes to presence and
+`CollaborationOverlay` in `@kition/base/editor` subscribes to presence and
 leases and draws both on the canvas. The kit supplies its geometry as
 described in the [editor guide](../kits/ui.md#co-editing-on-the-canvas).
 
@@ -1226,7 +1226,7 @@ document opens and after `kdmState/import`. A host shows a notice that never
 blocks editing (a change the kit refuses because a newer kit raised the
 document's minimum schema version, rule M20, fails `kdmState/import` with
 reason `newer-schema` instead, and the host keeps the document read-only).
-`@kition/sdk/editor` sends it from the engine's `schemaVersion()` and
+`@kition/base/editor` sends it from the engine's `schemaVersion()` and
 `authorSchemaVersion()` (engine contract 2), and `@kition/sdk/host` hands it
 to the host's `schema` handler.
 
@@ -1281,14 +1281,14 @@ lists in `kit.json` (K15). `bytes` are `ArrayBuffer`s; `stat` is
   an export's notice, `KitCommon` CM-F12, needs `files-reveal`), and shows every `quota` or
   `not-allowed` refusal to the person.
 
-`@kition/sdk/editor`'s `connectHost().kitFiles` offers `pick`, `create`,
+`@kition/base/editor`'s `connectHost().kitFiles` offers `pick`, `create`,
 `stat`, `read`, `list`, `write`, `release`, `print`, `openDocument`, and `reveal`; the
 byte helpers `pickBytes`, `saveBytes`, and `saveFiles`; and writes an
 engine's outputs (E16, `takeOutput`) to their handles in chunks. The editor
 runs a command whose parameters are typed `file` through them: it asks the
 picker for what the call does not give, lends the files the command reads to
 the engine, and writes the files it made (`KitFiles 1.2` section 6.1).
-`@kition/sdk/dev-host` serves all of it for a kit's `dev.html` (section 6.2
+`@kition/base/dev-host` serves all of it for a kit's `dev.html` (section 6.2
 there).
 
 ## 7h. Selection and hit testing (capabilities `selection`, `hit-test`)
@@ -1379,7 +1379,7 @@ the shape of `KitLinks 1.0` section 2,
   most 10,000 links, a known `kind`, a document-relative `path`, `text` cut
   to 200 characters) and `isDocumentRelativePath` a path; `@kition/sdk/host`'s
   `mountKit` lists `links` for the host's `linksChanged` handler and hands it
-  the checked links; `@kition/sdk/editor`'s `createLinkReporter` sends them
+  the checked links; `@kition/base/editor`'s `createLinkReporter` sends them
   from a kit when the host lists `links`, only when they changed and at most
   about once a second (LK4).
 - `links/resolve`'s `file` is a KitFiles stat of a `read` handle granted
@@ -1395,7 +1395,7 @@ the shape of `KitLinks 1.0` section 2,
     lists `open-file` and `open-url` for the host's `open` and `openUrl`
     handlers, answers malformed params with `-32602`, and refuses other
     schemes as `not-allowed` before `openUrl` runs.
-    `@kition/sdk/dev-host` serves both for a kit's flow tests (`open: true`
+    `@kition/base/dev-host` serves both for a kit's flow tests (`open: true`
     or `?open=1`; `opens` keeps the requests, `openAnswer` is the answer):
     links resolve against the document's folder or by name, a missing one is
     `not-found` unless `create` asks for it.
@@ -1418,10 +1418,10 @@ the shape of `KitLinks 1.0` section 2,
     `@kition/sdk/host`'s `mountKit` lists `describe-file` for the host's
     `describe` handler, answers params without a path with `-32602`, an
     answer `parseDescribedFile` refuses with `-32603`, and refuses the
-    request (`-32601`) without the handler. `@kition/sdk/editor`'s
+    request (`-32601`) without the handler. `@kition/base/editor`'s
     `connectHost()` offers `describeFile(path)`, which answers `null`
     without asking when the host does not list `describe-file`.
-    `@kition/sdk/dev-host` serves it with `describe: true` or
+    `@kition/base/dev-host` serves it with `describe: true` or
     `?describe=1`: `exists` from its workspace, `kit` from `describeKits`
     by extension (`describe` given as an object is its first value);
     `describes` keeps the paths asked about.
@@ -1483,8 +1483,8 @@ the shape of `KitLinks 1.0` section 2,
     params with `-32602`; hands the handler the checked params; and turns
     the workspace paths it answers into UI-N2's links, leaving out hidden
     paths, the document itself, and files outside `accept`.
-    `@kition/sdk/editor`'s `connectHost()` offers `pickLinks`.
-    `@kition/sdk/dev-host` serves it from its in-memory workspace: the
+    `@kition/base/editor`'s `connectHost()` offers `pickLinks`.
+    `@kition/base/dev-host` serves it from its in-memory workspace: the
     answers `scriptLinkPick` queues; else, in an automated browser, the
     files `pickable` names; else a chooser of those files with "Choose from
     computer…", which copies the person's files into the workspace
@@ -1528,7 +1528,7 @@ run a workflow or make a design from a record.
       purposes and `isGeneratePurpose(purpose, kitId)` checks one;
       `@kition/sdk/host`'s `mountKit` refuses the others (UI-G4) before the
       host's `generate` handler runs.
-      `@kition/sdk/dev-host` serves `host/generate` from a script for a
+      `@kition/base/dev-host` serves `host/generate` from a script for a
       kit's flow tests (`generate: true` or `?generate=1`; `scriptGenerate`
       queues answers or refusals, `generated` keeps the requests).
   - `output` is `text` or `image`.
@@ -1671,7 +1671,7 @@ permissions, so the same kit behaves as a native part of every host.
   `files` and no `text` or `html` when the clipboard holds nothing it can
   give, and refuses it outside a person's gesture (`no-gesture`). A kit
   checks the answer (`parseClipboardContent`) and hands it to its own paste
-  handling as a `paste` event, the same way as Cmd+V; `@kition/sdk/editor`'s
+  handling as a `paste` event, the same way as Cmd+V; `@kition/base/editor`'s
   `pasteFromMenu` does this, and with a host that does not offer the service
   reads the web clipboard API instead. Cmd+V and a file dropped on the frame
   never use the service: the browser's `paste` and `drop` events carry the
@@ -1700,7 +1700,7 @@ permissions, so the same kit behaves as a native part of every host.
   `parseCommentAnchor`, `parseClipboardContent`, `serviceAllowed`); `@kition/sdk/host`'s `mountKit` routes
   `host/service` to the handlers `services` (one per id, refusing the rest and
   malformed params before they run) and `comments.activated`, and its
-  connection has `showComments` and `locateComments`; `@kition/sdk/editor`'s
+  connection has `showComments` and `locateComments`; `@kition/base/editor`'s
   `HostConnection` has `hasService`, `service`, `commentAnchors`,
   `onComments`, `activateComment`, and `locateComments`, and `pasteFromMenu`
   and `readClipboard` use `clipboard.read`.
@@ -1802,11 +1802,11 @@ of its snapshot, base64, as `ai/version` answers it.
   nothing: the kit's save still succeeds (UI-R2), without the checkpoint.
 - `@kition/sdk/host`'s `mountKit` routes these to the handler `checkpoints` (`find`, `list`,
   `update`, `delete`, `read`) and checks the lengths, the origin, read-only documents, and
-  unknown ids before the handler runs. `@kition/sdk/editor` offers them as
+  unknown ids before the handler runs. `@kition/base/editor` offers them as
   `listCheckpoints`, `updateCheckpoint`, `deleteCheckpoint`, `readCheckpoint`, and
   `useKitDocument`'s `saveCheckpoint`; without the capability they answer `null` and record
   nothing.
-- `@kition/sdk/dev-host` serves them for a kit's flow tests (`checkpoints: true` or
+- `@kition/base/dev-host` serves them for a kit's flow tests (`checkpoints: true` or
   `?checkpoints=1`, with the KDM state; `kdmState: true` or `?kdm-state=1` for the KDM state alone), in
   memory for the page load and per workspace path. A checkpoint's `version` is the KDM state
   write's `version` (UI-R6); it keeps each one's snapshot and blobs, so
@@ -1845,10 +1845,10 @@ camera path).
   without it. A read-only document may keep view state (it is the person's, not the document's).
 - A refusal is `-32000` with `error.data.reason` `too-large` (`VIEW_STATE_ERROR_REASONS`).
 - `@kition/sdk/host`'s `mountKit` routes these to the handler `viewState` (`read`, `write`) and
-  checks the value and its size; `@kition/sdk/editor` offers `readViewState` (`null` without the
+  checks the value and its size; `@kition/base/editor` offers `readViewState` (`null` without the
   capability or on any failure) and `writeViewState` (does nothing without it, never throws), and
   `useKitDocument`'s `viewState` option writes the value after each save of an unencrypted file.
-- `@kition/sdk/dev-host` serves it for a kit's flow tests (`viewState: true` or `?view-state=1`):
+- `@kition/base/dev-host` serves it for a kit's flow tests (`viewState: true` or `?view-state=1`):
   one value per workspace path, in memory for the page load, apart from the KDM state; it survives
   `devHost.reload()` and `devHost.open()`, and `devHost.history.viewState(path)` answers it.
 
@@ -1884,7 +1884,7 @@ them (engine contract E9b); a page reads no font of the machine itself.
   agent see one layout (KHP A26).
 - `@kition/sdk/host`'s `mountKit` routes both to the handler `fonts` (`list`,
   `match`) and checks what goes each way; its `fontsOver` makes the handler for a
-  page whose server is `kition-kits-http` (`/kits/fonts`); `@kition/sdk/editor` passes them to
+  page whose server is `kition-kits-http` (`/kits/fonts`); `@kition/base/editor` passes them to
   the engine through `KitHost.fonts`.
 
 ## 8. Libraries
@@ -1895,7 +1895,7 @@ them (engine contract E9b); a page reads no font of the machine itself.
   returns a connection for `document/*`, `ui/*`, and `ai/*` (and
   `leasesChanged` for section 7b, `peersChanged` and `onPresence` for section
   7e). Framework-free.
-- `@kition/sdk/editor` (kit side): `connectHost()` answers the handshake and
+- `@kition/base/editor` (kit side): `connectHost()` answers the handshake and
   exposes the host calls; React components for kit editors (ribbon, menus,
   tool rail, panels, dialogs, inputs, the document canvas and engine client)
   styled only with the section 4 tokens.
@@ -1951,11 +1951,11 @@ state itself.
 ```
 
 `add[].place` is `menu:<path>`, `group:<tab>/<group>`, or `action`. A ribbon group built from
-the engine's command paths (`@kition/sdk/editor`'s `CommandTab`) has the id of its menu path, so it
+the engine's command paths (`@kition/base/editor`'s `CommandTab`) has the id of its menu path, so it
 takes buttons at `menu:<menu>/<group>` (or `menu:<menu>` for commands with one segment), not at
 a `group:` place. `add[].shortcut` is checked after the active tool and the kit's own keys but
 before the kit's Save (`Cmd+S`), zoom, and command shortcuts, so a host may bind `Cmd+S` to its
-button. `add[].icon` is an icon name from `@kition/sdk/editor` (`HOST_ICONS`: `bell`, `check`,
+button. `add[].icon` is an icon name from `@kition/base/editor` (`HOST_ICONS`: `bell`, `check`,
 `download`, `eye`, `flag`, `help`, `info`, `link`, `lock`, `mail`, `message`, `plus`,
 `printer`, `send`, `settings`, `share`, `star`, `upload`, `x`) or a `data:image/…` URL; hosts
 allow `img-src data:` in the kit package's content security policy. An unknown icon name
@@ -1967,7 +1967,7 @@ false`.
 
 ### Display modes
 
-`@kition/sdk/editor`'s editor frame draws in one of two display modes: `menus` (the tabs open as
+`@kition/base/editor`'s editor frame draws in one of two display modes: `menus` (the tabs open as
 drop-down menus or drop-down ribbon panels; no command area) and `classic` (the full ribbon of the
 selected tab). The person chooses with the mode button (`action:mode`), a menu of the allowed
 modes with the chosen one checked. The editor keeps the person's choice per kit in the page's
@@ -1992,7 +1992,7 @@ tab that is not File.
 
 `ui/elements` lists `action:agent` only when the host's `capabilities` include `agent`.
 
-`@kition/sdk/editor`'s shared editor adds "Customize interface…" to its More menu, and offers Hide
+`@kition/base/editor`'s shared editor adds "Customize interface…" to its More menu, and offers Hide
 on the context menu of command buttons and command menu items and on tool slots (on a slot's
 right-click, or in its flyout), only when the host's `ui/initialize` `capabilities` include
 `customize` and the kit declares its UI (`connectHost`'s `ui`); otherwise the person cannot

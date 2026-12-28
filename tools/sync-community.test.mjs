@@ -195,13 +195,13 @@ describe('sync-community', () => {
     expect(sync(bare, 'kition-design', '--print-readme').out).toContain('| — | — | — |')
   })
 
-  it('names the SDK as kits depend on it, @kition/sdk/editor, and embedding by the package npm installs today', () => {
-    // A kit's own dependency (its CONTRIBUTING.md layout table) is @kition/sdk's editor subpath; no
+  it('names the base as kits depend on it, @kition/base/editor, and embedding by the package npm installs today', () => {
+    // A kit's own dependency (its CONTRIBUTING.md layout table) is @kition/base's editor subpath; no
     // entry names one of the SDK's old library packages.
     const old = /@kition\/(?:embed|embed-server|sync|script|extensions|kdm|kit-editor|kit-engine|kit-host|kit-dev-host|kit-ui-protocol|convergence)(?![\w-])/
     expect(JSON.stringify(data)).not.toMatch(old)
     const contributing = generate(entryValues('kition-film')).find((file) => file.path === '.github/CONTRIBUTING.md').text
-    expect(contributing).toContain("The kit's editor (React, on kition-sdk's `@kition/sdk/editor`)")
+    expect(contributing).toContain("The kit's editor (React, on kition-sdk's `@kition/base/editor`)")
     // The README's "Embed it" (badge and example) for people who embed the kit: README_EMBED_SPECIFIER.
     const readme = readmeSkeleton(entryValues('kition-film'), MANIFEST)
     expect(README_EMBED_SPECIFIER).toBe('@kition/sdk/embed')

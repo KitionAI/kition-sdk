@@ -20,10 +20,10 @@ described in RFC 2119.
 
 | | |
 | --- | --- |
-| Status | **Draft.** The rules are set, and the shared components (`@kition/tessera/ui`), their wiring (`@kition/sdk/editor`), the checker (`tools/check-common.mjs`) and the shared editor test (`@kition/sdk/dev-host/common-smoke`) exist; the kits are being brought to it. A kit conforms once it declares the set (CM1) and passes the checks of section 9 |
+| Status | **Draft.** The rules are set, and the shared components (`@kition/tessera/ui`), their wiring (`@kition/base/editor`), the checker (`tools/check-common.mjs`) and the shared editor test (`@kition/base/dev-host/common-smoke`) exist; the kits are being brought to it. A kit conforms once it declares the set (CM1) and passes the checks of section 9 |
 | Kit side | The commands of section 3; the editor rules CM-F, CM-C, CM-S, CM-T; stored document properties CM-P1, CM-P2 (section 10) |
 | Host side | CM-H1 to CM-H4 |
-| Components | `ExportDialog`, `CommentsPanel`, `CommentThread`, `CommentMarker`, `ZoomControl`, `FindBar`, `PropertiesDialog` in `@kition/tessera/ui`; `useExport`, `useComments`, `fileMenu`, `clipboardItems`, `useFind`, `useProperties` and the editor frame in `@kition/sdk/editor` |
+| Components | `ExportDialog`, `CommentsPanel`, `CommentThread`, `CommentMarker`, `ZoomControl`, `FindBar`, `PropertiesDialog` in `@kition/tessera/ui`; `useExport`, `useComments`, `fileMenu`, `clipboardItems`, `useFind`, `useProperties` and the editor frame in `@kition/base/editor` |
 | Related | [`KitFiles`](files.md) (how bytes reach a file), [`KitModel`](model.md) M23 (where comment threads are stored), [`KitPointer`](pointer.md) (pointer tools), [kit editors](../kits/ui.md) |
 
 ## 1. Why
@@ -44,7 +44,7 @@ Two principles follow.
 - **One component per action.** An action of this set is drawn by one
   component of `@kition/tessera/ui`. The component knows no host and no
   engine: it takes data and callbacks, so it is usable without the SDK.
-  `@kition/sdk/editor` connects it to the kit's commands, the host and the
+  `@kition/base/editor` connects it to the kit's commands, the host and the
   notices. A kit supplies data.
 - **The editor is a form over the command.** Every content option a person can set in
   one of these dialogs is a parameter of the command, with the same name.
@@ -474,7 +474,7 @@ it; `prefix`, `suffix` and `occurrence` are read only to find the place.
   A row runs the common command (`edit.cut`, ...) or the editor's own
   clipboard (a canvas that copies by itself, a page's selected text); either
   way it is the same row in the same place. `clipboardItems()` of
-  `@kition/sdk/editor` draws the rows.
+  `@kition/base/editor` draws the rows.
 - **CM-S5** Dialogs are the `Dialog` of `@kition/tessera/ui`. Buttons are
   right-aligned, Cancel before the primary button, which is last. A row that
   opens a dialog ends in "…".
@@ -533,7 +533,7 @@ it; `prefix`, `suffix` and `occurrence` are read only to find the place.
 
 - **CM-T1** These actions have one label, one icon of `@kition/tessera/icons`
   and one shortcut in every kit. Kits translate the labels with the shared
-  strings of `@kition/sdk/editor`, not their own.
+  strings of `@kition/base/editor`, not their own.
 
 | Action | Label | Icon | Shortcut |
 | --- | --- | --- | --- |
@@ -561,7 +561,7 @@ it; `prefix`, `suffix` and `occurrence` are read only to find the place.
   Mod+Shift+P. The kit declares its other entry in editor code. CM-T4 looks in
   production `web/src` for the use of `show` on `useFramePalette()` or its
   returned controller, including a callback forwarded by ref, or for a rendered
-  `CommandPalette` imported from `@kition/sdk/editor`. A menu label or an
+  `CommandPalette` imported from `@kition/base/editor`. A menu label or an
   unused import alone leaves the palette reported as unreachable. A kit's editor
   test can exercise the row itself.
 - **CM-T2** "Export" means writing another format. "Save As" means the same
@@ -661,7 +661,7 @@ A kit conforms to `KitCommon 1.0` when:
    names and translations that are not yet those of CM-T5 to CM-T8, and the
    context menus of a kit that has clipboard commands and draws none with
    `clipboardItems()` (CM-S4). CM-S9 is not checked.
-3. The shared editor test of `@kition/sdk/editor` passes on the kit's sample
+3. The shared editor test of `@kition/base/editor` passes on the kit's sample
    document: the entries, rows, order, buttons, notices and keys of CM-F,
    CM-C and CM-S. For a kit with exports, it types a file name and checks the host's request.
 4. For each format, `file.export` called headless with the dialog's values

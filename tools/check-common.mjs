@@ -111,7 +111,7 @@ export const PARAMETER_NAMES = {
 const namesFor = (id) => PARAMETER_NAMES[id] ?? (id.startsWith('comment.') ? PARAMETER_NAMES.comment : id === 'view.zoom' ? PARAMETER_NAMES.view : /^edit\.(find|replace)$/.test(id) ? PARAMETER_NAMES.edit : {})
 
 /**
- * The shared actions' default keys (CM-T1, CM-S2, CM-S7, CM-S8), as @kition/sdk/editor's
+ * The shared actions' default keys (CM-T1, CM-S2, CM-S7, CM-S8), as @kition/base/editor's
  * SHARED_KEYS: `commands` are the ids that are the action itself; `offMac` keys exist only off a Mac.
  */
 export const SHARED_KEYS = [
@@ -456,11 +456,11 @@ function hasPaletteEntry(repo) {
     if (found) return
     const source = fs.readFileSync(file, 'utf8')
     if (!source.includes('useFramePalette') && !source.includes('CommandPalette')) return
-    // Ignore examples in comments and strings. Keep the SDK import's module name for JSX below.
+    // Ignore examples in comments and strings. Keep the module name of the editor library's import for JSX below.
     const code = source.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
-      (token) => /^['"]@kition\/sdk\/editor['"]$/.test(token) ? token : ' ')
+      (token) => /^['"]@kition\/(?:base|sdk)\/editor['"]$/.test(token) ? token : ' ')
     if (/\buseFramePalette\s*\(\s*\)\s*\??\.\s*show\b/.test(code)
-      || (/<CommandPalette\b/.test(code) && /\bimport\s*\{[^}]*\bCommandPalette\b[^}]*\}\s*from\s*['"]@kition\/sdk\/editor['"]/.test(code))) {
+      || (/<CommandPalette\b/.test(code) && /\bimport\s*\{[^}]*\bCommandPalette\b[^}]*\}\s*from\s*['"]@kition\/(?:base|sdk)\/editor['"]/.test(code))) {
       found = true
       return
     }

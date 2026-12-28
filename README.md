@@ -202,10 +202,10 @@ below. The [`@kition/cli`](https://www.npmjs.com/package/@kition/cli) command li
 | [`@kition/sdk/extensions`](packages/extensions) | The extension host: manifests, sandboxed workers, declared permissions |
 | [`@kition/sdk/sync`](packages/sync) | Client for the open sync protocol `kition-sync/1` |
 | [`@kition/sdk/kdm`](packages/kdm) | The Kit Data Model, read-only: a kit document's typed objects as its engine writes them |
-| [`@kition/sdk/editor`](packages/kit-editor) | Build a kit's own editor: host connection, session, engine canvas, shared components |
+| [`@kition/base/editor`](packages/kit-editor) | Build a kit's own editor: host connection, session, engine canvas, shared components |
 | [`@kition/sdk/host`](packages/kit-host) | The host's side of the Kit UI protocol |
 | [`@kition/sdk/protocol`](packages/kit-ui-protocol) | Kit UI protocol message types |
-| [`@kition/sdk/dev-host`](packages/kit-dev-host) | A development host to run a kit's editor without Kition |
+| [`@kition/base/dev-host`](packages/kit-dev-host) | A development host to run a kit's editor without Kition |
 
 The Rust crates are used as git dependencies of this repository, pinned by commit
 (`kition-kit = { git = "https://github.com/KitionAI/kition-sdk", rev = "<commit>" }`):

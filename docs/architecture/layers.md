@@ -61,10 +61,9 @@ its own store.
 | `packages/sdk` (`@kition/sdk`) | The published bundle: ten of the packages above and below as subpaths (`/embed`, `/script`, `/kdm`, `/sync`, `/editor`, `/host`, `/dev-host`, `/protocol`, ...), built by `tools/build-sdk.mjs` from their sources |
 | `packages/base` (`@kition/base`) | What a kit's editor is built on, as one package: `/editor`, `/protocol`, `/host`, `/dev-host` and `/kdm`, built by `tools/build-sdk.mjs base` from the same sources and [released on its own](../sdk/distribution.md#the-bases-own-release) |
 
-`@kition/sdk` is placed here because it is what a host installs; a kit's editor installs the same
-package for its `/editor` subpath today, and `@kition/base` once it is moved to it. The mapping of subpaths to
-packages, for both, is `PARTS` in `tools/sdk-package.mjs`; which of them `@kition/base` holds comes
-from `tools/base-and-sdk.json`.
+`@kition/sdk` is what a host installs, and `@kition/base` what a kit's editor installs. The mapping of
+subpaths to packages, for both, is `PARTS` in `tools/sdk-package.mjs`; which of them `@kition/base`
+holds comes from `tools/base-and-sdk.json`.
 
 ## 3. Host protocols
 
@@ -120,7 +119,7 @@ object-model batch (`model/batch`) is one transaction of its model operations
 | `crates/media` (40 crates `kition-media-*`) | Containers, video and audio codecs, playback and shot assembly, edit timelines and their interchange formats, for engines that hold media; [its README](../../crates/media/README.md) groups them |
 | `crates/kition-kit-mock` | A minimal headless kit for `.mocktext`, independent of `kition-kit-server`, to test hosts and the conformance suite |
 | `crates/kition-convergence` | The per-kit performance budgets (open, remote changes, keystroke, memory), measured through a small adapter; a kit's dev-dependency |
-| `packages/kit-editor` (`@kition/kit-editor`, published as `@kition/sdk/editor`) | A kit editor's building blocks: the host connection, the document session (`useKitDocument`), the engine worker and canvas, tools, drafts, shared components |
+| `packages/kit-editor` (`@kition/kit-editor`, published as `@kition/base/editor`) | A kit editor's building blocks: the host connection, the document session (`useKitDocument`), the engine worker and canvas, tools, drafts, shared components |
 
 ## 5. The Kit Data Model
 
@@ -217,7 +216,7 @@ dependency: it is built from the ten packages' sources, with `@kition/tessera`, 
 as optional peers.
 
 No crate or package here depends on a kit. A kit depends on kition-sdk through Git (Cargo) and
-npm (`@kition/sdk`), never the other way, and no kit depends on another (map invariant 8).
+npm (`@kition/base`), never the other way, and no kit depends on another (map invariant 8).
 [`tools/check-kit-deps.mjs`](../development.md#the-kit-dependency-check) checks both.
 
 ## The base and the SDK
@@ -244,8 +243,9 @@ interfaces alone.
 The base's TypeScript libraries are one npm package of their own, `packages/base` (`@kition/base`),
 with the subpaths `@kition/sdk` has them under. It has a version and a
 [release of its own](../sdk/distribution.md#the-bases-own-release), so a change of the base alone
-releases no SDK. The kits have not moved to it yet: their editors install the same subpaths from the
-SDK's bundle (`@kition/sdk/editor`, `/protocol`, `/host`, `/dev-host`, `/kdm`).
+releases no SDK. A kit's editor installs it, and nothing of the SDK (Table's viewer test alone opens
+Table in a page with the SDK's embed, as a product does, so `@kition/sdk` is a `devDependency`
+there). The crates a kit compiles come from this repository by git revision, the base's half only.
 
 [`tools/base-and-sdk.json`](../../tools/base-and-sdk.json) lists the parts of both halves;
 [`tools/check-halves.mjs`](../development.md#the-base-and-sdk-check) checks the rule.
@@ -253,7 +253,7 @@ SDK's bundle (`@kition/sdk/editor`, `/protocol`, `/host`, `/dev-host`, `/kdm`).
 ## A kit repository on the same layers
 
 Checked on `kition-slide` and `kition-note`. Both pin every kition-sdk crate to one commit in their
-workspace `Cargo.toml`, and their `web/package.json` depends on `@kition/sdk` and
+workspace `Cargo.toml`, and their `web/package.json` depends on `@kition/base` and
 `@kition/tessera`.
 
 | Kit folder | Layer | What it holds | kition-sdk code it uses |
@@ -265,7 +265,7 @@ workspace `Cargo.toml`, and their `web/package.json` depends on `@kition/sdk` an
 | `crates/render/*` (Slide), `crates/view/*` (Note) | 4 | Drawing | Slide: `kition-office-core` |
 | `crates/support/*` (Slide), `crates/media/*` (Slide) | 4 | Colour, fonts, geometry, text; media playback | `kition-office-core`, `kition-kdm`, `kition-media-playback` |
 | `crates/kdm/kdm-model` | 5 | The bridge between the engine's model and the object table, and `model/schema.json` | `kition-kit` with the feature `session` |
-| `web/` | 4 | The editor | `@kition/sdk/editor`, `/protocol`; tests use `/host` and `/dev-host` |
+| `web/` | 4 | The editor | `@kition/base/editor`, `/protocol`; tests use `/host` and `/dev-host` |
 | `kit.json`, `agent/` | 4 | The manifest, the guide and the check catalogue | read by `kition-kits` and `kition-headless` |
 
 The two kits differ only where their content does: Note's engine is split into `markdown`, `edit`

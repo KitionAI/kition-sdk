@@ -189,7 +189,7 @@ call ([the agent path](agent-path.md#where-the-call-is-served)).
 
 ## The development host
 
-`packages/kit-dev-host` (`@kition/sdk/dev-host`) mounts a kit's editor from its `dev.html` over
+`packages/kit-dev-host` (`@kition/base/dev-host`) mounts a kit's editor from its `dev.html` over
 the Kit UI protocol, with an in-memory workspace, so a kit runs and is tested without any product.
 It is what a kit's L2 flow test uses ([levels](../platform/kits/levels.md)). Some services are
 always on; others wait for a test option or a query parameter (`packages/kit-dev-host/src/index.ts`):

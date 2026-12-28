@@ -4,7 +4,7 @@ The SDK for a kit's editor: the web app a kit ships (`ui.entry`), which a host s
 over [the Kit UI protocol](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/reference/ui-protocol.md). It holds the kit's side
 of the protocol (host connection, document session, leases, conflicts), the editor frame
 (`EditorFrame`: top bar, display modes, ribbon, tool rail, panels), the engine canvas and its
-tools, and comments and presence. `@kition/sdk/host` is the host's side; `@kition/sdk/protocol`
+tools, and comments and presence. `@kition/base/host` is the host's side; `@kition/base/protocol`
 holds the messages both send.
 
 The components are Kition Tessera's (`@kition/tessera`: `@kition/tessera/ui`, with
@@ -12,7 +12,7 @@ The components are Kition Tessera's (`@kition/tessera`: `@kition/tessera/ui`, wi
 
 ## Import from kit-editor
 
-A kit editor depends on `@kition/sdk/editor` only. It re-exports every Tessera component under
+A kit editor depends on `@kition/base/editor` only. It re-exports every Tessera component under
 its usual name, wires them to the Kit UI protocol (the host's theme, locale, hidden and disabled
 elements, host buttons), and loads Tessera's stylesheet from its own.
 
@@ -20,8 +20,8 @@ Icons come from `@kition/tessera/icons/react` when the kit lists it in package.j
 kit-editor's `TesseraIcons` namespace otherwise. Bundlers keep only the icons a kit uses.
 
 ```ts
-import '@kition/sdk/editor/styles.css'
-import { Button, RibbonGroup, RibbonButton, NumberField, TesseraIcons } from '@kition/sdk/editor'
+import '@kition/base/editor/styles.css'
+import { Button, RibbonGroup, RibbonButton, NumberField, TesseraIcons } from '@kition/base/editor'
 import { LayersIcon } from '@kition/tessera/icons/react' // or TesseraIcons.LayersIcon
 ```
 
@@ -33,7 +33,7 @@ command mark. A kit names icons for the commands the rules cannot read in
 `web/src/commandIcons.ts`, imported once from `main.tsx`.
 
 ```ts
-import { registerCommandIcons } from '@kition/sdk/editor'
+import { registerCommandIcons } from '@kition/base/editor'
 import { DimensionAlignedIcon, FilletIcon } from '@kition/tessera/icons/react'
 
 registerCommandIcons({
@@ -232,7 +232,7 @@ the engine's own.
 ## Files through the host
 
 A kit never names a path: files beyond its document come through the host (Kition platform
-KitFiles 1.2; Kit UI protocol section 7g), and the development host (`@kition/sdk/dev-host`, a
+KitFiles 1.2; Kit UI protocol section 7g), and the development host (`@kition/base/dev-host`, a
 kit's `dev.html`) serves the same requests in a plain browser. `connectHost().kitFiles`:
 
 - `pickBytes({ purpose, accept, multiple?, keep? })`: the host's picker, each chosen file read
@@ -320,7 +320,7 @@ controls.
 
 ## A new kit
 
-`tools/new-kit-ui.mjs` scaffolds a kit editor on `@kition/sdk/editor` and `@kition/tessera`.
+`tools/new-kit-ui.mjs` scaffolds a kit editor on `@kition/base/editor` and `@kition/tessera`.
 
 ```sh
 node tools/new-kit-ui.mjs --repo ../kition-mykit --id kit.mykit --name MyKit --crate mykit \
@@ -362,7 +362,7 @@ Apache-2.0 ([LICENSE](https://github.com/KitionAI/kition-sdk/blob/main/LICENSE))
 
 ## Sound
 
-`@kition/sdk/editor/sound` plays what an engine renders and records from the microphone. It needs
+`@kition/base/editor/sound` plays what an engine renders and records from the microphone. It needs
 neither React nor a document, so a kit's unit tests load it as it is.
 
 `SoundPlayer` plays a `SoundSource`, which is read half a second at a time a little ahead of what is
@@ -376,7 +376,7 @@ play is, and the old sound is heard until the new one is there. `onChunk` hears 
 plays as one; the engine need not know the output's.
 
 ```ts
-import { SoundPlayer } from '@kition/sdk/editor/sound'
+import { SoundPlayer } from '@kition/base/editor/sound'
 
 // In the press that starts it: a browser lets a page be heard only then.
 const player = new SoundPlayer({ onFailure: (why) => report(why) })
@@ -389,8 +389,8 @@ taken off. `take.wav(from, to)` is the recording as a WAV file of 24 bits, cut w
 The microphone is on from `open` to `close`, and the browser shows that it is.
 
 ```ts
-import { Microphone, microphoneFailure } from '@kition/sdk/editor/sound'
-import worklet from '@kition/sdk/editor/sound/microphone.js?url&no-inline'
+import { Microphone, microphoneFailure } from '@kition/base/editor/sound'
+import worklet from '@kition/base/editor/sound/microphone.js?url&no-inline'
 
 player.awake = true
 const microphone = await Microphone.open(player.context, { worklet, onLost: finish, signal })

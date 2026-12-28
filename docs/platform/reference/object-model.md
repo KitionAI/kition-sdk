@@ -114,7 +114,7 @@ section 7a; `modelBatch` on an engine), with the kit's schema for an engine
 that does not describe its own. The kit runs it on its own KDM state, so the
 batch is a step of the person's undo history and the editor shows it.
 Commands run in the kit (`ai/run` in a page, `executeAs` on an engine). Every
-kit editor built on `@kition/sdk/editor` answers `model`; `openDocument`
+kit editor built on `@kition/base/editor` answers `model`; `openDocument`
 takes it from `ModelPort.model`, given by `portFromConnection`, by
 `portFromEngine` and by an `@kition/sdk/embed` editor whose kit lists `model`. A
 source that answers no `model` is refused: the script keeps no KDM state of
