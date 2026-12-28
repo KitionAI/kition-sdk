@@ -2,7 +2,7 @@
 // reports both the same way to the call in flight ("Target page, context or browser has been
 // closed"; a crash says "Target crashed"), without the step or who closed it:
 //
-//   import { watchPage } from '@kition/sdk/dev-host/watch-page'
+//   import { watchPage } from '@kition/kit-dev-host/watch-page'
 //   const watch = watchPage(page, { name: 'kit.doc' })
 //   watch.step('open the comments panel')
 //   await frame.getByTestId('comments').click()

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // A new document from a template through the development host (KitTemplates 1.0 TH1, TH5, TH8;
-// FA19), the kit's side played by @kition/sdk/editor's own template flow: the host lists its
+// FA19), the kit's side played by @kition/kit-editor's own template flow: the host lists its
 // templates, the kit reads the one chosen, instantiates it and opens the result with
 // files/openDocument; a new tab of the page opens it as a new, unsaved document (no file, no
 // document data), and its first save makes the workspace file.

@@ -124,7 +124,7 @@ export type DevHostOptions = {
   folder?: string
   /**
    * Lends the workspace to the engine (`document.lend`), as Kition lends a project's folder: the
-   * kit's Vite config adds `devHostWorkspace()` from `@kition/sdk/dev-host/vite`, which serves the
+   * kit's Vite config adds `devHostWorkspace()` from `@kition/kit-dev-host/vite`, which serves the
    * engine's ranged reads of every workspace file.
    */
   lend?: boolean

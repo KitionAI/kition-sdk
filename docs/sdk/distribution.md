@@ -352,8 +352,9 @@ release files are an artifact of the run, and its step summary gives the lines a
 "npm:<tessera>"`).
 
 Not published: the SDK's libraries under `packages/` (`kdm`, `kit-editor`, ...), private
-workspace packages that `@kition/sdk` carries as its subpaths; and the kit packages and the kit
-index (above).
+workspace packages that `@kition/sdk` carries as its subpaths; `@kition/base` (`packages/base`), the
+libraries a kit's editor is built on as a package of their own, which has no release yet; and the
+kit packages and the kit index (above).
 
 ## When a release stops half-way
 

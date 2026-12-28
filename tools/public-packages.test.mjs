@@ -7,12 +7,12 @@ const root = new URL('../', import.meta.url)
 const read = (file) => JSON.parse(readFileSync(new URL(file, root), 'utf8'))
 const sdk = read('sdk.json')
 
-// npm gets @kition/cli (packages/kition) and @kition/sdk (packages/sdk); the libraries @kition/sdk
-// carries are private workspace packages, never published on their own.
-const PUBLISHED = ['kition', 'sdk']
+// The packages for npm are @kition/cli (packages/kition), @kition/sdk (packages/sdk) and @kition/base
+// (packages/base); the libraries the two carry are private workspace packages, never published on their own.
+const PUBLISHED = ['kition', 'sdk', 'base']
 const directories = readdirSync(new URL('packages/', root))
 
-test('only @kition/cli and @kition/sdk are published; every other package is private, at the SDK version', () => {
+test('only @kition/cli, @kition/sdk and @kition/base are for npm; every other package is private, at the SDK version', () => {
   for (const directory of directories) {
     const manifest = read(`packages/${directory}/package.json`)
     assert.equal(manifest.version, sdk.version, directory)

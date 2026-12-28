@@ -2,3 +2,4 @@
 node_modules/
 /packages/*/dist/
 /packages/sdk/LICENSE
+/packages/base/LICENSE

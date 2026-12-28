@@ -1,8 +1,11 @@
 #!/usr/bin/env node
-// Builds @kition/sdk (packages/sdk/dist) from the ten library packages' sources, by the mapping
-// in tools/sdk-package.mjs; packages/sdk's `build` script. It reads no package's own dist/.
+// Builds @kition/sdk (packages/sdk/dist) from the ten library packages' sources, or @kition/base
+// (packages/base/dist) from the base's five, by the mapping in tools/sdk-package.mjs; the `build`
+// script of both. It reads no package's own dist/.
 //
-//   node tools/build-sdk.mjs
+//   node tools/build-sdk.mjs [sdk|base]     (default: sdk)
+//
+// @kition/base has dist/lib and dist/types alone; the rest of what follows is in @kition/sdk:
 //
 // dist/standalone/  @kition/sdk/embed (its index.js is the top, which the embed server serves as
 //                   /assets/embed/) and @kition/sdk/script/standalone (script/index.js): one Vite
@@ -13,7 +16,7 @@
 //                   imports (optional peers), so /kdm, /sync, /script and /extensions in one page
 //                   hold one KDM; an import of @kition/embed points at dist/standalone. The
 //                   editor's worker (dist/lib/assets) is a bundle of its own, as a worker must be.
-// dist/types/<dir>/ the declarations of all ten, from one TypeScript program: each package's
+// dist/types/<dir>/ the declarations of every library, from one TypeScript program: each package's
 //                   name is a relative import, and every relative import has its .js, for
 //                   `bundler` and `node16` alike.
 // dist/lib/node-only/  what a browser gets for a Node-only subpath (@kition/sdk/embed/server): an
@@ -29,13 +32,16 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { build } from 'vite'
 import { packageNoticeSection } from './bundled-notices.mjs'
-import { BINS, editorWorkerProblems, jsBase, nodeOnlyStub, oldNamesIn, PARTS, renameOldNames, SDK, standaloneKitModules, subpaths, isTessera } from './sdk-package.mjs'
+import { BINS, editorWorkerProblems, jsBase, mergedPackage, nodeOnlyStub, oldNamesIn, PARTS, renameOldNames, SDK, sdkBin, standaloneKitModules, subpaths, isTessera } from './sdk-package.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const sdkDir = path.join(root, 'packages/sdk')
+/** The package built: its name, and the libraries it holds. */
+const merged = mergedPackage(process.argv[2] ?? 'sdk')
+const { name: PACKAGE, parts } = merged
+const sdkDir = path.join(root, 'packages', merged.dir)
 const dist = path.join(sdkDir, 'dist')
 const types = path.join(dist, 'types')
-const list = subpaths()
+const list = subpaths(merged)
 const isCode = (source) => /\.tsx?$/.test(source)
 const sourceOf = (part, source) => path.join(root, 'packages', part.dir, source)
 
@@ -67,22 +73,22 @@ function entries(group, base) {
   return found
 }
 
-/** Old package names in emitted code (renderChunk, before hashing) and text assets, as @kition/sdk names them. */
+/** Old package names in emitted code (renderChunk, before hashing) and text assets, as the package names them. */
 const newNames = () => ({
   name: 'kition-sdk-names',
   renderChunk(code) {
-    const next = renameOldNames(code)
+    const next = renameOldNames(code, merged)
     return next === code ? null : { code: next, map: null }
   },
   generateBundle(_, bundle) {
     for (const file of Object.values(bundle)) {
-      if (file.type === 'asset' && /\.(?:css|js|mjs|html)$/.test(file.fileName)) file.source = renameOldNames(typeof file.source === 'string' ? file.source : Buffer.from(file.source).toString('utf8'))
+      if (file.type === 'asset' && /\.(?:css|js|mjs|html)$/.test(file.fileName)) file.source = renameOldNames(typeof file.source === 'string' ? file.source : Buffer.from(file.source).toString('utf8'), merged)
     }
   },
 })
 
 // 1. The standalone group: embed and the standalone object model, self-contained.
-await build({
+if (list.some(({ group }) => group === 'standalone')) await build({
   root: sdkDir,
   base: './',
   configFile: false,
@@ -126,7 +132,7 @@ const plainWorkerUrl = () => ({
 // rendered per chunk as the relative path from that chunk to the file (renderChunk below).
 const STANDALONE = 'kition-sdk-standalone:'
 const standaloneTarget = new Map(list.filter(({ group, sdkOnly }) => group === 'standalone' && !sdkOnly).map(({ from, js }) => [from, `${STANDALONE}${js.slice('./dist/'.length)}`]))
-const standaloneNames = new Set(PARTS.filter((part) => part.group === 'standalone').map((part) => part.name))
+const standaloneNames = new Set(parts.filter((part) => part.group === 'standalone').map((part) => part.name))
 const embedServer = path.join(root, 'packages/embed-server/src/server.ts')
 const sdkImports = () => ({
   name: 'kition-sdk-imports',
@@ -163,9 +169,9 @@ const sdkImports = () => ({
 // (chunks/<kit>-<hash>.js) and leaves the entry a re-export of it, which a consumer's bundler may
 // drop as free of side effects.
 const LIB = 'kition-sdk-lib:'
-const scriptPart = PARTS.find((part) => part.dir === 'script')
+const scriptPart = parts.find((part) => part.dir === 'script')
 const libKitModules = new Map(list.filter(({ group, part, source }) => group === 'lib' && part === scriptPart && /^\.\/kits\/[^/]+\.ts$/.test(source) && source !== './kits/index.ts').map(({ part, source, js }) => [sourceOf(part, source), `${LIB}${js.slice('./dist/lib/'.length)}`]))
-if (libKitModules.size < 16) throw new Error(`found ${libKitModules.size} kit modules of ${SDK}/script/kits in the lib group; update tools/build-sdk.mjs`)
+if (scriptPart && libKitModules.size < 16) throw new Error(`found ${libKitModules.size} kit modules of ${SDK}/script/kits in the lib group; update tools/build-sdk.mjs`)
 const kitModulesOwnFiles = () => ({
   name: 'kition-sdk-kit-modules',
   enforce: 'pre',
@@ -187,8 +193,9 @@ const kitModulesOwnFiles = () => ({
   },
 })
 const libEntries = entries('lib', 'lib')
-for (const [, { dir, source }] of Object.entries(BINS)) {
-  const part = PARTS.find((candidate) => candidate.dir === dir)
+for (const name of Object.keys(sdkBin(merged))) {
+  const { dir, source } = BINS[name]
+  const part = parts.find((candidate) => candidate.dir === dir)
   libEntries[`${jsBase(part).slice('lib/'.length)}/${path.basename(source, '.ts')}`] = sourceOf(part, source)
 }
 const binChunks = new Set(Object.values(BINS).map(({ dir, source }) => `${dir}/${path.basename(source, '.ts')}`))
@@ -223,7 +230,7 @@ for (const { part, source, js } of list) {
   const output = path.join(sdkDir, js)
   fs.mkdirSync(path.dirname(output), { recursive: true })
   const text = fs.readFileSync(sourceOf(part, source))
-  fs.writeFileSync(output, source.endsWith('.css') ? renameOldNames(text.toString('utf8')) : /\.(?:mjs|html)$/.test(source) ? renameOldNames(text.toString('utf8')) : text)
+  fs.writeFileSync(output, /\.(?:css|mjs|html)$/.test(source) ? renameOldNames(text.toString('utf8'), merged) : text)
 }
 
 // 4. A browser's answer for a Node-only subpath.
@@ -234,7 +241,7 @@ for (const { part, key, types: declared } of list) {
   fs.writeFileSync(output, `// ${SDK}${key.slice(1)} is for Node only; this is what other conditions (a browser bundle) get.\nthrow new Error(${JSON.stringify(`${SDK}${key.slice(1)} runs in Node only: import it on your server; a page imports ${SDK}/embed`)})\n`)
 }
 
-// 5. Declarations: one program over the ten packages' sources. The root tsconfig's paths (one
+// 5. Declarations: one program over the libraries' sources. The root tsconfig's paths (one
 // React's types, also for the linked Tessera's sources) stay beside the packages' own.
 const paths = { ...ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile).config?.compilerOptions?.paths }
 for (const { part, from, source } of list) if (/\.(?:tsx?|mjs)$/.test(source)) paths[from] = [sourceOf(part, source)]
@@ -242,7 +249,7 @@ const config = ts.parseJsonConfigFileContent(
   {
     extends: path.join(root, 'tsconfig.json'),
     compilerOptions: { noEmit: false, declaration: true, emitDeclarationOnly: true, allowJs: true, checkJs: false, outDir: types, rootDir: path.join(root, 'packages'), paths, types: ['node', 'vite/client'] },
-    include: PARTS.flatMap((part) => [`packages/${part.dir}/src`, ...(fs.existsSync(path.join(root, 'packages', part.dir, 'kits')) ? [`packages/${part.dir}/kits`] : [])]),
+    include: parts.flatMap((part) => [`packages/${part.dir}/src`, ...(fs.existsSync(path.join(root, 'packages', part.dir, 'kits')) ? [`packages/${part.dir}/kits`] : [])]),
     exclude: ['**/*.test.*', '**/test/**', '**/fixtures/**'],
   },
   ts.sys,
@@ -279,14 +286,14 @@ for (const file of declarations) {
       throw new Error(`${path.relative(sdkDir, file)} imports ${named}, which was not emitted`)
     }
     if (declarationTarget.has(named)) return `${lead}${asModule(relativeTo(file, declarationTarget.get(named)))}${close}`
-    if (named.startsWith('@kition/') && !isTessera(named)) throw new Error(`${path.relative(sdkDir, file)} names ${named}, which is not a subpath of ${SDK}`)
+    if (named.startsWith('@kition/') && !isTessera(named)) throw new Error(`${path.relative(sdkDir, file)} names ${named}, which is not a subpath of ${PACKAGE}`)
     return whole
   })
-  next = renameOldNames(next)
+  next = renameOldNames(next, merged)
   if (/\/\/\/\s*<reference types="vite/.test(next)) throw new Error(`${path.relative(sdkDir, file)} references Vite's types, which a consumer does not have`)
   if (next !== text) fs.writeFileSync(file, next)
 }
-for (const { key, types: declared } of list) if (declared && !fs.existsSync(path.join(sdkDir, declared))) throw new Error(`${SDK}${key.slice(1)}: ${declared} was not emitted`)
+for (const { key, types: declared } of list) if (declared && !fs.existsSync(path.join(sdkDir, declared))) throw new Error(`${PACKAGE}${key.slice(1)}: ${declared} was not emitted`)
 // A subpath can be a script that exports nothing (an audio worklet, which a page loads by its URL).
 // Its declarations are then no module, and importing them is an error, so they say they export nothing.
 for (const { types: declared } of list) {
@@ -306,14 +313,14 @@ for (const dir of bundled) {
 }
 if (notices.size) {
   const sections = [...notices].sort(([a], [b]) => a.localeCompare(b)).map(([, text]) => `${'-'.repeat(72)}\n${text}\n`)
-  fs.writeFileSync(path.join(dist, 'THIRD_PARTY_NOTICES'), `Third-party notices for ${SDK}\n\nThe files in dist/ include code from the packages below, each under its own license.\n\n${sections.join('\n')}`)
+  fs.writeFileSync(path.join(dist, 'THIRD_PARTY_NOTICES'), `Third-party notices for ${PACKAGE}\n\nThe files in dist/ include code from the packages below, each under its own license.\n\n${sections.join('\n')}`)
 }
-for (const { key, js } of list) if (!fs.existsSync(path.join(sdkDir, js))) throw new Error(`${SDK}${key.slice(1)}: ${js} was not built`)
-// No old package name is left in what @kition/sdk ships.
+for (const { key, js } of list) if (!fs.existsSync(path.join(sdkDir, js))) throw new Error(`${PACKAGE}${key.slice(1)}: ${js} was not built`)
+// No old package name is left in what the package ships.
 const left = walk(dist).filter((file) => /\.(?:[cm]?js|d\.m?ts|css|html)$/.test(file)).flatMap((file) => oldNamesIn(fs.readFileSync(file, 'utf8')).map(({ name, line }) => `${path.relative(sdkDir, file)}:${line}: ${name}`))
-if (left.length) throw new Error(`old package names left in ${SDK}'s dist (rename them in tools/build-sdk.mjs):\n${left.join('\n')}`)
+if (left.length) throw new Error(`old package names left in ${PACKAGE}'s dist (rename them in tools/build-sdk.mjs):\n${left.join('\n')}`)
 // The editor's worker is one bundle, started as a worker, with nothing large inlined.
 const shipped = walk(dist).map((file) => path.relative(sdkDir, file).split(path.sep).join('/'))
-const workerProblems = editorWorkerProblems(shipped, (file) => fs.readFileSync(path.join(sdkDir, file), 'utf8'))
-if (workerProblems.length) throw new Error(`${SDK}'s editor worker:\n${workerProblems.join('\n')}`)
-console.log(`${SDK}: built ${list.length} subpaths in packages/sdk/dist (${declarations.length} declarations)`)
+const workerProblems = editorWorkerProblems(shipped, (file) => fs.readFileSync(path.join(sdkDir, file), 'utf8'), merged)
+if (workerProblems.length) throw new Error(`${PACKAGE}'s editor worker:\n${workerProblems.join('\n')}`)
+console.log(`${PACKAGE}: built ${list.length} subpaths in packages/${merged.dir}/dist (${declarations.length} declarations)`)

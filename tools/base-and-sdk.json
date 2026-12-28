@@ -24,6 +24,7 @@
     "examples/grid-kit",
     "examples/grid-kit-headless",
     "examples/hosts",
+    "packages/base",
     "packages/kdm",
     "packages/kit-dev-host",
     "packages/kit-editor",

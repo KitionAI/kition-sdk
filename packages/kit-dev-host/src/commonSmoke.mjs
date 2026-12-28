@@ -1,10 +1,10 @@
 // The shared editor test of KitCommon 1.0 (docs/platform/sets/common.md, section 9, item 3): on a
 // kit's editor with its sample document open, it checks the entries, rows, order, buttons and keys
-// of CM-F, CM-C and CM-S that @kition/sdk/editor's frame draws. Every kit runs the same checks.
+// of CM-F, CM-C and CM-S that @kition/kit-editor's frame draws. Every kit runs the same checks.
 //
 // In a kit's own Playwright test, on the frame (or page) that holds the editor:
 //
-//   import { checkCommonEditor } from '@kition/sdk/dev-host/common-smoke'
+//   import { checkCommonEditor } from '@kition/kit-dev-host/common-smoke'
 //   const results = await checkCommonEditor(kitFrame, { exports: manifest.exports.length, comments: true, find: true, zoom: true })
 //   expect(results.filter((result) => !result.ok)).toEqual([])
 //
@@ -12,7 +12,7 @@
 //
 //   import { chromium } from 'playwright'
 //   import { createServer } from 'vite'
-//   import { runCommonSmoke } from '@kition/sdk/dev-host/common-smoke'
+//   import { runCommonSmoke } from '@kition/kit-dev-host/common-smoke'
 //   await runCommonSmoke({ kit: 'kit.board', config: new URL('../vite.config.ts', import.meta.url).pathname, browser: chromium, createServer, expect: { exports: 3 } })
 //
 // What it checks, each a step that passes or fails with what it found:

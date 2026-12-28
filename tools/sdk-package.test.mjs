@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { BINS, PARTS, SDK, TESSERA, editorWorkerProblems, isTessera, manifestOf, oldNamesIn, renameOldNames, sdkBin, sdkExports, sdkSideEffects, sdkSpecifier, standaloneKitModules, subpaths } from './sdk-package.mjs'
+import { BASE_PACKAGE, BINS, PARTS, SDK, TESSERA, editorWorkerProblems, isTessera, manifestOf, oldNamesIn, renameOldNames, sdkBin, sdkExports, sdkSideEffects, sdkSpecifier, standaloneKitModules, subpaths } from './sdk-package.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'))
@@ -77,6 +77,20 @@ describe('@kition/sdk: one package for the ten library packages', () => {
     expect(sdk.peerDependencies[TESSERA]).toBe(editor.dependencies[TESSERA])
     for (const name of ['react', 'react-dom']) expect(sdk.peerDependencies[name]).toBe(editor.peerDependencies[name])
     expect(sdk.version).toBe(read('sdk.json').version)
+  })
+
+  it('gives @kition/base the libraries of the base, under the subpaths @kition/sdk has them', () => {
+    const base = read('packages/base/package.json')
+    expect(BASE_PACKAGE.parts.map((part) => part.name).sort()).toEqual(['@kition/kdm', '@kition/kit-dev-host', '@kition/kit-editor', '@kition/kit-host', '@kition/kit-ui-protocol'])
+    expect(base.exports).toEqual(sdkExports(BASE_PACKAGE))
+    expect(base.sideEffects).toEqual(['*.css'])
+    expect(base.bin).toBeUndefined()
+    // A kit moves from one to the other by the name alone.
+    for (const [key, target] of Object.entries(base.exports)) expect(sdk.exports[key], key).toEqual(target)
+    for (const field of ['version', 'peerDependencies', 'peerDependenciesMeta']) expect(base[field], field).toEqual(sdk[field])
+    for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) expect(base[field], field).toBeUndefined()
+    // A library it does not hold is named as @kition/sdk has it.
+    expect(renameOldNames('@kition/kit-editor/styles.css and @kition/embed', BASE_PACKAGE)).toBe('@kition/base/editor/styles.css and @kition/sdk/embed')
   })
 
   it('leaves Tessera, the one package @kition/tessera and its subpaths, to the consumer', () => {

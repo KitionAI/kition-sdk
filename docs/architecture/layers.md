@@ -59,10 +59,12 @@ its own store.
 | `packages/kit-host` (`@kition/kit-host`) | The host side of the Kit UI protocol: mounts an editor in an iframe and serves its file calls |
 | `packages/kit-dev-host` (`@kition/kit-dev-host`) | A development host with an in-memory workspace, to run and test a kit's editor without another host |
 | `packages/sdk` (`@kition/sdk`) | The published bundle: ten of the packages above and below as subpaths (`/embed`, `/script`, `/kdm`, `/sync`, `/editor`, `/host`, `/dev-host`, `/protocol`, ...), built by `tools/build-sdk.mjs` from their sources |
+| `packages/base` (`@kition/base`) | What a kit's editor is built on, as one package: `/editor`, `/protocol`, `/host`, `/dev-host` and `/kdm`, built by `tools/build-sdk.mjs base` from the same sources. Not published yet |
 
 `@kition/sdk` is placed here because it is what a host installs; a kit's editor installs the same
-package for its `/editor` subpath. The mapping of subpaths to packages is `PARTS` in
-`tools/sdk-package.mjs`.
+package for its `/editor` subpath until `@kition/base` is published. The mapping of subpaths to
+packages, for both, is `PARTS` in `tools/sdk-package.mjs`; which of them `@kition/base` holds comes
+from `tools/base-and-sdk.json`.
 
 ## 3. Host protocols
 
@@ -237,8 +239,12 @@ repository or run its programs from the shared `target` folder. Its tests take t
 crate `kition-kit-mock`, which builds the program (`kition_kit_mock::program`), and the kits' manifests
 from `kition-kits` with the feature `test-kits`. So the crates a kit compiles take
 nothing from the SDK, and a change of the base reaches the SDK through its crates' and packages'
-interfaces alone. A kit's editor still installs the base's packages as subpaths of the SDK's bundle
-(`@kition/sdk/editor`, `/protocol`, `/host`, `/dev-host`, `/kdm`).
+interfaces alone.
+
+The base's TypeScript libraries are one npm package of their own, `packages/base` (`@kition/base`),
+with the subpaths `@kition/sdk` has them under. It is built and checked here and not published yet:
+a kit's editor still installs them from the SDK's bundle (`@kition/sdk/editor`, `/protocol`,
+`/host`, `/dev-host`, `/kdm`).
 
 [`tools/base-and-sdk.json`](../../tools/base-and-sdk.json) lists the parts of both halves;
 [`tools/check-halves.mjs`](../development.md#the-base-and-sdk-check) checks the rule.
