@@ -15,7 +15,7 @@ import type { KitCommand, KitModuleManifest } from './engine/kitModule'
 import { isFileChangedError, useKitDocument, type KitDocumentOptions, type KitRunOptions } from './engine/useKitDocument'
 import type { RasterRect } from './engine/rasterViewport'
 import { agentCommands, notAllowed, refusedStep, uiState } from './uiConfig'
-import { READ_ONLY_REASON, commentCommands, commenterHistory, isReadOnlyError, refusedReadOnly } from './engine/readOnly'
+import { READ_ONLY_REASON, commentCommands, commenterHistory, editsDocument, isReadOnlyError, refusedReadOnly } from './engine/readOnly'
 import { KitModelError, type ModelErrorData } from './engine/kitModel'
 import { KitCommandFailure, KitEngineRefusal, KitParamsError, KitPlanStepError, REVISION_REASON, UNSUPPORTED_REASON } from './engine/refusal'
 import { KitDraft, previewPng } from './engine/kitDraft'
@@ -1096,13 +1096,14 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
     const mayEdit = (command: string) => menus.current.commands?.get(command)?.mutates ?? true
     /**
      * The lease the kit says an agent's command needs (`agentLeaseScope`); empty when none. When the kit
-     * fails to say, an edit needs the whole document: more than it changes, never less.
+     * fails to say, an edit needs the whole document: more than it changes, never less. What a read-only
+     * document runs (a zoom, a read of the file's properties) needs none, whatever the command's flag.
      */
     const agentScope = async (open: KitEngine, command: string, params: Record<string, unknown>): Promise<string> => {
       try {
         return (await latestOptions.current.agentLeaseScope?.(command, params, open)) || ''
       } catch {
-        return UNDO_OR_REDO.has(command) || mayEdit(command) ? '*' : ''
+        return editsDocument({ id: command, mutates: mayEdit(command) }, params) ? '*' : ''
       }
     }
     /** The leases an object operation of a batch needs (`agentObjectScopes`): the whole document unless the kit names them. */

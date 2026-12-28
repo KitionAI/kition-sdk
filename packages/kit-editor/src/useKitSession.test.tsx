@@ -1413,6 +1413,18 @@ describe('useKitSession', () => {
       expect(calls).toEqual(['acquire * -', 'run image.crop', 'release *'])
     })
 
+    it('asks nothing for what a read-only document runs when the kit cannot say, whatever its flag', async () => {
+      const { hostPeer, calls } = await leased({
+        agentLeaseScope: () => {
+          throw new Error('no extra')
+        },
+      })
+      await act(async () => {
+        await hostPeer.request('ai/run', { steps: [{ command: 'view.zoomIn' }], save: false })
+      })
+      expect(calls).toEqual(['run view.zoomIn'])
+    })
+
     it('asks nothing when the host serves no leases, or for the draft', async () => {
       const scope = vi.fn(rewrites)
       const { hostPeer, calls, draftRan } = await leased({ agentLeaseScope: scope }, undefined, [])

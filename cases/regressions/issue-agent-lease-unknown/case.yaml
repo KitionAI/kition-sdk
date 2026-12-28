@@ -13,7 +13,7 @@ source:
   license: owned
 input: []
 steps:
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, "an agent's edit the kit cannot place|treats an error asking for the scope"] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, "an agent's edit the kit cannot place|treats an error asking for the scope|when the kit cannot say, whatever its flag"] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 since: "2026-12-27"
