@@ -264,10 +264,65 @@ pub fn unified() -> bool {
 fn unified_route(name: &str, input: &Value) -> Option<(&'static KitDefinition, Action)> {
     let suffix = name.strip_prefix("kit_")?;
     let action = Action::ALL.into_iter().find(|action| action.suffix() == suffix)?;
-    let path = input.get("path")?.as_str()?;
-    let extension = path.trim().rsplit_once('.')?.1.to_ascii_lowercase();
+    let extension = extension_of(input.get("path")?.as_str()?)?;
     let kit = known().into_iter().find(|kit| kit.extensions.contains(&extension.as_str()))?;
     Some((kit, action))
+}
+
+/// The extension of the file `path` names, lowercase and without the dot: what picks the kit of a
+/// unified call.
+pub(crate) fn extension_of(path: &str) -> Option<String> {
+    let (_, extension) = path.trim().rsplit_once('.')?;
+    (!extension.is_empty() && !extension.contains(['/', '\\'])).then(|| extension.to_ascii_lowercase())
+}
+
+/// The kit and action the call of `name` with `input` runs: a kit's own tool by its name, a unified
+/// one by the extension of its `path`. `None` only when `name` is no kit tool: a unified tool whose
+/// `path` picks no kit is refused for its `path` (KHP A18, A48), never answered as a tool there is not.
+fn route(kits: &KitManager, name: &str, input: &Value) -> Option<Result<(&'static KitDefinition, Action), KitToolError>> {
+    if let Some(found) = parse(name).or_else(|| unified_route(name, input)) {
+        return Some(Ok(found));
+    }
+    let action = parse_unified(name)?;
+    Some(Err(refuse_unrouted(kits, name, action, input)))
+}
+
+/// Why the unified tool `name` finds no kit for `input`: an argument no kit's tool takes beside no
+/// `path`, a `path` that is missing or no string, one without an extension, or one whose extension
+/// no kit of this server opens. Says what `path` is, and the files the server's kits open.
+fn refuse_unrouted(kits: &KitManager, name: &str, action: Action, input: &Value) -> KitToolError {
+    let editors = kits.editors();
+    let installed: Vec<&str> = kits.statuses().into_iter().filter(|kit| kit.installed).map(|kit| kit.id).collect();
+    let mut on: Vec<&'static KitDefinition> = kits.definitions().filter(|kit| editors || installed.contains(&kit.id)).collect();
+    let waiting = kits.supply().map(|supply| supply.available()).unwrap_or_default();
+    on.extend(waiting.into_iter().filter(|kit| !installed.contains(&kit.id)));
+    // A misspelt `path` is named as such, when no kit's tool takes that argument.
+    if input.get("path").is_none_or(Value::is_null) {
+        let mut refusals = on.iter().copied().map(|kit| refuse_unknown_arguments(kit, name, action, input));
+        if let Some(Err(refused)) = refusals.next()
+            && refusals.all(|refusal| refusal.is_err())
+        {
+            return refused;
+        }
+    }
+    let extension = on.iter().find_map(|kit| kit.extensions.first()).copied();
+    let path = match given_path(input, extension) {
+        Ok(path) => path,
+        Err(refused) => return refused,
+    };
+    let opens = if on.is_empty() {
+        "No kit is installed".to_owned()
+    } else {
+        format!("The kits here open {}", on.iter().map(|kit| format!("{} ({})", kit.agent.formats, kit.name)).collect::<Vec<_>>().join("; "))
+    };
+    let extension = extension_of(path);
+    let path = found::short(path, 200);
+    KitToolError::invalid(match extension {
+        None => {
+            format!("`{path}` has no file extension, so no kit can be chosen for it: name the file with its extension. {opens}. Nothing was run.")
+        }
+        Some(extension) => format!("no kit here opens .{extension} files (`{path}`). {opens}. Nothing was run."),
+    })
 }
 
 /// The unified tool set: one kit's tools, worded for all the installed kits.
@@ -963,12 +1018,24 @@ fn text_field(input: &Value, key: &str) -> String {
     input.get(key).and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned()
 }
 
+/// The call's `path`, without the white space around it. Refused when it is missing or no string,
+/// saying what it is, with a file of `extension` as the example.
+fn given_path<'a>(input: &'a Value, extension: Option<&str>) -> Result<&'a str, KitToolError> {
+    let example = extension.map(|extension| format!(", for example {{\"path\": \"report.{extension}\"}}")).unwrap_or_default();
+    let form = format!("the file's path from the workspace folder, with its extension{example}");
+    match input.get("path") {
+        Some(Value::String(path)) if !path.trim().is_empty() => Ok(path.trim()),
+        None | Some(Value::Null | Value::String(_)) => Err(KitToolError::invalid(format!("missing `path`: {form}. Nothing was run."))),
+        Some(other) => {
+            let other = found::short(&other.to_string(), 80);
+            Err(KitToolError::invalid(format!("`path` is a string, not {other}: {form}. Nothing was run.")))
+        }
+    }
+}
+
 /// The path from the input, which must be a file of `kit`.
 pub fn kit_path(input: &Value, kit: &KitDefinition) -> Result<String, KitToolError> {
-    let path = text_field(input, "path");
-    if path.is_empty() {
-        return Err(KitToolError::invalid("missing `path`"));
-    }
+    let path = given_path(input, kit.extensions.first().copied())?.to_owned();
     let extension = path.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
     if kit.extensions.contains(&extension.as_str()) {
         return Ok(path);
@@ -2277,7 +2344,10 @@ type Timed = std::sync::Arc<std::collections::HashMap<String, (Value, Option<Val
 /// the ticks of the steps' answers, of the objects read and changed, and of diagnostics' targets
 /// become seconds after.
 async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
-    let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
+    let (kit, action) = match route(kits, name, input)? {
+        Ok(routed) => routed,
+        Err(refused) => return Some(Err(refused)),
+    };
     if let Err(refused) = refuse_unknown_arguments(kit, name, action, input).and_then(|()| refuse_malformed_arguments(kit, action, input)) {
         return Some(Err(refused));
     }
@@ -2311,7 +2381,7 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     if let Err(refused) = timed_view_input(kit, &commands, action, &mut input).and_then(|()| timed_export_input(kit, &commands, action, &mut input)) {
         return Some(Err(refused));
     }
-    let answer = match call_checked(kits, name, &input, options, agent, environment).await? {
+    let answer = match call_checked(kits, (kit, action), &input, options, agent, environment).await? {
         Err(failure) if action == Action::Run => Err(also_wrong(kits, kit, &input, options, failure).await),
         answer => answer,
     };
@@ -2477,12 +2547,19 @@ const CHECKS: usize = 3;
 
 /// The call, checked and run on one state of its document: when someone else changes the document between
 /// the check and the run, nothing was run, and the call starts again on the document as it is then.
-async fn call_checked(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
+async fn call_checked(
+    kits: &KitManager,
+    routed: (&'static KitDefinition, Action),
+    input: &Value,
+    options: CallOptions,
+    agent: &str,
+    environment: bool,
+) -> Option<KitToolResult> {
     let mut checks = 0;
     loop {
         checks += 1;
         let overtaken = Overtaken::default();
-        let answer = Box::pin(call_as_inner(kits, name, input, options, agent, environment, &overtaken)).await;
+        let answer = Box::pin(call_as_inner(kits, routed, input, options, agent, environment, &overtaken)).await;
         if checks == CHECKS || !overtaken.is_set() {
             return answer;
         }
@@ -2491,14 +2568,13 @@ async fn call_checked(kits: &KitManager, name: &str, input: &Value, options: Cal
 
 async fn call_as_inner(
     kits: &KitManager,
-    name: &str,
+    (kit, action): (&'static KitDefinition, Action),
     input: &Value,
     options: CallOptions,
     agent: &str,
     environment: bool,
     overtaken: &Overtaken,
 ) -> Option<KitToolResult> {
-    let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
     if let Err(refused) = refuse_editor_only(kit, action, input) {
         // An earlier step's own refusal comes first (C7).
         let earlier = match (action, refused.index) {

@@ -76,10 +76,10 @@ With a kit supply that has kits not installed yet, the default mode adds `kit_in
 `kition mcp` builds its kit list from the kit store (`crates/kition-cli/src/supply.rs`,
 `installed`) and hands `KitManager` a `StoreSupply`; kits named by `--kit` or `--kits-dir` give it
 no supply. On `tools/call`, `mcp::handle_inner` first answers a tool the server does not offer with
-the JSON-RPC error `-32602`. For an offered `kit_<action>` tool, `mcp::install_on_demand` takes the
-extension of `path`; when no installed kit opens it, it installs the kit from the index, one
-install at a time per process, adds it to the manager and tries to send
-`notifications/tools/list_changed` on stdio. A kit that cannot be installed is the call's answer:
+the JSON-RPC error `-32602`; an offered one, whatever its arguments, answers a tool error (`isError`).
+For an offered `kit_<action>` tool, `mcp::install_on_demand` takes the extension of `path`; when no
+installed kit opens it, it installs the kit from the index, one install at a time per process, adds it
+to the manager and tries to send `notifications/tools/list_changed` on stdio. A kit that cannot be installed is the call's answer:
 `invalid-params` for an extension no kit opens, `not-allowed` for `--no-install` or another
 protocol, and `unavailable` for any other failure, retryable only when the index or archive could
 not be reached ([kits installed on first use](../sdk/cli.md#kits-installed-on-first-use)).
@@ -102,7 +102,7 @@ to change anything. The main checks, in the order the code meets them:
 | The file changed outside the server since the agent last read it, and the write has no `basis` (not with `--guard off` or a system write) | `outside::take_refusal` | `failed`, retryable, `changedOutside` |
 | The write's premises, and an undo or redo that would take back another agent's step | `guarded`, `undo_refusal`; `takes_own` before the step itself, once the steps before it ran | `conflict`, retryable (below) |
 | Someone else changes the document between these checks and the write | `call_checked`; `file_as_checked` (the file's version, once the kit opened it for the write), `editor_as_checked` (the editor's KDM state version, for a write with `basis`) | the call starts again on the document as it is then; `failed`, retryable, after three times. A person's edit while the write is on its way to the open editor is not seen |
-| `path` is a file of this kit | `kit_path` | `invalid-params`, naming the kit that opens the extension when one is known |
+| `path` is a file of this kit; a `kit_<action>` tool's picks the kit, before every other check | `kit_path`; `route`, `refuse_unrouted` | `invalid-params`, naming the kit that opens the extension when one is known; for `kit_<action>`, the files the kits here open |
 | `path` stays in the workspace: no `..`, no hidden segment, no link out | `KitManager::resolve` | `not-allowed` |
 | An export command or export path in a run | `refuse_export_command`, `refuse_export_path` | refused; `<prefix>_export` is the way |
 | Each step: five fields, `params` an object, `on` and `at` as the kit declares, `as` names, `$name` only for earlier steps | `context::plan_for`, `context::step_names` | `invalid-params` at the step ([commands](../standards/commands.md#steps) S1-S6, [V7](../standards/commands.md#values-and-order)) |

@@ -3620,8 +3620,8 @@ features:
     dimension: [ai, robustness]
     priority: P1
     status: has
-    paths: [crates/kition-kits/src/tools.rs, crates/kition-kits/tests/unknown_arguments.rs, packages/embed/src/agent.ts, schemas/mcp-tools.schema.json, docs/platform/sets/agent.md, packages/embed/src/agentStep.ts, packages/embed/src/agentArgs.ts, packages/embed/test/agent.test.ts]
-    cases: [sdk.agent.unknown-arguments/refused, sdk.agent.unknown-arguments/embed, regressions/issue-malformed-arguments, regressions/issue-agent-step-loses-its-target, regressions/issue-agent-argument-values, regressions/issue-agent-step-null-members]
+    paths: [crates/kition-kits/src/tools.rs, crates/kition-kits/src/mcp.rs, crates/kition-kits/tests/unknown_arguments.rs, crates/kition-kits/tests/offered_tools.rs, packages/embed/src/agent.ts, schemas/mcp-tools.schema.json, docs/platform/sets/agent.md, packages/embed/src/agentStep.ts, packages/embed/src/agentArgs.ts, packages/embed/test/agent.test.ts]
+    cases: [sdk.agent.unknown-arguments/refused, sdk.agent.unknown-arguments/embed, regressions/issue-malformed-arguments, regressions/issue-agent-step-loses-its-target, regressions/issue-agent-argument-values, regressions/issue-agent-step-null-members, regressions/issue-62]
     since: "2026-12-22"
 
   - id: sdk.agent.late-launch
