@@ -1,6 +1,6 @@
 {
   "name": "@kition/base",
-  "version": "0.2.2026122801",
+  "version": "0.2.2026122821",
   "description": "What a Kition kit's editor is built on, in one package: the editor shell, the Kit UI protocol, its host, the development host and the Kit Data Model, each a subpath (@kition/base/editor, @kition/base/protocol, ...).",
   "license": "Apache-2.0",
   "type": "module",
