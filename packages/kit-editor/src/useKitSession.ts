@@ -303,7 +303,7 @@ export type KitSessionOptions = {
    * (`KitDocumentOptions.followFile`); without it, or when it answers `false`, the document reopens.
    */
   followFile?: KitDocumentOptions['followFile']
-  /** The person's view state kept with the host after each save (`KitDocumentOptions.viewState`, capability `view-state`). */
+  /** The person's view state kept with the host after each unencrypted save (`KitDocumentOptions.viewState`, capability `view-state`). */
   viewState?: KitDocumentOptions['viewState']
   /**
    * While an engine tool's gesture runs (a drag's moves), the engine's `inspect()` is not read
@@ -1155,7 +1155,8 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const leases = latestOptions.current.agentLeaseScope ? kitLeases(host) : null
       if (!leases?.available) return step()
       const scope = await agentScope(open, command, params)
-      const mutates = mayEdit(command)
+      // What a read-only document runs is no edit here either, whatever the command's flag.
+      const mutates = mayEdit(command) && editsDocument({ id: command, mutates: true }, params)
       const ttl = latestOptions.current.agentLeaseTtl
       const comment = declaredComments.has(command) || commenterHistory(command, comments) !== null
       return withAgentLease(leases, scope, mutates, comment ? { permission: 'comment', ttl } : ttl, step, (held, holder) => {

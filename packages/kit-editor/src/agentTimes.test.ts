@@ -186,6 +186,7 @@ describe('times at the open editor’s agent boundary (as kition-kits tools::tim
     expect(value({ op: 'set', target: 'sequence:1', field: 'main.range.start', value: 1 }, 'Sequence')).toBe(SECOND)
     expect(value({ op: 'map.set', target: 'clip:1', field: 'cues', key: 'in.out', value: 1.5 })).toBe(1.5 * SECOND)
     expect(value({ op: 'set', target: 'clip:1', field: 'cues.end', value: 3 })).toBe(3 * SECOND)
+    expect(value({ op: 'set', target: 'clip:1', field: 'cues.intro/outro', value: 3 })).toBe(3 * SECOND)
     expect(value({ op: 'set', target: 'clip:1', field: 'scale.x', value: 2 }, 'Clip')).toBe(2)
     expect(() => value({ op: 'set', target: 'gone:1', field: 'range.duration', value: 2 })).toThrow('is not known here')
   })

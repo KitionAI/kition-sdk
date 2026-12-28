@@ -348,10 +348,16 @@ function memberAt(def: Node, key: string): Node | null {
   return found.length > 0 && found.every((other) => JSON.stringify(other) === JSON.stringify(found[0])) ? found[0] : null
 }
 
-/** What a `set` or a `map.set` writes to: its field, and the way on from there (`range.duration`, `clips/0/start`, an entry's key). */
-function placeOf(op: Record<string, unknown>): string[] | null {
+/**
+ * What a `set` or a `map.set` writes to: its field, and the way on from there (`range.duration`, `clips/0/start`, an entry's key).
+ * A dot parts a path; a slash does where that leads to nothing, since a key of a map may have one in it.
+ */
+function placeOf(op: Record<string, unknown>, fields: TimedFields): string[] | null {
   if (typeof op.field !== 'string') return null
-  if (op.op === 'set') return op.field.split(/[./]/)
+  if (op.op === 'set') {
+    const dotted = op.field.split('.')
+    return op.field.includes('/') && !defsAt(fields, dotted).length ? op.field.split(/[./]/) : dotted
+  }
   return op.op === 'map.set' && typeof op.key === 'string' ? [op.field, op.key] : null
 }
 
@@ -382,7 +388,7 @@ function defsAt(fields: TimedFields, place: string[]): Node[] {
 
 /** Whether a `set` or a `map.set` writes a time in some type of the model, and not the same one in every type that has the field: the type of the object says what it is. */
 const askedOfType = (op: Record<string, unknown>, fields: TimedFields): boolean => {
-  const place = placeOf(op)
+  const place = placeOf(op, fields)
   return place !== null && !fields.alike.has(place[0]) && defsAt(fields, place).length > 0
 }
 
@@ -416,7 +422,7 @@ export function opInTicks(op: Record<string, unknown>, fields: TimedFields, para
     const timed = fields.get(String(op.type))
     return timed ? { ...op, fields: Object.fromEntries(Object.entries(op.fields).map(([name, value]) => [name, timed.has(name) ? stored(timed.get(name)!, value, name) : value])) } : op
   }
-  const place = placeOf(op)
+  const place = placeOf(op, fields)
   if (place) {
     const field = place.join('.')
     if (askedOfType(op, fields) && type === undefined) throw new Error(`\`${field}\` is a time in objects of some types and not of others, and the type of \`${String(op.target)}\` is not known here: give the object by an id the document has`)

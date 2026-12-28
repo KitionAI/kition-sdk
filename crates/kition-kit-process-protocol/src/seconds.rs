@@ -424,7 +424,8 @@ fn def_seconds_out(def: &Value, value: &mut Value) {
 /// shapes (`definitions`) a `type` names written out in place. Beside them, the fields that lead to
 /// objects holding times (a `ref`, `list` or `map` of such a type, `{kind, of}`): a receipt names
 /// a change of an owned object by a path through them (`sequence.duration`,
-/// `effects.1.params.opacity.keyframes`).
+/// `effects.1.params.opacity.keyframes`). A field of one of these names in another type is there too,
+/// though it holds no time: a write by its name is not one of a time ([`ops_in`]).
 pub fn timed_fields(described: &Value) -> HashMap<String, Map<String, Value>> {
     let definitions = described.get("definitions").and_then(Value::as_object);
     let mut out: HashMap<String, Map<String, Value>> = HashMap::new();
@@ -456,12 +457,19 @@ pub fn timed_fields(described: &Value) -> HashMap<String, Map<String, Value>> {
             }
         }
         if links.is_empty() {
-            return out;
+            break;
         }
         for (ty, name, link) in links {
             out.entry(ty).or_default().insert(name, link);
         }
     }
+    let names: std::collections::HashSet<String> = out.values().flat_map(|fields| fields.keys().cloned()).collect();
+    for (ty, def) in described["types"].as_object().into_iter().flatten() {
+        for (name, field) in def["fields"].as_object().into_iter().flatten().filter(|(name, _)| names.contains(*name)) {
+            out.entry(ty.clone()).or_default().entry(name.clone()).or_insert_with(|| field.clone());
+        }
+    }
+    out
 }
 
 /// `def` with every `type` that names one of the schema's own `definitions` written out in place
@@ -559,9 +567,49 @@ fn path_agreed(timed: &HashMap<String, Map<String, Value>>, types: &[&str], path
         (At::Value(a), At::Value(b)) if def_is_time(a) || def_is_time(b) => Clock::of_def(a) == Clock::of_def(b),
         _ => a == b,
     };
-    let mut found = types.iter().filter_map(|ty| path_at(timed, ty, path));
+    let mut found = types.iter().filter(|ty| leads_to_time(timed, ty, path)).filter_map(|ty| path_at(timed, ty, path));
     let first = found.next()?;
     found.all(|other| same(&other, &first)).then_some(first)
+}
+
+/// Whether the field that `path` starts with holds times in objects of type `ty`, or leads to some.
+fn leads_to_time(timed: &HashMap<String, Map<String, Value>>, ty: &str, path: &str) -> bool {
+    let field = timed.get(ty).zip(path.split('.').next()).and_then(|(fields, name)| fields.get(name));
+    field.is_some_and(|field| def_holds_time(field) || link_of(field).is_some_and(|(_, of)| timed.contains_key(of)))
+}
+
+/// The description of a value with times in it that a write to `path` of an object writes, `at` answering
+/// it for a type. The object is of type `ty`; of one whose type is not known here, it is what every type
+/// with the field `head` has there. Refused when only some types have a time there: the number would be
+/// stored as another one.
+fn written(
+    timed: &HashMap<String, Map<String, Value>>,
+    ty: Option<&str>,
+    (head, path, target): (&str, &str, &str),
+    at: impl Fn(&str) -> Option<Value>,
+) -> Result<Option<Value>, String> {
+    let at = |ty: &str| at(ty).filter(|def| link_of(def).is_none() && def_holds_time(def));
+    if let Some(ty) = ty {
+        return Ok(at(ty));
+    }
+    let found: Vec<Option<Value>> = timed.iter().filter(|(_, fields)| fields.contains_key(head)).map(|(ty, _)| at(ty)).collect();
+    let Some(first) = found.iter().flatten().next() else { return Ok(None) };
+    let same = |other: &Value| if def_is_time(first) || def_is_time(other) { Clock::of_def(first) == Clock::of_def(other) } else { first == other };
+    if found.iter().all(|def| def.as_ref().is_some_and(same)) {
+        return Ok(Some(first.clone()));
+    }
+    Err(format!(
+        "`{path}` is a time in objects of some types and not of others, and the type of `{target}` is not known here: set the whole `{head}`, or use one of the kit's commands"
+    ))
+}
+
+/// [`written`] for a `set` of `path`.
+fn written_path(timed: &HashMap<String, Map<String, Value>>, ty: Option<&str>, path: &str, target: &str) -> Result<Option<Value>, String> {
+    let head = path.split('.').next().unwrap_or(path);
+    written(timed, ty, (head, path, target), |ty| match path_at(timed, ty, path) {
+        Some(At::Value(def)) => Some(def),
+        _ => None,
+    })
 }
 
 /// Whether a description in the description language is one time.
@@ -670,8 +718,8 @@ fn member_def(def: &Value, path: Option<&str>) -> Option<Value> {
         if let Some(shared) = at.get("type").and_then(Value::as_str).and_then(shared_definition) {
             at = shared;
         }
-        at = if part == "*" || part.parse::<usize>().is_ok() {
-            at.get("items")?.clone()
+        at = if let Some(items) = at.get("items").filter(|_| part == "*" || part.parse::<usize>().is_ok()) {
+            items.clone()
         } else if let Some(member) = at.get("members").and_then(|members| members.get(part)) {
             member.clone()
         } else {
@@ -682,18 +730,22 @@ fn member_def(def: &Value, path: Option<&str>) -> Option<Value> {
 }
 
 /// Seconds as ticks in a `<prefix>_batch`'s operations (`ops`, at `pointer`): a `create`'s
-/// `fields` by its type, a `set`'s `value` by its `field` where every type with that field holds a
-/// time there alike, a path into a field or a held object included, and a `map.set`'s `value` by
-/// its `field` and `key`.
+/// `fields` by its type, a `set`'s `value` by its `field`, a path into a field or a held object
+/// included, and a `map.set`'s `value` by its `field` and `key`. The type of the object says which field
+/// it is; for one the batch does not make, a path or an entry is refused where types differ.
 pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, pointer: &str) -> Result<(), String> {
     if timed.is_empty() {
         return Ok(());
     }
-    let all: Vec<&str> = timed.keys().map(String::as_str).collect();
+    // The type of each object that an earlier operation makes, by the id and the name it is given.
+    let mut made: HashMap<String, String> = HashMap::new();
     for (index, op) in ops.as_array_mut().into_iter().flatten().enumerate() {
         let at = format!("{pointer}/{index}");
         match op["op"].as_str() {
             Some("create") => {
+                for name in ["ref", "id"].iter().filter_map(|key| op[*key].as_str()) {
+                    made.insert(name.to_owned(), op["type"].as_str().unwrap_or_default().to_owned());
+                }
                 let Some(fields) = op["type"].as_str().and_then(|ty| timed.get(ty)).cloned() else { continue };
                 if let Some(values) = op.get_mut("fields").and_then(Value::as_object_mut) {
                     for (name, field) in &fields {
@@ -705,15 +757,19 @@ pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, poin
             }
             Some("set") => {
                 let Some(name) = op["field"].as_str().map(str::to_owned) else { continue };
+                let target = op["target"].as_str().unwrap_or_default().to_owned();
+                let ty = made.get(&target).map(String::as_str);
                 let field = if name.contains(['.', '/']) {
-                    match path_agreed(timed, &all, &name.replace('/', ".")) {
-                        Some(At::Value(def)) => Some(def),
-                        _ => None,
+                    // A dot parts a path, and a key of a map may have a slash in it.
+                    match written_path(timed, ty, &name, &target)? {
+                        None => written_path(timed, ty, &name.replace('/', "."), &target)?,
+                        def => def,
                     }
                 } else {
-                    timed.values().filter_map(|fields| fields.get(&name)).find(|field| link_of(field).is_none()).cloned()
+                    let of = timed.iter().filter(|(of, _)| ty.is_none_or(|ty| ty == of.as_str()));
+                    of.filter_map(|(_, fields)| fields.get(&name)).find(|field| link_of(field).is_none() && def_holds_time(field)).cloned()
                 };
-                if let Some(field) = field.filter(|field| link_of(field).is_none())
+                if let Some(field) = field
                     && let Some(value) = op.get_mut("value")
                 {
                     def_ticks_in(&field, value, &format!("{at}/value"), &name)?;
@@ -721,8 +777,10 @@ pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, poin
             }
             Some("map.set") => {
                 let (Some(name), Some(key)) = (op["field"].as_str(), op["key"].as_str()) else { continue };
-                let entry = timed.values().filter_map(|fields| fields.get(name)).find_map(|field| described_member(field, key));
-                let name = format!("{name}.{key}");
+                let (target, path) = (op["target"].as_str().unwrap_or_default(), format!("{name}.{key}"));
+                let ty = made.get(target).map(String::as_str);
+                let entry = written(timed, ty, (name, &path, target), |ty| described_member(timed.get(ty)?.get(name)?, key))?;
+                let name = path;
                 if let Some(entry) = entry
                     && let Some(value) = op.get_mut("value")
                 {
@@ -1083,6 +1141,34 @@ mod tests {
         ops_in(&timed, &mut ops, "/ops").unwrap();
         let values: Vec<&Value> = ops.as_array().unwrap().iter().map(|op| &op["value"]).collect();
         assert_eq!(values, [&json!(2 * TICKS), &json!(TICKS / 2), &json!(TICKS / 2 * 3), &json!(2), &json!(3 * TICKS)]);
+    }
+
+    /// A number that is no time in one type stayed one, or was taken for the time that another type has there.
+    #[test]
+    fn a_path_is_written_by_the_type_of_its_object() {
+        let tick = json!({ "kind": "integer", "unit": "tick" });
+        let timed = timed_fields(&json!({ "types": {
+            "Clip": { "fields": { "range": { "kind": "json", "type": "kdm.TimeRange" }, "cues": { "kind": "map", "entries": { "*": tick } }, "marks": { "kind": "map", "entries": { "*": tick } } } },
+            "Word": { "fields": { "range": { "kind": "json" }, "cues": { "kind": "map", "entries": { "*": { "kind": "number" } } } } }
+        } }));
+        let run = |target: Value| {
+            let mut ops = json!([
+                { "op": "create", "type": "Clip", "ref": "$clip" },
+                { "op": "create", "type": "Word", "id": "word:9" },
+                { "op": "set", "target": target, "field": "range.duration", "value": 2 },
+                { "op": "map.set", "target": target, "field": "cues", "key": "0", "value": 2 },
+                { "op": "set", "target": target, "field": "marks.0", "value": 2 },
+                { "op": "set", "target": target, "field": "marks.intro/outro", "value": 2 }
+            ]);
+            ops_in(&timed, &mut ops, "/ops").map(|()| ops.as_array().unwrap()[2..].iter().map(|op| op["value"].clone()).collect::<Vec<_>>())
+        };
+        assert_eq!(run(json!("$clip")).unwrap(), vec![json!(2 * TICKS); 4]);
+        assert_eq!(run(json!("word:9")).unwrap()[..2], [json!(2), json!(2)]);
+        let why = run(json!("clip:1")).unwrap_err();
+        assert!(why.contains("`range.duration`") && why.contains("`clip:1`"), "{why}");
+        let mut alike = json!([{ "op": "set", "target": "clip:1", "field": "marks.0", "value": 2 }]);
+        ops_in(&timed, &mut alike, "/ops").unwrap();
+        assert_eq!(alike[0]["value"], json!(2 * TICKS), "every type with that field has a time there");
     }
 
     /// regressions (kition-film, second pass): a receipt names a change's fields as a list and

@@ -1425,6 +1425,16 @@ describe('useKitSession', () => {
       expect(calls).toEqual(['run view.zoomIn'])
     })
 
+    it('runs what a read-only document runs while another session holds the whole document', async () => {
+      const { hostPeer, calls } = await leased({ agentLeaseScope: rewrites })
+      hostPeer.notify('lease/changed', { leases: [alice] })
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+      await act(async () => {
+        await hostPeer.request('ai/run', { steps: [{ command: 'view.zoomIn' }], save: false })
+      })
+      expect(calls).toEqual(['run view.zoomIn'])
+    })
+
     it('asks nothing when the host serves no leases, or for the draft', async () => {
       const scope = vi.fn(rewrites)
       const { hostPeer, calls, draftRan } = await leased({ agentLeaseScope: scope }, undefined, [])

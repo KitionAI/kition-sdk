@@ -3,13 +3,15 @@ id: regressions/issue-seconds-in-a-path
 feature: sdk.kpp.time-seconds
 intent: >-
   A batch operation that writes a time through a path (range.duration, clips/0/start) or as an entry
-  of a map takes seconds, as a write of the whole field does.
+  of a map takes seconds, as a write of the whole field does. A number that is no time in the object's type stays
+  as it is, and where types differ an object of an unknown type is refused.
 layer: gate
 dimension: ai
 source: { kind: synthetic, from: "A clip with a time range and cues", license: owned }
 input: []
 steps:
   - cargo-test: { package: kition-kit-process-protocol, filter: a_path_and_a_map_entry_are_written_in_seconds }
+  - cargo-test: { package: kition-kit-process-protocol, filter: a_path_is_written_by_the_type_of_its_object }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/agentTimes.test.ts, -t, 'converts a set through a path and an entry of a map'] }
 expected:
   - { actual: "out:cargo-test", compare: exit, value: 0 }
