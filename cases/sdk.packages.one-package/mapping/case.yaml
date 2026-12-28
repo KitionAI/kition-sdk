@@ -6,8 +6,7 @@ intent: >-
   exports (and the embed server's command), with no root module; its package.json is what
   tools/sdk-package.mjs writes, and it depends on no package (React and @kition/tessera optional
   peers, the editor's @kition/tessera/<part> imports left to the consumer's Tessera). Only
-  @kition/cli, @kition/sdk and @kition/base (not published yet) are public; the library packages are
-  private.
+  @kition/cli, @kition/sdk and @kition/base are public; the library packages are private.
 layer: gate
 dimension: platform
 source:
