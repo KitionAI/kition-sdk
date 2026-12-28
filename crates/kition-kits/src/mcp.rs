@@ -554,22 +554,16 @@ async fn handle_inner(kits: &KitManager, session: &Session, message: &Value, opt
 /// Installs the kit of the file a unified tool call (`kit_<action>`) names, when the manager has
 /// a kit supply and no installed kit opens the file's extension; then tells the client that the
 /// tool list changed. A call on a kit that is installed, or without a supply, goes on untouched.
-/// A kit that cannot be installed is the call's answer, saying why and what to do.
+/// A kit that cannot be installed is the call's answer, saying why and what to do. A `path` that
+/// picks no kit goes on too: the call refuses it.
 async fn install_on_demand(kits: &KitManager, session: &Session, name: &str, arguments: &Value) -> Result<(), tools::KitToolError> {
     use tools::{ErrorCode, KitToolError};
     let Some(supply) = kits.supply().cloned() else { return Ok(()) };
     if !name.starts_with("kit_") {
         return Ok(());
     }
-    let Some(path) = arguments.get("path").and_then(Value::as_str) else { return Ok(()) };
-    let Some(extension) =
-        path.trim().rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).filter(|extension| !extension.contains('/'))
-    else {
-        return Err(KitToolError::new(
-            ErrorCode::InvalidParams,
-            format!("`{path}` has no file extension, so no kit can be chosen for it: name a file with its extension"),
-        ));
-    };
+    let Some(path) = arguments.get("path").and_then(Value::as_str).map(str::trim) else { return Ok(()) };
+    let Some(extension) = tools::extension_of(path) else { return Ok(()) };
     let installed =
         |kits: &KitManager| kits.kit_for_path(path).is_some_and(|kit| kits.statuses().iter().any(|status| status.id == kit.id && status.installed));
     if installed(kits) {
