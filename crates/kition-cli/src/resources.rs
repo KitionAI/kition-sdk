@@ -88,17 +88,23 @@ pub struct KitLock {
 pub fn kit_locks(home: &Home) -> Vec<KitLock> {
     let mut locks = Vec::new();
     let below = |kit: &str, folder: PathBuf, locks: &mut Vec<KitLock>| {
-        let listed = std::fs::read_dir(&folder).and_then(Iterator::collect::<std::io::Result<Vec<_>>>);
-        let mut found: Vec<PathBuf> = match listed {
-            Ok(entries) => entries.into_iter().map(|entry| entry.path()).collect(),
-            Err(error) => {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    locks.push(KitLock { kit: kit.to_owned(), folder, lock: Err(format!("cannot be listed: {error}")) });
+        let mut found = Vec::new();
+        let mut fail = |folder: PathBuf, why: String| locks.push(KitLock { kit: kit.to_owned(), folder, lock: Err(why) });
+        match std::fs::read_dir(&folder).and_then(Iterator::collect::<std::io::Result<Vec<_>>>) {
+            Ok(entries) => {
+                for path in entries.into_iter().map(|entry| entry.path()) {
+                    match std::fs::metadata(&path) {
+                        Ok(what) if what.is_dir() => found.push(path),
+                        Ok(_) => {}
+                        // A link to nothing, or a folder that went meanwhile.
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(error) => fail(path, format!("cannot be looked at: {error}")),
+                    }
                 }
-                Vec::new()
             }
-        };
-        found.retain(|path| path.is_dir());
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => fail(folder, format!("cannot be listed: {error}")),
+        }
         found.sort();
         found
     };
@@ -343,6 +349,23 @@ mod tests {
         let [found] = &kit_locks(&home)[..] else { panic!("one folder") };
         assert_eq!((found.kit.as_str(), &found.folder), ("note", &note.join(crate::editors::UI_FOLDER)));
         assert!(found.lock.as_ref().is_err_and(|why| why.contains("cannot be listed")));
+    }
+
+    /// Nor while one of the folders in it cannot be looked at.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_looked_at_is_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path().join("home"));
+        let note = home.kits().join("note");
+        std::fs::create_dir_all(&note).unwrap();
+        std::os::unix::fs::symlink("gone", note.join("0.1.0")).unwrap();
+        assert!(kit_locks(&home).is_empty(), "a link to nothing");
+        // A link to itself cannot be followed, with full permissions either.
+        std::os::unix::fs::symlink("0.2.0", note.join("0.2.0")).unwrap();
+        let [found] = &kit_locks(&home)[..] else { panic!("one folder") };
+        assert_eq!((found.kit.as_str(), &found.folder), ("note", &note.join("0.2.0")));
+        assert!(found.lock.as_ref().is_err_and(|why| why.contains("cannot be looked at")));
     }
 
     /// A home nobody may write: the page gets what the program was installed with.
