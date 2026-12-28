@@ -9,8 +9,6 @@ It is for whoever writes a kit. To show kits in a product, script documents or e
 same libraries under the same subpaths. A kit needs only this package, so a new `@kition/sdk` changes
 nothing for it.
 
-It is not on npm yet: the kits install `@kition/sdk` until its first release.
-
 ```ts
 import { KitEngine } from '@kition/base/editor'
 import '@kition/base/editor/styles.css'

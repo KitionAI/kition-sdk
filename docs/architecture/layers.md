@@ -59,10 +59,10 @@ its own store.
 | `packages/kit-host` (`@kition/kit-host`) | The host side of the Kit UI protocol: mounts an editor in an iframe and serves its file calls |
 | `packages/kit-dev-host` (`@kition/kit-dev-host`) | A development host with an in-memory workspace, to run and test a kit's editor without another host |
 | `packages/sdk` (`@kition/sdk`) | The published bundle: ten of the packages above and below as subpaths (`/embed`, `/script`, `/kdm`, `/sync`, `/editor`, `/host`, `/dev-host`, `/protocol`, ...), built by `tools/build-sdk.mjs` from their sources |
-| `packages/base` (`@kition/base`) | What a kit's editor is built on, as one package: `/editor`, `/protocol`, `/host`, `/dev-host` and `/kdm`, built by `tools/build-sdk.mjs base` from the same sources. Not published yet |
+| `packages/base` (`@kition/base`) | What a kit's editor is built on, as one package: `/editor`, `/protocol`, `/host`, `/dev-host` and `/kdm`, built by `tools/build-sdk.mjs base` from the same sources and [released on its own](../sdk/distribution.md#the-bases-own-release) |
 
 `@kition/sdk` is placed here because it is what a host installs; a kit's editor installs the same
-package for its `/editor` subpath until `@kition/base` is published. The mapping of subpaths to
+package for its `/editor` subpath today, and `@kition/base` once it is moved to it. The mapping of subpaths to
 packages, for both, is `PARTS` in `tools/sdk-package.mjs`; which of them `@kition/base` holds comes
 from `tools/base-and-sdk.json`.
 
@@ -242,9 +242,10 @@ nothing from the SDK, and a change of the base reaches the SDK through its crate
 interfaces alone.
 
 The base's TypeScript libraries are one npm package of their own, `packages/base` (`@kition/base`),
-with the subpaths `@kition/sdk` has them under. It is built and checked here and not published yet:
-a kit's editor still installs them from the SDK's bundle (`@kition/sdk/editor`, `/protocol`,
-`/host`, `/dev-host`, `/kdm`).
+with the subpaths `@kition/sdk` has them under. It has a version and a
+[release of its own](../sdk/distribution.md#the-bases-own-release), so a change of the base alone
+releases no SDK. The kits have not moved to it yet: their editors install the same subpaths from the
+SDK's bundle (`@kition/sdk/editor`, `/protocol`, `/host`, `/dev-host`, `/kdm`).
 
 [`tools/base-and-sdk.json`](../../tools/base-and-sdk.json) lists the parts of both halves;
 [`tools/check-halves.mjs`](../development.md#the-base-and-sdk-check) checks the rule.

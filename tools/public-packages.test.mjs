@@ -10,12 +10,16 @@ const sdk = read('sdk.json')
 // The packages for npm are @kition/cli (packages/kition), @kition/sdk (packages/sdk) and @kition/base
 // (packages/base); the libraries the two carry are private workspace packages, never published on their own.
 const PUBLISHED = ['kition', 'sdk', 'base']
+// @kition/base is released on its own (.github/workflows/release-base.yml), so its version is its own;
+// every other package moves with the SDK.
+const versionOf = (directory) => directory === 'base' ? read('packages/base/package.json').version : sdk.version
 const directories = readdirSync(new URL('packages/', root))
 
-test('only @kition/cli, @kition/sdk and @kition/base are for npm; every other package is private, at the SDK version', () => {
+test('only @kition/cli, @kition/sdk and @kition/base are for npm; every other package is private, and all but @kition/base are at the SDK version', () => {
   for (const directory of directories) {
     const manifest = read(`packages/${directory}/package.json`)
-    assert.equal(manifest.version, sdk.version, directory)
+    assert.equal(manifest.version, versionOf(directory), directory)
+    assert.match(manifest.version, /^\d+\.\d+\.\d+$/, directory)
     if (PUBLISHED.includes(directory)) assert.equal(manifest.private, undefined, directory)
     else {
       assert.equal(manifest.private, true, directory)
@@ -30,7 +34,7 @@ for (const directory of PUBLISHED) {
     const manifest = read(`packages/${directory}/package.json`)
     assert.equal(manifest.private, undefined)
     assert.equal(manifest.license, 'Apache-2.0')
-    assert.equal(manifest.version, sdk.version)
+    assert.equal(manifest.version, versionOf(directory))
     assert.equal(manifest.publishConfig.access, 'public')
     assert.equal(manifest.repository.directory, `packages/${directory}`)
     assert.deepEqual(manifest.files, ['dist'])

@@ -352,9 +352,29 @@ release files are an artifact of the run, and its step summary gives the lines a
 "npm:<tessera>"`).
 
 Not published: the SDK's libraries under `packages/` (`kdm`, `kit-editor`, ...), private
-workspace packages that `@kition/sdk` carries as its subpaths; `@kition/base` (`packages/base`), the
-libraries a kit's editor is built on as a package of their own, which has no release yet; and the
-kit packages and the kit index (above).
+workspace packages that `@kition/sdk` carries as its subpaths; `@kition/base`, which has a release
+of its own (below); and the kit packages and the kit index (above).
+
+## The base's own release
+
+`@kition/base` (`packages/base`) is what a kit's editor is built on
+([the base and the SDK](https://github.com/KitionAI/kition-sdk/blob/main/docs/architecture/layers.md#the-base-and-the-sdk)). It is released by
+`.github/workflows/release-base.yml`, apart from the SDK: its version is the one in
+`packages/base/package.json`, which need not be `sdk.json`'s, and neither release starts the other.
+
+```sh
+# Builds and checks everything, publishes nothing (the default)
+gh workflow run release-base.yml -R KitionAI/kition-sdk -f version=<packages/base's version>
+# The release, from main
+gh workflow run release-base.yml -R KitionAI/kition-sdk -f version=<packages/base's version> -f dry_run=false
+```
+
+The run builds and packs the package, uses it from a project outside the workspace with the newest
+published `@kition/tessera` in its peer range, runs a kit editor's worker from it in Chromium, and
+asks npm about the version: one npm has with the same bytes is done, one with other bytes stops the
+run. It publishes with provenance, waits until npm serves the package, and tags the commit it was
+built from `base-v<version>`. That tag is the revision a kit pins the base's crates to. It makes no
+GitHub Release: the repository's releases are the SDK's.
 
 ## When a release stops half-way
 
