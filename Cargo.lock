@@ -2023,6 +2023,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "kition-word-count"
+version = "0.2.2026122801"
+
+[[package]]
 name = "kurbo"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

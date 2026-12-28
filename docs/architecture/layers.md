@@ -113,6 +113,7 @@ object-model batch (`model/batch`) is one transaction of its model operations
 | `crates/kition-fontbook` | The fonts an engine draws with: the faces a kit ships and those a host lends (E9b), found by any of their names, with the nearest style and what it lacks; a kit's own are files of its package (E9c), read when a text needs one |
 | `crates/kition-office-core` | What the doc, sheet and slide engines share: drawing objects (`KitDrawing`), charts, ink, text warps, equations, smart graphics |
 | `crates/kition-hyphenation` | Where a word may break: the English dictionary (also a word list for spelling) with patterns for unknown words, and other languages by cargo feature |
+| `crates/kition-word-count` | How many words a text has, counted one way by every kit that shows or stores the number: an East Asian character is one, and so is each piece of other text between spaces |
 | `crates/kition-affinity` | What every Affinity document is made of, for the kits that import one: the archive, the tagged object stream, the embedded preview; each kit maps the objects to its own document |
 | `crates/media` (40 crates `kition-media-*`) | Containers, video and audio codecs, playback and shot assembly, edit timelines and their interchange formats, for engines that hold media; [its README](../../crates/media/README.md) groups them |
 | `crates/kition-kit-mock` | A minimal headless kit for `.mocktext`, independent of `kition-kit-server`, to test hosts and the conformance suite |
@@ -181,7 +182,7 @@ The full lists, beyond the drawing: `kition-cli` also uses `kition-kits`, `kitio
 and `kition-http-guard` directly; `kition-kits` and `kition-kit-host` also use `kition-resources`; `kition-kits-http` uses `kition-kit-host` and
 `kition-kit-process-protocol`; `kition-kits` uses `kition-kit-host`, `kition-kit-process-protocol`,
 `kition-document-store` and `kition-kdm`. `kition-kdm`, `kition-affinity`, `kition-container`, `kition-fontbook`,
-`kition-http-guard`, `kition-hyphenation`, `kition-license`, `kition-open-token`, `kition-resources`, `kition-sync-protocol` and `kition-convergence` depend on no other crate of
+`kition-http-guard`, `kition-hyphenation`, `kition-license`, `kition-open-token`, `kition-resources`, `kition-sync-protocol`, `kition-word-count` and `kition-convergence` depend on no other crate of
 this repository (`kition-convergence` takes `kition-kit` only as a dev-dependency). The media
 crates depend on each other inside `crates/media` and on nothing else here but `kition-kdm`.
 
