@@ -3,7 +3,9 @@
 //! from a response, and the mock kit standing in for a real one.
 #![allow(dead_code)]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
 use axum::Router;
 use axum::body::Body;
