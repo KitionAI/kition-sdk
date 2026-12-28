@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- The notice of an export says what the file does not hold: the `warnings` of the kit's answer, which only an agent
+  was told.
+
 ## 0.2.2026122801
 
 - `<prefix>_commands` finds in a document open in its editor what it finds in the closed file: several ids, phrases

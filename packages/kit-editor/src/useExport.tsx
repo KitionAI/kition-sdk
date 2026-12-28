@@ -33,8 +33,8 @@ import { useUi } from './uiContext'
 /** How far a long export is (CM-F5): the fraction done, from 0 to 1 (`null` when unknown), and a phrase for the step. */
 export type ExportProgress = { fraction: number | null; phrase?: string }
 
-/** A file an export made: its name (with the extension), its bytes, and its type. */
-export type ExportedFile = { name: string; bytes: Uint8Array; mime?: string }
+/** A file an export made: its name (with the extension), its bytes, its type, and what of the document it does not hold, in the kit's words. */
+export type ExportedFile = { name: string; bytes: Uint8Array; mime?: string; warnings?: readonly string[] }
 
 /** What one step of a long export answers (`exportStep(job, ms)`, CM-F5). */
 export type ExportJobReport = { finished: boolean; progress?: number | null; phrase?: string; result?: unknown; error?: string | null }
@@ -301,11 +301,18 @@ function fromBase64(text: string) {
   return bytes
 }
 
+/** What an answer, or one output of it, says its file does not hold (`warnings`, the agent set's A30). */
+const warningsOf = (answer: object): string[] => {
+  const { warnings } = answer as { warnings?: unknown }
+  return Array.isArray(warnings) ? warnings.filter((text): text is string => typeof text === 'string' && text !== '') : []
+}
+
 const DATA_FIELDS = ['data', 'base64', 'dataBase64', 'bytes']
 
 /**
  * The files an answer of `file.export` holds: the engine's outputs (E16, taken with `takeOutput`),
  * or one file's bytes in base64 under `dataField` (the manifest's `agent.export.data`) or a usual name.
+ * The answer's own `warnings` are the first file's.
  */
 export async function exportedFiles(answer: unknown, options: { format: string; baseName: string; dataField?: string | null; takeOutput?: (id: string) => Promise<Uint8Array> }): Promise<ExportedFile[]> {
   const record = (answer && typeof answer === 'object' ? answer : {}) as Record<string, unknown>
@@ -313,14 +320,18 @@ export async function exportedFiles(answer: unknown, options: { format: string; 
   if (outputs.length) {
     if (!options.takeOutput) throw new Error('the export answered outputs, and the engine cannot hand them over')
     const files: ExportedFile[] = []
-    for (const output of outputs) files.push({ name: output.suggestedName, bytes: await options.takeOutput(output.id), ...(output.mime ? { mime: output.mime } : {}) })
+    for (const [index, output] of outputs.entries()) {
+      const warnings = [...(index === 0 ? warningsOf(record) : []), ...warningsOf(output)]
+      files.push({ name: output.suggestedName, bytes: await options.takeOutput(output.id), ...(output.mime ? { mime: output.mime } : {}), ...(warnings.length ? { warnings } : {}) })
+    }
     return files
   }
   const field = [options.dataField, ...DATA_FIELDS].find((name): name is string => !!name && typeof record[name] === 'string')
   if (!field) throw new Error('the export answered no file')
   const extension = typeof record.extension === 'string' && record.extension ? record.extension : options.format
   const name = typeof record.name === 'string' && record.name ? record.name : [options.baseName, extension].filter(Boolean).join('.')
-  return [{ name, bytes: fromBase64(record[field] as string), ...(typeof record.mime === 'string' ? { mime: record.mime } : {}) }]
+  const warnings = warningsOf(record)
+  return [{ name, bytes: fromBase64(record[field] as string), ...(typeof record.mime === 'string' ? { mime: record.mime } : {}), ...(warnings.length ? { warnings } : {}) }]
 }
 
 const abortError = () => new DOMException('The export was stopped', 'AbortError')
@@ -365,12 +376,13 @@ type Destination = { kind: 'file' | 'folder'; stat: KitFileStat } | null
 const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '')
 const documentBase = (path: string) => (path.split('/').pop() ?? path).replace(/\.[^.]+$/, '') || 'Untitled'
 
-type WrittenFile = { name: string; reveal: { path: string } | { handle: string } }
+type WrittenFile = { name: string; reveal: { path: string } | { handle: string }; warnings?: readonly string[] }
 
 /** Write the bytes from an export or a working-format copy to the host's destination. */
 export async function writeExportedFiles(host: KitEditor['host'], files: readonly ExportedFile[], destination: Destination): Promise<WrittenFile[]> {
   const written: WrittenFile[] = []
   for (const [index, file] of files.entries()) {
+    const warned = file.warnings?.length ? { warnings: file.warnings } : {}
     const picked = destination?.kind === 'file' && index === 0 ? destination.stat : null
     if (picked || destination?.kind === 'folder' || host.kitFiles?.served) {
       const mime = file.mime ?? host.exports?.find((entry) => entry.extension.toLowerCase() === extensionOf(file.name))?.mime
@@ -380,21 +392,31 @@ export async function writeExportedFiles(host: KitEditor['host'], files: readonl
       })
       const expected = picked?.rights.includes('write') ? picked.version : null
       await host.kitFiles.write(target.handle, file.bytes, expected != null ? { expected } : undefined)
-      written.push({ name: target.name, reveal: { handle: target.handle } })
+      written.push({ name: target.name, reveal: { handle: target.handle }, ...warned })
     } else {
       const path = await host.exportFile(folderOf(host.init.document.path) + file.name, file.bytes)
-      written.push({ name: path.split('/').pop() ?? path, reveal: { path } })
+      written.push({ name: path.split('/').pop() ?? path, reveal: { path }, ...warned })
     }
   }
   return written
 }
 
+/** How many warnings the notice of an export lists. */
+const WARNINGS_SHOWN = 3
+/** How long that notice shows, ms: there is more to read than a name. */
+const WARNINGS_MS = 10_000
+
+/** One notice for the files written, with what they do not hold: a warning of one file of several comes after its name. */
 export function notifyWritten(editor: KitEditor, files: WrittenFile[], label = 'exported', folder?: KitFileStat) {
   const first = files[0]
   const { host, t } = editor
   const target = folder ? { handle: folder.handle } : first.reveal
   const show = host.kitFiles?.canReveal ? { action: { label: t('exportShow'), onClick: () => void host.kitFiles.reveal(target).catch(() => undefined) } } : {}
-  toast.success(files.length === 1 ? t(label, { name: first.name }) : t('exportedMany', { count: files.length }), { ...show, description: folder?.name })
+  const warnings = [...new Set(files.flatMap((file) => (file.warnings ?? []).map((text) => (files.length > 1 ? `${file.name}: ${text}` : text))))]
+  const title = files.length === 1 ? t(label, { name: first.name }) : t('exportedMany', { count: files.length })
+  if (!warnings.length) return void toast.success(title, { ...show, description: folder?.name })
+  const listed = warnings.slice(0, WARNINGS_SHOWN)
+  toast.warning(title, { ...show, description: [folder?.name, ...listed, ...(warnings.length > listed.length ? ['…'] : [])].filter(Boolean).join(' · '), duration: WARNINGS_MS })
 }
 
 /** The last values per kit (CM-F10), as stored: a format, the scope, and the field values. */

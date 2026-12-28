@@ -227,6 +227,8 @@ shared editor without reading its source:
   dialog open with its values. Export results are not reported in a status
   bar or inline.
   For one file, the notice uses the name the host actually wrote.
+  What the kit's answer says the file does not hold (`warnings`, [agent set](agent.md) A30) is in
+  the notice too.
   When the person chose a folder, the notice names the folder and Show reveals it.
   For a fallback `host/write`, success requires the host to return the path it wrote.
   An empty or missing path gives the shared reason “The host did not write {path}.”

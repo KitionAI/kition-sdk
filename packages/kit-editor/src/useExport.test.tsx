@@ -93,6 +93,15 @@ describe('exportedFiles', () => {
     expect(await exportedFiles({ outputs: [{ id: 'o1', suggestedName: 'A-1.png' }, { id: 'o2', suggestedName: 'A-2.png' }] }, { format: 'png', baseName: 'A', takeOutput })).toHaveLength(2)
     await expect(exportedFiles({ ok: true }, { format: 'png', baseName: 'A' })).rejects.toThrow('the export answered no file')
   })
+
+  // regressions/issue-export-warnings-unseen
+  it('reads what the files do not hold: the answer\'s warnings, and those of one output', async () => {
+    const [one] = await exportedFiles({ data: btoa('x'), warnings: ['The video is a still.', '', 7] }, { format: 'svg', baseName: 'Plan' })
+    expect(one.warnings).toEqual(['The video is a still.'])
+    const takeOutput = async () => new Uint8Array([1])
+    const files = await exportedFiles({ outputs: [{ id: 'a', suggestedName: 'A.png' }, { id: 'b', suggestedName: 'B.png', warnings: ['No blur.'] }], warnings: ['No sound.'] }, { format: 'png', baseName: 'A', takeOutput })
+    expect(files.map((file) => file.warnings)).toEqual([['No sound.'], ['No blur.']])
+  })
 })
 
 let container: HTMLDivElement
@@ -236,6 +245,26 @@ describe('the export dialog in the editor frame (CM-F)', () => {
     expect(JSON.parse(localStorage.getItem('kit:kit.test:export') ?? localStorage.getItem(Object.keys(localStorage).find((key) => key.includes('export')) ?? '') ?? 'null')).toMatchObject({ value: { format: 'png' }, scope: 'current' })
     openExport()
     expect(document.querySelector('[data-testid="k-export-dialog-scope"] [aria-pressed="true"], [data-testid="k-export-dialog-scope"] [aria-checked="true"]')?.textContent).toBe('This page')
+  })
+
+  // regressions/issue-export-warnings-unseen
+  it('says in its notice what the files do not hold', async () => {
+    const fake = fakeEditor()
+    let files = [{ name: 'Plan.svg', bytes: new Uint8Array([1]), warnings: ['The video is a still.'] }]
+    render(frame(fake.editor, { run: async () => files }))
+    openExport()
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    expect(document.querySelector('.kui-toast[data-level="warning"]')?.textContent).toContain('Exported Plan.svg')
+    expect(document.body.textContent).toContain('The video is a still.')
+    act(() => toast.dismiss())
+    files = ['A', 'B', 'C', 'D'].map((name) => ({ name: `${name}.svg`, bytes: new Uint8Array([1]), warnings: ['No blur.'] }))
+    openExport()
+    click(byTestId('k-export-dialog-export'))
+    await flush()
+    const said = document.querySelector('.kui-toast')?.textContent
+    expect(said).toContain('C.svg: No blur.')
+    expect(said).not.toContain('D.svg')
   })
 
   it('offers Show when the host can reveal the file', async () => {
