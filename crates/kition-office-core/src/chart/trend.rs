@@ -1,8 +1,9 @@
 //! Trendlines and error bars computed from a series' points: the regressions Office fits
 //! (`ST_TrendlineType`) and the error amounts it draws (`ST_ErrValType`), so every kit draws the
-//! same curve and the same bars.
+//! same curve and the same bars. Kinds are the words a chart stores ([`super::TRENDLINES`],
+//! [`super::ERROR_BARS`]), not DrawingML's codes.
 
-use super::{ErrorBars, Trendline};
+use super::{DEFAULT_PERCENTAGE, ErrorBars, Trendline};
 
 /// Least squares of `ys` on the columns of `rows` (each a point's regressors): the
 /// coefficients, or `None` when the system is singular or the points too few.
@@ -56,13 +57,13 @@ pub fn fit(t: &Trendline, points: &[(f64, f64)]) -> Option<Box<dyn Fn(f64) -> f6
             let c = least_squares(&xs.iter().map(|x| vec![1.0, *x]).collect::<Vec<_>>(), &ys)?;
             Some(Box::new(move |x| c[0] + c[1] * x))
         }
-        "poly" => {
+        "polynomial" => {
             let order = t.order.unwrap_or(2).clamp(2, 6) as i32;
             let c = least_squares(&xs.iter().map(|x| (0..=order).map(|k| x.powi(k)).collect()).collect::<Vec<_>>(), &ys)?;
             Some(Box::new(move |x| c.iter().enumerate().map(|(k, a)| a * x.powi(k as i32)).sum()))
         }
         // y = a·e^(bx): ln y on x.
-        "exp" => {
+        "exponential" => {
             if ys.iter().any(|y| *y <= 0.0) {
                 return None;
             }
@@ -70,7 +71,7 @@ pub fn fit(t: &Trendline, points: &[(f64, f64)]) -> Option<Box<dyn Fn(f64) -> f6
             Some(Box::new(move |x| (c[0] + c[1] * x).exp()))
         }
         // y = a + b·ln x.
-        "log" => {
+        "logarithmic" => {
             if xs.iter().any(|x| *x <= 0.0) {
                 return None;
             }
@@ -99,7 +100,7 @@ pub fn moving_average(points: &[(f64, f64)], period: u32) -> Vec<(f64, f64)> {
 /// Trendline `t` through `points` as a polyline to draw: the fitted curve sampled from the
 /// first x less `backward` to the last plus `forward` (`steps` segments), or the moving average.
 pub fn polyline(t: &Trendline, points: &[(f64, f64)], steps: usize) -> Vec<(f64, f64)> {
-    if t.kind == "movingAvg" {
+    if t.kind == "movingAverage" {
         return moving_average(points, t.period.unwrap_or(2));
     }
     let Some(f) = fit(t, points) else { return Vec::new() };
@@ -122,19 +123,19 @@ pub fn error_ends(e: &ErrorBars, values: &[Option<f64>]) -> Vec<Option<(f64, f64
         .map(|v| {
             let v = (*v).filter(|v| v.is_finite())?;
             Some(match e.kind.as_str() {
-                "fixedVal" => {
+                "fixedValue" => {
                     let d = e.value.unwrap_or(1.0);
                     (v - d, v + d)
                 }
                 "percentage" => {
-                    let d = v.abs() * e.value.unwrap_or(5.0) / 100.0;
+                    let d = v.abs() * e.value.unwrap_or(DEFAULT_PERCENTAGE);
                     (v - d, v + d)
                 }
-                "stdDev" => {
+                "standardDeviation" => {
                     let d = sd * e.value.unwrap_or(1.0);
                     (mean - d, mean + d)
                 }
-                "stdErr" => {
+                "standardError" => {
                     let d = if n > 0.0 { sd / n.sqrt() } else { 0.0 };
                     (v - d, v + d)
                 }

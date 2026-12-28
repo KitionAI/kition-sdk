@@ -1051,7 +1051,8 @@ same type. `drawing.describe` gives a chart whose data are references with the v
 
 A scatter, radar and bubble chart's style, a pie of a pie's split and how missing points are drawn
 are words from the lists above, refused otherwise; `chart::trendline_ooxml`,
-`chart::error_bars_ooxml` and `stored::split_type_ooxml` give DrawingML's codes.
+`chart::error_bars_ooxml` and `stored::split_type_ooxml` give DrawingML's codes, and
+`chart::error_amount_ooxml` and `chart::error_amount_from_ooxml` convert an error amount.
 
 A Series, with DR15 and DR16a to DR16c's members first:
 
