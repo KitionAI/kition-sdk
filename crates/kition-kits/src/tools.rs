@@ -325,27 +325,41 @@ fn refuse_unrouted(kits: &KitManager, name: &str, action: Action, input: &Value)
     })
 }
 
+/// The kit the unified tools' texts are generated from: the one kit of `on` under the unified
+/// names, or, of several, the first one's tools with words that hold for every kit. What each kit
+/// opens and exports is listed by [`unified_specs`].
+fn worded_for(on: &[&'static KitDefinition]) -> KitDefinition {
+    let mut worded = on[0].clone();
+    worded.agent.prefix = "kit";
+    if on.len() > 1 {
+        worded.name = "its kit";
+        worded.agent.noun = "file";
+        worded.agent.covers = "those of the kit that opens `path`";
+        worded.agent.batch = on.iter().all(|kit| kit.agent.batch);
+        worded.agent.export = None;
+    }
+    worded
+}
+
 /// The unified tool set: one kit's tools, worded for all the installed kits.
 fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
-    let first = on[0];
-    let formats = on.iter().map(|kit| format!("{}: {}", kit.name, kit.agent.formats)).collect::<Vec<_>>().join("; ");
-    let words = |text: &str| {
-        text.replace(first.agent.formats, &formats)
-            .replace(first.agent.reports, "its structure")
-            .replace(&format!(" in {}", first.name), " in the kit for its file type")
-            .replace(first.agent.noun, "file")
-    };
+    let opens = on.iter().map(|kit| format!("{}: {}", kit.name, kit.agent.formats)).collect::<Vec<_>>().join("; ");
     let creating: Vec<&&KitDefinition> = on.iter().filter(|kit| !kit.creates.is_empty()).collect();
-    specs_of(first)
+    specs_described(&worded_for(on), None)
         .into_iter()
-        .map(|spec| {
-            let mut unified = KitToolSpec {
-                // `kit_<action>` also while the tools are each kit's own (a kit supply's `kit_inspect`).
-                name: spec.name.strip_prefix(&format!("{}_", first.agent.prefix)).map_or_else(|| spec.name.clone(), |action| format!("kit_{action}")),
-                description: words(&spec.description),
-                input_schema: serde_json::from_str(&words(&spec.input_schema.to_string())).unwrap_or(spec.input_schema),
-                writes: spec.writes,
-            };
+        .map(|mut unified| {
+            if on.len() > 1 {
+                unified.input_schema["properties"]["path"]["description"] =
+                    json!(format!("Workspace-relative path to a file. Its extension picks the kit: {opens}."));
+            }
+            if unified.name == "kit_export" && on.len() > 1 {
+                let exports = on
+                    .iter()
+                    .filter_map(|kit| kit.agent.export.as_ref().map(|export| format!("{} {}", kit.name, export::listed(export))))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                unified.description.push_str(&format!(" What each kit exports: {exports}."));
+            }
             // What each kit creates, not the first kit's alone, its usual format first.
             if unified.name == "kit_create"
                 && let Some(example) = creating.first()
@@ -533,7 +547,7 @@ fn specs_of(kit: &'static KitDefinition) -> [KitToolSpec; 10] {
 
 /// The kit's tools, with the object-model tools' arguments generated from `described` (what the
 /// kit's `model.describe` answered) when it is known.
-fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [KitToolSpec; 10] {
+fn specs_described(kit: &KitDefinition, described: Option<&Value>) -> [KitToolSpec; 10] {
     let agent = &kit.agent;
     let (name, noun) = (kit.name, agent.noun);
     let commands = tool_name(kit, Action::Commands);
@@ -821,9 +835,12 @@ async fn refuse_without_executable(kits: &KitManager, kit: &KitDefinition, actio
     ))
 }
 
-/// The unified tools `on` the kits `on` (the first one words them), without the tools none of
-/// them offers.
+/// The unified tools of the kits `on`, without the tools none of them offers; none for no kit
+/// (a host with editors that has no kit's executable).
 fn unified_offered(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
+    if on.is_empty() {
+        return Vec::new();
+    }
     let exports = on.iter().any(|kit| kit.agent.export.is_some());
     let creates = on.iter().any(|kit| !kit.creates.is_empty());
     let drafts = on.iter().any(|kit| kit.agent.drafts);
@@ -865,8 +882,9 @@ pub fn offered(kits: &KitManager) -> Vec<KitToolSpec> {
     let names: Vec<String> = waiting.iter().map(|kit| format!("{} ({})", kit.name, kit.agent.formats)).collect();
     let note = if supply.installs() {
         format!(
-            " A file of a kit that is not installed yet ({}) installs that kit first, which takes a moment; its own tools then appear.",
-            names.join("; ")
+            " A file of a kit that is not installed yet ({}) installs that kit first, which takes a moment{}.",
+            names.join("; "),
+            if unified() { "" } else { "; its own tools then appear" }
         )
     } else {
         format!(" A file of a kit that is not installed ({}) answers how the person installs it.", names.join("; "))
@@ -9285,6 +9303,55 @@ mod tests {
         assert!(detailed["dependsOn"].as_str().is_some_and(|needs| needs.contains("`area`") && needs.contains("same run")), "{detailed}");
         assert_eq!(detailed["reads"], json!(["area"]));
         assert!(brief_command(command)["dependsOn"].as_str().is_some_and(|needs| needs.contains("`area`")));
+    }
+
+    /// The unified tools' texts hold for every kit, whichever comes first: they were the first
+    /// kit's with its words replaced, so Doc's `doc` made `.docx` read `.filex`.
+    #[test]
+    fn unified_texts_name_every_kits_files_whichever_kit_is_first() {
+        let mut kits = crate::definitions::fixture_kits();
+        assert!(kits.len() > 1);
+        assert!(unified_offered(&[]).is_empty());
+        let described = |specs: &[KitToolSpec]| specs.iter().map(|spec| (spec.name.clone(), spec.description.clone())).collect::<Vec<_>>();
+        for _ in 0..kits.len() {
+            let first = kits[0];
+            let specs = unified_specs(&kits);
+            assert_eq!(specs.len(), Action::ALL.len());
+            for spec in &specs {
+                assert!(parse_unified(&spec.name).is_some(), "{}", spec.name);
+                let path = spec.input_schema["properties"]["path"]["description"].as_str().unwrap_or_default();
+                if spec.name != "kit_create" {
+                    for kit in &kits {
+                        assert!(path.contains(&format!("{}: {}", kit.name, kit.agent.formats)), "{} first, {}: {path}", first.name, spec.name);
+                    }
+                }
+                // No tool of one kit is named: the server has the unified ones alone.
+                let text = format!("{} {}", spec.description, spec.input_schema);
+                for action in Action::ALL {
+                    let own = format!("{}_{}", first.agent.prefix, action.suffix());
+                    assert!(!text.contains(&own), "{} names {own}", spec.name);
+                }
+                if spec.name == "kit_export" {
+                    for kit in &kits {
+                        let Some(export) = &kit.agent.export else { continue };
+                        assert!(spec.description.contains(&format!("{} {}", kit.name, export::listed(export))), "{}", spec.description);
+                    }
+                }
+            }
+            // One kit alone keeps its own words, under the unified names.
+            let alone = unified_specs(&[first]);
+            let inspect = alone.iter().find(|spec| spec.name == "kit_inspect").unwrap_or_else(|| panic!("kit_inspect is offered"));
+            assert_eq!(inspect.input_schema["properties"]["path"], path_property(first));
+            assert!(inspect.description.starts_with(&format!("Inspect a {} in {}.", first.agent.noun, first.name)), "{}", inspect.description);
+
+            // Which kit is first changes the order of the lists and nothing else in the descriptions.
+            kits.rotate_left(1);
+            for ((name, one), (_, other)) in described(&specs).into_iter().zip(described(&unified_specs(&kits))) {
+                if name != "kit_create" && name != "kit_export" {
+                    assert_eq!(one, other, "{name}");
+                }
+            }
+        }
     }
 
     #[test]

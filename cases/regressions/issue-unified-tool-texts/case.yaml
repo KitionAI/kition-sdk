@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-unified-tool-texts
+feature: sdk.agent.unified-tools
+intent: >-
+  With the unified tools (`--unified`) every text holds for every kit of the server, whichever kit comes first: each
+  tool's `path` lists the files each kit opens as its manifest words them, no text names a tool of one kit, and the
+  server's instructions name the `kit_<action>` tools alone. The texts were the first kit's with its words replaced,
+  so a Doc file read `.filex`, and the instructions named `<kit>_inspect` and `doc_*`, which such a server does not
+  have.
+layer: gate
+source: { kind: issue, from: "KitionAI/kition-sdk#62", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: unified_texts_ }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-28"
