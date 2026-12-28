@@ -9,6 +9,7 @@ import { Button, Choice, Dialog, FindBar, MenuItem, MenuSeparator, PropertiesDia
 import { isMac } from './host'
 import { CommandItem, useKitEditor } from './editor'
 import type { KitCommand } from './engine/kitModule'
+import { typedLetter } from './engine/kitShortcuts'
 import { refusedReadOnly } from './engine/readOnly'
 import { useUi } from './uiContext'
 
@@ -511,7 +512,7 @@ export function useFind(kit: FindOptionsOfKit = {}): FindController {
       onKeyDown={(event) => {
         const mod = isMac() ? event.metaKey : event.ctrlKey
         // Mod+G and F3 go on from the field as from the document.
-        if ((mod && event.code === 'KeyG') || event.key === 'F3') {
+        if ((mod && typedLetter(event) === 'g') || event.key === 'F3') {
           event.preventDefault()
           if (event.shiftKey) previous()
           else next()

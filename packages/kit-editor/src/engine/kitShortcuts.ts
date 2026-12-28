@@ -30,6 +30,16 @@ function isMac() {
 }
 
 /**
+ * The letter `event` types, lower case, or null for a key that is no letter. The layout decides: on a
+ * French keyboard Z is where a US one has W. A layout that types no Latin letter there (Cyrillic, an
+ * input method, Option on a Mac) leaves the key's place on a US keyboard.
+ */
+export function typedLetter({ key, code }: Pick<KeyLike, 'key' | 'code'>): string | null {
+  if (/^[A-Za-z]$/.test(key)) return key.toLowerCase()
+  return /^Key([A-Z])$/.exec(code)?.[1].toLowerCase() ?? null
+}
+
+/**
  * What a `Ctrl+…` shortcut means off a Mac, where Ctrl is the main modifier: `control` (the
  * default) the Control key as on a Mac, which no key off a Mac matches (Ctrl is read as Cmd
  * there); `primary` Ctrl itself, as `Cmd+…` is (Sheet's `Ctrl+Enter` fills the selection on
@@ -53,9 +63,10 @@ export function shortcutMatches(shortcut: string, event: KeyLike, mac = isMac(),
   const control = mac ? event.ctrlKey : false
   if (wantCommand !== command || (mods.has('Ctrl') && !primaryCtrl) !== control) return false
   if (mods.has('Shift') !== event.shiftKey || mods.has('Alt') !== event.altKey) return false
-  if (/^[A-Za-z]$/.test(key)) return event.code === `Key${key.toUpperCase()}`
+  if (/^[A-Za-z]$/.test(key)) return typedLetter(event) === key.toLowerCase()
   if (/^[0-9]$/.test(key)) return event.code === `Digit${key}`
-  if (CODES[key]) return event.code === CODES[key]
+  // A key that types a letter is that letter, though a US keyboard has a sign there (M in French).
+  if (CODES[key]) return event.code === CODES[key] && !/^[A-Za-z]$/.test(event.key)
   if (key === 'Delete') return event.key === 'Delete' || (!exact && event.key === 'Backspace')
   return event.key === key
 }

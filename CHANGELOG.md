@@ -11,6 +11,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   lease, also over what another session was editing.
 - A batch operation of an agent that writes a time through a path (`range.duration`) or as an entry of a map
   (`map.set`) takes seconds, as a write of the whole field does. The number was stored as it was given.
+- A shortcut's letter is the one the keyboard types: Cmd+Z undoes and Cmd+A selects all on a French or German keyboard,
+  where they were taken by the key's place on a US one. A layout without Latin letters keeps the place.
 
 ## 0.2.2026122801
 

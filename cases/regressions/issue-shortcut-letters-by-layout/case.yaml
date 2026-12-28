@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-shortcut-letters-by-layout
+feature: sdk.editor.typing-focus
+intent: >-
+  A command's shortcut with a letter is pressed with the key that types that letter. The editor took
+  the key's place on a US keyboard instead, so on a French keyboard Cmd+Z and Cmd+A did nothing
+  (Z is where W is, A where Q is) and Cmd+Z counted as Cmd+W. Where the layout types no Latin letter
+  (Cyrillic, an input method, Option on a Mac) the place on a US keyboard still decides.
+layer: gate
+source:
+  kind: issue
+  from: kition-note issues 7 and 9
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitShortcuts.test.ts, -t, letters on other keyboard layouts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"
