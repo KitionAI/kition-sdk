@@ -3491,6 +3491,16 @@ features:
     cases: [sdk.office.custom-geometry/round-trip]
     since: "2026-12-05"
 
+  - id: sdk.office.smart-graphics
+    title: Smart graphics (DiagramML) drawn from their stored drawing, and laid out again by their layout definition in a frame of another size
+    dimension: [fidelity, conversion]
+    priority: P1
+    status: partial
+    gap: "Scaled in a frame of another size, not laid out again: graphics whose boxes take their size from their text, a snake inside another part, a pyramid with text beside its levels, a graphic with a box moved by hand, and every definition with something not known here."
+    paths: [crates/kition-office-core/src/smartart.rs, crates/kition-office-core/src/smartart/layout.rs, crates/kition-office-core/src/smartart/layout/tests.rs]
+    cases: [sdk.office.smart-graphics/frame-of-another-size]
+    since: "2026-12-27"
+
   - id: sdk.model.described-values
     title: Schemas describe the shape of json, map and mark values (KitModel M31)
     dimension: [conversion]

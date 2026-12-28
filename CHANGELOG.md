@@ -25,6 +25,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A kit that starts just as the last one exits gets its private folder also when both are quick.
 - A shortcut's letter is the one the keyboard types: Cmd+Z undoes and Cmd+A selects all on a French or German keyboard,
   where they were taken by the key's place on a US one. A layout without Latin letters keeps the place.
+- A smart graphic in a frame of another size than its stored drawing is laid out again for the frame, no longer only a
+  block list: rows and lists, parts placed by constraints, rings, trees and pyramids (`smartart::items_laid_out` with
+  the data model and the layout definition). It is scaled as before when its definition holds something not known, such
+  as boxes sized by their text, or does not give the stored drawing. A document whose kit takes this SDK shows it.
 
 ## 0.2.2026122801
 

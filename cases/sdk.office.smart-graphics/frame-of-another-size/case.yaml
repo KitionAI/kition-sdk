@@ -1,0 +1,19 @@
+format: 1
+id: sdk.office.smart-graphics/frame-of-another-size
+feature: sdk.office.smart-graphics
+intent: >-
+  A smart graphic whose frame has another size than the drawing stored beside it was drawn as that drawing made
+  smaller, so its boxes left most of a wide or high frame empty. Its boxes are laid out again for the frame by the
+  graphic's own layout definition: rows and lists, parts placed by constraints, rings, trees and pyramids, each in two
+  frame sizes at least and where the definition's constraints put them. In the frame it was made for the drawing is
+  drawn as stored, and one whose definition is not known in full, or does not give the stored drawing, is scaled as
+  before.
+layer: gate
+dimension: fidelity
+source: { kind: issue, from: "KitionAI/kition-sdk#14", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-office-core, filter: "smartart::" }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-27"
