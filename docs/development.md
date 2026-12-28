@@ -151,6 +151,20 @@ This repository's CI run (`.github/workflows/ci.yml`) checks kition-sdk, and Kit
 (`kit-ci.yml`, in the `Vocabulary` job) checks each kit with kition-sdk's `main`. A finding is fixed
 by moving what the two kits share into kition-sdk, not by copying it.
 
+## The base and SDK check
+
+`node tools/check-halves.mjs` checks the [two halves](architecture/layers.md#the-base-and-the-sdk)
+of this repository: the base uses nothing of the SDK, and the SDK uses the base as a dependency only.
+It reads the tracked `Cargo.toml` and `package.json` files, and the strings and imports of the Rust,
+TypeScript and JavaScript sources; `tools/`, `docs/` and `cases/` belong to neither half and are not
+read. `pnpm test` runs it too.
+
+`tools/base-and-sdk.json` holds the parts of each half, and under `known` what breaks the rule today
+(`<rule>|<file>|<what it uses>`). A finding that is not listed fails: take the file from the crate or
+package that owns it, or keep a copy that belongs to the half that reads it. An entry that no longer
+holds fails as well, so whoever removes a use removes its entry. Do not add one. A new crate, package
+or example is added to `base` or `sdk` in the commit that creates it.
+
 ## Checked values and calls
 
 Three checks refuse a value or a call in the wrong shape, where a kit used to store or run it

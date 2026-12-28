@@ -218,6 +218,29 @@ No crate or package here depends on a kit. A kit depends on kition-sdk through G
 npm (`@kition/sdk`), never the other way, and no kit depends on another (map invariant 8).
 [`tools/check-kit-deps.mjs`](../development.md#the-kit-dependency-check) checks both.
 
+## The base and the SDK
+
+The layers say what code does; the two halves say who it is for. Every crate, package and example
+is in one of them:
+
+- **The base** is what a kit is built on and tested with: the engine contract, the Kit Data Model,
+  the protocols, the headless executable, the kit manager and the agent tools (`kition-kits`), the
+  shared types, fonts and media, `packages/kit-editor` with its host packages, and `schemas/`.
+- **The SDK** is what a product shows and drives kits with: the `kition` command line and its
+  gateway, the embeds, scripts and extensions, the sync client, the licence and open tokens, the
+  published bundle and `plugins/`.
+
+The base uses nothing of the SDK: no dependency (dev and build ones included), no import, no file.
+The SDK uses the base as a dependency only: it does not read the base's files by their place in the
+repository or run its programs from the shared `target` folder. So the crates a kit compiles take
+nothing from the SDK, and a change of the base reaches the SDK through its crates' and packages'
+interfaces alone. A kit's editor still installs the base's packages as subpaths of the SDK's bundle
+(`@kition/sdk/editor`, `/protocol`, `/host`, `/dev-host`, `/kdm`).
+
+[`tools/base-and-sdk.json`](../../tools/base-and-sdk.json) lists the parts of both halves and the
+places that do not follow the rule yet;
+[`tools/check-halves.mjs`](../development.md#the-base-and-sdk-check) checks it.
+
 ## A kit repository on the same layers
 
 Checked on `kition-slide` and `kition-note`. Both pin every kition-sdk crate to one commit in their
