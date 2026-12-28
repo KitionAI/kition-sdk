@@ -61,13 +61,17 @@ impl KitSupply for Asked {
     }
 }
 
+/// Each request is on a connection of its own: the tests run at the same time, and one connection refuses
+/// a request id that is in flight.
 async fn request(kits: &KitManager, method: &str, params: Value) -> Value {
     let message = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-    mcp::handle(kits, &message).await.unwrap_or_else(|| panic!("{method} is answered"))
+    let connection = mcp::Session::single_message();
+    mcp::handle_in(kits, &connection, &message, tools::CallOptions::default()).await.unwrap_or_else(|| panic!("{method} is answered"))
 }
 
 async fn listed(kits: &KitManager) -> Vec<Value> {
-    request(kits, "tools/list", json!({})).await["result"]["tools"].as_array().cloned().unwrap_or_default()
+    let answer = request(kits, "tools/list", json!({})).await;
+    answer["result"]["tools"].as_array().cloned().unwrap_or_else(|| panic!("no list of tools: {answer}"))
 }
 
 /// The error a call of the listed `tool` is refused with: a tool error with a published code and a message.
