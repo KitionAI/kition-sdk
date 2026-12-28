@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A shortcut's letter is the one the keyboard types: Cmd+Z undoes and Cmd+A selects all on a French or German keyboard,
+  where they were taken by the key's place on a US one. A layout without Latin letters keeps the place.
+
 ## 0.2.2026122801
 
 - `<prefix>_commands` finds in a document open in its editor what it finds in the closed file: several ids, phrases
