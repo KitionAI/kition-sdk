@@ -48,6 +48,10 @@ pub const ONE_REMINDERS: &[u32] = &[60, 30, 7];
 pub const MAX_TOKEN_LEN: usize = 8 * 1024;
 /// The longest `lid` or `kid`.
 pub const MAX_ID_LEN: usize = 64;
+/// The most domains one licence names.
+pub const MAX_DOMAINS: usize = 10;
+/// The longest domain, in bytes.
+pub const MAX_DOMAIN_LEN: usize = 253;
 
 const DAY: u64 = 86_400;
 /// Whether this build accepts `env: "test"` licences (the `test-licences` feature).
@@ -105,6 +109,10 @@ pub struct Licence {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connections: Option<u32>,
     pub customer: Customer,
+    /// The addresses the licence is for: the host a browser opens the product at, as
+    /// `URL.hostname` writes it (`one.example.com`, `10.0.0.5`). 1 to [`MAX_DOMAINS`].
+    /// See [`Licence::covers`].
+    pub domains: Vec<String>,
     pub env: Env,
     /// Unix seconds; the term ends here and grace begins.
     pub expires_at: u64,
@@ -128,6 +136,12 @@ fn default_grace_days() -> u32 {
 }
 
 impl Licence {
+    /// Whether the licence is for `host`, exactly: a domain covers neither its subdomains nor its
+    /// parent. The product passes [`status`] only the licences that cover its own address.
+    pub fn covers(&self, host: &str) -> bool {
+        self.domains.iter().any(|domain| domain == host)
+    }
+
     /// Unix seconds at which grace ends and the licence no longer applies.
     pub fn grace_ends_at(&self) -> u64 {
         self.expires_at.saturating_add(u64::from(self.grace_days) * DAY)
@@ -330,10 +344,23 @@ fn parse(payload: &[u8]) -> Result<Licence, Error> {
     };
     let named = is_id(&licence.lid) && is_id(&licence.kid) && !licence.customer.org.trim().is_empty() && !licence.customer.email.trim().is_empty();
     let dated = licence.issued_at <= licence.expires_at && licence.starts_at < licence.expires_at;
-    if !products_fields || !named || !dated {
+    let placed = (1..=MAX_DOMAINS).contains(&licence.domains.len()) && licence.domains.iter().all(|domain| is_domain(domain));
+    if !products_fields || !named || !dated || !placed {
         return Err(Error::Malformed);
     }
     Ok(licence)
+}
+
+/// Whether `domain` is a host as a browser writes it: lower-case ASCII labels of 1 to 63 letters,
+/// digits and inner hyphens, with dots between them. No scheme, port, path, wildcard or IPv6.
+pub fn is_domain(domain: &str) -> bool {
+    domain.len() <= MAX_DOMAIN_LEN
+        && domain.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
 }
 
 /// Whether `id` is a `lid` or `kid`: 1 to [`MAX_ID_LEN`] of `[A-Za-z0-9_-]`.
@@ -460,7 +487,7 @@ mod tests {
     fn a_build_without_test_licences_refuses_them_with_a_clear_error() {
         let seed = [21; 32];
         let keys = [PublicKey { kid: "test-1", env: Env::Test, key: SigningKey::from_bytes(&seed).verifying_key().to_bytes() }];
-        let payload = br#"{"connections":11,"customer":{"email":"a@x.io","org":"X"},"env":"test","expires_at":2000000000,"issued_at":1,"kid":"test-1","lid":"l","product":"one","starts_at":1,"v":1}"#;
+        let payload = br#"{"connections":11,"customer":{"email":"a@x.io","org":"X"},"domains":["x.io"],"env":"test","expires_at":2000000000,"issued_at":1,"kid":"test-1","lid":"l","product":"one","starts_at":1,"v":1}"#;
         let token = assemble(payload, &SigningKey::from_bytes(&seed).sign(payload).to_bytes());
         let error = verify_with(&token, &[&keys], Product::One, false).unwrap_err();
         assert_eq!(error, Error::TestLicence);

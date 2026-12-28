@@ -29,6 +29,7 @@ fn one(connections: u32) -> Licence {
     Licence {
         connections: Some(connections),
         customer: Customer { email: "it@example.com".into(), org: "Example & Co".into() },
+        domains: vec!["one.example.com".into()],
         env: Env::Prod,
         expires_at: NOW + 365 * DAY,
         grace_days: DEFAULT_GRACE_DAYS,
@@ -84,8 +85,8 @@ fn console_vectors_verify_and_re_encode_byte_for_byte() {
         PublicKey { kid: "prod-1", env: Env::Prod, key: SigningKey::from_bytes(&seed(33)).verifying_key().to_bytes() },
     ];
     let vectors = [
-        "KITION1.eyJjb25uZWN0aW9ucyI6MzMsImN1c3RvbWVyIjp7ImVtYWlsIjoiaXRAZXhhbXBsZS5jb20iLCJvcmciOiJFeGFtcGxlICYgQ28ifSwiZW52IjoidGVzdCIsImV4cGlyZXNfYXQiOjE4MzE1MzYwMDAsImdyYWNlX2RheXMiOjE0LCJpc3N1ZWRfYXQiOjE3OTk5MTM2MDAsImtpZCI6InRlc3QtMSIsImxpZCI6ImxpY19vbmVfMSIsInByb2R1Y3QiOiJvbmUiLCJzdGFydHNfYXQiOjE3OTk5MTM2MDAsInYiOjF9.kur2ltRTfShyIEGbKyQbM80ibAIdGJPsgzpSQ0amGOI-aIhwkgkOS6IYCZwkJiHOBtwIrF--rWAdr_P_qBz-BQ",
-        "KITION1.eyJjb25uZWN0aW9ucyI6MjUwLCJjdXN0b21lciI6eyJlbWFpbCI6Im9wc0DkvovjgYguanAiLCJvcmciOiJLaXRpb24gXCLmtYvor5VcIlxuPEx0ZD5cXFx1MDAwMSJ9LCJlbnYiOiJwcm9kIiwiZXhwaXJlc19hdCI6MTgzMTUzNjAwMCwiZ3JhY2VfZGF5cyI6MTQsImlzc3VlZF9hdCI6MTgwMDAwMDAwMCwia2lkIjoicHJvZC0xIiwibGlkIjoibGljX29uZV9CLTIiLCJwcm9kdWN0Ijoib25lIiwic3RhcnRzX2F0IjoxODAwMDAwMDAwLCJ2IjoxfQ.zHaiW8r1I4Fgk6_ceHiQ3xVOlBt_jh1AbBoomq9gTHAEtLkss3ZSejZlRlTQCl4__KwhKn5jCYGJgnLeeDe2CQ",
+        "KITION1.eyJjb25uZWN0aW9ucyI6MzMsImN1c3RvbWVyIjp7ImVtYWlsIjoiaXRAZXhhbXBsZS5jb20iLCJvcmciOiJFeGFtcGxlICYgQ28ifSwiZG9tYWlucyI6WyJvbmUuZXhhbXBsZS5jb20iXSwiZW52IjoidGVzdCIsImV4cGlyZXNfYXQiOjE4MzE1MzYwMDAsImdyYWNlX2RheXMiOjE0LCJpc3N1ZWRfYXQiOjE3OTk5MTM2MDAsImtpZCI6InRlc3QtMSIsImxpZCI6ImxpY19vbmVfMSIsInByb2R1Y3QiOiJvbmUiLCJzdGFydHNfYXQiOjE3OTk5MTM2MDAsInYiOjF9.vIKkpqK6Z02mkCsoqJ2QDdKoyAlVAaTlDQs2001p-4WCpu5uOJy_qF5uowhiAa4YaMEDYuZ1_d02VOuvOM4HAA",
+        "KITION1.eyJjb25uZWN0aW9ucyI6MjUwLCJjdXN0b21lciI6eyJlbWFpbCI6Im9wc0DkvovjgYguanAiLCJvcmciOiJLaXRpb24gXCLmtYvor5VcIlxuPEx0ZD5cXFx1MDAwMSJ9LCJkb21haW5zIjpbIjEwLjAuMC41IiwieG4tLTB6d201NmQuZXhhbXBsZSJdLCJlbnYiOiJwcm9kIiwiZXhwaXJlc19hdCI6MTgzMTUzNjAwMCwiZ3JhY2VfZGF5cyI6MTQsImlzc3VlZF9hdCI6MTgwMDAwMDAwMCwia2lkIjoicHJvZC0xIiwibGlkIjoibGljX29uZV9CLTIiLCJwcm9kdWN0Ijoib25lIiwic3RhcnRzX2F0IjoxODAwMDAwMDAwLCJ2IjoxfQ.HCEGXqdHOiA7w3WGSlSUP4zaSvsLiHiCPK-4yc9qHAIgNF74Zep7yvb0QOACjuDpo7kuYUl73eruQGAycPQjDg",
     ];
     for token in vectors {
         let licence = verify(token, &keys, Product::One).unwrap();
@@ -106,14 +107,14 @@ fn the_payload_is_canonical_json() {
     let json = String::from_utf8(encode_payload(&one(33))).unwrap();
     assert_eq!(
         json,
-        r#"{"connections":33,"customer":{"email":"it@example.com","org":"Example & Co"},"env":"prod","expires_at":1831536000,"grace_days":14,"issued_at":1799913600,"kid":"prod-1","lid":"lic_one_1","product":"one","starts_at":1799913600,"v":1}"#
+        r#"{"connections":33,"customer":{"email":"it@example.com","org":"Example & Co"},"domains":["one.example.com"],"env":"prod","expires_at":1831536000,"grace_days":14,"issued_at":1799913600,"kid":"prod-1","lid":"lic_one_1","product":"one","starts_at":1799913600,"v":1}"#
     );
 }
 
 #[test]
 fn the_signature_covers_the_exact_bytes_whatever_their_key_order() {
     // Console writes canonical JSON, but the verifier never re-serializes: any order it signed verifies.
-    let payload = br#"{"v":1,"connections":11,"lid":"lic_x","kid":"prod-1","product":"one","customer":{"org":"X","email":"a@x.io"},"issued_at":1,"starts_at":1,"expires_at":2000000000,"env":"prod"}"#;
+    let payload = br#"{"v":1,"connections":11,"lid":"lic_x","kid":"prod-1","product":"one","customer":{"org":"X","email":"a@x.io"},"domains":["x.io"],"issued_at":1,"starts_at":1,"expires_at":2000000000,"env":"prod"}"#;
     let licence = check(&sign_bytes(payload, &PROD_SEED), Product::One).unwrap();
     assert_eq!(licence.grace_days, 14, "grace_days defaults to 14");
     assert_eq!(licence.connections, Some(11));
@@ -137,12 +138,12 @@ fn malformed_tokens() {
     for bad in ["", "KITION1.", "KITION1..", "not-a-licence", without_prefix, &format!("{token}.x"), &format!("KITION1.!!!.{}", "a")] {
         assert_eq!(check(bad, Product::One), Err(Error::Malformed), "{bad:?}");
     }
-    let features = br#"{"connections":11,"customer":{"email":"a@x.io","org":"X"},"env":"prod","expires_at":2000000000,"features":["sso"],"issued_at":1,"kid":"prod-1","lid":"l","product":"one","starts_at":1,"v":1}"#;
+    let features = br#"{"connections":11,"customer":{"email":"a@x.io","org":"X"},"domains":["x.io"],"env":"prod","expires_at":2000000000,"features":["sso"],"issued_at":1,"kid":"prod-1","lid":"l","product":"one","starts_at":1,"v":1}"#;
     assert_eq!(check(&sign_bytes(features, &PROD_SEED), Product::One), Err(Error::Malformed), "no features field");
     let mut no_connections = one(11);
     no_connections.connections = None;
     assert_eq!(check(&sign(&no_connections, &PROD_SEED), Product::One), Err(Error::Malformed));
-    let tier = br#"{"connections":11,"customer":{"email":"a@x.io","org":"X"},"env":"prod","expires_at":2000000000,"issued_at":1,"kid":"prod-1","lid":"l","product":"one","starts_at":1,"tier":"business","v":1}"#;
+    let tier = br#"{"connections":11,"customer":{"email":"a@x.io","org":"X"},"domains":["x.io"],"env":"prod","expires_at":2000000000,"issued_at":1,"kid":"prod-1","lid":"l","product":"one","starts_at":1,"tier":"business","v":1}"#;
     assert_eq!(check(&sign_bytes(tier, &PROD_SEED), Product::One), Err(Error::Malformed), "no tier field");
     let mut backwards = one(11);
     backwards.starts_at = backwards.expires_at;
@@ -165,6 +166,57 @@ fn ids_are_short_and_plain() {
     assert_eq!(check(&sign(&padded, &PROD_SEED), Product::One), Err(Error::Malformed));
     let fine = Licence { lid: format!("Lic_{}-9", "a".repeat(58)), ..one(11) };
     assert!(check(&sign(&fine, &PROD_SEED), Product::One).is_ok());
+}
+
+#[test]
+fn a_licence_names_the_domains_it_is_for() {
+    let named = |domains: &[&str]| Licence { domains: domains.iter().map(|domain| (*domain).into()).collect(), ..one(11) };
+    let accepts = |domains: &[&str]| check(&sign(&named(domains), &PROD_SEED), Product::One);
+    let longest = format!("{0}.{0}.{0}.{1}", "a".repeat(63), "b".repeat(61));
+    assert_eq!(longest.len(), 253);
+    for fine in ["one.example.com", "localhost", "10.0.0.5", "xn--fiq228c.example", "a-b.c1", longest.as_str()] {
+        assert!(accepts(&[fine]).is_ok(), "{fine}");
+    }
+    let too_long = format!("{longest}b");
+    let label = format!("{}.com", "a".repeat(64));
+    for bad in [
+        "",
+        " ",
+        "One.example.com",
+        "https://one.example.com",
+        "one.example.com:8443",
+        "one.example.com/",
+        "*.example.com",
+        "example.com.",
+        ".example.com",
+        "a..b",
+        "-a.com",
+        "a-.com",
+        "a_b.com",
+        "[::1]",
+        "例子.com",
+        &too_long,
+        &label,
+    ] {
+        assert_eq!(accepts(&[bad]), Err(Error::Malformed), "{bad:?}");
+        assert_eq!(accepts(&["one.example.com", bad]), Err(Error::Malformed), "{bad:?} second");
+    }
+    let many: Vec<String> = (0..11).map(|n| format!("one{n}.example.com")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    assert!(accepts(&many[..10]).is_ok());
+    assert_eq!(accepts(&many), Err(Error::Malformed));
+    assert_eq!(accepts(&[]), Err(Error::Malformed));
+    let without = br#"{"connections":11,"customer":{"email":"a@x.io","org":"X"},"env":"prod","expires_at":2000000000,"issued_at":1,"kid":"prod-1","lid":"l","product":"one","starts_at":1,"v":1}"#;
+    assert_eq!(check(&sign_bytes(without, &PROD_SEED), Product::One), Err(Error::Malformed), "the claim is required");
+}
+
+#[test]
+fn a_domain_covers_itself_alone() {
+    let licence = Licence { domains: vec!["example.com".into(), "test.example.com".into()], ..one(11) };
+    assert!(licence.covers("example.com") && licence.covers("test.example.com"));
+    for other in ["www.example.com", "a.test.example.com", "com", "example.com.evil.io", "notexample.com", "EXAMPLE.com", ""] {
+        assert!(!licence.covers(other), "{other:?}");
+    }
 }
 
 #[test]
@@ -205,7 +257,7 @@ fn a_licence_for_another_product_is_malformed() {
     // Kition One is the only licensed product: any other `product` is not a licence.
     for product in ["server", "kits"] {
         let payload = format!(
-            r#"{{"connections":11,"customer":{{"email":"a@x.io","org":"X"}},"env":"prod","expires_at":2000000000,"issued_at":1,"kid":"prod-1","lid":"l","product":"{product}","starts_at":1,"v":1}}"#
+            r#"{{"connections":11,"customer":{{"email":"a@x.io","org":"X"}},"domains":["x.io"],"env":"prod","expires_at":2000000000,"issued_at":1,"kid":"prod-1","lid":"l","product":"{product}","starts_at":1,"v":1}}"#
         );
         assert_eq!(check(&sign_bytes(payload.as_bytes(), &PROD_SEED), Product::One), Err(Error::Malformed), "{product}");
     }
