@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { undeclaredImports } from './check-public-package-imports.mjs'
-import { editorWorkerProblems, oldNamesIn, SDK, sdkExports, TESSERA } from './sdk-package.mjs'
+import { editorWorkerProblems, MERGED, oldNamesIn, sdkExports, TESSERA } from './sdk-package.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const destination = path.join(root, 'target/npm-pack')
@@ -75,26 +75,27 @@ for (const { directory, manifest } of ordered) {
       assert.equal(run('tar', ['-xOf', archive, `package/dist/${script}`], root).stdout, fs.readFileSync(path.join(root, 'install', script), 'utf8'), `${published.name}: dist/${script} is not install/${script}`)
     }
   }
-  // @kition/sdk carries the ten library packages: it depends on none of them, and has every
-  // subpath tools/sdk-package.mjs gives (tools/smoke-sdk-package.mjs installs and uses it).
-  if (published.name === SDK) {
+  // @kition/sdk and @kition/base carry library packages: they depend on none of them, and have every
+  // subpath tools/sdk-package.mjs gives (tools/smoke-sdk-package.mjs installs and uses them).
+  const merged = MERGED.find(({ name }) => name === published.name)
+  if (merged) {
     for (const section of ['dependencies', 'peerDependencies', 'optionalDependencies', 'devDependencies']) {
-      for (const name of Object.keys(published[section] ?? {})) assert.ok(!name.startsWith('@kition/') || name === TESSERA, `${SDK}: ${section} names ${name}`)
+      for (const name of Object.keys(published[section] ?? {})) assert.ok(!name.startsWith('@kition/') || name === TESSERA, `${merged.name}: ${section} names ${name}`)
     }
-    assert.deepEqual(published.exports, sdkExports(), `${SDK}: its exports are not tools/sdk-package.mjs's`)
-    assert.ok(files.includes('LICENSE'), `${SDK}: no LICENSE at the package's top`)
-    assert.equal(run('tar', ['-xOf', archive, 'package/LICENSE'], root).stdout, fs.readFileSync(path.join(root, 'LICENSE'), 'utf8'), `${SDK}: its LICENSE is not the repository's`)
+    assert.deepEqual(published.exports, sdkExports(merged), `${merged.name}: its exports are not tools/sdk-package.mjs's`)
+    assert.ok(files.includes('LICENSE'), `${merged.name}: no LICENSE at the package's top`)
+    assert.equal(run('tar', ['-xOf', archive, 'package/LICENSE'], root).stdout, fs.readFileSync(path.join(root, 'LICENSE'), 'utf8'), `${merged.name}: its LICENSE is not the repository's`)
     // No file names one of the ten library packages to its reader: comments,
-    // messages, declarations and the client names a library sends a server say @kition/sdk/<subpath>.
+    // messages, declarations and the client names a library sends a server say <package>/<subpath>.
     const left = []
     for (const file of files) {
       const content = run('tar', ['-xOf', archive, `package/${file}`], root)
       assert.equal(content.status, 0)
       for (const { name, line } of oldNamesIn(content.stdout)) left.push(`${file}:${line}: ${name}`)
     }
-    assert.deepEqual(left, [], `${SDK} names old packages`)
+    assert.deepEqual(left, [], `${merged.name} names old packages`)
     // The editor's worker is one bundle, started as a worker, with nothing large inlined.
-    assert.deepEqual(editorWorkerProblems(files, (file) => run('tar', ['-xOf', archive, `package/${file}`], root).stdout), [], `${SDK}: its editor worker`)
+    assert.deepEqual(editorWorkerProblems(files, (file) => run('tar', ['-xOf', archive, `package/${file}`], root).stdout, merged), [], `${merged.name}: its editor worker`)
   }
   reports.push({ name: published.name, dryRunExit: dry.status, packExit: packed.status, archive, files })
   console.log(`${published.name}: dry-run=${dry.status}, pack=${packed.status}; archive verified`)

@@ -1,0 +1,21 @@
+format: 1
+id: sdk.packages.base/mapping
+feature: sdk.packages.base
+intent: >-
+  @kition/base holds exactly the TypeScript libraries tools/base-and-sdk.json gives the base, each
+  under the subpath @kition/sdk has it under, and nothing of the SDK's own; its package.json is what
+  tools/sdk-package.mjs writes, with no dependency and React and @kition/tessera optional peers.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: tools/sdk-package.test.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/sdk-package.test.mjs, tools/public-packages.test.mjs]
+expected:
+  - { actual: "out:exec", compare: exit, value: 0 }
+since: "2026-12-28"
+timeout_s: 120

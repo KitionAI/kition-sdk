@@ -48,6 +48,18 @@ importers:
         specifier: ^2.9.1
         version: 2.9.1
 
+  packages/base:
+    dependencies:
+      '@kition/tessera':
+        specifier: link:../../../kition-tessera/packages
+        version: link:../../../kition-tessera/packages
+      react:
+        specifier: '>=19'
+        version: 19.3.0
+      react-dom:
+        specifier: '>=19'
+        version: 19.3.0(react@19.3.0)
+
   packages/embed:
     devDependencies:
       '@kition/kdm':

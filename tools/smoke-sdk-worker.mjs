@@ -13,7 +13,9 @@
 // (packages/kit-editor/browser/session.mjs): open, type, save, reopen with the stored snapshot,
 // a draft merged and a checkpoint restored. Prints the kit build's dist/assets.
 //
-//   node tools/smoke-sdk-worker.mjs [--archive <sdk.tgz>] [--tessera <@kition/tessera folder>] [--keep] [--build-only]
+// `base` does the same on @kition/base, which a kit's editor is built on.
+//
+//   node tools/smoke-sdk-worker.mjs [sdk|base] [--archive <its .tgz>] [--tessera <@kition/tessera folder>] [--keep] [--build-only]
 //
 // --build-only is what release.yml passes; the production build is the only one this smoke runs.
 import assert from 'node:assert/strict'
@@ -26,7 +28,6 @@ import { chromium } from '@playwright/test'
 import { build, preview } from 'vite'
 import { typingSession } from '../packages/kit-editor/browser/session.mjs'
 import { consumerInputs, installSdk, kitViteConfig } from './sdk-consumer.mjs'
-import { SDK } from './sdk-package.mjs'
 
 const typingKit = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../packages/kit-editor/browser')
 
@@ -42,21 +43,21 @@ function copyKit(consumer, file, imports = {}) {
 }
 
 const args = process.argv.slice(2)
-const { archive, tessera } = consumerInputs('smoke-sdk-worker', args)
+const { merged, archive, tessera } = consumerInputs('smoke-sdk-worker', args)
 const consumer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-worker-')))
 
 let browser
 const servers = []
 try {
-  installSdk({ consumer, archive, tessera })
+  installSdk({ consumer, merged, archive, tessera })
   copyKit(consumer, 'index.html')
   copyKit(consumer, 'host.html')
-  copyKit(consumer, 'editor.tsx', { '../src/index.ts': `${SDK}/editor`, '../src/styles.css': `${SDK}/editor/styles.css` })
-  copyKit(consumer, 'host.ts', { '../../kit-dev-host/src/index.ts': `${SDK}/dev-host` })
+  copyKit(consumer, 'editor.tsx', { '../src/index.ts': `${merged.name}/editor`, '../src/styles.css': `${merged.name}/editor/styles.css` })
+  copyKit(consumer, 'host.ts', { '../../kit-dev-host/src/index.ts': `${merged.name}/dev-host` })
   copyKit(consumer, 'public/engine/typing_engine.js')
   copyKit(consumer, 'public/sample/Sample.typing')
 
-  const kit = kitViteConfig(consumer)
+  const kit = kitViteConfig(consumer, merged)
   const config = {
     ...kit,
     esbuild: { jsx: 'automatic' },

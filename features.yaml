@@ -99,6 +99,14 @@ features:
     paths: [packages/sdk/package.json, packages/sdk/README.md, tools/sdk-package.mjs, tools/build-sdk.mjs, tools/sdk-consumer.mjs, tools/smoke-sdk-package.mjs, tools/smoke-sdk-worker.mjs, tools/sdk-package.test.mjs, packages/script/src/standalone.ts]
     cases: [sdk.packages.one-package/mapping, sdk.packages.one-package/consumer, sdk.packages.one-package/worker-wasm, regressions/issue-sdk-old-names-in-package, regressions/issue-sdk-worker-inlined-wasm, regressions/issue-sdk-undeclared-dist-import, regressions/issue-sdk-script-second-kdm]
     since: "2026-11-21"
+  - id: sdk.packages.base
+    title: "@kition/base is what a kit's editor is built on as one npm package: the base's TypeScript libraries (tools/base-and-sdk.json) under the subpaths @kition/sdk has them under (editor, engine, protocol, host, dev-host, kdm), and nothing of the SDK's own; built by the same bundler from the same sources, its texts and declarations naming @kition/base, with React and Tessera optional peers and no dependency; checked packed outside the workspace, the editor's worker in Chromium; not published yet, so no release workflow packs it and the kits install @kition/sdk"
+    dimension: [platform, function]
+    priority: P1
+    status: has
+    paths: [packages/base/package.json, packages/base/README.md, tools/base-and-sdk.json, tools/sdk-package.mjs, tools/build-sdk.mjs, tools/pack-public-packages.mjs, tools/sdk-consumer.mjs, tools/smoke-sdk-package.mjs, tools/smoke-sdk-worker.mjs, tools/sdk-package.test.mjs, .github/workflows/ci.yml]
+    cases: [sdk.packages.base/mapping, sdk.packages.base/consumer, sdk.packages.base/worker-wasm]
+    since: "2026-12-28"
   - id: sdk.packages.stage
     title: "A publishing rehearsal of @kition/sdk on another npm scope through the release's own path: release.yml, started by hand with a stage scope (its default), builds @kition/sdk, runs its pack, smoke and Chromium worker checks against a published rehearsal Tessera installed as @kition/tessera, publishes a copy renamed <scope>/sdk at a prerelease version with its Tessera peer at that rehearsal's exact version, waits until npm serves it, and prints the two npm-alias lines a kit uses"
     dimension: [platform]

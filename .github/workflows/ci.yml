@@ -190,3 +190,10 @@ jobs:
       # Open, type, save, reopen with the stored snapshot, a draft merged and a checkpoint restored
       # through kit-dev-host (the release runs the same on the packed @kition/sdk).
       - run: pnpm test:editor:session
+      # @kition/base, what a kit's editor is built on, packed and used from a project outside the
+      # workspace; the release checks @kition/sdk the same way. Its Tessera is the checkout, built.
+      - run: cd "$GITHUB_WORKSPACE/../kition-tessera" && pnpm build:packages
+      - run: node tools/build-sdk.mjs base
+      - run: node tools/pack-public-packages.mjs base
+      - run: node tools/smoke-sdk-package.mjs base
+      - run: node tools/smoke-sdk-worker.mjs base
