@@ -23,8 +23,11 @@ function pages() {
     }
   }
   walk('docs')
-  walk('templates')
-  for (const name of fs.readdirSync(path.join(root, 'packages'))) if (fs.existsSync(path.join(root, 'packages', name, 'README.md'))) found.push(`packages/${name}/README.md`)
+  walk('base/docs')
+  walk('base/templates')
+  for (const packages of ['packages', 'base/packages']) {
+    for (const name of fs.readdirSync(path.join(root, packages))) if (fs.existsSync(path.join(root, packages, name, 'README.md'))) found.push(`${packages}/${name}/README.md`)
+  }
   return found
 }
 

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { PUBLISHED_KITS } from '../published-kits.mjs'
+import { PUBLISHED_KITS } from '../../base/tools/published-kits.mjs'
 import { assemble, checkElf } from './assemble-context.mjs'
 
 const temporary = []
@@ -17,9 +17,10 @@ function fixture() {
     fs.writeFileSync(file, bytes, { mode })
     return file
   }
-  for (const file of ['Cargo.toml', 'Cargo.lock', 'crates/demo/src/lib.rs', 'examples/grid-kit/Cargo.toml', 'examples/grid-kit-headless/Cargo.toml', 'tools/container/Dockerfile', 'tools/container/entrypoint.sh']) write(`sdk/${file}`, file)
+  for (const file of ['Cargo.toml', 'Cargo.lock', 'crates/demo/src/lib.rs', 'base/Cargo.toml', 'base/crates/shared/src/lib.rs', 'base/examples/grid-kit/Cargo.toml', 'tools/container/Dockerfile', 'tools/container/entrypoint.sh']) write(`sdk/${file}`, file)
   write('sdk/.env', 'must not ship')
   write('sdk/crates/demo/target/private', 'must not ship')
+  write('sdk/base/target/private', 'must not ship')
   const target = 'x86_64-unknown-linux-gnu'
   const elf = Buffer.alloc(20)
   elf.set([0x7f, 0x45, 0x4c, 0x46, 2, 1])
@@ -47,6 +48,8 @@ it('assembles every canonical kit and selected SDK sources, preserving asset pat
   expect(fs.readFileSync(path.join(options.out, 'bundles/doc/resources/font.dat'), 'utf8')).toBe('font')
   expect(fs.existsSync(path.join(options.out, 'sdk/.env'))).toBe(false)
   expect(fs.existsSync(path.join(options.out, 'sdk/crates/demo/target'))).toBe(false)
+  expect(fs.existsSync(path.join(options.out, 'sdk/base/target'))).toBe(false)
+  expect(fs.readFileSync(path.join(options.out, 'sdk/base/crates/shared/src/lib.rs'), 'utf8')).toBe('base/crates/shared/src/lib.rs')
   expect(() => assemble(options)).toThrow('output already exists')
 })
 

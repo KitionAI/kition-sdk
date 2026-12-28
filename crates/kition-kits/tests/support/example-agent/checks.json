@@ -1,3 +1,0 @@
-{
-  "checks": [{ "code": "example.empty", "severity": "warning", "message": "The document has no text." }]
-}

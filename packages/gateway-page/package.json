@@ -43,7 +43,7 @@
   },
   "main": "./dist/index.js",
   "scripts": {
-    "build": "node ../../tools/build-package.mjs && node ./build-page.mjs",
+    "build": "node ../../base/tools/build-package.mjs && node ./build-page.mjs",
     "prepack": "pnpm run build"
   }
 }

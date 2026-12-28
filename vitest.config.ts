@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 export default defineConfig({
   resolve: {
@@ -6,6 +6,8 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
   },
   test: {
+    // Kition Base's tests are run in its own repository.
+    exclude: [...configDefaults.exclude, 'base/**'],
     // Tessera's floating layers (LayerPortal) use Radix from the checkout: bundled, it takes the one React too.
     server: { deps: { inline: [/radix-ui/] } },
   },

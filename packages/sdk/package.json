@@ -27,7 +27,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "node ../../tools/build-sdk.mjs",
+    "build": "node ../../base/tools/build-sdk.mjs",
     "prepack": "pnpm run build"
   },
   "peerDependencies": {

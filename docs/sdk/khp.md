@@ -26,8 +26,8 @@ Kition separates three questions, and each has its own layer:
 ![Kition's three layers: agents reach a kit through KHP, people and programs through Kition's host protocols; all of them use the kit's commands and objects (KCA), which the engine writes as transactions of the Kit Data Model (KDM), saved to the file and the host's store](images/three-layers.svg)
 
 KHP is only the agent's way in. A person works in the kit's editor, and your page or program talks
-to a kit through Kition's own host protocols: the [Kit UI protocol](../platform/reference/ui-protocol.md)
-for an editor in an iframe, and the [Kit Process Protocol](../platform/reference/kit-process-protocol.md)
+to a kit through Kition's own host protocols: the [Kit UI protocol](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/ui-protocol.md)
+for an editor in an iframe, and the [Kit Process Protocol](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/kit-process-protocol.md)
 for a kit's executable started by `kition` ([architecture.md](architecture.md#the-pieces)). Those
 are not part of KHP. All of these ways in end at the same commands, so what an agent does is what a
 person could have done.

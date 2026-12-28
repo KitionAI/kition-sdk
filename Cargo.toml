@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/kition-*", "crates/media/*", "examples/grid-kit", "examples/grid-kit-headless"]
+members = ["crates/kition-*"]
+# Kition Base, a repository of its own (KitionPkg/kition-base) with its own workspace.
+exclude = ["base"]
 
 [workspace.package]
 version = "0.2.2026122801"
@@ -17,65 +19,6 @@ inherits = "release"
 lto = "fat"
 codegen-units = 1
 strip = true
-
-# Codec hot loops: the media crates' debug-build tests (specification and oracle vectors) are
-# minutes slower below opt-level 3.
-[profile.dev.package.kition-media-h264]
-opt-level = 3
-
-[profile.dev.package.kition-media-h264enc]
-opt-level = 3
-
-[profile.dev.package.kition-media-hevc]
-opt-level = 3
-
-[profile.dev.package.kition-media-vp9]
-opt-level = 3
-
-[profile.dev.package.kition-media-av1]
-opt-level = 3
-
-[profile.dev.package.kition-media-aac]
-opt-level = 3
-
-[profile.dev.package.kition-media-opus]
-opt-level = 3
-
-[profile.dev.package.kition-media-prores]
-opt-level = 3
-
-[profile.dev.package.kition-media-dnx]
-opt-level = 3
-
-[profile.dev.package.kition-media-apv]
-opt-level = 3
-
-[profile.dev.package.kition-media-mxf]
-opt-level = 3
-
-[profile.dev.package.kition-media-audio-dsp]
-opt-level = 3
-
-[profile.dev.package.kition-media-synth]
-opt-level = 3
-
-[profile.dev.package.kition-media-mpeg2v]
-opt-level = 3
-
-[profile.dev.package.kition-media-ac3]
-opt-level = 3
-
-[profile.dev.package.kition-media-av1enc]
-opt-level = 3
-
-[profile.dev.package.kition-media-hevcenc]
-opt-level = 3
-
-[profile.dev.package.kition-media-vp9enc]
-opt-level = 3
-
-[profile.dev.package.kition-media-opusenc]
-opt-level = 3
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

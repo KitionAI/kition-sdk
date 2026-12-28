@@ -45,6 +45,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // What kits and agents are told is running is this kition, not the crate that serves them.
+    kition_kits::set_version(VERSION);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let rest = args.get(1..).unwrap_or_default();
     match args.first().map(String::as_str) {

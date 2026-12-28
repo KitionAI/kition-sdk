@@ -2,7 +2,6 @@
 layer: guide
 summary: The read-only KitionViewer: showing a file in your page by its name, what a viewer may take out, the files it opens, your assistant on the document, loading.
 read-when: You preview attachments (.docx, .xlsx, .pptx, .pdf and more) read-only in your page, optionally with your own assistant answering about the open file.
-deeper: embed.md#two-modes-an-editor-or-a-read-only-viewer-with-your-assistant, url.md#a-read-only-viewer
 ---
 
 # Viewer: preview many kinds of file, and ask your assistant about them (`KitionViewer`)
@@ -14,7 +13,7 @@ read-only, and leaves out the kit's ribbon tabs. Next to it, your own assistant 
 questions about the open document; it cannot change it either.
 
 The viewer is the read-only form of [the embed](embed.md) (`KitEmbed 1.9`, EM32 in
-[the embed set](../platform/sets/embed.md)). To let a person edit, see
+[the embed set](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/embed.md)). To let a person edit, see
 [Two modes](embed.md#two-modes-an-editor-or-a-read-only-viewer-with-your-assistant).
 
 ## Show a file

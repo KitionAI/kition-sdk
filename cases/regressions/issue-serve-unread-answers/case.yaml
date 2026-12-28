@@ -10,8 +10,6 @@ dimension: platform
 source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
 input: []
 steps:
-  - cargo-test: { package: kition-kits, test: serve, filter: a_host_that_reads_no_answers_loses_no_unsaved_work }
-  - cargo-test: { package: kition-kits, filter: a_client_that_reads_no_answers_does_not_keep_the_server }
   - cargo-test: { package: kition-cli, test: usage, filter: mcp_ends_though_its_client_reads_no_answers }
 expected:
   - { actual: "out:cargo-test", compare: exit, value: 0 }

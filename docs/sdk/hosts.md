@@ -2,7 +2,7 @@
 layer: guide
 summary: Driving the kits from any language through kition serve: starting it, JSON-line requests by path, errors, hosts that serve files themselves, a desktop app.
 read-when: You write a host in Python, Go or another language that opens a workspace's files in kits through kition serve and its JSON lines.
-deeper: headless.md, ../platform/reference/kit-process-protocol.md, ../platform/kits/host.md
+deeper: headless.md
 ---
 
 # Hosts in any language
@@ -13,7 +13,7 @@ it starts one program, `kition serve`, and talks to it in JSON, one line at a
 time, on that program's standard input and output. Files are named by their path in a workspace
 folder.
 
-`kition serve` does the rest of what the [Kit Process Protocol](../platform/reference/kit-process-protocol.md)
+`kition serve` does the rest of what the [Kit Process Protocol](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/kit-process-protocol.md)
 asks of a host, so no host has to implement it:
 
 - it starts each kit's headless executable when a file of its kind is first opened, and stops it
@@ -25,8 +25,8 @@ asks of a host, so no host has to implement it:
   `file_conflict` and their change is kept;
 - a new document never replaces a file.
 
-The examples in [`examples/hosts/`](../../examples/hosts) are complete hosts in Python, Node and
-Go, each in one file with nothing but its standard library. The SDK's tests run all three.
+The examples in [`base/examples/hosts/`](https://github.com/KitionPkg/kition-base/tree/main/examples/hosts) are complete hosts in Python, Node and
+Go, each in one file with nothing but its standard library. The tests of Kition Base run all three.
 
 ## Start it
 
@@ -66,7 +66,7 @@ request at a time can simply read the next line.
 ```
 
 The methods, their parameters and their answers are in
-[`schemas/kits-service.schema.json`](../../schemas/kits-service.schema.json); generate types from
+[`base/schemas/kits-service.schema.json`](https://github.com/KitionPkg/kition-base/blob/main/schemas/kits-service.schema.json); generate types from
 it if your language likes them.
 
 | Method | Parameters | Answer |
@@ -86,7 +86,7 @@ it if your language likes them.
 | `documents.check` | `kit`, `documentId` | `{ diagnostics }`, every one the kit found |
 | `command.list` | `kit`, optional `documentId`, optional `query` | `{ commands }` |
 | `command.execute` | `kit`, `documentId`, `command`, `params`, `origin` (`user`, `agent` or `system`), optional `originLabel` | `{ changed, result, document }` |
-| `model.describe`, `model.batch` | `kit`, `documentId`, and the batch | as in the [object model](../platform/reference/object-model.md) |
+| `model.describe`, `model.batch` | `kit`, `documentId`, and the batch | as in the [object model](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/object-model.md) |
 | `tools.list`, `tools.call` | as MCP's `tools/list` and `tools/call` | the kits' agent tools, for a host's own agent |
 
 `origin` says who made a change: `user` is the person, `agent` an agent acting for them (a
@@ -130,8 +130,8 @@ the workspace's `.kition/` folder: no version history, no comments beside the fi
 
 A host that keeps files somewhere other than a local folder (a cloud store, a database, a page's
 storage) can speak the Kit Process Protocol to each kit directly instead, and serve `storage.*` from its
-storage: the [protocol](../platform/reference/kit-process-protocol.md), its
-[schema](../../schemas/kit-process-protocol.schema.json), and [files beyond the open document](../platform/sets/files.md)
+storage: the [protocol](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/kit-process-protocol.md), its
+[schema](https://github.com/KitionPkg/kition-base/blob/main/schemas/kit-process-protocol.schema.json), and [files beyond the open document](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/files.md)
 say everything it must do. The published kits are its test: the `regressions/issue-2` case in
 the SDK drives a kit that way, with nothing but a socket and JSON.
 

@@ -129,6 +129,8 @@ jobs:
       bundle: ${{ steps.target.outputs.bundle }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
@@ -215,14 +217,14 @@ jobs:
           [[ "$KITION_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kition_commit must be a full commit SHA (the real release names it)" >&2; exit 1; }
           mkdir -p target/lock
           # Kition's lock pins each kit on npm in a scope (its packages named from the kit and the
-          # scope), with the commit it was built from (tools/kit-lock.mjs); every published kit must
+          # scope), with the commit it was built from (base/tools/kit-lock.mjs); every published kit must
           # be pinned in this release's scope. Its modules.json names the kit's repository.
           curl -fsSL "https://raw.githubusercontent.com/KitionAI/kition/$KITION_COMMIT/kits/kits.lock.json" -o target/lock/kits.lock.json
           curl -fsSL "https://raw.githubusercontent.com/KitionAI/kition/$KITION_COMMIT/kits/modules.json" -o target/lock/modules.json
-          node tools/kit-lock.mjs target/lock/kits.lock.json --scope "$SCOPE"
+          node base/tools/kit-lock.mjs target/lock/kits.lock.json --scope "$SCOPE"
           node -e '
             const modules = require("./target/lock/modules.json")
-            for (const kit of require("./published-kits.json")) {
+            for (const kit of require("./base/published-kits.json")) {
               if (!modules[kit]?.repository) { console.error(`modules.json names no repository of ${kit}`); process.exit(1) }
             }'
       # The SDK's kit registry (packages/script/kits, bundled in @kition/sdk) registers the schemas of
@@ -258,6 +260,8 @@ jobs:
       TARGET_JSON: ${{ needs.target.outputs.target }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
@@ -269,7 +273,7 @@ jobs:
           git clone --depth 1 https://github.com/KitionAI/kition-tessera "$GITHUB_WORKSPACE/../kition-tessera"
           cd "$GITHUB_WORKSPACE/../kition-tessera" && pnpm install --frozen-lockfile
       - run: pnpm install --frozen-lockfile
-      - run: node tools/pack-public-packages.mjs kition
+      - run: node base/tools/pack-public-packages.mjs kition
       - name: The launcher's copy
         run: |
           set -euo pipefail
@@ -317,6 +321,8 @@ jobs:
       TESSERA: ${{ inputs.tessera }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
@@ -346,15 +352,15 @@ jobs:
             exit 1
           fi
           echo "TESSERA_DIR=$dir/node_modules/@kition/tessera" >> "$GITHUB_ENV"
-      - run: node tools/build-sdk.mjs
-      - run: node tools/pack-public-packages.mjs sdk
-      - run: node tools/smoke-sdk-package.mjs --tessera "$TESSERA_DIR"
+      - run: node base/tools/build-sdk.mjs
+      - run: node base/tools/pack-public-packages.mjs sdk
+      - run: node base/tools/smoke-sdk-package.mjs --tessera "$TESSERA_DIR"
       - run: pnpm exec playwright install --with-deps chromium
       # The production build only: its development server is not checked against an npm-installed
-      # Tessera (tools/smoke-sdk-worker.mjs, --build-only). Chromium runs kit-editor's typing kit on
+      # Tessera (base/tools/smoke-sdk-worker.mjs, --build-only). Chromium runs kit-editor's typing kit on
       # the packed editor worker through kit-dev-host: open, type, save, reopen with the stored
       # snapshot, a draft merged and a checkpoint restored.
-      - run: node tools/smoke-sdk-worker.mjs --tessera "$TESSERA_DIR" --build-only
+      - run: node base/tools/smoke-sdk-worker.mjs --tessera "$TESSERA_DIR" --build-only
       - name: The SDK's copy
         run: |
           set -euo pipefail
@@ -397,6 +403,8 @@ jobs:
       BUNDLE: ${{ needs.target.outputs.bundle }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -427,7 +435,7 @@ jobs:
         if: needs.target.outputs.bundle == 'true'
         run: |
           set -euo pipefail
-          for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
+          for kit in $(node -p 'require("./base/published-kits.json").join(" ")'); do
             read -r repository commit version < <(node -p "const p = require('./target/lock/kits.lock.json')['$kit']; [require('./target/lock/modules.json')['$kit'].repository, p.commit, p.version].join(' ')")
             git init --quiet "../kition-$kit"
             git -C "../kition-$kit" fetch --quiet --depth 1 "https://github.com/$repository" "$commit"
@@ -437,14 +445,14 @@ jobs:
             declared=$(node -p "require('../kition-$kit/kit.json').version")
             [ "$declared" = "$version" ] || { echo "$repository $commit kit.json is $declared; the lock pins $version" >&2; exit 1; }
           done
-          fonts_commits=$(node -p "Object.entries(require('./target/lock/kits.lock.json')).filter(([kit, pin]) => require('./published-kits.json').includes(kit) && pin && pin.fontsCommit).map(([, pin]) => pin.fontsCommit).filter((commit, at, all) => all.indexOf(commit) === at).join(' ')")
+          fonts_commits=$(node -p "Object.entries(require('./target/lock/kits.lock.json')).filter(([kit, pin]) => require('./base/published-kits.json').includes(kit) && pin && pin.fontsCommit).map(([, pin]) => pin.fontsCommit).filter((commit, at, all) => all.indexOf(commit) === at).join(' ')")
           [ "$(wc -w <<<"$fonts_commits")" -le 1 ] || { echo "the lock pins kition-resources at more than one commit: $fonts_commits" >&2; exit 1; }
           if [ -n "$fonts_commits" ]; then
             git init --quiet ../kition-resources
             git -C ../kition-resources fetch --quiet --depth 1 https://github.com/KitionAI/kition-resources "$fonts_commits"
             git -C ../kition-resources checkout --quiet FETCH_HEAD
           fi
-          fonts=$(for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
+          fonts=$(for kit in $(node -p 'require("./base/published-kits.json").join(" ")'); do
             if [ -f "../kition-$kit/tools/scripts/fetch-fonts.sh" ]; then echo "$kit $(git hash-object "../kition-$kit/tools/scripts/fetch-fonts.sh")"; fi
           done | git hash-object --stdin)
           echo "fonts-key=kit-fonts-v1-$fonts" >> "$GITHUB_OUTPUT"
@@ -466,7 +474,7 @@ jobs:
           set -euo pipefail
           printf 'retry = 6\nretry-all-errors\nretry-delay = 5\n' >> "$HOME/.curlrc"
           mkdir -p target/kit-fonts
-          for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
+          for kit in $(node -p 'require("./base/published-kits.json").join(" ")'); do
             # A relative path: Git Bash's sha256sum escapes a Windows path's backslashes.
             if [ -f "../kition-$kit/tools/scripts/fetch-fonts.sh" ]; then bash "../kition-$kit/tools/scripts/fetch-fonts.sh" "target/kit-fonts/$kit"; fi
           done
@@ -482,7 +490,7 @@ jobs:
         if: needs.target.outputs.bundle == 'true' && inputs.kit_executables != 'published'
         run: |
           set -euo pipefail
-          for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
+          for kit in $(node -p 'require("./base/published-kits.json").join(" ")'); do
             (
               if [ -f "../kition-$kit/tools/scripts/fetch-fonts.sh" ]; then
                 # The fonts folder as the compiler reads paths (D:/a/... on Windows).
@@ -514,17 +522,17 @@ jobs:
           cp "target/$TARGET/dist/kition-kits$exe" "target/$TARGET/dist/kition-kits-mcp$exe" "target/$TARGET/dist/kition$exe" "$out/"
           kits=""
           if [ "$BUNDLE" = true ]; then
-            for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
+            for kit in $(node -p 'require("./base/published-kits.json").join(" ")'); do
               cp "../kition-$kit/target/$TARGET/release/kition-$kit$exe" "$out/"
               mkdir -p "$out/kits/$kit"
               cp "../kition-$kit/kit.json" "$out/kits/$kit/kit.json"
             done
-            kits=$(node -p 'require("./published-kits.json").map((kit) => "kition-" + kit).join(" ")')
+            kits=$(node -p 'require("./base/published-kits.json").map((kit) => "kition-" + kit).join(" ")')
           fi
           if [ -n "$GLIBC" ]; then
             (cd "$out" && node "$GITHUB_WORKSPACE/tools/glibc-floor.mjs" --max "$GLIBC" kition kition-kits kition-kits-mcp $kits)
           fi
-          if [ "$BUNDLE" = true ]; then node tools/kit-handshake.mjs --record "$out"; fi
+          if [ "$BUNDLE" = true ]; then node base/tools/kit-handshake.mjs --record "$out"; fi
           version=$(node -p 'require("./sdk.json").version')
           "$out/kition$exe" --version | grep -F "kition $version "
       # A version released already: npm gets the kition the release's archive holds, checked
@@ -581,7 +589,7 @@ jobs:
           kition --version | grep -F "kition $version "
           kition gateway --help | grep -F "kition gateway"
           [ "$BUNDLE" = true ] || exit 0
-          for kit in $(node -p 'require("./published-kits.json").join(" ")'); do
+          for kit in $(node -p 'require("./base/published-kits.json").join(" ")'); do
             mkdir -p "$smoke/kits/$kit"
             cp "target/release-bin/$PLATFORM/kits/$kit/kit.json" "target/release-bin/$PLATFORM/kition-$kit$exe" "$smoke/kits/$kit/"
             kition kit add "$smoke/kits/$kit"
@@ -589,7 +597,7 @@ jobs:
           kition kit list
           kition kit list --json | node -e '
             const kits = JSON.parse(require("fs").readFileSync(0, "utf8")).kits
-            const published = require("./published-kits.json")
+            const published = require("./base/published-kits.json")
             const missing = published.filter((kit) => !kits.some((found) => found.name === kit && found.inUse && found.executable))
             if (missing.length) { console.error(`not installed: ${missing.join(", ")}`, kits); process.exit(1) }
             console.log(kits.map((kit) => `${kit.id} ${kit.inUse} ${kit.executable}`).join("\n"))'
@@ -675,6 +683,8 @@ jobs:
       VERSION: ${{ needs.target.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
@@ -713,7 +723,7 @@ jobs:
           printf '%s' "$TARGET_JSON" > "$RUNNER_TEMP/target.json"
           node tools/stage-package.mjs order --target "$RUNNER_TEMP/target.json" --dir target/release > "$RUNNER_TEMP/order.txt"
           cat "$RUNNER_TEMP/order.txt"
-      # Asked at each version's own address (tools/kit-npm-package.mjs state), never at the
+      # Asked at each version's own address (base/tools/kit-npm-package.mjs state), never at the
       # package's metadata, which npm install reads: npm's CDN keeps a 404 of a new name's metadata
       # for minutes, so asking there before publishing delays the install after it. A version npm
       # has with the same bytes is done; with other bytes, nothing is published.
@@ -721,7 +731,7 @@ jobs:
         run: |
           set -euo pipefail
           while read -r archive name version integrity; do
-            echo "$name@$version: $(node tools/kit-npm-package.mjs state --tarball "$archive" --registry "$REGISTRY")"
+            echo "$name@$version: $(node base/tools/kit-npm-package.mjs state --tarball "$archive" --registry "$REGISTRY")"
           done < "$RUNNER_TEMP/order.txt"
       # The kit index snapshot: gathered here by the aggregator itself from the scope's kit
       # packages' registry metadata, for the kits Kition's modules.json names at the commit given
@@ -815,7 +825,7 @@ jobs:
           npm whoami --registry "$REGISTRY"
           while read -r archive name version integrity; do
             case "$name" in "$SCOPE"/*) ;; *) echo "::error::$name is not in $SCOPE" >&2; exit 1 ;; esac
-            if [ "$(node tools/kit-npm-package.mjs state --tarball "$archive" --registry "$REGISTRY")" = published ]; then
+            if [ "$(node base/tools/kit-npm-package.mjs state --tarball "$archive" --registry "$REGISTRY")" = published ]; then
               echo "$name@$version is on npm with these bytes already"
               continue
             fi
@@ -834,7 +844,7 @@ jobs:
           while read -r archive name version integrity; do
             left=$(( (deadline - $(date +%s) + 59) / 60 ))
             [ "$left" -gt 0 ] || left=1
-            node tools/kit-npm-package.mjs visible --name "$name" --version "$version" --registry "$REGISTRY" --tag latest --minutes "$left"
+            node base/tools/kit-npm-package.mjs visible --name "$name" --version "$version" --registry "$REGISTRY" --tag latest --minutes "$left"
             until listed=$(npm view "$name@$version" dist.integrity --registry "$REGISTRY" --prefer-online 2>/dev/null) && [ -n "$listed" ]; do
               if [ "$(date +%s)" -ge "$deadline" ]; then
                 echo "::error::npm's install metadata of $name does not list $version 40 minutes after publishing"

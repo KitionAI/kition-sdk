@@ -12,7 +12,6 @@ source: { kind: probe, from: review before the launch 2026-12-25, license: owned
 input: []
 steps:
   - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/agent.test.ts, -t, 'a run''s steps \(KitAgent section 1.1\)'] }
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, 'refuses a step with a context on a draft'] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 since: "2026-12-26"

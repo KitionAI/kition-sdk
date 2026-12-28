@@ -5,6 +5,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- What the kits and the SDK share is a repository of its own, [Kition Base](https://github.com/KitionPkg/kition-base),
+  with its own version: a change made for the kits no longer needs a version of the SDK. This repository has it as the submodule
+  `base/`; clone with `--recurse-submodules`. `@kition/sdk` has the same subpaths as before, and a program that takes the
+  crates from this repository's address goes on doing so.
 - `kition-word-count` counts the words of a text for the kits, in one way: an East Asian character or its punctuation is a
   word, and so is each piece of other text between spaces (`你好，世界。` is 6, `a - b` is 3). Doc, Note, Layout and Slide
   each had a count of their own. Their numbers change when they take this SDK.

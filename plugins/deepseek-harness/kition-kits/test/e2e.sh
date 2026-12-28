@@ -43,4 +43,4 @@ status=0
   > "$work/stdout" || status=$?
 echo "dsh exit $status"
 cat "$work/stdout"
-node "$here/check.mjs" "$DSH_HOME" "$work/requests.jsonl" "$work/stdout" "$sdk/published-kits.json"
+node "$here/check.mjs" "$DSH_HOME" "$work/requests.jsonl" "$work/stdout" "$sdk/base/published-kits.json"

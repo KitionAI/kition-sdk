@@ -12,8 +12,6 @@ layer: gate
 source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B6-fix), license: owned }
 input: []
 steps:
-  - cargo-test: { package: kition-kits, filter: template_refusals_have_codes_of_their_own }
-  - cargo-test: { package: kition-kits, test: serve, filter: template }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/script/test/headless.test.ts] }
 expected:
   - { actual: exit, compare: exit, value: 0 }

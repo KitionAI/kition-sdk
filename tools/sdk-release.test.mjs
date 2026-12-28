@@ -4,8 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { kitExecutables } from './kit-handshake.mjs'
-import { indexPackage } from './kit-npm.mjs'
+import { kitExecutables } from '../base/tools/kit-handshake.mjs'
+import { indexPackage } from '../base/tools/kit-npm.mjs'
 import { assetUrl, bundles, cliArchives, releaseManifest, releaseNotes, writeRelease } from './sdk-release.mjs'
 
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')

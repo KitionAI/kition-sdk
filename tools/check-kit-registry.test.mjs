@@ -6,8 +6,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { kitProblems, packageFiles, parseModule, readTarball } from './check-kit-registry.mjs'
-import { PUBLISHED_KITS } from './published-kits.mjs'
+import { kitProblems, packageFiles } from './check-kit-registry.mjs'
+import { parseModule, readTarball } from '../base/tools/kit-package-files.mjs'
+import { PUBLISHED_KITS } from '../base/tools/published-kits.mjs'
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const tool = path.join(root, 'tools/check-kit-registry.mjs')

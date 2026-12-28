@@ -1,7 +1,7 @@
 # All kits over MCP in one container
 
 This image runs `kition-kits-mcp` over **stdio**, with one persistent workspace
-mount. It serves the 16 kits in `published-kits.json`, rather than the smaller
+mount. It serves the 16 kits in `base/published-kits.json`, rather than the smaller
 kit selection in `sdk.json`. The binary has no HTTP listener mode: its CLI
 ends in `mcp::serve_stdio`. Kition's application HTTP endpoint is a separate
 service and is not provided by this image. No port is exposed.
@@ -47,8 +47,9 @@ sdk/
   Cargo.toml
   Cargo.lock
   crates/...
-  examples/grid-kit/...
-  examples/grid-kit-headless/...
+  base/Cargo.toml
+  base/crates/...
+  base/examples/...
 bundles/
   <kit>/kit.json
   <kit>/kition-<kit>
@@ -86,7 +87,7 @@ other CLI options through, including repeatable `--kit`, and handles the
 person's `drafts list`, `drafts compare <path>`, `drafts merge <path>` and
 `drafts discard <path>` commands with the same mounts. For example, append
 `drafts list` after the image name in the command above. See
-[conformance](../../docs/platform/conformance.md) for the native CLI and checks.
+[conformance](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/conformance.md) for the native CLI and checks.
 
 The container isolation flags above require no kit `--sandbox` flag. That
 separate, evolving feature requires Linux Landlock/seccomp support and may

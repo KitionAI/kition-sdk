@@ -67,7 +67,7 @@ npx -p @kition/sdk kition-embed-server ./embed-server.config.mjs   # or kition-e
 
 On your server, for a person you signed in and a file they may open, sign an
 open token (`ko1.`, the same as managed co-editing,
-[managed-collab.md](../platform/managed-collab.md) section 1) with
+[managed-collab.md](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/managed-collab.md) section 1) with
 `signOpenToken` from `@kition/sdk/sync/openToken` (or the Rust crate
 `kition-open-token`):
 

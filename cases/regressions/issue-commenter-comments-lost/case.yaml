@@ -15,9 +15,7 @@ source:
   license: owned
 input: []
 steps:
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/commenterKdmState.test.tsx] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/handlers.test.ts, -t, commenter writes without saving] }
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-dev-host/src/history.test.ts, -t, commenter writes without a save] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 since: "2026-12-16"

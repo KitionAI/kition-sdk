@@ -12,14 +12,7 @@ dimension: data-safety
 source: { kind: issue, from: "the review before the launch, 2026-12-28", license: owned }
 input: []
 steps:
-  - cargo-test: { package: kition-kits, test: headless_runs, filter: a_cancelled_ }
-  - cargo-test: { package: kition-kits, test: headless_runs, filter: a_call_cancelled_while_it_saves }
-  - cargo-test: { package: kition-kits, test: document_data, filter: a_cancelled_call_leaves }
-  - cargo-test: { package: kition-kits, test: headless_runs, filter: a_host_that_stops }
-  - cargo-test: { package: kition-kits, test: document_data, filter: the_comments_of_work_a_host_saves }
   - cargo-test: { package: kition-kits-http, test: mcp_routes, filter: a_client_that_goes_away }
-  - cargo-test: { package: kition-kit-host, filter: a_call_that_goes_on }
-  - cargo-test: { package: kition-kits, filter: what_a_call_found_unsaved }
 expected:
   - { actual: "out:cargo-test", compare: exit, value: 0 }
 timeout_s: 900

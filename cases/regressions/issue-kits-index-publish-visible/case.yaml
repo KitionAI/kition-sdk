@@ -13,12 +13,12 @@ intent: >-
 layer: gate
 source:
   kind: probe
-  from: tools/kit-npm.test.mjs
+  from: base/tools/kit-npm.test.mjs
   license: owned
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, tools/kit-npm.test.mjs, tools/kits-index.test.mjs, -t, "placeholder"]
+      cmd: [pnpm, exec, vitest, run, tools/kits-index.test.mjs, -t, "placeholder"]
 expected:
   - actual: out:exec
     compare: exit

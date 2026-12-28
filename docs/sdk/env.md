@@ -2,7 +2,7 @@
 layer: guide
 summary: How kit-env turns a headless kit into a deterministic training and evaluation environment: task generation, scoring with a reward, traces, its Rust API, limits.
 read-when: You generate editing tasks with ground truth from a folder of files, score an agent's attempt, emit traces, or declare what a kit needs to be sampled.
-deeper: agent.md, ../platform/sets/object-model.md, ../platform/kits/call-context.md#projected-objects
+deeper: agent.md
 ---
 
 # A kit as an environment: tasks, rewards, traces
@@ -15,7 +15,7 @@ deterministic and offline: no model is called.
 
 What a kit needs: a headless executable and a `kit.json` that declares `agent.objectModel`, so
 that the server serves `<prefix>_query` and `<prefix>_batch` (see [agent.md](agent.md) and the
-[object model](../platform/sets/object-model.md)). The environment is not an agent: the
+[object model](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/object-model.md)). The environment is not an agent: the
 generator, a setup of operations and the oracle's operations run `<prefix>_batch` on the
 environment's own path (`kition_kits::tools::call_as_environment`), whether or not the kit offers
 it to agents (`agent.batch`, which every Kition kit leaves off); an agent's call of an unoffered
@@ -325,7 +325,7 @@ object through the kit command; settling must regenerate the source and the
 complete saved state. Ground truth, scoring and reward checks still include
 all consequences.
 Update Rust/TS schema readers together; seeded samples change. See
-[projection declarations and limits](../platform/kits/call-context.md#projected-objects).
+[projection declarations and limits](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#projected-objects).
 
 Editor hosts can forward kit premise reads through `ai/premise`; this transport
 does not change `kit-env` sampling or its headless traces. Rebuild Rust document
@@ -335,13 +335,13 @@ The server now retains editor basis checkpoints and verified blob bytes and
 observes derived facts, implicit state and external inputs. TypeScript engines
 supply all three `KitModel` editor-state hooks to isolate callback context.
 Unavailable callbacks/history and editors without `changes` refuse writes with
-`basis`; traces must retain that refusal. See [retention and adoption](../platform/kits/call-context.md#in-the-open-editor).
+`basis`; traces must retain that refusal. See [retention and adoption](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#in-the-open-editor).
 
 Headless task solutions using `Under.content` now compare
 complete retained basis text and formatting, matching covered-place callbacks.
 Unavailable history still refuses `unknown`; traces must preserve that refusal.
 This does not change long-text task sampling. See [callback retention and
-adoption](../platform/kits/call-context.md#content-history-and-rereads).
+adoption](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#content-history-and-rereads).
 
 Batch adapters expose the live-object inventory with `objects:true`,
 including KDM-state-only objects outside root ownership. Kits that retain such
@@ -467,7 +467,7 @@ range content and full private text basis values for long text/formatting.
 Holder-specific private facts can declare `{premiseOnly:true,onDemand:true}`
 and compare supplied historical models in `content_at`; they stay out of
 snapshots and reward units. Ordinary derived facts remain eager. See the
-[declarations and retention bounds](../platform/kits/call-context.md#order-content-and-private-facts).
+[declarations and retention bounds](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#order-content-and-private-facts).
 
 Task solutions may return multiple premises on one object;
 the guard joins them within calls and across steps. Update the SDK; no task
@@ -517,7 +517,7 @@ refuse `unknown` rather than silently accepting a task solution.
 
 Pin the matching SDK/schema reader and accept the new assignment
 footprint form before adopting these declarations. See the [adoption and
-limits](../platform/kits/call-context.md#premises-identity-and-external-inputs). External sources
+limits](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#premises-identity-and-external-inputs). External sources
 still belong in task fixtures; neither identity confidence nor external
 fingerprints change snapshot pairing or reward scoring.
 
@@ -532,7 +532,7 @@ remove invalid-path workarounds after the kit's replay tests pass.
 
 Positional batch task solutions now hold their source and destination windows
 automatically, including nested lists and tree children; no extra command place
-declaration is required. Use pre-removal indexes. See [batch validation and replay](../platform/kits/call-context.md#batch-validation-and-replay).
+declaration is required. Use pre-removal indexes. See [batch validation and replay](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#batch-validation-and-replay).
 
 Kits using the Rust session adapters enable `kition-kit/session` for numeric
 limit, settling and blob-source hooks. A custom model server can keep the base
@@ -559,7 +559,7 @@ the command reads. Task solutions use the same guarded calls as direct edits.
 
 Adoption:
 
-1. Follow the [model declarations and history contract](../platform/kits/call-context.md#model-declarations-and-history).
+1. Follow the [model declarations and history contract](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#model-declarations-and-history).
    Existing field/name/selector declarations remain valid. State-dependent
    commands must declare `reads` and expose canonical state through context
    hooks; absent history refuses unknown with basis. Point picking that depends
@@ -613,7 +613,7 @@ Adoption:
    A different value, order, reference target or pre-existing identity still fails.
    No deterministic-id allocator or kit hook is needed.
 4. Task consumers must accept immutable registers in creation solutions. The
-   [kit adoption table](../platform/kits/call-context.md#ordered-places-and-creation)
+   [kit adoption table](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#ordered-places-and-creation)
    describes the required declarations.
 
 Traces with `basis` now refuse stale child moves when a
@@ -649,10 +649,10 @@ this optional hint a plain selector remains a conservative `changed` guard.
 Missing or duplicate declared keys refuse `unknown`. The conflict's `id`
 names the holder and `place.selector` names its entry. No environment hook is
 needed; explicit Rust `Premise` literals add an empty `identities` map. See
-the [kit recipe](../platform/kits/call-context.md#nested-paths-and-selector-identity).
+the [kit recipe](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#nested-paths-and-selector-identity).
 
 Pin the updated SDK and follow the
-[per-item kit checklist](../platform/kits/call-context.md#nested-paths-and-selector-identity).
+[per-item kit checklist](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#nested-paths-and-selector-identity).
 No new environment hook is required. Task consumers must accept structured
 JSON in creation solutions; kits must provide example values for required
 JSON registers. Group-delete solutions remain child-first. For refined named
@@ -691,8 +691,8 @@ refuse `relocated`. Point-or-name/id unions use `name_params` without treating
 coordinates as references. Kits with a separate KDM state cache override
 `KitDocument::batch_applied` so direct and Exchange model transactions refresh
 it before later commands. Explicit Rust `FieldDef` literals add `members`.
-See the [complete adoption table](../platform/kits/call-context.md#insertion-gaps-and-cached-state).
-Historical blob access uses the opt-in [bounded cache](../platform/data-model.md#historical-blob-bytes).
+See the [complete adoption table](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#insertion-gaps-and-cached-state).
+Historical blob access uses the opt-in [bounded cache](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/data-model.md#historical-blob-bytes).
 Unavailable reads still require cannot-say from the kit.
 
 Deleting a tree item now compares equal in its receipt
@@ -701,7 +701,7 @@ under tree nodes. Batch ownership cascades make motion/film item deletions
 account for their owned comp/sequence and descendants. Type-scoped name
 parameters keep scene's object/material names separate, and `model.carried`
 receives fields/edits so a parent rename does not claim to move descendants.
-Kits adopt the [declarations and hooks](../platform/kits/call-context.md#ownership-names-and-values);
+Kits adopt the [declarations and hooks](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#ownership-names-and-values);
 these require no environment-specific editing implementation.
 
 Source failures and wording: generation returns `skipped`,

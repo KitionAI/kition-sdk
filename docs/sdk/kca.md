@@ -2,7 +2,7 @@
 layer: architecture
 summary: The Kit Control API explained: commands, objects and one vocabulary across the 16 kits, the checks that keep names stable, and the reason for each naming rule.
 read-when: You add or rename a kit command, object field, enum value or unit, or need why commands are named by object and why a name carries no unit.
-deeper: khp.md, kdm.md, ../platform/sets/object-model.md
+deeper: khp.md, kdm.md
 ---
 
 # KCA: what an agent can read and change
@@ -45,7 +45,7 @@ A command id is `namespace.action`: two or three segments, each in lower camel c
 - **A shared action has one id in every kit.** A kit that can export answers `file.export`; a kit
   with comments answers `comment.add`, `comment.reply`, `comment.resolve`, ... with the same
   parameters (`body`, `anchor`, `id`) and the same answers
-  ([departures today](../platform/sets/common.md#111-departures-today)). The [`KitCommon`](../platform/sets/common.md#3-common-commands)
+  ([departures today](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/common.md#111-departures-today)). The [`KitCommon`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/common.md#3-common-commands)
   set lists them; a kit that conforms to it offers none of these actions under another id.
 - **No aliases.** A command has one id. When an id is renamed, the old one is gone.
 - **Every command an agent may run has a schema.** A command without one is not offered to agents
@@ -77,7 +77,7 @@ as JSON Schema: a field's kind, an enum's values, `ref to <type>` for a field ho
 object's id, `read-only` where a field cannot be written. `<prefix>_query` reads objects by id or by
 following fields from the root (`follow: "slides.0.shapes"`), and `<prefix>_batch` changes them:
 `create`, `set`, `delete`, `text.insert`, `list.move`, `map.set` and the others, plus `command` to
-run a command inside the same batch ([`KitObjectModel`](../platform/sets/object-model.md)).
+run a command inside the same batch ([`KitObjectModel`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/object-model.md)).
 
 **What is read is what is written.** A value comes back in the form a write takes. A text a receipt
 reports before or after an edit is the string `set` takes, so the agent can write it back. The
@@ -110,20 +110,20 @@ boundary: the agent writes and reads one JSON number of seconds (a preview of on
 `{ "id": "comp:3", "time": 1.5 }`). There is no second form: a time in any other form is refused,
 naming the step, and a kit that declares a `{seconds}` form is a finding of the vocabulary check.
 
-To find the name of a concept: `node tools/vocabulary.mjs --find frame` in kition-sdk answers the
+To find the name of a concept: `node base/tools/vocabulary.mjs --find frame` in kition-sdk answers the
 name to use, the names not to use, and which kits use it where.
 
 ## What keeps the names stable
 
 The rules are kept by checks, not by memory.
 
-- **The vocabulary check.** `tools/vocabulary.mjs` reads every kit's stored model and command
+- **The vocabulary check.** `base/tools/vocabulary.mjs` reads every kit's stored model and command
   catalogue and checks them against the vocabulary: one name per concept, one unit per quantity,
   plain-word enum values, the same name for a concept read and written. The differences that
-  existed when the check began are listed in `tools/vocabulary-known.json`; that list only gets
+  existed when the check began are listed in `base/tools/vocabulary-known.json`; that list only gets
   shorter, and a new finding fails the kit's CI (the `Vocabulary` job) and the SDK's nightly run
-  ([development.md](https://github.com/KitionAI/kition-sdk/blob/main/docs/development.md#the-vocabulary-gate)).
-- **The shared commands.** `tools/check-common.mjs` checks that a kit answers each shared action by
+  ([development.md](https://github.com/KitionPkg/kition-base/blob/main/docs/development.md#the-vocabulary-gate)).
+- **The shared commands.** `base/tools/check-common.mjs` checks that a kit answers each shared action by
   its one id and parameter names, and keeps no replaced id. It compares the seven comment commands
   as each kit offers them to an agent with their one form, parameter by parameter and answer by
   answer.

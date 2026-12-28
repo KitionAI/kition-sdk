@@ -2,7 +2,6 @@
 layer: guide
 summary: The contract for framing the gateway's editor page: addresses, credentials, caching, what a proxy in front must do, and the postMessage protocol.
 read-when: You frame the editor page of kition gateway in a desktop shell, an agent harness tab or a browser, or put a proxy in front of the gateway.
-deeper: cli.md#the-gateway, agent.md#editors-attached-to-a-gateway, hosts.md#a-desktop-app-on-the-gateway
 ---
 
 # The gateway's editor page

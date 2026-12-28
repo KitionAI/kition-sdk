@@ -3,7 +3,7 @@ id: sdk.community.family/sdk-packages
 feature: sdk.community.family
 intent: >-
   Every SDK package introduces itself on npm: a README that starts with the package's name and what
-  it is, has only absolute links, and ends with the tail tools/kition-family.mjs generates ("Part of
+  it is, has only absolute links, and ends with the tail base/tools/kition-family.mjs generates ("Part of
   the Kition SDK", the family with the package's product in bold, the license), as the tool renders
   it; and a package.json with a description, the repository with its directory, a homepage, bugs,
   the license and keywords.

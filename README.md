@@ -9,7 +9,7 @@
 Embed a kit's editor in your page with `@kition/sdk/embed`, or by signed iframe URL with `@kition/sdk/embed/server`.<br />
 Your storage, your users; agents edit the same files with the same engine.
 
-[Kition](https://kition.ai) · [Developer docs](https://developer.kition.ai) · [Embed guide](docs/sdk/embed.md) · [SDK guide](docs/sdk/README.md) · [Platform contracts](docs/platform/index.md) · [Kition Note](https://github.com/KitionAI/kition-note) · [Kition Tessera](https://github.com/KitionAI/kition-tessera) · [KHP](https://github.com/kitharness/kitharness)
+[Kition](https://kition.ai) · [Developer docs](https://developer.kition.ai) · [Embed guide](docs/sdk/embed.md) · [SDK guide](docs/sdk/README.md) · [Platform contracts](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/index.md) · [Kition Note](https://github.com/KitionAI/kition-note) · [Kition Tessera](https://github.com/KitionAI/kition-tessera) · [KHP](https://github.com/kitharness/kitharness)
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-5645d4)](LICENSE)
 [![npm: @kition/sdk](https://img.shields.io/npm/v/@kition/sdk?label=%40kition%2Fsdk&color=5645d4)](https://www.npmjs.com/package/@kition/sdk)
@@ -129,7 +129,9 @@ headless engine as `@kition/<kit>-<platform>`:
 
 Implement `KitDocument` for your engine and export it with `kition_kit::export_kit_document!`. The
 SDK gives the rest: the WebAssembly exports for the page, the headless executable, the agent
-tools, and a contract check your tests run. [`examples/grid-kit`](examples/grid-kit) is the
+tools, and a contract check your tests run. All of it is in
+[Kition Base](https://github.com/KitionPkg/kition-base), a repository of its own that a kit depends on
+instead of the SDK. Its [`examples/grid-kit`](https://github.com/KitionPkg/kition-base/tree/main/examples/grid-kit) is the
 smallest complete kit, a few hundred lines: above, an agent draws a cross on its 8 × 6 grid
 through the MCP tools the SDK made from its `kit.json`, and the previews are the kit's own
 rendering.
@@ -201,27 +203,32 @@ below. The [`@kition/cli`](https://www.npmjs.com/package/@kition/cli) command li
 | [`@kition/sdk/script`](packages/script) | The object model for scripts and extensions, in browsers and Node |
 | [`@kition/sdk/extensions`](packages/extensions) | The extension host: manifests, sandboxed workers, declared permissions |
 | [`@kition/sdk/sync`](packages/sync) | Client for the open sync protocol `kition-sync/1` |
-| [`@kition/sdk/kdm`](packages/kdm) | The Kit Data Model, read-only: a kit document's typed objects as its engine writes them |
-| [`@kition/base/editor`](packages/kit-editor) | Build a kit's own editor: host connection, session, engine canvas, shared components |
-| [`@kition/sdk/host`](packages/kit-host) | The host's side of the Kit UI protocol |
-| [`@kition/sdk/protocol`](packages/kit-ui-protocol) | Kit UI protocol message types |
-| [`@kition/base/dev-host`](packages/kit-dev-host) | A development host to run a kit's editor without Kition |
+| [`@kition/sdk/kdm`](https://github.com/KitionPkg/kition-base/tree/main/packages/kdm) | The Kit Data Model, read-only: a kit document's typed objects as its engine writes them |
+| [`@kition/base/editor`](https://github.com/KitionPkg/kition-base/tree/main/packages/kit-editor) | Build a kit's own editor: host connection, session, engine canvas, shared components |
+| [`@kition/sdk/host`](https://github.com/KitionPkg/kition-base/tree/main/packages/kit-host) | The host's side of the Kit UI protocol |
+| [`@kition/sdk/protocol`](https://github.com/KitionPkg/kition-base/tree/main/packages/kit-ui-protocol) | Kit UI protocol message types |
+| [`@kition/base/dev-host`](https://github.com/KitionPkg/kition-base/tree/main/packages/kit-dev-host) | A development host to run a kit's editor without Kition |
 
-The Rust crates are used as git dependencies of this repository, pinned by commit
-(`kition-kit = { git = "https://github.com/KitionAI/kition-sdk", rev = "<commit>" }`):
+The Rust crates are used as git dependencies, pinned by commit. A kit names those of Kition Base
+(`kition-kit = { git = "https://github.com/KitionPkg/kition-base", rev = "<commit>" }`). A program that
+also uses the SDK's own crates names all of them from this repository, which has the base in `base/`
+(`git = "https://github.com/KitionAI/kition-sdk"`):
 
 | Crate | What |
 | --- | --- |
-| [`kition-kit`](crates/kition-kit) | The `KitDocument` contract, WebAssembly exports, and contract checks |
-| [`kition-kdm`](crates/kition-kdm) | The Kit Data Model |
-| [`kition-media-codecs`](crates/media/codecs) | Open media, inspect streams, seek and decode video frames and audio samples |
-| [`kition-media-time`](crates/media/time), [`kition-media-frame`](crates/media/frame), [`kition-media-source`](crates/media/source) | Frame rates, timecodes, colour, frame buffers and shared media sources |
-| [`kition-media-audio-dsp`](crates/media/audio-dsp) | Audio effects, channel routing and loudness measurement |
-| [Other `kition-media-*` crates](crates/media) | Rust codecs, encoders, container readers and writers usable individually |
-| [`kition-headless`](crates/kition-headless), [`kition-kit-server`](crates/kition-kit-server) | Serve a `KitDocument` headless over the Kit Process Protocol |
-| [`kition-kits`](crates/kition-kits) | The servers behind `kition mcp` and `kition serve`: kits as agent tools, drafts, guarded writes |
-| [`kition-kit-host`](crates/kition-kit-host), [`kition-kit-process-protocol`](crates/kition-kit-process-protocol) | Launch kit processes and speak their protocol |
-| [`kition-convergence`](crates/kition-convergence), [`kition-env`](crates/kition-env) | Performance suite; kits as training and evaluation environments |
+| [`kition-kits-http`](crates/kition-kits-http) | The HTTP routes of `kition gateway`: kit editors, their files and the agent tools over one workspace |
+| [`kition-open-token`](crates/kition-open-token) | The signed tokens with which a server opens a document for one person |
+| [`kition-sync-protocol`](crates/kition-sync-protocol) | The messages of the open sync protocol `kition-sync/1` |
+| [`kition-kit`](https://github.com/KitionPkg/kition-base/tree/main/crates/kition-kit) | The `KitDocument` contract, WebAssembly exports, and contract checks |
+| [`kition-kdm`](https://github.com/KitionPkg/kition-base/tree/main/crates/kition-kdm) | The Kit Data Model |
+| [`kition-media-codecs`](https://github.com/KitionPkg/kition-base/tree/main/crates/media/codecs) | Open media, inspect streams, seek and decode video frames and audio samples |
+| [`kition-media-time`](https://github.com/KitionPkg/kition-base/tree/main/crates/media/time), [`kition-media-frame`](https://github.com/KitionPkg/kition-base/tree/main/crates/media/frame), [`kition-media-source`](https://github.com/KitionPkg/kition-base/tree/main/crates/media/source) | Frame rates, timecodes, colour, frame buffers and shared media sources |
+| [`kition-media-audio-dsp`](https://github.com/KitionPkg/kition-base/tree/main/crates/media/audio-dsp) | Audio effects, channel routing and loudness measurement |
+| [Other `kition-media-*` crates](https://github.com/KitionPkg/kition-base/tree/main/crates/media) | Rust codecs, encoders, container readers and writers usable individually |
+| [`kition-headless`](https://github.com/KitionPkg/kition-base/tree/main/crates/kition-headless), [`kition-kit-server`](https://github.com/KitionPkg/kition-base/tree/main/crates/kition-kit-server) | Serve a `KitDocument` headless over the Kit Process Protocol |
+| [`kition-kits`](https://github.com/KitionPkg/kition-base/tree/main/crates/kition-kits) | The servers behind `kition mcp` and `kition serve`: kits as agent tools, drafts, guarded writes |
+| [`kition-kit-host`](https://github.com/KitionPkg/kition-base/tree/main/crates/kition-kit-host), [`kition-kit-process-protocol`](https://github.com/KitionPkg/kition-base/tree/main/crates/kition-kit-process-protocol) | Launch kit processes and speak their protocol |
+| [`kition-convergence`](https://github.com/KitionPkg/kition-base/tree/main/crates/kition-convergence), [`kition-env`](https://github.com/KitionPkg/kition-base/tree/main/crates/kition-env) | Performance suite; kits as training and evaluation environments |
 
 ## Quick start
 
@@ -261,12 +268,11 @@ links Kition Tessera, so clone it beside this repository.
 ```sh
 export KITION_KITS_DIR="$PWD/public/kits"
 git clone https://github.com/KitionAI/kition-tessera
-git clone https://github.com/KitionAI/kition-sdk && cd kition-sdk
+git clone --recurse-submodules https://github.com/KitionAI/kition-sdk && cd kition-sdk
 pnpm install
 
-# A kit of your own: the grid example's contract tests, and its headless executable
-cargo test -p grid-kit --test contract
-cargo build -p grid-kit-headless
+# A kit of your own: the grid example's contract tests, and its headless executable, in Kition Base
+(cd base && cargo test -p grid-kit --test contract && cargo build -p grid-kit-headless)
 
 # The embed example serves Note at http://127.0.0.1:5310. Stop it before continuing.
 pnpm example:embed
@@ -288,20 +294,22 @@ these examples, running; it is a tool, not a test.
 
 - The **[SDK guide](docs/sdk/README.md)** covers the Command and Script APIs, embedding,
   server use, the `kition` command line, agents, environments and distribution.
-- **[Platform contracts](docs/platform/index.md)**: the engine contract, the Kit UI and Kit
+- **[Platform contracts](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/index.md)**: the engine contract, the Kit UI and Kit
   Process protocols, the Kit Data Model, capability sets, and conformance levels. Start with the
-  [engine contract](docs/platform/kits/engine.md) to write a kit.
-- **[Call context](docs/platform/kits/call-context.md)**: how writes name what they rest on, and
+  [engine contract](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/engine.md) to write a kit.
+- **[Call context](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md)**: how writes name what they rest on, and
   the refusals when it has changed.
 
 ## Build and test
 
 The workspace links Kition Tessera, so clone
-[kition-tessera](https://github.com/KitionAI/kition-tessera) beside this repository first.
+[kition-tessera](https://github.com/KitionAI/kition-tessera) beside this repository first. What it shares
+with the kits, [Kition Base](https://github.com/KitionPkg/kition-base), is the submodule `base/`.
 
 ```sh
+git submodule update --init
 pnpm install --frozen-lockfile
-cargo build -p kition-kit-mock   # kition-kits' tests launch the mock kit's executable
+cargo build --manifest-path base/Cargo.toml -p kition-kit-mock   # the tests of kition-cli launch the mock kit's executable
 cargo test
 pnpm typecheck
 pnpm test
@@ -311,7 +319,7 @@ pnpm test
 [docs/development.md](docs/development.md) covers the npm packages, and
 [docs/quality.md](docs/quality.md) and [features.yaml](features.yaml) the tests. Changes are in [CHANGELOG.md](CHANGELOG.md).
 
-<!-- kition-family:begin (generated by kition-sdk from templates/community/repositories.json, its family; edit the data there, not this text) -->
+<!-- kition-family:begin (generated by kition-base from templates/community/repositories.json, its family; edit the data there, not this text) -->
 ## The Kition family
 
 Kition is the open pro suite for AI: 16 kits, editors that people and AI agents use on the same files, and the products around them ([all repositories](https://github.com/KitionAI)).
@@ -324,6 +332,7 @@ Kition is the open pro suite for AI: 16 kits, editors that people and AI agents 
 | `kition` command line | Install kits on demand and run them for your agent: `npx @kition/cli` | [developer.kition.ai](https://developer.kition.ai) · [Guide](https://github.com/KitionAI/kition-sdk/blob/main/docs/sdk/cli.md) |
 | Kition One | A self-hosted team workspace built on Kition's kits, with real-time co-editing; in development | [one.kition.ai](https://one.kition.ai) |
 | Kit Harness Protocol (KHP) | The open protocol by which an AI agent uses a kit | [GitHub](https://github.com/kitharness/kitharness) · [kitharness.org](https://kitharness.org) |
+| Kition Base | What Kition's kits are built on: the engine contract, the data model, the protocols and the editor | [GitHub](https://github.com/KitionPkg/kition-base) |
 | Kition Tessera | The design system for kits | [GitHub](https://github.com/KitionAI/kition-tessera) · [tessera.kition.ai](https://tessera.kition.ai) |
 | Kition Universe | A 3D map of the kits and what they make | [GitHub](https://github.com/KitionAI/kition-universe) · [universe.kition.ai](https://universe.kition.ai) |
 | Kition Resources | The open fonts and the recordings of instruments the editors use | [GitHub](https://github.com/KitionAI/kition-resources) |
@@ -341,5 +350,5 @@ Kition is the open pro suite for AI: 16 kits, editors that people and AI agents 
 Apache-2.0; see [LICENSE](LICENSE). Every part of the SDK is free to use, in development and in
 production, with no license key.
 
-Portions of the media crates are derived from projects dual-licensed under MIT or Apache-2.0,
-used here under the MIT License and credited in [NOTICE](NOTICE).
+Portions of the media crates of Kition Base, which the SDK is built with, are derived from projects
+dual-licensed under MIT or Apache-2.0, used under the MIT License and credited in [NOTICE](NOTICE).

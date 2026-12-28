@@ -10,11 +10,7 @@ layer: gate
 source: { kind: issue, from: "password-protected documents of Kition Doc and Kition PDF", license: owned }
 input: []
 steps:
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/filePassword.test.tsx, packages/kit-host/src/index.test.ts, packages/script/test/headless.test.ts, -t, "password|encrypted"] }
-  - cargo-test: { package: kition-kit, filter: an_encrypted_file_asks_for_its_password }
-  - cargo-test: { package: kition-headless, filter: an_encrypted_file_opens_with_its_password_only }
-  - cargo-test: { package: kition-kits, test: password }
-  - cargo-test: { package: kition-kits, test: serve, filter: a_host_gives_the_password_of_an_encrypted_file }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/script/test/headless.test.ts, -t, "password|encrypted"] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 since: "2026-12-26"

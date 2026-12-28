@@ -2,7 +2,7 @@
 layer: guide
 summary: Comment threads in every kit wired to your product's people at three levels, with permissions, anchors, stored data, commands, errors and a reference.
 read-when: You add comments to an embedded editor: who writes and may be mentioned, notifying the people mentioned, permissions, or keeping threads in your own store.
-deeper: document-data.md#the-comments-part, architecture.md#a-comments-anchor-is-an-opaque-token, embed.md
+deeper: embed.md
 ---
 
 # Comments: threads in the document, people from your product
@@ -410,7 +410,7 @@ decided when the editor opens:
 | `view` | read-only | read only; `people.mention`, `people.notify` and `comment.create` are not offered |
 
 Who may change which comment is one rule, by the person's mode, set for every kit by KitCommon
-CM-C12 (in the [kit standard](../platform/sets/common.md)). The shared comment commands and the
+CM-C12 (in the [kit standard](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/common.md)). The shared comment commands and the
 editor's comments panel apply it; the kits with comment commands of their own apply it in those
 commands. No option of the embed changes it; to be stricter, give the person a narrower mode.
 
@@ -493,7 +493,7 @@ A thread is part of the document, not of your page. Where it is stored depends o
 
 Every kit runs its comments through named commands with the same ids, for the comments panel, your
 page, an agent and `kition` headless. Your page and an agent run them in one form, the same in every
-kit ([KitCommon, CM-C2a](../platform/sets/common.md#11-one-form-of-the-comment-commands-cm-c2a)):
+kit ([KitCommon, CM-C2a](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/common.md#11-one-form-of-the-comment-commands-cm-c2a)):
 
 | Command | Does | Parameters | Answers |
 | --- | --- | --- | --- |
@@ -520,7 +520,7 @@ kit ([KitCommon, CM-C2a](../platform/sets/common.md#11-one-form-of-the-comment-c
   them.
 - The kits' packages are being brought to this form. Until a kit's package has it, the kit's own
   page has what it takes and answers, and the
-  [list of departures](../platform/sets/common.md#111-departures-today) says how each one differs:
+  [list of departures](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/common.md#111-departures-today) says how each one differs:
   Doc, Sheet and Slide answer `comment.list` with the bare list of threads, some kits name a comment
   as `comment` beside the thread's `id`, some answer a write with the ids it touched, and Table and
   Vector offer an agent no comment commands. Check the kit's catalogue (`editor.commands.list`)
@@ -661,4 +661,4 @@ Each of them may answer at once or with a promise.
 
 The full embed reference, with every other option and member, is the
 [embed reference](../platform/reference/embed.md); the services' wire format is section 7k of the
-[Kit UI protocol](../platform/reference/ui-protocol.md).
+[Kit UI protocol](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/ui-protocol.md).

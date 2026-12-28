@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { brokenLinks, shippedFiles } from './bundle-docs.mjs'
+import { brokenLinks, linkedLocally, shipFiles, shippedFiles } from './bundle-docs.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const scratch = []
@@ -15,16 +15,13 @@ afterEach(() => {
 function bundleDocs() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-bundle-docs-'))
   scratch.push(dir)
-  for (const file of shippedFiles(root)) {
-    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
-    fs.copyFileSync(path.join(root, file), path.join(dir, file))
-  }
+  shipFiles(root, dir)
   return dir
 }
 
 describe('the documents an SDK bundle carries', () => {
   it('include the Kit Process Protocol, the host and engine contracts, and the schemas', () => {
-    const files = shippedFiles(root)
+    const files = [...shippedFiles(root).keys()]
     for (const needed of [
       'docs/platform/reference/kit-process-protocol.md',
       'docs/platform/kits/host.md',
@@ -43,6 +40,20 @@ describe('the documents an SDK bundle carries', () => {
 
   it('link only to files the bundle has', () => {
     expect(brokenLinks(bundleDocs())).toEqual([])
+  })
+
+  it('open its pages there, not on GitHub', () => {
+    const dir = bundleDocs()
+    const read = (file) => fs.readFileSync(path.join(dir, file), 'utf8')
+    expect(read('docs/sdk/hosts.md')).toContain('](../platform/')
+    for (const file of fs.readdirSync(path.join(dir, 'docs'), { recursive: true }).filter((file) => file.endsWith('.md'))) {
+      for (const [, , target] of read(path.join('docs', file)).matchAll(/\]\(https:\/\/github\.com\/(KitionAI\/kition-sdk|KitionPkg\/kition-base)\/blob\/main\/(docs\/[^)\s#]+)/g)) {
+        expect(fs.existsSync(path.join(dir, target)), `docs/${file} -> ${target}`).toBe(false)
+      }
+    }
+    const files = shippedFiles(root)
+    expect(linkedLocally('[E9](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/engine.md#e9) [x](https://github.com/KitionPkg/kition-base/blob/main/docs/standards/commands.md)', 'docs/sdk/kdm.md', files))
+      .toBe('[E9](../platform/kits/engine.md#e9) [x](https://github.com/KitionPkg/kition-base/blob/main/docs/standards/commands.md)')
   })
 
   it('finds a link to a file the bundle lacks', () => {

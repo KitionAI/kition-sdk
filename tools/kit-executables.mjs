@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The kits' headless executables a release takes from npm instead of building them
 // (.github/workflows/release.yml, input `kit_executables: published`): for each published kit,
-// its package `<scope>/<kit>-<platform>` at the version Kition's lock pins (tools/kit-lock.mjs),
-// downloaded with the lock's integrity and size (tools/kit-npm.mjs fetchPackage, as the SDK
+// its package `<scope>/<kit>-<platform>` at the version Kition's lock pins (base/tools/kit-lock.mjs),
+// downloaded with the lock's integrity and size (base/tools/kit-npm.mjs fetchPackage, as the SDK
 // bundle downloads the editor packages), and checked: the package is that kit's headless package
 // for that platform at that version, built from the commit the lock pins (`kition.build.commit`);
 // its kit.json is the kit's kit.json at that commit (the checkout beside this repository, line
@@ -25,10 +25,10 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
-import { readTarball } from './check-kit-registry.mjs'
-import { lockPin, readLock } from './kit-lock.mjs'
-import { fetchPackage, PLATFORM_TARGETS, registries } from './kit-npm.mjs'
-import { PUBLISHED_KITS } from './published-kits.mjs'
+import { lockPin, readLock } from '../base/tools/kit-lock.mjs'
+import { fetchPackage, PLATFORM_TARGETS, registries } from '../base/tools/kit-npm.mjs'
+import { readTarball } from '../base/tools/kit-package-files.mjs'
+import { PUBLISHED_KITS } from '../base/tools/published-kits.mjs'
 
 /** The file in the bin folder that names the package of each kit executable (tools/sdk-bundle.mjs --bin). */
 export const KIT_PACKAGES = 'kit-packages.json'

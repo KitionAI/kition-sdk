@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { PUBLISHED_KITS } from '../../../tools/published-kits.mjs'
+import { PUBLISHED_KITS } from '../../../base/tools/published-kits.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const sdkRoot = resolve(here, '../../..')

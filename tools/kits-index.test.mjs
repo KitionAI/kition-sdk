@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import YAML from 'yaml'
 import { EMPTY, PLATFORMS, REGISTRY, compareVersions, gatherIndex, kitsOfModules, main, registryNet, reportLines, schemaProblems, serialize, WITHDRAWN } from './kits-index.mjs'
-import { integrityOf, kitionField, packageName, tarballPath } from './kit-npm.mjs'
+import { integrityOf, kitionField, packageName, tarballPath } from '../base/tools/kit-npm.mjs'
 
 const scratch = []
 const tempDir = () => {

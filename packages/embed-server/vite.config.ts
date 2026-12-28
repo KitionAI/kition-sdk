@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 
 // The shipped package's modules (tools/sdk-bundle.mjs), one per export plus the CLI, for Node:
-// Node's own modules, @kition/sync and @kition/embed stay imports. Declarations: tools/package-types.mjs.
+// Node's own modules, @kition/sync and @kition/embed stay imports. Declarations: base/tools/package-types.mjs.
 const entry = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 export default defineConfig({
   build: {

@@ -14,12 +14,9 @@ layer: gate
 source: { kind: synthetic, from: KitTemplates 1.0 review (TPL-B4-fix3), license: owned }
 input: []
 steps:
-  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
-  - cargo-test: { package: kition-kits, filter: template_store }
-  - cargo-test: { package: kition-kits, test: serve, filter: template_new_puts_the_attachments_into_the_workspace_store }
+  - exec: { cmd: [cargo, build, -q, --manifest-path, base/Cargo.toml, -p, kition-kit-mock] }
   - cargo-test: { package: kition-cli, test: template, filter: template_new_in_a_workspace_puts_the_attachments_into_its_store }
   - cargo-test: { package: kition-cli, filter: the_new_file_is_settled_in_the_nearest_kition_workspace_but_never_the_home }
-  - cargo-test: { package: kition-document-store, filter: keeps_an_object_once_by_the_hash_of_its_bytes }
 expected:
   - { actual: exit, compare: exit, value: 0 }
 timeout_s: 180

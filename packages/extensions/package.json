@@ -16,7 +16,7 @@
   ],
   "scripts": {
     "build:runtime": "node scripts/build-runtime.mjs",
-    "build": "node ../../tools/build-package.mjs",
+    "build": "node ../../base/tools/build-package.mjs",
     "prepack": "pnpm run build"
   },
   "dependencies": {

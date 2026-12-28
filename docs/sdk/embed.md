@@ -234,5 +234,5 @@ agent example shares them; its server also relays an agent to the open editors
 (`agent-relay.mjs`, `/api/agent/<name>/mcp`), and the page shows a review bar for the agent's
 draft. [examples/agent-mcp/live.mjs](../../examples/agent-mcp/live.mjs) is such an agent.
 
-Kition kit platform: [embed](../platform/sets/embed.md), the Kit UI protocol
-([reference](../platform/reference/ui-protocol.md)), [kit editors](../platform/kits/ui.md).
+Kition kit platform: [embed](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/embed.md), the Kit UI protocol
+([reference](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/ui-protocol.md)), [kit editors](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/ui.md).

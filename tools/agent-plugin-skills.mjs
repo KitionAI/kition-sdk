@@ -19,7 +19,7 @@
 // --check passes when none is there, so it can run where only kition-sdk is checked out.
 import fs from 'node:fs'
 import path from 'node:path'
-import { PUBLISHED_KITS } from './published-kits.mjs'
+import { PUBLISHED_KITS } from '../base/tools/published-kits.mjs'
 
 export const KITS = PUBLISHED_KITS
 
@@ -80,7 +80,7 @@ export function officeRouters(target) {
   if (!office) return []
   const tools = 'Create with `mcp__kition__kit_create`, edit with `mcp__kition__kit_run`, look with `mcp__kition__kit_inspect` (`preview: true`), check with `mcp__kition__kit_check`.'
   const routes = office.routes.map((route) => {
-    const manifest = JSON.parse(fs.readFileSync(new URL(`../crates/kition-kits/tests/fixtures/kits/${route.kit}.json`, import.meta.url), 'utf8'))
+    const manifest = JSON.parse(fs.readFileSync(new URL(`../base/crates/kition-kits/tests/fixtures/kits/${route.kit}.json`, import.meta.url), 'utf8'))
     return { ...route, conversion: conversionDescription(route.extension, manifest) }
   })
   const routers = routes.map(({ name, extension, kit, what, conversion }) => ({

@@ -2,7 +2,7 @@
 layer: architecture
 summary: The Kit Data Model explained: one table of objects, the schema, transactions with an origin, undo per author, drafts, the file and what is kept beside it.
 read-when: You need how a kit's document is stored and changed (objects, transactions, undo, drafts) before you build on its data or its history.
-deeper: ../platform/data-model.md, document-data.md, kca.md
+deeper: document-data.md, kca.md
 ---
 
 # KDM: how a document is stored
@@ -26,8 +26,8 @@ edits, which all become KDM transactions.
 The KDM is part of Kition's kit platform, not of [KHP](khp.md): a KHP kit of another vendor needs
 no data model. Its one implementation that writes is the Rust crate `kition-kdm` in kition-sdk;
 `@kition/sdk/kdm` reads its snapshots and follows its changes in TypeScript. The full rules are in
-the [data model introduction](../platform/data-model.md) and the
-[data architecture](../platform/data-architecture.md).
+the [data model introduction](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/data-model.md) and the
+[data architecture](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/data-architecture.md).
 
 ## One table of objects
 
@@ -62,7 +62,7 @@ read-only field its schema names, so an agent sees one id space.
 
 Each kit ships `model/schema.json` in its package. It names the root type, every object type, and
 each field's kind, the type it refers to and the marks of its text. A shortened example from the
-[data model introduction](../platform/data-model.md#4-schema):
+[data model introduction](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/data-model.md#4-schema):
 
 ```json
 {
@@ -89,7 +89,7 @@ The schema is the single source of the object model: `describe` answers it to ag
 kit's conformance test asserts that it describes every value the kit stores. Values that have the
 same meaning in several kits use shared types defined once in kition-sdk: `kdm.Color`, `kdm.Tick`
 (a time), `kdm.AssetRef`, `kdm.Link`, `kdm.CommentAnchor`, and for Doc, Sheet and Slide `office.Fill`,
-`office.Frame`, `office.TextBody` and the others ([shared types](../platform/shared-types.md)).
+`office.Frame`, `office.TextBody` and the others ([shared types](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/shared-types.md)).
 
 ## Every change is a transaction
 
@@ -101,7 +101,7 @@ applied are taken back, so a failed transaction leaves the document as it was.
 An applied transaction becomes one **change**: its number, the session that wrote it, its
 **origin** (`person`, `agent`, `extension`, `import` or `system`, with who), and its operations,
 each addressed by object id and holding what its inverse needs. A change from the
-[data model introduction](../platform/data-model.md#62-changes), with one operation and the id
+[data model introduction](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/data-model.md#62-changes), with one operation and the id
 shortened: a person deleted the first five characters of a text, and `was` keeps them, with their
 marks, for undo.
 
@@ -149,7 +149,7 @@ The file is the document. A kit reads and writes three kinds of file:
 | Text format | `.md`, `.html` | the text; the objects are a view of it |
 
 `content.json` is the table in one canonical JSON encoding, one object per line in id order. A
-shortened example from the [data architecture](../platform/data-architecture.md#4-the-content-encoding):
+shortened example from the [data architecture](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/data-architecture.md#4-the-content-encoding):
 
 ```text
 {"kdm":1,"kit":"kit.slide","docId":"0193a5c4-0000-7000-8000-000000000001","schemaVersion":1,"objects":{

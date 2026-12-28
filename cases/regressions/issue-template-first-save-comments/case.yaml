@@ -14,7 +14,6 @@ source: { kind: issue, from: KitTemplates 1.0 review (TPL-B6-fix2), license: own
 input: []
 steps:
   - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, "hands the comments|commenting off|first save with storage.create"] }
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-dev-host/src/templatesFlow.test.ts] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 timeout_s: 120

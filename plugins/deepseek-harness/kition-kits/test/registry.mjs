@@ -50,7 +50,7 @@ const run = (command, args, options = {}) => execFileSync(command, args, { stdio
 /**
  * Writes into `out` the archives a release publishes for the plugin, made the way
  * .github/workflows/release.yml makes them, from this checkout: @kition/cli (the launcher, packed
- * by tools/pack-public-packages.mjs), @kition/cli-<platform> for this platform carrying `kition`
+ * by base/tools/pack-public-packages.mjs), @kition/cli-<platform> for this platform carrying `kition`
  * (packages/kition/scripts/platform-package.mjs platform), the launcher linked to every platform
  * package by version (`link`), and the plugin (npm pack). The other platforms' packages, which the
  * link step requires and npm never installs here, carry a stand-in executable. Answers the
@@ -72,7 +72,7 @@ export function releaseArchives(out, kition) {
     run(process.execPath, [script, 'platform', '--platform', platform, '--kition', executable, '--out', folders])
     run('npm', ['pack', path.join(folders, platform), '--pack-destination', out])
   }
-  run(process.execPath, [path.join(repo, 'tools/pack-public-packages.mjs'), 'kition'], { cwd: repo })
+  run(process.execPath, [path.join(repo, 'base/tools/pack-public-packages.mjs'), 'kition'], { cwd: repo })
   const version = JSON.parse(fs.readFileSync(path.join(repo, 'packages/kition/package.json'), 'utf8')).version
   const launcher = path.join(out, `kition-cli-${version}.tgz`)
   fs.copyFileSync(path.join(repo, 'target/npm-pack/kition.tgz'), launcher)

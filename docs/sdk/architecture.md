@@ -2,7 +2,7 @@
 layer: architecture
 summary: How a Kition integration fits together: the pieces, the open-edit-save path, and the reason for each design decision, from the iframe to roles.
 read-when: You plan an integration and need what you build on your side, what the kit and Kition provide, and why, before you read a guide.
-deeper: embed.md, hosts.md, document-data.md, ../architecture/README.md
+deeper: embed.md, hosts.md, document-data.md
 ---
 
 # Architecture: how an integration fits together, and why
@@ -31,10 +31,10 @@ stored.
 | **Your app**                             | your page and your servers                       | you                                                         | Your UI, your users, your files, your permissions                                                                                                                                             |
 | **The embed**, `@kition/sdk/embed`       | your page                                        | the SDK (npm)                                               | `KitionEmbed.mount` puts a kit's editor in an element. It calls the providers you implement and gives you methods and events ([embed.md](embed.md))                                           |
 | **A kit's editor**                       | an iframe from the kit's own origin              | the kit's npm package `@kition/<kit>`, served from your CDN | The editor's UI and the kit's engine, compiled to WebAssembly. It holds the open document                                                                                                     |
-| **The Kit UI protocol**                  | between the embed and the iframe (`postMessage`) | the SDK                                                     | Every request the editor makes of its host, and every request the host makes of the editor ([reference](../platform/reference/ui-protocol.md))                                                |
+| **The Kit UI protocol**                  | between the embed and the iframe (`postMessage`) | the SDK                                                     | Every request the editor makes of its host, and every request the host makes of the editor ([reference](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/ui-protocol.md))                                                |
 | **Your providers and services**          | your page                                        | you                                                         | `storage` (the file and its version), `identity` (who the person is, who others are, what the person may do) and host services such as `people.mention` and `people.notify`                   |
 | **`kition`**, the command line           | your machine or your server                      | the SDK (`@kition/cli`)                                     | Installs kits and runs them without a page: `kition serve` for programs (JSON lines), `kition mcp` for agents (MCP), `kition gateway` for your own app that shows editors ([cli.md](cli.md))   |
-| **A kit's executable**, `kition-<kit>`   | started by `kition`                              | the kit's npm package `@kition/<kit>-<platform>`            | The same engine, built natively. It speaks the [Kit Process Protocol](../platform/reference/kit-process-protocol.md) and reads and writes files only through its host                         |
+| **A kit's executable**, `kition-<kit>`   | started by `kition`                              | the kit's npm package `@kition/<kit>-<platform>`            | The same engine, built natively. It speaks the [Kit Process Protocol](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/kit-process-protocol.md) and reads and writes files only through its host                         |
 | **The Script API**, `@kition/sdk/script` | your page or Node                                | the SDK                                                     | The document as typed objects, on an open editor or on a headless kit ([script.md](script.md))                                                                                                |
 
 ## Opening, editing and saving a document
@@ -154,7 +154,7 @@ cannot use is treated the same way
 **For you.** Keep the file as the record. Keep the document data if people comment on files whose
 format has no comments (`.md`, `.html`, `.dxf`), or comment in `comment` mode: without
 `storage.documentData` those comments do not survive closing the editor. Its comments part is
-public JSON (`kition-comments/1`), which your server can read for an inbox or search. [Data architecture](../platform/data-architecture.md)
+public JSON (`kition-comments/1`), which your server can read for an inbox or search. [Data architecture](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/data-architecture.md)
 has the layers of a Kition file.
 
 ### One set of commands for people, programs and agents

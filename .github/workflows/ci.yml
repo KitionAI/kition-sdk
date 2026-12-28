@@ -12,37 +12,21 @@ jobs:
       RUST_MIN_STACK: "8388608"
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
           components: clippy, rustfmt
       - run: cargo fmt --check
       # Every crate is checked to the end, so one run shows every finding.
       - run: cargo clippy --all-targets --keep-going -- -D warnings
       # Host tests launch the mock kit's executable.
-      - run: cargo build -p kition-kit-mock
+      - run: cargo build --manifest-path base/Cargo.toml -p kition-kit-mock
       # Every crate's tests run to the end, so one run shows every failure.
       - run: cargo test --no-fail-fast
-      # The runner has no ffmpeg, and without it the tests that compare with it print SKIPPED and
-      # pass here: the job media-oracles runs them.
-      # A kit's engine in the browser is a 32-bit program. What reads files counts places in them, so
-      # its tests run on a 32-bit target as well.
-      - name: Read document files on a 32-bit target
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-multilib
-          rustup target add i686-unknown-linux-gnu
-          cargo test -p kition-container --target i686-unknown-linux-gnu
-      # A kit without its own wasm-bindgen must build: the export macro brings it.
-      - run: cargo build -p grid-kit --target wasm32-unknown-unknown
-      # The KDM runs inside kits' WebAssembly engines in the browser.
-      - run: cargo build -p kition-kdm --target wasm32-unknown-unknown
-      - run: cargo clippy -p kition-kit --features session --target wasm32-unknown-unknown -- -D warnings
-      # The whole kit-author path: build the example with wasm-pack and check it from JavaScript.
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
-      # The TypeScript side: @kition/kdm and the host packages.
       - uses: pnpm/action-setup@v4
         with:
           version: 10.34.9
@@ -60,65 +44,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
-      # kition-sdk depends on no kit (each kit's CI run checks that the kit depends on no other).
-      - run: node tools/check-kit-deps.mjs
+      # kition-sdk depends on no kit (each kit's CI run checks that the kit depends on no other), and
+      # what @kition/sdk exports is what its libraries and the base's do.
+      - run: node base/tools/check-kit-deps.mjs --repo .
+      - run: node base/tools/sdk-package.mjs --check
       # The kit registry (packages/script/kits) registers the schemas of the kit packages its modules
       # name, downloaded from npm: @kition/sdk@0.1.0 shipped older ones.
       - run: node tools/check-kit-registry.mjs
       # The comment commands an agent is offered have one form in every kit (KitCommon CM-C2a): the
-      # same packages, less the kits listed as still to be changed (tools/comment-commands.mjs).
-      - run: node tools/check-common.mjs --published
-      # Pinned: "latest" sometimes resolves to an old release that cannot read workspace manifests.
-      - uses: jetli/wasm-pack-action@v0.4.0
-        with:
-          version: v0.13.1
-      - run: wasm-pack test --node crates/kition-kit --test model
-      # Rendered music is the same to the bit in the browser as natively.
-      - run: wasm-pack test --node crates/media/music --test same_everywhere
-      # What an AudioWorklet plays music with: its functions, no imports, and that it plays.
-      - run: cargo build --release --target wasm32-unknown-unknown -p kition-media-music-worklet --example music_worklet
-      - run: node crates/media/music-worklet/tests/module.mjs target/wasm32-unknown-unknown/release/examples/music_worklet.wasm
-      - run: wasm-pack build examples/grid-kit --target web --release --no-typescript --out-dir ../../target/grid-kit-pkg
-      - run: >-
-          node tools/check-sdk.mjs --dir target/grid-kit-pkg --module grid_kit --class GridDocument
-          --name fixture.grid --fixture examples/grid-kit/fixture.grid
-          --edit '{"command":"grid.set","params":{"x":2,"y":3,"grey":7}}'
-      - run: node tools/check-manifest.mjs examples/grid-kit/kit.json --module target/grid-kit-pkg
-  # What the media crates read and write, compared with FFmpeg: one release of the project's own, the
-  # same for every run, as the runner's distribution has one without APV. A tool that is not there is a
-  # failure here, and so is a file it does not make for a comparison.
-  media-oracles:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    env:
-      RUST_MIN_STACK: "8388608"
-      KITION_MEDIA_REQUIRE_ORACLES: '1'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      # The encoders the comparisons ask FFmpeg for.
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends nasm pkg-config zlib1g-dev libx264-dev libx265-dev \
-            libvpx-dev libsvtav1enc-dev libdav1d-dev libopus-dev libmp3lame-dev libwebp-dev
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.22.1'
-      - id: ffmpeg
-        uses: actions/cache@v4
-        with:
-          path: ~/media-ffmpeg
-          key: media-ffmpeg-ubuntu-24.04-${{ hashFiles('tools/media-ffmpeg.mjs') }}
-      - if: steps.ffmpeg.outputs.cache-hit != 'true'
-        run: node tools/media-ffmpeg.mjs "$HOME/media-ffmpeg"
-      - run: |
-          "$HOME/media-ffmpeg/bin/ffmpeg" -version
-          echo "KITION_MEDIA_FFMPEG=$HOME/media-ffmpeg/bin/ffmpeg" >> "$GITHUB_ENV"
-          echo "KITION_MEDIA_FFPROBE=$HOME/media-ffmpeg/bin/ffprobe" >> "$GITHUB_ENV"
-      # Every test of these crates, and each comparison in their sources has to be among those that passed.
-      - run: node tools/media-oracles.mjs
+      # same packages, less the kits listed as still to be changed (base/tools/comment-commands.mjs).
+      - run: node base/tools/check-common.mjs --published --modules packages/script/kits
   # The kition command line on Windows, where locks, programs and paths are not as elsewhere.
   cli-windows:
     runs-on: windows-2025
@@ -127,9 +62,10 @@ jobs:
       RUST_MIN_STACK: "8388608"
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo check -p kition-kits-http --test grant_routes
-      - run: cargo test -p kition-kits --test usage
       - run: cargo test -p kition-cli --no-fail-fast
   # The viewer example in Chromium (examples/viewer-chat): the Doc, Sheet, Slide, PDF and Note kit
   # packages from npm, opened read-only, with the Mock AI (no model is called).
@@ -137,6 +73,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
@@ -162,38 +100,3 @@ jobs:
       - run: pnpm test:viewer:e2e
         env:
           KITION_KITS_DIR: ${{ runner.temp }}/kits
-  # kit-editor in a browser: the typing kit under kit-dev-host (packages/kit-editor/browser).
-  editor-browser:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.22.1'
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.34.9
-      # Tessera's branch of the SDK's branch name (without a leading ci/) when it has one, for a
-      # change made in both; else main.
-      - name: Check out Kition Tessera beside the SDK
-        run: |
-          ref="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
-          for branch in "$ref" "${ref#ci/}" main; do
-            git ls-remote --exit-code --heads https://github.com/KitionAI/kition-tessera "$branch" > /dev/null && break
-          done
-          echo "Kition Tessera at $branch"
-          git clone --depth 1 --branch "$branch" https://github.com/KitionAI/kition-tessera "$GITHUB_WORKSPACE/../kition-tessera"
-          cd "$GITHUB_WORKSPACE/../kition-tessera" && pnpm install --frozen-lockfile
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium webkit
-      - run: pnpm test:editor:keys
-      # Open, type, save, reopen with the stored snapshot, a draft merged and a checkpoint restored
-      # through kit-dev-host (the release runs the same on the packed @kition/sdk).
-      - run: pnpm test:editor:session
-      # @kition/base, what a kit's editor is built on, packed and used from a project outside the
-      # workspace; the release checks @kition/sdk the same way. Its Tessera is the checkout, built.
-      - run: cd "$GITHUB_WORKSPACE/../kition-tessera" && pnpm build:packages
-      - run: node tools/build-sdk.mjs base
-      - run: node tools/pack-public-packages.mjs base
-      - run: node tools/smoke-sdk-package.mjs base
-      - run: node tools/smoke-sdk-worker.mjs base

@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { executableKind, packageProblems, takePublished } from './kit-executables.mjs'
-import { integrityOf } from './kit-npm.mjs'
+import { integrityOf } from '../base/tools/kit-npm.mjs'
 
 const scratch = []
 afterEach(() => {

@@ -17,7 +17,7 @@ struct Format {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    // What each published kit opens, in the order of published-kits.json (tools/sync-kit-fixtures.mjs writes it).
+    // What each published kit opens, in the order of published-kits.json (node base/tools/sync-kit-fixtures.mjs --formats published-kit-formats.json writes it).
     let published = "../../published-kit-formats.json";
     println!("cargo:rerun-if-changed={published}");
     let kits: Vec<Kit> = serde_json::from_slice(&fs::read(published)?)?;

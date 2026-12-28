@@ -2,7 +2,7 @@
 layer: guide
 summary: How kition mcp gives an MCP client the kits' tools on a workspace folder: connecting, the tools, what a write or an outside change changed, receipts, drafts.
 read-when: You connect an MCP client or your own agent to the kits through kition mcp, or need what its tools report after a write, an outside change or a draft.
-deeper: cli.md#your-agent, khp.md, agents-why.md, gateway-page.md
+deeper: khp.md, agents-why.md, gateway-page.md
 ---
 
 # Agent: kit tools over MCP
@@ -129,7 +129,7 @@ Other clients:
 **Arguments as given.** Some models fill in every optional parameter of a tool's schema, and the
 tools' schemas list the members of every kit (`target`'s `slide`, `page`, `slideId`, `pageId`, a
 timeline's `time`, a spreadsheet's `sheet`). The server reads such a call as the one it means
-(`crates/kition-kits/src/tools/given.rs`): an argument, or a member of `target`, `view`, `size` or
+(`base/crates/kition-kits/src/tools/given.rs`): an argument, or a member of `target`, `view`, `size` or
 a step's `at` and `at.part`, that is `null`, a blank string, an empty list or an empty object is not
 given (`basis: ""` is no basis, `fields: []` no field list; a step's `params` and `on` stay as given,
 and `on: []` is refused); of a part named several ways, a member
@@ -225,7 +225,7 @@ says of its end (`next`, `nextOffset`, `to`, `returned`) is left out of a page t
 to go on from there would skip the items cut off; the hint gives the `limit` that fits.
 
 **When a run fails.** The first failing step stops the run, and the steps before it are taken back
-([`KitAgent` Recover](../platform/sets/agent.md#6-recover)). `alsoWrong` lists the later steps that
+([`KitAgent` Recover](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/agent.md#6-recover)). `alsoWrong` lists the later steps that
 are wrong too (`index`, `message`; at most 8), so that one more call corrects them all; a step on an
 object a failing step was to make or change is not judged. The error's output says only what was
 verified: `rolledBack` lists them when the document is as it was before the call (its changes since
@@ -262,7 +262,7 @@ agent's undo undoes the agent's own steps: Kition's tools run every `edit.undo` 
 an agent in the agent's undo scope, and `scope` of both is closed to agents in every kit (a step
 that gives it is refused: `edit.undo` without it). A kit's own entry for one of these words the
 refusal; `false` (`"file.render": false`) opens it for the
-kit's agents ([manifest K21](../platform/kits/manifest.md)).
+kit's agents ([manifest K21](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/manifest.md)).
 
 **A member a command does not take.** A step that gives one is refused (`invalid-params`) naming
 only the members an agent is offered (none of those above), the offered one it resembles, and the
@@ -510,7 +510,7 @@ opened and its file changed), and only when the kit holds it at the object-model
 server last served; otherwise (the kit read the file on its own, or was started again) the change
 is `unknown`. The two reads are paired object by object, not compared by object id: a kit that
 builds its KDM state from its file mints new object ids on every read, and only tool ids survive
-(the pairing: [data model](../platform/data-model.md), "Two reads of one file compared"). So
+(the pairing: [data model](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/data-model.md), "Two reads of one file compared"). So
 `others` tells the colleague's edit as a receipt would (`shape:9/2` at `body.paragraphs.0.text`,
 before and after), a picture whose shared media got a new id did not change, and changes of
 objects no agent can name (layouts, masters, media) are counted by type in `unnamed`. A file
@@ -611,25 +611,25 @@ replace fallback selection reads. Other object parameters and per-call
 premises retain the dependencies the kit declares, including newly created
 objects it explicitly holds. Unnecessary selection or sibling holds require
 the kit to narrow its declarations. See the
-[call-context guide](../platform/kits/call-context.md#selection-and-list-holds).
+[call-context guide](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#selection-and-list-holds).
 
 A clean outside file reload preserves resolving editor state. Kits reconcile
 file differences into the existing session so agent undo still addresses the
 agent's own history and retains outside edits. A deleted active target or a
 kit unable to reconcile retained history refuses with `file-conflict`; the
 previous session stays intact. Reobserve after resolving the conflict. Kits
-adopt this through the [reread contract](../platform/kits/call-context.md#session-continuity-on-reread).
+adopt this through the [reread contract](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#session-continuity-on-reread).
 
 Conditional command recipients can be guarded with the existing coverage
 callbacks. Kits declare the chosen parameter branch and reconstruct historical
 subset or content matches, including recipients that no longer match now.
-See [conditional recipients](../platform/kits/call-context.md#conditional-recipients).
+See [conditional recipients](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#conditional-recipients).
 
 JSON resource conflicts distinguish `deleted` stable addresses from
 `relocated` index occupants and renamed sources. Kits declare an immutable
 member with `Premise.identities` for either selector or index paths. Outside
 identity-paired tool ID renames report `relocated` and `now.id`. See the
-[resource identity contract](../platform/kits/call-context.md#json-resource-identity).
+[resource identity contract](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md#json-resource-identity).
 Literal premise paths can use JSON Pointer syntax, such as
 `/data/flag[id=7]`, so map keys containing selector syntax remain literal.
 Receipt edits may omit `before` or `after`; absence means the value was not
@@ -648,7 +648,7 @@ editor state and external inputs a write reads. With a `basis`, the server
 compares those dependencies against recorded changes and refuses a stale write
 before executing it. Unavailable comparisons refuse `unknown`.
 
-Kit authors should follow the [call-context guide](../platform/kits/call-context.md)
+Kit authors should follow the [call-context guide](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/call-context.md)
 for declarations, isolated batch planning, projected objects, callbacks and
 history limits. [Environment tasks](env.md) use the same guarded calls for replay.
 
@@ -755,7 +755,7 @@ await drafts.merge(draft.path) // the person approved: the draft becomes the fil
 
 Compare keeps at most 50 objects, 50 entries per nested list, and 80 Unicode characters per
 value, with `diff.truncated` counting omissions and `{ excerpt, length }` for long values.
-File copies export and pair their states. See [the comparison shape and limits](../platform/kits/implementations.md#manifests-and-headless-drafts).
+File copies export and pair their states. See [the comparison shape and limits](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/implementations.md#manifests-and-headless-drafts).
 
 What changed since the fork is said for the file and its document data apart: `changed` lists
 `file`, `data` or both, `stale` is true when it lists any, and `versions` is `{ file, data }`, the
@@ -834,5 +834,5 @@ the workspace, `kition mcp` relays to it and the kits are the gateway's
 `mcpServers` file, the command is `kition` and the arguments are
 `["mcp", "--workspace", "<folder>", "--kits-dir", "<folder>"]`.
 
-Kition kit platform: [agent tools](../platform/sets/agent.md): tools, object-model tools, error
+Kition kit platform: [agent tools](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/agent.md): tools, object-model tools, error
 codes, resources, verification, and DeepSeek Harness.

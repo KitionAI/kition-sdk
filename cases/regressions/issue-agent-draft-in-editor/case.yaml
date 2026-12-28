@@ -15,7 +15,7 @@ source: { kind: probe, from: DeepSeek Harness gateway probe 2026-11-19, license:
 input: []
 steps:
   - exec:
-      cmd: [cargo, build, -q, -p, kition-kit-mock]
+      cmd: [cargo, build, -q, --manifest-path, base/Cargo.toml, -p, kition-kit-mock]
   - cargo-test: { package: kition-kits-http, test: draft_routing, filter: an_agent_draft_on_an_open_file_is_a_headless_draft }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }

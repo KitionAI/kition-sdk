@@ -98,8 +98,8 @@ not a menu or a toolbar tab, and a shared action has one id in every kit (`file.
 `comment.add`). There are no aliases: a command has one id, and a renamed id is gone.
 
 **The mechanism.** Rules are kept by checks, not by memory ([kca.md](kca.md#what-keeps-the-names-stable)):
-`tools/vocabulary.mjs` checks every kit's stored model and command catalogue against the
-vocabulary and fails the kit's CI on a new finding, and `tools/check-common.mjs` checks that a kit
+`base/tools/vocabulary.mjs` checks every kit's stored model and command catalogue against the
+vocabulary and fails the kit's CI on a new finding, and `base/tools/check-common.mjs` checks that a kit
 answers each shared action by its one id. Values that differ in storage are converted at the agent
 boundary rather than offered in two forms: a time stored in ticks is read and written by the agent
 as one number of seconds.
@@ -148,7 +148,7 @@ accepted write also reports the diagnostics it made or resolved.
 `sheet.formula-error`), so agents and tests match on the code, never on the message. `target`
 names the object, page, slide or cell it is about, in the ids the agent already uses. A check never
 changes the document, and a `fix` is a command hint the agent may run, never run for it
-([platform: Verify](../platform/sets/agent.md#5-verify)). Each kit publishes its catalogue of codes
+([platform: Verify](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/agent.md#5-verify)). Each kit publishes its catalogue of codes
 (`agent/checks.json`), which the server lists as a resource
 ([agent.md](agent.md#instructions-and-kit-resources)).
 

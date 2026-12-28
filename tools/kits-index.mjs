@@ -2,12 +2,12 @@
 // Gathers the kit index `kition` reads (schemas/kits-index.schema.json, format 1) from the npm
 // registry. Each kit repository's Package workflow (KitionAI/kition .github/workflows/kit-package.yml)
 // publishes every kit version as npm packages, `@kition/<kit>-<platform>` and
-// `@kition/<kit>` (tools/kit-npm.mjs), whose package.json carries a `kition` field with
+// `@kition/<kit>` (base/tools/kit-npm.mjs), whose package.json carries a `kition` field with
 // what the index needs; this tool reads the registry's metadata of those packages (never their
 // tarballs) and writes the index, and the package `@kition/kits` that holds it, which
 // .github/workflows/kits-index.yml publishes when it changed. Another npm scope (`--scope`, else
 // `KITION_NPM_SCOPE`) names its packages the same way (`<scope>/<kit>-<platform>`, `<scope>/<kit>`,
-// the index `<scope>/kits`; tools/kit-npm.mjs).
+// the index `<scope>/kits`; base/tools/kit-npm.mjs).
 //
 //   node tools/kits-index.mjs --modules <file> --out <file> [--registry <address>] [--previous <kits-index.json>]
 //        [--withdrawn <file>] [--package <folder> --version <version>] [--scope <@scope>]
@@ -36,7 +36,7 @@
 //   NOT_KIT_NAMES) stops the run before anything is read, so no other package is taken for a kit.
 // - The registry is the only source: the index holds what the packages' metadata says, nothing
 //   carried from an earlier index but a size known for the same integrity, and every kit
-//   modules.json names (published-kits.json, the kits the SDK documents and bundles, does not
+//   modules.json names (base/published-kits.json, the kits the SDK documents and bundles, does not
 //   filter it).
 // - A withdrawn version is never listed: kits-withdrawn.json names, per kit, versions published by
 //   mistake that npm keeps (`{ "<kit>": ["<version>"] }`; npm lets no version be replaced, and
@@ -75,7 +75,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkScope, indexPackage, npmScope, packageName, PLATFORMS, tarballPath } from './kit-npm.mjs'
+import { checkScope, indexPackage, npmScope, packageName, PLATFORMS, tarballPath } from '../base/tools/kit-npm.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const INDEX = 'kits-index.json'
