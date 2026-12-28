@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { KITS } from '../kits/index'
-import publishedKits from '../../../published-kits.json'
+import publishedKits from '../../../base/published-kits.json'
 import { kitDescriptor } from '../src/index'
 import { openKitPackage } from '../src/node'
 

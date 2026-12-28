@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { PUBLISHED_KITS } from '../published-kits.mjs'
+import { PUBLISHED_KITS } from '../../base/tools/published-kits.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const targets = Object.freeze({
@@ -59,7 +59,7 @@ export function assemble({ sdkRoot = root, repos = path.dirname(sdkRoot), out, t
     return { name, manifest, binary }
   })
   fs.mkdirSync(destination, { recursive: true })
-  for (const item of ['Cargo.toml', 'Cargo.lock', 'crates', 'examples/grid-kit', 'examples/grid-kit-headless']) {
+  for (const item of ['Cargo.toml', 'Cargo.lock', 'crates', 'base/Cargo.toml', 'base/crates', 'base/examples']) {
     const to = path.join(destination, 'sdk', item)
     fs.mkdirSync(path.dirname(to), { recursive: true })
     copyTree(path.join(sdkRoot, item), to)

@@ -3,7 +3,7 @@
  * Fetches the kit packages the viewer example opens (Doc, Sheet, Slide, PDF, Note) from npm into
  * KITION_KITS_DIR (or the folder given), as `<kit>-ui/` folders, for a machine without the sibling
  * Kition checkout (CI). Each kit's editor package `@kition/<kit>` holds its `<kit>-ui/` folder; the
- * fonts the kits share come into `resources/` beside them (`tools/resources.mjs fetch`).
+ * fonts the kits share come into `resources/` beside them (`base/tools/resources.mjs fetch`).
  *
  *   node examples/viewer-chat/fetch-kits.mjs [folder]
  *
@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { LOCK_FILE, fetchResources } from '../../tools/resources.mjs'
+import { LOCK_FILE, fetchResources } from '../../base/tools/resources.mjs'
 
 const KITS = ['doc', 'sheet', 'slide', 'pdf', 'note']
 const folder = path.resolve(process.argv[2] || process.env.KITION_KITS_DIR || 'kits')

@@ -12,8 +12,6 @@ source: { kind: synthetic, from: a font source and a server made in the tests, l
 input: []
 steps:
   - cargo-test: { package: kition-kits-http, test: page_routes, filter: an_editor_page_is_lent_the_fonts_the_kits_are }
-  - exec:
-      cmd: [pnpm, exec, vitest, run, packages/kit-host/src/hostFonts.test.ts]
 expected:
   - { actual: out:exec, compare: exit, value: 0 }
 since: "2026-12-24"

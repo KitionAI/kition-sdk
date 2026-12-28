@@ -12,8 +12,6 @@ dimension: data-safety
 source: { kind: probe, from: review before the launch 2026-12-26, license: owned }
 input: []
 steps:
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/documentDataCommit.test.tsx, -t, 'a save whose file was moved or deleted meanwhile'] }
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/frame/EditorFrame.test.tsx, -t, 'waits for the person while the file is gone'] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/gateway-page/test/page.test.ts, -t, 'the gateway page saves over a file that was moved or deleted'] }
   - cargo-test: { package: kition-kits-http, filter: a_save_of_a_document_that_went_with_its_folder_is_refused_as_changed }
 expected:

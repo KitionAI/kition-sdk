@@ -16,12 +16,6 @@ dimension: platform
 source: { kind: probe, from: "a review of a Kition Desktop draft, 2026-12-25", license: owned }
 input: []
 steps:
-  - cargo-test: { package: kition-resources, test: fetches, filter: a_file_damaged_on_the_disk_is_got_again_after_a_start }
-  - cargo-test: { package: kition-resources, test: fetches, filter: what_the_folder_does_not_take_is_given_from_the_installation }
-  - cargo-test: { package: kition-resources, test: fetches, filter: only_a_files_own_name_is_looked_for_and_only_in_the_folder }
-  - cargo-test: { package: kition-resources, test: fetches, filter: a_kinds_folder_that_is_a_link_is_not_followed }
-  - cargo-test: { package: kition-resources, test: fetches, filter: a_file_that_changed_since_it_was_given_is_looked_through_again }
-  - cargo-test: { package: kition-resources, test: fetches, filter: only_a_file_as_long_as_the_lock_says_is_read }
   - cargo-test: { package: kition-cli, filter: "resources::tests::" }
   - cargo-test: { package: kition-kits-http, filter: "resources::tests::bytes_are_answered_as_a_file_that_never_changes" }
   - cargo-test: { package: kition-kits-http, filter: "resources::tests::a_file_is_served_with_the_bytes_its_name_says_alone" }

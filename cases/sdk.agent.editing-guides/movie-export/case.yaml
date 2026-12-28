@@ -8,7 +8,6 @@ layer: gate
 source: { kind: synthetic, from: Committed kit manifests and generated guides, license: owned }
 input: []
 steps:
-  - cargo-test: { package: kition-kits, filter: unified_movie_export }
   - exec: { cmd: [pnpm, exec, vitest, run, tools/agent-plugin.test.mjs, -t, movie-export] }
 expected:
   - { actual: exit, compare: exit, value: 0 }

@@ -9,16 +9,16 @@ intent: >-
   named the worker as new URL(/* @vite-ignore */ "" + new URL(...).href, import.meta.url), which a
   kit's bundler copies as an opaque file. The built worker must have no large data: URL in it, and every chunk that starts the worker must name it as
   new Worker(new URL('<relative path>', import.meta.url)); the build, the pack check
-  (editorWorkerProblems in tools/sdk-package.mjs) and the package smoke fail otherwise.
+  (editorWorkerProblems in base/tools/sdk-package.mjs) and the package smoke fail otherwise.
 layer: gate
 dimension: platform
 source:
   kind: synthetic
-  from: tools/build-sdk.mjs
+  from: base/tools/build-sdk.mjs
   license: owned
 input: []
 steps:
-  - exec: { cmd: [node, tools/pack-public-packages.mjs, sdk] }
+  - exec: { cmd: [node, base/tools/pack-public-packages.mjs, sdk] }
   - exec: { cmd: [pnpm, exec, vitest, run, tools/sdk-package.test.mjs] }
 expected:
   - { actual: exit, compare: exit, value: 0 }

@@ -24,14 +24,14 @@ default = ["program"]
 program = ["dep:axum", "dep:kition-http-guard", "dep:kition-kit-host", "dep:kition-kits-http", "dep:kition-media-assembly", "dep:tempfile", "dep:tokio", "dep:toml_edit"]
 
 [dependencies]
-kition-media-assembly = { path = "../media/assembly", optional = true }
+kition-media-assembly = { path = "../../base/crates/media/assembly", optional = true }
 tempfile = { version = "3", optional = true }
 kition-http-guard = { path = "../kition-http-guard", optional = true }
-kition-kits = { path = "../kition-kits" }
+kition-kits = { path = "../../base/crates/kition-kits" }
 kition-kits-http = { path = "../kition-kits-http", optional = true }
-kition-kit-host = { path = "../kition-kit-host", optional = true }
-kition-resources = { path = "../kition-resources", features = ["npm"] }
-kition-kit-process-protocol = { path = "../kition-kit-process-protocol" }
+kition-kit-host = { path = "../../base/crates/kition-kit-host", optional = true }
+kition-resources = { path = "../../base/crates/kition-resources", features = ["npm"] }
+kition-kit-process-protocol = { path = "../../base/crates/kition-kit-process-protocol" }
 
 # Archives: tar over flate2's pure-Rust inflater. The registries are kition-resources'.
 flate2 = "1"
@@ -56,10 +56,10 @@ ureq = { version = "3", default-features = false, features = ["platform-verifier
 rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
-kition-kit-mock = { path = "../kition-kit-mock" }
-kition-kits = { path = "../kition-kits", features = ["test-kits"] }
-kition-fontbook = { path = "../kition-fontbook", features = ["testing"] }
-kition-package = { path = "../kition-package" }
+kition-kit-mock = { path = "../../base/crates/kition-kit-mock" }
+kition-kits = { path = "../../base/crates/kition-kits", features = ["test-kits"] }
+kition-fontbook = { path = "../../base/crates/kition-fontbook", features = ["testing"] }
+kition-package = { path = "../../base/crates/kition-package" }
 jsonschema = { version = "0.58", default-features = false }
 
 # The HTTPS server of tests/certificates.rs.

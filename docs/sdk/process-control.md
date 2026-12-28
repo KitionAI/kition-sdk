@@ -2,7 +2,7 @@
 layer: guide
 summary: The timeout, idle and memory limits of kition mcp, gateway and serve, document workers and recovery, and MCP progress and cancellation.
 read-when: You set call timeouts, idle reclaim or a memory ceiling for kit processes, or debug a kit call that timed out, was cancelled or ran out of memory.
-deeper: cli.md, ../platform/reference/kit-process-protocol.md
+deeper: cli.md
 ---
 
 # Kit process controls

@@ -11,13 +11,13 @@
 //                               tools/kit-executables.mjs); each
 //                               platform's `kition` archive; the kit index snapshot; the install
 //                               scripts; and each schema with its URL
-//   <schema>.schema.json        the SDK's schemas (schemas/), each its own asset, so the release
+//   <schema>.schema.json        the SDK's schemas (schemas/ here and in base/), each its own asset, so the release
 //                               gives every schema a stable, versioned address
 //   install.sh, install.ps1     the `kition` installers (install/)
 //   kits-index.json             (written by tools/kits-index.mjs before this runs) the kit index
 //                               gathered from the kit packages' npm metadata when the release was
 //                               made: a snapshot; the index `kition` reads is the npm package
-//                               of the scope (tools/kit-npm.mjs indexPackage)
+//                               of the scope (base/tools/kit-npm.mjs indexPackage)
 //   SHA256SUMS                  every asset, in `sha256sum -c` form
 //
 //   node tools/sdk-release.mjs --dir <folder of kition-sdk-<version>-<platform>.tar.gz>
@@ -35,7 +35,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { indexPackage } from './kit-npm.mjs'
+import { indexPackage } from '../base/tools/kit-npm.mjs'
 import { INDEX, schemaProblems } from './kits-index.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -158,13 +158,12 @@ export function indexSnapshot(dir) {
   return { file: INDEX, size: fs.statSync(file).size, sha256: sha256(file) }
 }
 
-/** The release files in `dir` copied from the repository: `schemas/*.schema.json` and `install/*`. */
-function copyAssets(dir, from, filter) {
-  return fs
-    .readdirSync(path.join(root, from))
-    .filter(filter)
-    .sort()
-    .map((file) => {
+/** The release files in `dir` copied from the repository, by name: `schemas/*.schema.json`, its own and the base's, and `install/*`. */
+function copyAssets(dir, folders, filter) {
+  return folders
+    .flatMap((from) => fs.readdirSync(path.join(root, from)).filter(filter).map((file) => ({ file, from })))
+    .sort((a, b) => (a.file < b.file ? -1 : 1))
+    .map(({ file, from }) => {
       fs.copyFileSync(path.join(root, from, file), path.join(dir, file))
       return { file, size: fs.statSync(path.join(dir, file)).size, sha256: sha256(path.join(dir, file)) }
     })
@@ -177,8 +176,8 @@ export function writeRelease(dir, version) {
   const cli = cliArchives(dir, version).map(({ file, platform }) => ({ platform, ...described(file) }))
   strayArchives(dir, new Set([...found, ...cli].map(({ file }) => file)))
   const index = indexSnapshot(dir)
-  const schemas = copyAssets(dir, 'schemas', (file) => file.endsWith('.schema.json'))
-  const installers = copyAssets(dir, 'install', (file) => /^install\.(sh|ps1)$/.test(file))
+  const schemas = copyAssets(dir, ['schemas', 'base/schemas'], (file) => file.endsWith('.schema.json'))
+  const installers = copyAssets(dir, ['install'], (file) => /^install\.(sh|ps1)$/.test(file))
   const manifest = releaseManifest(version, found, schemas, { cli, index, installers })
   const manifestFile = `kition-sdk-${version}.json`
   fs.writeFileSync(path.join(dir, manifestFile), `${JSON.stringify(manifest, null, 2)}\n`)
@@ -191,7 +190,7 @@ export function writeRelease(dir, version) {
  * The GitHub Release's notes for the release manifest `m`, naming the npm packages of `scope` that
  * the release published: the command line `<scope>/cli` (and the installers it carries, which
  * download `<scope>/cli-<platform>`), the SDK `<scope>/sdk`, and the kit index of the scope's
- * layout (tools/kit-npm.mjs indexPackage).
+ * layout (base/tools/kit-npm.mjs indexPackage).
  */
 export function releaseNotes(m, { scope }) {
   const cli = `${scope}/cli`

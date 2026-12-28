@@ -48,32 +48,61 @@ importers:
         specifier: ^2.9.1
         version: 2.9.1
 
-  packages/base:
-    dependencies:
-      '@kition/tessera':
-        specifier: link:../../../kition-tessera/packages
-        version: link:../../../kition-tessera/packages
-      react:
-        specifier: '>=19'
-        version: 19.3.0
-      react-dom:
-        specifier: '>=19'
-        version: 19.3.0(react@19.3.0)
-
-  packages/embed:
+  base/packages/kdm:
     devDependencies:
-      '@kition/kdm':
-        specifier: workspace:*
-        version: link:../kdm
-      '@kition/kit-editor':
-        specifier: workspace:*
-        version: link:../kit-editor
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+
+  base/packages/kit-dev-host:
+    dependencies:
       '@kition/kit-host':
         specifier: workspace:*
         version: link:../kit-host
       '@kition/kit-ui-protocol':
         specifier: workspace:*
         version: link:../kit-ui-protocol
+
+  base/packages/kit-editor:
+    dependencies:
+      '@kition/kdm':
+        specifier: workspace:*
+        version: link:../kdm
+      '@kition/kit-ui-protocol':
+        specifier: workspace:*
+        version: link:../kit-ui-protocol
+      '@kition/tessera':
+        specifier: link:../../../../kition-tessera/packages
+        version: link:../../../../kition-tessera/packages
+      react:
+        specifier: '>=19'
+        version: 19.3.1
+      react-dom:
+        specifier: '>=19'
+        version: 19.3.1(react@19.3.1)
+
+  base/packages/kit-host:
+    dependencies:
+      '@kition/kit-ui-protocol':
+        specifier: workspace:*
+        version: link:../kit-ui-protocol
+
+  base/packages/kit-ui-protocol: {}
+
+  packages/embed:
+    devDependencies:
+      '@kition/kdm':
+        specifier: workspace:*
+        version: link:../../base/packages/kdm
+      '@kition/kit-editor':
+        specifier: workspace:*
+        version: link:../../base/packages/kit-editor
+      '@kition/kit-host':
+        specifier: workspace:*
+        version: link:../../base/packages/kit-host
+      '@kition/kit-ui-protocol':
+        specifier: workspace:*
+        version: link:../../base/packages/kit-ui-protocol
       '@kition/sync':
         specifier: workspace:*
         version: link:../sync
@@ -91,7 +120,7 @@ importers:
     dependencies:
       '@kition/kdm':
         specifier: workspace:*
-        version: link:../kdm
+        version: link:../../base/packages/kdm
       '@kition/script':
         specifier: workspace:*
         version: link:../script
@@ -100,51 +129,10 @@ importers:
     dependencies:
       '@kition/kit-host':
         specifier: workspace:*
-        version: link:../kit-host
+        version: link:../../base/packages/kit-host
       '@kition/kit-ui-protocol':
         specifier: workspace:*
-        version: link:../kit-ui-protocol
-
-  packages/kdm:
-    devDependencies:
-      '@types/node':
-        specifier: ^22.20.5
-        version: 22.20.5
-
-  packages/kit-dev-host:
-    dependencies:
-      '@kition/kit-host':
-        specifier: workspace:*
-        version: link:../kit-host
-      '@kition/kit-ui-protocol':
-        specifier: workspace:*
-        version: link:../kit-ui-protocol
-
-  packages/kit-editor:
-    dependencies:
-      '@kition/kdm':
-        specifier: workspace:*
-        version: link:../kdm
-      '@kition/kit-ui-protocol':
-        specifier: workspace:*
-        version: link:../kit-ui-protocol
-      '@kition/tessera':
-        specifier: link:../../../kition-tessera/packages
-        version: link:../../../kition-tessera/packages
-      react:
-        specifier: '>=19'
-        version: 19.3.0
-      react-dom:
-        specifier: '>=19'
-        version: 19.3.0(react@19.3.0)
-
-  packages/kit-host:
-    dependencies:
-      '@kition/kit-ui-protocol':
-        specifier: workspace:*
-        version: link:../kit-ui-protocol
-
-  packages/kit-ui-protocol: {}
+        version: link:../../base/packages/kit-ui-protocol
 
   packages/kition: {}
 
@@ -152,7 +140,7 @@ importers:
     dependencies:
       '@kition/kdm':
         specifier: workspace:*
-        version: link:../kdm
+        version: link:../../base/packages/kdm
       '@kition/sync':
         specifier: workspace:*
         version: link:../sync
@@ -173,7 +161,7 @@ importers:
     dependencies:
       '@kition/kit-ui-protocol':
         specifier: workspace:*
-        version: link:../kit-ui-protocol
+        version: link:../../base/packages/kit-ui-protocol
 
 packages:
 

@@ -6,7 +6,7 @@ layer: gate
 source: { kind: issue, from: Open-source license audit of the npm packages, license: owned }
 input: []
 steps:
-  - exec: { cmd: [node, tools/pack-public-packages.mjs, embed, script, kit-editor] }
+  - exec: { cmd: [node, base/tools/pack-public-packages.mjs, embed, script, kit-editor] }
 expected:
   - { actual: exit, compare: exit, value: 0 }
 since: "2026-11-16"

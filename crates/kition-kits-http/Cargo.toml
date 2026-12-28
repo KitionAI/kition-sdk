@@ -14,12 +14,12 @@ workspace = true
 # Third-party versions as Kition's runtime resolves them (its Cargo.lock), so the crate syncs back
 # unchanged.
 [dependencies]
-kition-document-store = { path = "../kition-document-store" }
+kition-document-store = { path = "../../base/crates/kition-document-store" }
 kition-http-guard = { path = "../kition-http-guard" }
-kition-kits = { path = "../kition-kits" }
-kition-kit-host = { path = "../kition-kit-host" }
-kition-kit-process-protocol = { path = "../kition-kit-process-protocol" }
-kition-resources = { path = "../kition-resources" }
+kition-kits = { path = "../../base/crates/kition-kits" }
+kition-kit-host = { path = "../../base/crates/kition-kit-host" }
+kition-kit-process-protocol = { path = "../../base/crates/kition-kit-process-protocol" }
+kition-resources = { path = "../../base/crates/kition-resources" }
 
 axum = "0.8"
 http = "1"
@@ -33,8 +33,8 @@ tokio-stream = "0.1"
 tokio-util = { version = "0.7", features = ["io"] }
 
 [dev-dependencies]
-kition-kit-mock = { path = "../kition-kit-mock" }
-kition-kits = { path = "../kition-kits", features = ["test-kits"] }
+kition-kit-mock = { path = "../../base/crates/kition-kit-mock" }
+kition-kits = { path = "../../base/crates/kition-kits", features = ["test-kits"] }
 
 http-body-util = "0.1"
 tempfile = "3"

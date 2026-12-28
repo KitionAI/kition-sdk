@@ -2,7 +2,7 @@
 layer: guide
 summary: The kits' native executables with no page: installing them, the ways to drive them, the rules a host keeps, how executables are found, drafts.
 read-when: You open, edit, render or save documents on a server or in a script with no editor, and must choose between kition serve, a Node script and kition mcp.
-deeper: hosts.md, script.md, ../platform/reference/kit-process-protocol.md
+deeper: hosts.md, script.md
 ---
 
 # Headless: kits without a page
@@ -22,7 +22,7 @@ kition serve --workspace <folder>   # the installed kits, for your host
 They can also be built from each kit's repository (`cargo build --release -p kition-<kit>`) and
 added to the store with `kition kit add <path>`.
 
-They speak the [Kit Process Protocol](../platform/reference/kit-process-protocol.md), version 1, on the
+They speak the [Kit Process Protocol](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/kit-process-protocol.md), version 1, on the
 `headless` surface (a private socket or named pipe, a fresh token per launch): the kit never sees
 a path, and reads and writes files only through its host, by handle. You rarely drive that
 yourself:
@@ -38,7 +38,7 @@ yourself:
 - **As your own host**: a host that keeps files elsewhere than a folder speaks the protocol to each
   kit and serves its `storage.*` ([hosts.md](hosts.md#hosts-that-serve-files-themselves)).
 
-Rules a host keeps ([host contract](../platform/kits/host.md), [engine contract](../platform/kits/engine.md)):
+Rules a host keeps ([host contract](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/host.md), [engine contract](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/engine.md)):
 
 - Files are confined to the workspace: nothing outside it, nothing hidden, no link out of it.
 - A kit writes a file only when asked to save, and a save commits only while the file is the
@@ -64,5 +64,5 @@ executable opens KDM states (`model.open`) keeps a KDM state fork there, whose
 comparison lists the objects the draft created, changed, and deleted; the others keep a copy of
 the file.
 
-Kition kit platform: [engine contract](../platform/kits/engine.md), [host contract](../platform/kits/host.md),
-[agent tools](../platform/sets/agent.md) (the headless Kit Process Protocol).
+Kition kit platform: [engine contract](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/engine.md), [host contract](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/host.md),
+[agent tools](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/agent.md) (the headless Kit Process Protocol).

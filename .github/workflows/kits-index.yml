@@ -5,7 +5,7 @@ name: kits-index
 # registry.npmmirror.com, or one the person names), as it downloads the kits.
 #
 # Each kit repository's Package workflow (KitionAI/kition .github/workflows/kit-package.yml)
-# publishes every kit version as npm packages, @kition/<kit>-<platform> and @kition/<kit>, whose package.json carries a `kition` field (tools/kit-npm.mjs);
+# publishes every kit version as npm packages, @kition/<kit>-<platform> and @kition/<kit>, whose package.json carries a `kition` field (base/tools/kit-npm.mjs);
 # tools/kits-index.mjs reads the registry's metadata of the packages of every kit KitionAI/kition's
 # kits/modules.json names (no tarball is downloaded) and writes the index (docs/sdk/distribution.md).
 # A version this repository's kits-withdrawn.json names (one published by mistake, which npm keeps)
@@ -26,7 +26,7 @@ name: kits-index
 #   shows that version with its bytes (its metadata, latest pointing at it, its tarball with the
 #   integrity the metadata gives): a name's first publish shows only npm's placeholder 0.0.0-stage
 #   for several minutes (12 to 24 for a 30 MB package). It asks every 30 seconds for at most 40
-#   minutes (tools/kit-npm-package.mjs visible) and fails after that, naming what npm still lacks.
+#   minutes (base/tools/kit-npm-package.mjs visible) and fails after that, naming what npm still lacks.
 # - publishes nothing when a kit whose newest version the published index does not have yet does not
 #   work with the @kition/cli and @kition/sdk that are on npm now (tools/check-released-sdk.mjs, on
 #   Linux): a kit is released without the SDK, so its new version meets the released ones. It runs in
@@ -37,7 +37,7 @@ name: kits-index
 # new kit version reaches the index when a maintainer runs it.
 #
 # The input `scope` (default @kition) is passed on as KITION_NPM_SCOPE: every scope names its
-# packages the same way (tools/kit-npm.mjs), the kits <scope>/<kit>-<platform> and <scope>/<kit>,
+# packages the same way (base/tools/kit-npm.mjs), the kits <scope>/<kit>-<platform> and <scope>/<kit>,
 # the index <scope>/kits. A scope other than @kition publishes with the secret NPM_TOKEN_STAGE
 # instead of NPM_TOKEN and asks npmmirror for no copy.
 on:
@@ -72,6 +72,8 @@ jobs:
       package: ${{ steps.package.outputs.name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Check out Kition, for its kits/modules.json
         uses: actions/checkout@v4
         with:
@@ -83,7 +85,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
-      # The index package of the scope, as tools/kit-npm.mjs names it (@kition/kits); a
+      # The index package of the scope, as base/tools/kit-npm.mjs names it (@kition/kits); a
       # malformed scope stops the run here.
       - name: The index package
         id: package
@@ -153,6 +155,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          submodules: true
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -184,6 +187,8 @@ jobs:
       PACKAGE: ${{ needs.gather.outputs.package }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
@@ -218,7 +223,7 @@ jobs:
           VERSION: ${{ steps.publish.outputs.version }}
         run: |
           set -euo pipefail
-          node tools/kit-npm-package.mjs visible --name "$PACKAGE" --version "$VERSION" --registry "$REGISTRY" --tag latest --minutes 40 | tee -a "$GITHUB_STEP_SUMMARY"
+          node base/tools/kit-npm-package.mjs visible --name "$PACKAGE" --version "$VERSION" --registry "$REGISTRY" --tag latest --minutes 40 | tee -a "$GITHUB_STEP_SUMMARY"
           # npmmirror copies npmjs.org on its own schedule; ask it now, so kition there sees the
           # new index sooner. A refusal is only a warning: kition falls back to npmjs.org. Not for
           # another scope than @kition (a rehearsal).

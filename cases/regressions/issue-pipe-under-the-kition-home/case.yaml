@@ -10,7 +10,6 @@ dimension: robustness
 source: { kind: issue, from: "review of the SDK batch of problems-close-1226", license: owned }
 input: []
 steps:
-  - cargo-test: { package: kition-resources, filter: sound::tests::a_plain_file_is_read_through_a_link_and_a_pipe_never }
   - cargo-test: { package: kition-cli, test: pipe, filter: a_pipe_in_a_files_place_holds_up_nobody }
 expected:
   - { actual: "out:cargo-test", compare: exit, value: 0 }

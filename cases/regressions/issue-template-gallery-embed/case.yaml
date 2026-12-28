@@ -13,7 +13,6 @@ source: { kind: issue, from: KitTemplates 1.0 review (TPL-B6-fix2), license: own
 input: []
 steps:
   - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, "gallery"] }
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-host/src/index.test.ts, -t, "files/openDocument with bytes from the openDocument handler"] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 timeout_s: 120

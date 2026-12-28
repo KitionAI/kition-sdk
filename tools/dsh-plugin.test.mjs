@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import YAML from 'yaml'
 
-import { PUBLISHED_KITS } from './published-kits.mjs'
+import { PUBLISHED_KITS } from '../base/tools/published-kits.mjs'
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const plugin = path.join(root, 'plugins/deepseek-harness/kition-kits')
@@ -235,7 +235,7 @@ describe('the browser module', async () => {
 
   it('opens the extensions each published kit edits, from the kits’ manifests, HTML going to the HTML kit, and those a kit only views read-only', () => {
     const table = extensionTable()
-    const fixtures = path.join(root, 'crates/kition-kits/tests/fixtures/kits')
+    const fixtures = path.join(root, 'base/crates/kition-kits/tests/fixtures/kits')
     const edited = new Map()
     const viewed = new Map()
     for (const kit of PUBLISHED_KITS) {

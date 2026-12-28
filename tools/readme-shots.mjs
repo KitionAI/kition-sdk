@@ -7,7 +7,8 @@
 // of any suite or CI; re-run it by hand when the examples change:
 //
 //   pnpm install && pnpm --filter @kition/embed --filter @kition/script --filter @kition/extensions build
-//   cargo build -p kition-kits --bin kition-kits-mcp -p grid-kit-headless
+//   cargo build -p kition-kits --bin kition-kits-mcp
+//   (cd base && cargo build -p grid-kit-headless)
 //   cargo build -p kition-note                          # in a kition-note checkout (needs its fonts)
 //   KITION_KITS_DIR=<folder holding note-ui/> KITION_KIT_NOTE_BINARY=<kition-note> \
 //     node tools/readme-shots.mjs [name ...]
@@ -267,7 +268,7 @@ try {
     const workspace = scratch()
     mkdirSync(path.join(kits, 'grid'))
     copyFileSync(path.join(root, 'examples', 'grid-kit', 'kit.json'), path.join(kits, 'grid', 'kit.json'))
-    copyFileSync(need(path.join(root, 'target', 'debug', 'kit-grid'), 'cargo build -p grid-kit-headless'), path.join(kits, 'grid', 'kit-grid'))
+    copyFileSync(need(path.join(root, 'base', 'target', 'debug', 'kit-grid'), '(cd base && cargo build -p grid-kit-headless)'), path.join(kits, 'grid', 'kit-grid'))
     copyFileSync(path.join(root, 'examples', 'grid-kit', 'fixture.grid'), path.join(workspace, 'fixture.grid'))
     const { server, lines, call } = await session(['--workspace', workspace, '--kits-dir', kits])
     const preview = (answer) => answer.content.find((item) => item.type === 'image')?.data

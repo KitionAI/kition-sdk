@@ -16,10 +16,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [cargo, build, -q, -p, kition-kit-mock]
-  - exec:
-      cmd: [cargo, test, -q, -p, kition-kits, --test, draft_compare]
-  - cargo-test: { package: kition-kits, filter: review_omits_oversized_addresses_and_bounds_created_members }
+      cmd: [cargo, build, -q, --manifest-path, base/Cargo.toml, -p, kition-kit-mock]
   - exec:
       cmd: [pnpm, exec, vitest, run, packages/script/test/draft-objects.test.ts]
 expected:

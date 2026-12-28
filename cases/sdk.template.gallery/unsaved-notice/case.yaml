@@ -13,9 +13,6 @@ layer: gate
 source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B7-fix), license: owned }
 input: []
 steps:
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useTemplates.test.tsx, -t, in the editor of a document the host marks unsaved] }
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useTemplates.test.tsx, -t, "forked and instantiated; the new document"] }
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/hostTemplate.test.ts, -t, marks the document it opens unsaved] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed111.test.ts, -t, new document unsaved] }
 expected:
   - { actual: exit, compare: exit, value: 0 }

@@ -53,10 +53,13 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { integrityOf } from './kit-npm.mjs'
-import { SDK, TESSERA } from './sdk-package.mjs'
+import { integrityOf } from '../base/tools/kit-npm.mjs'
+import { TESSERA } from '../base/tools/sdk-package.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+/** The package of the SDK's TypeScript libraries (packages/sdk). */
+const SDK = '@kition/sdk'
 
 /** The launcher package (packages/kition), and the platforms it carries kition for. */
 export const CLI = '@kition/cli'

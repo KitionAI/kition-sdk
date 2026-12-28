@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { KIT_NAMES } from './kit-naming.mjs'
-import { PUBLISHED_KITS } from './published-kits.mjs'
+import { KIT_NAMES } from '../base/tools/kit-naming.mjs'
+import { PUBLISHED_KITS } from '../base/tools/published-kits.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const sdk = JSON.parse(fs.readFileSync(path.join(root, 'sdk.json'), 'utf8'))
@@ -22,6 +22,11 @@ describe('sdk.json, the bundle surface', () => {
     expect(section).toContain(`The kits in SDK ${sdk.version} (its \`sdk.json\`)`)
     const listed = [...section.matchAll(/^\| `kit\.([a-z]+)` \|/gm)].map((match) => match[1])
     expect(listed.sort()).toEqual([...sdk.kits].sort())
+  })
+  it('has the platforms every kit is built for: the command line’s own copy of the list (packages/kition/src/platforms.json) is the base’s', () => {
+    const { $comment: _own, ...own } = JSON.parse(read('packages/kition/src/platforms.json'))
+    const { $comment: _base, ...base } = JSON.parse(read('base/tools/platforms.json'))
+    expect(own).toEqual(base)
   })
   it('is the version the SDK guide states', () => {
     expect(read('docs/sdk/README.md')).toContain(`Version **${sdk.version}** (\`sdk.json\``)

@@ -10,7 +10,7 @@ layer: gate
 source: { kind: synthetic, from: tools/docs-cli-commands.test.mjs, license: owned }
 input: []
 steps:
-  - exec: { cmd: [pnpm, exec, vitest, run, tools/docs-cli-commands.test.mjs, tools/kit-npm.test.mjs] }
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/docs-cli-commands.test.mjs] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 since: "2026-12-26"

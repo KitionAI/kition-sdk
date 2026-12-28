@@ -13,7 +13,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "node ../../tools/build-package.mjs",
+    "build": "node ../../base/tools/build-package.mjs",
     "prepack": "pnpm run build"
   },
   "dependencies": {

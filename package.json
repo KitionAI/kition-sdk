@@ -13,11 +13,10 @@
     }
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p examples/embed-app/tsconfig.json && tsc --noEmit -p examples/viewer-chat/tsconfig.json && tsc --noEmit -p examples/gateway-page/tsconfig.json && tsc --noEmit -p plugins/deepseek-harness/kition-kits/tsconfig.json && tsc --noEmit -p plugins/deepseek-harness/kition-kits/test/tsconfig.json && tsc --noEmit -p cases/regressions/issue-consumer-schema-spread/tsconfig.json && tsc --noEmit -p cases/regressions/issue-consumer-schema-spread/tsconfig.json --strict false",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p examples/embed-app/tsconfig.json && tsc --noEmit -p examples/viewer-chat/tsconfig.json && tsc --noEmit -p examples/gateway-page/tsconfig.json && tsc --noEmit -p plugins/deepseek-harness/kition-kits/tsconfig.json && tsc --noEmit -p plugins/deepseek-harness/kition-kits/test/tsconfig.json",
     "test": "vitest run",
-    "test:editor:keys": "node packages/kit-editor/browser/keys.mjs all 12",
     "test:editor:plan": "node packages/sdk/browser/slide-plan.mjs",
-    "test:editor:session": "node packages/kit-editor/browser/session.mjs all && pnpm test:embed:display && pnpm --filter @kition/sdk build && pnpm test:editor:plan",
+    "test:editor:session": "node base/packages/kit-editor/browser/session.mjs all && pnpm test:embed:display && pnpm --filter @kition/sdk build && pnpm test:editor:plan",
     "test:embed:display": "node packages/embed/browser/viewer-display.mjs all",
     "example:embed": "pnpm --filter @kition/embed --filter @kition/script build && node examples/embed-app/serve.mjs",
     "example:viewer": "pnpm --filter @kition/embed --filter @kition/script build && node examples/viewer-chat/serve.mjs",
@@ -33,8 +32,7 @@
     "test:dsh:e2e": "cargo build -p kition-cli && playwright test -c plugins/deepseek-harness/kition-kits/test/playwright.config.ts --project web",
     "test:dsh:desktop": "cargo build -p kition-cli && playwright test -c plugins/deepseek-harness/kition-kits/test/playwright.config.ts --project desktop",
     "sdk:bundle": "node tools/sdk-bundle.mjs",
-    "vocabulary:check": "node tools/vocabulary.mjs --check",
-    "docs:check": "node tools/check-docs.mjs --check"
+    "docs:check": "node base/tools/check-docs.mjs --root . --check"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.3.0",

@@ -9,7 +9,7 @@
 // specification checkout), with a manifest and SHA-256 sums. Every relative link in the bundle's
 // documents must resolve inside the bundle, and every kit executable must answer `kit.initialize`
 // with the SDK's Kit Process Protocol and its package's kit id and version
-// (tools/kit-handshake.mjs), or no bundle is made. It publishes nothing.
+// (base/tools/kit-handshake.mjs), or no bundle is made. It publishes nothing.
 //
 //   node tools/sdk-bundle.mjs [--out <dir>] [--lock <kits.lock.json>] [--kits slide,sheet]
 //                             [--kit-assets <dir>] [--standard <dir>] [--no-kits] [--no-build]
@@ -17,7 +17,7 @@
 //
 // --out          the bundle folder (default $HOME/.cache/kition-sdk-bundle/kition-sdk-<version>[-<platform>])
 // --lock         Kition's kit lock (default KITION_KITS_LOCK, else ../kition/kits/kits.lock.json):
-//                an npm pin of each kit (tools/kit-lock.mjs)
+//                an npm pin of each kit (base/tools/kit-lock.mjs)
 // --kits         which kits (default sdk.json `kits`)
 // --kit-assets   a folder holding the pinned kit packages already (kition-<kit>-<version>.tgz);
 //                else they are downloaded from the npm registries (KITION_NPM_REGISTRY, npm's
@@ -42,12 +42,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { brokenLinks, shippedFiles } from './bundle-docs.mjs'
+import { brokenLinks, shipFiles } from './bundle-docs.mjs'
 import { KIT_PACKAGES } from './kit-executables.mjs'
-import { handshake, readHandshakes, sdkProtocol } from './kit-handshake.mjs'
-import { lockPins } from './kit-lock.mjs'
-import { fetchPackage, integrityOf, registries as npmRegistries } from './kit-npm.mjs'
-import { LOCK_FILE, fetchResources } from './resources.mjs'
+import { handshake, readHandshakes, sdkProtocol } from '../base/tools/kit-handshake.mjs'
+import { lockPins } from '../base/tools/kit-lock.mjs'
+import { fetchPackage, integrityOf, registries as npmRegistries } from '../base/tools/kit-npm.mjs'
+import { LOCK_FILE, fetchResources } from '../base/tools/resources.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const sdk = JSON.parse(fs.readFileSync(path.join(root, 'sdk.json'), 'utf8'))
@@ -169,8 +169,8 @@ function packPackage(name, packageDir, npmDir, scratch) {
 const packageFile = (pin) => `${pin.editor.package.replace(/^@/, '').replace('/', '-')}-${pin.version}.tgz`
 
 /**
- * The pinned kit's editor package (tools/kit-lock.mjs `lockPin`: `@kition/<kit>` at its
- * version), from the npm registries (tools/kit-npm.mjs `registries`), or from `kitAssets` when
+ * The pinned kit's editor package (base/tools/kit-lock.mjs `lockPin`: `@kition/<kit>` at its
+ * version), from the npm registries (base/tools/kit-npm.mjs `registries`), or from `kitAssets` when
  * given; its integrity and size must be the lock's.
  */
 async function fetchKit(pin, kitsDir, kitAssets) {
@@ -194,7 +194,7 @@ function readNpmrc() {
   }
 }
 
-/** The documents, schemas and examples (`shippedFiles`), and the KHP in `docs/khp/spec/`. */
+/** The documents, schemas and examples (`shipFiles`), and the KHP in `docs/khp/spec/`. */
 function copyDocs(bundle, standardDir) {
   const copied = []
   const copy = (from, to) => {
@@ -202,7 +202,7 @@ function copyDocs(bundle, standardDir) {
     fs.copyFileSync(from, to)
     copied.push(to)
   }
-  for (const file of shippedFiles(root)) copy(path.join(root, file), path.join(bundle, file))
+  copied.push(...shipFiles(root, bundle))
   const spec = path.join(standardDir, 'spec')
   if (!fs.existsSync(path.join(spec, 'index.md'))) throw new Error(`no KHP at ${standardDir}: set --standard or KIT_STANDARD_DIR`)
   // As the KHP repository lays it out, so its links (to `../CHANGES.md`) hold.

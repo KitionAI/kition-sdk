@@ -18,7 +18,7 @@ for whiteboards; Doc, for word-processing documents (`.docx`); Sheet, for spread
 presentations; PDF; HTML, for `.html` pages; Photo, for layered images; Vector, for vector
 drawings; Layout, for page layouts; Design, for interface designs; Film, for video projects;
 Motion, for motion graphics; CAD, for `.dxf` drawings; and Scene, for 3D scenes
-(`published-kits.json`). The [platform documentation](../platform/index.md) describes the
+(`published-kits.json`). The [platform documentation](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/index.md) describes the
 contracts behind this guide.
 
 ## Two programmable interfaces
@@ -60,13 +60,13 @@ host.
 `kition kit install` is `docker pull`, and `kition mcp|serve|gateway` is `docker run` on a
 workspace folder ([cli.md](cli.md)).
 
-Platform documents, by capability: [embed](../platform/sets/embed.md),
-[Kit UI protocol](../platform/reference/ui-protocol.md) and [kit editors](../platform/kits/ui.md);
-[object model](../platform/sets/object-model.md) and [Kit Data Model](../platform/sets/model.md);
-[engine contract](../platform/kits/engine.md), [host contract](../platform/kits/host.md) and
-[Kit Process Protocol](../platform/reference/kit-process-protocol.md);
-[agent tools](../platform/sets/agent.md); [co-editing](../platform/sets/collab.md) and the
-[sync protocol](../platform/reference/sync-protocol.md).
+Platform documents, by capability: [embed](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/embed.md),
+[Kit UI protocol](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/ui-protocol.md) and [kit editors](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/ui.md);
+[object model](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/object-model.md) and [Kit Data Model](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/model.md);
+[engine contract](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/engine.md), [host contract](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/host.md) and
+[Kit Process Protocol](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/kit-process-protocol.md);
+[agent tools](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/agent.md); [co-editing](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/collab.md) and the
+[sync protocol](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/sync-protocol.md).
 
 Also: [env.md](env.md) (any kit as a training and evaluation environment: generated editing
 tasks, rewards, verified traces; `kit-env`); [process-control.md](process-control.md) (time and

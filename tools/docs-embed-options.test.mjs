@@ -19,7 +19,7 @@ function members(file, name) {
 
 /** Every page of the repository a person reads: the READMEs, docs/ and the templates. */
 function pages() {
-  const found = ['README.md', ...fs.readdirSync(path.join(root, 'packages')).map((name) => `packages/${name}/README.md`)].filter((file) => fs.existsSync(path.join(root, file)))
+  const found = ['README.md', ...['packages', 'base/packages'].flatMap((packages) => fs.readdirSync(path.join(root, packages)).map((name) => `${packages}/${name}/README.md`))].filter((file) => fs.existsSync(path.join(root, file)))
   const walk = (folder) => {
     for (const entry of fs.readdirSync(path.join(root, folder), { withFileTypes: true })) {
       const at = `${folder}/${entry.name}`
@@ -28,7 +28,8 @@ function pages() {
     }
   }
   walk('docs')
-  walk('templates')
+  walk('base/docs')
+  walk('base/templates')
   return found
 }
 

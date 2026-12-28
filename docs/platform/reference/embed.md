@@ -2,7 +2,6 @@
 layer: reference
 summary: The embed package in full: quick start, every option, storage provider member, editor member and event, hosting kit packages, security model, limits.
 read-when: You embed a kit editor in a web page with the embed package, or change that package's API.
-deeper: ../sets/embed.md, ui-protocol.md
 ---
 
 # Embedding kit editors (`@kition/sdk/embed`)
@@ -10,8 +9,8 @@ deeper: ../sets/embed.md, ui-protocol.md
 | | |
 | --- | --- |
 | Package | `@kition/sdk/embed` 0.2.2026122801, in the Kition SDK 0.2.2026122801 ([getting the SDK](../getting-the-sdk.md)) |
-| Capability set | [`KitEmbed 1.3`](../sets/embed.md), with EM25's opening (1.5), EM28 (1.6), EM29 and EM30 (1.7), EM31 (1.8), EM32 (1.9), and EM34 (1.10); every member a minor version added is optional, so an older page works unchanged |
-| Protocols | [Kit UI protocol](ui-protocol.md) `kition-kit-ui/1` to the kit |
+| Capability set | [`KitEmbed 1.3`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/embed.md), with EM25's opening (1.5), EM28 (1.6), EM29 and EM30 (1.7), EM31 (1.8), EM32 (1.9), and EM34 (1.10); every member a minor version added is optional, so an older page works unchanged |
+| Protocols | [Kit UI protocol](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/ui-protocol.md) `kition-kit-ui/1` to the kit |
 | License | Apache-2.0 |
 
 `@kition/sdk/embed` puts a kit's editor (Slide, Sheet, and every other kit with
@@ -153,13 +152,13 @@ the kit shows the document. `mount` itself rejects when the kit URL is not
   opens; `mount` rejects when there is neither.
 - **`EmbedTheme`** `{ colorScheme: 'light' | 'dark', tokens?, brand? }`:
   `tokens` are the `--kit-*` custom properties to change ([UI protocol
-  section 4](ui-protocol.md)); every other token keeps its default for the
+  section 4](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/ui-protocol.md)); every other token keeps its default for the
   scheme. `brand` is the protocol's `'kit' | 'host'`.
 - **`EmbedPermissions`** `{ mode: 'edit' | 'comment' | 'view' }`: `view`
   opens the document read-only: the kit refuses edits on screen and offers no
   Save, and the embed refuses any write. `comment` (1.1) opens it read-only
   for its content too, while the person still writes comment threads (UI
-  protocol `document.comments.canComment`, [`KitModel 1.0`](../sets/model.md) rule M23); the kit
+  protocol `document.comments.canComment`, [`KitModel 1.0`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/model.md) rule M23); the kit
   runs only its comment commands, and nothing is saved.
 - **`EmbedUi`** (1.1) is the UI protocol's configuration (section 9) and
   two shorthands, sent with `ui/initialize` and, after
@@ -304,7 +303,7 @@ Every member is optional.
 With an identity (or in `comment` mode) the kit is told who comments
 (`document.comments`): `me` is `user().id`, `name` its name, `canComment`
 false only in `view` mode. What they may do with others' comments follows
-from the mode by one rule ([`KitCommon`](../sets/common.md) CM-C12): in
+from the mode by one rule ([`KitCommon`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/common.md) CM-C12): in
 `edit` mode they delete any comment, in `comment` mode only their own.
 
 ### `EmbedEditor`
@@ -316,7 +315,7 @@ from the mode by one rule ([`KitCommon`](../sets/common.md) CM-C12): in
 | `on(event, listener): () => void` | Listens to an event (below); returns a function that stops listening |
 | `setTheme(theme: EmbedTheme): void` | Changes the theme; a change made while the kit opens is sent once it has |
 | `setLocale(locale: string): void` | Changes the language, likewise |
-| `modelPort(): EmbedModelPort` | The document for the object model: `openDocument(editor)` of `@kition/sdk/script` calls it ([object-model.md](object-model.md)). Needs a kit that answers the object model (capability `model`), as the Kition kits do; no option turns it on |
+| `modelPort(): EmbedModelPort` | The document for the object model: `openDocument(editor)` of `@kition/sdk/script` calls it ([object-model.md](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/object-model.md)). Needs a kit that answers the object model (capability `model`), as the Kition kits do; no option turns it on |
 | `document<Root>(kit, { origin? }?): Promise<ModelDocument<Root>>` | (1.1) `@kition/sdk/script`'s `openDocument` over `modelPort()` in one call, the object model bundled in this package (loaded on the first call). `kit` is the kit's typings (`noteKit` from `@kition/sdk/script/kits/note`, whose types give `Root`); typings of another kit are refused. Needs a kit that answers the object model, as `modelPort` does |
 | `configure(ui: EmbedUi): void` | (1.1) Replaces the `ui` option |
 | `mode: 'edit' \| 'comment' \| 'view'` | (1.1) What the person may do now: the stricter of the `permissions` option and `identity.permissions` |
@@ -405,9 +404,9 @@ as `error` events after.
 
 ### Drafts and agents (`KitEmbed 1.3`)
 
-Types used below: `KitDiagnostic` is a diagnostic of [A21](../sets/agent.md#5-verify)
+Types used below: `KitDiagnostic` is a diagnostic of [A21](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/agent.md#5-verify)
 (`{ code, severity, target, message, fix? }`); a draft comparison's `summary`
-counts the objects of [A13](../sets/agent.md#6-recover) (`created`, `changed`, `deleted`,
+counts the objects of [A13](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/agent.md#6-recover) (`created`, `changed`, `deleted`,
 `texts`); `JsonRpcMessage` is one JSON-RPC 2.0 message of MCP; `AgentTool` is
 an MCP tool definition (`name`, `description`, `inputSchema`).
 
@@ -448,7 +447,7 @@ createAgentRelay(): {                                               // @kition/s
 
 An agent port's tools are those of `kition-kits-mcp`, for the open document only, with the same
 arguments, results (`content`, `structuredContent`, `isError`, image previews), and error codes
-([`KitAgent 1.4`](../sets/agent.md) section 1); the prefix is the kit id without `kit.`.
+([`KitAgent 1.4`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/agent.md) section 1); the prefix is the kit id without `kit.`.
 
 ## 3. Hosting kit packages
 
@@ -488,7 +487,7 @@ whose text it must measure to open it is not opened.
 
 The two files of `agent/` are the kit repository's own, unchanged; a kit
 without them ships none, and a kit at Agent-ready or above MUST ship
-`agent/checks.json` ([manifest](../kits/manifest.md) K17, which describes them).
+`agent/checks.json` ([manifest](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/manifest.md) K17, which describes them).
 
 Serve the exported folder as it is under one base URL on **an origin of its
 own**, not the page's, and pass the URL of the kit's folder (for example

@@ -10,7 +10,7 @@ dimension: data-safety
 source: { kind: issue, from: sdk-v1, license: owned }
 input: []
 steps:
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/agent.test.ts, packages/kit-editor/src/engine/kitEngine.readOnly.test.ts] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/agent.test.ts] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 since: "2026-12-02"

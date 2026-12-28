@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 
 // The shipped package's modules (tools/sdk-bundle.mjs), one per export. Declarations:
-// tools/package-types.mjs.
+// base/tools/package-types.mjs.
 const entry = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 export default defineConfig({
   build: {

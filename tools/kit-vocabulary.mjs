@@ -15,7 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { PUBLISHED_KITS } from './published-kits.mjs'
+import { PUBLISHED_KITS } from '../base/tools/published-kits.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const DEFAULT_DIR = path.resolve(here, '../packages/script/kits')

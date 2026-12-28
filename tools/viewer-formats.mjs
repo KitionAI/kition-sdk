@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The table of files the viewer opens in docs/sdk/viewer.md, from the published kits' manifests
-// (published-kits.json, and each kit's kit.json as crates/kition-kits/tests/fixtures/kits/<kit>.json
+// (the base's published-kits.json, and each kit's kit.json as its crates/kition-kits/tests/fixtures/kits/<kit>.json
 // holds it): each kit's extensions it edits and the ones it only views.
 //   node tools/viewer-formats.mjs           writes the table between the viewer-formats markers
 //   node tools/viewer-formats.mjs --check   exits 1 when the page's table is not the generated one
@@ -16,7 +16,7 @@ const END = '<!-- viewer-formats:end -->'
 /** The kits tested end to end in the viewer (examples/viewer-chat), first in the table. */
 const TESTED = ['doc', 'sheet', 'slide', 'pdf', 'note']
 
-export function viewerFormatsTable(base = root) {
+export function viewerFormatsTable(base = path.join(root, 'base')) {
   const kits = JSON.parse(fs.readFileSync(path.join(base, 'published-kits.json'), 'utf8'))
   const order = [...TESTED.filter((kit) => kits.includes(kit)), ...kits.filter((kit) => !TESTED.includes(kit))]
   const rows = order.map((kit) => {

@@ -9,7 +9,7 @@ dimension: security
 source: { kind: issue, from: sdk-v2, license: owned }
 input: []
 steps:
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor, packages/kit-ui-protocol, packages/kit-host, packages/embed] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed] }
 expected:
   - { actual: out:exit, compare: exit, value: 0 }
 since: "2026-12-02"

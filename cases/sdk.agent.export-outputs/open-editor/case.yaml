@@ -12,10 +12,6 @@ dimension: ai
 source: { kind: synthetic, from: files the test kit makes, license: owned }
 input: []
 steps:
-  - exec: { cmd: [cargo, test, -q, -p, kition-kits, --test, export_outputs, open_editor_] }
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, -t, "answers as outputs"] }
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/engine/kitEngine.files.test.ts] }
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-host/src/index.test.ts, -t, "capability outputs"] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/gateway-page/test/page.test.ts, -t, "a file a run answered"] }
 expected:
   - { actual: out:exec, compare: exit, value: 0 }

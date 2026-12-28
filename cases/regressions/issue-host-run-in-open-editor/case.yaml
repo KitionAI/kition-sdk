@@ -8,9 +8,7 @@ dimension: ai
 source: { kind: issue, from: "an app that writes into open and closed files through the gateway", license: owned }
 input: []
 steps:
-  - cargo-test: { package: kition-kits, test: live_editor, filter: a_hosts_system_run_reaches_the_editor_as_the_app_it_names }
-  - cargo-test: { package: kition-kit, test: model, filter: a_step_in_the_published_form_runs_as_the_headless_kit_runs_it }
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, packages/kit-editor/src/engine/kitEngine.origin.test.ts, packages/kit-host/src/index.test.ts, packages/gateway-page/test/page.test.ts] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/gateway-page/test/page.test.ts] }
 expected:
   - { actual: out:exec, compare: exit, value: 0 }
 since: "2026-12-23"

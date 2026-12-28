@@ -2,7 +2,6 @@
 layer: guide
 summary: What a document keeps beside its file: the file id you give, its parts (KDM state, comments), one commit per version, unreadable data, workspaces.
 read-when: You implement storage.documentData for an embedded editor, or need where a document's KDM state, comments and drafts are kept and why.
-deeper: kdm.md#what-the-host-keeps-beside-the-file, comments.md#where-the-data-lives, ../platform/data-architecture.md
 ---
 
 # Document data: what a document keeps beside its file
@@ -353,7 +352,7 @@ document moves between them and an embedded editor without conversion:
   and drafts, which a repository's history should not publish by accident.
 
 A kit never sees these paths. An editor asks its host for the parts (`host/kdmStateRead`,
-`host/kdmStateWrite` in the [Kit UI protocol](../platform/reference/ui-protocol.md)). Headless,
+`host/kdmStateWrite` in the [Kit UI protocol](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/ui-protocol.md)). Headless,
 `kition` reads and writes them itself, around the kit's `model.reconcileComments`, its
 `comment.list` and `model.state`.
 

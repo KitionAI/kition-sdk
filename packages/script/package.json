@@ -31,7 +31,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "node ../../tools/build-package.mjs",
+    "build": "node ../../base/tools/build-package.mjs",
     "generate": "node scripts/generate-kit.mjs",
     "prepack": "pnpm run build"
   },

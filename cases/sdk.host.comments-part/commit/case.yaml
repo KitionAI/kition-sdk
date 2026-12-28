@@ -16,12 +16,7 @@ source:
   license: owned
 input: []
 steps:
-  - cargo-test: { package: kition-kdm, filter: "comments_part::" }
-  - cargo-test: { package: kition-kit, filter: "comments::tests::a_" }
-  - cargo-test: { package: kition-kit, filter: "comments::tests::the_list_gives_mentions" }
-  - cargo-test: { package: kition-document-store, filter: "entry::tests::" }
   - cargo-test: { package: kition-kits-http, test: page_routes, filter: the_comments_part_is_kept_with_the_kdm_state }
-  - exec: { cmd: [pnpm, exec, vitest, run, packages/kit-host/src/history.test.ts, -t, comments part] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/handlers.test.ts, -t, commits the comments part] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/mount.test.ts, -t, refuses storage.replica] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/gateway-page/test/page.test.ts, -t, comments part] }

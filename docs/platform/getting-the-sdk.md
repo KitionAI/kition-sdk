@@ -48,10 +48,10 @@ cp -R kits/resources public/kits/   # → public/kits/note-ui/ and public/kits/r
   URL as the embed's `kit.url` (`https://kits.example.com/note-ui/`).
 - **Headless executables** (`bin/<platform>/kition-<kit>`) and `kition-kits-mcp`
   run on your servers; give the executables to `kition-kits-mcp` as
-  [`KitAgent 1.4`](sets/agent.md) section 8.1 says. With `--sandbox`
+  [`KitAgent 1.4`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/agent.md) section 8.1 says. With `--sandbox`
   (`kition-kits-mcp` and `kition-kits serve`) each kit runs under the
   operating system's sandbox on macOS and Linux, with no file but its own
-  and no network ([host contract](kits/host.md) H14); it is off by default
+  and no network ([host contract](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/kits/host.md) H14); it is off by default
   for now and meant to become the default.
   Both programs also accept `--call-timeout-secs` (default 120), `--idle-timeout-secs`
   (default 600), and optional `--memory-limit-mib` (Linux/macOS; refused elsewhere).
@@ -65,7 +65,7 @@ cp -R kits/resources public/kits/   # → public/kits/note-ui/ and public/kits/r
 - The SDK has one version, recorded in `manifest.json` and in each package's
   `kitionSdk` field. Each npm package keeps its own semver inside it, and
   each kit package is the version the bundle pins.
-- The capability sets have their own versions ([index](index.md) section 3.2).
+- The capability sets have their own versions ([index](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/index.md) section 3.2).
   The SDK's minor version moves when a set gains members, its major version
   when one breaks.
 - Test for capability sets at run time (`supports('KitCollab 1.3')`), never
@@ -100,5 +100,5 @@ A bundle's `manifest.json` names the version of each kit it holds.
   `model`, `draft`, `draft-model`, and `check`.
 - Headless drafts beside a file (A27) compare object by object when the kit
   declares an object model; other kits compare summaries and renderings.
-- `published-kits.json` is the publication allowlist used by artifact sync tools.
+- `base/published-kits.json` is the publication allowlist used by artifact sync tools.
   Kits outside it are supplied separately by their authors.

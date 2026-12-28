@@ -10,7 +10,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, packages/kit-editor/src/useKitSession.test.tsx, packages/kit-editor/src/engine/kitEngine.origin.test.ts, packages/kit-editor/src/editor.test.tsx, packages/kit-host/src/index.test.ts, packages/embed/test/mount.test.ts, packages/embed/test/agent.test.ts]
+      cmd: [pnpm, exec, vitest, run, packages/embed/test/mount.test.ts, packages/embed/test/agent.test.ts]
 expected:
   - actual: out:exec
     compare: exit

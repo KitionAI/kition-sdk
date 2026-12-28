@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { PUBLISHED_KITS } from '../published-kits.mjs'
+import { PUBLISHED_KITS } from '../../base/tools/published-kits.mjs'
 import { parseCatalogue as vocabularyCommands } from '../kit-vocabulary.mjs'
 import { buildOutputs, parseCatalogue, readCatalogues, syncOutputs } from './build.mjs'
 

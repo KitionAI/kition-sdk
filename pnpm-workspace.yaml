@@ -1,2 +1,5 @@
 packages:
   - packages/*
+  # The libraries of Kition Base that @kition/sdk carries too; its own package, base/packages/base, is not of this workspace.
+  - base/packages/*
+  - "!base/packages/base"

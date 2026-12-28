@@ -7,7 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import YAML from 'yaml'
-import { integrityOf } from './kit-npm.mjs'
+import { integrityOf } from '../base/tools/kit-npm.mjs'
 import { CLI_PLATFORMS, checkPlatforms, checkScope, checkTarget, checkVersion, checkVersionSources, inCaretRange, installerProblems, installerScope, installerWithScope, parseTessera, pluginTextWithScope, publishOrder, RELEASE_TESSERA_RANGE, releaseManifest, releasePackage, releaseTarget, stageCliManifest, stageManifest, stagePackage, stagePluginManifest, VERSION_SOURCES, versionSources } from './stage-package.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -30,7 +30,7 @@ const packed = () => ({
   type: 'module',
   files: ['dist'],
   // A script that fails: the copy is packed without running it.
-  scripts: { build: 'node ../../tools/build-sdk.mjs', prepack: 'exit 1' },
+  scripts: { build: 'node ../../base/tools/build-sdk.mjs', prepack: 'exit 1' },
   peerDependencies: { '@kition/tessera': '^0.2.0', react: '>=19', 'react-dom': '>=19' },
   peerDependenciesMeta: { '@kition/tessera': { optional: true }, react: { optional: true }, 'react-dom': { optional: true } },
   exports: { './embed': { types: './dist/embed.d.ts', import: './dist/embed.js' } },
@@ -542,14 +542,14 @@ describe('release.yml: the one path of a rehearsal and of the real release', () 
     }
     ordered(runs(workflow.jobs.sdk), [
       'npm install --ignore-scripts --no-audit --no-fund --no-package-lock "@kition/tessera@npm:$TESSERA"',
-      'node tools/build-sdk.mjs',
-      'node tools/pack-public-packages.mjs sdk',
-      'node tools/smoke-sdk-package.mjs --tessera "$TESSERA_DIR"',
-      'node tools/smoke-sdk-worker.mjs --tessera "$TESSERA_DIR" --build-only',
+      'node base/tools/build-sdk.mjs',
+      'node base/tools/pack-public-packages.mjs sdk',
+      'node base/tools/smoke-sdk-package.mjs --tessera "$TESSERA_DIR"',
+      'node base/tools/smoke-sdk-worker.mjs --tessera "$TESSERA_DIR" --build-only',
       'node tools/stage-package.mjs release --target ../release-work/target.json --from target/npm-pack/sdk.tgz',
     ])
     ordered(runs(workflow.jobs.launcher), [
-      'node tools/pack-public-packages.mjs kition',
+      'node base/tools/pack-public-packages.mjs kition',
       'node tools/stage-package.mjs release --target ../release-work/target.json --from target/npm-pack/kition.tgz',
       'npm pack ./plugins/deepseek-harness/kition-kits --ignore-scripts --pack-destination target/npm-pack',
       'node tools/stage-package.mjs release --target ../release-work/target.json --from target/npm-pack/dsh-kits.tgz',
@@ -587,7 +587,7 @@ describe('release.yml: the one path of a rehearsal and of the real release', () 
       'node tools/kit-executables.mjs',
       'cp "../kition-$kit/target/$TARGET/release/kition-$kit$exe" "$out/"',
       'node "$GITHUB_WORKSPACE/tools/glibc-floor.mjs" --max "$GLIBC" kition kition-kits kition-kits-mcp $kits',
-      'node tools/kit-handshake.mjs --record "$out"',
+      'node base/tools/kit-handshake.mjs --record "$out"',
       'kition kit add "$smoke/kits/$kit"',
     ])
     // published needs the lock: the target job refuses it without kition_commit.
@@ -611,18 +611,18 @@ describe('release.yml: the one path of a rehearsal and of the real release', () 
     expect(at('Wait until npm serves them')).toBeLessThan(at('Publish the GitHub Release'))
     ordered(runs(publish), [
       'node tools/stage-package.mjs order --target "$RUNNER_TEMP/target.json" --dir target/release',
-      'node tools/kit-npm-package.mjs state --tarball "$archive" --registry "$REGISTRY"',
+      'node base/tools/kit-npm-package.mjs state --tarball "$archive" --registry "$REGISTRY"',
       'node tools/sdk-release.mjs --notes "target/sdk-release/kition-sdk-$version.json" --scope "$SCOPE"',
       'gh release create "sdk-v$VERSION"',
       'npm publish "$archive" --access public --tag latest --provenance --ignore-scripts',
-      'node tools/kit-npm-package.mjs visible --name "$name" --version "$version" --registry "$REGISTRY" --tag latest --minutes "$left"',
+      'node base/tools/kit-npm-package.mjs visible --name "$name" --version "$version" --registry "$REGISTRY" --tag latest --minutes "$left"',
       'npm view "$name@$version" dist.integrity --registry "$REGISTRY" --prefer-online',
       'gh release edit "sdk-v$VERSION"',
     ])
     // Never npm view before publishing: npm's CDN would keep that 404 of a new name's metadata.
     const step = (name) => publish.steps.find((each) => each.name === name)
     for (const name of ['What npm has of them', 'Publish']) expect(step(name).run, name).not.toContain('npm view')
-    expect(step('Publish').run).toContain('node tools/kit-npm-package.mjs state --tarball "$archive" --registry "$REGISTRY"')
+    expect(step('Publish').run).toContain('node base/tools/kit-npm-package.mjs state --tarball "$archive" --registry "$REGISTRY"')
     expect(step('Publish').run).toContain('case "$name" in "$SCOPE"/*)')
     // A rehearsal: no tag, no GitHub Release, no attestation, no npmmirror request; its release files are an artifact.
     for (const name of ['The GitHub Release, as a draft', 'Publish the GitHub Release']) expect(step(name).if, name).toBe("needs.target.outputs.real == 'true' && needs.target.outputs.released != 'true' && inputs.dry_run != true")

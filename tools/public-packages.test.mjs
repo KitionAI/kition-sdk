@@ -1,24 +1,23 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { it as test } from 'vitest'
-import { FAMILY_BEGIN, generated } from './kition-family.mjs'
+import { FAMILY_BEGIN, generated } from '../base/tools/kition-family.mjs'
 
 const root = new URL('../', import.meta.url)
 const read = (file) => JSON.parse(readFileSync(new URL(file, root), 'utf8'))
 const sdk = read('sdk.json')
 
-// The packages for npm are @kition/cli (packages/kition), @kition/sdk (packages/sdk) and @kition/base
-// (packages/base); the libraries the two carry are private workspace packages, never published on their own.
-const PUBLISHED = ['kition', 'sdk', 'base']
-// @kition/base is released on its own (.github/workflows/release-base.yml), so its version is its own;
-// every other package moves with the SDK.
-const versionOf = (directory) => directory === 'base' ? read('packages/base/package.json').version : sdk.version
+// The packages for npm are @kition/cli (packages/kition) and @kition/sdk (packages/sdk); the libraries
+// @kition/sdk carries are private workspace packages, never published on their own. (@kition/base is
+// Kition Base's, with its own version and release.)
+const PUBLISHED = ['kition', 'sdk']
 const directories = readdirSync(new URL('packages/', root))
 
-test('only @kition/cli, @kition/sdk and @kition/base are for npm; every other package is private, and all but @kition/base are at the SDK version', () => {
+test('only @kition/cli and @kition/sdk are for npm; every other package is private, and all are at the SDK version', () => {
   for (const directory of directories) {
     const manifest = read(`packages/${directory}/package.json`)
-    assert.equal(manifest.version, versionOf(directory), directory)
+    assert.equal(manifest.version, sdk.version, directory)
     assert.match(manifest.version, /^\d+\.\d+\.\d+$/, directory)
     if (PUBLISHED.includes(directory)) assert.equal(manifest.private, undefined, directory)
     else {
@@ -34,7 +33,7 @@ for (const directory of PUBLISHED) {
     const manifest = read(`packages/${directory}/package.json`)
     assert.equal(manifest.private, undefined)
     assert.equal(manifest.license, 'Apache-2.0')
-    assert.equal(manifest.version, versionOf(directory))
+    assert.equal(manifest.version, sdk.version)
     assert.equal(manifest.publishConfig.access, 'public')
     assert.equal(manifest.repository.directory, `packages/${directory}`)
     assert.deepEqual(manifest.files, ['dist'])
@@ -68,9 +67,9 @@ for (const directory of PUBLISHED) {
   })
 }
 
-test('the packages\' READMEs and the org profile are as tools/kition-family.mjs generates them (node tools/kition-family.mjs)', () => {
-  for (const file of generated()) {
+test('the packages\' READMEs are as base/tools/kition-family.mjs generates them (node base/tools/kition-family.mjs --repo .)', () => {
+  for (const file of generated(fileURLToPath(root))) {
     assert.notEqual(file.text, null, `${file.path}: ${file.missing}`)
-    assert.equal(readFileSync(new URL(file.path, root), 'utf8'), file.text, `${file.path} differs; run node tools/kition-family.mjs`)
+    assert.equal(readFileSync(new URL(file.path, root), 'utf8'), file.text, `${file.path} differs; run node base/tools/kition-family.mjs --repo .`)
   }
 })

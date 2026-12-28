@@ -1,0 +1,55 @@
+{
+  "$comment": "The one npm package this repository's library packages are merged into, each library a subpath (base/tools/sdk-package.mjs). includes: the repository whose libraries the package holds after its own.",
+  "name": "@kition/sdk",
+  "dir": "sdk",
+  "includes": "base",
+  "parts": [
+    {
+      "name": "@kition/embed",
+      "dir": "embed",
+      "subpath": "embed",
+      "group": "standalone",
+      "sources": {
+        ".": "./src/index.ts"
+      }
+    },
+    {
+      "name": "@kition/embed-server",
+      "dir": "embed-server",
+      "subpath": "embed/server",
+      "group": "lib",
+      "node": true
+    },
+    {
+      "name": "@kition/sync",
+      "dir": "sync",
+      "subpath": "sync",
+      "group": "lib"
+    },
+    {
+      "name": "@kition/script",
+      "dir": "script",
+      "subpath": "script",
+      "group": "lib",
+      "sdkOnly": {
+        "./standalone": {
+          "source": "./src/standalone.ts",
+          "group": "standalone",
+          "file": "./dist/index.js"
+        }
+      }
+    },
+    {
+      "name": "@kition/extensions",
+      "dir": "extensions",
+      "subpath": "extensions",
+      "group": "lib"
+    }
+  ],
+  "bins": {
+    "kition-embed-server": {
+      "dir": "embed-server",
+      "source": "src/cli.ts"
+    }
+  }
+}

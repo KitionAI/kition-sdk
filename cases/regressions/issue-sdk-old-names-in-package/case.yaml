@@ -9,18 +9,18 @@ intent: >-
   worker, and the embed server's error "@kition/embed is not installed next to
   @kition/embed-server". The build renames every old package name it emits (JavaScript, the worker,
   CSS, pages, .mjs helpers, declarations) by the mapping that rewrites its specifiers
-  (renameOldNames in tools/sdk-package.mjs), and fails when one is left; the pack check finds none
+  (renameOldNames in base/tools/sdk-package.mjs), and fails when one is left; the pack check finds none
   in any file of the packed @kition/sdk, the client names a library sends a server as
   { name, version } (the sync hello, kits.initialize) included: @kition/sdk/sync, @kition/sdk/script.
 layer: gate
 dimension: platform
 source:
   kind: synthetic
-  from: tools/pack-public-packages.mjs
+  from: base/tools/pack-public-packages.mjs
   license: owned
 input: []
 steps:
-  - exec: { cmd: [node, tools/pack-public-packages.mjs, sdk] }
+  - exec: { cmd: [node, base/tools/pack-public-packages.mjs, sdk] }
   - exec: { cmd: [pnpm, exec, vitest, run, tools/sdk-package.test.mjs] }
 expected:
   - { actual: exit, compare: exit, value: 0 }

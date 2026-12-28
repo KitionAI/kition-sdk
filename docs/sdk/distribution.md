@@ -2,7 +2,7 @@
 layer: guide
 summary: What a Kition SDK release produces: kition on npm and its installers, the glibc floor, kit packages and the kit index, the bundles being retired, and releasing.
 read-when: You fetch a specific SDK release or platform package, check which kits and versions a release holds, or run, rehearse or recover a release.
-deeper: cli.md#the-kit-index, headless.md
+deeper: headless.md
 ---
 
 # Distribution: the SDK release and its bundles
@@ -107,18 +107,18 @@ run on glibc 2.17 and later: CentOS 7, RHEL 7, Debian 8, Ubuntu 14.04 and every 
 distribution, on x64 and arm64. The release workflow links them against glibc 2.17 with
 [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) (`--target <triple>.2.17`) rather
 than against its build machine's glibc, and fails the build when one of them needs a newer
-`GLIBC_` symbol version (`node tools/glibc-floor.mjs --max 2.17 <file>...`, which reads each
+`GLIBC_` symbol version (`node base/tools/glibc-floor.mjs --max 2.17 <file>...`, which reads each
 file's ELF version needs). Linux with the musl C library (Alpine) is not supported.
 
 ## Kit packages and the kit index
 
 Each kit repository publishes its own packages on npm, with its Package workflow (Kition's
 `docs/kits.md`, section 4b, which writes and checks them with this repository's
-`tools/kit-npm-package.mjs`). For a kit version `<version>` (its `kit.json` `version`):
+`base/tools/kit-npm-package.mjs`). For a kit version `<version>` (its `kit.json` `version`):
 
 | Package | What |
 | --- | --- |
-| `@kition/<kit>-<platform>@<version>` | The headless kit for one platform (`darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-x64`; npm `os`, `cpu`, and `libc` on Linux): `kit.json` and `kition-<kit>` (`.exe` on Windows) at the package's top, with the kit's `agent/guide.md` and `agent/checks.json` (KHP K17) beside them when the kit has them (`tools/kit-npm-package.mjs headless --agent <kit repository>`) |
+| `@kition/<kit>-<platform>@<version>` | The headless kit for one platform (`darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-x64`; npm `os`, `cpu`, and `libc` on Linux): `kit.json` and `kition-<kit>` (`.exe` on Windows) at the package's top, with the kit's `agent/guide.md` and `agent/checks.json` (KHP K17) beside them when the kit has them (`base/tools/kit-npm-package.mjs headless --agent <kit repository>`) |
 | `@kition/<kit>@<version>` | The editor: the folder `<kit>-ui/` (`index.html`, the engine, the kit's `kit.json`, and `resources.lock.json`, which lists the fonts and other files it takes from packages of their own) |
 | `@kition/resource-<kind>-<name>@<version>` | A font or other files the kits bring, with their licence, such as `@kition/resource-fonts-inter`. `kition` gets them with a kit or when a document first needs one, and `kition kit export` writes them beside the editors |
 
@@ -126,7 +126,7 @@ The kit index is `@kition/kits`. The tools, the workflows and `kition` read anot
 `KITION_NPM_SCOPE` (for a rehearsal on `@kitionstage`), whose packages are named the same way:
 `<scope>/<kit>-<platform>`, `<scope>/<kit>` (the editor) and `<scope>/kits` (the index). No kit may
 be named like another package of the scope (`cli`, `sdk`, `kits`, `tessera`, ...;
-`tools/kit-npm.mjs` `NOT_KIT_NAMES`).
+`base/tools/kit-npm.mjs` `NOT_KIT_NAMES`).
 
 The release is rehearsed on such a scope by `.github/workflows/release.yml` itself, with a stage
 scope ([below](#releasing-and-rehearsing)): it publishes copies of the command line's packages
@@ -144,11 +144,11 @@ staged plugin, its kition and the staged kits.
 
 The files are those of the kit's archives before npm (the same names and bytes); only the container
 is npm's, a `.tgz` with everything under `package/` beside a `package.json`. Each `package.json`
-carries a `kition` field (`tools/kit-npm.mjs`): `kit`, `id`, `name`, `version`, `role` (`headless`
+carries a `kition` field (`base/tools/kit-npm.mjs`): `kit`, `id`, `name`, `version`, `role` (`headless`
 or `ui`), `platform` (headless), `protocol` (the Kit Process Protocol it speaks), `extensions` (the
 file types it edits), `views` (those it only views), and `build`, the commits it was built from.
-The rest of the `package.json` introduces the kit on npm, from kition-sdk's
-`templates/community/repositories.json` (a kit not there is refused): `description` is the kit's
+The rest of the `package.json` introduces the kit on npm, from the base's
+`base/templates/community/repositories.json` (a kit not there is refused): `description` is the kit's
 one-sentence description (a headless package's adds `(<platform> executable)`), `repository`,
 `homepage` and `bugs` its GitHub repository, and `keywords`. A headless package also ships a short
 `README.md`; the editor package's README (the kit, what the package holds, how `kition` installs it
@@ -173,7 +173,7 @@ it (by hand; it has no schedule), with `tools/kits-index.mjs`. Its `scope` input
   packages: every version that has at least one headless package, each package's tarball size and
   npm integrity, and the `kition` field. No tarball is downloaded. The registry is the only source:
   nothing is carried from an earlier index but the sizes of the same bytes, and every kit is in it,
-  not only those in `published-kits.json` (the kits this SDK documents and bundles).
+  not only those in `base/published-kits.json` (the kits this SDK documents and bundles).
 - A withdrawn version is never listed. npm lets no version be replaced, and unpublishing is not
   practical, so a version published by mistake stays on npm, and `kition kit install` would take it
   when it is the highest. This repository's `kits-withdrawn.json` names such versions per kit
@@ -222,7 +222,7 @@ it (by hand; it has no schedule), with `tools/kits-index.mjs`. Its `scope` input
   the index's history. It then waits until npm shows that version
   with its bytes (its metadata, `latest` pointing at it, its tarball with the integrity the
   metadata gives), asking every 30 seconds for at most 40 minutes
-  (`node tools/kit-npm-package.mjs visible`), and fails after that, naming what npm still lacks.
+  (`node base/tools/kit-npm-package.mjs visible`), and fails after that, naming what npm still lacks.
 - npm's placeholder of a first publish is never read. For several minutes after a package name is
   first published (12 to 24 minutes for a 30 MB package), npm lists only the version
   `0.0.0-stage` and points `latest` at it. The gatherer leaves that version out of every kit
@@ -345,7 +345,7 @@ is installed by name from the copies alone, as DeepSeek Harness installs it
 (`tools/check-dsh-plugin-package.mjs`: it brings that platform's `kition`, byte for byte, which has
 the `gateway` command). Then `tools/stage-package.mjs order`
 checks the copies are exactly `<scope>/cli-<platform>` for each platform, `<scope>/cli`,
-`<scope>/sdk` and `<scope>/dsh-kits`, and npm is asked about each one (`tools/kit-npm-package.mjs state`): a version npm
+`<scope>/sdk` and `<scope>/dsh-kits`, and npm is asked about each one (`base/tools/kit-npm-package.mjs state`): a version npm
 has with the same bytes is done, one with other bytes stops the run before anything is published.
 They are published in that order, each with `--tag latest` and provenance, and the run waits until
 npm serves each one with its bytes.
@@ -364,24 +364,9 @@ of its own (below); and the kit packages and the kit index (above).
 
 ## The base's own release
 
-`@kition/base` (`packages/base`) is what a kit's editor is built on
-([the base and the SDK](https://github.com/KitionAI/kition-sdk/blob/main/docs/architecture/layers.md#the-base-and-the-sdk)). It is released by
-`.github/workflows/release-base.yml`, apart from the SDK: its version is the one in
-`packages/base/package.json`, which need not be `sdk.json`'s, and neither release starts the other.
-
-```sh
-# Builds and checks everything, publishes nothing (the default)
-gh workflow run release-base.yml -R KitionAI/kition-sdk -f version=<packages/base's version>
-# The release, from main
-gh workflow run release-base.yml -R KitionAI/kition-sdk -f version=<packages/base's version> -f dry_run=false
-```
-
-The run builds and packs the package, uses it from a project outside the workspace with the newest
-published `@kition/tessera` in its peer range, runs a kit editor's worker from it in Chromium, and
-asks npm about the version: one npm has with the same bytes is done, one with other bytes stops the
-run. It publishes with provenance, waits until npm serves the package, and tags the commit it was
-built from `base-v<version>`. That tag is the revision a kit pins the base's crates to. It makes no
-GitHub Release: the repository's releases are the SDK's.
+`@kition/base`, what a kit's editor is built on, is not of this repository: [Kition Base](https://github.com/KitionPkg/kition-base)
+releases it with a version of its own ([its release](https://github.com/KitionPkg/kition-base/blob/main/docs/development.md#the-release)),
+and neither release starts the other. The commit of the base an SDK is built from is that of the submodule `base/`.
 
 ## When a release stops half-way
 
@@ -432,7 +417,7 @@ registry, with nothing published:
 cargo build --release -p kition-cli
 node packages/kition/scripts/platform-package.mjs platform --platform darwin-arm64 --kition target/release/kition --out target/kition/npm
 mkdir -p target/kition/packed && npm pack target/kition/npm/darwin-arm64 --pack-destination target/kition/packed
-node tools/pack-public-packages.mjs kition         # target/npm-pack/kition.tgz
+node base/tools/pack-public-packages.mjs kition         # target/npm-pack/kition.tgz
 node packages/kition/scripts/platform-package.mjs link --local --launcher target/npm-pack/kition.tgz --out target/kition/packed
 npm install -g --prefix /tmp/kition-npm target/npm-pack/kition.tgz && /tmp/kition-npm/bin/kition --version
 ```
@@ -454,7 +439,7 @@ registries in the same way, and from any index named with `KITION_INDEX` or `--i
 `tools/kits-index.mjs --out` wrote, whose packages are on those registries. Supply a KHP specification with
 `--standard <folder>` (or `KIT_STANDARD_DIR`; a clone of
 [kitharness/kitharness](https://github.com/kitharness/kitharness)) and a kit lock with `--lock <file>` (or
-`KITION_KITS_LOCK`; Kition's `kits/kits.lock.json`, an npm pin per kit as `tools/kit-lock.mjs`
+`KITION_KITS_LOCK`; Kition's `kits/kits.lock.json`, an npm pin per kit as `base/tools/kit-lock.mjs`
 reads it). The editor packages are downloaded from the npm registries (`KITION_NPM_REGISTRY`, the
 `.npmrc`'s, npmjs.org, npmmirror.com) and checked against the integrity and size the lock pins.
 

@@ -15,13 +15,13 @@ layer: gate
 dimension: platform
 source:
   kind: synthetic
-  from: tools/smoke-sdk-package.mjs
+  from: base/tools/smoke-sdk-package.mjs
   license: owned
 input: []
 steps:
-  - exec: { cmd: [node, tools/pack-public-packages.mjs, sdk] }
-  - exec: { cmd: [node, tools/smoke-sdk-package.mjs] }
-  - exec: { cmd: [pnpm, exec, vitest, run, tools/sdk-package.test.mjs, packages/kdm/test/kdmState.test.ts] }
+  - exec: { cmd: [node, base/tools/pack-public-packages.mjs, sdk] }
+  - exec: { cmd: [node, base/tools/smoke-sdk-package.mjs] }
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/sdk-package.test.mjs] }
 expected:
   - { actual: exit, compare: exit, value: 0 }
 since: "2026-11-21"

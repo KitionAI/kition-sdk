@@ -1,209 +1,71 @@
 {
  "routes": [
   {
-   "match": "templates/kit/**",
-   "read": [
-    "architecture/kit-anatomy.md"
-   ],
-   "why": ""
-  },
-  {
-   "match": "crates/kition-kits/src/serve.rs",
-   "read": [
-    "architecture/hosts.md"
-   ],
-   "why": "Which host this is and what it offers a kit."
-  },
-  {
-   "match": "packages/kit-dev-host/**",
-   "read": [
-    "architecture/hosts.md"
-   ],
-   "why": "Which host this is and what it offers a kit."
-  },
-  {
    "match": "crates/kition-kits-http/**",
    "read": [
-    "architecture/hosts.md"
+    "../base/docs/architecture/hosts.md"
    ],
    "why": "Which host this is and what it offers a kit."
   },
   {
    "match": "packages/gateway-page/**",
    "read": [
-    "architecture/hosts.md"
+    "../base/docs/architecture/hosts.md"
    ],
    "why": "Which host this is and what it offers a kit."
   },
   {
    "match": "packages/embed-server/**",
    "read": [
-    "architecture/hosts.md"
+    "../base/docs/architecture/hosts.md"
    ],
    "why": "Which host this is and what it offers a kit."
   },
   {
    "match": "packages/embed/**",
    "read": [
-    "architecture/hosts.md"
+    "../base/docs/architecture/hosts.md"
    ],
    "why": "Which host this is and what it offers a kit."
   },
   {
    "match": "crates/kition-cli/src/supply.rs",
    "read": [
-    "architecture/agent-path.md",
-    "standards/commands.md",
-    "standards/agent-interface.md"
+    "../base/docs/architecture/agent-path.md",
+    "../base/docs/standards/commands.md",
+    "../base/docs/standards/agent-interface.md"
    ],
    "why": "An agent's call: the checks, the run, rollback, the receipt."
   },
   {
    "match": "crates/kition-cli/src/relay.rs",
    "read": [
-    "architecture/agent-path.md",
-    "standards/commands.md",
-    "standards/agent-interface.md"
+    "../base/docs/architecture/agent-path.md",
+    "../base/docs/standards/commands.md",
+    "../base/docs/standards/agent-interface.md"
    ],
    "why": "An agent's call: the checks, the run, rollback, the receipt."
-  },
-  {
-   "match": "crates/kition-kits/src/bridge.rs",
-   "read": [
-    "architecture/agent-path.md",
-    "standards/commands.md",
-    "standards/agent-interface.md"
-   ],
-   "why": "An agent's call: the checks, the run, rollback, the receipt."
-  },
-  {
-   "match": "crates/kition-kits/src/tools.rs",
-   "read": [
-    "architecture/agent-path.md",
-    "standards/commands.md",
-    "standards/agent-interface.md"
-   ],
-   "why": "An agent's call: the checks, the run, rollback, the receipt."
-  },
-  {
-   "match": "crates/kition-kits/src/mcp.rs",
-   "read": [
-    "architecture/agent-path.md",
-    "standards/commands.md",
-    "standards/agent-interface.md"
-   ],
-   "why": "An agent's call: the checks, the run, rollback, the receipt."
-  },
-  {
-   "match": "crates/kition-kits/src/drafts.rs",
-   "read": [
-    "architecture/document-lifecycle.md",
-    "sdk/document-data.md"
-   ],
-   "why": "Open, edit, save, draft and close, and their failures."
-  },
-  {
-   "match": "crates/kition-kits/src/document_data.rs",
-   "read": [
-    "architecture/document-lifecycle.md",
-    "sdk/document-data.md"
-   ],
-   "why": "Open, edit, save, draft and close, and their failures."
-  },
-  {
-   "match": "packages/kit-editor/src/engine/**",
-   "read": [
-    "architecture/document-lifecycle.md",
-    "sdk/document-data.md"
-   ],
-   "why": "Open, edit, save, draft and close, and their failures."
-  },
-  {
-   "match": "crates/kition-kit/src/session/**",
-   "read": [
-    "architecture/document-lifecycle.md",
-    "sdk/document-data.md"
-   ],
-   "why": "Open, edit, save, draft and close, and their failures."
   },
   {
    "match": "packages/*/package.json",
    "read": [
-    "architecture/layers.md"
+    "../base/docs/architecture/layers.md"
    ],
    "why": "Which layer the crate or package is in, and which way dependencies go."
   },
   {
    "match": "crates/*/Cargo.toml",
    "read": [
-    "architecture/layers.md"
+    "../base/docs/architecture/layers.md"
    ],
    "why": "Which layer the crate or package is in, and which way dependencies go."
   },
   {
    "match": "Cargo.toml",
    "read": [
-    "architecture/layers.md"
+    "../base/docs/architecture/layers.md"
    ],
    "why": "Which layer the crate or package is in, and which way dependencies go."
-  },
-  {
-   "match": "crates/kition-document-store/**",
-   "read": [
-    "standards/document-data.md",
-    "sdk/document-data.md"
-   ],
-   "why": "The workspace's document data: the rules, then the guide."
-  },
-  {
-   "match": "crates/kition-package/**",
-   "read": [
-    "standards/kit-assets.md",
-    "standards/document-data.md"
-   ],
-   "why": "The package and template instances."
-  },
-  {
-   "match": "crates/kition-kits/src/tools/**",
-   "read": [
-    "standards/commands.md",
-    "standards/agent-interface.md",
-    "platform/sets/agent.md",
-    "architecture/agent-path.md"
-   ],
-   "why": "The run tool: steps, values and what a failed call answers."
-  },
-  {
-   "match": "tools/vocabulary*",
-   "read": [
-    "standards/vocabulary-lock.md",
-    "standards/vocabulary.md",
-    "development.md"
-   ],
-   "why": "The vocabulary check and its lists."
-  },
-  {
-   "match": "schemas/vocabulary.lock.json",
-   "read": [
-    "standards/vocabulary-lock.md"
-   ],
-   "why": "The lock changes only with approval."
-  },
-  {
-   "match": "kition-*/cases/**",
-   "read": [
-    "standards/quality-terms.md",
-    "standards/kit-repository.md",
-    "quality.md"
-   ],
-   "why": "Cases, steps and expected results."
-  },
-  {
-   "match": "kition-*/docs/**",
-   "read": [
-    "standards/kit-repository.md"
-   ],
-   "why": "The docs/ names every kit shares."
   },
   {
    "match": "docs/**",
@@ -213,49 +75,18 @@
    "why": "The layers of these pages and the header each page starts with."
   },
   {
-   "match": "crates/kition-kdm/**",
-   "read": [
-    "platform/data-model.md",
-    "platform/sets/model.md"
-   ],
-   "why": "The Kit Data Model: its operations, values and batches."
-  },
-  {
-   "match": "packages/kdm/**",
-   "read": [
-    "platform/data-model.md",
-    "sdk/kdm.md"
-   ],
-   "why": "The KDM as the SDK stores a document."
-  },
-  {
    "match": "packages/embed*/**",
    "read": [
     "sdk/embed.md",
-    "platform/sets/embed.md",
+    "../base/docs/platform/sets/embed.md",
     "platform/reference/embed.md"
    ],
    "why": "Kit editors in a web page."
   },
   {
-   "match": "packages/kit-ui-protocol/**",
-   "read": [
-    "platform/reference/ui-protocol.md"
-   ],
-   "why": "The messages between a kit editor and its host."
-  },
-  {
-   "match": "crates/kition-kit-process-protocol/**",
-   "read": [
-    "platform/reference/kit-process-protocol.md",
-    "platform/kits/engine.md"
-   ],
-   "why": "The protocol between a host and a kit's engine process."
-  },
-  {
    "match": "crates/kition-sync-protocol/**",
    "read": [
-    "platform/reference/sync-protocol.md",
+    "../base/docs/platform/reference/sync-protocol.md",
     "sdk/collab.md"
    ],
    "why": "Sync between the KDM states of a session."
@@ -263,58 +94,10 @@
   {
    "match": "packages/sync/**",
    "read": [
-    "platform/reference/sync-protocol.md",
+    "../base/docs/platform/reference/sync-protocol.md",
     "sdk/collab.md"
    ],
    "why": "Sync between the KDM states of a session."
-  },
-  {
-   "match": "crates/kition-fontbook/**",
-   "read": [
-    "platform/kits/engine.md",
-    "standards/kit-resources.md"
-   ],
-   "why": "Which font draws a family's text, and which files that needs (E9b, E9c)."
-  },
-  {
-   "match": "crates/kition-kit/src/resources.rs",
-   "read": [
-    "standards/kit-resources.md",
-    "platform/kits/engine.md"
-   ],
-   "why": "The files a kit brings for its engine: where they sit and how they are read (E9c)."
-  },
-  {
-   "match": "packages/kit-editor/src/engine/packageResources.ts",
-   "read": [
-    "standards/kit-resources.md",
-    "platform/kits/engine.md"
-   ],
-   "why": "The files a kit brings for its engine: where they sit and how they are read (E9c)."
-  },
-  {
-   "match": "crates/kition-kit-host/**",
-   "read": [
-    "platform/kits/host.md",
-    "sdk/hosts.md"
-   ],
-   "why": "What a host owes a kit."
-  },
-  {
-   "match": "packages/kit-host/**",
-   "read": [
-    "platform/kits/host.md",
-    "sdk/hosts.md",
-    "architecture/hosts.md"
-   ],
-   "why": "What a host owes a kit."
-  },
-  {
-   "match": "crates/kition-headless/**",
-   "read": [
-    "sdk/headless.md"
-   ],
-   "why": "Kits without a page."
   },
   {
    "match": "crates/kition-cli/**",
@@ -331,115 +114,12 @@
    "why": "The script object model."
   },
   {
-   "match": "schemas/shared-types.json",
-   "read": [
-    "standards/vocabulary.md",
-    "platform/shared-types.md"
-   ],
-   "why": "The types every kit shares."
-  },
-  {
-   "match": "kition-*/crates/**/cmd/**",
-   "read": [
-    "standards/commands.md",
-    "standards/agent-interface.md",
-    "standards/vocabulary.md",
-    "platform/sets/agent.md",
-    "platform/sets/common.md"
-   ],
-   "why": "A kit's commands, as agents call them."
-  },
-  {
-   "match": "kition-*/agent/**",
-   "read": [
-    "standards/agent-interface.md",
-    "standards/commands.md",
-    "platform/sets/agent.md",
-    "platform/sets/common.md"
-   ],
-   "why": "A kit's agent interface."
-  },
-  {
-   "match": "kition-*/**/model/schema.json",
-   "read": [
-    "standards/vocabulary.md",
-    "platform/data-architecture.md",
-    "platform/shared-types.md"
-   ],
-   "why": "A kit's stored model and the shared types it uses."
-  },
-  {
-   "match": "kition-*/kit.json",
-   "read": [
-    "platform/kits/manifest.md",
-    "platform/kits/levels.md"
-   ],
-   "why": "A kit's manifest and conformance level."
-  },
-  {
-   "match": "kition-*/web/**",
-   "read": [
-    "platform/kits/ui.md"
-   ],
-   "why": "A kit's web editor."
-  },
-  {
    "match": "tools/**",
    "read": [
     "development.md",
     "quality.md"
    ],
    "why": "The repository's tools and checks."
-  },
-  {
-   "match": "templates/**",
-   "read": [
-    "standards/kit-repository.md",
-    "development.md"
-   ],
-   "why": "The files Kition repositories share."
-  },
-  {
-   "match": "kition-*/assets/**",
-   "read": [
-    "standards/kit-resources.md"
-   ],
-   "why": "The files a kit brings for its engine: where they sit and how they are read."
-  },
-  {
-   "match": "kition-*/bindings/**",
-   "read": [
-    "platform/kits/engine.md",
-    "platform/reference/kit-process-protocol.md",
-    "standards/agent-interface.md"
-   ],
-   "why": "The WebAssembly binding and the headless executable: the engine contract and the process protocol."
-  },
-  {
-   "match": "kition-*/crates/kdm/**",
-   "read": [
-    "standards/vocabulary.md",
-    "platform/data-architecture.md",
-    "sdk/kdm.md"
-   ],
-   "why": "The bridge to the Kit Data Model and the kit's schema."
-  },
-  {
-   "match": "kition-*/crates/**",
-   "read": [
-    "architecture/README.md",
-    "standards/commands.md",
-    "standards/vocabulary.md"
-   ],
-   "why": "A kit's engine: the map first, then the standard for what you change."
-  },
-  {
-   "match": "kition-*/**",
-   "read": [
-    "architecture/README.md",
-    "standards/kit-repository.md"
-   ],
-   "why": "Any other path of a kit repository."
   }
  ]
 }

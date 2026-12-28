@@ -14,8 +14,7 @@ layer: gate
 source: { kind: synthetic, from: KitTemplates 1.0 (TPL-B5), license: owned }
 input: []
 steps:
-  - exec: { cmd: [cargo, build, -q, -p, kition-kit-mock] }
-  - cargo-test: { package: kition-kits, test: serve, filter: a_host_makes_a_document_from_a_template }
+  - exec: { cmd: [cargo, build, -q, --manifest-path, base/Cargo.toml, -p, kition-kit-mock] }
   - exec: { cmd: [pnpm, exec, vitest, run, packages/script/test/headless.test.ts] }
 expected:
   - { actual: exit, compare: exit, value: 0 }
