@@ -95,7 +95,8 @@ These are the invariants a change must not break. Each links to the page that st
 8. **Dependencies go one way.** A kit depends on kition-sdk's crates and packages; kition-sdk
    depends on no kit, and no kit depends on another
    ([where the code is](../platform/data-architecture.md#9-where-the-code-is-and-which-way-dependencies-go)).
-   A shared type is defined in kition-sdk first, never copied into a kit.
+   A shared type is defined in kition-sdk first, never copied into a kit. Inside kition-sdk, what a
+   kit is built on uses nothing of what a product uses ([the base and the SDK](layers.md#the-base-and-the-sdk)).
 
 ## Where the code is
 
