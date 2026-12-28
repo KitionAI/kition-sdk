@@ -82,19 +82,31 @@ pub struct KitLock {
     pub lock: Result<Lock, String>,
 }
 
-/// Every lock under the home's `kits/`: each kit's versions and editors.
+/// Every lock under the home's `kits/`: each kit's versions and editors. A folder that cannot be listed
+/// is there with the reason: it may hold any lock.
 #[must_use]
 pub fn kit_locks(home: &Home) -> Vec<KitLock> {
-    let below = |folder: PathBuf| {
-        let mut found: Vec<PathBuf> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+    let mut locks = Vec::new();
+    let below = |kit: &str, folder: PathBuf, locks: &mut Vec<KitLock>| {
+        let listed = std::fs::read_dir(&folder).and_then(Iterator::collect::<std::io::Result<Vec<_>>>);
+        let mut found: Vec<PathBuf> = match listed {
+            Ok(entries) => entries.into_iter().map(|entry| entry.path()).collect(),
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    locks.push(KitLock { kit: kit.to_owned(), folder, lock: Err(format!("cannot be listed: {error}")) });
+                }
+                Vec::new()
+            }
+        };
         found.retain(|path| path.is_dir());
         found.sort();
         found
     };
-    let mut locks = Vec::new();
-    for kit in below(home.kits()) {
+    for kit in below("", home.kits(), &mut locks) {
         let name = kit.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        for folder in below(kit.clone()).into_iter().chain(below(kit.join(crate::editors::UI_FOLDER))) {
+        let versions = below(&name, kit.clone(), &mut locks);
+        let editors = below(&name, kit.join(crate::editors::UI_FOLDER), &mut locks);
+        for folder in versions.into_iter().chain(editors) {
             if let Some(lock) = Lock::beside(&folder).transpose() {
                 locks.push(KitLock { kit: name.clone(), folder, lock });
             }
@@ -315,6 +327,22 @@ mod tests {
         std::thread::sleep(Duration::from_millis(2100));
         assert_eq!(gateway.get(&name), Resource::Here(kept.clone()));
         assert!(std::fs::symlink_metadata(&kept).unwrap().is_file());
+    }
+
+    /// What a kit's folder holds that cannot be listed may be any lock, so nothing is taken for unused.
+    #[test]
+    fn a_folder_that_cannot_be_listed_is_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path().join("home"));
+        assert!(kit_locks(&home).is_empty(), "nothing is installed");
+        let note = home.kits().join("note");
+        std::fs::create_dir_all(note.join("0.1.0")).unwrap();
+        assert!(kit_locks(&home).is_empty(), "a version without a lock");
+        // A file where the editors' folder should be cannot be listed, with full permissions either.
+        std::fs::write(note.join(crate::editors::UI_FOLDER), b"").unwrap();
+        let [found] = &kit_locks(&home)[..] else { panic!("one folder") };
+        assert_eq!((found.kit.as_str(), &found.folder), ("note", &note.join(crate::editors::UI_FOLDER)));
+        assert!(found.lock.as_ref().is_err_and(|why| why.contains("cannot be listed")));
     }
 
     /// A home nobody may write: the page gets what the program was installed with.
