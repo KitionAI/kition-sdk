@@ -1,0 +1,26 @@
+format: 1
+id: sdk.distribution.kits-index/released-sdk
+feature: sdk.distribution.kits-index
+intent: >-
+  A kit is released without the SDK, so its new version meets a command line and an embed published
+  earlier. The workflow publishes the index only after tools/check-released-sdk.mjs opened every kit
+  whose newest version the published index does not have with the @kition/cli and @kition/sdk on npm:
+  a document made and read through kition mcp, then opened in the kit's editor with
+  @kition/sdk/embed in Chromium and read through agentPort. The check runs in a job of its own with
+  read access and no secret, and the publishing job needs it, so a failure publishes nothing.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: tools/kits-index.test.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/kits-index.test.mjs, -t, "released SDK"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-28"
+timeout_s: 60

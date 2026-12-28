@@ -245,7 +245,8 @@ with the subpaths `@kition/sdk` has them under. It has a version and a
 [release of its own](../sdk/distribution.md#the-bases-own-release), so a change of the base alone
 releases no SDK. A kit's editor installs it, and nothing of the SDK (Table's viewer test alone opens
 Table in a page with the SDK's embed, as a product does, so `@kition/sdk` is a `devDependency`
-there). The crates a kit compiles come from this repository by git revision, the base's half only.
+there). Two editors do not yet: Layout's and Vector's still install a published `@kition/sdk`. The
+crates a kit compiles come from this repository by git revision, the base's half only.
 
 [`tools/base-and-sdk.json`](../../tools/base-and-sdk.json) lists the parts of both halves;
 [`tools/check-halves.mjs`](../development.md#the-base-and-sdk-check) checks the rule.
