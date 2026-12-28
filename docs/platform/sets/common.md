@@ -763,4 +763,4 @@ lists the same kits: a kit leaves both when its package has the one form.
 | CM-C5 | Every kit | An agent's comment has the bare id of its person as author when that id has no `person:` before it; Film, Layout and Motion write every id so, and Sheet the agent's name alone. |
 | CM-C12 | Doc, Sheet, Slide | An agent may change the text of another author's comment. |
 | CM-C12 | PDF | A step the page runs for a person (`editor.commands.run`) changes the comments of a file whose author has the person's name. |
-| CM-C4 | Design, PDF, Sheet, Slide | A thread whose place is gone is not listed with `orphaned: true`. |
+| CM-C4 | PDF | A thread whose place is gone is not listed with `orphaned: true`. |

@@ -740,6 +740,15 @@ pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, poin
     }
     // The type of each object that an earlier operation makes, by the id and the name it is given.
     let mut made: HashMap<String, String> = HashMap::new();
+    // A whole number names the object whose id has its digits, and `root` is the document's own, also
+    // when an object made here is called that.
+    let target_of = |op: &Value| match &op["target"] {
+        Value::Number(number) => number.to_string(),
+        target => target.as_str().unwrap_or_default().to_owned(),
+    };
+    fn type_of<'a>(made: &'a HashMap<String, String>, target: &str) -> Option<&'a str> {
+        made.get(target).filter(|_| target != "root").map(String::as_str)
+    }
     for (index, op) in ops.as_array_mut().into_iter().flatten().enumerate() {
         let at = format!("{pointer}/{index}");
         match op["op"].as_str() {
@@ -758,8 +767,8 @@ pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, poin
             }
             Some("set") => {
                 let Some(name) = op["field"].as_str().map(str::to_owned) else { continue };
-                let target = op["target"].as_str().unwrap_or_default().to_owned();
-                let ty = made.get(&target).map(String::as_str);
+                let target = target_of(op);
+                let ty = type_of(&made, &target);
                 if let Some(field) = written_path(timed, ty, &name, &target)?
                     && let Some(value) = op.get_mut("value")
                 {
@@ -768,9 +777,9 @@ pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, poin
             }
             Some("map.set") => {
                 let (Some(name), Some(key)) = (op["field"].as_str(), op["key"].as_str()) else { continue };
-                let (target, path) = (op["target"].as_str().unwrap_or_default(), format!("{name}.{key}"));
-                let ty = made.get(target).map(String::as_str);
-                let entry = written(timed, ty, (name, &path, target), |ty| described_member(timed.get(ty)?.get(name)?, key))?;
+                let (target, path) = (target_of(op), format!("{name}.{key}"));
+                let ty = type_of(&made, &target);
+                let entry = written(timed, ty, (name, &path, &target), |ty| described_member(timed.get(ty)?.get(name)?, key))?;
                 let name = path;
                 if let Some(entry) = entry
                     && let Some(value) = op.get_mut("value")
@@ -1181,6 +1190,17 @@ mod tests {
             ops_in(&timed, &mut known, "/ops").unwrap();
             assert_eq!(known[2]["value"], stored);
             assert_eq!(known[3]["value"], plain);
+            // A number stands for its digits; `root` is no object made here, whatever that is called.
+            let written = |id: &str, target: Value| {
+                let mut ops = json!([
+                    { "op": "create", "type": "Clip", "id": id },
+                    { "op": "set", "target": target, "field": field, "value": plain }
+                ]);
+                ops_in(&timed, &mut ops, "/ops").map(|()| ops[1]["value"].clone())
+            };
+            assert_eq!(written("123", json!(123)).as_ref(), Ok(&stored));
+            assert_eq!(written("123", json!("123")).as_ref(), Ok(&stored));
+            assert!(written("root", json!("root")).unwrap_err().contains("`root` is not known here"));
         }
     }
 

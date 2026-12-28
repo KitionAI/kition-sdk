@@ -6,6 +6,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 ## Unreleased
 
 - A batch refuses to set a whole field when only some types store a time there and the object's type is unknown.
+- A batch finds the type of an object it makes also when a later operation gives its id as a number, and never takes one called `root` for the document's own object.
+- A read that asks the host for a kit's files waits for the answer no longer than its own time. A host that did not answer held it for 30 seconds.
 - A receipt for several objects keeps the stored number when their types disagree on whether it is a time.
 - A batch respects a map key that contains a slash even when splitting the key would lead to a time.
 - Undo and Redo follow the history the kit has after reading the same content again.

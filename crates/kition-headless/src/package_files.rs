@@ -17,6 +17,8 @@ use crate::FONT_ROUNDS;
 
 /// How long to wait before the host is asked again about a file on its way.
 const AGAIN: Duration = Duration::from_millis(100);
+/// How long the host still has to answer when the call's time is over: it may have the file by now.
+const LATE: Duration = Duration::from_secs(1);
 
 /// The files the kit brings, and where they are on this machine.
 #[derive(Default)]
@@ -156,7 +158,9 @@ impl PackageFiles {
                 missing.extend(left.drain(..).map(|path| (path, "no host gets it".to_owned())));
                 break;
             };
-            let files = match host.request::<ResourcesFetch>(&ResourcesFetchParams { paths: left.clone() }) {
+            // Late, the host still hears what is wanted, and has a moment to say that it is here.
+            let within = LATE.max(until.saturating_duration_since(Instant::now()));
+            let files = match host.request_within::<ResourcesFetch>(&ResourcesFetchParams { paths: left.clone() }, within) {
                 Ok(answer) => answer.files,
                 Err(error) => {
                     missing.extend(left.drain(..).map(|path| (path, error.message.clone())));

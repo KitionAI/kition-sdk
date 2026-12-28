@@ -224,6 +224,34 @@ fn a_command_that_measures_text_waits_for_its_file() {
     assert_eq!((engine().0, *shop.asked.lock().unwrap()), (true, 4));
 }
 
+/// A host that does not answer, and how long it was waited for.
+struct Silent(Mutex<Vec<std::time::Duration>>);
+
+impl HostCall for Silent {
+    fn call(&self, method: &str, _params: Value) -> Result<Value, RpcError> {
+        panic!("{method} waits without an end")
+    }
+    fn call_within(&self, _method: &str, _params: Value, within: std::time::Duration) -> Result<Value, RpcError> {
+        self.0.lock().unwrap().push(within);
+        Err(RpcError::internal("the host did not answer"))
+    }
+}
+
+#[test]
+fn a_host_that_does_not_answer_is_waited_for_no_longer_than_the_call() {
+    let root = scratch("resource-silent");
+    let files = PackageFiles::of(Some(lock()), &root.join("package"), None);
+    let silent = Arc::new(Silent(Mutex::default()));
+    let host = Host::new(vec!["resources".into()], Arc::clone(&silent) as Arc<dyn HostCall>);
+    let now = Instant::now();
+    for until in [now + READ_WAIT, now] {
+        assert!(files.give::<Lettered>(Some(&host), &[SONG.to_owned()], until).is_err());
+    }
+    let second = std::time::Duration::from_secs(1);
+    let waits = silent.0.lock().unwrap();
+    assert!(matches!(waits[..], [first, last] if first > second && first <= READ_WAIT && last <= second), "{waits:?}");
+}
+
 #[test]
 fn it_is_refused_when_the_file_cannot_be_had_and_runs_once_it_can() {
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
