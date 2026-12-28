@@ -3624,6 +3624,15 @@ features:
     cases: [sdk.agent.unknown-arguments/refused, sdk.agent.unknown-arguments/embed, regressions/issue-malformed-arguments, regressions/issue-agent-step-loses-its-target, regressions/issue-agent-argument-values, regressions/issue-agent-step-null-members, regressions/issue-62]
     since: "2026-12-22"
 
+  - id: sdk.agent.unified-tools
+    title: The unified tools (--unified) and the server's instructions read right for every kit the server has, naming each kit's files and no tool the server does not offer
+    dimension: [ai]
+    priority: P1
+    status: has
+    paths: [crates/kition-kits/src/tools.rs, crates/kition-kits/src/tools/model.rs, crates/kition-kits/src/mcp.rs]
+    cases: [regressions/issue-unified-tool-texts]
+    since: "2026-12-28"
+
   - id: sdk.agent.late-launch
     title: A kit that did not start in time ends the call, which says so and that it can be made again, instead of going on without what it reads first
     dimension: [ai, robustness]
