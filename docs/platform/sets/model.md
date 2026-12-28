@@ -226,7 +226,7 @@ A kit on the KDM ships `model/schema.json`:
   format the reference is the bare URL `kition-asset:<sha256>` in that
   format's own link syntax. `kition_kdm::asset` (`AssetRef`,
   `is_asset_ref_value`) and `@kition/sdk/kdm` (`AssetRef`, `isAssetRef`,
-  `assetRefOf`) implement it; `@kition/sdk/editor`'s `putAssetRef` keeps
+  `assetRefOf`) implement it; `@kition/base/editor`'s `putAssetRef` keeps
   bytes in the host's store (Kit UI protocol section 7k) and answers one.
 - **M31** *(1.2)* Described values. A `json` field, a `map` field and a mark
   MAY declare the shape of their value, so a schema says what a file holds
@@ -745,13 +745,13 @@ format page.
   on import and back on export. An editor shows the threads others wrote as
   read-only history (a person may still add their own). `kition_kdm::comment`
   (`add_thread`, `reply`, `set_resolved`, `delete_comment`, `threads`
-  and `set_mentions`) implements it, and `@kition/sdk/kdm`'s `commentThreads` reads the threads with their mentions; `@kition/sdk/editor`'s `useComments` (with Tessera's
+  and `set_mentions`) implements it, and `@kition/sdk/kdm`'s `commentThreads` reads the threads with their mentions; `@kition/base/editor`'s `useComments` (with Tessera's
   `CommentsPanel`, `CommentThread` and `CommentMarker`) and `useCommentAnchors`
   show threads in an editor. A kit whose engine writes
   comments through commands lists them in `kit.json` as
   `collaboration.comments.commands` (K13), such as `comment.add`,
   `comment.reply`, `comment.resolve`, and `comment.delete`; its editor passes
-  the same list to `@kition/sdk/editor` (`KitModuleManifest.commentCommands`). A
+  the same list to `@kition/base/editor` (`KitModuleManifest.commentCommands`). A
   commenter's document opens read-only with `document.comments.canComment`
   (Kit UI protocol section 3): the editor refuses every edit as for a viewer
   (UI-K7) except these commands, and each of them runs under a backstop that

@@ -411,7 +411,7 @@ SDK: Kit UI protocol section 7k; `@kition/sdk/protocol` types and checks
 `parseServiceParams`, `parseCommentAnchor`), `@kition/sdk/host` `mountKit`'s
 `services` and `comments` handlers (listing `service:<id>` and
 `comment-anchors`, refusing others) plus `showComments` / `locateComments`,
-and `@kition/sdk/editor`'s `HostConnection.service`, `hasService`,
+and `@kition/base/editor`'s `HostConnection.service`, `hasService`,
 `onComments`, `activateComment`, `locateComments`.
 
 ## 5. Kit integration

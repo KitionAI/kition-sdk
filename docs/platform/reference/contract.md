@@ -242,7 +242,7 @@ Optional, with the `engine-tools` capability (standard U8b,
 A tool response is `{ requests, overlays, cursor, busy, wantsText,
 selection?, caret? }`; `kition_kit::tools` defines every field.
 
-What `@kition/sdk/editor` sends today: `mods` is `{ shift, alt, command, control, space }`, where
+What `@kition/base/editor` sends today: `mods` is `{ shift, alt, command, control, space }`, where
 `command` is Command or Control (either one) and `control` is Control itself, for pointers and keys
 alike (on a Mac, Cmd alone is `command` without `control`); a press (`down`) carries `clicks` (1 to
 3, `ToolPointer::clicks`); a right-click is a `down` and an `up` with `button: "secondary"`

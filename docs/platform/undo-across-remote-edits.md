@@ -89,7 +89,7 @@ and redoing a bulk write holds no second copy of it.
   any other change, and `undo_touches_in` and `redo_touches_in` answer the
   objects and fields the next step wrote, without changing anything.
 - Kits whose engine keeps its own undo history group typing in their own
-  code; the KDM history is what `@kition/sdk/editor`'s worker and the
+  code; the KDM history is what `@kition/base/editor`'s worker and the
   KDM-based kits use.
 
 Tests: `crates/kition-kdm/tests/undo_scopes.rs`, `register_undo.rs`,

@@ -253,7 +253,7 @@ The engine contract is specified member by member in
   on the host connection. A command names such a file by a `file`-typed
   parameter ([`KitAgent 1.4`](../sets/agent.md) A28), whose value the engine
   passes back to `host` unchanged; it never sees a path. In a page,
-  `@kition/sdk/editor` asks the host's picker for the file, reads it with
+  `@kition/base/editor` asks the host's picker for the file, reads it with
   `files/read`, and lends its bytes to the engine under the handle for the
   command's run ([`KitFiles 1.2`](../sets/files.md) section 6.1), so a web
   engine keeps such commands instead of leaving them out.
@@ -261,7 +261,7 @@ The engine contract is specified member by member in
   that produces files answers `{ outputs: [{ id, suggestedName, mime, size }] }`
   and keeps their bytes; the binding takes each with the engine member
   `takeOutput(id, max?) -> bytes`, the next chunk of at most `max` bytes, until
-  it has `size` bytes. In a page, `@kition/sdk/editor` writes a person's outputs
+  it has `size` bytes. In a page, `@kition/base/editor` writes a person's outputs
   to the handle the command's params named, or to a handle it creates with
   `files/create` ([`KitFiles 1.2`](../sets/files.md) FA7, FA9, section 6.1). An
   agent's export is written by its host, which takes the chunks with
@@ -439,7 +439,7 @@ nothing changes) and taken in by
 `mergeChanges(changes, origin)` (one person undo step; answers
 `{ damage, summary, scope }`; refuses, with the KDM's message, a draft that
 collides with the document's changes since it was made). A merged draft is a
-step of the person who accepts it even when an agent made it: `@kition/sdk/editor`
+step of the person who accepts it even when an agent made it: `@kition/base/editor`
 passes the draft's agent origin (`["agent", principal, label]`, Kit UI protocol
 `draft/merge`), and the merge still goes to the person's history (M12a). `scope`
 says where it went (`"person"`, or `null` when nothing was recorded: also when the kit's repair

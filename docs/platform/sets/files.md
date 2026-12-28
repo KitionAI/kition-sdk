@@ -17,7 +17,7 @@ described in RFC 2119.
 
 | | |
 | --- | --- |
-| Status | Specified in edition 2026.11. The headless binding (Kit Process Protocol, section 8.2) is implemented by every kit built on kition-sdk (`kition-kit-server`) and by its hosts (`kition-kit-host`'s `KitFiles`, `kition-kits`); the page binding by `@kition/sdk/host`, and served for kit development by `@kition/sdk/dev-host`. `KitFiles 1.1` added the link grant flow (FA18, from [`KitLinks 1.0`](links.md)); `KitFiles 1.2` adds opening bytes as a new document (FA19) and how an editor runs a command with `file` parameters (section 6.1) |
+| Status | Specified in edition 2026.11. The headless binding (Kit Process Protocol, section 8.2) is implemented by every kit built on kition-sdk (`kition-kit-server`) and by its hosts (`kition-kit-host`'s `KitFiles`, `kition-kits`); the page binding by `@kition/sdk/host`, and served for kit development by `@kition/base/dev-host`. `KitFiles 1.1` added the link grant flow (FA18, from [`KitLinks 1.0`](links.md)); `KitFiles 1.2` adds opening bytes as a new document (FA19) and how an editor runs a command with `file` parameters (section 6.1) |
 | Bindings | [Kit UI protocol](../reference/ui-protocol.md) section 7g (`kition-kit-ui/1`); [Kit Process Protocol](../reference/kit-process-protocol.md) version 1, section 5; [`KitEmbed 1.5`](embed.md) EM21 to EM24; [`KitAgent 1.4`](agent.md) A28 to A30 |
 | Kit side | Engine rules E15 and E16 ([engine contract](../kits/engine.md)); manifest rule K15 ([manifest](../kits/manifest.md)) |
 | Host side | FA1 to FA19 below; H3 and H5 ([host contract](../kits/host.md)); LR2 |
@@ -235,7 +235,7 @@ A kit's command declares each file it reads or writes as a parameter typed
 `file` (`kition_kit::files::FileParam`, KHP A28): `access` `read`, `write`,
 or `create`, `accept` (extensions), `kind: "folder"` for a folder, or an
 array of files to read. A web engine keeps such a command (it reads and
-answers bytes, E15 and E16) instead of leaving it out. `@kition/sdk/editor`
+answers bytes, E15 and E16) instead of leaving it out. `@kition/base/editor`
 runs it through the host:
 
 1. **Choosing.** A parameter the call does not give is asked of the host's
@@ -267,7 +267,7 @@ bytes), `saveBytes` (save bytes as one file where the person says),
 
 ### 6.2 The development host
 
-`@kition/sdk/dev-host` (a kit's `dev.html`) serves this set with
+`@kition/base/dev-host` (a kit's `dev.html`) serves this set with
 `startDevHost({ kitFiles: <the manifest's files lists> })`, so a kit runs
 every file feature in a plain browser, without Kition Desktop: the picker
 lists the workspace's files and **Choose from computer…** (the browser's
@@ -433,7 +433,7 @@ passes these tests (see [conformance.md](../conformance.md)):
 
 | Who | Test |
 | --- | --- |
-| Kits (page) | A flow test through `@kition/sdk/dev-host` that picks a file and a folder with a scripted picker, creates an export, and checks that the kit never sends a path-shaped string in any `files/*` request (`checkNoPaths`; a `mime` param is read as a MIME type, so `application/pdf` passes and `exports/Out.pdf` does not) |
+| Kits (page) | A flow test through `@kition/base/dev-host` that picks a file and a folder with a scripted picker, creates an export, and checks that the kit never sends a path-shaped string in any `files/*` request (`checkNoPaths`; a `mime` param is read as a MIME type, so `application/pdf` passes and `exports/Out.pdf` does not) |
 | Kits (headless) | The Kit Process Protocol conformance checks: an ungranted handle is refused; `create` never replaces; a staged write commits atomically; every exposed command that names a file has a `file`-typed parameter; optionally, the executable passes under a sandbox that denies the file system and the network |
 | Hosts | FA1 to FA18 and LR2 in Chromium and WebKit: expired and foreign handles refused, unused names chosen, the K15 extension policy, a pick without a gesture refused, a stale `expected` answered `conflict` |
 | Embeds | EM21 to EM24 with a fake storage |

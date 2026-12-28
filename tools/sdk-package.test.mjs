@@ -85,9 +85,9 @@ describe('@kition/sdk: one package for the ten library packages', () => {
     expect(base.exports).toEqual(sdkExports(BASE_PACKAGE))
     expect(base.sideEffects).toEqual(['*.css'])
     expect(base.bin).toBeUndefined()
-    // A kit moves from one to the other by the name alone.
+    // A kit moves from one to the other by the name alone. The version is the base's own (public-packages.test.mjs).
     for (const [key, target] of Object.entries(base.exports)) expect(sdk.exports[key], key).toEqual(target)
-    for (const field of ['version', 'peerDependencies', 'peerDependenciesMeta']) expect(base[field], field).toEqual(sdk[field])
+    for (const field of ['peerDependencies', 'peerDependenciesMeta']) expect(base[field], field).toEqual(sdk[field])
     for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) expect(base[field], field).toBeUndefined()
     // A library it does not hold is named as @kition/sdk has it.
     expect(renameOldNames('@kition/kit-editor/styles.css and @kition/embed', BASE_PACKAGE)).toBe('@kition/base/editor/styles.css and @kition/sdk/embed')

@@ -25,7 +25,7 @@ is [document-data.md](document-data.md) (D4, D9).
 | R2 | **A document holds `kition-asset:<sha256>`, never the bytes, a path or a web address** in its place. The stored value is the asset reference of `KitModel` M30; a text format writes the bare `kition-asset:<sha256>` in its own link syntax (`![name](kition-asset:<sha256>)` in Markdown). | `crates/kition-kdm/src/asset.rs` (reference shape); `crates/kition-kdm/src/schema.rs` and `crates/kition-kdm/src/conformance.rs` (blob values); review: each kit's saved-file tests |
 | R3 | **Name, media type, size and pixel size belong to the reference**, stored with it (one picture may have two names in two places); the object itself is only its hash. | review of the kit's schema against `KitModel` M30; each kit's attachment tests (Board's `pictures.mjs`) |
 | R4 | **One hash is one object.** A picture used many times is stored once per store. | `crates/kition-document-store/src/objects.rs` |
-| R5 | **A kit builds and reads references only with the SDK's helpers**: `assetRef`, `assetHashOf` (`@kition/sdk/editor`), `ASSET_REF_PREFIX`, `ASSET_HASH` (`@kition/sdk/protocol`); in Rust `kition_kdm::asset`. | review of the kit's code for its own `kition-asset:` prefix or pattern |
+| R5 | **A kit builds and reads references only with the SDK's helpers**: `assetRef`, `assetHashOf` (`@kition/base/editor`), `ASSET_REF_PREFIX`, `ASSET_HASH` (`@kition/sdk/protocol`); in Rust `kition_kdm::asset`. | review of the kit's code for its own `kition-asset:` prefix or pattern |
 
 A relative image path in Markdown written by another program is read as Markdown reads it; it is
 not a Kition reference.
@@ -36,7 +36,7 @@ not a Kition reference.
 | --- | --- | --- |
 | H1 | **The host keeps the bytes; a kit never touches where.** A workspace host keeps them in `.kition/objects/sha256/<first two hex>/<hash>`, with `<hash>.json` holding `{ "mime", "size" }`, shared by the workspace. The host computes the hash itself, writes atomically, never writes an object it holds again, and counts an object as held only while its bytes hash to its name. The development host keeps them in the page's memory. | `crates/kition-document-store/src/objects.rs`; review of `packages/kit-dev-host/src/index.ts` for the development host |
 | H2 | **The services are `asset.put`, `asset.get` and `file.sendCopy`** (Kit UI protocol section 7k), each offered as the capability `service:<id>`. `asset.put` needs edit rights; `asset.get` and `file.sendCopy` need none, since a reader must see the pictures; `asset.get`'s hash is exactly 64 lower-case hexadecimal characters (UI-V1, UI-V4). | `packages/kit-editor/src/assets.test.ts` (rights and the hash, through `serviceAllowed` and `parseServiceParams` of `packages/kit-ui-protocol/src/index.ts`) |
-| H3 | **A kit calls `putAsset` (or `putAssetRef`), `getAsset` and `assetUrl` of `@kition/sdk/editor`**, never `host/service` for these directly. The SDK shares a read under way per host and hash, answers the files read last from memory (32 MiB a host, so a large file is read again and belongs to its caller alone), keeps one object URL per hash for the page, and asks again for a hash it did not find. | `packages/kit-editor/src/assets.test.ts` |
+| H3 | **A kit calls `putAsset` (or `putAssetRef`), `getAsset` and `assetUrl` of `@kition/base/editor`**, never `host/service` for these directly. The SDK shares a read under way per host and hash, answers the files read last from memory (32 MiB a host, so a large file is read again and belongs to its caller alone), keeps one object URL per hash for the page, and asks again for a hash it did not find. | `packages/kit-editor/src/assets.test.ts` |
 
 An embedding page offers the two asset services through `KitionEmbed.mount`'s `services`; its
 `storage.blob` keeps the KDM state's blobs ([embed](../platform/reference/embed.md)).
@@ -118,7 +118,7 @@ A kit inserting a picture. Wrong: the bytes, or a path, in the document.
 Right: the bytes in the host's store, the reference in the document.
 
 ```ts
-import { putAssetRef } from '@kition/sdk/editor'
+import { putAssetRef } from '@kition/base/editor'
 
 const image = await putAssetRef(host, bytes, 'image/png', 'logo.png')
 if (image === null) throw new PicturesUnavailable(t('picturesUnavailable')) // K4: refuse, say why

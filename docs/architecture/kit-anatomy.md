@@ -33,7 +33,7 @@ features.yaml, cases/, conformance/       ──► what the kit must do, and it
 | KDM bridge and schema | `crates/kdm/kdm-model`, its `model/schema.json` | [engine contract 2](../platform/kits/engine.md#engine-contract-2), [data model](../platform/data-model.md) | `tools/check-manifest.mjs` (K10 to K14), the kit's round-trip tests |
 | Command catalogue | the engine's `commands()` | [commands](../standards/commands.md) (I, N, A, G, P, F rules) | `kition_kit::testing::check_commands`, `tools/vocabulary.mjs`, `tools/check-common.mjs` |
 | Agent settings | `kit.json` `agent`, `agent/guide.md`, `agent/checks.json` | [agent interface](../standards/agent-interface.md), [`KitAgent`](../platform/sets/agent.md) | `crates/kition-kits/src/definitions.rs` when loaded; the agent tests rules T1 to T8 require (gaps such as Slide's T5 are [departures](../standards/agent-interface.md#departures-today)) |
-| Editor | `web/` | [kit editors](../platform/kits/ui.md) (U rules), [Kit UI protocol](../platform/reference/ui-protocol.md) | the flow test through `@kition/sdk/dev-host` |
+| Editor | `web/` | [kit editors](../platform/kits/ui.md) (U rules), [Kit UI protocol](../platform/reference/ui-protocol.md) | the flow test through `@kition/base/dev-host` |
 | Manifest | `kit.json` | [manifest](../platform/kits/manifest.md) (K rules), `schemas/kit.schema.json` | `tools/check-manifest.mjs` |
 | Cases and fixtures | `features.yaml`, `cases/`, `conformance/` | [kit repository](../standards/kit-repository.md) KR10, KR11; [quality terms](../standards/quality-terms.md) | `tools/check-steps.mjs`, `tools/check-expected.mjs` |
 
@@ -133,10 +133,10 @@ the MCP tools. How a call is served is [one agent call](agent-path.md).
 ## The editor
 
 `web/` is a Vite and React application (`web/package.json`, named `kition-<kit>-ui`) that depends on
-`@kition/sdk` and `@kition/tessera`. It imports `@kition/sdk/editor` for the host connection, the
+`@kition/base` and `@kition/tessera`. It imports `@kition/base/editor` for the host connection, the
 document session (`useKitDocument`), the engine worker and canvas, and the shared components;
-`@kition/sdk/protocol` for the Kit UI protocol types. Its tests use `@kition/sdk/host` (`mountKit`)
-and `@kition/sdk/dev-host` to play the host. The engine runs in a Web Worker (`kitEngine.worker.ts` in `packages/kit-editor`), so a
+`@kition/base/protocol` for the Kit UI protocol types. Its tests use `@kition/base/host` (`mountKit`)
+and `@kition/base/dev-host` to play the host. The engine runs in a Web Worker (`kitEngine.worker.ts` in `packages/kit-editor`), so a
 failing engine cannot take the page down. The editor reaches its host only through the Kit UI
 protocol: it reads and writes the file with `host/read` and `host/write`, and keeps the KDM state
 with `host/kdmStateRead` and `host/kdmStateWrite`.
@@ -144,8 +144,8 @@ with `host/kdmStateRead` and `host/kdmStateWrite`.
 Contract: [kit editors](../platform/kits/ui.md) (U rules, the `KitCommon` actions) and `kit.json`
 `ui` (mode, display, menus, keys).
 
-Checks: `test:flow` mounts the editor in `@kition/sdk/dev-host` and drives it in a browser (L2
-Editor); both kits' tests use `@kition/sdk/dev-host`'s `/common-smoke` and `/mode-smoke` for the
+Checks: `test:flow` mounts the editor in `@kition/base/dev-host` and drives it in a browser (L2
+Editor); both kits' tests use `@kition/base/dev-host`'s `/common-smoke` and `/mode-smoke` for the
 common actions and the display modes, and Note's flow also runs `/check-ui-ids` on its UI ids;
 `test:contract` runs `tools/check-manifest.mjs` on `kit.json` with the built module.
 

@@ -1115,7 +1115,7 @@ basis on the server, as the headless reader does:
 
 The live reader sends `kit/call` tool `premise` with `{method,params}` to the
 host's `connection.ai.premise(method, params)`, which forwards `ai/premise` to
-the editor. `@kition/sdk/editor` calls the engine's synchronous
+the editor. `@kition/base/editor` calls the engine's synchronous
 `premiseRead(method, JSON.stringify(params))`. Rebuild Rust engines using
 `export_kit_document!` to export that method. Engines also supply
 `editorState`, `restoreEditorState` and `setContext` to isolate selection,
@@ -1175,7 +1175,7 @@ separately establish context isolation. They do not validate any real kit's
 coverage algorithm or premise declarations.
 
 - `export_kit_document!` gives the page `editorState()`,
-  `restoreEditorState()` and `setContext()`, and `@kition/sdk/editor` runs
+  `restoreEditorState()` and `setContext()`, and `@kition/base/editor` runs
   each agent step in an editor state of the agent's own: in one turn of the
   engine worker it puts the person's state aside, puts the agent's in place,
   sets the step's context, runs the command, keeps the agent's state for the

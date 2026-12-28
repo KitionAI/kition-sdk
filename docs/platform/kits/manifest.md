@@ -547,7 +547,7 @@ A kit on the Kit Data Model (engine contract 2) adds these fields to the fields 
   preparing (the WebAssembly of a dependency), a default export
   that a host awaits with `{ base, read }` (`KitEngineInit`: the folder's URL,
   and in Node a reader of the folder's files) before the first document;
-  there is no `<module>_bg.wasm` for the host to load. `@kition/sdk/editor` loads
+  there is no `<module>_bg.wasm` for the host to load. `@kition/base/editor` loads
   it when its `KitModuleManifest` says `runtime: 'ts-worker'`, and
   `tools/check-manifest.mjs --module` checks it like a WebAssembly module.
 - **K12** `model.schema` is the KDM schema's path relative to `kit.json`

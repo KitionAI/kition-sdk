@@ -107,7 +107,7 @@ key.
   whose every effect is one of the kit's comment commands (a `place` tool
   for sticky notes, a text markup tool), and no other mutating tool.
 
-> Known conformance gap, found by code reading: `@kition/sdk/editor` refuses
+> Known conformance gap, found by code reading: `@kition/base/editor` refuses
 > every engine-tool event (`pointer`, `toolKey`, `toolText`) in a read-only
 > document (`READ_ONLY_RULES.refusedTools`), so a viewer of an engine-tool
 > kit can neither select nor copy. That does not conform to PT2 or UI-K7;
@@ -294,7 +294,7 @@ A double, triple, quadruple, or quintuple click is a `down` with `clicks` 2,
 at 4); a sixth press starts at 1 again. The editor takes the system's own
 count where the press carries one (WebKit's `pointerdown.detail`), else it
 counts presses within 500 ms and 4 CSS pixels of the last. There is no
-separate double-click action. The editor around the canvas (`@kition/sdk/editor`'s
+separate double-click action. The editor around the canvas (`@kition/base/editor`'s
 bridge) gives every role the keys of section 4 unless the engine takes the
 key (`busy` or `wantsText`); runs `copy` and `paste` in the kit's frame;
 places its hidden text input at `caret`; draws handles with the 8-pixel hit
@@ -304,9 +304,9 @@ area (PT3); opens context menus from command ids; groups undo per gesture
 
 ## 7. Editor tools and DOM editors (U10)
 
-- Tools written in the kit's editor (`@kition/sdk/editor`'s `KitTool`, or the
+- Tools written in the kit's editor (`@kition/base/editor`'s `KitTool`, or the
   kit's own) declare the same `role`, `mutates`, and `hint`, follow section
-  4, and report their selection through the editor's session. `@kition/sdk/editor`
+  4, and report their selection through the editor's session. `@kition/base/editor`
   exports the shared key handling of section 4, so they need not write it
   again.
 - **PT13** *DOM editors.* An editor whose document view is DOM (a
@@ -385,7 +385,7 @@ bytes come from outside the kit; they follow [`KitFiles 1.2`](files.md).
 ## 12. Conformance
 
 A kit conforms to `KitPointer 1.0` when it passes `checkPointerRoles` from
-`@kition/sdk/dev-host` in Chromium and WebKit, a black-box driver that
+`@kition/base/dev-host` in Chromium and WebKit, a black-box driver that
 scripts the pointer and the keyboard against the kit's editor and a fixture
 whose object positions are known. It applies to canvas and DOM editors
 alike (PT13), and to engine tools and editor tools alike. A host conforms
