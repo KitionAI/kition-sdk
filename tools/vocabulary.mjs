@@ -284,6 +284,8 @@ export function parseTsType(text) {
   let k = 0
   const peek = () => toks[k]
   const isP = (v) => toks[k]?.t === 'p' && toks[k].v === v
+  /** Whether the list goes on before its closing `v`, which an unfinished type does not have. */
+  const before = (v) => { if (k >= toks.length) throw new Error(`no ${v} in ${text.slice(0, 80)}`); return !isP(v) }
   const eat = (v) => { if (!isP(v)) throw new Error(`expected ${v} in ${text.slice(0, 80)}`); k++ }
 
   function union() {
@@ -314,7 +316,7 @@ export function parseTsType(text) {
     if (tok.t === 'p' && tok.v === '[') {
       k++
       const items = []
-      while (!isP(']')) { items.push(union()); if (isP(',')) k++ }
+      while (before(']')) { items.push(union()); if (isP(',')) k++ }
       k++
       return { type: 'array', prefixItems: items }
     }
@@ -324,7 +326,7 @@ export function parseTsType(text) {
       let args = []
       if (isP('<')) {
         k++
-        while (!isP('>')) { args.push(union()); if (isP(',')) k++ }
+        while (before('>')) { args.push(union()); if (isP(',')) k++ }
         k++
       }
       if (name === 'Array' || name === 'ReadonlyArray') return { type: 'array', items: args[0] ?? { type: 'other' } }
@@ -348,7 +350,7 @@ export function parseTsType(text) {
       if (tok.t === 'p' && (tok.v === ';' || tok.v === ',')) { k++; continue }
       if (tok.t === 'p' && tok.v === '[') {
         // index signature `[key: string]: T`
-        while (!isP(']')) k++
+        while (before(']')) k++
         k++
         if (isP('?')) k++
         eat(':')
@@ -387,12 +389,13 @@ export function parseTsCatalogue(text) {
   const start = i
   while (i < text.length && depth > 0) {
     const c = text[i]
-    if (text.startsWith('/*', i)) { i = text.indexOf('*/', i + 2) + 2; continue }
-    if (c === '"' || c === "'") { i++; while (text[i] !== c) { if (text[i] === '\\') i++; i++ } i++; continue }
+    if (text.startsWith('/*', i)) { const end = text.indexOf('*/', i + 2); i = end < 0 ? text.length : end + 2; continue }
+    if (c === '"' || c === "'") { i++; while (i < text.length && text[i] !== c) { if (text[i] === '\\') i++; i++ } i++; continue }
     if (c === '{') depth++
     if (c === '}') depth--
     i++
   }
+  if (depth > 0) throw new Error('the commands interface does not end')
   const body = parseTsType(`{${text.slice(start, i - 1)}}`)
   return Object.entries(body.properties).map(([id, node]) => ({
     id,

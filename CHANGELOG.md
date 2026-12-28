@@ -14,6 +14,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - The file grant and doctor tests use only the helpers needed on each system.
 - `kition kit remove` says that it removes the editors and the version pin with the programs.
 - The command check names unreadable entries in nested parameters and checks that brackets match.
+- The vocabulary tool says that a kit's command types are cut off. It never ended on some of them.
 - The command check also catches stray brackets after the parameters and unreadable keys in repeated array items.
 - The command reference generator shows the line, column and reason for each syntax error.
 - Read commands keep their short wait for a kit's files even when they need a background file.

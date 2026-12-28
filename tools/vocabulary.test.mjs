@@ -50,9 +50,18 @@ describe('parseTsType', () => {
   it('keeps a literal union with another type as anyOf', () => {
     expect(parseTsType('"auto" | number')).toEqual({ anyOf: [{ enum: ['auto'] }, { type: 'number' }] })
   })
+
+  it('says that a type is unfinished', () => {
+    for (const text of ['[number, string', 'Array<number', '{ [key: string', '{ x: number']) expect(() => parseTsType(text), text).toThrow(/^(no|unterminated|expected) /)
+  })
 })
 
 describe('parseTsCatalogue', () => {
+  it('says that the interface does not end', () => {
+    const head = 'export interface DemoCommands extends CommandMap {\n  "shape.insert": { width: number }'
+    for (const rest of ['', ' /** cut', ' "cut']) expect(() => parseTsCatalogue(head + rest), rest).toThrow('does not end')
+  })
+
   it('reads every command of the interface with its parameters', () => {
     const text = `// Kit package: @kition/demo@0.1.1 (commit abcdef0).
 export interface DemoCommands extends CommandMap {
