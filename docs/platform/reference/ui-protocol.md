@@ -1025,7 +1025,8 @@ without acquiring one. For agent steps, `useKitSession`'s `agentLeaseScope`
 option names each step's scope (a kit asks its engine, for example a
 `leaseScope` extra declared in `kit.json`), and the session takes and
 releases it, refuses held ones, and refuses a step that edits without a lease
-of its own while another session holds the whole document (`*`). For the
+of its own while another session holds the whole document (`*`). When
+`agentLeaseScope` throws, a step that edits holds `*`. For the
 object operations of an agent's batch, `agentObjectScopes(op, engine)` names the
 scopes: every object the operation changes, creates in, moves, or deletes with
 what is under it. Without the option, and when it answers `null` or no scope or

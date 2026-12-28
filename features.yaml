@@ -1649,6 +1649,7 @@ features:
       - regressions/issue-agent-attachment-in-editor
       - regressions/issue-agent-batch-object-lease
       - regressions/issue-agent-batch-lease
+      - regressions/issue-agent-lease-unknown
       - regressions/issue-agent-own-undo-scope
       - regressions/issue-draft-call-state
       - sdk.agent.live-editor/atomic-run

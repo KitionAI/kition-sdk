@@ -7,6 +7,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 - The notice of an export says what the file does not hold: the `warnings` of the kit's answer, which only an agent
   was told.
+- An agent's edit holds the whole document while it runs when the kit cannot say which place it edits. It ran without a
+  lease, also over what another session was editing.
 
 ## 0.2.2026122801
 

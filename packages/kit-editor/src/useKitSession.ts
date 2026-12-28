@@ -273,7 +273,8 @@ export type KitSessionOptions = {
    * person sees a notice; with a kit that asks, a step that edits without a lease of its own is
    * refused the same way while another session holds the whole document (`*`). Not asked when
    * the host serves no leases (nobody to coordinate with) or for the agent's draft, which is
-   * never shared until the person merges it. An error asking counts as no lease.
+   * never shared until the person merges it. An error asking counts as the whole document (`*`)
+   * for a step that edits, and as none for one that does not.
    */
   agentLeaseScope?: (command: string, params: Record<string, unknown>, engine: KitEngine) => string | null | Promise<string | null>
   /**
@@ -1091,12 +1092,17 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       }
       return planned
     }
-    /** The lease the kit says an agent's command needs (`agentLeaseScope`); empty when none. */
+    /** Whether the command edits, as far as the engine tells. */
+    const mayEdit = (command: string) => menus.current.commands?.get(command)?.mutates ?? true
+    /**
+     * The lease the kit says an agent's command needs (`agentLeaseScope`); empty when none. When the kit
+     * fails to say, an edit needs the whole document: more than it changes, never less.
+     */
     const agentScope = async (open: KitEngine, command: string, params: Record<string, unknown>): Promise<string> => {
       try {
         return (await latestOptions.current.agentLeaseScope?.(command, params, open)) || ''
       } catch {
-        return ''
+        return UNDO_OR_REDO.has(command) || mayEdit(command) ? '*' : ''
       }
     }
     /** The leases an object operation of a batch needs (`agentObjectScopes`): the whole document unless the kit names them. */
@@ -1148,7 +1154,7 @@ export function useKitSession<T>(host: HostConnection, manifest: KitModuleManife
       const leases = latestOptions.current.agentLeaseScope ? kitLeases(host) : null
       if (!leases?.available) return step()
       const scope = await agentScope(open, command, params)
-      const mutates = menus.current.commands?.get(command)?.mutates ?? true
+      const mutates = mayEdit(command)
       const ttl = latestOptions.current.agentLeaseTtl
       const comment = declaredComments.has(command) || commenterHistory(command, comments) !== null
       return withAgentLease(leases, scope, mutates, comment ? { permission: 'comment', ttl } : ttl, step, (held, holder) => {

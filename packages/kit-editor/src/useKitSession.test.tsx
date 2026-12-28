@@ -1323,6 +1323,21 @@ describe('useKitSession', () => {
       expect(calls).toEqual(['acquire shape:2 -', 'batch', 'release shape:2'])
     })
 
+    // regressions/issue-agent-lease-unknown
+    it("holds the whole document for an agent's edit the kit cannot place, alone and in a batch", async () => {
+      const failing = () => {
+        throw new Error('no such object')
+      }
+      const { hostPeer, calls } = await batched({ agentLeaseScope: failing })
+      await act(async () => {
+        await hostPeer.request('ai/run', { steps: [{ command: 'layer.new' }], save: false })
+        await hostPeer.request('model/batch', { ops: [{ op: 'command', id: 'layer.new' }] })
+        // Undo edits, whatever the catalogue says.
+        await hostPeer.request('ai/run', { steps: [{ command: 'edit.undo' }], save: false })
+      })
+      expect(calls).toEqual(['acquire * -', 'run layer.new', 'release *', 'acquire * -', 'batch', 'release *', 'acquire * -', 'run edit.undo', 'release *'])
+    })
+
     it('releases the lease when the step fails', async () => {
       const { hostPeer, calls, session } = await leased({ agentLeaseScope: rewrites })
       session.run.mockImplementation(async (id: string) => {
