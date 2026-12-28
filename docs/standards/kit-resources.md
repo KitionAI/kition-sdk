@@ -115,7 +115,10 @@ fn add_package_resource(path: &str, bytes: Vec<u8>) -> bool {
 
 ## Departures today
 
-None.
+- **Kition Music** (not released) departs from RS1, RS2, RS5 and RS9: its page fetches the recordings of
+  its eight instruments from a folder of its own (`web/public/instruments`) after a command of its own
+  says which are missing, and its headless executable has them compiled in. They are in
+  kition-resources (`instruments/`) already; its `resources.lock.json` names none yet.
 
 ## Changes
 
