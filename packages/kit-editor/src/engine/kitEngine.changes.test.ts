@@ -84,6 +84,20 @@ const open = async () => (await handle({ method: 'open', manifest, name: 'a.kit'
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
 
 describe('the KDM state version and change set of the live document (C3b)', () => {
+  it('reads history again when the same content comes back without undo steps', async () => {
+    const state = engine()
+    const doc = fake.doc as KitModuleDocument
+    doc.inspect = () => JSON.stringify({ title: 'Page', canUndo: state.seq === 0, canRedo: state.seq === 0 })
+    doc.importChanges = () => {
+      state.seq += 1
+      return 'null'
+    }
+    const before = await open()
+    expect(before).toMatchObject({ canUndo: true, canRedo: true, kdmState: null })
+    const { value } = await handle({ method: 'kdmStateImport', changes: new ArrayBuffer(1), blobs: new ArrayBuffer(0) })
+    expect(value).toMatchObject({ info: { revision: before.revision, canUndo: false, canRedo: false, inspected: { title: 'Page', canUndo: false } } })
+  })
+
   it('tells the page the engine can say what changed only when it answers changesSince', async () => {
     engine()
     expect((await open()).changes).toBe(true)

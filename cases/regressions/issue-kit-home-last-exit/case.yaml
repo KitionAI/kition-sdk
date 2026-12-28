@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-kit-home-last-exit
+feature: sdk.host.headless-kit
+intent: >-
+  A kit that starts while the last one in the same host exits gets its private folder. The host's own base
+  stays until the new launch has a file in it, and goes with the last folder.
+layer: gate
+dimension: robustness
+source: { kind: synthetic, from: crates/kition-kit-host/src/kit_home.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit-host, filter: the_last_home_waits_for_a_launch_to_reserve_the_base }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+since: "2026-12-27"

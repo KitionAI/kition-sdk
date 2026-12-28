@@ -5,12 +5,24 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- Undo and Redo follow the history the kit has after reading the same content again.
+- Pressing Undo while the first edit waits for a font takes back that edit once it lands.
+- Saving a file with a password leaves its view state out of the save.
+- The file grant and doctor tests use only the helpers needed on each system.
+- `kition kit remove` says that it removes the editors and the version pin with the programs.
+- The command check names unreadable entries in nested parameters and checks that brackets match.
+- The command reference generator shows the line, column and reason for each syntax error.
+- Read commands keep their short wait for a kit's files even when they need a background file.
+- Cancelling a group of edits respects a shorter undo limit set during the group.
 - The notice of an export says what the file does not hold: the `warnings` of the kit's answer, which only an agent
   was told.
 - An agent's edit holds the whole document while it runs when the kit cannot say which place it edits. It ran without a
   lease, also over what another session was editing.
 - A batch operation of an agent that writes a time through a path (`range.duration`) or as an entry of a map
-  (`map.set`) takes seconds, as a write of the whole field does. The number was stored as it was given.
+  (`map.set`) takes seconds, as a write of the whole field does. The number was stored as it was given. When only some
+  types have a time there and the object's type is not known, the write is refused with the reason.
+- An agent zooms and reads while another session holds the whole document.
+- A kit that starts just as the last one exits gets its private folder also when both are quick.
 - A shortcut's letter is the one the keyboard types: Cmd+Z undoes and Cmd+A selects all on a French or German keyboard,
   where they were taken by the key's place on a US one. A layout without Latin letters keeps the place.
 

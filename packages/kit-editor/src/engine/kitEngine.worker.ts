@@ -1610,7 +1610,8 @@ export async function handle(request: KitEngineRequest): Promise<{ value: unknow
       const damage = JSON.parse(member(open, 'importChanges')(new Uint8Array(request.changes))) as unknown
       // Another KDM state's changes may be a newer kit's (M5a).
       schema = readSchema(open) ?? schema
-      return { value: { damage, info: sent(info(open)) } }
+      // Reading the same content again can replace the history without moving the revision.
+      return { value: { damage, info: sent(info(open, true)) } }
     }
     case 'touchedObjects': {
       const open = opened()
@@ -1782,6 +1783,8 @@ self.onmessage = (event: MessageEvent<{ id: number; request: KitEngineRequest } 
 /** Whether a request acts on the document in its turn: a command, a tool's call, another state of it. What draws, reads or saves it does not. */
 function takesTurns(request: KitEngineRequest): boolean {
   switch (request.method) {
+    // A shortcut checks what can run after the person's earlier edits.
+    case 'disabledCommands':
     case 'execute':
     case 'takeBack':
     case 'tool':

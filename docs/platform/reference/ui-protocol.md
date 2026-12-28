@@ -1847,7 +1847,7 @@ camera path).
 - `@kition/sdk/host`'s `mountKit` routes these to the handler `viewState` (`read`, `write`) and
   checks the value and its size; `@kition/sdk/editor` offers `readViewState` (`null` without the
   capability or on any failure) and `writeViewState` (does nothing without it, never throws), and
-  `useKitDocument`'s `viewState` option writes the value after each save.
+  `useKitDocument`'s `viewState` option writes the value after each save of an unencrypted file.
 - `@kition/sdk/dev-host` serves it for a kit's flow tests (`viewState: true` or `?view-state=1`):
   one value per workspace path, in memory for the page load, apart from the KDM state; it survives
   `devHost.reload()` and `devHost.open()`, and `devHost.history.viewState(path)` answers it.

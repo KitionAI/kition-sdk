@@ -9,7 +9,9 @@ use axum::Router;
 use axum::body::Body;
 use http::{HeaderMap, Request, StatusCode};
 use http_body_util::BodyExt;
-use kition_kits::{KitDefinition, KitManager};
+#[cfg(unix)]
+use kition_kits::KitDefinition;
+use kition_kits::KitManager;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 

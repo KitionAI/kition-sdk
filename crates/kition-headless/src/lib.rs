@@ -1188,7 +1188,12 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
     /// (`KitDocument::command_fonts`), before any of them does, and gives the engine the files of the
     /// kit's package they need. One that measures text and cannot have its files is refused: it would
     /// store places that are wrong wherever the files are there.
-    fn borrow_command_fonts<'a>(&mut self, index: usize, commands: impl IntoIterator<Item = (&'a str, &'a Value)>) -> Result<(), RpcError> {
+    fn borrow_command_fonts<'a>(
+        &mut self,
+        index: usize,
+        commands: impl IntoIterator<Item = (&'a str, &'a Value)>,
+        limit: std::time::Duration,
+    ) -> Result<(), RpcError> {
         let Some(open) = self.docs.get_mut(index) else { return Ok(()) };
         let uses: Vec<_> = commands.into_iter().flat_map(|(command, params)| open.doc.command_fonts(command, params)).collect();
         if uses.is_empty() {
@@ -1197,10 +1202,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         if self.fonts.lend::<D>(self.host.as_ref(), &uses) {
             open.doc.resources_came();
         }
-        self.resources
-            .settle(self.host.as_ref(), &mut open.doc, RESOURCES_WAIT)
-            .map(|_| ())
-            .map_err(|missing| missing.error("the document was not changed"))
+        self.resources.settle(self.host.as_ref(), &mut open.doc, limit).map(|_| ()).map_err(|missing| missing.error("the document was not changed"))
     }
 
     /// Runs `read`, which changes nothing, on document `index` once the files the document needs are
@@ -1215,7 +1217,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         let document = || RpcError::kit(ErrorReason::DocumentNotFound);
         let open = self.docs.get_mut(index).ok_or_else(document)?;
         let mut missing = self.resources.settle(self.host.as_ref(), &mut open.doc, limit).err();
-        let mut answer = self.resources.run_with_background(self.host.as_ref(), &mut open.doc, &mut read)?;
+        let mut answer = self.resources.run_with_background(self.host.as_ref(), &mut open.doc, limit, &mut read)?;
         for _ in 0..FONT_ROUNDS {
             if missing.is_some() {
                 break;
@@ -1271,7 +1273,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
         self.lend_for(file.as_deref());
         if method == "model.batch" {
             self.read_id_prefixes(index);
-            self.borrow_command_fonts(index, batch_fonts_asked(&params))?;
+            self.borrow_command_fonts(index, batch_fonts_asked(&params), RESOURCES_WAIT)?;
         }
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         if BESIDE_THE_FILE.contains(&method) && open.doc.encrypted() {
@@ -1631,11 +1633,12 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             ));
         }
         self.lend_for(open.file.as_deref());
-        self.borrow_command_fonts(index, [(command, &params)])?;
         let run_as = self.run_as;
         let reads = gate.allowed(command, &params).is_ok_and(|spec| !spec.mutates);
         // A file written or drawn without a font it needs is a wrong one: it is made again with it.
         let writes_file = reads && writes_out(command);
+        let limit = if reads && !writes_file { READ_WAIT } else { RESOURCES_WAIT };
+        self.borrow_command_fonts(index, [(command, &params)], limit)?;
         // What another read measures, it measures with the fonts the document has. It runs once: it may
         // move the selection or the playhead.
         if reads && !writes_file {
@@ -1665,7 +1668,7 @@ impl<D: KitDocument + Send + 'static> Headless<D> {
             }
             result
         } else {
-            self.resources.run_with_background(self.host.as_ref(), &mut open.doc, run)?
+            self.resources.run_with_background(self.host.as_ref(), &mut open.doc, limit, run)?
         };
         let open = self.docs.get_mut(index).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
         if result["closed"] == true {
@@ -2382,7 +2385,7 @@ impl<D: KitDocument + Send + 'static> KitBackend for Headless<D> {
                     let step = |doc: &mut D| execute_gated(gate.clone(), doc, self.run_as, command, given.clone(), &agent_origin(None));
                     let result = self
                         .resources
-                        .run_with_background(self.host.as_ref(), &mut plan.doc, step)
+                        .run_with_background(self.host.as_ref(), &mut plan.doc, RESOURCES_WAIT, step)
                         .map_err(|error| error.at_step(first_step + at))?;
                     // Closing can destroy the KDM state and editor state. There is no next
                     // premise to read, and the consumed scratch plan is released here.

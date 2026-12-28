@@ -38,6 +38,24 @@ fn index(dir: &Path) -> (String, Server) {
 }
 
 #[test]
+fn removal_names_the_editors_and_version_pin() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let (ok, help, err) = run(kition(&home).args(["kit", "remove", "--help"]));
+    assert!(ok && help.contains("editors") && help.contains("version pin"), "{help}{err}");
+
+    let (index, registry) = index(dir.path());
+    let (ok, _, err) = run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).args(["kit", "install", "fake@0.1.0", "--index", &index]));
+    assert!(ok, "{err}");
+    let kit = home.join("kits/fake");
+    assert!(kit.join("pinned").is_file());
+    std::fs::create_dir_all(kit.join("ui/0.1.0")).unwrap();
+    let (ok, out, err) = run(kition(&home).args(["kit", "remove", "fake"]));
+    assert!(ok && out.contains("editors") && out.contains("version pin"), "{out}{err}");
+    assert!(!kit.exists());
+}
+
+#[test]
 fn installs_and_removes_several_kits_and_one_failure_does_not_stop_the_others() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");

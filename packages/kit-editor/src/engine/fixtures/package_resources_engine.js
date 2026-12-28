@@ -58,8 +58,19 @@ export class PackagedDocument extends NotesDocument {
     return JSON.stringify(measured && !has('fonts/Song.ttf') ? [{ fontFamily: 'Song' }] : [])
   }
 
-  execute(_command, params) {
+  history = []
+
+  disabledCommands() {
+    return JSON.stringify(this.history.length ? [] : ['edit.undo'])
+  }
+
+  execute(command, params) {
     files.atCommand = files.given.length
+    if (command === 'edit.undo') {
+      this.title = this.history.pop() ?? this.title
+      return 'null'
+    }
+    this.history.push(this.title)
     this.title += JSON.parse(params).text ?? ''
     return 'null'
   }

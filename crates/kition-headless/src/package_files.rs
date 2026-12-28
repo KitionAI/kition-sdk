@@ -13,7 +13,7 @@ use kition_kit_server::protocol::{HOST_SERVICE_RESOURCES, ResourceStatus, Resour
 use kition_kit_server::{ErrorReason, Host, RpcError};
 use kition_resources::{Folder, Lock};
 
-use crate::{FONT_ROUNDS, RESOURCES_WAIT};
+use crate::FONT_ROUNDS;
 
 /// How long to wait before the host is asked again about a file on its way.
 const AGAIN: Duration = Duration::from_millis(100);
@@ -121,13 +121,14 @@ impl PackageFiles {
         &self,
         host: Option<&Host>,
         document: &mut D,
+        limit: Duration,
         mut run: impl FnMut(&mut D) -> Result<T, RpcError>,
     ) -> Result<T, RpcError> {
         let refused = match run(document) {
             Err(error) if wants_files(&error) => error,
             answer => return answer,
         };
-        match self.settle_background(host, document, RESOURCES_WAIT) {
+        match self.settle_background(host, document, limit) {
             Ok(true) => run(document),
             Ok(false) => Err(refused),
             Err(missing) => Err(missing.error("the document was not changed")),

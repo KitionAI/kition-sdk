@@ -5,6 +5,8 @@
 //! the token. No kit executable is needed. (Ported from Kition's `kition-kits-http` tests onto
 //! the choices: regressions/issue-grant-caller-path.)
 
+#![deny(dead_code, unused_imports)]
+
 mod support;
 
 use std::time::Duration;
@@ -21,6 +23,7 @@ struct Fixture {
     app: Router,
     kits: KitManager,
     dir: tempfile::TempDir,
+    #[cfg(unix)]
     outside: tempfile::TempDir,
 }
 
@@ -32,7 +35,6 @@ impl Fixture {
 
 fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir().unwrap();
     let root = dir.path();
     write(&root.join("art/note.mockdoc"), b"the document");
     write(&root.join("art/photo.png"), b"0123456789");
@@ -44,19 +46,27 @@ fn fixture() -> Fixture {
     write(&root.join("batch/two.png"), b"two");
     write(&root.join("batch/skip.txt"), b"skip");
     write(&root.join("batch/.hidden.png"), b"hidden");
-    write(&outside.path().join("private.png"), b"outside");
     #[cfg(unix)]
-    {
+    let outside = {
         use std::os::unix::fs::symlink;
+        let outside = tempfile::tempdir().unwrap();
+        write(&outside.path().join("private.png"), b"outside");
         let link = |target: &std::path::Path, at: &str| symlink(target, root.join(at)).unwrap();
         link(&outside.path().join("private.png"), "art/escape.png");
         link(outside.path(), "away");
         link(&root.join(".kition/state.png"), "art/store.png");
         link(&outside.path().join("private.png"), "batch/three.png");
-    }
+        outside
+    };
     let kits = KitManager::new(Some(root.to_path_buf()), Vec::new());
     let app = support::app(&kits);
-    Fixture { app, kits, dir, outside }
+    Fixture {
+        app,
+        kits,
+        dir,
+        #[cfg(unix)]
+        outside,
+    }
 }
 
 fn manifest() -> Value {

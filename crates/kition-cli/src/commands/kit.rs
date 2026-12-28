@@ -557,7 +557,7 @@ fn remove(store: &Store, names: &[&str]) -> ExitCode {
         match store.remove_waiting(short(name), &mut || waiting(short(name))) {
             Ok(versions) => {
                 let versions: Vec<String> = versions.iter().map(Version::to_string).collect();
-                println!("removed {} {}", short(name), versions.join(", "));
+                println!("removed {} {} (including any editors and version pin)", short(name), versions.join(", "));
             }
             Err(message) => {
                 eprintln!("kition: {message}");

@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-windows-test-imports
+feature: sdk.host.kits-http
+intent: >-
+  The file grant and doctor tests compile without unused imports or unused fixture fields
+  when the system leaves out the tests of links and shell scripts.
+layer: gate
+source: { kind: synthetic, from: crates/kition-kits-http/tests/grant_routes.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kits-http, test: grant_routes, filter: offers_nothing_outside_the_workspace }
+  - cargo-test: { package: kition-cli, test: doctor, filter: doctor_reports_each_check_and_how_to_fix_a_failed_one }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

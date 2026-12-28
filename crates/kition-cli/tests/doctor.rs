@@ -3,12 +3,14 @@
 //! missing locally that part says so and passes, CI requires it); a kit that does not start is a
 //! shell script that exits at once.
 
+#![deny(unused_imports)]
+
 mod support;
 
 use std::path::Path;
 
 use serde_json::Value;
-use support::{kit_folder, kition, manifest, run, workspace_binary};
+use support::{kit_folder, kition, run, workspace_binary};
 
 fn check<'a>(report: &'a Value, name: &str) -> &'a Value {
     report["checks"].as_array().unwrap().iter().find(|check| check["name"] == name).unwrap_or_else(|| panic!("no check {name}: {report}"))
@@ -64,8 +66,8 @@ fn doctor_reports_each_check_and_how_to_fix_a_failed_one() {
     }
     #[cfg(unix)]
     {
-        let folder =
-            kit_folder(dir.path(), "broken-build", &manifest("broken", "1.0.0", "kition-kit/1", "kbroken", "kition-broken"), b"#!/bin/sh\nexit 3\n");
+        let broken = support::manifest("broken", "1.0.0", "kition-kit/1", "kbroken", "kition-broken");
+        let folder = kit_folder(dir.path(), "broken-build", &broken, b"#!/bin/sh\nexit 3\n");
         let (ok, _, err) = run(kition(&home).args(["kit", "add"]).arg(&folder));
         assert!(ok, "{err}");
         let (ok, report, _) = doctor(&home, &person, &path, &index);

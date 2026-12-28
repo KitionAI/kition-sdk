@@ -65,6 +65,13 @@ describe('integration reference', () => {
     expect(Object.keys(record.lint)).toEqual(['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'L9'])
   })
 
+  it('shows where each parameter declaration failed', () => {
+    const missing = catalogue('"a": { x: ;\n y: }')
+    expect(() => parseCatalogue(missing, 'demo')).toThrow(/demo\.ts:2:\d+.*expected[\s\S]*demo\.ts:3:\d+.*expected/i)
+    expect(() => parseCatalogue(catalogue('"a": { x: (] }'), 'demo')).toThrow(/demo\.ts:2:\d+/)
+    expect(parseCatalogue(catalogue('"a": { x: "(]" }'), 'demo')[0].params.properties.x.const).toBe('(]')
+  })
+
   it('refuses malformed, empty, duplicate and unsupported catalogues', () => {
     expect(() => parseCatalogue('export const x = 1', 'demo')).toThrow(/CommandMap/)
     expect(() => parseCatalogue(catalogue(''), 'demo')).toThrow(/empty/)

@@ -262,6 +262,19 @@ fn a_document_opens_and_a_preview_is_drawn_with_what_there_is() {
 }
 
 #[test]
+fn a_read_keeps_its_wait_for_a_background_file() {
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut kit, shop, id) = opened("resource-read-limit", "sung.grid", Some(1));
+    let index = kit.position(&id.unwrap()).unwrap();
+    let read = |doc: &mut Lettered| doc.execute("grid.exportPgm", json!({})).map_err(command_error);
+    let error = kit.with_resources(index, std::time::Duration::ZERO, read).unwrap_err();
+    assert!(detail(&error).contains("still being downloaded"));
+    assert_eq!(*shop.asked.lock().unwrap(), 1);
+    kit.with_resources(index, READ_WAIT, read).unwrap();
+    assert!(*heard());
+}
+
+#[test]
 fn a_command_that_needs_a_background_file_runs_again_with_it() {
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut kit, shop, id) = opened("resource-background", "sung.grid", Some(2));
