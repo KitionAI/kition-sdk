@@ -52,7 +52,7 @@ export const COMMENT_OWN = {
  * that has the form (`packages/script/kits/<kit>.ts`): `--published` fails while one that is right is
  * still listed. The page's "Departures today" says what each does instead.
  */
-export const COMMENT_TODO = ['board', 'cad', 'design', 'doc', 'film', 'html', 'layout', 'motion', 'note', 'pdf', 'photo', 'scene', 'sheet', 'slide', 'table', 'vector']
+export const COMMENT_TODO = ['slide', 'pdf']
 
 /** What an answer of each kind declares, as the messages say it. */
 const ANSWERS = { threads: '{ threads: [...] }', id: '{ id }', empty: '{}' }
