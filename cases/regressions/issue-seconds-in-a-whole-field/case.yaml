@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-seconds-in-a-whole-field
+feature: sdk.kpp.time-seconds
+intent: >-
+  A batch refuses to set a whole field when its value holds a time in only some types
+  and the type of the target is unknown. A target created in the batch uses its own type.
+layer: gate
+source: { kind: synthetic, from: crates/kition-kit-process-protocol/src/seconds.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-kit-process-protocol, filter: a_whole_field_is_written_by_the_type_of_its_object }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

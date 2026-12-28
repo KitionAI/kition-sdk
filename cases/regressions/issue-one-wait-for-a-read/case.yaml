@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-one-wait-for-a-read
+feature: sdk.resources.shared
+intent: >-
+  A read shares one deadline across the files it draws with and those it needs in the background.
+  Planning a read uses the same short wait as running it.
+layer: gate
+source: { kind: synthetic, from: crates/kition-headless/src/resource_tests.rs, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-headless, filter: resource_tests::a_read_shares_one_deadline_across_files }
+  - cargo-test: { package: kition-headless, filter: resource_tests::a_planned_read_keeps_the_short_wait }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 60

@@ -267,11 +267,45 @@ fn a_read_keeps_its_wait_for_a_background_file() {
     let (mut kit, shop, id) = opened("resource-read-limit", "sung.grid", Some(1));
     let index = kit.position(&id.unwrap()).unwrap();
     let read = |doc: &mut Lettered| doc.execute("grid.exportPgm", json!({})).map_err(command_error);
-    let error = kit.with_resources(index, std::time::Duration::ZERO, read).unwrap_err();
+    let error = kit.with_resources(index, Instant::now(), read).unwrap_err();
     assert!(detail(&error).contains("still being downloaded"));
     assert_eq!(*shop.asked.lock().unwrap(), 1);
-    kit.with_resources(index, READ_WAIT, read).unwrap();
+    kit.with_resources(index, Instant::now() + READ_WAIT, read).unwrap();
     assert!(*heard());
+}
+
+#[test]
+fn a_read_shares_one_deadline_across_files() {
+    let _lent = crate::test_support::lent_turn();
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut kit, shop, id) = opened("resource-deadline", "sung chinese.grid", Some(usize::MAX));
+    let index = kit.position(&id.unwrap()).unwrap();
+    let until = Instant::now() + std::time::Duration::from_millis(250);
+    let read = |doc: &mut Lettered| {
+        // The font used up the wait. The tune would arrive on a second request.
+        *shop.late.lock().unwrap() = Some(1);
+        doc.execute("grid.exportPgm", json!({})).map_err(command_error)
+    };
+    let error = kit.with_resources(index, until, read).unwrap_err();
+    assert!(detail(&error).contains(TUNE) && detail(&error).contains("still being downloaded"));
+    assert!(!*heard());
+    assert_eq!(*shop.late.lock().unwrap(), Some(0));
+}
+
+#[test]
+fn a_planned_read_keeps_the_short_wait() {
+    let _lent = crate::test_support::lent_turn();
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut kit, shop, id) = opened("resource-plan", "sung.grid", Some(1));
+    id.unwrap();
+    let mut doc = Lettered::open("sung.grid", &kit.docs[0].doc.save(None).unwrap()).unwrap();
+    let started = Instant::now() - READ_WAIT;
+    let error = kit.plan_step(&mut doc, "grid.exportPgm", json!({}), started).unwrap_err();
+    assert!(detail(&error).contains(TUNE) && detail(&error).contains("still being downloaded"));
+    assert_eq!(*shop.asked.lock().unwrap(), 1);
+    *shop.late.lock().unwrap() = Some(1);
+    kit.plan_step(&mut doc, "grid.set", json!({"x": 0, "y": 0, "grey": INK}), started).unwrap();
+    assert!(engine().0);
 }
 
 #[test]

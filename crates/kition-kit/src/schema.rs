@@ -79,8 +79,8 @@ pub fn from_kit_params(text: &str) -> Result<Conversion, String> {
 /// `{"hidden":[label]}|{"color":label}`: a command that takes one of several whole forms. Every
 /// form's keys are parameters (none required, since each belongs to one form), so a call in any
 /// form passes `refuse_unknown`. A form may have a note after it (`{start, end} (bisect) | {id}`),
-/// and text after the last one (`=description`, `→ {index}`) is ignored. An object that follows with
-/// another sign or none (`{…} + {…}`) is no form: it is answered apart, as written, for
+/// and only the brackets in text after the last one (`=description`, `→ {index}`) are checked.
+/// An object that follows with another sign or none (`{…} + {…}`) is listed as written in
 /// [`Conversion::unreadable`].
 fn alternative_objects(text: &str) -> Result<(Vec<&str>, Option<&str>), String> {
     if text.is_empty() {
@@ -99,19 +99,26 @@ fn alternative_objects(text: &str) -> Result<(Vec<&str>, Option<&str>), String> 
             after = after[bracket_end(after)?..].trim_start();
         }
         let next = after.strip_prefix(['|', '+', '&', ',', ';']).unwrap_or(after).trim_start();
-        if !next.starts_with('{') {
-            return Ok((forms, None));
+        if next.starts_with('{') && after.starts_with('|') {
+            rest = next;
+            continue;
         }
-        if !after.starts_with('|') {
-            let before = after.len() - next.len();
-            return Ok((forms, Some(&after[..before + bracket_end(next)?])));
+        let mut dropped = None;
+        if next.starts_with('{') {
+            let end = after.len() - next.len() + bracket_end(next)?;
+            dropped = Some(&after[..end]);
+            after = &after[end..];
         }
-        rest = next;
+        while !after.is_empty() {
+            after = &after[bracket_end(after)?..];
+        }
+        return Ok((forms, dropped));
     }
 }
 
-/// The byte index just past the matching bracket of an object or note.
+/// The byte index just past the first balanced group, or the end of text without brackets.
 fn bracket_end(text: &str) -> Result<usize, String> {
+    let unbalanced = || "unbalanced brackets in the parameters".to_owned();
     let mut closing = Vec::new();
     let mut quoted = false;
     for (index, ch) in text.char_indices() {
@@ -123,7 +130,7 @@ fn bracket_end(text: &str) -> Result<usize, String> {
             '(' => closing.push(')'),
             '}' | ']' | ')' => {
                 if closing.pop() != Some(ch) {
-                    break;
+                    return Err(unbalanced());
                 }
                 if closing.is_empty() {
                     return Ok(index + ch.len_utf8());
@@ -132,7 +139,7 @@ fn bracket_end(text: &str) -> Result<usize, String> {
             _ => {}
         }
     }
-    Err("unbalanced brackets in the parameters".into())
+    if closing.is_empty() { Ok(text.len()) } else { Err(unbalanced()) }
 }
 
 /// Adds one object form's properties to `schema` (a key another form already gave keeps that
@@ -600,8 +607,12 @@ fn array(inner: &str, unreadable: &mut Vec<String>) -> (Value, bool) {
     let parts: Vec<&str> = split_top(inner, ',').into_iter().map(str::trim).filter(|part| !part.is_empty()).collect();
     match parts.as_slice() {
         [] => (json!({ "type": "array" }), true),
-        [one] if one.ends_with('…') || one.ends_with("...") => (json!({ "type": "array" }), true),
         [one] => {
+            if let Some(item) = one.strip_suffix('…').or_else(|| one.strip_suffix("...")) {
+                // Check the example's keys but leave the array open.
+                value(item, unreadable);
+                return (json!({ "type": "array" }), true);
+            }
             let (items, typed) = value(one, unreadable);
             (json!({ "type": "array", "items": items }), typed)
         }

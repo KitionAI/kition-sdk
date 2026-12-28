@@ -1,6 +1,6 @@
 format: 1
 kit: sdk
-updated: "2026-12-25"
+updated: "2026-12-27"
 gate_budget_s: 600
 features:
   - id: sdk.media.pipeline
@@ -2058,6 +2058,7 @@ features:
       - regressions/issue-second-object-in-param-notes
       - regressions/issue-editor-typed-calls
       - regressions/issue-parameter-notes-and-brackets
+      - regressions/issue-brackets-and-repeated-items
     since: "2026-11-16"
   - id: sdk.testing.ai-cases
     title: Kits check their eval cases with a dry run that calls no model; only a maintainer starts a real run
@@ -2709,6 +2710,9 @@ features:
       - regressions/issue-time-fields-each-call
       - regressions/issue-model-times-in-seconds
       - regressions/issue-seconds-in-a-path
+      - regressions/issue-seconds-in-a-whole-field
+      - regressions/issue-seconds-in-a-shared-receipt
+      - regressions/issue-slash-in-a-plain-map-key
       - regressions/issue-time-among-kinds-in-ticks
     since: "2026-12-15"
   - id: sdk.cli.kit-store
@@ -3443,7 +3447,7 @@ features:
     priority: P0
     status: has
     paths: [crates/kition-resources/**, crates/kition-cli/src/resources.rs, crates/kition-cli/src/commands/resources.rs, crates/kition-kit-host/src/resources.rs, crates/kition-kits-http/src/resources.rs, crates/kition-headless/src/package_files.rs, packages/kit-editor/src/engine/packageResources.ts, packages/kit-editor/src/resourceNotices.ts, packages/embed/src/mount.ts, tools/resources.mjs, tools/resource-kinds.json, docs/standards/kit-resources.md]
-    cases: [sdk.resources.shared/fetches, sdk.resources.shared/npm, sdk.resources.shared/home, sdk.resources.shared/program, sdk.resources.shared/lock, sdk.resources.shared/told, sdk.resources.shared/waits, sdk.resources.shared/e2e, regressions/issue-kept-file-damaged, regressions/issue-pipe-in-a-files-place, regressions/issue-pipe-under-the-kition-home, regressions/issue-change-passes-a-waiting-one, regressions/issue-change-waits-unsaved, regressions/issue-waiting-change-other-document, regressions/issue-host-fonts-unanswered, regressions/issue-undo-while-fonts-load, regressions/issue-read-waits-for-package-file]
+    cases: [sdk.resources.shared/fetches, sdk.resources.shared/npm, sdk.resources.shared/home, sdk.resources.shared/program, sdk.resources.shared/lock, sdk.resources.shared/told, sdk.resources.shared/waits, sdk.resources.shared/e2e, regressions/issue-kept-file-damaged, regressions/issue-pipe-in-a-files-place, regressions/issue-pipe-under-the-kition-home, regressions/issue-change-passes-a-waiting-one, regressions/issue-change-waits-unsaved, regressions/issue-waiting-change-other-document, regressions/issue-host-fonts-unanswered, regressions/issue-undo-while-fonts-load, regressions/issue-read-waits-for-package-file, regressions/issue-one-wait-for-a-read]
     since: "2026-12-24"
 
   - id: sdk.file.container

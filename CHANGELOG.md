@@ -5,14 +5,19 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A batch refuses to set a whole field when only some types store a time there and the object's type is unknown.
+- A receipt for several objects keeps the stored number when their types disagree on whether it is a time.
+- A batch respects a map key that contains a slash even when splitting the key would lead to a time.
 - Undo and Redo follow the history the kit has after reading the same content again.
 - Pressing Undo while the first edit waits for a font takes back that edit once it lands.
 - Saving a file with a password leaves its view state out of the save.
 - The file grant and doctor tests use only the helpers needed on each system.
 - `kition kit remove` says that it removes the editors and the version pin with the programs.
 - The command check names unreadable entries in nested parameters and checks that brackets match.
+- The command check also catches stray brackets after the parameters and unreadable keys in repeated array items.
 - The command reference generator shows the line, column and reason for each syntax error.
 - Read commands keep their short wait for a kit's files even when they need a background file.
+- A read or preview waits for all its files under one deadline. A planned read keeps the same short wait.
 - Cancelling a group of edits respects a shorter undo limit set during the group.
 - The notice of an export says what the file does not hold: the `warnings` of the kit's answer, which only an agent
   was told.

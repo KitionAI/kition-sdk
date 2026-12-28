@@ -559,23 +559,18 @@ fn at_seconds_out(timed: &HashMap<String, Map<String, Value>>, at: &At, value: &
     }
 }
 
-/// Where `path` ends from an object of any type that has it: `None` unless every type where
-/// it leads to a time agrees (a footprint names no type).
+/// A footprint names no type. Every type with the first field must agree on the path.
 fn path_agreed(timed: &HashMap<String, Map<String, Value>>, types: &[&str], path: &str) -> Option<At> {
     // One time is one time, whatever else its description says (its limits, its display).
     let same = |a: &At, b: &At| match (a, b) {
         (At::Value(a), At::Value(b)) if def_is_time(a) || def_is_time(b) => Clock::of_def(a) == Clock::of_def(b),
         _ => a == b,
     };
-    let mut found = types.iter().filter(|ty| leads_to_time(timed, ty, path)).filter_map(|ty| path_at(timed, ty, path));
-    let first = found.next()?;
-    found.all(|other| same(&other, &first)).then_some(first)
-}
-
-/// Whether the field that `path` starts with holds times in objects of type `ty`, or leads to some.
-fn leads_to_time(timed: &HashMap<String, Map<String, Value>>, ty: &str, path: &str) -> bool {
-    let field = timed.get(ty).zip(path.split('.').next()).and_then(|(fields, name)| fields.get(name));
-    field.is_some_and(|field| def_holds_time(field) || link_of(field).is_some_and(|(_, of)| timed.contains_key(of)))
+    let head = path.split('.').next()?;
+    let mut found =
+        types.iter().copied().filter(|ty| timed.get(*ty).is_some_and(|fields| fields.contains_key(head))).map(|ty| path_at(timed, ty, path));
+    let first = found.next()??;
+    found.all(|other| other.is_some_and(|at| same(&at, &first))).then_some(first)
 }
 
 /// The description of a value with times in it that a write to `path` of an object writes, `at` answering
@@ -598,13 +593,19 @@ fn written(
     if found.iter().all(|def| def.as_ref().is_some_and(same)) {
         return Ok(Some(first.clone()));
     }
+    let instead = if path == head { String::new() } else { format!("set the whole `{head}`, or ") };
     Err(format!(
-        "`{path}` is a time in objects of some types and not of others, and the type of `{target}` is not known here: set the whole `{head}`, or use one of the kit's commands"
+        "`{path}` is a time in objects of some types and not of others, and the type of `{target}` is not known here: {instead}use one of the kit's commands"
     ))
 }
 
 /// [`written`] for a `set` of `path`.
 fn written_path(timed: &HashMap<String, Map<String, Value>>, ty: Option<&str>, path: &str, target: &str) -> Result<Option<Value>, String> {
+    // A map key can contain a slash. Even a plain value at that key ends the search.
+    let literal = |ty: &str| matches!(path_at(timed, ty, path), Some(At::Value(_)));
+    let split = path.contains('/') && !ty.map_or_else(|| timed.keys().any(|ty| literal(ty)), literal);
+    let dotted = split.then(|| path.replace('/', "."));
+    let path = dotted.as_deref().unwrap_or(path);
     let head = path.split('.').next().unwrap_or(path);
     written(timed, ty, (head, path, target), |ty| match path_at(timed, ty, path) {
         Some(At::Value(def)) => Some(def),
@@ -732,7 +733,7 @@ fn member_def(def: &Value, path: Option<&str>) -> Option<Value> {
 /// Seconds as ticks in a `<prefix>_batch`'s operations (`ops`, at `pointer`): a `create`'s
 /// `fields` by its type, a `set`'s `value` by its `field`, a path into a field or a held object
 /// included, and a `map.set`'s `value` by its `field` and `key`. The type of the object says which field
-/// it is; for one the batch does not make, a path or an entry is refused where types differ.
+/// it is. For an object the batch does not make, a write is refused where types differ.
 pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, pointer: &str) -> Result<(), String> {
     if timed.is_empty() {
         return Ok(());
@@ -759,17 +760,7 @@ pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, poin
                 let Some(name) = op["field"].as_str().map(str::to_owned) else { continue };
                 let target = op["target"].as_str().unwrap_or_default().to_owned();
                 let ty = made.get(&target).map(String::as_str);
-                let field = if name.contains(['.', '/']) {
-                    // A dot parts a path, and a key of a map may have a slash in it.
-                    match written_path(timed, ty, &name, &target)? {
-                        None => written_path(timed, ty, &name.replace('/', "."), &target)?,
-                        def => def,
-                    }
-                } else {
-                    let of = timed.iter().filter(|(of, _)| ty.is_none_or(|ty| ty == of.as_str()));
-                    of.filter_map(|(_, fields)| fields.get(&name)).find(|field| link_of(field).is_none() && def_holds_time(field)).cloned()
-                };
-                if let Some(field) = field
+                if let Some(field) = written_path(timed, ty, &name, &target)?
                     && let Some(value) = op.get_mut("value")
                 {
                     def_ticks_in(&field, value, &format!("{at}/value"), &name)?;
@@ -1119,6 +1110,28 @@ mod tests {
         assert_eq!(checked["diagnostics"][0]["target"]["time"], json!(0.25));
     }
 
+    #[test]
+    fn a_plain_map_key_with_a_slash_keeps_its_value() {
+        let timed = timed_fields(&json!({ "types": {
+            "Clip": { "fields": { "cues": { "kind": "map", "entries": {
+                "intro/outro": { "kind": "number" },
+                "intro": { "members": { "outro": { "unit": "tick" }, "end": { "unit": "tick" } } }
+            } } } }
+        } }));
+        let mut ops = json!([
+            { "op": "create", "type": "Clip", "ref": "$clip" },
+            { "op": "set", "target": "$clip", "field": "cues.intro/outro", "value": 2 },
+            { "op": "set", "target": "clip:1", "field": "cues.intro/outro", "value": 2 },
+            { "op": "set", "target": "clip:1", "field": "cues.intro.outro", "value": 2 },
+            { "op": "set", "target": "$clip", "field": "cues.intro/end", "value": 2 }
+        ]);
+        ops_in(&timed, &mut ops, "/ops").unwrap();
+        assert_eq!(ops[1]["value"], 2);
+        assert_eq!(ops[2]["value"], 2);
+        assert_eq!(ops[3]["value"], 2 * TICKS);
+        assert_eq!(ops[4]["value"], 2 * TICKS);
+    }
+
     /// regressions/issue-seconds-in-a-path: these were written as given, seconds as ticks.
     #[test]
     fn a_path_and_a_map_entry_are_written_in_seconds() {
@@ -1141,6 +1154,34 @@ mod tests {
         ops_in(&timed, &mut ops, "/ops").unwrap();
         let values: Vec<&Value> = ops.as_array().unwrap().iter().map(|op| &op["value"]).collect();
         assert_eq!(values, [&json!(2 * TICKS), &json!(TICKS / 2), &json!(TICKS / 2 * 3), &json!(2), &json!(3 * TICKS)]);
+    }
+
+    #[test]
+    fn a_whole_field_is_written_by_the_type_of_its_object() {
+        let timed = timed_fields(&json!({ "types": {
+            "Clip": { "fields": { "start": { "unit": "tick" }, "range": { "type": "kdm.TimeRange" } } },
+            "Word": { "fields": { "start": { "kind": "number" }, "range": { "kind": "json" } } }
+        } }));
+        for (field, plain, stored) in [("start", json!(2), json!(2 * TICKS)), ("range", json!({ "start": 2 }), json!({ "start": 2 * TICKS }))] {
+            let mut unknown = json!([{ "op": "set", "target": "one", "field": field, "value": plain }]);
+            let why = ops_in(&timed, &mut unknown, "/ops").unwrap_err();
+            assert_eq!(
+                why,
+                format!(
+                    "`{field}` is a time in objects of some types and not of others, and the type of `one` is not known here: use one of the kit's commands"
+                )
+            );
+            assert_eq!(unknown[0]["value"], plain);
+            let mut known = json!([
+                { "op": "create", "type": "Clip", "ref": "$clip" },
+                { "op": "create", "type": "Word", "id": "word:1" },
+                { "op": "set", "target": "$clip", "field": field, "value": plain },
+                { "op": "set", "target": "word:1", "field": field, "value": plain }
+            ]);
+            ops_in(&timed, &mut known, "/ops").unwrap();
+            assert_eq!(known[2]["value"], stored);
+            assert_eq!(known[3]["value"], plain);
+        }
     }
 
     /// A number that is no time in one type stayed one, or was taken for the time that another type has there.
@@ -1218,6 +1259,36 @@ mod tests {
         let mut refused = json!({ "conflicts": [{ "reason": "relocated", "place": { "within": [{ "parent": "track:1", "time": { "from": TICKS.to_string(), "to": 2 * TICKS } }] } }] });
         places_out(&mut refused);
         assert_eq!(refused["conflicts"][0]["place"]["within"][0]["time"], json!({ "from": 1, "to": 2 }));
+    }
+
+    #[test]
+    fn a_footprint_converts_only_times_the_types_agree_on() {
+        let timed = timed_fields(&json!({ "types": {
+            "Clip": { "fields": { "start": { "unit": "tick" }, "range": { "type": "kdm.TimeRange" }, "end": { "unit": "tick" } } },
+            "Word": { "fields": { "start": { "kind": "number" }, "range": { "kind": "json" } } },
+            "Track": { "fields": { "items": { "kind": "list", "of": "Clip" }, "clips": { "kind": "list", "of": "Clip" } } },
+            "Line": { "fields": { "items": { "kind": "list", "of": "Word" } } }
+        } }));
+        let mut receipt = json!({
+            "footprint": [
+                { "ids": ["a", "b"], "edits": [
+                    { "field": "start", "by": 2 }, { "field": "start", "after": TICKS },
+                    { "field": "range.start", "by": 2 }, { "field": "end", "after": TICKS }
+                ] },
+                { "field": "items", "shift": { "field": "start", "by": 2 } },
+                { "field": "clips", "shift": { "field": "start", "by": TICKS } }
+            ],
+            "changed": [{ "type": "Clip", "edits": [{ "field": "start", "after": TICKS }] }]
+        });
+        objects_out(&timed, &mut receipt);
+        let prints = &receipt["footprint"];
+        assert_eq!(prints[0]["edits"][0]["by"], 2);
+        assert_eq!(prints[0]["edits"][1]["after"], TICKS);
+        assert_eq!(prints[0]["edits"][2]["by"], 2);
+        assert_eq!(prints[0]["edits"][3]["after"], 1);
+        assert_eq!(prints[1]["shift"]["by"], 2);
+        assert_eq!(prints[2]["shift"]["by"], 1);
+        assert_eq!(receipt["changed"][0]["edits"][0]["after"], 1);
     }
 
     /// A description shaped as kition-film's: an item owns its sequence (`ref`), which lists
