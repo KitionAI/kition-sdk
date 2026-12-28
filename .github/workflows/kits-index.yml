@@ -27,6 +27,10 @@ name: kits-index
 #   integrity the metadata gives): a name's first publish shows only npm's placeholder 0.0.0-stage
 #   for several minutes (12 to 24 for a 30 MB package). It asks every 30 seconds for at most 40
 #   minutes (tools/kit-npm-package.mjs visible) and fails after that, naming what npm still lacks.
+# - publishes nothing when a kit whose newest version the published index does not have yet does not
+#   work with the @kition/cli and @kition/sdk that are on npm now (tools/check-released-sdk.mjs, on
+#   Linux): a kit is released without the SDK, so its new version meets the released ones. It runs in
+#   a job of its own, which holds no token. Such a kit waits for an SDK release, or is fixed.
 # - stops, publishing nothing, when the published index's latest is still npm's placeholder
 #   0.0.0-stage (a first publish not visible yet): run it again in a few minutes.
 # Started by hand only (Actions tab, or gh workflow run kits-index.yml): it has no schedule, so a
@@ -44,19 +48,28 @@ on:
         required: false
         default: '@kition'
         type: string
+      check_only:
+        description: Publish nothing; gather the index and open every kit in it with the released SDK
+        required: false
+        default: false
+        type: boolean
 permissions: {}
 concurrency:
-  group: kits-index-${{ inputs.scope || '@kition' }}
+  group: kits-index-${{ inputs.scope || '@kition' }}${{ inputs.check_only && '-check' || '' }}
   cancel-in-progress: false
+env:
+  KITION_NPM_SCOPE: ${{ inputs.scope || '@kition' }}
+  REGISTRY: https://registry.npmjs.org/
 jobs:
-  index:
+  gather:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      id-token: write
-    env:
-      KITION_NPM_SCOPE: ${{ inputs.scope || '@kition' }}
-      REGISTRY: https://registry.npmjs.org/
+    outputs:
+      publish: ${{ steps.gather.outputs.publish }}
+      next: ${{ steps.gather.outputs.next }}
+      published: ${{ steps.published.outputs.version }}
+      package: ${{ steps.package.outputs.name }}
     steps:
       - uses: actions/checkout@v4
       - name: Check out Kition, for its kits/modules.json
@@ -70,11 +83,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
-          registry-url: https://registry.npmjs.org
       # The index package of the scope, as tools/kit-npm.mjs names it (@kition/kits); a
       # malformed scope stops the run here.
       - name: The index package
-        run: echo "PACKAGE=$(node --input-type=module -e "import { indexPackage } from './tools/kit-npm.mjs'; console.log(indexPackage())")" >> "$GITHUB_ENV"
+        id: package
+        run: |
+          set -euo pipefail
+          name=$(node --input-type=module -e "import { indexPackage } from './tools/kit-npm.mjs'; console.log(indexPackage())")
+          echo "PACKAGE=$name" >> "$GITHUB_ENV"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
       # The published index, when there is one. A failure to ask is not "none published".
       - name: The published index
         id: published
@@ -115,14 +132,73 @@ jobs:
             3) echo "::notice::the index would be empty; the published one stays as it is"; echo "publish=false" >> "$GITHUB_OUTPUT" ;;
             *) exit "$status" ;;
           esac
+      - name: Keep it for the next jobs
+        if: steps.gather.outputs.publish == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kits-index
+          path: |
+            target/kits-index
+            target/published/kits-index.json
+          retention-days: 7
+  # The kits new to the index, opened as people will open them: with the command line and the SDK on
+  # npm. A rehearsal's scope has no command line or SDK of its own at `latest`, so it is not checked.
+  released-sdk:
+    needs: gather
+    if: needs.gather.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - uses: actions/download-artifact@v4
+        with:
+          name: kits-index
+          path: target
+      - name: Open the new kits with the released command line and SDK
+        if: env.KITION_NPM_SCOPE == '@kition'
+        env:
+          EVERY_KIT: ${{ inputs.check_only }}
+        run: |
+          set -euo pipefail
+          previous=()
+          [ "$EVERY_KIT" != true ] && [ -f target/published/kits-index.json ] && previous=(--previous target/published/kits-index.json)
+          status=0
+          node tools/check-released-sdk.mjs --index target/kits-index/kits-index.json "${previous[@]}" | tee target/released-sdk.txt || status=$?
+          { echo '```text'; cat target/released-sdk.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+  publish:
+    needs: [gather, released-sdk]
+    if: ${{ !inputs.check_only }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PACKAGE: ${{ needs.gather.outputs.package }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: kits-index
+          path: target
       - name: Publish it when it changed
         id: publish
-        if: steps.gather.outputs.publish == 'true'
         env:
           # @kition publishes with NPM_TOKEN; any other scope (a rehearsal) with NPM_TOKEN_STAGE.
           NODE_AUTH_TOKEN: ${{ (inputs.scope || '@kition') == '@kition' && secrets.NPM_TOKEN || secrets.NPM_TOKEN_STAGE }}
-          NEXT: ${{ steps.gather.outputs.next }}
-          PUBLISHED: ${{ steps.published.outputs.version }}
+          NEXT: ${{ needs.gather.outputs.next }}
+          PUBLISHED: ${{ needs.gather.outputs.published }}
         run: |
           set -euo pipefail
           # A published version that is not 0.2.<n> is replaced as latest even with the same bytes.

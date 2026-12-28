@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import YAML from 'yaml'
 import { EMPTY, PLATFORMS, REGISTRY, compareVersions, gatherIndex, kitsOfModules, main, registryNet, reportLines, schemaProblems, serialize, WITHDRAWN } from './kits-index.mjs'
 import { integrityOf, kitionField, packageName, tarballPath } from './kit-npm.mjs'
 
@@ -588,5 +589,25 @@ describe('kits-index: another npm scope (KITION_NPM_SCOPE)', () => {
     const flag = await run(['--scope', '@Stage'], {})
     expect(flag.status).toBe(1)
     expect(flag.io.lines.err).toContain('--scope is "@Stage", not an npm scope')
+  })
+})
+
+describe('the kits-index workflow', () => {
+  const { jobs } = YAML.parse(fs.readFileSync(fileURLToPath(new URL('../.github/workflows/kits-index.yml', import.meta.url)), 'utf8'))
+
+  it('publishes only after the new kits opened with the released SDK, in a job without a token', () => {
+    expect(Object.keys(jobs)).toEqual(['gather', 'released-sdk', 'publish'])
+    expect(jobs['released-sdk'].needs).toBe('gather')
+    expect(jobs.publish.needs).toEqual(['gather', 'released-sdk'])
+    // No always() or failure(): a failed check skips the job that publishes.
+    expect(jobs.publish.if).toBe('${{ !inputs.check_only }}')
+    const check = jobs['released-sdk'].steps.find((step) => step.run?.includes('tools/check-released-sdk.mjs'))
+    expect(check.if).toBe("env.KITION_NPM_SCOPE == '@kition'")
+    expect(check['continue-on-error']).toBeUndefined()
+    for (const name of ['gather', 'released-sdk']) {
+      expect(jobs[name].permissions, name).toEqual({ contents: 'read' })
+      expect(JSON.stringify(jobs[name]), name).not.toContain('secrets.')
+    }
+    expect(jobs.publish.permissions).toEqual({ contents: 'read', 'id-token': 'write' })
   })
 })
