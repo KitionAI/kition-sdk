@@ -27,13 +27,16 @@ const tsc = createRequire(path.join(root, 'package.json')).resolve('typescript/b
 execFileSync(process.execPath, [tsc, '-p', config], { stdio: 'inherit' })
 fs.rmSync(config)
 
+/** The folders of the packages, in the repository and in dist/types: the SDK's, and Kition Base's (the submodule). */
+const PARTS = ['packages', 'base/packages']
+
 /** `@kition/<package>` and `@kition/<package>/<module>` → the emitted file, relative to `file`. */
 const workspaceImport = /(from |import\()'@kition\/([a-z-]+)(?:\/([A-Za-z]+))?'/g
 function rewrite(file) {
   const text = fs.readFileSync(file, 'utf8')
   const next = text.replace(workspaceImport, (_, lead, name, module) => {
-    const target = path.join(types, name, 'src', module ?? 'index')
-    if (!fs.existsSync(`${target}.d.ts`)) throw new Error(`${path.relative(root, file)} names @kition/${name}${module ? `/${module}` : ''}, which was not emitted`)
+    const target = PARTS.map((part) => path.join(types, part, name, 'src', module ?? 'index')).find((file) => fs.existsSync(`${file}.d.ts`))
+    if (!target) throw new Error(`${path.relative(root, file)} names @kition/${name}${module ? `/${module}` : ''}, which was not emitted`)
     let relative = path.relative(path.dirname(file), target).split(path.sep).join('/')
     if (!relative.startsWith('.')) relative = `./${relative}`
     return `${lead}'${relative}'`
@@ -44,5 +47,5 @@ const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entr
 const declarations = walk(types).filter((name) => name.endsWith('.d.ts'))
 for (const file of declarations) rewrite(file)
 
-fs.writeFileSync(path.join(dist, 'index.d.ts'), "export * from './types/embed/src/index'\n")
+fs.writeFileSync(path.join(dist, 'index.d.ts'), "export * from './types/packages/embed/src/index'\n")
 console.log('wrote dist/index.d.ts and dist/types')
