@@ -3611,8 +3611,8 @@ features:
     dimension: [conversion, data-safety]
     priority: P0
     status: has
-    paths: [crates/kition-office-core/src/stored/chart.rs, crates/kition-office-core/src/stored/chart_tests.rs, docs/platform/sets/drawing.md, docs/platform/office-types.md]
-    cases: [sdk.office.stored-chart/format]
+    paths: [crates/kition-office-core/src/stored/chart.rs, crates/kition-office-core/src/stored/chart_tests.rs, crates/kition-office-core/src/chart/trend.rs, docs/platform/sets/drawing.md, docs/platform/office-types.md]
+    cases: [sdk.office.stored-chart/format, regressions/issue-chart-trend-kinds]
     since: "2026-12-05"
 
   - id: sdk.agent.unknown-arguments
