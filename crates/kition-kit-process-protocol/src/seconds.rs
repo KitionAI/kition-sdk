@@ -575,12 +575,14 @@ fn path_agreed(timed: &HashMap<String, Map<String, Value>>, types: &[&str], path
 
 /// The description of a value with times in it that a write to `path` of an object writes, `at` answering
 /// it for a type. The object is of type `ty`; of one whose type is not known here, it is what every type
-/// with the field `head` has there. Refused when only some types have a time there: the number would be
-/// stored as another one.
+/// with the field `head` has there. Where only some types have a time there, it is what they all make of
+/// `value`, as they do of one without that time; refused when they make different values of it: a number
+/// would be stored as another one.
 fn written(
     timed: &HashMap<String, Map<String, Value>>,
     ty: Option<&str>,
     (head, path, target): (&str, &str, &str),
+    value: &Value,
     at: impl Fn(&str) -> Option<Value>,
 ) -> Result<Option<Value>, String> {
     let at = |ty: &str| at(ty).filter(|def| link_of(def).is_none() && def_holds_time(def));
@@ -593,6 +595,15 @@ fn written(
     if found.iter().all(|def| def.as_ref().is_some_and(same)) {
         return Ok(Some(first.clone()));
     }
+    let made = |def: &Option<Value>| {
+        let mut made = value.clone();
+        def.as_ref().map_or(Ok(()), |def| def_ticks_in(def, &mut made, "", path)).ok().map(|()| made)
+    };
+    if let Some(one) = made(&found[0])
+        && found.iter().all(|def| made(def).as_ref() == Some(&one))
+    {
+        return Ok(Some(first.clone()));
+    }
     let instead = if path == head { String::new() } else { format!("set the whole `{head}`, or ") };
     Err(format!(
         "`{path}` is a time in objects of some types and not of others, and the type of `{target}` is not known here: {instead}use one of the kit's commands"
@@ -600,14 +611,20 @@ fn written(
 }
 
 /// [`written`] for a `set` of `path`.
-fn written_path(timed: &HashMap<String, Map<String, Value>>, ty: Option<&str>, path: &str, target: &str) -> Result<Option<Value>, String> {
+fn written_path(
+    timed: &HashMap<String, Map<String, Value>>,
+    ty: Option<&str>,
+    path: &str,
+    target: &str,
+    value: &Value,
+) -> Result<Option<Value>, String> {
     // A map key can contain a slash. Even a plain value at that key ends the search.
     let literal = |ty: &str| matches!(path_at(timed, ty, path), Some(At::Value(_)));
     let split = path.contains('/') && !ty.map_or_else(|| timed.keys().any(|ty| literal(ty)), literal);
     let dotted = split.then(|| path.replace('/', "."));
     let path = dotted.as_deref().unwrap_or(path);
     let head = path.split('.').next().unwrap_or(path);
-    written(timed, ty, (head, path, target), |ty| match path_at(timed, ty, path) {
+    written(timed, ty, (head, path, target), value, |ty| match path_at(timed, ty, path) {
         Some(At::Value(def)) => Some(def),
         _ => None,
     })
@@ -733,7 +750,7 @@ fn member_def(def: &Value, path: Option<&str>) -> Option<Value> {
 /// Seconds as ticks in a `<prefix>_batch`'s operations (`ops`, at `pointer`): a `create`'s
 /// `fields` by its type, a `set`'s `value` by its `field`, a path into a field or a held object
 /// included, and a `map.set`'s `value` by its `field` and `key`. The type of the object says which field
-/// it is. For an object the batch does not make, a write is refused where types differ.
+/// it is. For an object the batch does not make, a write is refused where types make different values of it.
 pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, pointer: &str) -> Result<(), String> {
     if timed.is_empty() {
         return Ok(());
@@ -769,7 +786,7 @@ pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, poin
                 let Some(name) = op["field"].as_str().map(str::to_owned) else { continue };
                 let target = target_of(op);
                 let ty = type_of(&made, &target);
-                if let Some(field) = written_path(timed, ty, &name, &target)?
+                if let Some(field) = written_path(timed, ty, &name, &target, &op["value"])?
                     && let Some(value) = op.get_mut("value")
                 {
                     def_ticks_in(&field, value, &format!("{at}/value"), &name)?;
@@ -779,7 +796,7 @@ pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, poin
                 let (Some(name), Some(key)) = (op["field"].as_str(), op["key"].as_str()) else { continue };
                 let (target, path) = (target_of(op), format!("{name}.{key}"));
                 let ty = type_of(&made, &target);
-                let entry = written(timed, ty, (name, &path, &target), |ty| described_member(timed.get(ty)?.get(name)?, key))?;
+                let entry = written(timed, ty, (name, &path, &target), &op["value"], |ty| described_member(timed.get(ty)?.get(name)?, key))?;
                 let name = path;
                 if let Some(entry) = entry
                     && let Some(value) = op.get_mut("value")
@@ -1202,6 +1219,30 @@ mod tests {
             assert_eq!(written("123", json!("123")).as_ref(), Ok(&stored));
             assert!(written("root", json!("root")).unwrap_err().contains("`root` is not known here"));
         }
+    }
+
+    /// A table's properties were refused because the field of that name holds a time in another type.
+    #[test]
+    fn a_whole_field_without_the_time_is_written_whatever_the_type() {
+        let timed = timed_fields(&json!({ "types": {
+            "Picture": { "fields": { "props": { "kind": "json", "members": { "delay": { "unit": "tick" }, "width": { "kind": "number" } } } } },
+            "Table": { "fields": { "props": { "kind": "json", "members": { "width": { "kind": "number" } } } } },
+            "Row": { "fields": { "props": { "kind": "json" } } }
+        } }));
+        let set = |value: Value| {
+            let mut ops = json!([{ "op": "set", "target": "one", "field": "props", "value": value }]);
+            ops_in(&timed, &mut ops, "/ops").map(|()| ops[0]["value"].clone())
+        };
+        for plain in [json!({ "width": 234, "style": "TableGrid" }), json!({}), json!(null)] {
+            assert_eq!(set(plain.clone()).as_ref(), Ok(&plain));
+        }
+        assert!(set(json!({ "width": 234, "delay": 2 })).unwrap_err().contains("the type of `one` is not known here"));
+        let entry = |key: &str, value: Value| {
+            let mut ops = json!([{ "op": "map.set", "target": "one", "field": "props", "key": key, "value": value }]);
+            ops_in(&timed, &mut ops, "/ops").map(|()| ops[0]["value"].clone())
+        };
+        assert_eq!(entry("width", json!(3)), Ok(json!(3)));
+        assert!(entry("delay", json!(3)).is_err());
     }
 
     /// A number that is no time in one type stayed one, or was taken for the time that another type has there.
