@@ -14,6 +14,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   and Vector are not among them: their packages stay on npm, and `@kition/sdk` has no typings of them
   (`@kition/sdk/script/kits/layout` and `/vector` are gone, `/mockup` and `/music` are there).
 - The runner of the kits' eval cases is in Kition Base. No kit takes anything of this repository.
+- The kit index workflow and the Linux jobs of the release run the tools that moved to Kition Base where they are now.
 - `kition-word-count` counts the words of a text for the kits, in one way: an East Asian character or its punctuation is a
   word, and so is each piece of other text between spaces (`你好，世界。` is 6, `a - b` is 3). Doc, Note, Layout and Slide
   each had a count of their own. Their numbers change when they take this SDK.

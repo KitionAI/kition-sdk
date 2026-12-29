@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-workflow-moved-tools
+feature: sdk.packages.release-path
+intent: >-
+  When the tools the kits share moved to Kition Base, the kit index workflow still imported
+  ./tools/kit-npm.mjs and the release's Linux jobs still ran tools/glibc-floor.mjs, so both would
+  have stopped at the first run by hand. Every file a workflow or a script of the root package.json
+  runs, imports or reads is a tracked file of this repository or of its base/ submodule.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: tools/workflow-paths.test.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/workflow-paths.test.mjs] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-28"
+timeout_s: 60

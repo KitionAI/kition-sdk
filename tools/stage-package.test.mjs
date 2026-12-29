@@ -586,7 +586,7 @@ describe('release.yml: the one path of a rehearsal and of the real release', () 
       'cd "../kition-$kit" && cargo "$CARGO_BUILD" --locked --release -p "kition-$kit" --target "$BUILD_TARGET"',
       'node tools/kit-executables.mjs',
       'cp "../kition-$kit/target/$TARGET/release/kition-$kit$exe" "$out/"',
-      'node "$GITHUB_WORKSPACE/tools/glibc-floor.mjs" --max "$GLIBC" kition kition-kits kition-kits-mcp $kits',
+      'node "$GITHUB_WORKSPACE/base/tools/glibc-floor.mjs" --max "$GLIBC" kition kition-kits kition-kits-mcp $kits',
       'node base/tools/kit-handshake.mjs --record "$out"',
       'kition kit add "$smoke/kits/$kit"',
     ])

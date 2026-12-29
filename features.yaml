@@ -56,8 +56,8 @@ features:
     dimension: [platform, security]
     priority: P1
     status: has
-    paths: [.github/workflows/release.yml, tools/stage-package.mjs, tools/stage-package.test.mjs, tools/sdk-release.mjs, tools/sdk-release.test.mjs, install/install.sh, install/install.ps1, tools/install-script.test.mjs, docs/sdk/distribution.md]
-    cases: [sdk.packages.release-path/target]
+    paths: [.github/workflows/release.yml, .github/workflows/kits-index.yml, tools/workflow-paths.test.mjs, tools/stage-package.mjs, tools/stage-package.test.mjs, tools/sdk-release.mjs, tools/sdk-release.test.mjs, install/install.sh, install/install.ps1, tools/install-script.test.mjs, docs/sdk/distribution.md]
+    cases: [sdk.packages.release-path/target, regressions/issue-workflow-moved-tools]
     since: "2026-11-21"
   - id: sdk.model.projected-objects
     title: Kit-computed objects participate in the object model without KDM state storage
