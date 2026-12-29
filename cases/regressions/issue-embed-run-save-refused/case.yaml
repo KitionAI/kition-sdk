@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-embed-run-save-refused
+feature: sdk.embed.host-writes
+intent: >-
+  editor.commands.run(id, params, { save: true }) answered the command that ran and nothing of the save,
+  so a page whose editor may not save, or whose storage refused the document's data, took the change for
+  saved. The answer has `saved`, beside the command that ran, whenever a save was asked for.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: packages/embed/test/mount.test.ts
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/mount.test.ts, -t, "whether the save"] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-28"
+timeout_s: 60

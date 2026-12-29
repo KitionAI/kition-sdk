@@ -25,6 +25,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - A document opened with `openKitPackage` has `saveTo(write)`: it counts as saved, and `saved` is heard, once `write` has
   written its bytes, and stays unsaved when `write` fails. `save()` gives a copy and leaves the document unsaved. It
   counted as saved before a script had written anything.
+- `editor.commands.run` with `save: true` answers `saved` beside the command that ran: `false` when the save was refused
+  or did not keep the document's data. The page heard nothing of it.
 - `kition-word-count` counts the words of a text for the kits, in one way: an East Asian character or its punctuation is a
   word, and so is each piece of other text between spaces (`你好，世界。` is 6, `a - b` is 3). Doc, Note, Layout and Slide
   each had a count of their own. Their numbers change when they take this SDK.

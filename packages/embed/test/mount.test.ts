@@ -162,6 +162,15 @@ describe('mount', () => {
     expect(kit.last().text()).toBe('abc')
   })
 
+  it('says whether the save a command asked for was made, and gives the command that ran either way', async () => {
+    const { editor: pending, kit } = setUp()
+    const editor = await pending
+    expect(await editor.commands.run('note.append', { text: 'abc' }, { save: true })).toEqual({ command: 'note.append', changed: true, result: { text: 'abc' }, saved: true })
+    // A kit whose Save is denied (`action:save`), or whose data was not kept, runs the command all the same.
+    vi.spyOn(kit.last().connection.ai, 'run').mockResolvedValueOnce({ completed: [{ command: 'note.append', changed: true, result: { text: 'abcd' } }], saved: false })
+    expect(await editor.commands.run('note.append', { text: 'd' }, { save: true })).toEqual({ command: 'note.append', changed: true, result: { text: 'abcd' }, saved: false })
+  })
+
   it("runs a command as the page's own change (origin system and its label), and hears it as by system", async () => {
     const { editor: pending, kit } = setUp()
     const editor = await pending

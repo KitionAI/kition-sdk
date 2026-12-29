@@ -332,7 +332,8 @@ export type EmbedDisplay = { permissions?: KitDocumentPermissions; watermark?: {
 export type DocumentChange = { dirty: boolean; revision: number; title: string } & ({ by: 'person' | 'agent' } | { by: 'system'; originLabel: string })
 
 /**
- * `commands.run`'s options. `save: true` saves afterwards. `origin: 'system'` (`KitEmbed 1.8`,
+ * `commands.run`'s options. `save: true` saves afterwards; the answer's `saved` says whether it did
+ * (`EmbedRunResult`). `origin: 'system'` (`KitEmbed 1.8`,
  * EM31) runs the command as the page's own change on the person's behalf (a sync feature writing
  * into the open document), as Kit Process Protocol's `command.execute` with origin `system` does on
  * a closed one: no undo step in any history, and the editor says the app made it. `originLabel`
@@ -341,6 +342,14 @@ export type DocumentChange = { dirty: boolean; revision: number; title: string }
  * are those `commands.list` gives.
  */
 export type EmbedRunOptions = { save?: boolean; origin?: 'system'; originLabel?: string }
+
+/**
+ * What `commands.run` answers: the command as it ran, and, when `save: true` asked for a save, whether the
+ * document is saved now. `saved: false`: the command ran and its change is in the open document, and the
+ * save was refused (the editor's Save is denied or the document is read-only) or did not keep all of the
+ * document (`storage.documentData` refused its data). Do not run the command again: save when it can be.
+ */
+export type EmbedRunResult = AiRunResult['completed'][number] & { saved?: boolean }
 
 /**
  * One comment of a thread; `user` is its author as `identity.users` names them. `created` (ISO 8601
@@ -473,7 +482,7 @@ export type EmbedEditor = {
   /** The kit's commands (its Kit AI bridge), until the document object model arrives. */
   commands: {
     list: (query?: string) => Promise<EmbedCommand[]>
-    run: (id: string, params?: Record<string, unknown>, options?: EmbedRunOptions) => Promise<AiRunResult['completed'][number]>
+    run: (id: string, params?: Record<string, unknown>, options?: EmbedRunOptions) => Promise<EmbedRunResult>
   }
   /**
    * The document's KDM state version (its KDM version's bytes), or `null` when the kit keeps no
