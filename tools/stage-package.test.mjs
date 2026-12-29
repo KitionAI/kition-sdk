@@ -586,7 +586,7 @@ describe('release.yml: the one path of a rehearsal and of the real release', () 
       'cd "../kition-$kit" && cargo "$CARGO_BUILD" --locked --release -p "kition-$kit" --target "$BUILD_TARGET"',
       'node tools/kit-executables.mjs',
       'cp "../kition-$kit/target/$TARGET/release/kition-$kit$exe" "$out/"',
-      'node "$GITHUB_WORKSPACE/tools/glibc-floor.mjs" --max "$GLIBC" kition kition-kits kition-kits-mcp $kits',
+      'node "$GITHUB_WORKSPACE/base/tools/glibc-floor.mjs" --max "$GLIBC" kition kition-kits kition-kits-mcp $kits',
       'node base/tools/kit-handshake.mjs --record "$out"',
       'kition kit add "$smoke/kits/$kit"',
     ])
@@ -657,4 +657,17 @@ describe('release.yml: the one path of a rehearsal and of the real release', () 
     expect(fs.existsSync(path.join(root, '.github/workflows/stage.yml'))).toBe(false)
     expect(fs.existsSync(path.join(root, '.github/workflows/stage-cli.yml'))).toBe(false)
   })
+})
+
+it('every script of this repository a workflow runs is there', () => {
+  // A script that moved to base/ fails only where the workflow runs it: a release's last jobs.
+  const dir = path.join(root, '.github/workflows')
+  const missing = []
+  for (const file of fs.readdirSync(dir)) {
+    const commands = fs.readFileSync(path.join(dir, file), 'utf8').split('\n').filter((line) => !/^\s*#/.test(line)).join('\n')
+    for (const [, script] of commands.matchAll(/(?:\bnode |\bbash |from '|"\$GITHUB_WORKSPACE\/)(?:\.\/)?((?:base\/)?(?:tools|packages)\/[\w./-]+\.(?:mjs|js|sh))/g)) {
+      if (!fs.existsSync(path.join(root, script))) missing.push(`${file}: ${script}`)
+    }
+  }
+  expect(missing).toEqual([])
 })

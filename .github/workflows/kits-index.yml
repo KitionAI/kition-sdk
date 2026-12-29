@@ -91,7 +91,7 @@ jobs:
         id: package
         run: |
           set -euo pipefail
-          name=$(node --input-type=module -e "import { indexPackage } from './tools/kit-npm.mjs'; console.log(indexPackage())")
+          name=$(node --input-type=module -e "import { indexPackage } from './base/tools/kit-npm.mjs'; console.log(indexPackage())")
           echo "PACKAGE=$name" >> "$GITHUB_ENV"
           echo "name=$name" >> "$GITHUB_OUTPUT"
       # The published index, when there is one. A failure to ask is not "none published".

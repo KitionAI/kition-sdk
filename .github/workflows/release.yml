@@ -530,7 +530,7 @@ jobs:
             kits=$(node -p 'require("./base/published-kits.json").map((kit) => "kition-" + kit).join(" ")')
           fi
           if [ -n "$GLIBC" ]; then
-            (cd "$out" && node "$GITHUB_WORKSPACE/tools/glibc-floor.mjs" --max "$GLIBC" kition kition-kits kition-kits-mcp $kits)
+            (cd "$out" && node "$GITHUB_WORKSPACE/base/tools/glibc-floor.mjs" --max "$GLIBC" kition kition-kits kition-kits-mcp $kits)
           fi
           if [ "$BUNDLE" = true ]; then node base/tools/kit-handshake.mjs --record "$out"; fi
           version=$(node -p 'require("./sdk.json").version')
