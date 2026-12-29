@@ -30,6 +30,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `openHeadless` and `KitsService` no longer wait for ever: a service that does not answer in a minute of its start is
   stopped (`startTimeoutMs`), a request fails with `call_timeout` after ten minutes (`requestTimeoutMs`), and a line of
   the service that is not its protocol fails the requests that wait, with the line. Such a line was passed over.
+- The build context of the container has the schema that Kition Base's crates are compiled with. The image did not build.
 - `kition-word-count` counts the words of a text for the kits, in one way: an East Asian character or its punctuation is a
   word, and so is each piece of other text between spaces (`你好，世界。` is 6, `a - b` is 3). Doc, Note, Layout and Slide
   each had a count of their own. Their numbers change when they take this SDK.

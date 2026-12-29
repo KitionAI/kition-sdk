@@ -50,6 +50,7 @@ sdk/
   base/Cargo.toml
   base/crates/...
   base/examples/...
+  base/schemas/shared-types.json
 bundles/
   <kit>/kit.json
   <kit>/kition-<kit>

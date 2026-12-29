@@ -17,7 +17,7 @@ function fixture() {
     fs.writeFileSync(file, bytes, { mode })
     return file
   }
-  for (const file of ['Cargo.toml', 'Cargo.lock', 'crates/demo/src/lib.rs', 'base/Cargo.toml', 'base/crates/shared/src/lib.rs', 'base/examples/grid-kit/Cargo.toml', 'tools/container/Dockerfile', 'tools/container/entrypoint.sh']) write(`sdk/${file}`, file)
+  for (const file of ['Cargo.toml', 'Cargo.lock', 'crates/demo/src/lib.rs', 'base/Cargo.toml', 'base/crates/shared/src/lib.rs', 'base/examples/grid-kit/Cargo.toml', 'base/schemas/shared-types.json', 'base/schemas/other.json', 'tools/container/Dockerfile', 'tools/container/entrypoint.sh']) write(`sdk/${file}`, file)
   write('sdk/.env', 'must not ship')
   write('sdk/crates/demo/target/private', 'must not ship')
   write('sdk/base/target/private', 'must not ship')
@@ -50,6 +50,9 @@ it('assembles every canonical kit and selected SDK sources, preserving asset pat
   expect(fs.existsSync(path.join(options.out, 'sdk/crates/demo/target'))).toBe(false)
   expect(fs.existsSync(path.join(options.out, 'sdk/base/target'))).toBe(false)
   expect(fs.readFileSync(path.join(options.out, 'sdk/base/crates/shared/src/lib.rs'), 'utf8')).toBe('base/crates/shared/src/lib.rs')
+  // kition-kdm includes it as it is compiled: crates/kition-kdm/src/conformance.rs.
+  expect(fs.readFileSync(path.join(options.out, 'sdk/base/schemas/shared-types.json'), 'utf8')).toBe('base/schemas/shared-types.json')
+  expect(fs.readdirSync(path.join(options.out, 'sdk/base/schemas'))).toEqual(['shared-types.json'])
   expect(() => assemble(options)).toThrow('output already exists')
 })
 
