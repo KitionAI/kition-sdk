@@ -17,7 +17,8 @@
 //
 // --out          the bundle folder (default $HOME/.cache/kition-sdk-bundle/kition-sdk-<version>[-<platform>]):
 //                a new or empty one, or an earlier bundle, which stays until the new one is whole;
-//                a folder with anything else in it is refused
+//                a folder with anything else in it is refused, as is an earlier bundle with a file that
+//                was added to it or changed (its SHA256SUMS)
 // --lock         Kition's kit lock (default KITION_KITS_LOCK, else ../kition/kits/kits.lock.json):
 //                an npm pin of each kit (base/tools/kit-lock.mjs)
 // --kits         which kits (default sdk.json `kits`)
@@ -34,18 +35,17 @@
 //                and kit-packages.json when the kit executables were taken from their published
 //                npm packages (tools/kit-executables.mjs): each kit's entry then names its package
 // --platform     the platform of --bin (`darwin-arm64`, `linux-x64`, `win32-x64`, ...)
-// --archive      also write <folder>.tar.gz (and .sha256) next to the folder
+// --archive      also write <folder>.tar.gz (and .sha256) next to the folder, before it takes its place
 //
 // Without --bin, executables built on this machine are taken when present: KITION_KITS,
 // KITION_KITS_MCP and KITION_KIT_<KIT>_BINARY.
 import { spawnSync } from 'node:child_process'
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { brokenLinks, shipFiles } from './bundle-docs.mjs'
-import { inPlaceOf } from './bundle-folder.mjs'
+import { SUMS, archiveSum, inPlaceOf, sha256 } from './bundle-folder.mjs'
 import { KIT_PACKAGES } from './kit-executables.mjs'
 import { handshake, readHandshakes, sdkProtocol } from '../base/tools/kit-handshake.mjs'
 import { lockPins } from '../base/tools/kit-lock.mjs'
@@ -104,7 +104,6 @@ function run(command, args, cwd = root) {
   return result.stdout
 }
 
-const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 const entry = (bundle, file) => ({ file: path.relative(bundle, file).split(path.sep).join('/'), size: fs.statSync(file).size, sha256: sha256(file) })
 
 /** The package folder of each workspace package, by name. */
@@ -180,11 +179,16 @@ async function fetchKit(pin, kitsDir, kitAssets) {
   const target = path.join(kitsDir, packageFile(pin))
   if (kitAssets) fs.copyFileSync(path.join(kitAssets, packageFile(pin)), target)
   else fs.writeFileSync(target, await fetchPackage(npmRegistries(process.env, readNpmrc()), pin.editor.package, pin.version, pin.editor.integrity))
-  const bytes = fs.readFileSync(target)
+  checkPackage(pin, target)
+  return target
+}
+
+/** Throws unless `file` is the editor package that `pin` names, by its integrity and its size. */
+function checkPackage(pin, file) {
+  const bytes = fs.readFileSync(file)
   const found = integrityOf(bytes)
   if (found !== pin.editor.integrity) throw new Error(`${packageFile(pin)}: its integrity is ${found}; the lock pins ${pin.editor.integrity}`)
   if (bytes.length !== pin.editor.size) throw new Error(`${packageFile(pin)}: ${bytes.length} bytes; the lock pins ${pin.editor.size}`)
-  return target
 }
 
 /** The person's .npmrc (npm_config_userconfig, else ~/.npmrc), read only. */
@@ -197,8 +201,21 @@ function readNpmrc() {
   }
 }
 
-/** The documents, schemas and examples (`shipFiles`), and the KHP in `docs/khp/spec/`. */
-function copyDocs(bundle, standardDir) {
+/**
+ * The KHP's files in the checkout `standardDir`, by their paths there: as its repository lays them out, so its links
+ * (to `../CHANGES.md`) hold. The conformance tool's README, which spec/conformance.md links to, and its licence too.
+ */
+function khpFiles(standardDir) {
+  const spec = path.join(standardDir, 'spec')
+  if (!fs.existsSync(path.join(spec, 'index.md'))) throw new Error(`no KHP at ${standardDir}: set --standard or KIT_STANDARD_DIR`)
+  const files = fs.readdirSync(spec, { recursive: true }).map((file) => path.join('spec', file)).filter((file) => fs.statSync(path.join(standardDir, file)).isFile())
+  files.push(...['CHANGES.md', 'LICENSE', 'tools/conformance/README.md', 'tools/conformance/LICENSE'].filter((file) => fs.existsSync(path.join(standardDir, file))))
+  for (const file of files) fs.accessSync(path.join(standardDir, file), fs.constants.R_OK)
+  return files
+}
+
+/** The documents, schemas and examples (`shipFiles`), and the KHP in `docs/khp/`. */
+function copyDocs(bundle, standardDir, khp) {
   const copied = []
   const copy = (from, to) => {
     fs.mkdirSync(path.dirname(to), { recursive: true })
@@ -206,16 +223,7 @@ function copyDocs(bundle, standardDir) {
     copied.push(to)
   }
   copied.push(...shipFiles(root, bundle))
-  const spec = path.join(standardDir, 'spec')
-  // As the KHP repository lays it out, so its links (to `../CHANGES.md`) hold.
-  for (const file of fs.readdirSync(spec, { recursive: true })) {
-    const from = path.join(spec, file)
-    if (fs.statSync(from).isFile()) copy(from, path.join(bundle, 'docs', 'khp', 'spec', file))
-  }
-  // The conformance tool's README (spec/conformance.md links to it) and its licence, at KHP's paths.
-  for (const file of ['CHANGES.md', 'LICENSE', 'tools/conformance/README.md', 'tools/conformance/LICENSE']) {
-    if (fs.existsSync(path.join(standardDir, file))) copy(path.join(standardDir, file), path.join(bundle, 'docs', 'khp', file))
-  }
+  for (const file of khp) copy(path.join(standardDir, file), path.join(bundle, 'docs', 'khp', file))
   return copied
 }
 
@@ -235,10 +243,50 @@ function lockIn(tarball) {
   return entry ? JSON.parse(run('tar', ['-xzOf', tarball, entry])) : null
 }
 
+/** The pins of the kits in the lock, whose packages are looked at when they are here already (--kit-assets). */
+function pinsOf({ withKits, lock, kits, kitAssets }) {
+  if (!withKits) return []
+  if (!fs.existsSync(lock)) throw new Error(`no kit lock at ${lock}: set --lock or KITION_KITS_LOCK, or pass --no-kits`)
+  let pins
+  try {
+    pins = lockPins(lock, kits)
+  } catch (error) {
+    throw new Error(`the kit lock ${lock} cannot be taken: ${error.message}`, { cause: error })
+  }
+  if (kitAssets) for (const pin of pins) checkPackage(pin, path.join(kitAssets, packageFile(pin)))
+  return pins
+}
+
+/**
+ * The executables of the bundle, each with the file it is taken from and what was recorded of it. What each speaks:
+ * a kit the Kit Process Protocol, with its package's id and version (seen when the bundle is made, or on its own
+ * platform by `kit-handshake.mjs --record` for --bin), the service the Kits Service API to its host and the Kit
+ * Process Protocol to the kits. All of --bin's must be there; those of this machine that are not are left out.
+ */
+function executablesOf({ bin, platform, kits }) {
+  const protocol = sdkProtocol()
+  const exe = platform.startsWith('win32') ? '.exe' : ''
+  const recorded = bin ? readHandshakes(bin) : null
+  // Kit executables the release took from their published packages (tools/kit-executables.mjs),
+  // not built: each one's package, version and integrity go into its entry.
+  const published = bin && fs.existsSync(path.join(bin, KIT_PACKAGES)) ? JSON.parse(fs.readFileSync(path.join(bin, KIT_PACKAGES), 'utf8')) : null
+  const from = (name, variable) => (bin ? path.join(bin, `${name}${exe}`) : process.env[variable])
+  const executables = [
+    { name: sdk.binaries.service.name, from: from(sdk.binaries.service.name, sdk.binaries.service.env), speaks: { service: `kits-service/${sdk.binaries.service.version}`, protocol: `kition-kit/${protocol}` } },
+    { name: sdk.binaries.mcp.name, from: from(sdk.binaries.mcp.name, sdk.binaries.mcp.env), speaks: { protocol: `kition-kit/${protocol}` } },
+    ...kits.map((kit) => ({ name: `kition-${kit}`, from: from(`kition-${kit}`, `KITION_KIT_${kit.toUpperCase()}_BINARY`), kit })),
+  ]
+  for (const { name, from, kit } of bin ? executables : []) {
+    if (!fs.existsSync(from)) throw new Error(`${bin} has no ${name}${exe}`)
+    if (kit && !recorded[`${name}${exe}`]) throw new Error(`${bin}/handshakes.json has no ${name}${exe}`)
+    if (kit && published && !published[`${name}${exe}`]) throw new Error(`${bin}/${KIT_PACKAGES} names no package of ${name}${exe}`)
+  }
+  return { protocol, exe, recorded, published, executables: executables.filter(({ from }) => from && fs.existsSync(from)) }
+}
+
 const opts = options(process.argv.slice(2))
-// Before the packages are built, which takes minutes.
-if (opts.withKits && !fs.existsSync(opts.lock)) throw new Error(`no kit lock at ${opts.lock}: set --lock or KITION_KITS_LOCK, or pass --no-kits`)
-if (!fs.existsSync(path.join(opts.standard, 'spec', 'index.md'))) throw new Error(`no KHP at ${opts.standard}: set --standard or KIT_STANDARD_DIR`)
+// Read, and refused when they are not whole, before the packages are built, which takes minutes.
+const inputs = { pins: pinsOf(opts), khp: khpFiles(opts.standard), ...executablesOf(opts) }
 
 /** Assembles the bundle in the empty folder `bundle`, packing in `scratch`; answers its manifest. */
 async function assemble(bundle, scratch) {
@@ -270,7 +318,7 @@ async function assemble(bundle, scratch) {
 
   if (opts.withKits) {
     const resources = []
-    for (const pin of lockPins(opts.lock, opts.kits)) {
+    for (const pin of inputs.pins) {
       const { kit } = pin
       const file = await fetchKit(pin, dirs.kits, opts.kitAssets)
       resources.push(lockIn(file))
@@ -295,26 +343,8 @@ async function assemble(bundle, scratch) {
     if (locks.length) await fetchResources(locks, path.join(dirs.kits, 'resources'), { from: npmRegistries(process.env, readNpmrc()) })
   }
 
-  // What each executable speaks: a kit the Kit Process Protocol, with its package's id and
-  // version (seen here, or on its own platform by `kit-handshake.mjs --record` for --bin), the
-  // service the Kits Service API to its host and the Kit Process Protocol to the kits.
-  const protocol = sdkProtocol()
-  const exe = opts.platform.startsWith('win32') ? '.exe' : ''
-  const from = (name, variable) => (opts.bin ? path.join(opts.bin, `${name}${exe}`) : process.env[variable])
-  const recorded = opts.bin ? readHandshakes(opts.bin) : null
-  // Kit executables the release took from their published packages (tools/kit-executables.mjs),
-  // not built: each one's package, version and integrity go into its entry.
-  const published = opts.bin && fs.existsSync(path.join(opts.bin, KIT_PACKAGES)) ? JSON.parse(fs.readFileSync(path.join(opts.bin, KIT_PACKAGES), 'utf8')) : null
-  const executables = [
-    { name: sdk.binaries.service.name, from: from(sdk.binaries.service.name, sdk.binaries.service.env), speaks: { service: `kits-service/${sdk.binaries.service.version}`, protocol: `kition-kit/${protocol}` } },
-    { name: sdk.binaries.mcp.name, from: from(sdk.binaries.mcp.name, sdk.binaries.mcp.env), speaks: { protocol: `kition-kit/${protocol}` } },
-    ...opts.kits.map((kit) => ({ name: `kition-${kit}`, from: from(`kition-${kit}`, `KITION_KIT_${kit.toUpperCase()}_BINARY`), kit })),
-  ]
+  const { protocol, exe, recorded, published, executables } = inputs
   for (const { name, from: source, speaks, kit } of executables) {
-    if (!source || !fs.existsSync(source)) {
-      if (opts.bin) throw new Error(`${opts.bin} has no ${name}${exe}`)
-      continue
-    }
     const target = path.join(dirs.bin, `${name}${exe}`)
     fs.copyFileSync(source, target)
     fs.chmodSync(target, 0o755)
@@ -322,7 +352,6 @@ async function assemble(bundle, scratch) {
     let kitVersion
     if (kit) {
       const seen = recorded ? recorded[`${name}${exe}`] : { sha256: sha256(target), ...(await handshake(target, protocol)) }
-      if (!seen) throw new Error(`${opts.bin}/handshakes.json has no ${name}${exe}`)
       if (seen.sha256 !== sha256(target)) throw new Error(`${name}${exe} is not the file its handshake was recorded for`)
       if (seen.protocolVersion !== protocol) throw new Error(`${name} speaks Kit Process Protocol ${seen.protocolVersion}; this SDK's hosts speak ${protocol}: build it on this kition-sdk`)
       said = { protocol: `kition-kit/${seen.protocolVersion}` }
@@ -338,7 +367,6 @@ async function assemble(bundle, scratch) {
     let takenFrom = null
     if (kit && published) {
       const taken = published[`${name}${exe}`]
-      if (!taken) throw new Error(`${opts.bin}/${KIT_PACKAGES} names no package of ${name}${exe}`)
       if (taken.sha256 !== sha256(target)) throw new Error(`${name}${exe} is not the file ${KIT_PACKAGES} took from ${taken.package}@${taken.version}`)
       if (taken.version !== kitVersion) throw new Error(`${name}${exe} answers ${kitVersion}; ${KIT_PACKAGES} took it from ${taken.package}@${taken.version}`)
       takenFrom = { name: taken.package, version: taken.version, integrity: taken.integrity }
@@ -346,7 +374,7 @@ async function assemble(bundle, scratch) {
     manifest.binaries.push({ name, ...(kit ? { kit, kitVersion } : {}), ...said, ...(takenFrom ? { package: takenFrom } : {}), ...entry(bundle, target) })
   }
 
-  for (const file of copyDocs(bundle, opts.standard)) manifest.docs.push(path.relative(bundle, file).split(path.sep).join('/'))
+  for (const file of copyDocs(bundle, opts.standard, inputs.khp)) manifest.docs.push(path.relative(bundle, file).split(path.sep).join('/'))
   const broken = brokenLinks(bundle)
   if (broken.length) throw new Error(`links that name no file in the bundle:\n  ${broken.join('\n  ')}`)
 
@@ -354,10 +382,10 @@ async function assemble(bundle, scratch) {
   const sums = fs
     .readdirSync(bundle, { recursive: true })
     .map((file) => path.join(bundle, file))
-    .filter((file) => fs.statSync(file).isFile() && path.basename(file) !== 'SHA256SUMS')
+    .filter((file) => fs.statSync(file).isFile())
     .sort()
     .map((file) => `${sha256(file)}  ${path.relative(bundle, file).split(path.sep).join('/')}`)
-  fs.writeFileSync(path.join(bundle, 'SHA256SUMS'), `${sums.join('\n')}\n`)
+  fs.writeFileSync(path.join(bundle, SUMS), `${sums.join('\n')}\n`)
 
   return manifest
 }
@@ -366,15 +394,16 @@ const manifest = await inPlaceOf(opts.out, async (bundle) => {
   fs.mkdirSync(path.join(os.homedir(), '.cache'), { recursive: true })
   const scratch = fs.mkdtempSync(path.join(os.homedir(), '.cache', 'kition-sdk-pack-'))
   try {
-    return await assemble(bundle, scratch)
+    const manifest = await assemble(bundle, scratch)
+    if (opts.archive) {
+      const archive = `${bundle}.tar.gz`
+      run('tar', ['-czf', archive, '-C', path.dirname(bundle), path.basename(bundle)])
+      fs.writeFileSync(`${archive}.sha256`, archiveSum(archive, archive))
+    }
+    return manifest
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true })
   }
-})
+}, { archive: opts.archive })
 console.log(`kition-sdk ${sdk.version}: ${manifest.packages.length} packages, ${manifest.kits.length} kits, ${manifest.binaries.length} executables, ${manifest.docs.length} documents in ${opts.out}`)
-if (opts.archive) {
-  const archive = path.join(path.dirname(opts.out), `${path.basename(opts.out)}.tar.gz`)
-  run('tar', ['-czf', archive, '-C', path.dirname(opts.out), path.basename(opts.out)])
-  fs.writeFileSync(`${archive}.sha256`, `${sha256(archive)}  ${path.basename(archive)}\n`)
-  console.log(`archive: ${archive}`)
-}
+if (opts.archive) console.log(`archive: ${opts.out}.tar.gz`)

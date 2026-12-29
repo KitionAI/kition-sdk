@@ -1,16 +1,18 @@
 // tools/bundle-folder.mjs, and tools/sdk-bundle.mjs with it: what is in the folder --out names is not
 // lost to a bundle that is refused, fails, or takes its place.
 import { spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
-import { inPlaceOf } from './bundle-folder.mjs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { archiveSum, inPlaceOf } from './bundle-folder.mjs'
 
 const tool = path.join(path.dirname(fileURLToPath(import.meta.url)), 'sdk-bundle.mjs')
 const scratch = []
 afterEach(() => {
+  vi.restoreAllMocks()
   for (const dir of scratch.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 const temp = () => {
@@ -29,7 +31,21 @@ const write = (dir, contents) => {
     fs.writeFileSync(path.join(dir, name), text)
   }
 }
-const bundle = (version) => ({ 'manifest.json': JSON.stringify({ name: 'kition-sdk', version }), SHA256SUMS: '', 'npm/sdk.tgz': version })
+/** A bundle's files, with `more`: its SHA256SUMS lists them all. */
+const bundle = (version, more = {}) => {
+  const contents = { 'manifest.json': JSON.stringify({ name: 'kition-sdk', version }), 'npm/sdk.tgz': version, ...more }
+  const sum = (text) => crypto.createHash('sha256').update(text).digest('hex')
+  return { ...contents, SHA256SUMS: Object.entries(contents).map(([file, text]) => `${sum(text)}  ${file}\n`).join('') }
+}
+/** Runs `then` right after the nth rename in the folder tool, with what it renamed. */
+const afterRename = (nth, then) => {
+  const rename = fs.renameSync
+  let count = 0
+  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    rename(from, to)
+    if (++count === nth) then(from, to)
+  })
+}
 
 describe('the folder an SDK bundle is put in', () => {
   it('sdk-bundle --out refuses a folder that has something else in it, and touches nothing', () => {
@@ -62,7 +78,7 @@ describe('the folder an SDK bundle is put in', () => {
 
   it('puts a finished bundle in place of an earlier one, an empty folder or none, whole and under its name', async () => {
     const dir = temp()
-    write(path.join(dir, 'earlier'), { ...bundle('0.1.0'), 'npm/old.tgz': 'old' })
+    write(path.join(dir, 'earlier'), bundle('0.1.0', { 'npm/old.tgz': 'old' }))
     fs.mkdirSync(path.join(dir, 'empty'))
     for (const name of ['earlier', 'empty', 'new/folder']) {
       const target = path.join(dir, name)
@@ -91,5 +107,143 @@ describe('the folder an SDK bundle is put in', () => {
     const target = path.join(dir, 'out')
     await expect(inPlaceOf(target, (folder) => (make(folder), write(target, { 'mine.txt': 'mine' })))).rejects.toThrow('has files in it')
     expect(files(dir)).toEqual({ file: 'mine', 'kept/mine.txt': 'mine', 'out/mine.txt': 'mine' })
+  })
+
+  it('refuses an earlier bundle that a file was added to or changed in, and names the file', async () => {
+    const make = vi.fn()
+    for (const [change, says] of [
+      [{ 'examples/notes.txt': 'mine' }, 'examples/notes.txt is not of the SDK bundle that is there'],
+      [{ 'npm/sdk.tgz': 'mine' }, 'npm/sdk.tgz was changed since'],
+      [{ SHA256SUMS: '' }, 'is no earlier SDK bundle'],
+    ]) {
+      const dir = temp()
+      const mine = { ...bundle('0.1.0'), ...change }
+      write(path.join(dir, 'out'), mine)
+      await expect(inPlaceOf(path.join(dir, 'out'), make)).rejects.toThrow(says)
+      expect(files(path.join(dir, 'out'))).toEqual(mine)
+      expect(fs.readdirSync(dir)).toEqual(['out'])
+    }
+    expect(make).not.toHaveBeenCalled()
+  })
+
+  it('keeps what was added to the earlier bundle, or changed, while the new one was made', async () => {
+    for (const change of [{ 'notes.txt': 'mine' }, { 'npm/sdk.tgz': 'mine' }]) {
+      const dir = temp()
+      const target = path.join(dir, 'out')
+      write(target, bundle('0.1.0'))
+      await expect(inPlaceOf(target, (folder) => (write(folder, bundle('0.2.0')), write(target, change)))).rejects.toThrow(path.join(target, Object.keys(change)[0]))
+      expect(files(target)).toEqual({ ...bundle('0.1.0'), ...change })
+      expect(fs.readdirSync(dir)).toEqual(['out'])
+    }
+  })
+
+  it('looks at the earlier bundle again once it is out of its place, and before it is deleted', async () => {
+    const make = (folder) => write(folder, bundle('0.2.0'))
+    const dir = temp()
+    const target = path.join(dir, 'out')
+    write(target, bundle('0.1.0'))
+    // Something is written in it as it leaves: it goes back, with that.
+    afterRename(1, (_, to) => write(to, { 'notes.txt': 'mine' }))
+    await expect(inPlaceOf(target, make)).rejects.toThrow(`${path.join(target, 'notes.txt')} is not of the SDK bundle`)
+    expect(files(target)).toEqual({ ...bundle('0.1.0'), 'notes.txt': 'mine' })
+    expect(fs.readdirSync(dir)).toEqual(['out'])
+    vi.restoreAllMocks()
+
+    // As the new one takes its place: that one stays, and the earlier one is kept.
+    fs.rmSync(path.join(target, 'notes.txt'))
+    let earlier
+    const rename = fs.renameSync
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      rename(from, to)
+      if (from === target) earlier = to
+      else write(earlier, { 'notes.txt': 'mine' })
+    })
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await inPlaceOf(target, make)
+    expect(files(target)).toEqual(bundle('0.2.0'))
+    expect(files(earlier)).toEqual({ ...bundle('0.1.0'), 'notes.txt': 'mine' })
+    expect(said.mock.calls.flat().join()).toContain(`kept in ${path.dirname(earlier)}`)
+  })
+
+  it('never deletes an earlier bundle that could not be put back, and says where it is', async () => {
+    const dir = temp()
+    const target = path.join(dir, 'out')
+    write(target, bundle('0.1.0'))
+    // Another program puts something in the place while it is empty.
+    let earlier
+    afterRename(1, (_, to) => {
+      earlier = to
+      write(target, { 'theirs.txt': 'theirs' })
+    })
+    const failed = await inPlaceOf(target, (folder) => write(folder, bundle('0.2.0'))).then(() => null, (error) => error)
+    expect(failed?.message).toContain(`could not be put back and is kept: ${earlier}`)
+    expect(files(earlier)).toEqual(bundle('0.1.0'))
+    expect(files(target)).toEqual({ 'theirs.txt': 'theirs' })
+  })
+
+  it('takes any name for the folder, and takes its place again and again', async () => {
+    const dir = temp()
+    for (const name of ['before', 'Before', 'new', 'earlier']) {
+      for (const version of ['0.1.0', '0.2.0', '0.3.0']) await inPlaceOf(path.join(dir, name), (folder) => write(folder, bundle(version)))
+      expect(files(path.join(dir, name))).toEqual(bundle('0.3.0'))
+    }
+    expect(fs.readdirSync(dir).filter((entry) => entry.startsWith('.'))).toEqual([])
+  })
+
+  it('puts the archive and its sum in place with the folder, all of them or none', async () => {
+    const dir = temp()
+    const target = path.join(dir, 'out')
+    const make = (version) => (folder) => {
+      write(folder, bundle(version))
+      fs.writeFileSync(`${folder}.tar.gz`, version)
+      fs.writeFileSync(`${folder}.tar.gz.sha256`, archiveSum(`${folder}.tar.gz`, `${folder}.tar.gz`))
+    }
+    await inPlaceOf(target, make('0.1.0'), { archive: true })
+    await inPlaceOf(target, make('0.2.0'), { archive: true })
+    const second = files(dir)
+    expect(second['out.tar.gz']).toBe('0.2.0')
+    expect(second['out.tar.gz.sha256']).toMatch(/^[0-9a-f]{64}  out\.tar\.gz\n$/)
+    expect(fs.readdirSync(dir).sort()).toEqual(['out', 'out.tar.gz', 'out.tar.gz.sha256'])
+
+    // The archive could not be made, or the folder's place was taken: the three are as they were.
+    await expect(inPlaceOf(target, (folder) => write(folder, bundle('0.3.0')), { archive: true })).rejects.toThrow()
+    expect(files(dir)).toEqual(second)
+    const rename = fs.renameSync
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (to === target && !fs.readFileSync(path.join(from, 'npm/sdk.tgz'), 'utf8').includes('0.2.0')) throw new Error('the disk is full')
+      rename(from, to)
+    })
+    await expect(inPlaceOf(target, make('0.3.0'), { archive: true })).rejects.toThrow('the disk is full')
+    expect(files(dir)).toEqual(second)
+    vi.restoreAllMocks()
+
+    // A file that is no archive of a bundle, though it has the name, is a person's.
+    const never = vi.fn()
+    write(dir, { 'out.tar.gz': 'mine' })
+    await expect(inPlaceOf(target, never, { archive: true })).rejects.toThrow('out.tar.gz is not an archive with its sum')
+    fs.rmSync(path.join(dir, 'out.tar.gz'))
+    write(dir, { 'out.tar.gz.sha256': 'mine' })
+    await expect(inPlaceOf(target, never, { archive: true })).rejects.toThrow('out.tar.gz.sha256 is not the sum of an archive')
+    expect(never).not.toHaveBeenCalled()
+  })
+
+  it('sdk-bundle reads its inputs, and looks at every place it writes to, before it builds', () => {
+    const dir = temp()
+    write(dir, { 'khp/spec/index.md': '', 'cut.lock.json': '{ "note": {', 'poor.lock.json': '{ "note": {} }' })
+    write(path.join(dir, 'out'), bundle('0.1.0'))
+    fs.mkdirSync(path.join(dir, 'out.tar.gz'))
+    // No program is found: a build could not begin, and would be the error.
+    const said = (...args) => {
+      const ran = spawnSync(process.execPath, [tool, '--out', path.join(dir, 'out'), '--standard', path.join(dir, 'khp'), ...args], { encoding: 'utf8', env: { ...process.env, PATH: '' } })
+      expect(ran.status).not.toBe(0)
+      expect(ran.stderr).not.toContain('ENOENT')
+      return ran.stderr
+    }
+    for (const lock of ['cut.lock.json', 'poor.lock.json']) expect(said('--kits', 'note', '--lock', path.join(dir, lock))).toContain(`the kit lock ${path.join(dir, lock)} cannot be taken`)
+    expect(said('--no-kits', '--archive')).toContain('out.tar.gz is a folder, and the archive goes there')
+    fs.mkdirSync(path.join(dir, 'bin'))
+    write(path.join(dir, 'bin'), { 'handshakes.json': '{}' })
+    expect(said('--no-kits', '--bin', path.join(dir, 'bin'), '--platform', 'linux-x64')).toContain('has no kition-kits')
+    expect(files(path.join(dir, 'out'))).toEqual(bundle('0.1.0'))
   })
 })

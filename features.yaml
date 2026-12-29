@@ -525,6 +525,7 @@ features:
       - sdk.bundle.kits/surface
       - regressions/issue-1
       - regressions/issue-bundle-out-erased
+      - regressions/issue-bundle-earlier-changed
     since: "2026-11-16"
   - id: sdk.embed.open
     title: An embedded editor opens linked files and web addresses through the page (KitEmbed EM25)
