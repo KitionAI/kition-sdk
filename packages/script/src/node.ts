@@ -159,6 +159,7 @@ export {
   type LaunchOptions,
   type OpenedHeadless,
   type OpenHeadlessOptions,
+  type RequestOptions,
   type TemplateAsset,
   type TemplateNewOptions,
   type TemplateNewResult,

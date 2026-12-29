@@ -27,6 +27,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   counted as saved before a script had written anything.
 - `editor.commands.run` with `save: true` answers `saved` beside the command that ran: `false` when the save was refused
   or did not keep the document's data. The page heard nothing of it.
+- `openHeadless` and `KitsService` no longer wait for ever: a service that does not answer in a minute of its start is
+  stopped (`startTimeoutMs`), a request fails with `call_timeout` after ten minutes (`requestTimeoutMs`), and a line of
+  the service that is not its protocol fails the requests that wait, with the line. Such a line was passed over.
 - `kition-word-count` counts the words of a text for the kits, in one way: an East Asian character or its punctuation is a
   word, and so is each piece of other text between spaces (`你好，世界。` is 6, `a - b` is 3). Doc, Note, Layout and Slide
   each had a count of their own. Their numbers change when they take this SDK.

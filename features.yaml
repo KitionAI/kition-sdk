@@ -77,9 +77,11 @@ features:
       - packages/script/src/headless.ts
       - packages/script/test/node-save.test.ts
       - packages/script/test/headless.test.ts
+      - packages/script/test/fixtures/fake-kits.mjs
       - docs/sdk/script.md
     cases:
       - regressions/issue-node-save-before-write
+      - regressions/issue-headless-waits-for-ever
     since: "2026-12-28"
   - id: sdk.agent.draft-objects
     title: Bounded draft review for every declared object model uses the generic receipt vocabulary, ids and before/after values

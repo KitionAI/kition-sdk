@@ -29,6 +29,25 @@ export const KITS_SERVICE_VERSION = 1
  */
 export const KITS_SERVICE_TEMPLATE_CODES = { template_unsupported: -32053, template_invalid: -32054 } as const
 
+/** The Kits Service's code of `call_timeout`, which this client also gives a request the service did not answer. */
+const CALL_TIMEOUT = -32051
+/** How long the service has to start and answer `kits.initialize`. */
+const START_TIMEOUT_MS = 60_000
+/**
+ * How long one request may take: longer than the service gives a kit (`--call-timeout-secs`, 120), as
+ * a request may be several calls to a kit and waits for those before it on its document.
+ */
+const REQUEST_TIMEOUT_MS = 600_000
+/** The longest time a timer takes: a longer one would fire at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1
+
+/** A time limit as given, in milliseconds; `Infinity` is none. */
+function limit(name: string, value: number | undefined, byDefault: number): number {
+  const limit = value ?? byDefault
+  if (!(limit > 0)) throw new RangeError(`${name} is a number of milliseconds above 0, or Infinity: ${limit}`)
+  return limit
+}
+
 /**
  * An error the service answered: `reason` is the Kit Process Protocol's (`file_conflict`,
  * `command_not_found`, …) or the service's (`kit_unavailable`, `invalid_path`, `unknown_kit`).
@@ -48,29 +67,54 @@ export class KitProtocolError extends Error {
   }
 }
 
-type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void }
+type Pending = { method: string; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> | null }
 
-/** A JSON-RPC connection over newline-delimited messages: the service's stdout in, stdin out. */
+/** How long a request waits for its answer; `Infinity` waits for as long as the service runs. */
+export type RequestOptions = { timeoutMs?: number }
+
+/** The service closed its side: its process says why, when this client started it. */
+class ServiceGone extends Error {}
+
+/** What is wrong with a line of the service, with the start of the line. */
+function malformed(what: string, line: string): Error {
+  return new Error(`kition-kits answered ${what}: ${line.length > 200 ? `${line.slice(0, 200)}…` : line}`)
+}
+
+/**
+ * A JSON-RPC connection over newline-delimited messages: the service's stdout in, stdin out. A
+ * request that is not answered in its time fails with the reason `call_timeout`, and its answer is
+ * dropped if it still comes. A line that is no answer of the protocol ends the connection: which
+ * request it was for cannot be told.
+ */
 export class KitProtocolConnection {
   private next = 1
   private pending = new Map<number, Pending>()
   private closedWith: Error | null = null
+  private readonly timeoutMs: number
 
+  /** `timeoutMs` is the time of a request that gives none of its own; ten minutes by default. */
   constructor(
     input: Readable,
     private readonly output: Writable,
+    options: RequestOptions = {},
   ) {
+    this.timeoutMs = limit('timeoutMs', options.timeoutMs, REQUEST_TIMEOUT_MS)
     createInterface({ input }).on('line', (line) => this.message(line))
     input.on('error', (error: Error) => this.fail(error))
-    input.on('close', () => this.fail(new Error('kition-kits closed the connection')))
+    // The service is gone, or closed its input: what is written now reaches nobody.
+    output.on('error', (error: Error) => this.fail(new ServiceGone(`cannot write to kition-kits: ${error.message}`)))
+    input.on('close', () => this.fail(new ServiceGone('kition-kits closed the connection')))
   }
 
   /** Sends a request; answers its `result`, or throws its `error` as a `KitProtocolError`. */
-  request<T = unknown>(method: string, params: object = {}): Promise<T> {
+  request<T = unknown>(method: string, params: object = {}, options: RequestOptions = {}): Promise<T> {
     if (this.closedWith) return Promise.reject(this.closedWith)
-    const id = this.next++
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject })
+      const timeoutMs = limit('timeoutMs', options.timeoutMs, this.timeoutMs)
+      const id = this.next++
+      const late = () => this.take(id)?.reject(new KitProtocolError(CALL_TIMEOUT, 'the call took too long', { reason: 'call_timeout', detail: `kition-kits did not answer ${method} in ${timeoutMs} ms` }))
+      const timer = timeoutMs > MAX_TIMER_MS ? null : setTimeout(late, timeoutMs)
+      this.pending.set(id, { method, resolve: resolve as (value: unknown) => void, reject, timer })
       this.output.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
     })
   }
@@ -81,26 +125,53 @@ export class KitProtocolConnection {
     this.fail(new Error('the connection is closed'))
   }
 
+  /** The request `id` while it waits, which it no longer does then. */
+  private take(id: number): Pending | undefined {
+    const pending = this.pending.get(id)
+    if (pending?.timer) clearTimeout(pending.timer)
+    this.pending.delete(id)
+    return pending
+  }
+
   private message(line: string) {
-    let message: { id?: number | string | null; result?: unknown; error?: { code: number; message: string; data?: KitProtocolError['data'] } }
+    if (this.closedWith || line.trim() === '') return
+    let message: { id?: unknown; method?: unknown; result?: unknown; error?: { code?: unknown; message?: unknown; data?: unknown } }
     try {
       message = JSON.parse(line)
     } catch {
-      return
+      return this.fail(malformed('a line that is not JSON', line))
     }
-    // Answers come as they finish; each carries its request's id.
-    const pending = typeof message.id === 'number' ? this.pending.get(message.id) : undefined
-    if (!pending || typeof message.id !== 'number') return
-    this.pending.delete(message.id)
-    if (message.error) pending.reject(new KitProtocolError(message.error.code, message.error.message, message.error.data))
-    else pending.resolve(message.result)
+    if (typeof message !== 'object' || message === null || Array.isArray(message)) return this.fail(malformed('a line that is no message', line))
+    // A notification asks for nothing.
+    if (typeof message.method === 'string') return
+    const { id, error } = message
+    const refusal = typeof error === 'object' && error !== null && typeof error.code === 'number' && typeof error.message === 'string'
+      ? new KitProtocolError(error.code, error.message, (error.data ?? undefined) as KitProtocolError['data'])
+      : null
+    if (typeof id !== 'number' || !Number.isInteger(id) || id < 1 || id >= this.next) return this.fail(refusal ?? malformed('a request that was not made', line))
+    // Answers come as they finish; each carries its request's id. One that is late has no request any more.
+    const pending = this.take(id)
+    if (!pending) return
+    if (refusal) pending.reject(refusal)
+    else if (error === undefined && 'result' in message) pending.resolve(message.result)
+    else pending.reject(malformed(`${pending.method} with neither a result nor an error`, line))
   }
 
   private fail(error: Error) {
     if (!this.closedWith) this.closedWith = error
-    for (const pending of this.pending.values()) pending.reject(error)
-    this.pending.clear()
+    for (const id of [...this.pending.keys()]) this.take(id)?.reject(error)
   }
+}
+
+/** Ends the service's process: asked first, and stopped when it has not gone two seconds later. */
+async function stop(child: ChildProcess): Promise<void> {
+  // One that never started, or that is gone, has nothing to end.
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
+  child.kill()
+  const timer = setTimeout(() => child.kill('SIGKILL'), 2_000)
+  await exited
+  clearTimeout(timer)
 }
 
 /** A document open in a kit, as the service reports it. */
@@ -151,6 +222,14 @@ export type LaunchOptions = {
   env?: Record<string, string>
   /** `inherit` shows the service's and the kits' stderr; `ignore` (default) drops it. */
   stderr?: 'inherit' | 'ignore'
+  /** How long the service has to start and answer; it is stopped when it does not. A minute by default; `Infinity` is no limit. */
+  startTimeoutMs?: number
+  /**
+   * How long one request may take: one that takes longer fails with the reason `call_timeout`, and
+   * may have changed the document or its file all the same. Ten minutes by default, more than the
+   * service gives a kit; `Infinity` is no limit.
+   */
+  requestTimeoutMs?: number
 }
 
 export type HeadlessOpenOptions = {
@@ -198,9 +277,14 @@ export class KitsService {
     private readonly child: ChildProcess | null,
   ) {}
 
-  /** Starts `kition-kits serve` on `options.workspace` and initializes it. */
+  /**
+   * Starts `kition-kits serve` on `options.workspace` and initializes it. A service that does not
+   * answer in `options.startTimeoutMs`, or answers something else than the protocol, is stopped.
+   */
   static async launch(options: LaunchOptions): Promise<KitsService> {
     const workspace = resolve(options.workspace)
+    const startTimeoutMs = limit('startTimeoutMs', options.startTimeoutMs, START_TIMEOUT_MS)
+    const requestTimeoutMs = limit('requestTimeoutMs', options.requestTimeoutMs, REQUEST_TIMEOUT_MS)
     const args = ['serve', '--workspace', workspace]
     if (options.kitsDir) args.push('--kits-dir', resolve(options.kitsDir))
     for (const kit of options.kits ?? []) args.push('--kit', resolve(kit))
@@ -212,19 +296,24 @@ export class KitsService {
       child.once('error', (error) => resolve(new Error(`cannot start ${executable}: ${error.message}`)))
       child.once('exit', (code) => resolve(new Error(`${executable} exited (${code}) before it answered`)))
     })
-    const connection = new KitProtocolConnection(child.stdout!, child.stdin!)
+    const connection = new KitProtocolConnection(child.stdout!, child.stdin!, { timeoutMs: requestTimeoutMs })
     try {
-      return await Promise.race([KitsService.connect(connection, workspace, child), stopped.then((error) => Promise.reject(error))])
+      return await Promise.race([KitsService.connect(connection, workspace, child, { timeoutMs: startTimeoutMs }), stopped.then((error) => Promise.reject(error))])
     } catch (error) {
-      const why = await Promise.race([stopped, new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_000))])
-      child.kill()
+      const why = error instanceof ServiceGone ? await Promise.race([stopped, new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_000))]) : null
+      connection.close()
+      await stop(child)
       throw why ?? error
     }
   }
 
   /** Initializes a service over an existing connection (tests, or one another process started). */
-  static async connect(connection: KitProtocolConnection, workspace: string, child: ChildProcess | null = null): Promise<KitsService> {
-    const answer = await connection.request<{ serviceVersion: number; kits: KitStatus[] }>('kits.initialize', { client: { name: '@kition/sdk/script', version: '0' } })
+  static async connect(connection: KitProtocolConnection, workspace: string, child: ChildProcess | null = null, options: RequestOptions = {}): Promise<KitsService> {
+    const answer = await connection.request<{ serviceVersion: number; kits: KitStatus[] } | null>('kits.initialize', { client: { name: '@kition/sdk/script', version: '0' } }, options)
+    if (typeof answer?.serviceVersion !== 'number') {
+      connection.close()
+      throw malformed('kits.initialize without its version', JSON.stringify(answer))
+    }
     if (answer.serviceVersion !== KITS_SERVICE_VERSION) {
       connection.close()
       throw new Error(`kition-kits speaks Kits Service API ${answer.serviceVersion}; this client speaks ${KITS_SERVICE_VERSION}`)
@@ -277,12 +366,11 @@ export class KitsService {
   async shutdown(): Promise<void> {
     this.connection.close()
     const child = this.child
-    if (child && child.exitCode === null && child.signalCode === null) {
-      const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
-      const timer = setTimeout(() => child.kill(), 10_000)
-      await exited
-      clearTimeout(timer)
-    }
+    if (!child || child.exitCode !== null || child.signalCode !== null) return
+    const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
+    const timer = setTimeout(() => void stop(child), 10_000)
+    await exited
+    clearTimeout(timer)
   }
 }
 
@@ -397,8 +485,8 @@ export class HeadlessDocument {
     for (const listener of [...this.savedListeners]) listener({ version: null, ...(this.current.path ? { uri: this.current.path } : {}) })
   }
 
-  request<T>(method: string, params: object = {}): Promise<T> {
-    return this.service.connection.request<T>(method, { kit: this.kitId, documentId: this.id, ...params })
+  request<T>(method: string, params: object = {}, options: RequestOptions = {}): Promise<T> {
+    return this.service.connection.request<T>(method, { kit: this.kitId, documentId: this.id, ...params }, options)
   }
 }
 

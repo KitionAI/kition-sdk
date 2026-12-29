@@ -249,4 +249,65 @@ describe('@kition/script/node headless kits (kition-kits serve)', () => {
     const root = scratchDir()
     await expect(KitsService.launch({ workspace: root, executable: fakeKits, env: { FAKE_KITS_EXIT: '3' } })).rejects.toThrow(/exited \(3\) before it answered/)
   })
+
+  it('stops a service that starts and never answers', async () => {
+    const root = scratchDir()
+    const pid = join(root, 'pid')
+    const started = Date.now()
+    // It has time to start, so that it is there to be stopped: it holds its streams open and ignores being asked to end.
+    const launch = KitsService.launch({ workspace: root, executable: fakeKits, startTimeoutMs: 1_500, env: { FAKE_KITS_START: 'silent', FAKE_KITS_PID: pid } })
+    await expect(launch).rejects.toMatchObject({ name: 'KitProtocolError', reason: 'call_timeout', message: expect.stringContaining('did not answer kits.initialize in 1500 ms') })
+    expect(Date.now() - started).toBeLessThan(10_000)
+    expect(() => process.kill(Number(readFileSync(pid, 'utf8')), 0)).toThrow(/ESRCH/)
+  }, 15_000)
+
+  it('stops a service whose first answer is not the protocol', async () => {
+    const root = scratchDir()
+    const answering = (line: string) => KitsService.launch({ workspace: root, executable: fakeKits, env: { FAKE_KITS_START: line } })
+    await expect(answering('Starting the kits...')).rejects.toThrow('kition-kits answered a line that is not JSON: Starting the kits...')
+    await expect(answering('[]')).rejects.toThrow('a line that is no message')
+    await expect(answering('{"jsonrpc":"2.0","id":1}')).rejects.toThrow('kits.initialize with neither a result nor an error')
+    await expect(answering('{"jsonrpc":"2.0","id":1,"error":"no"}')).rejects.toThrow('kits.initialize with neither a result nor an error')
+    await expect(answering('{"jsonrpc":"2.0","id":1,"result":null}')).rejects.toThrow('kits.initialize without its version')
+    await expect(answering('{"jsonrpc":"2.0","id":9,"result":{}}')).rejects.toThrow('a request that was not made')
+    await expect(answering('{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"not JSON"}}')).rejects.toMatchObject({ name: 'KitProtocolError', code: -32700 })
+  }, 15_000)
+
+  it('fails a request that is not answered in its time, and goes on with the others', async () => {
+    const toService = new PassThrough()
+    const fromService = new PassThrough()
+    const answer = (id: number, result: unknown) => fromService.write(`${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`)
+    const connection = new KitProtocolConnection(fromService, toService, { timeoutMs: 50 })
+    cleanups.push(() => connection.close())
+    const patient = connection.request('documents.preview', {}, { timeoutMs: Infinity })
+    await expect(connection.request('documents.save')).rejects.toMatchObject({ code: -32051, reason: 'call_timeout', message: expect.stringContaining('did not answer documents.save in 50 ms') })
+    // The late answer is for nobody; the connection goes on, and a request with no limit still waits.
+    answer(2, 'late')
+    const next = connection.request('kits.ping', {}, { timeoutMs: 5_000 })
+    answer(3, {})
+    expect(await next).toEqual({})
+    // A notification and an empty line are no answers.
+    fromService.write('\n{"jsonrpc":"2.0","method":"kits.changed"}\n')
+    answer(1, null)
+    expect(await patient).toBeNull()
+    await expect(connection.request('kits.ping', {}, { timeoutMs: 0 })).rejects.toThrow(RangeError)
+  })
+
+  it('ends the connection on a line that is not the protocol: whose answer it was is not known', async () => {
+    const toService = new PassThrough()
+    const fromService = new PassThrough()
+    const connection = new KitProtocolConnection(fromService, toService)
+    const waiting = [connection.request('documents.save'), connection.request('documents.get')].map((request) => request.catch((error: Error) => error.message))
+    fromService.write('{"jsonrpc":"2.0","id":1,"resu\n')
+    expect(await Promise.all(waiting)).toEqual(Array(2).fill('kition-kits answered a line that is not JSON: {"jsonrpc":"2.0","id":1,"resu'))
+    await expect(connection.request('kits.ping')).rejects.toThrow('a line that is not JSON')
+  })
+
+  it('fails its requests when the service takes no more input', async () => {
+    const toService = new PassThrough()
+    const connection = new KitProtocolConnection(new PassThrough(), toService)
+    const waiting = connection.request('documents.save')
+    toService.destroy(new Error('EPIPE'))
+    await expect(waiting).rejects.toThrow('cannot write to kition-kits: EPIPE')
+  })
 })

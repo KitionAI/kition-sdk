@@ -35,6 +35,13 @@ await file.save()
 await file.shutdown()
 ```
 
+No call waits for ever. The service has a minute to start and answer (`startTimeoutMs`) and is stopped
+when it does not; a request has ten minutes (`requestTimeoutMs`), more than the service gives a kit, and
+fails with the reason `call_timeout` after that. Both are options of `openHeadless` and
+`KitsService.launch`, in milliseconds, and `Infinity` is no limit. A request that failed so may still have
+changed the document or its file: look before you send it again. When the service writes something that is
+not its protocol, every request that waits fails with the line it wrote.
+
 `openKitPackage` takes a kit's editor folder as `kition kit export note --out kition`
 ([cli.md](cli.md#kits-for-a-web-server-of-your-own)) writes it, with the fonts beside it:
 
