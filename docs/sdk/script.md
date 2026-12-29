@@ -43,7 +43,10 @@ changed the document or its file: look before you send it again. When the servic
 not its protocol, every request that waits fails with the line it wrote. An answer without what the
 [service's schema](hosts.md) requires fails its own request, and the document here keeps the state it
 had; a save that failed so may have written the file. A request larger than the service reads, 64 MiB,
-is refused and not sent.
+is refused and not sent. When the service cannot read a request for another reason, such as parameters
+nested too deep, its error names no request: that request fails with `call_timeout` when its time is over,
+and with `Infinity` it never does. `file.state` is the state of the last answer, also when you send a save
+and an edit together.
 
 `openKitPackage` takes a kit's editor folder as `kition kit export note --out kition`
 ([cli.md](cli.md#kits-for-a-web-server-of-your-own)) writes it, with the fonts beside it:

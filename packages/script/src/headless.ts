@@ -42,7 +42,7 @@ const REQUEST_TIMEOUT_MS = 600_000
 const MAX_TIMER_MS = 2 ** 31 - 1
 /** The largest message the service reads, in bytes without its line end (the protocol's `MAX_MESSAGE_BYTES`). */
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024
-/** How long the answers that are on their way have when the service takes no more requests. */
+/** How long the answers that are on their way have when the connection to the service broke. */
 const LAST_ANSWERS_MS = 1_000
 
 /** A time limit as given, in milliseconds; `Infinity` is none. */
@@ -89,11 +89,12 @@ type Members = Record<string, (value: unknown) => boolean>
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isText = (value: unknown) => typeof value === 'string'
 const isName = (value: unknown) => isText(value) && value !== ''
+const isKitId = (value: unknown) => typeof value === 'string' && /^[a-z][a-z0-9]*(\.[a-z][a-z0-9-]*)+$/.test(value)
 const isFlag = (value: unknown) => typeof value === 'boolean'
 const isList = (holds: (value: unknown) => boolean) => (value: unknown) => Array.isArray(value) && value.every(holds)
 const holds = (members: Members) => (value: unknown) => isObject(value) && Object.keys(members).every((name) => members[name](value[name]))
 const DOCUMENT: Members = {
-  kitId: isName,
+  kitId: isKitId,
   documentId: isName,
   path: (value) => value === null || isName(value),
   title: isText,
@@ -107,8 +108,11 @@ const DOCUMENT: Members = {
   summary: isText,
   details: isObject,
 }
-const KIT: Members = { id: isName, name: isText, extensions: isList(isText), creates: isList(isText), installed: isFlag }
+const KIT: Members = { id: isKitId, name: isText, extensions: isList(isText), creates: isList(isText), installed: isFlag }
 const INITIALIZED: Members = { protocolVersion: Number.isInteger, workspace: isFlag, kits: isList(holds(KIT)) }
+/** A command answers the document after it, or that it closed the document, and never both. */
+const closes = (result: unknown) => isObject(result) && result.closed === true
+const EXECUTED: Members = { changed: isFlag }
 
 /** The answer to `method` when it has every one of `members`; nothing may be made of another one. */
 function answered<T>(method: string, answer: unknown, members: Members): T {
@@ -121,20 +125,23 @@ function answered<T>(method: string, answer: unknown, members: Members): T {
  * A JSON-RPC connection over newline-delimited messages: the service's stdout in, stdin out. A
  * request that is not answered in its time fails with the reason `call_timeout`, and its answer is
  * dropped if it still comes. An answer that is not the protocol's fails its request; a line that does
- * not say whose answer it is, and is none of the protocol, ends the connection.
+ * not say whose answer it is, and is none of the protocol, ends the connection. An error of the
+ * protocol that names no request (`id: null`: the service could not read one) ends nothing: the
+ * request it was about waits for its time, for ever with `Infinity`, but for the first of a connection.
  */
 export class KitProtocolConnection {
   private next = 1
   private pending = new Map<number, Pending>()
-  /** The requests whose time ran out and that may still be answered. */
-  private readonly overdue = new Set<number>()
   private closedWith: Error | null = null
-  /** The service takes no more requests; those it has may still be answered, until `lastAnswers`. */
+  /** The connection broke: no request is sent any more, and those the service has are answered until `lastAnswers`. */
   private noMore: Error | null = null
   private lastAnswers: ReturnType<typeof setTimeout> | null = null
   private readonly timeoutMs: number
 
-  /** `timeoutMs` is the time of a request that gives none of its own; ten minutes by default. */
+  /**
+   * The streams are the service's from its start, and this connection's alone. `timeoutMs` is the time
+   * of a request that gives none of its own; ten minutes by default.
+   */
   constructor(
     input: Readable,
     private readonly output: Writable,
@@ -144,9 +151,10 @@ export class KitProtocolConnection {
     createInterface({ input }).on('line', (line) => this.message(line))
     input.on('error', (error: Error) => this.fail(error))
     input.on('close', () => this.fail(new ServiceGone('kition-kits closed the connection')))
-    // The service is gone, or closed its input: what is written now reaches nobody.
-    output.on('error', (error: Error) => this.sendNoMore(`cannot write to kition-kits: ${error.message}`))
-    for (const event of ['finish', 'close']) output.on(event, () => this.sendNoMore('kition-kits takes no more requests'))
+    // The service is gone, or closed its input: what is written now reaches nobody. A stream that was
+    // ended is not broken: the service answers what it was asked before that, however long it takes.
+    output.on('error', (error: Error) => this.broken(`cannot write to kition-kits: ${error.message}`))
+    output.on('close', () => output.writableFinished || this.broken('kition-kits takes no more requests'))
   }
 
   /**
@@ -155,20 +163,16 @@ export class KitProtocolConnection {
    */
   request<T = unknown>(method: string, params: object = {}, options: RequestOptions = {}): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      // A stream that was ended or destroyed a moment ago has not said so yet, and one given as such never does.
-      if (!this.output.writable) this.sendNoMore('kition-kits takes no more requests')
-      const gone = this.closedWith ?? this.noMore
+      const gone = this.closedWith ?? this.noMore ?? (this.output.writable ? null : new ServiceGone('kition-kits takes no more requests'))
       if (gone) throw gone
       const timeoutMs = limit('timeoutMs', options.timeoutMs, this.timeoutMs)
-      const id = this.next
+      // Taken before `params` is written out, which may run code that makes a request of its own.
+      const id = this.next++
       const line = JSON.stringify({ jsonrpc: '2.0', id, method, params })
       const bytes = Buffer.byteLength(line)
       if (bytes > MAX_MESSAGE_BYTES) throw new RangeError(`${method} was not sent: its message has ${bytes} bytes, and kition-kits reads at most ${MAX_MESSAGE_BYTES}`)
-      this.next++
-      const late = () => {
+      const late = () =>
         this.take(id)?.reject(new KitProtocolError(CALL_TIMEOUT, 'the call took too long', { reason: 'call_timeout', detail: `kition-kits did not answer ${method} in ${timeoutMs} ms` }))
-        this.overdue.add(id)
-      }
       const timer = timeoutMs > MAX_TIMER_MS ? null : setTimeout(late, timeoutMs)
       this.pending.set(id, { method, resolve: resolve as (value: unknown) => void, reject, timer })
       this.output.write(`${line}\n`)
@@ -200,6 +204,9 @@ export class KitProtocolConnection {
     if (!isObject(message)) return this.fail(malformed('a line that is no message', line))
     const { id, error } = message
     const waits = typeof id === 'number' && this.pending.has(id)
+    // Answers come as they finish; each carries its request's id. One that is late has no request any
+    // more, and is nothing to anybody, whatever is in it.
+    if (!waits && Number.isInteger(id) && (id as number) >= 1 && (id as number) < this.next) return
     if (message.jsonrpc !== '2.0') {
       const wrong = malformed(waits ? `${this.pending.get(id)?.method} with a message that is not JSON-RPC 2.0` : 'a message that is not JSON-RPC 2.0', line)
       return waits ? this.take(id)?.reject(wrong) : this.fail(wrong)
@@ -209,12 +216,11 @@ export class KitProtocolConnection {
     const refusal = isObject(error) && typeof error.code === 'number' && typeof error.message === 'string'
       ? new KitProtocolError(error.code, error.message, (error.data ?? undefined) as KitProtocolError['data'])
       : null
-    if (id === null && refusal) return this.refusedOne(refusal)
-    if (typeof id !== 'number' || !Number.isInteger(id) || id < 1 || id >= this.next) return this.fail(refusal ?? malformed('a request that was not made', line))
-    // Answers come as they finish; each carries its request's id. One that is late has no request any more.
-    this.overdue.delete(id)
-    const pending = this.take(id)
-    if (!pending) return
+    // The service could not read a request, does not say which, and goes on with the next one. Of one
+    // request in all it was that one; else it may be of any, also of one whose time ran out.
+    if (id === null && refusal) return this.next === 2 ? this.take(1)?.reject(refusal) : undefined
+    const pending = waits ? this.take(id) : undefined
+    if (!pending) return this.fail(refusal ?? malformed('a request that was not made', line))
     if (message.method !== undefined) pending.reject(malformed(`${pending.method} with a request`, line))
     else if (error !== undefined && 'result' in message) pending.reject(malformed(`${pending.method} with both a result and an error`, line))
     else if (refusal) pending.reject(refusal)
@@ -222,18 +228,8 @@ export class KitProtocolConnection {
     else pending.reject(malformed(`${pending.method} with neither a result nor an error`, line))
   }
 
-  /**
-   * The service could not read a request and goes on with the next one. It cannot say which it was: when
-   * only one has no answer yet it was that one, else each waits for its own answer or for its time.
-   */
-  private refusedOne(refusal: KitProtocolError) {
-    if (this.pending.size + this.overdue.size !== 1) return
-    this.overdue.clear()
-    for (const id of [...this.pending.keys()]) this.take(id)?.reject(refusal)
-  }
-
   /** The service reads no more: no request is sent any more, and those it has are answered soon or not at all. */
-  private sendNoMore(why: string) {
+  private broken(why: string) {
     if (this.closedWith || this.noMore) return
     const error = new ServiceGone(why)
     this.noMore = error
@@ -278,11 +274,6 @@ export type HeadlessDocumentState = {
   version: number
   summary: string
   details: Record<string, unknown>
-}
-
-/** Runs a request that answers a document's state. */
-async function documentState(connection: KitProtocolConnection, method: string, params: object): Promise<HeadlessDocumentState> {
-  return answered(method, await connection.request(method, params), DOCUMENT)
 }
 
 /** A kit the service knows (`kits.list`). */
@@ -420,8 +411,8 @@ export class KitsService {
    * its `password`: without it the code is `password_required`, with a wrong one `password_incorrect`.
    */
   async open(path: string, options: Pick<HeadlessOpenOptions, 'password'> = {}): Promise<HeadlessDocument> {
-    const state = await documentState(this.connection, 'documents.open', { path: this.relative(path), ...(options.password === undefined ? {} : { password: options.password }) })
-    return new HeadlessDocument(this, state)
+    const state = await this.connection.request('documents.open', { path: this.relative(path), ...(options.password === undefined ? {} : { password: options.password }) })
+    return new HeadlessDocument(this, answered('documents.open', state, DOCUMENT))
   }
 
   /**
@@ -429,8 +420,8 @@ export class KitsService {
    * `path` exists, the next free name (`Title 2.kslide`) is used; the document's `state.path` says.
    */
   async create(path: string, options: HeadlessOpenOptions['create'] = {}): Promise<HeadlessDocument> {
-    const state = await documentState(this.connection, 'documents.create', { path: this.relative(path), options: options.options ?? {} })
-    return new HeadlessDocument(this, state)
+    const state = await this.connection.request('documents.create', { path: this.relative(path), options: options.options ?? {} })
+    return new HeadlessDocument(this, answered('documents.create', state, DOCUMENT))
   }
 
   /**
@@ -463,7 +454,11 @@ export class KitsService {
   }
 }
 
-/** One document open in a kit. */
+/**
+ * One document open in a kit. The service answers a document's requests in their order, and several
+ * answers may arrive at once: each state is taken in the very step its request resolves in, never
+ * after another `await`, or an earlier answer would be written over a later one.
+ */
 export class HeadlessDocument {
   private readonly savedListeners = new Set<(event: SavedEvent) => void>()
   private readonly conflictListeners = new Set<(event: ConflictEvent) => void>()
@@ -488,7 +483,7 @@ export class HeadlessDocument {
 
   /** Asks the service for the document's state again. */
   async refresh(): Promise<HeadlessDocumentState> {
-    this.current = await this.requestState('documents.get')
+    this.current = answered('documents.get', await this.request('documents.get'), DOCUMENT)
     return this.current
   }
 
@@ -515,16 +510,12 @@ export class HeadlessDocument {
    * A `system` change is no undo step: neither the person's undo nor an agent's takes it back.
    */
   async execute(command: string, params: Record<string, unknown> = {}, origin: 'user' | 'agent' | 'system' = 'user', originLabel?: string): Promise<unknown> {
-    const answer = await this.request<{ result?: unknown; document: HeadlessDocumentState }>('command.execute', {
-      command,
-      params,
-      origin,
-      ...(originLabel ? { originLabel } : {}),
-    })
+    const answer = await this.request('command.execute', { command, params, origin, ...(originLabel ? { originLabel } : {}) })
+    const { result, document } = answered<{ result?: unknown; document?: unknown }>('command.execute', answer, EXECUTED)
     // A command that closed the document leaves none to tell of.
-    const closed = answer?.document === undefined && isObject(answer?.result) && answer.result.closed === true
-    if (!closed) this.current = answered('command.execute', answer?.document, DOCUMENT)
-    return answer.result
+    if (!closes(result)) this.current = answered('command.execute', document, DOCUMENT)
+    else if (document !== undefined) throw malformed('command.execute with a document that the command closed', JSON.stringify(answer))
+    return result
   }
 
   /**
@@ -533,7 +524,7 @@ export class HeadlessDocument {
    */
   async save(): Promise<void> {
     try {
-      this.current = await this.requestState('documents.save')
+      this.current = answered('documents.save', await this.request('documents.save'), DOCUMENT)
     } catch (error) {
       if (error instanceof KitProtocolError && error.reason === 'file_conflict') for (const listener of [...this.conflictListeners]) listener({ message: error.message })
       throw error
@@ -543,13 +534,14 @@ export class HeadlessDocument {
 
   /** Writes it to the workspace file `path`, in `format` or the file's; the document then lives there. */
   async saveAs(path: string, format?: string): Promise<void> {
-    this.current = await this.requestState('documents.saveAs', { path: relative(this.service.workspace, resolve(this.service.workspace, path)).split(sep).join('/'), ...(format ? { format } : {}) })
+    const to = relative(this.service.workspace, resolve(this.service.workspace, path)).split(sep).join('/')
+    this.current = answered('documents.saveAs', await this.request('documents.saveAs', { path: to, ...(format ? { format } : {}) }), DOCUMENT)
     this.saved()
   }
 
   /** Reads the file again, dropping unsaved edits: resolves a conflict in favour of the file. */
   async reload(): Promise<void> {
-    this.current = await this.requestState('documents.reload')
+    this.current = answered('documents.reload', await this.request('documents.reload'), DOCUMENT)
   }
 
   async close(discardChanges = false): Promise<void> {
@@ -578,10 +570,6 @@ export class HeadlessDocument {
 
   request<T>(method: string, params: object = {}, options: RequestOptions = {}): Promise<T> {
     return this.service.connection.request<T>(method, { kit: this.kitId, documentId: this.id, ...params }, options)
-  }
-
-  private requestState(method: string, params: object = {}): Promise<HeadlessDocumentState> {
-    return documentState(this.service.connection, method, { kit: this.kitId, documentId: this.id, ...params })
   }
 }
 

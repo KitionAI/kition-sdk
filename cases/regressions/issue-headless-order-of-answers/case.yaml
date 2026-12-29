@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-headless-order-of-answers
+feature: sdk.script.node
+intent: >-
+  A save and an edit sent together, whose answers arrive in one piece, left the document's state at the
+  save's, `dirty: false`, so a host could discard the edit: the state is the last answer's. A late answer
+  is dropped whatever is in it, where a malformed one ended the connection for every document. A request
+  made while another is written out has an id of its own. An error that names no request is given to a
+  request only when the connection made no other; the request it was about has its time. What was asked
+  before the stream to the service was ended is waited for, for its own time, and not for one second.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: packages/script/test/headless.test.ts
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/script/test/headless.test.ts] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 120

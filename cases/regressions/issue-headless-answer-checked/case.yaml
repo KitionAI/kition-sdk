@@ -7,7 +7,7 @@ intent: >-
   counts only with what the service's schema requires; another one fails its request and changes nothing.
   An error of the service that names no request, as after a message larger than it reads, ended the
   connection for every open document: such a message is not sent, and the others go on. A stream to the
-  service that closed or ended without an error left the requests waiting.
+  service that was closed without an error, and not ended, left the requests waiting.
 layer: gate
 dimension: data-safety
 source:
