@@ -64,8 +64,11 @@ await review.saveTo((bytes) => writeFileSync('Review.md', bytes))
 
 `saveTo` counts the document as saved, and its `saved` event is heard, once the function you give it
 has written the bytes. When it throws, `saveTo` rejects with that error and the document stays unsaved.
-`review.dirty` tells whether the document has changes its file does not hold: a document that changed
-while it was written has, also when it was changed back meanwhile, until the next `saveTo`.
+The event says that the write is complete, not that nothing is left to save: before you close a document
+on it, read `review.dirty`, which tells whether the document has changes its file does not hold. A document
+that changed while it was written has, also when it was changed back meanwhile, until the next `saveTo`.
+An engine that tells no `revision` cannot say so: `saveTo` then rejects and writes nothing.
+An engine exported with Kition Base's `export_kit_document!` tells one.
 `review.save()` answers the bytes of a copy, for a download or an export, and leaves the document as it
 was; with a file name it answers them in that name's format, when the kit writes it.
 

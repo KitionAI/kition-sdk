@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-node-save-shares-bytes
+feature: sdk.script.node
+intent: >-
+  A copy made while saveTo(write) wrote was a view of the bytes being written when the engine gives a
+  Buffer, whose `slice` copies nothing: a script that changed its copy changed the file. A copy shares
+  nothing with them. A document of an engine that tells no revision was never saved, however often it was
+  written: saveTo refuses it before anything is written, and says what to do.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: packages/script/test/node-save.test.ts
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/script/test/node-save.test.ts] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

@@ -176,6 +176,40 @@ describe('saving a document opened in Node', () => {
     expect([file.engine.dirty, file.dirty]).toEqual([false, false])
   })
 
+  it('gives a copy that shares nothing with the bytes that are being written, of whatever kind they are', async () => {
+    const made = file.engine.save.bind(file.engine)
+    file.engine.save = (name) => Buffer.from(made(name))
+    let kept = ''
+    await file.saveTo(async (bytes) => {
+      expect(Buffer.isBuffer(bytes)).toBe(true)
+      file.save().fill(0)
+      await new Promise((done) => setTimeout(done, 0))
+      expect(text(file.save())).toBe('two')
+      kept = text(bytes)
+    })
+    expect([kept, file.dirty]).toEqual(['two', false])
+  })
+
+  it('says of an engine without a revision that it cannot save, and writes nothing', async () => {
+    const dir = join(root, 'untold')
+    mkdirSync(join(dir, 'engine'), { recursive: true })
+    writeFileSync(join(dir, 'kit-ui.json'), JSON.stringify({ kitId: 'kit.note', version: '1.0.0' }))
+    writeFileSync(join(dir, 'engine', 'untold.js'), ENGINE.replace(' this.revision = 0;', '').replace(' this.revision++;', ''))
+    writeFileSync(join(dir, 'engine', 'package.json'), JSON.stringify({ type: 'module' }))
+    writeFileSync(join(dir, 'engine', 'untold_bg.wasm'), '')
+    file = (await openKitPackage(dir)).open('A.fake', new TextEncoder().encode('one'))
+    expect([file.engine.revision, file.dirty]).toEqual([undefined, false])
+    write('two')
+    const events = await heard()
+    let writes = 0
+    await expect(file.saveTo(() => writes++)).rejects.toThrow('the engine of kit.note tells no revision, so nothing was written')
+    expect([writes, file.dirty, told(), events]).toEqual([0, true, [], []])
+    // The script that writes them by itself says so to the engine.
+    expect(text(file.engine.save())).toBe('two')
+    file.engine.markSaved()
+    expect(file.dirty).toBe(false)
+  })
+
   it('makes a copy of what changed since, or in another format, while the bytes are written', async () => {
     await file.saveTo(() => {
       expect(text(file.save('B.txt'))).toBe('B.txt:two')

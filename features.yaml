@@ -82,6 +82,7 @@ features:
     cases:
       - regressions/issue-node-save-before-write
       - regressions/issue-node-save-overtaken
+      - regressions/issue-node-save-shares-bytes
       - regressions/issue-headless-waits-for-ever
       - regressions/issue-headless-answer-checked
       - regressions/issue-headless-order-of-answers

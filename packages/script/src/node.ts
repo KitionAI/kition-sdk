@@ -29,7 +29,7 @@ export type KitEngine = EngineLike & ResourceEngine & {
   saveDropped?: () => void
   /** Whether the document differs from what the engine was last told is saved; `NodeKitDocument.dirty` also knows of the writes. */
   readonly dirty: boolean
-  /** Moves with every change of the document. */
+  /** Moves with every change of the document; `saveTo` is refused for an engine that has none when it opens a document. */
   readonly revision: number | bigint
   free?: () => void
 }
@@ -49,9 +49,10 @@ export type NodeKitDocument = {
   save: (name?: string) => Uint8Array
   /**
    * Saves the document: `write` puts its bytes (in `name`'s format or its own) where it is kept. Once `write` is
-   * done the object model hears `saved` and the document counts as saved, unless it changed meanwhile (`dirty`).
-   * When `write` throws or rejects, so does this, and the document is as unsaved as before. Saves of one
-   * document run one after another.
+   * done the object model hears `saved`, which says that the write is complete, and the document counts as saved,
+   * unless it changed meanwhile: `dirty` tells. When `write` throws or rejects, so does this, and the document is
+   * as unsaved as before. Saves of one document run one after another. Rejects, and writes nothing, when the engine
+   * tells no revision: nobody could say whether the file holds the document.
    */
   saveTo: (write: (bytes: Uint8Array) => unknown, name?: string) => Promise<void>
   close: () => void
@@ -105,6 +106,8 @@ export async function openKitPackage(dir: string, options: { resources?: string 
       }
     }
     let last: Promise<unknown> = Promise.resolve()
+    /** Whether the engine tells its document's changes: only then can a document count as saved after its write. */
+    const tellsRevision = typeof engine.revision === 'bigint' || typeof engine.revision === 'number'
     /** The file's bytes while `write` has them: a copy of them, and the name and the revision they were made for. */
     let writing: { bytes: Uint8Array; name: string | undefined; revision: number | bigint } | null = null
     /** The file holds another state than the one the engine calls saved: a write ended after the document had moved on. */
@@ -128,11 +131,12 @@ export async function openKitPackage(dir: string, options: { resources?: string 
         return bytes
       },
       saveTo: (write, name) => {
+        if (!tellsRevision) return Promise.reject(new Error(`the engine of ${manifest.kitId} tells no revision, so nothing was written: a change made meanwhile could be lost. Write the bytes of engine.save(), then call engine.markSaved()`))
         const written = last.then(async () => {
           const bytes = engine.save(name)
           const { revision } = engine
-          // `write` may change or transfer the bytes it is given.
-          writing = { bytes: bytes.slice(), name, revision }
+          // `write` may change or transfer the bytes it is given. Not `slice`: that of a `Buffer` is no copy.
+          writing = { bytes: Uint8Array.from(bytes), name, revision }
           try {
             await write(bytes)
           } catch (error) {
