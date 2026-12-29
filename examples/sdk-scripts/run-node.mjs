@@ -36,7 +36,7 @@ await file.saveTo((made) => {
   bytes = made
   if (process.argv[2]) writeFileSync(process.argv[2], bytes)
 })
-assert.equal(file.engine.dirty, false)
+assert.equal(file.dirty, false)
 const saved = new TextDecoder().decode(bytes)
 assert.equal(saved, done.text)
 const reopened = await notes.open('Review.md', bytes).model()

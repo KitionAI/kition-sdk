@@ -58,6 +58,8 @@ await review.saveTo((bytes) => writeFileSync('Review.md', bytes))
 
 `saveTo` counts the document as saved, and its `saved` event is heard, once the function you give it
 has written the bytes. When it throws, `saveTo` rejects with that error and the document stays unsaved.
+`review.dirty` tells whether the document has changes its file does not hold: a document that changed
+while it was written has, also when it was changed back meanwhile, until the next `saveTo`.
 `review.save()` answers the bytes of a copy, for a download or an export, and leaves the document as it
 was; with a file name it answers them in that name's format, when the kit writes it.
 

@@ -25,7 +25,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   folder first, whatever was in it.
 - A document opened with `openKitPackage` has `saveTo(write)`: it counts as saved, and `saved` is heard, once `write` has
   written its bytes, and stays unsaved when `write` fails. `save()` gives a copy and leaves the document unsaved. It
-  counted as saved before a script had written anything.
+  counted as saved before a script had written anything. `dirty` tells whether it has changes its file does not hold,
+  also when it was changed back while another state of it was written.
 - `editor.commands.run` with `save: true` answers `saved` beside the command that ran: `false` when the save was refused
   or did not keep the document's data. The page heard nothing of it.
 - `openHeadless` and `KitsService` no longer wait for ever: a service that does not answer in a minute of its start is

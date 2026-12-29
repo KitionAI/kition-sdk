@@ -81,6 +81,7 @@ features:
       - docs/sdk/script.md
     cases:
       - regressions/issue-node-save-before-write
+      - regressions/issue-node-save-overtaken
       - regressions/issue-headless-waits-for-ever
     since: "2026-12-28"
   - id: sdk.agent.draft-objects

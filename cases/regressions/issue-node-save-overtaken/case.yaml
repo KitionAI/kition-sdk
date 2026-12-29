@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-node-save-overtaken
+feature: sdk.script.node
+intent: >-
+  A document opened with openKitPackage that was changed back to what was last saved, while saveTo(write)
+  wrote another state of it, read as saved: the engine compares with what it was last told is saved, and the
+  file held the bytes written. A copy made during a save that then failed left the engine not knowing what
+  the file holds, so the document stayed unsaved when it was changed back to it. The document's `dirty`
+  knows of a write that was overtaken, an engine that tells no revision is not told that it is saved, and a
+  copy of the bytes that are being written is of those bytes.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: packages/script/test/node-save.test.ts
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/script/test/node-save.test.ts] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

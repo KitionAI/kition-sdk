@@ -27,9 +27,10 @@ export type KitEngine = EngineLike & ResourceEngine & {
   markSaved: () => void
   /** The bytes of the last `save` did not reach the document's file; an engine that keeps nothing until then has none. */
   saveDropped?: () => void
+  /** Whether the document differs from what the engine was last told is saved; `NodeKitDocument.dirty` also knows of the writes. */
   readonly dirty: boolean
   /** Moves with every change of the document. */
-  readonly revision?: number | bigint
+  readonly revision: number | bigint
   free?: () => void
 }
 
@@ -39,13 +40,18 @@ export type NodeKitDocument = {
   readonly engine: KitEngine
   /** The object model over this document. */
   model: <Root extends ModelObject = ModelObject, C extends CommandMap = CommandMap>(options?: OpenOptions) => Promise<ModelDocument<Root, C>>
+  /**
+   * Whether the document has changes its file does not hold. After a write that ended when the document had moved
+   * on it has, also when it was changed back to what was saved before: the file holds what was written.
+   */
+  readonly dirty: boolean
   /** A copy: the document as file bytes, in `name`'s format or its own. The document stays as unsaved as it was. */
   save: (name?: string) => Uint8Array
   /**
    * Saves the document: `write` puts its bytes (in `name`'s format or its own) where it is kept. Once `write` is
-   * done the document counts as saved, less what changed meanwhile, and the object model hears `saved`. When
-   * `write` throws or rejects, so does this, and the document is as unsaved as before. Saves of one document
-   * run one after another.
+   * done the object model hears `saved` and the document counts as saved, unless it changed meanwhile (`dirty`).
+   * When `write` throws or rejects, so does this, and the document is as unsaved as before. Saves of one
+   * document run one after another.
    */
   saveTo: (write: (bytes: Uint8Array) => unknown, name?: string) => Promise<void>
   close: () => void
@@ -99,14 +105,25 @@ export async function openKitPackage(dir: string, options: { resources?: string 
       }
     }
     let last: Promise<unknown> = Promise.resolve()
-    // While the file's bytes are out, the engine is told nothing of a copy: it would take it for them (engine contract E4).
-    let writing = false
+    /** The file's bytes while `write` has them: a copy of them, and the name and the revision they were made for. */
+    let writing: { bytes: Uint8Array; name: string | undefined; revision: number | bigint } | null = null
+    /** The file holds another state than the one the engine calls saved: a write ended after the document had moved on. */
+    let fileMovedOn = false
+    /** The document is still the one of `revision`; one an engine does not tell is no one's. */
+    const isStill = (revision: unknown) => (typeof revision === 'bigint' || typeof revision === 'number') && engine.revision === revision
     return {
       kitId: manifest.kitId,
       engine,
       model: (options) => openDocument(portFromEngine(engine, manifest.kitId, { events: ['saved'], on }), { kit: manifest.kitId, ...(schema ? { schema } : {}), ...options }),
+      get dirty() {
+        return engine.dirty || fileMovedOn || (writing !== null && !isStill(writing.revision))
+      },
       save: (name) => {
+        // The engine keeps what each `save` gave until it hears of it, so the bytes that are being written are not
+        // made a second time: when the write failed, it could not tell any more what the file holds.
+        if (writing && writing.name === name && isStill(writing.revision)) return writing.bytes.slice()
         const bytes = engine.save(name)
+        // While the file's bytes are out, it is told nothing of a copy: it would take it for them (engine contract E4).
         if (!writing) engine.saveDropped?.()
         return bytes
       },
@@ -114,17 +131,19 @@ export async function openKitPackage(dir: string, options: { resources?: string 
         const written = last.then(async () => {
           const bytes = engine.save(name)
           const { revision } = engine
-          writing = true
+          // `write` may change or transfer the bytes it is given.
+          writing = { bytes: bytes.slice(), name, revision }
           try {
             await write(bytes)
           } catch (error) {
             engine.saveDropped?.()
             throw error
           } finally {
-            writing = false
+            writing = null
           }
-          // What changed since the bytes were taken is not in the file.
-          if (engine.revision === revision) engine.markSaved()
+          // What changed since the bytes were taken is not in the file, and what the engine calls saved is not either.
+          fileMovedOn = !isStill(revision)
+          if (!fileMovedOn) engine.markSaved()
           for (const listener of [...saved]) listener({ version: null })
         })
         last = written.catch(() => undefined)
