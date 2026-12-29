@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-node-save-before-write
+feature: sdk.script.node
+intent: >-
+  save() of a document opened with openKitPackage told the engine that the document was saved, and the
+  object model's listeners too, before the script had written the bytes: a write that failed, or a copy
+  for an export, left the document looking saved. save() gives a copy and the document stays unsaved;
+  saveTo(write) counts it as saved once write is done, less what changed meanwhile, and leaves it
+  unsaved when write fails (engine contract E4).
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: packages/script/test/node-save.test.ts
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/script/test/node-save.test.ts] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-28"
+timeout_s: 60

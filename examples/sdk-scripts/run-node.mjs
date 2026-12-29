@@ -30,9 +30,13 @@ assert.deepEqual(done.task, { text: 'Share the revenue numbers', checked: true }
 assert.ok(done.text.endsWith('## Q3 Quarterly review\n\n- [x] Share the revenue numbers\n'), done.text)
 assert.ok(changes.includes('local'), 'the script announced its edits')
 
-// The engine took the edits: they are in the saved file.
-const bytes = file.save()
-if (process.argv[2]) writeFileSync(process.argv[2], bytes)
+// The engine took the edits: they are in the saved file. The note counts as saved once it is written.
+let bytes
+await file.saveTo((made) => {
+  bytes = made
+  if (process.argv[2]) writeFileSync(process.argv[2], bytes)
+})
+assert.equal(file.engine.dirty, false)
 const saved = new TextDecoder().decode(bytes)
 assert.equal(saved, done.text)
 const reopened = await notes.open('Review.md', bytes).model()

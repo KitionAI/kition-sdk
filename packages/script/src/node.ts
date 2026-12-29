@@ -25,7 +25,11 @@ type EngineClass = ResourceClass & {
 export type KitEngine = EngineLike & ResourceEngine & {
   save: (name?: string) => Uint8Array
   markSaved: () => void
+  /** The bytes of the last `save` did not reach the document's file; an engine that keeps nothing until then has none. */
+  saveDropped?: () => void
   readonly dirty: boolean
+  /** Moves with every change of the document. */
+  readonly revision?: number | bigint
   free?: () => void
 }
 
@@ -35,8 +39,15 @@ export type NodeKitDocument = {
   readonly engine: KitEngine
   /** The object model over this document. */
   model: <Root extends ModelObject = ModelObject, C extends CommandMap = CommandMap>(options?: OpenOptions) => Promise<ModelDocument<Root, C>>
-  /** The document as file bytes, in `name`'s format or its own. */
+  /** A copy: the document as file bytes, in `name`'s format or its own. The document stays as unsaved as it was. */
   save: (name?: string) => Uint8Array
+  /**
+   * Saves the document: `write` puts its bytes (in `name`'s format or its own) where it is kept. Once `write` is
+   * done the document counts as saved, less what changed meanwhile, and the object model hears `saved`. When
+   * `write` throws or rejects, so does this, and the document is as unsaved as before. Saves of one document
+   * run one after another.
+   */
+  saveTo: (write: (bytes: Uint8Array) => unknown, name?: string) => Promise<void>
   close: () => void
 }
 
@@ -77,7 +88,7 @@ export async function openKitPackage(dir: string, options: { resources?: string 
   const resources = NodeResources.of(dir, manifest.kitId, engineClass, options.resources)
   const wrap = (engine: KitEngine): NodeKitDocument => {
     resources?.attach(engine)
-    // `saved` for the object model's documents: this handle's `save()` made the file's bytes.
+    // `saved` for the object model's documents: this handle's `saveTo()` wrote the file.
     const saved = new Set<(event: SavedEvent) => void>()
     const on: DocumentEventSource['on'] = (event, listener) => {
       if (event !== 'saved') return () => undefined
@@ -87,15 +98,37 @@ export async function openKitPackage(dir: string, options: { resources?: string 
         saved.delete(heard)
       }
     }
+    let last: Promise<unknown> = Promise.resolve()
+    // While the file's bytes are out, the engine is told nothing of a copy: it would take it for them (engine contract E4).
+    let writing = false
     return {
       kitId: manifest.kitId,
       engine,
       model: (options) => openDocument(portFromEngine(engine, manifest.kitId, { events: ['saved'], on }), { kit: manifest.kitId, ...(schema ? { schema } : {}), ...options }),
       save: (name) => {
         const bytes = engine.save(name)
-        engine.markSaved()
-        for (const listener of [...saved]) listener({ version: null })
+        if (!writing) engine.saveDropped?.()
         return bytes
+      },
+      saveTo: (write, name) => {
+        const written = last.then(async () => {
+          const bytes = engine.save(name)
+          const { revision } = engine
+          writing = true
+          try {
+            await write(bytes)
+          } catch (error) {
+            engine.saveDropped?.()
+            throw error
+          } finally {
+            writing = false
+          }
+          // What changed since the bytes were taken is not in the file.
+          if (engine.revision === revision) engine.markSaved()
+          for (const listener of [...saved]) listener({ version: null })
+        })
+        last = written.catch(() => undefined)
+        return written
       },
       close: () => engine.free?.(),
     }

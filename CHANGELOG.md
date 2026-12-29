@@ -22,6 +22,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `kept/`, as an install does. It deleted such a folder with the files in it.
 - `tools/sdk-bundle.mjs --out` refuses a folder with files in it that is no earlier bundle, and replaces an earlier one
   only when the new one is whole. It emptied the folder first, whatever was in it.
+- A document opened with `openKitPackage` has `saveTo(write)`: it counts as saved, and `saved` is heard, once `write` has
+  written its bytes, and stays unsaved when `write` fails. `save()` gives a copy and leaves the document unsaved. It
+  counted as saved before a script had written anything.
 - `kition-word-count` counts the words of a text for the kits, in one way: an East Asian character or its punctuation is a
   word, and so is each piece of other text between spaces (`你好，世界。` is 6, `a - b` is 3). Doc, Note, Layout and Slide
   each had a count of their own. Their numbers change when they take this SDK.

@@ -39,15 +39,22 @@ await file.shutdown()
 ([cli.md](cli.md#kits-for-a-web-server-of-your-own)) writes it, with the fonts beside it:
 
 ```ts
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { openKitPackage } from '@kition/sdk/script/node'
 
 const notes = await openKitPackage('kition/note-ui') // its fonts: kition/resources/
 const review = notes.open('Review.md', readFileSync('Review.md')) // or notes.create('Review.md')
 const model = await review.model()
+// ... edit through typed proxies, then:
+await review.saveTo((bytes) => writeFileSync('Review.md', bytes))
 ```
 
-It reads the fonts a document needs from `resources/` beside that folder (`{ resources }` as the
+`saveTo` counts the document as saved, and its `saved` event is heard, once the function you give it
+has written the bytes. When it throws, `saveTo` rejects with that error and the document stays unsaved.
+`review.save()` answers the bytes of a copy, for a download or an export, and leaves the document as it
+was; with a file name it answers them in that name's format, when the kit writes it.
+
+The engine reads the fonts a document needs from `resources/` beside that folder (`{ resources }` as the
 second argument names another), else from the `resources/` of the Kition home (`~/.kition`, or
 `KITION_HOME`), where `kition kit install note` puts those the kit installs and
 `kition resources fetch note`, for an installed kit, all of them. It downloads nothing: a file or a

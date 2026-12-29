@@ -67,6 +67,20 @@ features:
     paths: [packages/script/src/sources.ts]
     cases: [regressions/issue-script-engine-projections]
     since: "2026-11-16"
+  - id: sdk.script.node
+    title: "A script in Node opens a document with a kit's engine in its own process (openKitPackage) or with the kit's executable behind the Kits Service (openHeadless); a document counts as saved once its bytes are written"
+    dimension: [function, data-safety, robustness]
+    priority: P1
+    status: has
+    paths:
+      - packages/script/src/node.ts
+      - packages/script/src/headless.ts
+      - packages/script/test/node-save.test.ts
+      - packages/script/test/headless.test.ts
+      - docs/sdk/script.md
+    cases:
+      - regressions/issue-node-save-before-write
+    since: "2026-12-28"
   - id: sdk.agent.draft-objects
     title: Bounded draft review for every declared object model uses the generic receipt vocabulary, ids and before/after values
     dimension: [ai, collab, data-safety]
