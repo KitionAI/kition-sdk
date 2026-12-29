@@ -24,7 +24,7 @@
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::Once;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The variable that names the Kition home instead of `~/.kition`.
 pub const HOME_VARIABLE: &str = "KITION_HOME";
@@ -196,7 +196,7 @@ impl Home {
         }
         let kept = crate::fetch::scratch(&self.kept(), name);
         // A link may lead to a folder that is cleaned, `tmp/` for one.
-        if std::fs::symlink_metadata(self.kept()).is_ok_and(|there| there.file_type().is_symlink()) {
+        if is_link(&self.kept()) {
             return Err(format!(
                 "{} is in the way, and {} is a link: move the first elsewhere, then try again",
                 there.display(),
@@ -219,6 +219,73 @@ impl Home {
     /// into place with one rename.
     pub fn tmp(&self) -> PathBuf {
         self.root.join("tmp")
+    }
+
+    /// `tmp/`, there and cleared of old work: the way to it for whatever this program downloads, unpacks or
+    /// takes away there. An error when it is a link: the folder it leads to is not kition's to work in or to
+    /// clear.
+    pub fn work_folder(&self) -> Result<PathBuf, String> {
+        let tmp = self.tmp();
+        if is_link(&tmp) {
+            return Err(format!("{} is a link, and kition works in a folder of its own there: remove the link, then try again", tmp.display()));
+        }
+        std::fs::create_dir_all(&tmp).map_err(|error| format!("cannot write {}: {error}", tmp.display()))?;
+        clear_old_work(&tmp);
+        Ok(tmp)
+    }
+}
+
+/// Whether there is a link at `path`, wherever it leads.
+pub(crate) fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|there| there.file_type().is_symlink())
+}
+
+/// An error when `folder` is a link: what is in the folder it leads to is not kition's to move or to delete.
+pub(crate) fn no_link(folder: &Path) -> Result<(), String> {
+    if !is_link(folder) {
+        return Ok(());
+    }
+    Err(format!("{} is a link, and what it leads to is not kition's to move or delete: remove the link, then try again", folder.display()))
+}
+
+/// Clears what installs and removals left in `tmp` more than a day ago (a process that was killed); work in
+/// progress is younger. What no kition made stays, however old: `KITION_HOME` may name a folder that has a
+/// `tmp/` of the person's.
+fn clear_old_work(tmp: &Path) {
+    for entry in std::fs::read_dir(tmp).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let Ok(there) = std::fs::symlink_metadata(&path) else { continue };
+        let age = there.modified().ok().and_then(|at| SystemTime::now().duration_since(at).ok());
+        if there.file_type().is_symlink() || age.is_none_or(|age| age <= Duration::from_secs(24 * 3600)) {
+            continue;
+        }
+        if entry.file_name().to_str().is_some_and(|name| work_of_kition(name, there.is_dir())) {
+            let _ = if there.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+        }
+    }
+}
+
+/// Whether an entry of `tmp/`, a folder or a file, is work of a kition: it has the name, and is the kind, that
+/// the program that makes it gives it. This program's ([`crate::fetch::scratch`]) are folders but for the
+/// download of an index; the download of a package of resources (`kition_resources::Fetches`) is a folder with
+/// a lock beside it; an installer's is a folder, `install/install.sh` ending its name in six letters and
+/// digits and `install/install.ps1` in eight hexadecimal digits.
+fn work_of_kition(name: &str, folder: bool) -> bool {
+    if let Some(key) = name.strip_prefix("resource-") {
+        return match key.strip_suffix(".lock") {
+            Some(key) => !folder && crate::fetch::is_tag(key),
+            None => folder && crate::fetch::is_tag(key),
+        };
+    }
+    if let Some(tag) = name.strip_prefix("install-kition.") {
+        let by_shell = tag.len() == 6 && tag.bytes().all(|byte| byte.is_ascii_alphanumeric());
+        let by_powershell = tag.len() == 8 && tag.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        return folder && (by_shell || by_powershell);
+    }
+    match crate::fetch::scratch_prefix(name) {
+        Some("index") => !folder,
+        Some(what) => folder && (what == "add" || ["install-", "editor-", "remove-"].iter().any(|start| what.starts_with(start))),
+        None => false,
     }
 }
 
@@ -334,4 +401,41 @@ pub fn platform() -> String {
 /// A kit's executable file name on this system: `kition-note`, `kition-note.exe`.
 pub fn executable_name(name: &str) -> String {
     format!("{name}{}", std::env::consts::EXE_SUFFIX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_in_the_temporary_folder_is_told_from_what_a_person_keeps_there() {
+        let made = |what: &str| crate::fetch::scratch(Path::new("tmp"), what).file_name().unwrap().to_str().unwrap().to_owned();
+        for what in ["add", "install-note-0.1.0", "editor-note-0.1.0-rc.1", "remove-note", "remove-note-0.1.0", "remove-editor-note-0.1.0"] {
+            assert!(work_of_kition(&made(what), true) && !work_of_kition(&made(what), false), "{what}");
+        }
+        for folder in ["resource-0123456789abcdef", "install-kition.a1B2c3", "install-kition.0a1b2c3d"] {
+            assert!(work_of_kition(folder, true) && !work_of_kition(folder, false), "{folder}");
+        }
+        for file in [made("index"), "resource-0123456789abcdef.lock".to_owned()] {
+            assert!(work_of_kition(&file, false) && !work_of_kition(&file, true), "{file}");
+        }
+        for mine in [
+            "notes",
+            "add",
+            "install",
+            "install.backup",
+            "install-kition",
+            "install-kition.old",
+            // Seven, and eight that are not hexadecimal digits as a GUID is written.
+            "install-kition.archive",
+            "install-kition.pictures",
+            "install-kition.0A1B2C3D",
+            "install-kition.a-b_c1",
+            "remove-me",
+            "resource-list",
+            "photos-1-0123456789abcdef",
+        ] {
+            assert!(!work_of_kition(mine, true) && !work_of_kition(mine, false), "{mine}");
+        }
+    }
 }

@@ -23,12 +23,12 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use semver::Version;
 use serde_json::Value;
 
-use crate::home::{Home, NotHeld, executable_name, hold, hold_alone, read_small};
+use crate::home::{Home, NotHeld, executable_name, hold, hold_alone, no_link, read_small};
 use crate::host_pins::HostPins;
 use crate::index::{IndexKit, Loaded};
 use crate::resources::OWN_FOLDER;
@@ -318,7 +318,7 @@ impl Store {
 
     /// [`Store::add`]; `waiting` is told the kit's name when another program holds it ([`Store::hold`]).
     pub fn add_waiting(&self, path: &Path, waiting: &mut dyn FnMut(&str)) -> Result<(String, Outcome), String> {
-        let work = crate::fetch::scratch(&self.work_folder()?, "add");
+        let work = crate::fetch::scratch(&self.home.work_folder()?, "add");
         std::fs::create_dir_all(&work).map_err(|error| format!("cannot write {}: {error}", work.display()))?;
         let done = self.add_in(&work, path, waiting);
         let _ = std::fs::remove_dir_all(&work);
@@ -441,46 +441,6 @@ impl Store {
         }
         Ok(file)
     }
-
-    /// `tmp/`, there and cleared of old work, to unpack a kit in. An error when it is a link: the folder it
-    /// leads to is not kition's to clear.
-    fn work_folder(&self) -> Result<PathBuf, String> {
-        let tmp = self.home.tmp();
-        if std::fs::symlink_metadata(&tmp).is_ok_and(|there| there.file_type().is_symlink()) {
-            return Err(format!("{} is a link, and kition works in a folder of its own there: remove the link, then try again", tmp.display()));
-        }
-        std::fs::create_dir_all(&tmp).map_err(|error| format!("cannot write {}: {error}", tmp.display()))?;
-        self.sweep();
-        Ok(tmp)
-    }
-
-    /// Clears what installs and removals left in `tmp/` more than a day ago (a process that was
-    /// killed); work in progress is younger. What no kition made stays, however old: `KITION_HOME` may
-    /// name a folder that has a `tmp/` of the person's.
-    fn sweep(&self) {
-        for entry in std::fs::read_dir(self.home.tmp()).into_iter().flatten().flatten() {
-            let path = entry.path();
-            let Ok(there) = std::fs::symlink_metadata(&path) else { continue };
-            let age = there.modified().ok().and_then(|at| SystemTime::now().duration_since(at).ok());
-            if !entry.file_name().to_str().is_some_and(work_of_kition) || age.is_none_or(|age| age <= Duration::from_secs(24 * 3600)) {
-                continue;
-            }
-            let _ = if there.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
-        }
-    }
-}
-
-/// Whether `name` is one that work in `tmp/` has: this program's ([`crate::fetch::scratch`]), the download of
-/// the resources in a package (`kition_resources::Fetches`) and its lock, or an installer's (`install/`).
-fn work_of_kition(name: &str) -> bool {
-    if let Some(key) = name.strip_prefix("resource-") {
-        return crate::fetch::is_tag(key.strip_suffix(".lock").unwrap_or(key));
-    }
-    if let Some(tag) = name.strip_prefix("install-kition.") {
-        return (6..=8).contains(&tag.len()) && tag.bytes().all(|byte| byte.is_ascii_alphanumeric());
-    }
-    crate::fetch::scratch_prefix(name)
-        .is_some_and(|what| matches!(what, "add" | "index") || ["install-", "editor-", "remove-"].iter().any(|start| what.starts_with(start)))
 }
 
 impl Held {
@@ -496,6 +456,11 @@ impl Held {
 
     fn folder(&self) -> PathBuf {
         self.store.kit_folder(&self.name)
+    }
+
+    /// An error when the kit's folder is a link ([`no_link`]).
+    pub(crate) fn own_folder(&self) -> Result<(), String> {
+        no_link(&self.folder())
     }
 
     fn has(&self, version: &Version) -> bool {
@@ -531,7 +496,7 @@ impl Held {
         }
         let entry = &kit.versions[&version.to_string()];
         let archive = &entry.platforms[&platform];
-        let work = crate::fetch::scratch(&self.store.work_folder()?, &format!("install-{name}-{version}"));
+        let work = crate::fetch::scratch(&self.store.home.work_folder()?, &format!("install-{name}-{version}"));
         std::fs::create_dir_all(&work).map_err(|error| format!("cannot write {}: {error}", work.display()))?;
         let done = self.install_in(&work, &loaded.registries, kit, &version, entry, archive, progress);
         let _ = std::fs::remove_dir_all(&work);
@@ -579,6 +544,7 @@ impl Held {
             }
         })?;
         if broken {
+            self.own_folder()?;
             // Not a complete version (left by hand, or by a program that does not rename into
             // place): set it aside rather than mix files into it. What is in it may be a person's.
             if let Some(kept) = self.store.home.keep_aside(&target, &format!("{name}-{version}"))? {
@@ -615,9 +581,11 @@ impl Held {
     /// [`Held::remove`] of whatever is kept of the kit: one with no version may still have an editor. Refused
     /// when the folder has something that no kition puts there, which is somebody's. What has a version's name
     /// and is no complete version may hold a person's files as well: it goes to `kept/`, as when that version
-    /// is installed, and it is said.
+    /// is installed, and it is said. Refused too when the folder is a link.
     pub fn clear(&self) -> Result<Vec<Version>, String> {
         let name = &self.name;
+        self.own_folder()?;
+        let tmp = self.store.home.work_folder()?;
         let versions = self.kit().map(|kit| kit.versions).unwrap_or_default();
         let entries = |folder: &Path| -> Result<Vec<(PathBuf, String)>, String> {
             let failed = |error: std::io::Error| format!("cannot read {}: {error}", folder.display());
@@ -666,8 +634,7 @@ impl Held {
                 eprintln!("kition: {} was not a complete {name}: what was in it is in {}", path.display(), kept.display());
             }
         }
-        std::fs::create_dir_all(self.store.home.tmp()).map_err(|error| error.to_string())?;
-        let aside = crate::fetch::scratch(&self.store.home.tmp(), &format!("remove-{name}"));
+        let aside = crate::fetch::scratch(&tmp, &format!("remove-{name}"));
         std::fs::rename(self.folder(), &aside)
             .map_err(|error| format!("cannot remove {name}: {error}; if a program is running it (an MCP server, Kition), close it and try again"))?;
         let _ = std::fs::remove_dir_all(&aside);
@@ -675,17 +642,18 @@ impl Held {
     }
 
     /// Removes the versions other than the one in use and the one Kition Desktop wants; answers those
-    /// removed. One a running program uses stays, and goes next time; on a disk without locks all stay.
+    /// removed. One a running program uses stays, and goes next time; on a disk without locks all stay, and in
+    /// a folder that a link leads to.
     pub fn prune(&self) -> Vec<Version> {
         let Some(kit) = self.kit() else { return Vec::new() };
-        let tmp = self.store.home.tmp();
+        let Ok(tmp) = self.own_folder().and_then(|()| self.store.home.work_folder()) else { return Vec::new() };
         let wanted = HostPins::read(&self.store.home).and_then(|app| app.wanted(&self.name));
         let keep = [kit.in_use().map(|installed| installed.version.clone()), wanted];
         let mut removed = Vec::new();
         for installed in kit.versions.iter().filter(|installed| !keep.iter().flatten().any(|version| version == &installed.version)) {
             let Ok(_alone) = self.alone(&installed.version) else { continue };
             let aside = crate::fetch::scratch(&tmp, &format!("remove-{}-{}", self.name, installed.version));
-            if std::fs::create_dir_all(&tmp).and_then(|()| std::fs::rename(&installed.folder, &aside)).is_ok() {
+            if std::fs::rename(&installed.folder, &aside).is_ok() {
                 let _ = std::fs::remove_dir_all(&aside);
                 removed.push(installed.version.clone());
             }
@@ -903,30 +871,6 @@ mod tests {
         }
         for failure in [Errno::IO, Errno::ACCESS, Errno::NOSPC] {
             assert!(!keeps_no_locks(&failure.into()), "{failure:?}");
-        }
-    }
-
-    #[test]
-    fn work_in_the_temporary_folder_is_told_from_what_a_person_keeps_there() {
-        for what in ["add", "index", "install-note-0.1.0", "editor-note-0.1.0-rc.1", "remove-note", "remove-note-0.1.0", "remove-editor-note-0.1.0"] {
-            let made = crate::fetch::scratch(Path::new("tmp"), what);
-            assert!(work_of_kition(made.file_name().unwrap().to_str().unwrap()), "{what}");
-        }
-        for made in ["resource-0123456789abcdef", "resource-0123456789abcdef.lock", "install-kition.a1B2c3", "install-kition.0a1b2c3d"] {
-            assert!(work_of_kition(made), "{made}");
-        }
-        for mine in [
-            "notes",
-            "add",
-            "install",
-            "install.backup",
-            "install-kition",
-            "install-kition.old",
-            "remove-me",
-            "resource-list",
-            "photos-1-0123456789abcdef",
-        ] {
-            assert!(!work_of_kition(mine), "{mine}");
         }
     }
 

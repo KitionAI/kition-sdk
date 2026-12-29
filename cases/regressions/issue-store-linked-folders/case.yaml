@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-store-linked-folders
+feature: sdk.cli.kit-store
+intent: >-
+  A kit's folder that is a link was followed when the kit was removed, or a version put in the place of what
+  is no version: folders of the one it leads to moved to kept/. A tmp/ that is a link was refused only when a
+  kit's program was installed, not when the editor alone was missing or an index was downloaded. Old work was
+  told by a name that no installer gives. A linked kit folder is refused before anything in it moves, there is
+  one way to tmp/, which refuses a link, and old work is a folder or a file as the program that makes it
+  names it.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/store.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: store, filter: what_a_linked_kit_folder_leads_to_is_left_alone }
+  - cargo-test: { package: kition-cli, test: store, filter: an_editor_is_not_unpacked_in_a_linked_temporary_folder }
+  - cargo-test: { package: kition-cli, test: registry, filter: the_index_is_not_downloaded_into_a_linked_temporary_folder }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

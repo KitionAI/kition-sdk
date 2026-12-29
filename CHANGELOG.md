@@ -16,10 +16,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - The runner of the kits' eval cases is in Kition Base. No kit takes anything of this repository.
 - The kit index workflow and the Linux jobs of the release run the tools that moved to Kition Base where they are now.
 - An install clears only what a stopped `kition` or installer left in the home's `tmp/`, never another file or folder
-  there, and refuses a `tmp/` that is a link. It deleted everything in it that was older than a day, also when
+  there, and refuses a `tmp/` that is a link, as the download of an editor or of the index does. It deleted everything in it that was older than a day, also when
   `KITION_HOME` named a folder whose `tmp/` was a person's.
 - `kition kit remove` moves a folder that is in the place of a version, or of a version's editor, and is not one to
-  `kept/`, as an install does. It deleted such a folder with the files in it.
+  `kept/`, as an install does. It deleted such a folder with the files in it. A kit's folder that is a link is refused.
 - `tools/sdk-bundle.mjs --out` refuses a folder with files in it that is no earlier bundle, and replaces an earlier one
   only when the new one is whole. It emptied the folder first, whatever was in it.
 - A document opened with `openKitPackage` has `saveTo(write)`: it counts as saved, and `saved` is heard, once `write` has
