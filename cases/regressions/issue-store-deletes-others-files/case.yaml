@@ -5,8 +5,8 @@ intent: >-
   The store deleted files that no kition had put there: an install cleared everything older than a day
   from the home's tmp/, which is a person's folder when KITION_HOME names one that has a tmp/, and
   removing a kit deleted a version's folder that is not a complete version, which installing that
-  version keeps. Only names that kition and its installers give their own work are cleared, never
-  through a link, and what stands in a version's or an editor's place goes to kept/ on removal too.
+  version keeps. Only folders with the mark that kition and its installers put in their own work are
+  cleared, never by a name or through a link, and what stands in a version's or an editor's place goes to kept/ on removal too.
 layer: gate
 dimension: platform
 source:

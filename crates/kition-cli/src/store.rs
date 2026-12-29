@@ -279,7 +279,9 @@ impl Store {
     /// Holds the kit `name` until the answer is dropped: an install or upgrade puts a version in use
     /// and removes the versions and editors it replaces as one change, so another program never takes
     /// away a part of the version this one just put there. `waiting` is called when another holds it,
-    /// before this one waits; what was read of the kit before that is read again.
+    /// before this one waits; what was read of the kit before that is read again. Refused when the kit's
+    /// folder is a link ([`no_link`]): whatever changes a kit holds it first, so nothing changes in the
+    /// folder that one leads to.
     pub fn hold(&self, name: &str, waiting: &mut dyn FnMut()) -> Result<Held, String> {
         if !crate::index::short_name(name) {
             return Err(format!("`{name}` is no kit's name: lowercase letters and digits, a letter first"));
@@ -298,6 +300,7 @@ impl Store {
             Err(std::fs::TryLockError::Error(error)) if !keeps_no_locks(&error) => return Err(failed(error)),
             _ => {}
         }
+        no_link(&self.kit_folder(name))?;
         Ok(Held { store: self.clone(), name: name.to_owned(), _lock: lock })
     }
 
@@ -318,8 +321,8 @@ impl Store {
 
     /// [`Store::add`]; `waiting` is told the kit's name when another program holds it ([`Store::hold`]).
     pub fn add_waiting(&self, path: &Path, waiting: &mut dyn FnMut(&str)) -> Result<(String, Outcome), String> {
-        let work = crate::fetch::scratch(&self.home.work_folder()?, "add");
-        std::fs::create_dir_all(&work).map_err(|error| format!("cannot write {}: {error}", work.display()))?;
+        self.home.sweep();
+        let work = self.home.work("add")?;
         let done = self.add_in(&work, path, waiting);
         let _ = std::fs::remove_dir_all(&work);
         done
@@ -458,11 +461,6 @@ impl Held {
         self.store.kit_folder(&self.name)
     }
 
-    /// An error when the kit's folder is a link ([`no_link`]).
-    pub(crate) fn own_folder(&self) -> Result<(), String> {
-        no_link(&self.folder())
-    }
-
     fn has(&self, version: &Version) -> bool {
         self.kit().is_some_and(|stored| stored.versions.iter().any(|installed| &installed.version == version))
     }
@@ -496,8 +494,8 @@ impl Held {
         }
         let entry = &kit.versions[&version.to_string()];
         let archive = &entry.platforms[&platform];
-        let work = crate::fetch::scratch(&self.store.home.work_folder()?, &format!("install-{name}-{version}"));
-        std::fs::create_dir_all(&work).map_err(|error| format!("cannot write {}: {error}", work.display()))?;
+        self.store.home.sweep();
+        let work = self.store.home.work(&format!("install-{name}-{version}"))?;
         let done = self.install_in(&work, &loaded.registries, kit, &version, entry, archive, progress);
         let _ = std::fs::remove_dir_all(&work);
         done
@@ -544,7 +542,6 @@ impl Held {
             }
         })?;
         if broken {
-            self.own_folder()?;
             // Not a complete version (left by hand, or by a program that does not rename into
             // place): set it aside rather than mix files into it. What is in it may be a person's.
             if let Some(kept) = self.store.home.keep_aside(&target, &format!("{name}-{version}"))? {
@@ -581,11 +578,11 @@ impl Held {
     /// [`Held::remove`] of whatever is kept of the kit: one with no version may still have an editor. Refused
     /// when the folder has something that no kition puts there, which is somebody's. What has a version's name
     /// and is no complete version may hold a person's files as well: it goes to `kept/`, as when that version
-    /// is installed, and it is said. Refused too when the folder is a link.
+    /// is installed, and it is said.
     pub fn clear(&self) -> Result<Vec<Version>, String> {
         let name = &self.name;
-        self.own_folder()?;
-        let tmp = self.store.home.work_folder()?;
+        // Before anything moves: without it the kit's folder could not go at the end.
+        self.store.home.work_folder()?;
         let versions = self.kit().map(|kit| kit.versions).unwrap_or_default();
         let entries = |folder: &Path| -> Result<Vec<(PathBuf, String)>, String> {
             let failed = |error: std::io::Error| format!("cannot read {}: {error}", folder.display());
@@ -634,29 +631,28 @@ impl Held {
                 eprintln!("kition: {} was not a complete {name}: what was in it is in {}", path.display(), kept.display());
             }
         }
-        let aside = crate::fetch::scratch(&tmp, &format!("remove-{name}"));
-        std::fs::rename(self.folder(), &aside)
-            .map_err(|error| format!("cannot remove {name}: {error}; if a program is running it (an MCP server, Kition), close it and try again"))?;
-        let _ = std::fs::remove_dir_all(&aside);
+        let work = self.store.home.work(&format!("remove-{name}"))?;
+        let removed = std::fs::rename(self.folder(), work.join(name))
+            .map_err(|error| format!("cannot remove {name}: {error}; if a program is running it (an MCP server, Kition), close it and try again"));
+        let _ = std::fs::remove_dir_all(&work);
+        removed?;
         Ok(versions.into_iter().map(|installed| installed.version).collect())
     }
 
     /// Removes the versions other than the one in use and the one Kition Desktop wants; answers those
-    /// removed. One a running program uses stays, and goes next time; on a disk without locks all stay, and in
-    /// a folder that a link leads to.
+    /// removed. One a running program uses stays, and goes next time; on a disk without locks all stay.
     pub fn prune(&self) -> Vec<Version> {
         let Some(kit) = self.kit() else { return Vec::new() };
-        let Ok(tmp) = self.own_folder().and_then(|()| self.store.home.work_folder()) else { return Vec::new() };
         let wanted = HostPins::read(&self.store.home).and_then(|app| app.wanted(&self.name));
         let keep = [kit.in_use().map(|installed| installed.version.clone()), wanted];
         let mut removed = Vec::new();
         for installed in kit.versions.iter().filter(|installed| !keep.iter().flatten().any(|version| version == &installed.version)) {
             let Ok(_alone) = self.alone(&installed.version) else { continue };
-            let aside = crate::fetch::scratch(&tmp, &format!("remove-{}-{}", self.name, installed.version));
-            if std::fs::rename(&installed.folder, &aside).is_ok() {
-                let _ = std::fs::remove_dir_all(&aside);
+            let Ok(work) = self.store.home.work(&format!("remove-{}-{}", self.name, installed.version)) else { break };
+            if std::fs::rename(&installed.folder, work.join(installed.version.to_string())).is_ok() {
                 removed.push(installed.version.clone());
             }
+            let _ = std::fs::remove_dir_all(&work);
         }
         removed
     }

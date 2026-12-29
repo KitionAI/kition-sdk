@@ -84,6 +84,8 @@ New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 $work = Join-Path $tmp ("install-kition." + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
+  # The mark by which kition knows the folder, should this script be killed: it deletes it a day later.
+  Set-Content -Path (Join-Path $work '.kition-work') -Value 'kition works in this folder, and deletes it.'
   $tried = @()
   $from = $null
   $file = Join-Path $work 'package.tgz'

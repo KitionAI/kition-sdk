@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-store-work-is-marked
+feature: sdk.cli.kit-store
+intent: >-
+  Listing the kits deleted a person's folder tmp/install-kition.backup: old work was told by its name, `backup`
+  has six letters as the end of an installer's name has, and every use of tmp/ cleared it. A folder is work of
+  a kition or of an installer only with the mark that they put in it, and only an install deletes one.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/registry.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: registry, filter: listing_the_kits_deletes_nothing_in_the_temporary_folder }
+  - cargo-test: { package: kition-cli, test: store, filter: only_kitions_own_old_work_is_cleared }
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/install-script.test.mjs] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 120

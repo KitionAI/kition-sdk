@@ -115,6 +115,8 @@ mkdir -p "$home/tmp" || fail "cannot create $home/tmp"
 work=$(mktemp -d "$home/tmp/install-kition.XXXXXX") || fail "cannot create a folder in $home/tmp"
 trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT TERM
+# The mark by which kition knows the folder, should this script be killed: it deletes it a day later.
+echo "kition works in this folder, and deletes it." > "$work/.kition-work" || fail "cannot write in $work"
 
 tried=""
 installed_from=""

@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use semver::Version;
 use serde_json::Value;
 
+use crate::home::no_link;
 use crate::index::Loaded;
 use crate::store::{Held, Outcome, Store};
 
@@ -165,8 +166,10 @@ impl Editors {
     }
 
     /// Installs the editor package of the kit `held` at `version` from the index `loaded`; `progress`
-    /// hears the bytes downloaded and the package's size.
+    /// hears the bytes downloaded and the package's size. Refused when the folder of the kit's editors is a link,
+    /// as [`Store::hold`] refuses one in the place of the kit's.
     pub fn install_held(&self, held: &Held, loaded: &Loaded, version: &Version, progress: &mut dyn FnMut(u64, u64)) -> Result<Outcome, String> {
+        no_link(&self.folder(held.name()))?;
         if read_installed(&self.folder(held.name()).join(version.to_string()), held.name()).is_some() {
             return Ok(Outcome::Present(version.clone()));
         }
@@ -174,8 +177,7 @@ impl Editors {
         let entry = kit.versions.get(&version.to_string()).ok_or_else(|| format!("{name} {version} is not in the kit index"))?;
         let package = entry.ui.as_ref().ok_or_else(|| format!("the kit index lists no editor package for {name} {version}"))?;
         let location = format!("{}@{version}", package.package);
-        let work = crate::fetch::scratch(&self.store.home().work_folder()?, &format!("editor-{name}-{version}"));
-        std::fs::create_dir_all(&work).map_err(|error| format!("cannot write {}: {error}", work.display()))?;
+        let work = self.store.home().work(&format!("editor-{name}-{version}"))?;
         let done = (|| {
             let file = work.join("package.tgz");
             kition_resources::registry::download(
@@ -199,20 +201,18 @@ impl Editors {
                     "{location}: it is not the editor of {name} {version} (index.html and a kit.json of kit.{name} {version}): refused"
                 ));
             }
-            self.place(held, &ready, version)
+            self.place(&ready, name, version)
         })();
         let _ = std::fs::remove_dir_all(&work);
         done
     }
 
-    fn place(&self, held: &Held, ready: &Path, version: &Version) -> Result<Outcome, String> {
-        let name = held.name();
+    fn place(&self, ready: &Path, name: &str, version: &Version) -> Result<Outcome, String> {
         let folder = self.folder(name);
         std::fs::create_dir_all(&folder).map_err(|error| format!("cannot write {}: {error}", folder.display()))?;
         let target = folder.join(version.to_string());
         if target.exists() && read_installed(&target, name).is_none() {
-            // What is in it may be a person's, and what a link leads to is not touched.
-            self.own_folder(held)?;
+            // What is in it may be a person's.
             if let Some(kept) = self.store.home().keep_aside(&target, &format!("{name}-{version}-editor"))? {
                 eprintln!("kition: {} was not a complete editor of {name}: what was in it is in {}", target.display(), kept.display());
             }
@@ -224,26 +224,23 @@ impl Editors {
         }
     }
 
-    /// An error when the folder of the editors of `held` is not one of kition's own ([`Held::own_folder`]).
-    fn own_folder(&self, held: &Held) -> Result<(), String> {
-        held.own_folder()?;
-        crate::home::no_link(&self.folder(held.name()))
-    }
-
     /// Removes the editor versions of the kit `held` other than `keep` and those whose program is
-    /// installed, which a running program may use; answers those removed.
+    /// installed, which a running program may use; answers those removed. None goes from a folder that a link
+    /// leads to.
     pub fn prune(&self, held: &Held, keep: Option<&Version>) -> Vec<Version> {
         let name = held.name();
         let programs = held.kit().map(|kit| kit.versions).unwrap_or_default();
         let stays = |version: &Version| Some(version) == keep || programs.iter().any(|installed| &installed.version == version);
         let mut removed = Vec::new();
-        let Ok(tmp) = self.own_folder(held).and_then(|()| self.store.home().work_folder()) else { return removed };
+        if no_link(&self.folder(name)).is_err() {
+            return removed;
+        }
         for editor in self.installed(name).into_iter().filter(|editor| !stays(&editor.version)) {
-            let aside = crate::fetch::scratch(&tmp, &format!("remove-editor-{name}-{}", editor.version));
-            if std::fs::rename(&editor.root, &aside).is_ok() {
-                let _ = std::fs::remove_dir_all(&aside);
+            let Ok(work) = self.store.home().work(&format!("remove-editor-{name}-{}", editor.version)) else { break };
+            if std::fs::rename(&editor.root, work.join(editor.version.to_string())).is_ok() {
                 removed.push(editor.version);
             }
+            let _ = std::fs::remove_dir_all(&work);
         }
         removed
     }

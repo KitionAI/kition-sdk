@@ -221,17 +221,52 @@ impl Home {
         self.root.join("tmp")
     }
 
-    /// `tmp/`, there and cleared of old work: the way to it for whatever this program downloads, unpacks or
-    /// takes away there. An error when it is a link: the folder it leads to is not kition's to work in or to
-    /// clear.
+    /// `tmp/`, there: the way to it for whatever this program downloads, unpacks or takes away there. An error
+    /// when it is a link: the folder it leads to is not kition's to work in.
     pub fn work_folder(&self) -> Result<PathBuf, String> {
         let tmp = self.tmp();
         if is_link(&tmp) {
             return Err(format!("{} is a link, and kition works in a folder of its own there: remove the link, then try again", tmp.display()));
         }
         std::fs::create_dir_all(&tmp).map_err(|error| format!("cannot write {}: {error}", tmp.display()))?;
-        clear_old_work(&tmp);
         Ok(tmp)
+    }
+
+    /// A new folder in `tmp/` to work in, its name beginning with `what`. It has the mark by which
+    /// [`Home::sweep`] knows it, should this program die before it deletes the folder.
+    pub(crate) fn work(&self, what: &str) -> Result<PathBuf, String> {
+        let work = crate::fetch::scratch(&self.work_folder()?, what);
+        std::fs::create_dir(&work)
+            .and_then(|()| std::fs::write(work.join(WORK_MARK), "kition works in this folder, and deletes it.\n"))
+            .map_err(|error| format!("cannot write {}: {error}", work.display()))?;
+        Ok(work)
+    }
+
+    /// Deletes the work that a kition, or an installer of it, left in `tmp/` more than a day ago (a process
+    /// that was killed); work in progress is younger. Only a folder with [`WORK_MARK`] in it is that, whatever
+    /// its name: `KITION_HOME` may name a folder that has a `tmp/` of the person's.
+    pub(crate) fn sweep(&self) {
+        if let Ok(tmp) = self.work_folder() {
+            delete_marked(&tmp, Duration::from_secs(24 * 3600));
+        }
+    }
+}
+
+/// The file in each folder of `tmp/` that a kition works in, and each that `install/install.sh` and
+/// `install/install.ps1` work in.
+const WORK_MARK: &str = ".kition-work";
+
+/// Deletes the folders in `tmp` with [`WORK_MARK`] in them that are as old as `age` or older. A link is neither
+/// such a folder nor such a mark.
+fn delete_marked(tmp: &Path, age: Duration) {
+    for entry in std::fs::read_dir(tmp).into_iter().flatten().flatten() {
+        let folder = entry.path();
+        let Ok(there) = std::fs::symlink_metadata(&folder) else { continue };
+        let marked = there.is_dir() && std::fs::symlink_metadata(folder.join(WORK_MARK)).is_ok_and(|mark| mark.is_file());
+        let old = there.modified().ok().and_then(|at| SystemTime::now().duration_since(at).ok()).is_some_and(|since| since >= age);
+        if marked && old {
+            let _ = std::fs::remove_dir_all(&folder);
+        }
     }
 }
 
@@ -240,53 +275,12 @@ pub(crate) fn is_link(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|there| there.file_type().is_symlink())
 }
 
-/// An error when `folder` is a link: what is in the folder it leads to is not kition's to move or to delete.
+/// An error when `folder` is a link: what is in the folder it leads to is not kition's to change.
 pub(crate) fn no_link(folder: &Path) -> Result<(), String> {
     if !is_link(folder) {
         return Ok(());
     }
-    Err(format!("{} is a link, and what it leads to is not kition's to move or delete: remove the link, then try again", folder.display()))
-}
-
-/// Clears what installs and removals left in `tmp` more than a day ago (a process that was killed); work in
-/// progress is younger. What no kition made stays, however old: `KITION_HOME` may name a folder that has a
-/// `tmp/` of the person's.
-fn clear_old_work(tmp: &Path) {
-    for entry in std::fs::read_dir(tmp).into_iter().flatten().flatten() {
-        let path = entry.path();
-        let Ok(there) = std::fs::symlink_metadata(&path) else { continue };
-        let age = there.modified().ok().and_then(|at| SystemTime::now().duration_since(at).ok());
-        if there.file_type().is_symlink() || age.is_none_or(|age| age <= Duration::from_secs(24 * 3600)) {
-            continue;
-        }
-        if entry.file_name().to_str().is_some_and(|name| work_of_kition(name, there.is_dir())) {
-            let _ = if there.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
-        }
-    }
-}
-
-/// Whether an entry of `tmp/`, a folder or a file, is work of a kition: it has the name, and is the kind, that
-/// the program that makes it gives it. This program's ([`crate::fetch::scratch`]) are folders but for the
-/// download of an index; the download of a package of resources (`kition_resources::Fetches`) is a folder with
-/// a lock beside it; an installer's is a folder, `install/install.sh` ending its name in six letters and
-/// digits and `install/install.ps1` in eight hexadecimal digits.
-fn work_of_kition(name: &str, folder: bool) -> bool {
-    if let Some(key) = name.strip_prefix("resource-") {
-        return match key.strip_suffix(".lock") {
-            Some(key) => !folder && crate::fetch::is_tag(key),
-            None => folder && crate::fetch::is_tag(key),
-        };
-    }
-    if let Some(tag) = name.strip_prefix("install-kition.") {
-        let by_shell = tag.len() == 6 && tag.bytes().all(|byte| byte.is_ascii_alphanumeric());
-        let by_powershell = tag.len() == 8 && tag.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
-        return folder && (by_shell || by_powershell);
-    }
-    match crate::fetch::scratch_prefix(name) {
-        Some("index") => !folder,
-        Some(what) => folder && (what == "add" || ["install-", "editor-", "remove-"].iter().any(|start| what.starts_with(start))),
-        None => false,
-    }
+    Err(format!("{} is a link, and what it leads to is not kition's to change: remove the link, then try again", folder.display()))
 }
 
 /// The most that [`read_small`] reads.
@@ -407,35 +401,36 @@ pub fn executable_name(name: &str) -> String {
 mod tests {
     use super::*;
 
+    /// A name proves nothing: one that an installer gives may be a person's word (`backup` has six letters).
     #[test]
     fn work_in_the_temporary_folder_is_told_from_what_a_person_keeps_there() {
-        let made = |what: &str| crate::fetch::scratch(Path::new("tmp"), what).file_name().unwrap().to_str().unwrap().to_owned();
-        for what in ["add", "install-note-0.1.0", "editor-note-0.1.0-rc.1", "remove-note", "remove-note-0.1.0", "remove-editor-note-0.1.0"] {
-            assert!(work_of_kition(&made(what), true) && !work_of_kition(&made(what), false), "{what}");
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path());
+        let names = || -> std::collections::BTreeSet<String> {
+            std::fs::read_dir(home.tmp()).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect()
+        };
+        let (add, index) = (home.work("add").unwrap(), home.work("index").unwrap());
+        std::fs::create_dir_all(index.join("inner")).unwrap();
+        let installers = home.tmp().join("install-kition.a1B2c3");
+        std::fs::create_dir(&installers).unwrap();
+        std::fs::write(installers.join(WORK_MARK), "").unwrap();
+        let mine = ["install-kition.backup", "install-kition.0a1b2c3d", "add", "add-77-0123456789abcdef", "resource-0123456789abcdef", "photos"];
+        for mine in mine {
+            std::fs::create_dir(home.tmp().join(mine)).unwrap();
+            std::fs::write(home.tmp().join(mine).join("notes.txt"), "mine").unwrap();
         }
-        for folder in ["resource-0123456789abcdef", "install-kition.a1B2c3", "install-kition.0a1b2c3d"] {
-            assert!(work_of_kition(folder, true) && !work_of_kition(folder, false), "{folder}");
-        }
-        for file in [made("index"), "resource-0123456789abcdef.lock".to_owned()] {
-            assert!(work_of_kition(&file, false) && !work_of_kition(&file, true), "{file}");
-        }
-        for mine in [
-            "notes",
-            "add",
-            "install",
-            "install.backup",
-            "install-kition",
-            "install-kition.old",
-            // Seven, and eight that are not hexadecimal digits as a GUID is written.
-            "install-kition.archive",
-            "install-kition.pictures",
-            "install-kition.0A1B2C3D",
-            "install-kition.a-b_c1",
-            "remove-me",
-            "resource-list",
-            "photos-1-0123456789abcdef",
-        ] {
-            assert!(!work_of_kition(mine, true) && !work_of_kition(mine, false), "{mine}");
-        }
+        // A file with the mark's name is no folder of work, and a folder with that name no mark.
+        std::fs::write(home.tmp().join(WORK_MARK), "mine").unwrap();
+        std::fs::create_dir_all(home.tmp().join("photos").join(WORK_MARK)).unwrap();
+
+        // What is younger than a day is in progress.
+        let before = names();
+        home.sweep();
+        assert_eq!(names(), before);
+        assert!(add.join(WORK_MARK).is_file());
+        delete_marked(&home.tmp(), Duration::ZERO);
+        let stays: std::collections::BTreeSet<String> = mine.iter().chain([&WORK_MARK]).map(|name| (*name).to_owned()).collect();
+        assert_eq!(names(), stays);
+        assert!(mine.iter().all(|mine| home.tmp().join(mine).join("notes.txt").is_file()));
     }
 }

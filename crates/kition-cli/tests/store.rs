@@ -430,8 +430,54 @@ fn what_a_linked_kit_folder_leads_to_is_left_alone() {
     assert!(refused.contains("is a link"), "{refused}");
     as_it_was();
     // The older versions stay there too.
-    assert!(store.hold("fake", &mut || {}).unwrap().prune().is_empty());
+    assert!(store.hold("fake", &mut || {}).unwrap_err().contains("is a link"));
+    assert!(store.prune("fake").is_empty());
     as_it_was();
+}
+
+/// The same when a version is installed that is not there, when one that is there is pinned, and when an editor
+/// is put beside it: a kit is held before it changes, and one whose folder is a link is not.
+#[cfg(unix)]
+#[test]
+fn nothing_is_installed_or_pinned_through_a_linked_kit_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let served = dir.path().join("served");
+    std::fs::create_dir_all(&served).unwrap();
+    let archive = |version: &str| kit_archive("fake", version, P, "kfake", "kition-fake", b"one");
+    IndexBuilder::new()
+        .kit(&served, "fake", "kfake", &[("0.1.0", P, archive("0.1.0")), ("0.2.0", P, archive("0.2.0"))])
+        .editor(&served, "fake", "0.1.0", &support::editor_archive("fake", "0.1.0"), None)
+        .write(&served);
+    let server = Server::start(&served);
+    let home = Home::at(dir.path().join("home"));
+    let store = Store::new(home.clone());
+    let loaded = load(&home, server.url("kits-index.json"), &server);
+    let (there, missing) = (Version::new(0, 1, 0), Version::new(0, 2, 0));
+    store.install(&loaded, "fake", Some(&there)).unwrap();
+    let (folder, elsewhere) = (home.kits().join("fake"), dir.path().join("elsewhere"));
+    std::fs::rename(&folder, &elsewhere).unwrap();
+    std::fs::write(elsewhere.join("pinned"), "9.9.9\n").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+    let editors = Editors::new(store.clone());
+    let as_it_was = |refused: String| {
+        assert!(refused.contains("is a link") && refused.contains("remove the link"), "{refused}");
+        assert_eq!(contents(&elsewhere), ["0.1.0", "pinned"]);
+        assert_eq!(std::fs::read_to_string(elsewhere.join("pinned")).unwrap(), "9.9.9\n");
+    };
+    as_it_was(store.install(&loaded, "fake", Some(&missing)).unwrap_err());
+    as_it_was(store.install(&loaded, "fake", Some(&there)).unwrap_err());
+    as_it_was(store.pin("fake", Some(&there)).unwrap_err());
+    as_it_was(store.pin("fake", None).unwrap_err());
+    as_it_was(editors.install(&loaded, "fake", &there, &mut |_, _| {}).unwrap_err());
+
+    // Only the folder of the editors is one: the program is installed, and no editor there.
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::rename(&elsewhere, &folder).unwrap();
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, folder.join("ui")).unwrap();
+    assert_eq!(store.install(&loaded, "fake", Some(&missing)).unwrap().1, Outcome::Installed(missing));
+    let refused = editors.install(&loaded, "fake", &there, &mut |_, _| {}).unwrap_err();
+    assert!(refused.contains("is a link") && contents(&elsewhere).is_empty(), "{refused}");
 }
 
 /// The folder that kition works in is asked for in one way, so a link in its place is refused also when only
@@ -469,6 +515,9 @@ fn an_editor_is_not_unpacked_in_a_linked_temporary_folder() {
     assert_eq!(editors.install(&loaded, "fake", &version, &mut |_, _| {}).unwrap(), Outcome::Installed(version));
 }
 
+/// The file by which kition knows a folder of `tmp/` that it, or an installer, worked in.
+const MARK: &str = ".kition-work";
+
 /// Says that `path`, a file or a folder, was last changed two days ago.
 fn two_days_old(path: &Path) {
     let mut options = std::fs::OpenOptions::new();
@@ -497,6 +546,7 @@ fn only_kitions_own_old_work_is_cleared() {
         std::fs::create_dir_all(home.tmp().join(folder)).unwrap();
         std::fs::write(home.tmp().join(folder).join("notes.txt"), *folder).unwrap();
     }
+    std::fs::write(home.tmp().join(left).join(MARK), "").unwrap();
     std::fs::write(home.tmp().join("letter.txt"), "mine").unwrap();
     for old in mine.iter().chain([&left, &"letter.txt"]) {
         two_days_old(&home.tmp().join(old));
@@ -508,18 +558,23 @@ fn only_kitions_own_old_work_is_cleared() {
     assert_eq!(contents(&home.tmp()), ["add", going_on, "install.backup", "letter.txt", "photos"]);
     assert_eq!(std::fs::read_to_string(home.tmp().join("photos/notes.txt")).unwrap(), "photos");
 
-    // What an installer left is a folder, named as that installer names it.
+    // What an installer left is a folder with its mark in it, and one without is a person's, however it is named.
     let (by_shell, by_powershell) = (home.tmp().join("install-kition.a1B2c3"), home.tmp().join("install-kition.0a1b2c3d"));
     let (file, folder) = (home.tmp().join("install-kition.backup"), home.tmp().join("install-kition.archive"));
-    for made in [&by_shell, &by_powershell, &folder] {
+    let named = ["install-kition.copies", "install-kition.0a1b2c3e", "install-fake-0.1.0-77-0123456789abcdee"].map(|name| home.tmp().join(name));
+    for made in [&by_shell, &by_powershell, &folder].into_iter().chain(&named) {
         std::fs::create_dir_all(made.join("inner")).unwrap();
     }
+    for marked in [&by_shell, &by_powershell] {
+        std::fs::write(marked.join(MARK), "").unwrap();
+    }
     std::fs::write(&file, "mine").unwrap();
-    for old in [&by_shell, &by_powershell, &folder, &file] {
+    for old in [&by_shell, &by_powershell, &folder, &file].into_iter().chain(&named) {
         two_days_old(old);
     }
     store.add(&kit).unwrap();
     assert!(!by_shell.exists() && !by_powershell.exists() && file.is_file() && folder.is_dir());
+    assert!(named.iter().all(|folder| folder.join("inner").is_dir()));
 
     // A link to another folder is not worked in, and nothing there goes.
     #[cfg(unix)]
@@ -528,6 +583,7 @@ fn only_kitions_own_old_work_is_cleared() {
         let shared = dir.path().join("shared");
         std::fs::rename(home.tmp(), &shared).unwrap();
         std::fs::create_dir(shared.join(left)).unwrap();
+        std::fs::write(shared.join(left).join(MARK), "").unwrap();
         two_days_old(&shared.join(left));
         std::os::unix::fs::symlink(&shared, home.tmp()).unwrap();
         let error = store.add(&kit).unwrap_err();

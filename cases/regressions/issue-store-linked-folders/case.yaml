@@ -4,10 +4,9 @@ feature: sdk.cli.kit-store
 intent: >-
   A kit's folder that is a link was followed when the kit was removed, or a version put in the place of what
   is no version: folders of the one it leads to moved to kept/. A tmp/ that is a link was refused only when a
-  kit's program was installed, not when the editor alone was missing or an index was downloaded. Old work was
-  told by a name that no installer gives. A linked kit folder is refused before anything in it moves, there is
-  one way to tmp/, which refuses a link, and old work is a folder or a file as the program that makes it
-  names it.
+  kit's program was installed, not when the editor alone was missing or an index was downloaded. A linked kit
+  folder is refused where a kit is held, which comes before every change of it, and there is one way to tmp/,
+  which refuses a link.
 layer: gate
 dimension: data-safety
 source:

@@ -63,30 +63,9 @@ pub fn scratch(folder: &Path, prefix: &str) -> PathBuf {
     folder.join(format!("{prefix}-{}-{tag:016x}", std::process::id()))
 }
 
-/// The prefix of a name that [`scratch`] made; `None` for any other name.
-pub(crate) fn scratch_prefix(name: &str) -> Option<&str> {
-    let (rest, tag) = name.rsplit_once('-')?;
-    let (prefix, process) = rest.rsplit_once('-')?;
-    (is_tag(tag) && process.parse::<u32>().is_ok()).then_some(prefix)
-}
-
-/// Sixteen lowercase hexadecimal digits, as a name ends that nobody writes by hand.
-pub(crate) fn is_tag(text: &str) -> bool {
-    text.len() == 16 && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_name_made_here_is_told_from_any_other() {
-        let made = scratch(Path::new("tmp"), "remove-note-0.1.0");
-        assert_eq!(scratch_prefix(made.file_name().unwrap().to_str().unwrap()), Some("remove-note-0.1.0"));
-        for other in ["add", "add-1", "add-1-2", "add-x-0123456789abcdef", "add-1-0123456789ABCDEF", "1-0123456789abcdef", ""] {
-            assert_eq!(scratch_prefix(other), None, "{other}");
-        }
-    }
 
     #[test]
     fn addresses_are_told_from_files() {

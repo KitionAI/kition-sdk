@@ -707,15 +707,16 @@ The Kition home is `~/.kition` on every system (`%USERPROFILE%\.kition` on Windo
   `kit.json` (id, version, protocol, executable) against the index, and moves the finished
   folder to `kits/<kit>/<version>/` with one rename. An archive entry that is not a plain file or folder (a link, a device) or whose path leaves the folder (`..`, an
   absolute path) refuses the whole archive. A failed or interrupted install leaves nothing in
-  `kits/`; what it left in `tmp/` is cleared a day later, and nothing else there is. A `tmp/` that is a
-  link is refused, for a kit, its editor and the index alike. Two programs installing the same version
+  `kits/`; the folder it left in `tmp/` is deleted by an install a day later. Such a folder has a file
+  `.kition-work` in it, and an install deletes nothing else there. A `tmp/` that is a link is refused, for
+  a kit, its editor, the index and the files the kits share alike. Two programs installing the same version
   at once both end with the one folder that was renamed into place first.
 - **Removing** moves the kit's folder (or one version's) out of `kits/` with one rename and then
   deletes it. A file there that is no part of the store is somebody's: `kit remove` names it and
-  removes nothing until it is elsewhere. A kit's folder that is a link is refused, and nothing in the
-  folder it leads to moves or goes. On Windows a version a running program uses cannot be moved: `kit remove` says to
+  removes nothing until it is elsewhere. On Windows a version a running program uses cannot be moved: `kit remove` says to
   close it; `kit upgrade` leaves the old version and removes it next time.
-- There are no links, so the store works the same on every system.
+- There are no links, so the store works the same on every system. A kit's folder that is a link is read,
+  and nothing changes in the folder it leads to: an install, a pin, an upgrade and a removal are refused.
 
 **Kition Desktop** carries its kits' editors inside it, without the executables `kition` runs. Those it
 downloads into this store (Settings › Kits), each at the version of the app's editor. An app that says
