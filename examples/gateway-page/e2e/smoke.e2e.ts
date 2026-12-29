@@ -22,8 +22,8 @@ function sample(kit: string): { file: string; copies: Array<[string, string]> } 
   const dist = (name: string) => sibling(`kition-${kit}`, 'web/dist/sample', name)
   const one = (name: string, source = dist(name)) => (fs.existsSync(source) ? { file: name, copies: [[source, name]] as Array<[string, string]> } : null)
   switch (kit) {
-    case 'design':
-      return one('Empty.kdesign', sibling('kition-design', 'conformance/check-empty-component.kdesign'))
+    case 'mockup':
+      return one('Empty.kmockup', sibling('kition-mockup', 'conformance/check-empty-component.kmockup'))
     case 'film':
       return fs.existsSync(dist('films/Sample.kfilm'))
         ? { file: 'films/Sample.kfilm', copies: [[dist('films/Sample.kfilm'), 'films/Sample.kfilm'], [dist('clips/bars.mp4'), 'clips/bars.mp4']] }

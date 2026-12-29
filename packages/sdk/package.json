@@ -115,13 +115,17 @@
       "types": "./dist/types/script/kits/html.d.ts",
       "import": "./dist/lib/script/kits/html.js"
     },
-    "./script/kits/layout": {
-      "types": "./dist/types/script/kits/layout.d.ts",
-      "import": "./dist/lib/script/kits/layout.js"
+    "./script/kits/mockup": {
+      "types": "./dist/types/script/kits/mockup.d.ts",
+      "import": "./dist/lib/script/kits/mockup.js"
     },
     "./script/kits/motion": {
       "types": "./dist/types/script/kits/motion.d.ts",
       "import": "./dist/lib/script/kits/motion.js"
+    },
+    "./script/kits/music": {
+      "types": "./dist/types/script/kits/music.d.ts",
+      "import": "./dist/lib/script/kits/music.js"
     },
     "./script/kits/note": {
       "types": "./dist/types/script/kits/note.d.ts",
@@ -150,10 +154,6 @@
     "./script/kits/table": {
       "types": "./dist/types/script/kits/table.d.ts",
       "import": "./dist/lib/script/kits/table.js"
-    },
-    "./script/kits/vector": {
-      "types": "./dist/types/script/kits/vector.d.ts",
-      "import": "./dist/lib/script/kits/vector.js"
     },
     "./script/standalone": {
       "types": "./dist/types/script/src/standalone.d.ts",

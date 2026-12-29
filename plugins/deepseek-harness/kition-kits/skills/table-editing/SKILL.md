@@ -137,10 +137,23 @@ Undo: `edit.undo {}`, `edit.redo {}` take back and put back your own steps.
 | Reading | `file.read {table \| view, limit?, cursor?}`: records whole, a page at a time; `next` is the step for the rest |
 | Files | `file.import {path, table?, writeMode?, sheet?}`, `attachment.add {table, name, mimeType, data}`, `attachment.get {hash}` |
 | Dashboards | `dashboard.add {title, sourceTable?, widgets?, layout?}`, `dashboard.set {id, …}`, `dashboard.delete {id}` |
+| Comments | `comment.list {resolved?}`, `comment.add {anchor, body}` → `{id}`, `comment.reply {id, body}`, `comment.edit {id, body}`, `comment.resolve {id, resolved?}`, `comment.move {id, anchor}`, `comment.delete {id}` (a comment, or a thread with all of its comments) |
 
 `before` names the neighbour a new or moved object goes before; left out, the end. Several
 records in one step are one undo step. The editor's other commands are refused with the one
 above that does the same.
+
+## Comments
+
+A thread is on a place of one table, its `anchor`:
+
+- a cell, or cells of one field: `{"ids": ["record:…"], "field": "field:…"}`;
+- a range of cells: `{"ids": ["record:…", "field:…"]}`, the records first, then the fields;
+- whole records or whole fields: `{"ids": ["record:…"]}`, `{"ids": ["field:…"]}`.
+
+`comment.list` reads the anchor back with its table (`page`); a thread whose records or fields were
+deleted stays, `orphaned: true`: `comment.move {id, anchor}` gives it a place again. `comment.edit`
+changes your own comments only; answer another's with `comment.reply`.
 
 ## A view's settings
 
@@ -149,7 +162,22 @@ above that does the same.
   `isNot`, `isEmpty`, `isNotEmpty` (no `value`), `contains`, `doesNotContain`, `isGreater`,
   `isGreaterEqual`, `isLess`, `isLessEqual`, `isAnyOf`, `isNoneOf`, `hasAnyOf`, `hasAllOf`,
   `isExactly`, `isNotExactly`, `hasNoneOf`, `isWithIn`, `isBefore`, `isAfter`, `isOnOrBefore`,
-  `isOnOrAfter`. An empty group shows every record.
+  `isOnOrAfter`. An empty group shows every record. The operators of dates compare days
+  (`"2026-06-13"`): for `file.read` and a picture a time's day is its day in UTC, and in the editor
+  the day it shows in the person's time zone. A read answers a time as it is stored:
+  `2026-06-14T02:30:00+08:00` is on `2026-06-13` in UTC.
+  A field takes the operators of its kind; another is refused, and so is a blank value (`""`,
+  `[]`). What a view holds already is taken back as it was read:
+  - `text`, `longText`, `url`: `is`, `isNot`, `contains`, `doesNotContain`, `isEmpty`, `isNotEmpty`
+  - `number`, `rating`, `autoNumber`: `is`, `isNot`, `isGreater`, `isGreaterEqual`, `isLess`,
+    `isLessEqual`, `isEmpty`, `isNotEmpty`
+  - `date`, `datetime`, `createdTime`, `lastModifiedTime`: `is`, `isNot`, `isWithIn`, `isBefore`,
+    `isAfter`, `isOnOrBefore`, `isOnOrAfter`, `isEmpty`, `isNotEmpty`
+  - `singleSelect`, `user`, `createdBy`, `lastModifiedBy`: `is`, `isNot`, `isAnyOf`, `isNoneOf`,
+    `isEmpty`, `isNotEmpty`
+  - `multiSelect`: `hasAnyOf`, `hasAllOf`, `isExactly`, `isNotExactly`, `hasNoneOf`, `isEmpty`,
+    `isNotEmpty`
+  - `checkbox`: `is`; `attachment`: `isEmpty`, `isNotEmpty`; any other kind: any operator
 - `sorts`, `groups`: `[{"field", "direction": "ascending" | "descending"}]`, first to last; `[]`
   for none. A kanban view's columns are its first group's field.
 - `rowHeight`: `short`, `medium`, `tall`, `extraTall`. `frozenColumnCount`: 0 or more.
@@ -184,7 +212,8 @@ the part after `record:`).
   number would change (`00123`, `+8613800138000`, a 19-digit card number) is text. Text you have
   goes into a file of the workspace first.
 - `table_export {path, to}` writes the first table as CSV or Markdown; `options: {"tableId": "table:…"}`
-  writes the table with that id.
+  writes the table with that id. Without it, the answer's `note` for a file of several tables names
+  the table written and those left out, with their ids.
 - `table_inspect {preview: true, target: {objectId}}` draws a table, view, dashboard, or a field or
   record outlined; a diagnostic's `target` works as it is.
 
@@ -195,8 +224,9 @@ record's value `path: "values.field:…"`) and, for some, a `fix` (a step as `ta
 it only when it is what the person asked for). It finds values that are not one of a select's
 choices, empty required fields, duplicate primary values, values that do not fit their field,
 broken links and lookups, formula errors, and dashboards on missing tables. The fix of a duplicate
-primary value puts a number after it (`Rent 2`). A formula and a required value are yours to write:
-their `fix` names the field or the record, and you put in the `formula` or the value.
+primary value puts a number after it (`Rent 2`). A `fix` runs as it is and never drops a value: `"3"`
+in a number field becomes 3, `"three"` has no `fix`. That number, a formula and a required value are
+yours to write, and the `message` names the command that takes them.
 
 ## Examples
 

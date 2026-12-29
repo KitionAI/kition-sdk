@@ -55,7 +55,7 @@ const editor = await KitionEmbed.mount(element, {
   conflict notice stays after the save: keeping the edits reads the data again and commits, and
   reloading reads the current data.
 - **Comment ids** in the `comments` and `commentChanged` events are `thread:…` and `comment:…`. The
-  seven kits on the shared comment commands (Board, CAD, HTML, Note, Scene, Table, Vector) take the
+  six kits on the shared comment commands (Board, CAD, HTML, Note, Scene, Table) take the
   same strings, so you reply with the ids you heard; the other nine name threads and comments their
   own way in their commands ([Comments](comments.md#commands)).
 - **Identity and permissions** are yours: `edit`, `comment`, or `view` per person and file.

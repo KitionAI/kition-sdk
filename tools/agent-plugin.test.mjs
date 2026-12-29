@@ -215,7 +215,7 @@ describe('movie-export', () => {
 })
 
 describe('movie-export sound options', () => {
-  it.each(['photo', 'design', 'html', 'motion'])('teaches the options supported by %s', (kit) => {
+  it.each(['photo', 'mockup', 'html', 'motion'])('teaches the options supported by %s', (kit) => {
     for (const { plugin: folder } of Object.values(TARGETS)) {
       const guide = fs.readFileSync(path.join(root, folder, 'skills', kit + '-editing', 'SKILL.md'), 'utf8')
       if (kit === 'html') {

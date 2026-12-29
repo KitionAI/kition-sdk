@@ -1,6 +1,6 @@
 /**
  * The files the kits share, end to end (`pnpm test:gateway:resources`; docs/standards/kit-resources.md):
- * Design's editor in the gateway's page and Table's program under `kition mcp`, both built beside
+ * Mockup's editor in the gateway's page and Table's program under `kition mcp`, both built beside
  * this checkout and installed into an empty Kition home from a registry of the test's own
  * (local-packages.ts), which can be slow or gone.
  */
@@ -33,7 +33,7 @@ let stage: string
 let table: string[]
 test.beforeAll(async () => {
   stage = scratch('resources-packages').base
-  packed = await packKits(stage, { design: 1, table: 2 })
+  packed = await packKits(stage, { mockup: 1, table: 2 })
   table = Object.keys(packed.index.kits.table.versions)
 })
 test.afterAll(() => fs.rmSync(stage, { recursive: true, force: true }))
@@ -45,7 +45,7 @@ test.afterEach(async () => {
   ending = []
 })
 
-/** A registry, a Kition home and a workspace of one test, with two empty designs and a table in it. */
+/** A registry, a Kition home and a workspace of one test, with two empty mockups and a table in it. */
 async function world(name: string) {
   const registry = await new Registry(packed.files).start()
   const { base, home, workspace } = scratch(name)
@@ -59,7 +59,7 @@ async function world(name: string) {
     return file
   }
   fs.copyFileSync(path.join(repo, '../kition-table/conformance/basic.ktable'), path.join(workspace, 'basic.ktable'))
-  for (const name of ['a.kdesign', 'b.kdesign']) fs.copyFileSync(path.join(repo, '../kition-design/conformance/check-empty-component.kdesign'), path.join(workspace, name))
+  for (const name of ['a.kmockup', 'b.kmockup']) fs.copyFileSync(path.join(repo, '../kition-mockup/conformance/check-empty-component.kmockup'), path.join(workspace, name))
   const env = environment(home, { KITION_INDEX: indexUpTo(table[0]), KITION_NPM_REGISTRY: registry.url })
   const resources = path.join(home, 'resources')
   return {
@@ -84,7 +84,7 @@ async function world(name: string) {
       await client.initialize()
       return client
     },
-    async openDesign(page: Page, name = 'a.kdesign') {
+    async openMockup(page: Page, name = 'a.kmockup') {
       const started = Date.now()
       await page.goto(openUrl(home, workspace, name, false, env))
       await opened(page)
@@ -94,13 +94,13 @@ async function world(name: string) {
 }
 type World = Awaited<ReturnType<typeof world>>
 
-const inDesign = <T>(page: Page, act: (connection: Connection, given: T) => Promise<any>, given: T) =>
+const inMockup = <T>(page: Page, act: (connection: Connection, given: T) => Promise<any>, given: T) =>
   page.evaluate(`(${act})(window.kitionGatewayPage.state.connection, ${JSON.stringify(given)})`) as Promise<any>
-const layers = (page: Page): Promise<number> => inDesign(page, async ({ ai }) => (await ai.inspect()).details.layers, null)
+const layers = (page: Page): Promise<number> => inMockup(page, async ({ ai }) => (await ai.inspect()).details.layers, null)
 
-/** The boxes of the layers with `text`, as the design stores them: x, y, width and height. */
+/** The boxes of the layers with `text`, as the mockup stores them: x, y, width and height. */
 async function boxes(page: Page, text: string): Promise<number[][]> {
-  const objects = await inDesign(
+  const objects = await inMockup(
     page,
     async ({ model }) => {
       const { types, rootId } = await model.describe()
@@ -141,7 +141,7 @@ async function dropSvg(page: Page) {
     for (const type of ['dragenter', 'dragover', 'drop']) surface.dispatchEvent(new DragEvent(type, at))
   }, SVG)
 }
-/** Drops the SVG and answers how long its text took to be in the design. */
+/** Drops the SVG and answers how long its text took to be in the mockup. */
 async function importSvg(page: Page) {
   const before = await layers(page)
   const started = Date.now()
@@ -170,7 +170,7 @@ test('an editor and a program that want the same files at once get each of them 
   const mcp = await here.mcp()
   const problems = watch(page)
   const [cold, drawn] = await Promise.all([
-    here.openDesign(page).then(async (ms) => (await importSvg(page), ms)),
+    here.openMockup(page).then(async (ms) => (await importSvg(page), ms)),
     writeChinese(mcp).then(() => picture(mcp)),
   ])
   const stored = await boxes(page, CHINESE)
@@ -183,7 +183,7 @@ test('an editor and a program that want the same files at once get each of them 
 
   // With every file there: the same boxes and the same picture, and nothing asked for again.
   const second = await context.newPage()
-  const warm = await here.openDesign(second, 'b.kdesign')
+  const warm = await here.openMockup(second, 'b.kmockup')
   await importSvg(second)
   expect(await boxes(second, CHINESE)).toEqual(stored)
   expect(await picture(await here.mcp())).toBe(drawn)
@@ -195,12 +195,12 @@ test('an editor and a program that want the same files at once get each of them 
 
 test('without a connection what would store a wrong measure is refused, and it is done once the connection is back', async ({ page }) => {
   const here = await world('resources-offline')
-  await here.kit('install', 'table', 'design')
+  await here.kit('install', 'table', 'mockup')
   fs.rmSync(here.resources, { recursive: true, force: true })
   here.registry.online = false
   await here.gateway()
   const mcp = await here.mcp()
-  await here.openDesign(page)
+  await here.openMockup(page)
   await writeChinese(mcp)
   // The program names the file it lacks, and still reads the document.
   await expect(picture(mcp)).rejects.toThrow(/fonts\//)
@@ -222,18 +222,18 @@ test('an import waits for a file that is slow to come, and stores what it stores
   const here = await world('resources-slow')
   here.registry.delay = 5000
   await here.gateway()
-  await here.openDesign(page)
+  await here.openMockup(page)
   expect(await importSvg(page)).toBeGreaterThan(1000)
   const stored = await boxes(page, CHINESE)
   const second = await context.newPage()
-  await here.openDesign(second, 'b.kdesign')
+  await here.openMockup(second, 'b.kmockup')
   await importSvg(second)
   expect(await boxes(second, CHINESE)).toEqual(stored)
 })
 
 /** Types `text` in a new text on the canvas by hand, saves, and answers its box. */
 async function type(page: Page, here: World, text: string) {
-  const file = path.join(here.workspace, 'a.kdesign')
+  const file = path.join(here.workspace, 'a.kmockup')
   const before = fs.statSync(file).mtimeMs
   const canvas = kitFrame(page).locator('[data-testid="kit-canvas-surface"]')
   await canvas.click({ position: { x: 40, y: 600 } })
@@ -251,12 +251,12 @@ async function type(page: Page, here: World, text: string) {
 
 test('typing goes on without the font, says so, and the next opening measures it with the font', async ({ context }) => {
   const here = await world('resources-typing')
-  const file = path.join(here.workspace, 'a.kdesign')
+  const file = path.join(here.workspace, 'a.kmockup')
   const empty = fs.readFileSync(file)
   let served: Gateway = await here.gateway()
   const visit = async <T>(act: (page: Page) => Promise<T>) => {
     const page = await context.newPage()
-    await here.openDesign(page)
+    await here.openMockup(page)
     const answer = await act(page)
     await page.close()
     return answer
@@ -269,7 +269,7 @@ test('typing goes on without the font, says so, and the next opening measures it
 
   await served.stop()
   fs.writeFileSync(file, empty)
-  const lock = JSON.parse(fs.readFileSync(path.join(repo, '../kition-design/resources.lock.json'), 'utf8')) as { files: Array<{ path: string; sha256: string }> }
+  const lock = JSON.parse(fs.readFileSync(path.join(repo, '../kition-mockup/resources.lock.json'), 'utf8')) as { files: Array<{ path: string; sha256: string }> }
   const interface_ = lock.files.filter(({ path: at }) => at.startsWith('fonts/inter/')).map(({ sha256 }) => sha256)
   for (const name of everything) if (!interface_.includes(path.basename(name).split('.')[0])) fs.rmSync(path.join(here.resources, name))
   here.registry.online = false

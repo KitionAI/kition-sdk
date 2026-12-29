@@ -87,8 +87,10 @@ through `html_run`, so there is no `html_batch`.
 
 For a movie, use `html_export {"path":"Page.html","to":"Page.mp4","options":{"duration":3000,"fps":24}}`.
 Rendering starts at page load. It uses an independent clock, so clicks in the open preview
-are not recorded. Duration is in milliseconds (1 to 60000) and fps is 1 to 60. Large pages
-may require a shorter duration. The export keeps the HTML source unchanged.
+are not recorded. Duration is in milliseconds (1 to 60000) and fps is 1 to 60. The larger the
+page, the shorter its movie may be (640 x 480: a minute at 30 fps; 640 x 2880, the tallest a
+movie shows: 13541 ms at 24 fps); a longer one is refused with the longest that fits. The export
+keeps the HTML source unchanged.
 
 For music or narration, use an `<audio autoplay>` element with a recording in a data URL.
 The movie includes the audio tracks of `<video autoplay>` elements too. Playback starts at
@@ -140,6 +142,8 @@ never fetched and an unavailable automatic recording stops the export.
 | [`comment.reply`](/kits/html/commands/comment.reply/) | `{id, body}` | Replies in the thread `id` and answers the reply's `id` |
 | [`comment.edit`](/kits/html/commands/comment.edit/) | `{id, body}` | Changes the text of your comment `id` (`comment:…`) |
 | [`comment.resolve`](/kits/html/commands/comment.resolve/) | `{id}` | Marks the thread `id` resolved (`resolved: false` opens it again) |
+| [`comment.move`](/kits/html/commands/comment.move/) | `{id, anchor: {page: "page", point: {x, y}}}` | Moves the thread `id` to another point of the page |
+| [`comment.delete`](/kits/html/commands/comment.delete/) | `{id}` | Deletes the comment `id` (`comment:…`), or the thread `id` with everything in it |
 
 ## Example 1: add a link under the date
 
@@ -223,7 +227,7 @@ from the host's store. A picture that is a file of the workspace keeps its relat
 - **Undo:** your [`edit.undo`](/kits/html/commands/edit.undo/) takes back your own steps only; the
   person's edits stay.
 - **Comments you have dealt with** are resolved ([`comment.resolve`](/kits/html/commands/comment.resolve/)),
-  not deleted or moved: those are the person's.
+  not deleted: a deleted thread takes with it what others wrote there.
 - **A page that cannot be drawn** is not a diagnostic: `html_inspect` with a preview fails with the
   engine's message, and `html_check` reports nothing. Undo or simplify what you last added.
 

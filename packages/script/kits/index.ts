@@ -8,8 +8,9 @@ import { designKit } from './design'
 import { docKit } from './doc'
 import { filmKit } from './film'
 import { htmlKit } from './html'
-import { layoutKit } from './layout'
+import { mockupKit } from './mockup'
 import { motionKit } from './motion'
+import { musicKit } from './music'
 import { noteKit } from './note'
 import { pdfKit } from './pdf'
 import { photoKit } from './photo'
@@ -17,11 +18,10 @@ import { sceneKit } from './scene'
 import { sheetKit } from './sheet'
 import { slideKit } from './slide'
 import { tableKit } from './table'
-import { vectorKit } from './vector'
 
-export { boardKit, cadKit, designKit, docKit, filmKit, htmlKit, layoutKit, motionKit, noteKit, pdfKit, photoKit, sceneKit, sheetKit, slideKit, tableKit, vectorKit }
+export { boardKit, cadKit, designKit, docKit, filmKit, htmlKit, mockupKit, motionKit, musicKit, noteKit, pdfKit, photoKit, sceneKit, sheetKit, slideKit, tableKit }
 
 /** Every generated kit's descriptor, by kit id. */
 export const KITS: Readonly<Record<string, KitDescriptor>> = Object.fromEntries(
-  [boardKit, cadKit, designKit, docKit, filmKit, htmlKit, layoutKit, motionKit, noteKit, pdfKit, photoKit, sceneKit, sheetKit, slideKit, tableKit, vectorKit].map((kit) => [kit.id, kit]),
+  [boardKit, cadKit, designKit, docKit, filmKit, htmlKit, mockupKit, motionKit, musicKit, noteKit, pdfKit, photoKit, sceneKit, sheetKit, slideKit, tableKit].map((kit) => [kit.id, kit]),
 )

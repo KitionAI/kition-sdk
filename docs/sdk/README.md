@@ -15,9 +15,9 @@ agent and your server work on the same file with the same engine.
 
 All 16 Kition kits are published: Note, for Markdown notes; Table, for `.ktable` tables; Board,
 for whiteboards; Doc, for word-processing documents (`.docx`); Sheet, for spreadsheets; Slide, for
-presentations; PDF; HTML, for `.html` pages; Photo, for layered images; Vector, for vector
-drawings; Layout, for page layouts; Design, for interface designs; Film, for video projects;
-Motion, for motion graphics; CAD, for `.dxf` drawings; and Scene, for 3D scenes
+presentations; PDF; HTML, for `.html` pages; Photo, for layered images; Design, for posters,
+covers and social posts; Mockup, for interface designs; Film, for video projects; Motion, for
+motion graphics; Music, for songs and scores; CAD, for `.dxf` drawings; and Scene, for 3D scenes
 (`published-kits.json`). The [platform documentation](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/index.md) describes the
 contracts behind this guide.
 

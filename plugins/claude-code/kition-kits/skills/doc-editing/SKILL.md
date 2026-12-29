@@ -1,6 +1,6 @@
 ---
 name: doc-editing
-description: "Create, inspect, edit and check a doc (.docx) with the Kition Doc kit's tools: typing, styles, fonts, paragraphs, lists, tables, pictures, headers and footers, references, review, and more. Use when the user asks to make, read, change, review or fix .docx files in this project. Export or convert .docx to PDF or PNG."
+description: "Create, inspect, edit and check a doc (.docx) with the Kition Doc kit's tools: typing, styles, fonts, paragraphs, lists, tables, pictures, headers and footers, references, review, and more. Use when the user asks to make, read, change, review or fix .docx files in this project. Export or convert .docx to PDF, PNG, or DOCX."
 ---
 
 <!-- Generated from kition-doc agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -16,7 +16,7 @@ The Doc kit opens, edits and checks Word documents (`.docx`). An agent writes te
 sets character and paragraph formatting, makes lists and tables, draws shapes, text boxes and
 charts, inserts pictures from image files of the workspace, edits headers and footers,
 references, comments and tracked changes, checks the document for broken links and references,
-and exports it to PDF or PNG.
+and exports it to PDF or PNG, or a `.kdoc` to a `.docx`.
 
 <!-- agent-start -->
 ## Start here
@@ -97,8 +97,11 @@ The kit's prefix is `doc`. Its tools are:
 | `doc_run` | Runs a list of command steps |
 | `doc_check` | What is wrong with the document, as diagnostics |
 | `doc_create` | Makes a new `.docx` document (a `.kdoc`, Kition Doc's own format, only when the person asks for it) |
-| `doc_export` | Writes the document to a new PDF or PNG file |
+| `doc_export` | Writes the document to a new PDF or PNG file, or a `.kdoc` to a `.docx` |
 | `doc_draft_ready`, `doc_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
+
+A `.kdoc` for someone with another word processor: `doc_export {"path": "Plan.kdoc", "to": "Plan.docx"}`.
+The answer's `note` says what the `.docx` does not hold; tell the person who asked.
 
 Every tool takes `path`, the document's path in the workspace. With `draft: true` your edits go to
 your draft of the document and leave the file as it is; only the person merges or discards a draft.
@@ -149,8 +152,8 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   `{"para": "para:…", "start": 0, "end": 5}` selects that text of one paragraph (equal ends are a
   caret). A range across paragraphs is a `select.range` step earlier in the same call. A drawing
   object or picture is named in the command's `ids`, never in `on`. A command that acts at the
-  caret without either is refused: the editor's caret is not yours. `comment.add` takes an `anchor`
-  instead, whole, as `comment.list` or `comment.anchor` answers it.
+  caret without either is refused: the editor's caret is not yours. A comment
+  thread's place is its `anchor` instead (below).
 - Paragraphs between two that `on` names are not named, and stay as they are. A command that sets
   formatting (`format.set`, `paragraph.set`) acts on the named ones alone, wherever each is, table
   cells too; one that sets the page (`page.pageSetup`, `page.columns`, `page.borders`) on the
@@ -162,23 +165,35 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   `edit.pasteSpecial` write over the paragraphs `on` names, `table.formula` over the cell's text.
 - A paragraph's text is split into **runs** with the same formatting; you never address runs.
 - A text box's text belongs to its drawing object: write it whole with `drawing.text`. Its
-  paragraphs take `align`, their indents and their spacing, not lists: a list there is a person's,
-  made in the editor. `drawing.describe` does not show it, and `drawing.text` writes plain
-  paragraphs in its place.
+  paragraphs take `align`, their indents, their spacing and lists: `bullet`, a character
+  (`{"kind": "character", "character": "•"}`) or a number (`{"kind": "numbered", "scheme":
+  "arabicPeriod"}`), with `level`, `bulletColor` and `bulletSize`. Write back the `bullet` you read
+  in each paragraph that stays in its list. A list whose numbers have no `scheme` (`1.1`, `一、`) is
+  read without a `bullet` and written as plain paragraphs.
+- A line's arrowheads are its stroke's `head` and `tail`: `{"kind": "triangle"}`. The file keeps
+  them; Doc and its previews do not draw them yet.
 - Page size and margins are in **points** (`page.section` answers them, `page.pageSetup` sets them).
 
-## Comments: mentions and suggestions
+## Comments
 
+- **Where**: `comment.add` and `comment.move` take the place as `anchor`: whole paragraphs,
+  `{"ids": ["para:1A2B3C4D"]}`; characters of one, `{"ids": ["para:1A2B3C4D"], "range": {"start":
+  0, "end": 5}}`; or the anchor `comment.list` answers, whole. The selection and `on` are not used.
+- **What**: `id` names it, as `comment.list` answers it: a thread (`thread:…`) in `comment.reply`,
+  `comment.resolve` and `comment.move`, a comment (`comment:…`) in `comment.edit`, either in
+  `comment.delete`. You edit only your own comments; answer the others with `comment.reply`.
+- Who writes and when are not yours to give: a comment of yours carries your name.
+- A thread whose text you delete stays, `orphaned`, with the `quote` it was on.
 - **Mention** someone in a comment: write `@` and their name in the text, and give `mentions`, one
   `{"person": "<principal id>", "name": "<name>", "start": n, "length": n}` for each, `start` and
   `length` in UTF-16 units of the text (JavaScript's string indexes), where the text says `@` and
-  the name: `comment.add {"body": "@Ann Lee, please check", "mentions": [{"person": "user:ann",
-  "name": "Ann Lee", "start": 0, "length": 8}]}`. A range that does not say `@Name` (letter case
-  aside) is refused. `comment.reply` and `comment.edit` take them too; an edit replaces the
-  comment's mentions, so give `mentions` with every `comment.edit` (without it, the comment
-  mentions no one). `comment.list` answers each comment's `mentions`.
-- **Suggest** a change of the commented text: `comment.add {"body": "Shorter?", "suggest": {"text":
-  "new words"}}` on the selection (`""` suggests deleting it). It is a comment like any other; the
+  the name: `comment.add {"anchor": {"ids": ["para:1A2B3C4D"]}, "body": "@Ann Lee, please check",
+  "mentions": [{"person": "user:ann", "name": "Ann Lee", "start": 0, "length": 8}]}`. A range that
+  does not say `@Name` (letter case aside) is refused. `comment.reply` and `comment.edit` take them
+  too; an edit replaces the comment's mentions, so give `mentions` with every `comment.edit`
+  (without it, the comment mentions no one). `comment.list` answers each comment's `mentions`.
+- **Suggest** a change of the commented text: `comment.add {"anchor": …, "body": "Shorter?",
+  "suggest": {"text": "new words"}}` (`""` suggests deleting it). It is a comment like any other; the
   suggestion (`suggest: {text, quote, outcome?}` in `comment.list`) is applied only when an editor
   runs `comment.accept {"id": "thread:…"}`: the commented text becomes the suggested text as a
   tracked change by who suggested it, and the thread is resolved. `comment.reject` resolves the
@@ -204,8 +219,9 @@ doc_run {"path": "Notice.docx", "preview": true, "steps": [
 - Any other place takes `text.insert` on its paragraph's id; the text has the format of the text it
   replaces, so nothing need be formatted again.
 - Words you were given are found without their place: `edit.replace {"text", "replacement"}` writes
-  over the one match there is, or says where the several are. In a long document this needs no read
-  of the rest.
+  over the one match there is, or says where the several are. With `all: true` every match is
+  replaced. In both forms, `\r` and `\u2029` start a new paragraph and `\u000b` starts a new line
+  in the same paragraph. In a long document this needs no read of the rest.
 - A list that grows takes `table.insertRowBelow {"cells": [["Oak desk", "2"], ["Lamp", "5"]]}` on a cell
   of the row it goes on from: a row for each, looking as that row, with those words in it.
 - What the document does not need goes with `paragraph.delete`, a table with `table.deleteTable` on its id.
@@ -221,19 +237,28 @@ one form (text a string, boolean `true`/`false`, choice an item's `value`, date 
 image `{"asset": "kition-asset:<sha256>", "mime": "image/png"}`). The answer says what happened to
 each key: `entered`, `unmatched` (no field of that name), `omitted`, `requiredEmpty` (always
 empty: a content control is never required) and `rejected` with the reason. Controls that share a
-name are one field and all take the value. A read-only field is refused (`locked`); a locked one
-(cannot be deleted) is still filled. `form.reset` puts the placeholders back. Make and change
-fields with `form.addField` (around the selection), `form.setProps`, `form.deleteField` (the
-control and its content) and `form.removeField` (the control only). `file.restrictEditing {"mode":
-"forms"}` lets a person change only the fields' content (the file's document protection).
+name are one field and all take the value. Of a field and one inside it, give a value for one: the
+outer one's takes the place of all in it. A read-only field is refused (`locked`), and so is one
+around it; a locked one (cannot be deleted) is still filled. `form.reset` puts the placeholders
+back; of a field around others, name the inner ones. Make and change fields with `form.addField`
+(around the selection), `form.setProps`, `form.deleteField` (the control and its content) and
+`form.removeField` (the control only). `file.restrictEditing {"mode": "forms"}` lets a person change
+only the fields' content (the file's document protection).
+
+`file.encrypt {"password": "…"}` saves a `.docx` so that it opens only with the password (`null`
+takes it away). The document stays under it over edits and saves, and is saved in no format that has
+no place for one. The editor asks a person for the password; no call of yours takes one, so once the
+document is closed you may be answered `password-required`. Say so before you set one.
 
 Two kinds of field only documents have. A repeating section (`kind` `repeatingSection`, `valueKind`
 `rows`) repeats table rows or paragraphs, such as a contract's goods list: its `value` is a list of
 objects, one per item, and its `fields` are the fields inside an item. `form.fill {"values":
 {"goods": [{"item": "Chair", "price": "40.00"}, {"item": "Desk", "price": "120.00"}]}}` makes one
 item per object (copies of the first item) and fills each; `[]` leaves one empty item. A field
-inside an item answers in the receipt as `goods[1].price`. A building block control (`kind`
-`documentPart`, `valueKind` `document`) takes another `.docx`, such as a letterhead: give it `{"asset":
+inside an item answers in the receipt as `goods[1].price`. A section is refused (`locked`) when an
+item after the first has a read-only field with a value of its own, which would go: `rejected` names
+it too. A building block control (`kind` `documentPart`, `valueKind` `document`) takes another
+`.docx`, such as a letterhead: give it `{"asset":
 "kition-asset:<sha256>", "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}`
 and that document's body takes the control's place with its styles, lists and pictures (not its
 sections, headers or footers). `form.addField {"kind": "documentPart"}` makes one around the
@@ -353,8 +378,8 @@ whose handlers read the same things; it is not always one namespace):
 | the commands that insert at the caret (`page.break`, `table.insert`, `drawing.insert`, `link.insert`, `header.insert`, `field.insert`, …) | tracked changes; cross-references, captions, tables of contents, indexes, Quick Parts, fields: every paragraph's text and properties and the document |
 | the reference commands (`toc`, `footnote`, `endnote`, `caption`, `citation`, `bibliography`, `tableOfFigures`, `index`, `tableOfAuthorities`, `field.updateAll`) and `mailMerge` | every paragraph's text and properties and the document |
 | `form` (`form.fill`, `form.reset`, `form.addField`, `form.setProps`, `form.deleteField`, `form.removeField`) | every paragraph's text and properties and the parts: a field is found by its name in every story |
-| `change`, `spelling`, `file.compare`, `file.combine`, `file.restrictEditing` | the tracked-change commands: the document's revisions and comments; Track Changes and Restrict Editing: the settings |
-| the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`, `comment.accept`, `comment.reject`; without `id`, Resolve, Delete, Accept and Reject act on the thread the selection is in) | the comments; Accept: also the thread's text and the document's tracked changes |
+| `change`, `spelling`, `file.restrictEditing` | the tracked-change commands: the document's revisions and comments; Track Changes and Restrict Editing: the settings |
+| the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`, `comment.accept`, `comment.reject`; without `id`, Accept and Reject act on the thread the selection is in) | the comments; Accept: also the thread's text and the document's tracked changes |
 | the section commands of `page` (`page.pageSetup`, `page.columns`, `page.break`, …), and the commands that find the selection's section (`page.borders`, `arrange.align`, `table.autofit`, `table.fromText`, `header.insert`, `footer.insert`, `header.remove`, `headerFooter.position`) | the last section's properties, the selected paragraphs' properties, and the section breaks from the selection to the end of its section |
 | `arrange.align`, `arrange.wrap`, `shape.effects`, `image` on the objects their `ids` name | the object (`arrange`: where it is and how it wraps; `shape.effects`: its geometry, fill, stroke, effects and text); `image`: the media; and the drawing objects and pictures of the selected paragraphs as a whole, so another program's rotation, resize or crop of one refuses |
 | `theme`, `page.color`, `page.watermark`, `page.borders` | the page colour and the watermark: the settings; the paragraph spacing: the styles; the others: the whole document's content |
@@ -425,6 +450,9 @@ only when it is what the person asked for. Every code the kit reports is on the
 - `doc.off-page` (warning): a drawing object, or a table's column, lies wholly outside its page.
 - `doc.split-row` (info): a page break cuts a table row in two. `table.properties` with
   `{"row": {"allowSplit": false}}` keeps it whole.
+- `doc.blank-page` (warning): the document ends in a page with nothing on it but empty paragraphs,
+  often a template's. The message names them: take them away with `paragraph.delete`, or make them
+  small with `paragraph.set` where it says that something would go with them.
 - `doc.tracked-changes` (info): if `settings.trackChanges` is on, your edits become tracked
   revisions, and this code reports them. Its `fix`
   [`change.acceptAll`](/kits/doc/commands/change.acceptAll/) accepts every revision, so run it only

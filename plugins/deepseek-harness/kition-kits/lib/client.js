@@ -556,10 +556,6 @@ var zh = {
 var fill = (text, params = {}) => text.replace(/\{(\w+)\}/g, (whole, name) => params[name] ?? whole);
 // \0kit-extensions
 var _kit_extensions_default = {
-	"ai": {
-		"kit": "vector",
-		"view": true
-	},
 	"csv": {
 		"kit": "sheet",
 		"view": true
@@ -580,10 +576,6 @@ var _kit_extensions_default = {
 		"kit": "cad",
 		"view": false
 	},
-	"eps": {
-		"kit": "vector",
-		"view": true
-	},
 	"et": {
 		"kit": "sheet",
 		"view": true
@@ -593,7 +585,7 @@ var _kit_extensions_default = {
 		"view": true
 	},
 	"fig": {
-		"kit": "design",
+		"kit": "mockup",
 		"view": true
 	},
 	"htm": {
@@ -603,10 +595,6 @@ var _kit_extensions_default = {
 	"html": {
 		"kit": "html",
 		"view": false
-	},
-	"idml": {
-		"kit": "layout",
-		"view": true
 	},
 	"kboard": {
 		"kit": "board",
@@ -628,12 +616,16 @@ var _kit_extensions_default = {
 		"kit": "film",
 		"view": false
 	},
-	"klayout": {
-		"kit": "layout",
+	"kmockup": {
+		"kit": "mockup",
 		"view": false
 	},
 	"kmotion": {
 		"kit": "motion",
+		"view": false
+	},
+	"kmusic": {
+		"kit": "music",
 		"view": false
 	},
 	"kphoto": {
@@ -654,10 +646,6 @@ var _kit_extensions_default = {
 	},
 	"ktable": {
 		"kit": "table",
-		"view": false
-	},
-	"kvector": {
-		"kit": "vector",
 		"view": false
 	},
 	"markdown": {
@@ -697,11 +685,11 @@ var _kit_extensions_default = {
 		"view": false
 	},
 	"sketch": {
-		"kit": "design",
+		"kit": "mockup",
 		"view": true
 	},
 	"svg": {
-		"kit": "vector",
+		"kit": "design",
 		"view": false
 	},
 	"xls": {
@@ -1091,7 +1079,7 @@ function liveWindowRect(viewport, conversation) {
 * - Extensions DeepSeek Harness previews itself (`.md`, `.docx`, `.xlsx`, `.pptx`, `.pdf`,
 *   `.html`, `.csv`, `.svg`) get the kit as a document preview under "Open with"; DeepSeek
 *   Harness's stays the default unless the person's setting says Kition.
-* - A kit's view-only formats (Sheet's `.csv`, Vector's `.ai`) open read-only.
+* - A kit's view-only formats (Sheet's `.csv`, Mockup's `.fig`) open read-only.
 * - Each turn's kit tool calls are projected from the session's events (`kitionTurn`), and the
 *   turn's tail shows a card per file it changed: what changed, its state, Open, Review, and the
 *   person's own Merge and Discard. While an agent edits a file that is not open, a floating

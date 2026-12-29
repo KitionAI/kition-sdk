@@ -138,7 +138,7 @@ your draft of the board; only the person merges or discards a draft.
 | Pages | `page.add {name?, before?}` → `{id}`; `page.rename {page, name}`; `page.duplicate {page}` → `{id}`; `page.move {page, before?}`; `page.delete {page}` |
 | Pictures, cards | `image.insert {page, image, frame?}`, `card.add {page, file \| url, frame?}` |
 | The board's title | `file.properties {set: {title}}` |
-| Comments | `comment.list`, `comment.add {anchor, body}` → `{id}`, `comment.reply {id, body}`, `comment.edit {id, body}`, `comment.resolve {id}` |
+| Comments | `comment.list`, `comment.add {anchor, body}` → `{id}`, `comment.reply {id, body}`, `comment.edit {id, body}`, `comment.resolve {id, resolved?}`, `comment.move {id, anchor}`, `comment.delete {id}` (a comment, or a thread with all of its comments) |
 | Undo your own step | `edit.undo`, `edit.redo` |
 
 A mind map is shapes with `shapeStyle: "mindNode"` joined by branches: make its root with
@@ -203,8 +203,9 @@ board_check {"path": "Steps.kboard"}
 
 `board_check` lists what is wrong with the board. Each diagnostic has a stable `code`, a
 `severity`, a `message`, a `target` and, for some, a `fix`: a command step to run as it is. Act on
-the code, not on the message, and run a `fix` only when it is what the person asked for. A diagnostic's
-`target` (`{objectId, part}`) is also a view: `board_inspect {"preview": true, "target": …}` with
+the code, not on the message, and run a `fix` only when it is what the person asked for. There is none
+where what it would change is locked; the message says so. A diagnostic's `target`
+(`{objectId, part}`) is also a view: `board_inspect {"preview": true, "target": …}` with
 the target as it is draws that element on its page.
 
 - `board.outside-frame`: an element reaches outside the frame that holds it. `frame.fit {id}` on
@@ -217,9 +218,11 @@ the target as it is draws that element on its page.
   elements, or move the node with `element.transform`.
 - `board.label-overflow`: a label does not fit its box. Shorten it, or give the shape a larger
   `frame`.
-- `board.dangling-binding`: a connector end names an element that is gone. The `fix` is
-  `connector.bind {id, end}`: add `to`, what the end should reach (`{element}`).
-- `board.missing-label`: a node has no label. The `fix` is `element.setText {id}`: add its `text`.
+- `board.missing-glyphs`: a text has characters no font of the kit has (an emoji, Arabic, Hindi), each an
+  empty box in a preview or an export. The message names them: write the text without them.
+- `board.dangling-binding`: a connector end names an element that is gone.
+  `connector.bind {id, end, to}`, with `to` what the end should reach (`{element}`).
+- `board.missing-label`: a node has no label. `element.setText {id, text}`.
 - `board.card-target-missing`: a card's file is gone. `card.setTarget {id, file}`, or `edit.delete`.
 - `board.image-no-asset`: a picture is not there. `image.insert` it again, or `edit.delete`.
 - `board.empty-frame`: a frame holds nothing. Put elements in it, or `edit.delete`.

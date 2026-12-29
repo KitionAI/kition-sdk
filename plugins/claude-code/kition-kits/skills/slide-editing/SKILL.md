@@ -1,6 +1,6 @@
 ---
 name: slide-editing
-description: "Create, inspect, edit and check a slide file (.pptx and .kslide) with the Kition Slide kit's tools: slides, layouts, text, shapes, pictures, tables, charts, transitions, animations, and more. Use when the user asks to make, read, change, review or fix .pptx and .kslide files in this project. Export or convert .pptx to PDF, PNG, JPG, TXT, or MP4."
+description: "Create, inspect, edit and check a slide file (.pptx and .kslide) with the Kition Slide kit's tools: slides, layouts, text, shapes, pictures, tables, charts, transitions, animations, and more. Use when the user asks to make, read, change, review or fix .pptx and .kslide files in this project. Export or convert .pptx to PDF, PNG, JPG, TXT, MP4, or PPTX."
 ---
 
 <!-- Generated from kition-slide agent/guide.md by kition-sdk tools/agent-plugin-skills.mjs; edit the guide, not this file. -->
@@ -16,7 +16,7 @@ The Slide kit opens, edits and checks presentations (`.pptx` and `.kslide`, both
 add and delete slides, choose layouts and themes, write and format text, insert shapes, pictures,
 tables and charts, move and size shapes, check the slides for missing media, overflowing text and
 shapes off the slide, comment on slides and shapes, and export the presentation to MP4, PDF, PNG, JPEG
-or a text outline.
+or a text outline, or a `.kslide` to a `.pptx`.
 
 ## Tools
 
@@ -30,7 +30,7 @@ The kit's prefix is `slide`. Its tools are:
 | `slide_run` | Runs a list of command steps |
 | `slide_check` | What is wrong with the presentation, as diagnostics |
 | `slide_create` | Makes a new presentation: `.pptx` by default, `.kslide` (Kition's own format) only when asked for by name |
-| `slide_export` | Writes the presentation to a new MP4, PDF, PNG, JPEG or `.txt` (outline) file |
+| `slide_export` | Writes the presentation to a new MP4, PDF, PNG, JPEG or `.txt` (outline) file, or a `.kslide` to a `.pptx` |
 | `slide_draft_ready`, `slide_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 
 Every tool takes `path`, the presentation's path in the workspace. With `draft: true` your edits go
@@ -40,6 +40,10 @@ draft.
 ## Export and handoff
 
 For a request to convert `Review.pptx` to PDF in DeepSeek Harness, call the unified `mcp__kition__kit_export` with `{"path":"Review.pptx","to":"Review.pdf","format":"pdf"}`. After it succeeds, hand the exported file to the person with `present {"files":[{"path":"Review.pdf","description":"Review PDF"}]}`. To export a PNG, use `"format":"png"`, a `.png` destination and that destination in `present`.
+
+A `.kslide` for someone without Kition: `slide_export {"path":"Plan.kslide","to":"Plan.pptx"}`. It is the
+whole presentation, so it takes no `options`. The answer's `note` says what the `.pptx` does not hold of
+it; tell the person who asked.
 
 For an MP4 use the original presentation as the source. For example,
 `slide_export {"path":"Review.kslide","to":"Review.mp4","options":{"pages":"1-3,5","fps":24,"secondsPerSlide":5,"scale":2,"audio":true}}`.
@@ -140,8 +144,7 @@ the slide; about 60 words a slide at most; alt text on pictures.
   run's `target` names. A section is named by `"section:<identity>"`; a layout by its type
   (`"blank"`, `"titleAndContent"`, …) or, for a custom layout, `"layout:<identity>"`: what a slide's
   `layout` reads. A position appears only where something goes (`at` of `slide.new`, `to` of
-  `slide.move` and `section.move`) and counts from **1**; a comment
-  anchor's `page` is the one place counted from 0 (a string).
+  `slide.move` and `section.move`) and counts from **1**.
 - [`slide.delete`](/kits/slide/commands/slide.delete/) `{ids: ["slide:262", "slide:270"]}` deletes
   several slides at once; [`slide.move`](/kits/slide/commands/slide.move/) `{ids, to}` moves them
   together, the first to position `to`.
@@ -205,8 +208,7 @@ the slide; about 60 words a slide at most; alt text on pictures.
   its id is that slide wherever it is; where slides go (`slide.new`'s `at`, `slide.move`'s `to`)
   has as premise the gap it names: after others inserted, deleted or moved slides before it, the
   step is refused as `relocated`, the conflict giving `place` (the place as you named it, with
-  `under`, what it names now). `comment.add`'s `anchor.page` (counted from 0, as a string) names a slide whose place is a
-  premise. Animation timing, options and removal by
+  `under`, what it names now). A comment's `anchor.page` is the slide's id. Animation timing, options and removal by
   `index` hold that animation; reordering holds the animation list. Another animation's timing
   can change independently, but moving an animation into the addressed index is refused.
   Animation operations selecting shapes by id hold the whole animation list, including newly
@@ -237,12 +239,14 @@ What writes hold depends on the call path:
 - Geometry/group/order writes hold consumed target fields, ancestor frames, affected siblings,
   rerouted connectors and their other endpoints, order neighbours, animations, counts or slide
   size as needed. Picture operations hold consumed picture fields and reused media bytes;
-  chart operations hold the affected `chart.parts` members. Clipboard paths hold the source
+  chart operations hold the affected `chart.parts` members, and a chart's fill, line and shadow
+  hold its `chart.parts.chartArea`. Clipboard paths hold the source
   facts they copy, while the session buffer itself remains a limit below.
 - Themes/design/masters hold changed properties and refit inputs. Transition propagation holds
   its source and destination slide list; animation paths hold the addressed animation or list.
-  Comment threads are held by their identity (`thread:<id>`); anchored additions
-  hold anchor identity/existence and its address when positional, allowing content-only edits.
+  Comment threads and comments are held by their identity (`thread:<id>`: whether it is resolved and
+  its place, and its comments when it is deleted; `comment:<id>`: its text); anchored additions
+  hold the slide and the shape their anchor names, allowing content-only edits.
   Fields and hyperlinks add footer/layout inputs, edited text inputs, destination place and
   destination title only on paths that use it. Poster extraction holds
   the referenced clip bytes.
@@ -292,6 +296,8 @@ look, give that part its own run. A whole table is written in one step, each cel
 cell of the table's size; a cell under a merged one is `""`. A table with too few rows takes more with
 `table.insertRowBelow {id, row, cells: [["Review", "Ada"], ["Print", "Sam"]]}`, a row for each, looking as
 row `row`, with those words in it; one with too many, `table.deleteRow` first.
+In a cell's plain text, CRLF, CR and LF each start one new paragraph. Reading the cell
+back gives LF between paragraphs, including empty ones.
 
 ## Common tasks
 
@@ -303,7 +309,7 @@ row `row`, with those words in it; one with too many, `table.deleteRow` first.
 | Speaker notes | [`slide.notes`](/kits/slide/commands/slide.notes/) `{id, text}`: `text` is a plain string, not a text object; a line break starts a paragraph |
 | All the words of a table | [`drawing.text`](/kits/slide/commands/drawing.text/) `{ids: [table], cells: [["…", "…"], …]}` |
 | One table cell's text | [`drawing.text`](/kits/slide/commands/drawing.text/) `{ids: [table], cell: {row, column}, text}`, each counted from 0 as `table.cells[row][column]` of `drawing.describe` |
-| Fill, outline, geometry | [`drawing.format`](/kits/slide/commands/drawing.format/) `{ids, fill, stroke, geometry, effects}` |
+| Fill, outline, geometry | [`drawing.format`](/kits/slide/commands/drawing.format/) `{ids, fill, stroke, geometry, effects}`; a chart's are those of its chart area, and its effect is a shadow |
 | Frame, move, turn | [`drawing.transform`](/kits/slide/commands/drawing.transform/) `{ids: [one id], frame}` or `{ids, dx, dy}` |
 | Chart data and options | [`drawing.chart`](/kits/slide/commands/drawing.chart/) `{ids, kind, grouping, categories, series, legend, labels, text: {fontSize, color, fontFamily, bold}, axes}`; a series' `points: [{index, fill: {color}}]` colour single bars; an axis is named by its `id` (1 the category axis, 2 the value axis, 4 the secondary value axis, there once a series is `secondary: true`, in that call too); a scatter chart's X values are its `categories`, numbers as texts |
 | Connector | [`drawing.connect`](/kits/slide/commands/drawing.connect/) `{from, to}` |
@@ -321,14 +327,18 @@ Lengths are points and angles degrees, in parameters and in what the reads answe
 ## Comments
 
 A comment thread is on a slide, on a shape of it, or on text of a shape, at a point.
-`comment.add {body, anchor}` starts one: `anchor` is `{ids: [shape id], page: "<slide index from
-0>", point: {x, y}, range: {start, end}}`, each part optional (without `anchor`, the selected
-shape or the current slide); `range` is characters of the shape's text, one between paragraphs,
-and follows the text as it is edited. `comment.list` lists
-every thread with its `id` (`thread:<id>`), its anchor and its comments (each `comment:<id>`);
-`comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete` and `comment.move` name a
-thread by that `id`, and `comment.edit` and `comment.delete` one of its comments by its id as
-`comment`; no other form names them. `comment.add`,
+`comment.add {anchor, body}` starts one and answers its id: `anchor` says where, `{page: "slide:<n>"}`
+or `{ids: [shape id]}` (which names its slide), with `point: {x, y}` in points or, for words of the
+shape, `range: {start, end}`, characters of its text, one between paragraphs, which follows the text
+as it is edited. `comment.list` answers `{threads}`, each with its `id` (`thread:<id>`), its anchor
+and its comments (`comment:<id>` each). `comment.reply {id, body}`, `comment.resolve {id}` and
+`comment.move {id, anchor}` take a thread's id, `comment.edit {id, body}` a comment's, and
+`comment.delete {id}` a comment's or a thread's.
+
+You write as yourself: a comment carries your name and the time, so `name`, `author` and `created` are
+not yours to give. You change the text of your own comments alone and answer the others with
+`comment.reply`. A thread whose shape or slide was deleted stays, with `orphaned: true` and what it was
+on; answer it, resolve it, or give it a new place with `comment.move`. `comment.add`,
 `comment.reply` and `comment.edit` take `mentions: [{person, name, start, length}]`: the people the
 body mentions, each where it says "@" + their name (letter case aside), `start` and `length` in
 UTF-16 units of the body (as a JavaScript string counts); any other is refused. `comment.edit`
@@ -342,10 +352,10 @@ in; a path outside the workspace is refused. The host opens, saves and exports p
 slide, pass its number from 1 in `options`, for example `{"pages":"2"}`.
 A picture a presentation links (rather than holds) is never read.
 
-The kit draws text only with its own fonts and the fonts the presentation embeds, whatever this
-machine has installed: a family it lacks is drawn with a substitute, which `slide_check` reports as
-`slide.font-substituted`. To draw text in a family the kit lacks, embed its font file from the
-workspace with [`font.embed`](/kits/slide/commands/font.embed/) `{path}`; a `.pptx` saved from the
+The kit draws text with the fonts the presentation embeds, then those of this computer, which the
+host lends it, then its own: a family none of them has is drawn with a substitute, which
+`slide_check` reports as `slide.font-substituted`. A font of this computer is not in the file; to
+draw the text the same everywhere, embed its font file from the workspace with [`font.embed`](/kits/slide/commands/font.embed/) `{path}`; a `.pptx` saved from the
 presentation then carries the font too. A font whose licence forbids embedding is refused.
 
 ## Example: fix what the check reports

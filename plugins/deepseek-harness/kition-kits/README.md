@@ -3,9 +3,9 @@
 `@kition/dsh-kits` is a [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin
 (a bundle) for the 16 Kition kits: Note, for Markdown notes; Table, for `.ktable` tables; Board,
 for whiteboards; Doc, for word-processing documents (`.docx`); Sheet, for spreadsheets; Slide, for presentations; PDF;
-HTML, for `.html` pages; Photo, for layered images; Vector, for vector drawings; Layout, for page
-layouts; Design, for interface designs; Film, for video projects; Motion, for motion graphics; CAD,
-for `.dxf` drawings; and Scene, for 3D scenes. A kit's file opens in the kit's own editor in
+HTML, for `.html` pages; Photo, for layered images; Design, for posters, covers and social posts;
+Mockup, for interface designs; Film, for video projects; Motion, for motion graphics; Music, for
+songs and scores; CAD, for `.dxf` drawings; and Scene, for 3D scenes. A kit's file opens in the kit's own editor in
 DeepSeek Harness's right sidebar, where you edit it; DeepSeek Harness's agents create, inspect,
 edit and check the same files with the kits' Kit Harness Protocol (KHP) tools, and an agent's edit
 of a file open in the editor appears there as it happens. No Kition app needs to run: the plugin
@@ -20,7 +20,7 @@ What it adds:
   `.htm`, `.pdf`, `.docx`, `.xlsx`, `.pptx`, `.csv`, `.svg`, `.xls`) keeps DeepSeek Harness's
   preview; the kit is under **Open with** in the preview's toolbar ("Kition Note", "Kition Doc",
   ...), or first when you set it so (Settings, below). A type a kit only views (Sheet's `.csv`,
-  `.ods`, `.xls`; Vector's `.ai`, `.eps`; Design's `.fig`, `.sketch`; Layout's `.idml`)
+  `.ods`, `.xls`; Mockup's `.fig`, `.sketch`)
   opens read-only, marked so, whether or not the kit is installed yet. Saving is the editor's own
   (Cmd+S, its Save button). The tab's title shows `●` while it has unsaved edits and a Draft mark
   while an agent's draft waits (before the name, which a narrow tab cuts), and closing it with
@@ -76,7 +76,7 @@ The plugin has a kition for: `darwin-arm64` (macOS, Apple silicon), `darwin-x64`
 On disk the plugin takes about 0.7 MB and its kition about 14 MB (measured on macOS, Apple
 silicon). `kition` downloads each kit with its editor the first time a file of it is opened (the
 tab shows the download's progress, and "Try again" when it fails), into `~/.kition/kits`: about 40
-to 70 MB per kit on disk (measured: Note, Table, Sheet, Vector's editor). The download is the kit's
+to 70 MB per kit on disk (measured: Note, Table, Sheet). The download is the kit's
 two npm packages, smaller: Note's is 14.0 MB for its `darwin-arm64` package and 13.0 MB for its
 editor; Table's editor is 22.2 MB. They come from npm, as the plugin does: `KITION_NPM_REGISTRY`
 when set, else the registry your `~/.npmrc` names, else registry.npmjs.org, else its mirror
@@ -286,8 +286,8 @@ DeepSeek Harness bundles have no settings form, so the options are environment v
 
 ## Limits
 
-- Of the view-only types, the tests open Sheet's `.csv` and Vector's `.svg`; the other kits'
-  view-only types (Vector's `.ai`, `.eps`; Design's `.fig`, `.sketch`; Layout's `.idml`; Sheet's
+- Of the view-only types, the tests open Sheet's `.csv` and Mockup's `.fig`; the kits' other
+  view-only types (Mockup's `.sketch`; Sheet's
   `.ods`, `.xls`, `.xlsb`, `.et` and templates) are offered as their kits declare them, untested:
   the kit repositories have no sample files of them.
 - A draft merged or discarded outside DeepSeek Harness (the CLI, another editor) leaves no record:
@@ -354,7 +354,7 @@ DeepSeek Harness bundles have no settings form, so the options are environment v
   Chromium, with the plugin installed into a profile from the `web` template from a local registry
   that holds it with `@kition/cli` and this platform's package made as the release makes them, no
   `KITION_BIN` and no kition on the `PATH` (the gateway is the plugin's own kition), the real
-  Table, Note and Sheet kits, Vector's editor and a scripted model (one that takes images), under a
+  Table, Note and Sheet kits, Mockup's editor and a scripted model (one that takes images), under a
   HOME of its own:
   `/kition/` refuses a request without DeepSeek Harness's login, a foreign Host and a cross-site
   Origin; a `.ktable` clicked in the file tree opens the Table editor, DeepSeek Harness's settings
@@ -373,7 +373,7 @@ DeepSeek Harness bundles have no settings form, so the options are environment v
   after a reload and in another browser; in Chinese, dark and a narrower window the cards, the
   tab's Draft mark, the review and the settings card are whole and translated; the live window
   turned off on the plugin's page opens nothing; a `.csv` opens read-only in Kition Sheet and a
-  `.svg` in Kition Vector, which is not installed; the gateway stops with DeepSeek Harness.
+  `.fig` in Kition Mockup, which is not installed; the gateway stops with DeepSeek Harness.
 - `pnpm test:dsh:desktop` (`test/desktop.e2e.ts`, macOS) starts the installed DeepSeek Harness
   Desktop with a HOME, a DSH_HOME and an Electron user data folder of its own, no `KITION_BIN` and
   no kition on the `PATH`, installs the plugin's `.tgz` with the app's CLI from the same kind of

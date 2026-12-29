@@ -158,9 +158,8 @@ version is published once: the workflow publishes only what npm lacks, counts a 
 with the same bytes (npm's integrity) as done, and stops when npm has other bytes. So a kit version
 is installable as soon as its packages are on npm; no SDK release is needed.
 
-The sizes, as of the kit archives published before npm: the largest headless one is Layout's for
-`darwin-x64`, 49.2 MB compressed, and the largest editor one in Kition's kit lock is Table's,
-22.2 MB. npm's registry has no documented package size limit; uploads of a few hundred megabytes are
+The largest headless archive published before npm was 49.2 MB compressed, and the largest editor
+one in Kition's kit lock is Table's, 22.2 MB. npm's registry has no documented package size limit; uploads of a few hundred megabytes are
 refused in practice, so the kits are far below it.
 
 `kition` reads the kit index from the npm package `@kition/kits`, the file `kits-index.json` in

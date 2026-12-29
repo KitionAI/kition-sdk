@@ -56,9 +56,9 @@ test.beforeAll(async () => {
   fs.writeFileSync(path.join(workspace, 'notes/cards.md'), noteSample())
   fs.writeFileSync(path.join(workspace, 'notes/quiet.md'), '# Quiet\n\nNothing yet.\n')
   fs.writeFileSync(path.join(workspace, 'people.csv'), 'name,role\nAda,engineer\nGrace,admiral\n')
-  fs.copyFileSync(path.join(repo, '../kition-vector/examples/dusk-poster.svg'), path.join(workspace, 'poster.svg'))
-  // Vector's editor only, as its first use fetches it: its headless kit is not installed.
-  installKits(path.join(base, 'kition'), ['table', 'note', 'sheet', 'vector'])
+  fs.copyFileSync(path.join(here, 'fixtures/poster.fig'), path.join(workspace, 'poster.fig'))
+  // Mockup's editor only, as its first use fetches it: its headless kit is not installed.
+  installKits(path.join(base, 'kition'), ['table', 'note', 'sheet', 'mockup'])
   model = await scriptedModel({
     'Append to the plan': [{ tool: 'mcp__kition__kit_run', arguments: { path: 'notes/plan.md', steps: [{ command: 'block.append', params: { markdown: APPENDED } }] } }, { say: 'Appended.' }],
     'Draft the table': [{ tool: 'mcp__kition__kit_run', arguments: { path: 'tasks.ktable', draft: true, steps: [{ command: 'record.add', params: { tableId: 1, values: { title: DRAFTED } } }] } }, { say: 'Drafted.' }],
@@ -611,21 +611,18 @@ test('a kit’s view-only format opens read-only: a .csv in Kition Sheet from Op
   await page.screenshot({ path: path.join(shots, 'dsh-csv-read-only.png') })
 })
 
-test('a view-only format of a kit not installed opens read-only, the kit index saying which kit views it: a .svg in Kition Vector', async ({ page }) => {
-  expect(fs.existsSync(path.join(base, 'kition/kits/vector'))).toBe(true)
-  expect(fs.readdirSync(path.join(base, 'kition/kits/vector'))).toEqual(['ui'])
+test('a view-only format of a kit not installed opens read-only, the kit index saying which kit views it: a .fig in Kition Mockup', async ({ page }) => {
+  expect(fs.existsSync(path.join(base, 'kition/kits/mockup'))).toBe(true)
+  expect(fs.readdirSync(path.join(base, 'kition/kits/mockup'))).toEqual(['ui'])
   await signIn(page)
   await files(page)
-  await openInTree(page, 'poster.svg')
-  const menu = page.locator('[data-document-viewer-menu]').first()
-  await expect(menu).toBeVisible()
-  await menu.click()
-  await page.getByText('Kition Vector', { exact: true }).first().click()
-  await expect.poll(() => !!pageFrame(page, 'poster.svg'), { timeout: 60_000 }).toBe(true)
-  const frame = pageFrame(page, 'poster.svg')!
+  // DeepSeek Harness has no preview of a .fig: a click opens it in Kition.
+  await openInTree(page, 'poster.fig')
+  await expect.poll(() => !!pageFrame(page, 'poster.fig'), { timeout: 60_000 }).toBe(true)
+  const frame = pageFrame(page, 'poster.fig')!
   await opened(frame)
-  expect(await frame.evaluate(() => (window as unknown as { kitionGatewayPage: { state: { readOnly: boolean; kit: string } } }).kitionGatewayPage.state)).toMatchObject({ readOnly: true, kit: 'kit.vector' })
-  await page.screenshot({ path: path.join(shots, 'dsh-svg-read-only.png') })
+  expect(await frame.evaluate(() => (window as unknown as { kitionGatewayPage: { state: { readOnly: boolean; kit: string } } }).kitionGatewayPage.state)).toMatchObject({ readOnly: true, kit: 'kit.mockup' })
+  await page.screenshot({ path: path.join(shots, 'dsh-fig-read-only.png') })
 })
 
 test('the gateway the host module started stops with DeepSeek Harness', async () => {

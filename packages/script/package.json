@@ -16,16 +16,16 @@
     "./kits/doc": "./kits/doc.ts",
     "./kits/film": "./kits/film.ts",
     "./kits/html": "./kits/html.ts",
-    "./kits/layout": "./kits/layout.ts",
+    "./kits/mockup": "./kits/mockup.ts",
     "./kits/motion": "./kits/motion.ts",
+    "./kits/music": "./kits/music.ts",
     "./kits/note": "./kits/note.ts",
     "./kits/pdf": "./kits/pdf.ts",
     "./kits/photo": "./kits/photo.ts",
     "./kits/scene": "./kits/scene.ts",
     "./kits/sheet": "./kits/sheet.ts",
     "./kits/slide": "./kits/slide.ts",
-    "./kits/table": "./kits/table.ts",
-    "./kits/vector": "./kits/vector.ts"
+    "./kits/table": "./kits/table.ts"
   },
   "files": [
     "dist"
@@ -99,13 +99,17 @@
         "types": "./dist/types/kits/html.d.ts",
         "import": "./dist/kits/html.js"
       },
-      "./kits/layout": {
-        "types": "./dist/types/kits/layout.d.ts",
-        "import": "./dist/kits/layout.js"
+      "./kits/mockup": {
+        "types": "./dist/types/kits/mockup.d.ts",
+        "import": "./dist/kits/mockup.js"
       },
       "./kits/motion": {
         "types": "./dist/types/kits/motion.d.ts",
         "import": "./dist/kits/motion.js"
+      },
+      "./kits/music": {
+        "types": "./dist/types/kits/music.d.ts",
+        "import": "./dist/kits/music.js"
       },
       "./kits/note": {
         "types": "./dist/types/kits/note.d.ts",
@@ -134,10 +138,6 @@
       "./kits/table": {
         "types": "./dist/types/kits/table.d.ts",
         "import": "./dist/kits/table.js"
-      },
-      "./kits/vector": {
-        "types": "./dist/types/kits/vector.d.ts",
-        "import": "./dist/kits/vector.js"
       }
     }
   },

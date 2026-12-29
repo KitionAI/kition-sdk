@@ -272,7 +272,7 @@ features:
     dimension: [ai, platform, security, collab]
     priority: P1
     status: partial
-    gap: "Quitting DeepSeek Harness Desktop with unsaved edits in a Kition tab does not ask (Electron shows no page's question, and Desktop 0.2.2-rc.2 offers plugins no quit question); of the view-only formats only Sheet's .csv and Vector's .svg are tested, the kit repositories having no samples of the others (Vector .ai and .eps, Design .fig and .sketch, Layout .idml, Sheet .ods, .xls, .xlsb, .et and templates); a draft merged or discarded outside DeepSeek Harness shows only that it is gone; @kition/cli with the gateway command and the plugin are not on npm until a release publishes them, and a plugin added from a folder brings no kition of its own (pnpm links a folder without its dependencies). Untested, and documented as limits: Windows and Linux hosts, a browser on another machine"
+    gap: "Quitting DeepSeek Harness Desktop with unsaved edits in a Kition tab does not ask (Electron shows no page's question, and Desktop 0.2.2-rc.2 offers plugins no quit question); of the view-only formats only Sheet's .csv and Mockup's .fig are tested, the kit repositories having no samples of the others (Mockup .sketch, Sheet .ods, .xls, .xlsb, .et and templates); a draft merged or discarded outside DeepSeek Harness shows only that it is gone; @kition/cli with the gateway command and the plugin are not on npm until a release publishes them, and a plugin added from a folder brings no kition of its own (pnpm links a folder without its dependencies). Untested, and documented as limits: Windows and Linux hosts, a browser on another machine"
     paths:
       - plugins/deepseek-harness/kition-kits/**
       - tools/dsh-plugin.test.mjs
@@ -441,18 +441,6 @@ features:
     cases:
       - sdk.embed.url/service
       - regressions/issue-embed-comment-writes-file
-    since: "2026-11-16"
-  - id: sdk.testing.ai-cases
-    title: Kits check their eval cases with a dry run that calls no model; only a maintainer starts a real run
-    dimension: [ai, function]
-    priority: P1
-    status: has
-    paths:
-      - tools/eval-cases.mjs
-      - tools/eval/**
-      - tools/eval-cases.test.mjs
-    cases:
-      - regressions/issue-ai-dry-run-entry
     since: "2026-11-16"
   - id: sdk.community.family
     title: "The Kition family (every public product, and the 16 kits by product line with their Preview labels) has one source, the family of templates/community/repositories.json, and is rendered from it everywhere a visitor lands: the \"## The Kition family\" section of each repository's README (written and checked by sync-community between kition-family markers before \"## License\", the README's own kit or product in bold), the npm READMEs of the kit packages and of the SDK's packages (with absolute links), and the organization profile; each kit package carries its kit's description, GitHub repository, homepage, bugs and keywords, from that data, and a kit not in it is refused"

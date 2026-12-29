@@ -4,9 +4,9 @@ A Claude Code plugin that lets Claude create, inspect, edit and check files in y
 the Kition kits through their Kit Harness Protocol (KHP) tools. All 16 kits are published: Note,
 for Markdown notes; Table, for `.ktable` tables; Board, for whiteboards; Doc, for Word documents;
 Sheet, for spreadsheets; Slide, for presentations; PDF; HTML, for `.html` pages; Photo, for
-layered images; Vector, for vector drawings; Layout, for page layouts; Design, for interface
-designs; Film, for video projects; Motion, for motion graphics; CAD, for `.dxf` drawings; and
-Scene, for 3D scenes. No Kition app needs to run: the
+layered images; Design, for posters, covers and social posts; Mockup, for interface designs; Film,
+for video projects; Motion, for motion graphics; Music, for songs and scores; CAD, for `.dxf`
+drawings; and Scene, for 3D scenes. No Kition app needs to run: the
 plugin starts `kition mcp` (`@kition/cli`), which drives each kit's headless executable on the
 files in your project folder.
 

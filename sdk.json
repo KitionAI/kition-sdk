@@ -2,7 +2,7 @@
   "$comment": "The Kition SDK's one version and what its bundle holds (tools/sdk-bundle.mjs, docs/sdk/README.md). Bump the version, crates/kition-cli's version (kition --version) and add a CHANGELOG.md entry together.",
   "version": "0.2.2026122801",
   "packages": ["@kition/sdk"],
-  "kits": ["board", "cad", "design", "doc", "film", "html", "layout", "motion", "note", "pdf", "photo", "scene", "sheet", "slide", "table", "vector"],
+  "kits": ["board", "cad", "design", "doc", "film", "html", "mockup", "motion", "music", "note", "pdf", "photo", "scene", "sheet", "slide", "table"],
   "binaries": {
     "service": { "name": "kition-kits", "env": "KITION_KITS", "version": 1 },
     "mcp": { "name": "kition-kits-mcp", "env": "KITION_KITS_MCP" },

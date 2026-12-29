@@ -88,11 +88,11 @@ A bundle's `manifest.json` names the version of each kit it holds.
 | `kit.pdf` | `.pdf` | yes | yes |
 | `kit.html` | `.html`, `.htm` | drafts; no object-model tools | yes |
 | `kit.photo` | `.psd`, `.psb`, `.kphoto` | yes | yes |
-| `kit.vector` | `.kvector`, `.svg`, `.ai`, `.eps` | yes | yes |
-| `kit.layout` | `.klayout`, `.idml` | yes | yes |
-| `kit.design` | `.kdesign`, `.fig`, `.sketch` | yes | yes |
+| `kit.design` | `.kdesign`, `.svg` | yes | yes |
+| `kit.mockup` | `.kmockup`, `.fig`, `.sketch` | yes | yes |
 | `kit.film` | `.kfilm` | yes | yes |
 | `kit.motion` | `.kmotion` | yes | yes |
+| `kit.music` | `.kmusic` | yes | yes |
 | `kit.cad` | `.dxf` | yes | yes |
 | `kit.scene` | `.kscene` | yes | yes |
 

@@ -353,7 +353,7 @@ fn missing_skill_kit() {
         command.args(["mcp", "--unified", "--workspace"]).arg(&workspace).arg("--index").arg(source);
         let mut client = Client::start(command);
         initialize(&mut client);
-        for (extension, kit) in [("DOCX", "doc"), ("xlsx", "sheet"), ("svg", "vector"), ("html", "html")] {
+        for (extension, kit) in [("DOCX", "doc"), ("xlsx", "sheet"), ("svg", "design"), ("html", "html")] {
             let refused = client.call("kit_create", json!({ "path": format!("report.{extension}") }));
             assert_eq!(refused["isError"], true, "{refused}");
             let message = refused["content"][0]["text"].as_str().unwrap();

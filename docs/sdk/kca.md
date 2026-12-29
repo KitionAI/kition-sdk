@@ -99,7 +99,7 @@ what `<prefix>_inspect`, `describe` or `<prefix>_query` reads, in a receipt, and
 | A value with several parts is an object with named members | `frame` is `{x, y, width, height, rotation?, flipH?, flipV?}`, not `[x, y, w, h]` |
 | Member names are whole words in lower camel case | `width`, not `w`; `rotation`, not `rot` |
 | Enum values are plain words | `shortDot`, not `sysDot`; `center`, not `ctr` |
-| A name carries no unit; the unit is declared | `rotation` in degrees, `opacity` as a ratio from 0 to 1, lengths in the unit of the kit's standard format (points in the Doc, Sheet, Slide, PDF and Layout kits) |
+| A name carries no unit; the unit is declared | `rotation` in degrees, `opacity` as a ratio from 0 to 1, lengths in the unit of the kit's standard format (points in the Doc, Sheet, Slide, PDF and Design kits) |
 | One colour type in every kit | `{"rgb":"#2E6FD8"}`, `{"theme":"accent1","mods":[["lumMod",0.75]]}`, never a bare `"#RRGGBB"` |
 | A member left unset is left out | `{"width":1.5}`, never `"width": null` |
 

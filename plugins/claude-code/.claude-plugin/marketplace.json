@@ -1,6 +1,6 @@
 {
   "name": "kition",
-  "description": "Kition's Claude Code plugins: the 16 Kition kits (Note, Table, Board, Doc, Sheet, Slide, PDF, HTML, Photo, Vector, Layout, Design, Film, Motion, CAD and Scene) as KHP tools for files in your project.",
+  "description": "Kition's Claude Code plugins: the 16 Kition kits (Note, Table, Board, Doc, Sheet, Slide, PDF, HTML, Photo, Design, Mockup, Film, Motion, Music, CAD and Scene) as KHP tools for files in your project.",
   "owner": {
     "name": "Kition",
     "url": "https://kition.ai"

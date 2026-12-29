@@ -104,15 +104,15 @@ Kits acquire these shell behaviors when their editor package is rebuilt with the
 | `kit.note` | `.md`, `.markdown` | — | yes: opens read-only, the assistant reads it |
 | `kit.board` | `.kboard` | — | not yet: read-only holds, its look in a viewer is not reviewed |
 | `kit.cad` | `.kcad`, `.dxf` | — | not yet: read-only holds, its look in a viewer is not reviewed |
-| `kit.design` | `.kdesign` | `.fig`, `.sketch` | not yet: read-only holds, its look in a viewer is not reviewed |
+| `kit.design` | `.kdesign`, `.svg` | — | not yet: read-only holds, its look in a viewer is not reviewed |
 | `kit.film` | `.kfilm` | — | not yet: read-only holds, its look in a viewer is not reviewed |
 | `kit.html` | `.html`, `.htm` | — | not yet: read-only holds, its look in a viewer is not reviewed |
-| `kit.layout` | `.klayout` | `.idml` | not yet: read-only holds, its look in a viewer is not reviewed |
+| `kit.mockup` | `.kmockup` | `.fig`, `.sketch` | not yet: read-only holds, its look in a viewer is not reviewed |
 | `kit.motion` | `.kmotion` | — | not yet: read-only holds, its look in a viewer is not reviewed |
+| `kit.music` | `.kmusic` | — | not yet: read-only holds, its look in a viewer is not reviewed |
 | `kit.photo` | `.kphoto`, `.psd`, `.psb` | — | not yet: read-only holds, its look in a viewer is not reviewed |
 | `kit.scene` | `.kscene` | — | not yet: read-only holds, its look in a viewer is not reviewed |
 | `kit.table` | `.ktable` | — | not yet: read-only holds, its look in a viewer is not reviewed |
-| `kit.vector` | `.kvector`, `.svg` | `.ai`, `.eps` | not yet: read-only holds, its look in a viewer is not reviewed |
 <!-- viewer-formats:end -->
 
 `.doc`, `.ppt`, pictures (`.png`, `.jpg`) and plain text (`.txt`) are not opened yet: they get

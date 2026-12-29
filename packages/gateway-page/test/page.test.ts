@@ -39,11 +39,11 @@ describe('the gateway page: addresses and the kit a file opens in', () => {
     const kits = [
       { id: 'kit.doc', edit: ['docx'], view: ['html', 'htm'] },
       { id: 'kit.html', edit: ['html', 'htm'] },
-      { id: 'kit.vector', edit: ['kvector'], view: ['svg'] },
+      { id: 'kit.mockup', edit: ['kmockup'], view: ['fig'] },
     ]
     expect(chooseKit(kits, 'site/index.HTML')).toEqual({ id: 'kit.html', edits: true })
     expect(chooseKit(kits, 'a.htm')).toEqual({ id: 'kit.html', edits: true })
-    expect(chooseKit(kits, 'logo.svg')).toEqual({ id: 'kit.vector', edits: false })
+    expect(chooseKit(kits, 'logo.fig')).toEqual({ id: 'kit.mockup', edits: false })
     expect(chooseKit(kits, 'report.docx')).toEqual({ id: 'kit.doc', edits: true })
     expect(chooseKit(kits, 'README')).toBeNull()
     expect(chooseKit(kits, 'x.ktable')).toBeNull()

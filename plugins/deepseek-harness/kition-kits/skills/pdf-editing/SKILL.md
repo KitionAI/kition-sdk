@@ -136,6 +136,8 @@ screens and 16 MiB per document. It does not play a clip, run an action or open 
   edits, deletes and moves only their own comments (deleting a reply deletes the replies under
   it, which must be theirs too); a comment's text is changed only by its author, whoever is named
   (`author`, `name`, or the person the session serves); one who may only view changes none.
+- **Who writes:** a comment, a review state, a mark or a measurement you make carries your own name and
+  identity: leave `author` and `name` out, another's is refused.
 - **Mentions:** `comment.add`, `comment.reply` and `comment.edit` take
   `mentions: [{person, name, start, length}]`, the people the body mentions, each where the body
   says "@" + their name, `start` and `length` in UTF-16 units of the body (as a JavaScript string
@@ -279,7 +281,7 @@ value. A change to a different, unused field still merges.
 
 | Write | Rests on |
 |---|---|
-| Comment threads by `id`: `comment.edit`, `comment.move`, `comment.resolve`, `comment.setReviewState`, `comment.mark`, `comment.lock`, `comment.reply`, `comment.delete` | The thread's identity (and with `comment`, that reply's), written fields and consumed inputs (a `body` holds the old `body` and kind; new text in a text box also holds its `frame` and `strokeWidth`, which it refits), for `comment.move` and `frame` its page's geometry; a reply, review state, resolve or check also the `reviewState` it reads and the `frame` (and `color`) it copies |
+| Comment threads by `id`: `comment.edit`, `comment.move`, `comment.resolve`, `comment.setReviewState`, `comment.mark`, `comment.lock`, `comment.reply`, `comment.delete` | The thread's identity (and with `comment`, that reply's), written fields and consumed inputs (a `body` holds the old `body` and kind; new text in a text box also holds its `frame` and `strokeWidth`, which it refits), for `comment.move` and `frame` its page's geometry; a reply, review state, resolve or check also the `reviewState` it reads and the `frame` (and `color`) it copies; a deletion the thread's replies, which go with it, and whether it is resolved |
 | `comment.add`, `page.addText`, `fillSign.add`, `measure.setScale` | The page and its geometry (size, rotation, boxes); `comment.add` that finds text: the page's text; a highlight (or other mark of text) by quads: the content under them |
 | `measure.distance`, `measure.perimeter`, `measure.area` | The page, its geometry and its scales (`/VP`, which the reading uses) |
 | `redaction.mark` | By `frame`: the page, its geometry and **the content under the rectangle** (the text lines and images it touches). Finding text: the text of `pages` (every page without). `wholePages`: the pages' geometry |

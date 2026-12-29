@@ -21,7 +21,7 @@ export const MODULE_ID = '@kition/dsh-kits'
 /**
  * Each extension a published kit opens, and the kit: `{ md: { kit: 'note', view: false }, ... }`,
  * sorted. An extension a kit edits goes to the first published kit that edits it, as
- * the gateway's page chooses; one no kit edits but some kit only views (`view` formats: Vector's
+ * the gateway's page chooses; one no kit edits but some kit only views (`view` formats: Mockup's
  * .svg, Sheet's .csv) goes to the first that views it, and opens read-only.
  */
 export function extensionTable() {

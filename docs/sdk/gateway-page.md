@@ -35,7 +35,7 @@ any prefix works.
 The kit is chosen by the file's extension among the kits the gateway serves and those its kit index
 offers: a kit that edits the extension wins over one that only views it (`.html` and `.htm` go to
 the HTML kit, not to Doc). A type no kit edits but some kit views (its `view` formats, which
-`GET /api/v1/kits` lists as `views`: Vector's `.svg`, Sheet's `.csv`, Design's `.fig`) opens in that
+`GET /api/v1/kits` lists as `views`: Sheet's `.csv`, Slide's `.potm`, Mockup's `.fig`) opens in that
 kit's editor read-only: nothing is saved, and the agent's runs on the open file are refused. A kit
 not installed yet views what the kit index's `views` say.
 

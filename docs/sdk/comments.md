@@ -290,7 +290,7 @@ text, never as markup.
 - The events are heard only from an editor with `storage.documentData`: the embed reads the threads
   from the kit's KDM state. Every kit keeps one.
 - Ids are `thread:<id>` and `comment:<id>`, made from the ids of the objects in the KDM state. The
-  kits on the shared comment commands (Board, CAD, HTML, Note, Scene, Table, Vector) take these
+  kits on the shared comment commands (Board, CAD, HTML, Note, Scene, Table) take these
   strings as they are and give the same ones in `comment.list` and the comments part, so you reply
   with the ids you heard. The other kits name threads and comments their own way in their commands
   and their comments part (Sheet by the thread's cell, `Sheet1!B4`; PDF by the annotation's name):
@@ -471,7 +471,7 @@ A thread is part of the document, not of your page. Where it is stored depends o
 | --- | --- | --- |
 | a format with comments: `.docx`, `.xlsx`, `.pptx`, `.pdf`, `.psd` | in the file, as the format's own comments (a PSD's notes); written when the document is saved | the file, and `storage.documentData`: the comments part mirrors the threads (`role: 'mirror'`), with your user ids and what the format has no place for (a PSD's note holds one text at a point: the thread's layers, resolved state and separate replies are in the part) |
 | Kition's own formats (`.kboard`, `.ktable`, ...) | in the file | the file |
-| a format without comments, as the kit's manifest names it (`collaboration.comments.home`): Note's `.md` and `.markdown`, HTML's `.html` and `.htm`, CAD's `.dxf`, Vector's `.svg` | in the document's data only: the comments part is their home (`role: 'home'`), and the KDM state holds them too. Kition writes no comment, id or hidden block into these files | the file and `storage.documentData`; without it, the threads last only while the editor is open |
+| a format without comments, as the kit's manifest names it (`collaboration.comments.home`): Note's `.md` and `.markdown`, HTML's `.html` and `.htm` and CAD's `.dxf` | in the document's data only: the comments part is their home (`role: 'home'`), and the KDM state holds them too. Kition writes no comment, id or hidden block into these files | the file and `storage.documentData`; without it, the threads last only while the editor is open |
 
 - When the editor opens, the kit reads the file and the stored KDM state, and the file wins: if it
   was changed outside the editor, the document is the file's, its comments included.
@@ -522,8 +522,8 @@ kit ([KitCommon, CM-C2a](https://github.com/KitionPkg/kition-base/blob/main/docs
   page has what it takes and answers, and the
   [list of departures](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/common.md#111-departures-today) says how each one differs:
   Doc, Sheet and Slide answer `comment.list` with the bare list of threads, some kits name a comment
-  as `comment` beside the thread's `id`, some answer a write with the ids it touched, and Table and
-  Vector offer an agent no comment commands. Check the kit's catalogue (`editor.commands.list`)
+  as `comment` beside the thread's `id`, some answer a write with the ids it touched, and Table
+  offers an agent no comment commands. Design and Music have no comments yet. Check the kit's catalogue (`editor.commands.list`)
   before you edit or delete.
 - `comment.goto`, `comment.next` and `comment.previous` move the person's view, and every kit keeps
   them for the person: an agent's tools do not offer them.
@@ -553,7 +553,7 @@ Headless, the same commands run on the file with `kition serve` (`command.execut
 
 ## Errors
 
-Seven kits run the SDK's shared comment commands: Board, CAD, HTML, Note, Scene, Table and Vector.
+Six kits run the shared comment commands of Kition Base: Board, CAD, HTML, Note, Scene and Table.
 A shared command that refuses says why: its message starts with a code
 (`invalid-params: …`). Through `editor.commands.run` the message names the step first
 (``step 0 (`comment.edit`) failed: invalid-params: …``); the agent tools give the code as `code`. The table

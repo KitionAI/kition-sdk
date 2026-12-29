@@ -1,18 +1,18 @@
 [
   {"kit":"board","formats":[{"role":"edit","extensions":["kboard"]}]},
   {"kit":"cad","formats":[{"role":"edit","extensions":["kcad"]},{"role":"edit","extensions":["dxf"]}]},
-  {"kit":"design","formats":[{"role":"edit","extensions":["kdesign"]},{"role":"view","extensions":["fig","sketch"]}]},
+  {"kit":"design","formats":[{"role":"edit","extensions":["kdesign"]},{"role":"edit","extensions":["svg"]}]},
   {"kit":"doc","formats":[{"role":"edit","extensions":["kdoc"]},{"role":"edit","extensions":["docx"]},{"role":"edit","extensions":["dotx"]},{"role":"edit","extensions":["dotm"]},{"role":"view","extensions":["html","htm"]}]},
   {"kit":"film","formats":[{"role":"edit","extensions":["kfilm"]}]},
   {"kit":"html","formats":[{"role":"edit","extensions":["html","htm"]}]},
-  {"kit":"layout","formats":[{"role":"edit","extensions":["klayout"]},{"role":"view","extensions":["idml"]}]},
+  {"kit":"mockup","formats":[{"role":"edit","extensions":["kmockup"]},{"role":"view","extensions":["fig","sketch"]}]},
   {"kit":"motion","formats":[{"role":"edit","extensions":["kmotion"]}]},
+  {"kit":"music","formats":[{"role":"edit","extensions":["kmusic"]}]},
   {"kit":"note","formats":[{"role":"edit","extensions":["md","markdown"]}]},
   {"kit":"pdf","formats":[{"role":"edit","extensions":["pdf"]}]},
   {"kit":"photo","formats":[{"role":"edit","extensions":["kphoto"]},{"role":"edit","extensions":["psd","psb"]}]},
   {"kit":"scene","formats":[{"role":"edit","extensions":["kscene"]}]},
   {"kit":"sheet","formats":[{"role":"edit","extensions":["ksheet"]},{"role":"edit","extensions":["xlsx"]},{"role":"edit","extensions":["xlsm"]},{"role":"edit","extensions":["xltx"]},{"role":"view","extensions":["xltm"]},{"role":"view","extensions":["xls","xlt","et","ett"]},{"role":"view","extensions":["xlsb"]},{"role":"view","extensions":["ods"]},{"role":"view","extensions":["csv"]}]},
   {"kit":"slide","formats":[{"role":"edit","extensions":["kslide"]},{"role":"edit","extensions":["pptx"]},{"role":"edit","extensions":["potx"]},{"role":"view","extensions":["potm"]}]},
-  {"kit":"table","formats":[{"role":"edit","extensions":["ktable"]}]},
-  {"kit":"vector","formats":[{"role":"edit","extensions":["kvector"]},{"role":"edit","extensions":["svg"]},{"role":"view","extensions":["ai","eps"]}]}
+  {"kit":"table","formats":[{"role":"edit","extensions":["ktable"]}]}
 ]

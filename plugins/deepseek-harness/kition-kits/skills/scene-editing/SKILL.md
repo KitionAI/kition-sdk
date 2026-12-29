@@ -70,7 +70,7 @@ scene_export {"path": "Shelf.kscene", "to": "Shelf.png", "options": {"frame": 24
 | `is no parameter of … for an agent` | write one of the parameters the message lists |
 | `` `on` names nothing `` or `` `at.time` `` | put the objects in the command's `ids`, the time in its `frame` |
 | `conflict` | others changed the scene: `scene_inspect` again and write from the new values, with the new `revision` |
-| `scene.outOfShot` | `object.lookAt {"id": <camera>, "target": [x, y, z]}` |
+| `scene.outOfShot` | Check the named frame and any planned entrance or exit before turning the camera. |
 <!-- /agent-start -->
 
 ## Tools
@@ -96,7 +96,8 @@ draft of the scene and leave the file as it is.
   node's (in its group's `nodes`) `node:<n>`; an image is its asset reference
   `kition-asset:<sha256>`. Receipts, answers and diagnostics name them
   the same way. A command that makes something answers `{"id"}` (`edit.duplicate` and
-  `file.import` answer `{"ids"}`).
+  `file.import` answer `{"ids"}`; `file.import` also a `warning` that names what of the file was
+  left out).
 - **What a command acts on** is its `id` or `ids` parameter, never the selection, the active object,
   a step's `on` or a world point.
 - **Points and vectors** are `[x, y, z]`; a mesh's vertices are in the object's own axes.
@@ -113,7 +114,8 @@ draft of the scene and leave the file as it is.
   (with its `id`) to `modifier.set`; a light's `light` to `light.set`, a camera's `camera` to
   `camera.set`, a curve's `curve` to `curve.set`, a text's `text` to `text.set`, a material to
   `material.set`; a key of `animation.channels` (`{id, property, keys: [{frame, value}]}`) to
-  `animation.setKey`. Each changes nothing written back unchanged.
+  `animation.setKey`. Each changes nothing written back unchanged. A material's `users` count can
+  travel with it. Only object assignments determine that count, so `material.set` ignores its value.
 
 ## Commands
 
@@ -122,7 +124,7 @@ draft of the scene and leave the file as it is.
 | To | Command |
 |---|---|
 | Make an object | `mesh.add {shape, …}` (`plane`, `cube`, `circle`, `uvSphere`, `icoSphere`, `cylinder`, `cone`, `torus`, `grid`, `backdrop`), `light.add`, `camera.add`, `empty.add`, `curve.add {shape}`, `text.add`, `lattice.add`: each takes `location`, `rotation`, `scale`, `name` and `parent` (and `material` where it has a surface) in the same call |
-| Bring in a file | `file.import {path}` → `{ids}` |
+| Bring in a file | `file.import {path}` → `{ids, warning?}` (`warning`: what of the file was left out) |
 | Change objects | `object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}` (`name` with one id; `material: null` takes it off) |
 | Place them | `object.transform {ids, location?, rotation?, scale?}` (the values to have), `object.lookAt {id, target}`, `object.parent {ids, parent}` (`parent: null` takes them off), `object.applyTransform`, `object.originToGeometry`, `object.convertToMesh {ids}` (curves and texts) |
 | Copy, delete | `edit.duplicate {ids, delta?}` → `{ids}`, `edit.delete {ids}` |
@@ -137,7 +139,7 @@ draft of the scene and leave the file as it is.
 | Physics | `physics.world.set {gravity?, frameStart?, frameEnd?, …}`; `physics.rigidBody.add {ids, kind, shape?, …}`, `physics.cloth.add {ids, pinGroup?, …}`, `physics.softBody.add {ids, …}`, `physics.collision.add {ids}`; `physics.field.new {kind, strength, …}` → `{id}`, `physics.field.add {ids, …}`; `physics.constraint.connect {ids, kind}` → `{ids}`, `physics.constraint.add {ids, …}`; `physics.bakeToKeys {ids?}` (Physics) |
 | Take physics off | `physics.rigidBody.remove`, `physics.cloth.remove`, `physics.softBody.remove`, `physics.collision.remove`, `physics.field.remove`, `physics.constraint.remove` `{ids}`; the keys and shapes of a bake stay |
 | Vertex groups | `vertexGroup.assign {id, name, vertices, weight?}`, `vertexGroup.remove {id, name}` |
-| Comments, undo | `comment.list`, `comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`; `edit.undo`, `edit.redo` (your own steps) |
+| Comments, undo | `comment.list`, `comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.move`, `comment.delete`; `edit.undo`, `edit.redo` (your own steps) |
 
 `animation.setKey` keys `location`, `rotation` and `scale` (`[x, y, z]`) and `hidden` (true or
 false) of an object, `power` and `color` of a light, `lens` of a camera, and `baseColor` of a
@@ -313,8 +315,10 @@ The viewport, id and depth previews stay sharp.
 
 `comment.list {}` reads the threads and their ids. `comment.add {"anchor", "body"}` starts a thread
 on objects (`anchor: {"ids": ["object:<n>"]}`) or on the scene (`anchor: {"page": "scene"}`) and
-answers its `id`; `comment.reply {"id", "body"}` and `comment.resolve {"id"}` take the thread's id,
-`comment.edit {"id", "body"}` your comment's. A comment is written as you, dated now.
+answers its `id`; `comment.reply {"id", "body"}`, `comment.resolve {"id"}` and
+`comment.move {"id", "anchor"}` take the thread's id, `comment.edit {"id", "body"}` your comment's.
+`comment.delete {"id"}` takes a comment's id, or a thread's to delete it with all of its comments. A
+comment is written as you, dated now.
 
 ## Timing a jump and its landing
 
@@ -387,5 +391,6 @@ a `fix`: a step to run as it is, when it is what the person asked for.
 - `scene.textureWithoutUvs` (warning): an image material on a mesh without UVs, so it shows as one
   colour; fix `uv.smartProject {ids}`, or see Images on a mesh.
 - `scene.noCamera` (warning), `scene.noLight` (warning): fix `camera.add`, `light.add`.
-- `scene.outOfShot` (info): a mesh outside the camera's view; fix `object.lookAt {id, target}`.
+- `scene.outOfShot` (info): a mesh outside the camera's view at the named frame. Only a still scene
+  offers `object.lookAt {id, target}`, since turning the camera affects the whole shot.
 - `scene.unusedMaterial` (info): fix `material.delete {id}`.

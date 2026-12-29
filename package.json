@@ -35,7 +35,6 @@
     "docs:check": "node base/tools/check-docs.mjs --root . --check"
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "^1.3.0",
     "@playwright/test": "1.59.1",
     "@types/node": "22.20.5",
     "@types/react": "^19.3.0",

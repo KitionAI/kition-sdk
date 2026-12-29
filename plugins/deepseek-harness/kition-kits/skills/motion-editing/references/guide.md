@@ -189,9 +189,9 @@ taken. A member the command does not list is refused, saying the ones it takes.
 | Text animators | `text.addAnimator {id, properties, selectors?, name?}` → `{id, path}` |
 | Shape items | `layer.addShapeItem {id, kind, in?, before?}` → `{id, path}` |
 | Markers | `marker.add {id, start, duration?, comment?, label?, chapter?, url?, frameTarget?, protected?, cuePoint?}` → `{id}`; `marker.set {id, …the same}` |
-| Files | `file.import {path, preserveRgb?}` or `file.import {paths, preserveRgb?}` → `{ids}`; numbered pictures: `file.import {path: "shot/0001.png", frameRate: {"numerator": 24, "denominator": 1}}` brings the whole run as one item (30 frames a second when left out), `sequence: false` one picture |
+| Files | `file.import {path, preserveRgb?}` or `file.import {paths, preserveRgb?}` → `{ids}`; numbered pictures: `file.import {path: "shot/0001.png", frameRate: {"numerator": 24, "denominator": 1}}` brings the whole run as one item (30 frames a second when left out) and says so in `sequences: [{id, first, last, count}]`, `sequence: false` one picture; numbered pictures of different sizes come one by one unless `sequence: true` or a `frameRate` asks for the run |
 | Undo | `edit.undo`, `edit.redo`: your own steps only |
-| Comments | `comment.add {anchor, body}`: `anchor` on layers `{ids: ["layer:4"], time?}`, at a point of a composition `{page: "comp:1", point: {x, y}, time?}`, or on a moment of one `{page: "comp:1", time}` (`time` in seconds, as `comment.list` answers it); `comment.reply`, `comment.edit`, `comment.resolve`, `comment.move`, `comment.delete`, `comment.list` |
+| Comments | `comment.add {anchor, body}`: `anchor` on layers `{ids: ["layer:4"], time?}`, at a point of a composition `{page: "comp:1", point: {x, y}, time?}`, or on a moment of one `{page: "comp:1", time}` (`time` in seconds, as `comment.list` answers it); `comment.add` answers the thread's `{id}`, `comment.reply {id, body}` the comment's; `comment.edit {id: "comment:…", body}`, `comment.resolve {id, resolved?}`, `comment.move {id, anchor}`, `comment.delete {id}` (a comment or a whole thread), `comment.list {resolved?, author?, comp?}` |
 
 ## Written forms
 
@@ -215,7 +215,7 @@ answers give is what you write back.
 | `easing` | The segment from this key to the next: left out linear, `"hold"`, or a CSS cubic-bezier `[x1, y1, x2, y2]` with x1 and x2 from 0 to 1. On a motion path (position) y1 and y2 stay in 0 to 1 |
 | `inTangent`, `outTangent` | A motion path's handles at a position key, `[dx, dy]` relative to the key |
 | An effect | `{"kind": "gaussianBlur", "blurriness": 8}`: its kind one word (effect.list), its settings by their ids beside it |
-| A mask's `path` | `{vertices: [[x, y], …], inTangents?, outTangents?, closed}` in layer pixels, tangents relative to their vertex |
+| A path (a mask's `path`, a shape item's) | `{vertices: [[x, y], …], inTangents?, outTangents?, closed}` in layer pixels: tangents relative to their vertex, one for each, or left out for straight lines |
 | A layer style | `{"kind": "dropShadow", "distance": 12}`: kind dropShadow, innerShadow, outerGlow, innerGlow, bevelEmboss, satin, colorOverlay, gradientOverlay or stroke; its settings by their ids as motion_inspect reads a layer's `styles` |
 | A marker | `start` (seconds of the composition, also for a layer's marker), `duration`, `comment`, `label` (a label word: none, red, yellow, aqua, …, seaFoam), `chapter`, `url`, `frameTarget`, `protected`, `cuePoint` (`{name, navigation?, params?: [{name, value}]}` or null) |
 
@@ -267,6 +267,8 @@ easing: it is an expression (`prop.setExpression`).
 options). `effect.apply {id: "layer:4", effect: {kind: "gradientRamp", startColor: {"rgb": "#3a4566"}}}`
 adds one and answers its `id` and its settings' property paths (`effects/#1/startColor`): animate a
 setting with prop.set on that path. `effect.move {id, before}` reorders; `edit.delete {ids}` removes.
+A setting of kind `layer` (`ccImageWipe`'s `layer`) names a layer of the same composition by its id,
+`{kind: "ccImageWipe", completion: 0.5, layer: "layer:7"}`, or `null` for none.
 A setting of kind `file` (`applyColorLut`'s `lut`) takes a workspace file as a link, not a path string:
 `{kind: "applyColorLut", lut: {"kind": "media", "target": {"path": "look.cube"}}}`.
 

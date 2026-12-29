@@ -11,9 +11,8 @@ edits files in the workspace folder that you should not write as plain text. Eac
 tools start with its prefix. The 16 published kits and their prefixes are Note, `note` (md,
 markdown); Table, `table` (ktable); Board, `board` (kboard); Doc, `doc` (docx); Sheet, `sheet`
 (xlsx); Slide, `slide` (pptx, kslide); PDF, `pdf`; HTML, `html` (html, htm); Photo, `photo` (psd,
-kphoto); Vector, `vector` (svg, kvector); Layout, `layout` (idml, klayout); Design, `design`
-(kdesign); Film, `film` (kfilm); Motion, `motion` (kmotion); CAD, `cad` (dxf); and Scene, `scene`
-(kscene). `kition mcp` installs a kit the first time you name a file of it (`kit_inspect`), and its
+kphoto); Design, `design` (kdesign, svg); Mockup, `mockup` (kmockup); Film, `film` (kfilm); Motion,
+`motion` (kmotion); Music, `music` (kmusic); CAD, `cad` (dxf); and Scene, `scene` (kscene). `kition mcp` installs a kit the first time you name a file of it (`kit_inspect`), and its
 tools appear then. With `--unified` (the Claude Code plugin's default) one set serves every
 kit, chosen by the file's extension: read `kit` for `<prefix>` below (`kit_inspect`, `kit_run`,
 ...).

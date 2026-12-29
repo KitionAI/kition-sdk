@@ -53,7 +53,8 @@ note_run {"path": "Trip.md", "steps": [
 A table's `cells` (`table.read {"id"}`) have the header as row 0, as `table.setCell` and the
 other table commands count rows. A comment's `anchor` is `{"range": {"start", "end"}}`, or
 `{"ids": ["note"]}` for the whole note; `comment.add` answers the thread's `id`, which
-`comment.reply` and `comment.resolve` take; `comment.edit` takes a comment's (`comment:…`).
+`comment.reply`, `comment.resolve` and `comment.move` take; `comment.edit` takes a comment's
+(`comment:…`), `comment.delete` either's.
 
 ### When something is wrong
 
@@ -161,7 +162,7 @@ the run's earlier steps leave it.
 | every match | `text.findReplace {find}`, `comment.add {anchor: {quote}}` | added or removed a match (`relocated`), or edited a match (`changed`) | changed text elsewhere |
 | nothing (the note's end) | `section.insert {markdown}`, `table.add` without `id` | wrote at the end too (`changed`) | changed text before the end |
 | the whole note | `note.write`, `file.setLineEndings` | changed anything in the note | changed only comments |
-| a comment thread's id | `comment.reply {id}`, `comment.resolve {id}`, `comment.edit {id: "comment:…"}` | deleted the thread (`deleted`); `comment.resolve` also when they resolved or reopened it (`changed`) | changed the note's text |
+| a comment thread's id | `comment.reply {id}`, `comment.resolve {id}`, `comment.delete {id}`, `comment.edit {id: "comment:…"}` | deleted the thread (`deleted`); `comment.resolve` also when they resolved or reopened it, `comment.delete` when they wrote in it (`changed`) | changed the note's text |
 | the step it takes back | `edit.undo`, `edit.redo` | changed what that step wrote: the note's text anywhere, or a comment thread's field it wrote (`changed`) | changed nothing the step wrote |
 
 A write that names a section also rests on where it lands among the headings: the level of the
