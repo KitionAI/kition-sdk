@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-store-deletes-others-files
+feature: sdk.cli.kit-store
+intent: >-
+  The store deleted files that no kition had put there: an install cleared everything older than a day
+  from the home's tmp/, which is a person's folder when KITION_HOME names one that has a tmp/, and
+  removing a kit deleted a version's folder that is not a complete version, which installing that
+  version keeps. Only names that kition and its installers give their own work are cleared, never
+  through a link, and what stands in a version's or an editor's place goes to kept/ on removal too.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/store.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: store, filter: only_kitions_own_old_work_is_cleared }
+  - cargo-test: { package: kition-cli, test: store, filter: what_is_in_the_place_of_a_version_is_kept_when_the_kit_is_removed }
+  - cargo-test: { package: kition-cli, filter: work_in_the_temporary_folder_is_told_from_what_a_person_keeps_there }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-28"
+timeout_s: 60

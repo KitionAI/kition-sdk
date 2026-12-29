@@ -112,7 +112,7 @@ registries() {
 target=$(platform) || exit 1
 package="$scope/cli-$target"
 mkdir -p "$home/tmp" || fail "cannot create $home/tmp"
-work=$(mktemp -d "$home/tmp/install.XXXXXX") || fail "cannot create a folder in $home/tmp"
+work=$(mktemp -d "$home/tmp/install-kition.XXXXXX") || fail "cannot create a folder in $home/tmp"
 trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT TERM
 

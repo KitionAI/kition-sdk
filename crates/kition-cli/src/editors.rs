@@ -73,6 +73,11 @@ fn read_installed(folder: &Path, name: &str) -> Option<EditorFolder> {
     })
 }
 
+/// Whether `folder` (a `ui/<version>` folder) is a complete editor of `name`.
+pub(crate) fn complete(folder: &Path, name: &str) -> bool {
+    read_installed(folder, name).is_some()
+}
+
 /// A development build at `path`: a package folder (`index.html`, `kit.json`), or a kit repository
 /// checkout with its editor built in `web/dist/`.
 pub fn local_build(path: &Path) -> Result<EditorFolder, String> {

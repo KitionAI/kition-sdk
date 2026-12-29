@@ -15,6 +15,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   (`@kition/sdk/script/kits/layout` and `/vector` are gone, `/mockup` and `/music` are there).
 - The runner of the kits' eval cases is in Kition Base. No kit takes anything of this repository.
 - The kit index workflow and the Linux jobs of the release run the tools that moved to Kition Base where they are now.
+- An install clears only what a stopped `kition` or installer left in the home's `tmp/`, never another file or folder
+  there, and refuses a `tmp/` that is a link. It deleted everything in it that was older than a day, also when
+  `KITION_HOME` named a folder whose `tmp/` was a person's.
+- `kition kit remove` moves a folder that is in the place of a version, or of a version's editor, and is not one to
+  `kept/`, as an install does. It deleted such a folder with the files in it.
 - `kition-word-count` counts the words of a text for the kits, in one way: an East Asian character or its punctuation is a
   word, and so is each piece of other text between spaces (`你好，世界。` is 6, `a - b` is 3). Doc, Note, Layout and Slide
   each had a count of their own. Their numbers change when they take this SDK.

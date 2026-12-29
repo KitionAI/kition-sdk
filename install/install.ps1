@@ -81,7 +81,7 @@ foreach ($candidate in @((("$env:KITION_NPM_REGISTRY") -split ',') + @((Setting 
 
 $tmp = Join-Path $kitionHome 'tmp'
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-$work = Join-Path $tmp ("install." + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+$work = Join-Path $tmp ("install-kition." + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
   $tried = @()

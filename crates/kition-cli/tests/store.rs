@@ -356,6 +356,104 @@ fn what_is_in_the_place_of_a_version_is_kept() {
     assert_eq!(std::fs::read_to_string(place.join("mine.txt")).unwrap(), "mine");
 }
 
+/// The same folder beside a version that is complete: the kit is removed, and the file is kept, as is one in the
+/// place of an editor. What has no version's name is somebody's too, and nothing is removed until it is elsewhere.
+#[test]
+fn what_is_in_the_place_of_a_version_is_kept_when_the_kit_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = Home::at(dir.path().join("home"));
+    let store = Store::new(home.clone());
+    let (folder, kept) = (home.kits().join("fake"), home.root().join("kept"));
+    let add = || {
+        let kit = support::kit_folder(dir.path(), "carried", &manifest("fake", "0.2.0", P, "kfake", "kition-fake"), b"a program");
+        store.add(&kit).unwrap();
+    };
+    let write = |path: &str| {
+        std::fs::create_dir_all(folder.join(path).parent().unwrap()).unwrap();
+        std::fs::write(folder.join(path), "mine").unwrap();
+    };
+
+    add();
+    write("0.1.0/notes/mine.txt");
+    write("ui/0.1.0/mine.txt");
+    // An empty one is nobody's loss.
+    std::fs::create_dir_all(folder.join("0.0.1")).unwrap();
+    assert_eq!(store.remove("fake").unwrap(), [Version::new(0, 2, 0)]);
+    assert!(!folder.exists() && contents(&home.tmp()).is_empty());
+    let names = contents(&kept);
+    assert!(names.len() == 2 && names[0].starts_with("fake-0.1.0-") && names[1].starts_with("fake-0.1.0-editor-"), "{names:?}");
+    assert_eq!(std::fs::read_to_string(kept.join(&names[0]).join("notes/mine.txt")).unwrap(), "mine");
+    assert_eq!(std::fs::read_to_string(kept.join(&names[1]).join("mine.txt")).unwrap(), "mine");
+
+    add();
+    write("ui/mine.txt");
+    let refused = store.remove("fake").unwrap_err();
+    assert!(refused.contains("mine.txt") && refused.contains("is not of fake"), "{refused}");
+    assert!(store.kit("fake").is_some() && folder.join("ui/mine.txt").is_file());
+    std::fs::remove_file(folder.join("ui/mine.txt")).unwrap();
+
+    // One that cannot be kept stays where it is, and the kit with it.
+    write("0.1.0/mine.txt");
+    std::fs::remove_dir_all(&kept).unwrap();
+    std::fs::write(&kept, "").unwrap();
+    assert!(store.remove("fake").unwrap_err().contains("is in the way and cannot be moved to"));
+    assert!(store.kit("fake").is_some() && folder.join("0.1.0/mine.txt").is_file());
+}
+
+/// Says that `path`, a file or a folder, was last changed two days ago.
+fn two_days_old(path: &Path) {
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(not(windows))]
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_WRITE_ATTRIBUTES, and FILE_FLAG_BACKUP_SEMANTICS, without which a folder is not opened.
+        options.access_mode(0x100).custom_flags(0x0200_0000);
+    }
+    options.open(path).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(48 * 3600)).unwrap();
+}
+
+/// A home whose `tmp/` is a person's (`KITION_HOME` names a folder that was there): only what a kition that
+/// was stopped left goes, and never what a link leads to. An install that fails clears no more.
+#[test]
+fn only_kitions_own_old_work_is_cleared() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = Home::at(dir.path().join("home"));
+    let store = Store::new(home.clone());
+    let kit = support::kit_folder(dir.path(), "carried", &manifest("fake", "0.1.0", P, "kfake", "kition-fake"), b"a program");
+    let (left, going_on) = ("install-fake-0.1.0-77-0123456789abcdef", "add-78-0123456789abcdef");
+    let mine = ["photos", "install.backup", "add"];
+    for folder in mine.iter().chain([&left, &going_on]) {
+        std::fs::create_dir_all(home.tmp().join(folder)).unwrap();
+        std::fs::write(home.tmp().join(folder).join("notes.txt"), *folder).unwrap();
+    }
+    std::fs::write(home.tmp().join("letter.txt"), "mine").unwrap();
+    for old in mine.iter().chain([&left, &"letter.txt"]) {
+        two_days_old(&home.tmp().join(old));
+    }
+
+    assert!(store.add(&dir.path().join("nowhere")).unwrap_err().contains("no such file or folder"));
+    assert_eq!(contents(&home.tmp()), ["add", going_on, "install.backup", "letter.txt", "photos"]);
+    store.add(&kit).unwrap();
+    assert_eq!(contents(&home.tmp()), ["add", going_on, "install.backup", "letter.txt", "photos"]);
+    assert_eq!(std::fs::read_to_string(home.tmp().join("photos/notes.txt")).unwrap(), "photos");
+
+    // A link to another folder is not worked in, and nothing there goes.
+    #[cfg(unix)]
+    {
+        store.remove("fake").unwrap();
+        let shared = dir.path().join("shared");
+        std::fs::rename(home.tmp(), &shared).unwrap();
+        std::fs::create_dir(shared.join(left)).unwrap();
+        two_days_old(&shared.join(left));
+        std::os::unix::fs::symlink(&shared, home.tmp()).unwrap();
+        let error = store.add(&kit).unwrap_err();
+        assert!(error.contains("is a link") && error.contains("remove the link"), "{error}");
+        assert!(shared.join(left).is_dir() && store.kit("fake").is_none());
+    }
+}
+
 /// Another program (Kition's desktop app) adds a kit by renaming a complete folder into
 /// `kits/<kit>/<version>/`; an incomplete one is not a kit.
 #[test]
