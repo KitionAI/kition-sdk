@@ -204,6 +204,7 @@ features:
       - regressions/issue-kits-index-tarball-not-ready
       - regressions/issue-kits-index-being-published
       - regressions/issue-kits-index-publish-visible
+      - regressions/issue-released-sdk-older-kit
     since: "2026-11-18"
   - id: sdk.distribution.npm-scope
     title: "KITION_NPM_SCOPE (default @kition) names the npm scope the kit packages and the kit index are published to and read from, by the tools, the kits-index workflow and kition, every scope naming them the same way (<scope>/<kit>-<platform>, <scope>/<kit>, <scope>/kits); a malformed scope is refused naming the variable, kition accepts only its scope's names, and no kit may be named like another package of the scope (cli, sdk, kits, tessera, ...), so the gatherer never takes one for a kit"

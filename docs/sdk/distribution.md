@@ -212,9 +212,10 @@ it (by hand; it has no schedule), with `tools/kits-index.mjs`. Its `scope` input
 - Nothing is published when a new kit version does not work with the command line and the SDK that
   are on npm. A kit is released without the SDK, so its new version meets the ones people already
   have. For every kit whose newest version the published index lacks, `tools/check-released-sdk.mjs`
-  installs it with `kition kit install`, makes and reads a document through `kition mcp`, and opens
-  that document in the kit's editor with `@kition/sdk/embed` in Chromium, on Linux. Such a kit is
-  fixed, or waits until an SDK with what it needs is released. With the workflow's `check_only` input
+  installs that version with `kition kit install`, makes and reads a document through `kition mcp`, and
+  opens that document in the kit's editor with `@kition/sdk/embed` in Chromium, on Linux. A version the
+  published `kition` cannot run, as one of a newer protocol, fails as one that does not open. Such a kit
+  is fixed, or waits until an SDK with what it needs is released. With the workflow's `check_only` input
   it opens every kit of the index and publishes nothing.
 - The workflow publishes a new version of `@kition/kits` (`0.2.<n>`, one more than the last)
   only when the index's bytes changed, and tags it `latest`. The versions of `@kition/kits` are
