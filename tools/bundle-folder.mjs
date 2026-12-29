@@ -102,7 +102,13 @@ export async function inPlaceOf(target, make, { archive = false } = {}) {
         placed.push(output)
       }
     } catch (error) {
-      for (const output of placed) fs.renameSync(path.join(parent, output), path.join(work, output))
+      for (const output of placed) {
+        try {
+          fs.renameSync(path.join(parent, output), path.join(work, output))
+        } catch {
+          // The new one stays there, so the earlier one is among those kept.
+        }
+      }
       const left = moved.filter((output) => {
         try {
           move(path.join(earlier, output), path.join(parent, output))
