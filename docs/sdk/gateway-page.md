@@ -119,8 +119,13 @@ kit, or name a folder, only from someone you would let open your workspace.
 `/kits-ui/<kit>@<version>/…` is `Cache-Control: public, max-age=31536000, immutable` with an `ETag`
 (the files' names carry no content hash: the version in the path is the cache key; a version is
 published once). A development build (`--kit-ui`) is `no-cache`. `/page/…` is `no-cache` with an
-`ETag` of its content. The gateway compresses nothing; a proxy may. `application/wasm`, JavaScript
-modules and workers as `text/javascript`, fonts as `font/*`, everything `nosniff`.
+`ETag` of its content. `application/wasm`, JavaScript modules and workers as `text/javascript`, fonts
+as `font/*`, everything `nosniff`.
+
+An engine is 14 to 34 MB, and 6 to 13 MB with gzip. A file of `/kits-ui/…` or `/resources/…` that gzip makes
+smaller (WebAssembly, scripts, styles, JSON, SVG, TTF and OTF fonts, from 4 KB up) goes compressed to a
+browser whose `Accept-Encoding` takes gzip: `Content-Encoding: gzip`, `Vary: accept-encoding`, an
+`ETag` of its own and no `Content-Length`. A request with a `Range` gets the file's own bytes.
 
 ## The proxy
 
@@ -142,8 +147,10 @@ Harness's is the `@kition/dsh-kits` plugin's host module (`plugins/deepseek-harn
 5. **Stream answers without buffering**: `GET /api/v1/kits/bridge` is a server-sent event stream
    that stays open; send its headers at once (`flushHeaders`) and pass each event as it comes.
    Large `PUT` bodies (saves up to 2 GiB, KDM states) and ranged `GET`s (`Range`, `206`) pass through
-   as they are; keep `ETag`, `Cache-Control`, `Content-Range`, `Content-Type` and
-   `X-Content-Type-Options` of the answers.
+   as they are; keep `ETag`, `Cache-Control`, `Content-Range`, `Content-Type`, `Content-Encoding`,
+   `Vary` and `X-Content-Type-Options` of the answers. Pass the browser's `Accept-Encoding` on: without
+   it the engines go uncompressed, and over 20 Mbit/s the first opening took two to two and a half
+   times as long.
 6. Not rewrite paths inside answers: everything the page and the editors address is relative.
 
 The page's HTML carries `Content-Security-Policy: default-src 'self'; … frame-ancestors 'self'`,

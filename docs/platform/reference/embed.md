@@ -500,6 +500,22 @@ another origin a kit reads only what the page lends it (`storage.lend`).
 A file in `resources/` is named by its content, so it never changes: serve the
 folder with `Cache-Control: public, max-age=31536000, immutable`.
 
+Compress what you serve, or have the CDN do it: an engine is 14 to 34 MB, a third
+to two fifths of that with gzip, and it is most of what the first opening waits for. Many
+servers compress HTML alone unless told otherwise, and leave out `.wasm` and `.ttf`.
+For nginx, which knows no type for `.ttf`:
+
+```nginx
+types { font/ttf ttf; font/otf otf; }   # beside the types of mime.types
+gzip on;
+gzip_vary on;
+gzip_types application/wasm text/javascript application/javascript text/css
+           application/json image/svg+xml font/ttf font/otf;
+```
+
+Check it with `curl -sI -H 'Accept-Encoding: gzip' <url of the .wasm>`: the answer
+has `Content-Encoding: gzip`.
+
 Serve `.wasm` as `application/wasm`, and every file of the kit origin with a
 content security policy that allows the kit's own scripts, workers, and
 WebAssembly and nothing from other origins (UI-H3), and that lets only the

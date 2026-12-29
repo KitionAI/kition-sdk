@@ -853,7 +853,7 @@ features:
       - regressions/issue-page-bootstrap-elsewhere
     since: "2026-11-19"
   - id: sdk.gateway.editor-packages
-    title: "A kit's editor package reaches the kit store and the gateway serves it: the kit index lists each version's npm package @kition/<kit> (ui: package, size, integrity) gathered from the registry; kition kit install and upgrade install it from the npm registries beside the headless kit (kits/<kit>/ui/<version>/), refused on any size, integrity or identity difference; kit list, kit info and doctor show it; the gateway installs it on a page's first use and serves it at /kits-ui/<kit>@<version>/ (types, immutable caching with an ETag, single ranges, no compression, nothing out of the package, the token, a page session or a signed URL), or a development build named with --kit-ui"
+    title: "A kit's editor package reaches the kit store and the gateway serves it: the kit index lists each version's npm package @kition/<kit> (ui: package, size, integrity) gathered from the registry; kition kit install and upgrade install it from the npm registries beside the headless kit (kits/<kit>/ui/<version>/), refused on any size, integrity or identity difference; kit list, kit info and doctor show it; the gateway installs it on a page's first use and serves it at /kits-ui/<kit>@<version>/ (types, immutable caching with an ETag, single ranges, gzip for a browser that reads it, nothing out of the package, the token, a page session or a signed URL), or a development build named with --kit-ui"
     dimension: [platform, security]
     priority: P1
     status: has
@@ -868,12 +868,14 @@ features:
       - crates/kition-cli/src/commands/gateway.rs
       - crates/kition-cli/tests/editors.rs
       - crates/kition-kits-http/src/editors.rs
+      - crates/kition-kits-http/src/gzip.rs
       - crates/kition-kits-http/tests/page_routes.rs
       - docs/sdk/cli.md
     cases:
       - sdk.gateway.editor-packages/index
       - sdk.gateway.editor-packages/install
       - sdk.gateway.editor-packages/serve
+      - sdk.gateway.editor-packages/compressed
       - regressions/issue-kit-list-not-installed
     since: "2026-11-19"
   - id: sdk.gateway.page

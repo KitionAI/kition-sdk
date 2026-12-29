@@ -300,6 +300,64 @@ async fn editor_packages_are_served_from_the_store_and_listed_and_installed_for_
     assert_eq!(call(&f.app, "POST", &api("/kits/editors/install"), Some(json!({ "kit": "nothing" }))).await.status, StatusCode::NOT_FOUND);
 }
 
+/// The bytes a gzip stream holds.
+fn unzipped(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(bytes), &mut out).unwrap();
+    out
+}
+
+#[tokio::test]
+async fn an_engine_is_compressed_for_a_browser_that_reads_gzip() {
+    let f = fixture();
+    let engine: Vec<u8> = (0..400_000_u32).flat_map(|at| (at / 7).to_le_bytes()).collect();
+    write(&f.store.root.join("engine/big_bg.wasm"), &engine);
+    let at = "/kits-ui/mock@1.2.3/engine/big_bg.wasm";
+    let plain = get(&f.app, at, &[("kition-token", TOKEN)]).await;
+    assert_eq!((plain.header("content-encoding"), plain.bytes == engine), (None, true));
+    assert_eq!(plain.header("vary"), Some("accept-encoding"), "a cache on the way keeps the two apart");
+
+    for reads in ["gzip", "br, GZIP;q=0.5", "gzip, deflate, br, zstd"] {
+        let packed = get(&f.app, at, &[("kition-token", TOKEN), ("accept-encoding", reads)]).await;
+        assert_eq!((packed.status, packed.header("content-encoding")), (StatusCode::OK, Some("gzip")), "{reads}");
+        assert_eq!((packed.header("content-type"), packed.header("content-length")), (Some("application/wasm"), None));
+        assert_eq!(packed.header("cache-control"), Some("public, max-age=31536000, immutable"));
+        assert_eq!(packed.header("vary"), Some("accept-encoding"));
+        assert!(packed.bytes.len() * 2 < engine.len(), "{} of {}", packed.bytes.len(), engine.len());
+        assert!(unzipped(&packed.bytes) == engine, "{reads}");
+        // Other bytes have another strong validator, and each is known again by its own.
+        assert_ne!(packed.header("etag"), plain.header("etag"));
+        for tag in [packed.header("etag").unwrap(), plain.header("etag").unwrap()] {
+            let known = get(&f.app, at, &[("kition-token", TOKEN), ("accept-encoding", reads), ("if-none-match", tag)]).await;
+            assert_eq!((known.status, known.header("etag")), (StatusCode::NOT_MODIFIED, Some(tag)));
+        }
+    }
+}
+
+#[tokio::test]
+async fn what_gzip_does_not_help_goes_as_it_is() {
+    let f = fixture();
+    let bytes = vec![7_u8; 100_000];
+    for file in ["engine/big_bg.wasm", "assets/photo.png", "assets/face.woff2"] {
+        write(&f.store.root.join(file), &bytes);
+    }
+    for (file, header, value) in [
+        ("engine/big_bg.wasm", "accept-encoding", "gzip;q=0, br"),
+        ("engine/big_bg.wasm", "accept-encoding", "identity"),
+        ("assets/photo.png", "accept-encoding", "gzip"),
+        ("assets/face.woff2", "accept-encoding", "gzip"),
+        ("engine/kit_bg.wasm", "accept-encoding", "gzip"),
+    ] {
+        let answer = get(&f.app, &format!("/kits-ui/mock@1.2.3/{file}"), &[("kition-token", TOKEN), (header, value)]).await;
+        assert_eq!((answer.status, answer.header("content-encoding")), (StatusCode::OK, None), "{file} {value}");
+        assert_eq!(answer.header("content-length"), Some(answer.bytes.len().to_string().as_str()), "{file} {value}");
+    }
+    // A range is of the file's own bytes.
+    let range = [("kition-token", TOKEN), ("accept-encoding", "gzip"), ("range", "bytes=0-9")];
+    let part = get(&f.app, "/kits-ui/mock@1.2.3/engine/big_bg.wasm", &range).await;
+    assert_eq!((part.status, part.header("content-encoding"), part.bytes.len()), (StatusCode::PARTIAL_CONTENT, None, 10));
+}
+
 #[tokio::test]
 async fn the_kits_list_what_each_edits_and_what_it_only_views() {
     let f = fixture();

@@ -4,7 +4,7 @@ feature: sdk.gateway.editor-packages
 intent: >-
   kition gateway serves an installed editor package at /kits-ui/<kit>@<version>/ with its types
   (text/html, text/javascript for modules and workers, application/wasm, font/ttf, application/json),
-  Cache-Control immutable and an ETag answered with 304, single byte ranges, no compression,
+  Cache-Control immutable and an ETag answered with 304, single byte ranges,
   nosniff, and frame-ancestors 'self' on its HTML; nothing out of the package (.., encoded .., a
   hidden file, a link out, another version or kit), nothing without the token, a page session or a
   signed URL of its folder; lists the editors at /api/v1/kits/editors with where a page loads one;
