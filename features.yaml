@@ -498,6 +498,8 @@ features:
     paths:
       - sdk.json
       - tools/sdk-bundle.mjs
+      - tools/bundle-folder.mjs
+      - tools/bundle-folder.test.mjs
       - tools/sdk-json.test.mjs
       - tools/bundle-docs.mjs
       - tools/bundle-docs.test.mjs
@@ -505,6 +507,7 @@ features:
       - regressions/issue-sdk-json-retired-kit
       - sdk.bundle.kits/surface
       - regressions/issue-1
+      - regressions/issue-bundle-out-erased
     since: "2026-11-16"
   - id: sdk.embed.open
     title: An embedded editor opens linked files and web addresses through the page (KitEmbed EM25)

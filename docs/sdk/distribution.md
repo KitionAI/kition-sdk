@@ -423,7 +423,8 @@ npm install -g --prefix /tmp/kition-npm target/npm-pack/kition.tgz && /tmp/kitio
 
 
 `node tools/sdk-bundle.mjs` (`pnpm sdk:bundle`) assembles a bundle on a developer machine with the
-executables built there; it publishes nothing. `tools/release-archives.mjs` makes the `kition`
+executables built there; it publishes nothing. `--out` names a new or empty folder, or an earlier
+bundle, which is replaced once the new one is whole. `tools/release-archives.mjs` makes the `kition`
 archives from a folder of `bin-<platform>/` folders, each holding `kition`; `--version` names a
 rehearsal's own version:
 

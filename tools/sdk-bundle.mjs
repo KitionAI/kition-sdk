@@ -15,7 +15,9 @@
 //                             [--kit-assets <dir>] [--standard <dir>] [--no-kits] [--no-build]
 //                             [--bin <dir> --platform <platform>] [--archive]
 //
-// --out          the bundle folder (default $HOME/.cache/kition-sdk-bundle/kition-sdk-<version>[-<platform>])
+// --out          the bundle folder (default $HOME/.cache/kition-sdk-bundle/kition-sdk-<version>[-<platform>]):
+//                a new or empty one, or an earlier bundle, which stays until the new one is whole;
+//                a folder with anything else in it is refused
 // --lock         Kition's kit lock (default KITION_KITS_LOCK, else ../kition/kits/kits.lock.json):
 //                an npm pin of each kit (base/tools/kit-lock.mjs)
 // --kits         which kits (default sdk.json `kits`)
@@ -43,6 +45,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { brokenLinks, shipFiles } from './bundle-docs.mjs'
+import { inPlaceOf } from './bundle-folder.mjs'
 import { KIT_PACKAGES } from './kit-executables.mjs'
 import { handshake, readHandshakes, sdkProtocol } from '../base/tools/kit-handshake.mjs'
 import { lockPins } from '../base/tools/kit-lock.mjs'
@@ -204,7 +207,6 @@ function copyDocs(bundle, standardDir) {
   }
   copied.push(...shipFiles(root, bundle))
   const spec = path.join(standardDir, 'spec')
-  if (!fs.existsSync(path.join(spec, 'index.md'))) throw new Error(`no KHP at ${standardDir}: set --standard or KIT_STANDARD_DIR`)
   // As the KHP repository lays it out, so its links (to `../CHANGES.md`) hold.
   for (const file of fs.readdirSync(spec, { recursive: true })) {
     const from = path.join(spec, file)
@@ -234,13 +236,14 @@ function lockIn(tarball) {
 }
 
 const opts = options(process.argv.slice(2))
-const bundle = opts.out
-fs.rmSync(bundle, { recursive: true, force: true })
-const dirs = { npm: path.join(bundle, 'npm'), kits: path.join(bundle, 'kits'), bin: path.join(bundle, 'bin', opts.platform) }
-for (const dir of Object.values(dirs)) fs.mkdirSync(dir, { recursive: true })
-const scratch = fs.mkdtempSync(path.join(os.homedir(), '.cache', 'kition-sdk-pack-'))
+// Before the packages are built, which takes minutes.
+if (opts.withKits && !fs.existsSync(opts.lock)) throw new Error(`no kit lock at ${opts.lock}: set --lock or KITION_KITS_LOCK, or pass --no-kits`)
+if (!fs.existsSync(path.join(opts.standard, 'spec', 'index.md'))) throw new Error(`no KHP at ${opts.standard}: set --standard or KIT_STANDARD_DIR`)
 
-try {
+/** Assembles the bundle in the empty folder `bundle`, packing in `scratch`; answers its manifest. */
+async function assemble(bundle, scratch) {
+  const dirs = { npm: path.join(bundle, 'npm'), kits: path.join(bundle, 'kits'), bin: path.join(bundle, 'bin', opts.platform) }
+  for (const dir of Object.values(dirs)) fs.mkdirSync(dir, { recursive: true })
   const packages = workspacePackages()
   const built = sdk.packages.filter((name) => JSON.parse(fs.readFileSync(path.join(packages.get(name), 'package.json'), 'utf8')).scripts?.build)
   if (opts.build && built.length) run('pnpm', built.flatMap((name) => ['--filter', name]).concat('build'))
@@ -266,7 +269,6 @@ try {
   }
 
   if (opts.withKits) {
-    if (!fs.existsSync(opts.lock)) throw new Error(`no kit lock at ${opts.lock}: set --lock or KITION_KITS_LOCK, or pass --no-kits`)
     const resources = []
     for (const pin of lockPins(opts.lock, opts.kits)) {
       const { kit } = pin
@@ -357,13 +359,22 @@ try {
     .map((file) => `${sha256(file)}  ${path.relative(bundle, file).split(path.sep).join('/')}`)
   fs.writeFileSync(path.join(bundle, 'SHA256SUMS'), `${sums.join('\n')}\n`)
 
-  console.log(`kition-sdk ${sdk.version}: ${manifest.packages.length} packages, ${manifest.kits.length} kits, ${manifest.binaries.length} executables, ${manifest.docs.length} documents in ${bundle}`)
-  if (opts.archive) {
-    const archive = path.join(path.dirname(bundle), `${path.basename(bundle)}.tar.gz`)
-    run('tar', ['-czf', archive, '-C', path.dirname(bundle), path.basename(bundle)])
-    fs.writeFileSync(`${archive}.sha256`, `${sha256(archive)}  ${path.basename(archive)}\n`)
-    console.log(`archive: ${archive}`)
+  return manifest
+}
+
+const manifest = await inPlaceOf(opts.out, async (bundle) => {
+  fs.mkdirSync(path.join(os.homedir(), '.cache'), { recursive: true })
+  const scratch = fs.mkdtempSync(path.join(os.homedir(), '.cache', 'kition-sdk-pack-'))
+  try {
+    return await assemble(bundle, scratch)
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true })
   }
-} finally {
-  fs.rmSync(scratch, { recursive: true, force: true })
+})
+console.log(`kition-sdk ${sdk.version}: ${manifest.packages.length} packages, ${manifest.kits.length} kits, ${manifest.binaries.length} executables, ${manifest.docs.length} documents in ${opts.out}`)
+if (opts.archive) {
+  const archive = path.join(path.dirname(opts.out), `${path.basename(opts.out)}.tar.gz`)
+  run('tar', ['-czf', archive, '-C', path.dirname(opts.out), path.basename(opts.out)])
+  fs.writeFileSync(`${archive}.sha256`, `${sha256(archive)}  ${path.basename(archive)}\n`)
+  console.log(`archive: ${archive}`)
 }

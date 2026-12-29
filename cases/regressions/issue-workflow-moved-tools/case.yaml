@@ -16,6 +16,6 @@ input: []
 steps:
   - exec: { cmd: [pnpm, exec, vitest, run, tools/workflow-paths.test.mjs] }
 expected:
-  - { actual: exit, compare: exit, value: 0 }
+  - { actual: "out:exit", compare: exit, value: 0 }
 since: "2026-12-28"
 timeout_s: 60
