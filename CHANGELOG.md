@@ -23,7 +23,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   refused by whatever changes a kit: an install, a pin, an upgrade and a removal.
 - `tools/sdk-bundle.mjs --out` refuses a folder with files in it that is no earlier bundle, or is one with a file that was
   added or changed since, and replaces an earlier one, with its archive, only when the new one is whole. It emptied the
-  folder first, whatever was in it.
+  folder first, whatever was in it. When the new one cannot take the place, only files of this run are deleted, and the
+  error says where the earlier ones are if they could not go back.
 - A document opened with `openKitPackage` has `saveTo(write)`: it counts as saved, and `saved` is heard, once `write` has
   written its bytes, and stays unsaved when `write` fails. `save()` gives a copy and leaves the document unsaved. It
   counted as saved before a script had written anything. `dirty` tells whether it has changes its file does not hold,

@@ -37,6 +37,12 @@ const bundle = (version, more = {}) => {
   const sum = (text) => crypto.createHash('sha256').update(text).digest('hex')
   return { ...contents, SHA256SUMS: Object.entries(contents).map(([file, text]) => `${sum(text)}  ${file}\n`).join('') }
 }
+/** Makes a bundle with its archive, whose text is the version. */
+const archived = (version) => (folder) => {
+  write(folder, bundle(version))
+  fs.writeFileSync(`${folder}.tar.gz`, version)
+  fs.writeFileSync(`${folder}.tar.gz.sha256`, archiveSum(`${folder}.tar.gz`, `${folder}.tar.gz`))
+}
 /** Runs `then` right after the nth rename in the folder tool, with what it renamed. */
 const afterRename = (nth, then) => {
   const rename = fs.renameSync
@@ -184,27 +190,130 @@ describe('the folder an SDK bundle is put in', () => {
   it('says where the earlier archive is when the new one cannot be taken out of its place again', async () => {
     const dir = temp()
     const target = path.join(dir, 'out')
-    const make = (version) => (folder) => {
-      write(folder, bundle(version))
-      fs.writeFileSync(`${folder}.tar.gz`, version)
-      fs.writeFileSync(`${folder}.tar.gz.sha256`, archiveSum(`${folder}.tar.gz`, `${folder}.tar.gz`))
-    }
-    await inPlaceOf(target, make('0.1.0'), { archive: true })
+    await inPlaceOf(target, archived('0.1.0'), { archive: true })
     const rename = fs.renameSync
     let earlier
     vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-      const made = from.includes('.kition-sdk-bundle-')
       // The new archive goes in place and is held there, and its sum cannot follow it.
-      if ((made && from.endsWith('.sha256')) || (from === `${target}.tar.gz` && to.includes('.kition-sdk-bundle-'))) throw new Error('EPERM')
+      if ((from.includes('.kition-sdk-bundle-') && from.endsWith('.sha256')) || (from === `${target}.tar.gz` && fs.readFileSync(from, 'utf8') === '0.2.0')) throw new Error('EPERM')
       if (from === `${target}.tar.gz`) earlier = to
       rename(from, to)
     })
-    const failed = await inPlaceOf(target, make('0.2.0'), { archive: true }).then(() => null, (error) => error)
+    const failed = await inPlaceOf(target, archived('0.2.0'), { archive: true }).then(() => null, (error) => error)
     expect(failed?.message).toMatch(/^EPERM\n/)
-    expect(failed?.message).toContain(`could not be put back and is kept: ${earlier}`)
+    expect(failed?.message).toContain(`could not be taken away: ${target}.tar.gz\n`)
+    // An archive goes with its sum: the earlier ones are kept together, and no sum is beside another archive.
+    expect(failed?.message).toContain(`could not be put back and is kept: ${earlier}, ${earlier}.sha256`)
     expect(fs.readFileSync(earlier, 'utf8')).toBe('0.1.0')
+    expect(fs.readFileSync(`${earlier}.sha256`, 'utf8')).toBe(archiveSum(earlier, `${target}.tar.gz`))
+    expect(fs.existsSync(`${target}.tar.gz.sha256`)).toBe(false)
     expect(files(target)).toEqual(bundle('0.1.0'))
-    expect(fs.readFileSync(`${target}.tar.gz.sha256`, 'utf8')).toBe(archiveSum(earlier, `${target}.tar.gz`))
+  })
+
+  it('takes away only what it put there: an archive that somebody put in its place stays, and is named', async () => {
+    const dir = temp()
+    const target = path.join(dir, 'out')
+    await inPlaceOf(target, archived('0.1.0'), { archive: true })
+    const rename = fs.renameSync
+    let kept
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (from === target) kept = path.dirname(to)
+      if (to === target && from.includes('.kition-sdk-bundle-')) {
+        // The new archive and its sum are in place. Another program writes an archive of its own, and the folder fails.
+        fs.writeFileSync(`${target}.tar.gz`, 'theirs')
+        throw new Error('the disk is full')
+      }
+      rename(from, to)
+    })
+    const failed = await inPlaceOf(target, archived('0.2.0'), { archive: true }).then(() => null, (error) => error)
+    expect(failed?.message).toMatch(/^the disk is full\n/)
+    expect(failed?.message).toContain(`not known to be of this run is kept: ${target}.tar.gz\n`)
+    expect(failed?.message).toContain(`could not be put back and is kept: ${path.join(kept, 'out.tar.gz')}, ${path.join(kept, 'out.tar.gz.sha256')}`)
+    // The sum of the archive that is gone went with it.
+    const { [`${path.basename(kept)}/out.tar.gz`]: archive, [`${path.basename(kept)}/out.tar.gz.sha256`]: sum, ...there } = files(dir)
+    expect([archive, sum]).toEqual(['0.1.0', archiveSum(path.join(kept, 'out.tar.gz'), `${target}.tar.gz`)])
+    expect(there).toEqual({ 'out.tar.gz': 'theirs', ...Object.fromEntries(Object.entries(bundle('0.1.0')).map(([file, text]) => [`out/${file}`, text])) })
+  })
+
+  it('never puts the sum of an earlier archive beside one that is not its own', async () => {
+    const dir = temp()
+    const target = path.join(dir, 'out')
+    const was = async () => {
+      await inPlaceOf(target, archived('0.1.0'), { archive: true })
+      return files(dir)
+    }
+    const rename = fs.renameSync
+    // The earlier sum cannot leave its place: its archive goes back to it.
+    const first = await was()
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (from === `${target}.tar.gz.sha256`) throw new Error('EPERM')
+      rename(from, to)
+    })
+    await expect(inPlaceOf(target, archived('0.2.0'), { archive: true })).rejects.toThrow(/^EPERM$/)
+    expect(files(dir)).toEqual(first)
+    vi.restoreAllMocks()
+
+    // A sum was there alone. The new archive stays, held: the earlier sum does not go beside it.
+    fs.rmSync(`${target}.tar.gz`)
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (to === target && from.includes('.kition-sdk-bundle-')) throw new Error('the disk is full')
+      if (from === `${target}.tar.gz`) throw new Error('EPERM')
+      rename(from, to)
+    })
+    const failed = await inPlaceOf(target, archived('0.2.0'), { archive: true }).then(() => null, (error) => error)
+    expect(failed?.message).toContain(`could not be taken away: ${target}.tar.gz, ${target}.tar.gz.sha256\n`)
+    expect(failed?.message).toMatch(/is kept: .*out\.tar\.gz\.sha256$/)
+    expect(fs.readFileSync(`${target}.tar.gz`, 'utf8')).toBe('0.2.0')
+    expect(fs.readFileSync(`${target}.tar.gz.sha256`, 'utf8')).toBe(archiveSum(`${target}.tar.gz`, `${target}.tar.gz`))
+  })
+
+  it('says what went wrong, and where the earlier bundle is, also when its own folder cannot be deleted', async () => {
+    const dir = temp()
+    const target = path.join(dir, 'out')
+    write(target, bundle('0.1.0'))
+    let earlier
+    afterRename(1, (_, to) => {
+      earlier = to
+      write(target, { 'theirs.txt': 'theirs' })
+    })
+    const rm = fs.rmSync
+    const held = vi.spyOn(fs, 'rmSync').mockImplementation((file, options) => {
+      if (String(file).includes('.kition-sdk-bundle-')) throw new Error('EBUSY')
+      rm(file, options)
+    })
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const failed = await inPlaceOf(target, (folder) => write(folder, bundle('0.2.0'))).then(() => null, (error) => error)
+    expect(held).toHaveBeenCalled()
+    expect(failed?.message).toContain(`could not be put back and is kept: ${earlier}`)
+    expect(said.mock.calls.flat().join()).toContain('.kition-sdk-bundle-')
+    expect(files(earlier)).toEqual(bundle('0.1.0'))
+  })
+
+  it('takes the place of an earlier bundle that somebody looked at: what the system writes there is no change', async () => {
+    const dir = temp()
+    const target = path.join(dir, 'out')
+    write(target, { ...bundle('0.1.0'), '.DS_Store': 'view', 'npm/Thumbs.db': 'view', 'npm/desktop.ini': 'view' })
+    await inPlaceOf(target, (folder) => write(folder, bundle('0.2.0')))
+    expect(files(target)).toEqual(bundle('0.2.0'))
+    // A folder that has nothing else is empty.
+    write(path.join(dir, 'empty'), { '.DS_Store': 'view' })
+    await inPlaceOf(path.join(dir, 'empty'), (folder) => write(folder, bundle('0.2.0')))
+    expect(files(path.join(dir, 'empty'))).toEqual(bundle('0.2.0'))
+    // Somebody's folder of that name is somebody's.
+    write(target, { '.DS_Store/mine.txt': 'mine' })
+    await expect(inPlaceOf(target, vi.fn())).rejects.toThrow('.DS_Store/mine.txt is not of the SDK bundle that is there')
+  })
+
+  it('refuses an earlier bundle whose SHA256SUMS has a line that is no sum, and names the line', async () => {
+    const good = bundle('0.1.0')
+    const first = good.SHA256SUMS.split('\n')[0]
+    for (const line of ['mine', first.replace('  ', ' '), first.toUpperCase(), `${first}\r`, first, '']) {
+      const dir = temp()
+      const mine = { ...good, SHA256SUMS: `${good.SHA256SUMS}${line}\n` }
+      write(path.join(dir, 'out'), mine)
+      await expect(inPlaceOf(path.join(dir, 'out'), vi.fn())).rejects.toThrow(`SHA256SUMS has a line that is no sum of a file, or of one that it has already: ${JSON.stringify(line)}`)
+      expect(files(path.join(dir, 'out'))).toEqual(mine)
+    }
   })
 
   it('takes any name for the folder, and takes its place again and again', async () => {

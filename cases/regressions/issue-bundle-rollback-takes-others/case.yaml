@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-bundle-rollback-takes-others
+feature: sdk.bundle.kits
+intent: >-
+  When tools/sdk-bundle.mjs --archive could not put its folder in place, it took back whatever was at the
+  archive's name and deleted it, also an archive that another program had put there since; it could put the
+  sum of the earlier archive beside another archive; and an error of its clean-up hid the one that says
+  where the earlier bundle is. Only a file with the sum of what this run put there is deleted, an archive
+  and its sum go back together or are kept together, and the error names all that is not as it was. What
+  the system writes in a folder that is looked at (.DS_Store) is no change to a bundle, and a line of
+  SHA256SUMS that is no sum is an error.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: tools/bundle-folder.test.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/bundle-folder.test.mjs] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

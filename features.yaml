@@ -530,6 +530,7 @@ features:
       - regressions/issue-1
       - regressions/issue-bundle-out-erased
       - regressions/issue-bundle-earlier-changed
+      - regressions/issue-bundle-rollback-takes-others
     since: "2026-11-16"
   - id: sdk.embed.open
     title: An embedded editor opens linked files and web addresses through the page (KitEmbed EM25)
