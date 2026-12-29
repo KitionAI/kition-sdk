@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { it as test } from 'vitest'
+import { anchors } from '../base/tools/docs-lib.mjs'
 import { FAMILY_BEGIN, generated } from '../base/tools/kition-family.mjs'
 
 const root = new URL('../', import.meta.url)
@@ -66,6 +67,25 @@ for (const directory of PUBLISHED) {
     assert.doesNotMatch(readme, /licence/i)
   })
 }
+
+test('the packages\' READMEs install only what is on npm, and send a reader to pages that are there', () => {
+  // Where a link to GitHub goes in this checkout.
+  const checkouts = { 'KitionAI/kition-sdk': root, 'KitionPkg/kition-base': new URL('base/', root) }
+  const unpublished = directories.map((directory) => read(`packages/${directory}/package.json`)).filter((manifest) => manifest.private).map((manifest) => manifest.name)
+  for (const directory of directories) {
+    const file = new URL(`packages/${directory}/README.md`, root)
+    if (!existsSync(file)) continue
+    const readme = readFileSync(file, 'utf8')
+    const installed = [...readme.matchAll(/^npm (?:i|install) (.*)$/gm)].flatMap(([, names]) => names.split(/\s+/))
+    assert.deepEqual(installed.filter((name) => unpublished.includes(name)), [], `${directory} installs a package that is not on npm`)
+    for (const [link, repository, path, anchor] of readme.matchAll(/https:\/\/github\.com\/(\w+\/[\w-]+)\/(?:blob|tree)\/main\/([^\s)#]+)(?:#([^\s)]+))?/g)) {
+      if (!checkouts[repository]) continue
+      const page = new URL(path, checkouts[repository])
+      assert.ok(existsSync(page), `${directory}: ${link}`)
+      if (anchor) assert.ok(anchors(readFileSync(page, 'utf8')).has(anchor), `${directory}: ${link}`)
+    }
+  }
+})
 
 test('the packages\' READMEs are as base/tools/kition-family.mjs generates them (node base/tools/kition-family.mjs --repo .)', () => {
   for (const file of generated(fileURLToPath(root))) {

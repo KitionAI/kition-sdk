@@ -33,6 +33,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - The build context of the container has the schema that Kition Base's crates are compiled with. The image did not build.
 - The kit index is published only after the very version it brings of a kit opened with the released `kition` and SDK. A
   version that `kition` cannot run was passed over for an older one, which passed in its place.
+- The skill of `kition mcp` offers music and no longer page layouts (`.idml`), which no kit opens.
 - `kition-word-count` counts the words of a text for the kits, in one way: an East Asian character or its punctuation is a
   word, and so is each piece of other text between spaces (`你好，世界。` is 6, `a - b` is 3). Doc, Note, Layout and Slide
   each had a count of their own. Their numbers change when they take this SDK.
