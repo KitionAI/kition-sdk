@@ -32,7 +32,7 @@ createInterface({ input: process.stdin })
     if (start) return process.stdout.write(`${start}\n`)
     const { id, method, params } = JSON.parse(line)
     if (method === 'kits.initialize') {
-      reply(id, { result: { serviceVersion: 1, protocolVersion: 1, workspace: flag('--workspace'), kits: [{ id: 'kit.fake', name: 'Fake', extensions: ['fake'], creates: ['fake'], installed: true, from: kits, ...(fonts.length ? { fonts } : {}) }] } })
+      reply(id, { result: { serviceVersion: 1, protocolVersion: 1, workspace: true, kits: [{ id: 'kit.fake', name: 'Fake', extensions: ['fake'], creates: ['fake'], installed: true, from: kits, ...(fonts.length ? { fonts } : {}) }] } })
     } else if (method === 'documents.create' || method === 'documents.open') {
       reply(id, { result: state(params.path) })
     } else if (method === 'model.describe') {

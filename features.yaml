@@ -83,6 +83,7 @@ features:
       - regressions/issue-node-save-before-write
       - regressions/issue-node-save-overtaken
       - regressions/issue-headless-waits-for-ever
+      - regressions/issue-headless-answer-checked
     since: "2026-12-28"
   - id: sdk.agent.draft-objects
     title: Bounded draft review for every declared object model uses the generic receipt vocabulary, ids and before/after values

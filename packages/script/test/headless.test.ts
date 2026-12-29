@@ -132,6 +132,31 @@ async function fakeService() {
   return { dir, kdmState, ran, calls, open, conflictNext: () => (conflict = true) }
 }
 
+/** What the service's schema requires of its answers. */
+const contract = (JSON.parse(readFileSync(fileURLToPath(new URL('../../../base/schemas/kits-service.schema.json', import.meta.url)), 'utf8')) as { $defs: Record<'initializeResult' | 'kit' | 'document', { required: string[] }> }).$defs
+
+/** A connection whose service the test speaks for: what was sent, and what it says. */
+function wire() {
+  const toService = new PassThrough()
+  const fromService = new PassThrough()
+  const connection = new KitProtocolConnection(fromService, toService)
+  cleanups.push(() => connection.close())
+  const sent: Array<[number, string]> = []
+  let buffer = ''
+  const read = () => {
+    buffer += (toService.read() as Buffer | null)?.toString() ?? ''
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+    for (const line of lines) {
+      const { id, method } = JSON.parse(line) as { id: number; method: string }
+      sent.push([id, method])
+    }
+    return sent
+  }
+  const line = (text: string) => void fromService.write(`${text}\n`)
+  return { connection, toService, sent: read, line, say: (answer: object) => line(JSON.stringify({ jsonrpc: '2.0', ...answer })) }
+}
+
 describe('@kition/script/node headless kits (kition-kits serve)', () => {
   it('opens an encrypted file with the password it is given', async () => {
     const fake = await fakeService()
@@ -309,5 +334,134 @@ describe('@kition/script/node headless kits (kition-kits serve)', () => {
     const waiting = connection.request('documents.save')
     toService.destroy(new Error('EPIPE'))
     await expect(waiting).rejects.toThrow('cannot write to kition-kits: EPIPE')
+  })
+
+  it('does not send a request larger than the service reads, and goes on with the others', async () => {
+    const { connection, sent, say } = wire()
+    const saving = connection.request('documents.save')
+    // What the service reads: 64 MiB of a message, without its line end.
+    const room = 64 * 1024 * 1024 - Buffer.byteLength(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'model.batch', params: { text: '' } }))
+    await expect(connection.request('model.batch', { text: 'x'.repeat(room + 1) })).rejects.toThrow(/model\.batch was not sent: its message has 67108865 bytes, and kition-kits reads at most 67108864/)
+    // Bytes count, not characters.
+    await expect(connection.request('model.batch', { text: '\u00e9'.repeat(room / 2 + 1) })).rejects.toThrow(RangeError)
+    expect(sent()).toEqual([[1, 'documents.save']])
+    const batch = connection.request('model.batch', { text: 'x'.repeat(room) })
+    expect(sent()).toEqual([[1, 'documents.save'], [2, 'model.batch']])
+    say({ id: 2, result: 'batch' })
+    say({ id: 1, result: 'saved' })
+    expect([await batch, await saving]).toEqual(['batch', 'saved'])
+  }, 20_000)
+
+  it('goes on after an error that names no request', async () => {
+    const { connection, say } = wire()
+    const parse = { id: null, error: { code: -32700, message: 'parse error' } }
+    // Two wait: nobody knows whose it is, and both are answered.
+    const waiting = [connection.request('documents.save'), connection.request('model.batch')]
+    say(parse)
+    say({ id: 1, result: 'saved' })
+    say({ id: 2, result: 'batch' })
+    expect(await Promise.all(waiting)).toEqual(['saved', 'batch'])
+    // One waits: it is that one's.
+    const refused = connection.request('documents.get')
+    say(parse)
+    await expect(refused).rejects.toMatchObject({ name: 'KitProtocolError', code: -32700 })
+    // One waits, and another one's time ran out without an answer: it may be of either.
+    await expect(connection.request('documents.preview', {}, { timeoutMs: 5 })).rejects.toMatchObject({ reason: 'call_timeout' })
+    const ping = connection.request('kits.ping')
+    say(parse)
+    say({ id: 5, result: 'pong' })
+    expect(await ping).toBe('pong')
+  })
+
+  it('takes no answer that is not JSON-RPC 2.0, and fails the request it names', async () => {
+    const { connection, say, line } = wire()
+    const other = connection.request('documents.get')
+    const failed = async (answer: (id: number) => object) => {
+      const request = connection.request('documents.save')
+      line(JSON.stringify(answer(asked++)))
+      return request.then(() => 'answered', (error: Error) => error.message)
+    }
+    let asked = 2
+    expect(await failed((id) => ({ jsonrpc: '1.0', id, result: {} }))).toMatch(/^kition-kits answered documents\.save with a message that is not JSON-RPC 2\.0: /)
+    expect(await failed((id) => ({ id, result: {} }))).toMatch(/with a message that is not JSON-RPC 2\.0/)
+    expect(await failed((id) => ({ jsonrpc: '2.0', id, method: 'documents.save', result: {} }))).toMatch(/documents\.save with a request/)
+    expect(await failed((id) => ({ jsonrpc: '2.0', id, result: {}, error: { code: 1, message: 'no' } }))).toMatch(/with both a result and an error/)
+    // What the service asks for by itself is nobody's answer.
+    line('{"jsonrpc":"2.0","id":99,"method":"kits.changed"}')
+    say({ id: 1, result: 'state' })
+    expect(await other).toBe('state')
+    // Nobody's message of another protocol: whose answer it was is not known.
+    const last = connection.request('documents.get')
+    line('{"level":"info","message":"started"}')
+    await expect(last).rejects.toThrow('a message that is not JSON-RPC 2.0')
+    await expect(connection.request('kits.ping')).rejects.toThrow('a message that is not JSON-RPC 2.0')
+  })
+
+  it('starts with no service whose first answer lacks what the schema requires', async () => {
+    const root = scratchDir()
+    const launch = (line: string) => KitsService.launch({ workspace: root, executable: fakeKits, env: { FAKE_KITS_START: line } })
+    await expect(launch('{"jsonrpc":"1.0","id":1,"result":{"serviceVersion":1}}')).rejects.toThrow('not JSON-RPC 2.0')
+    await expect(launch('{"jsonrpc":"2.0","id":1,"result":{"serviceVersion":1}}')).rejects.toThrow('kits.initialize without a valid')
+    const kit = { id: 'kit.test', name: 'Test', extensions: ['test'], creates: [], installed: true }
+    const answer: Record<string, unknown> = { serviceVersion: 1, protocolVersion: 1, workspace: true, kits: [kit] }
+    const connect = (result: unknown) => {
+      const { connection, say } = wire()
+      const service = KitsService.connect(connection, root)
+      say({ id: 1, result })
+      return service
+    }
+    expect((await connect(answer)).kits).toEqual([kit])
+    expect(contract.initializeResult.required.length).toBeGreaterThan(3)
+    for (const name of contract.initializeResult.required) {
+      await expect(connect({ ...answer, [name]: undefined }), name).rejects.toThrow('kits.initialize without')
+      await expect(connect({ ...answer, [name]: 'no' }), name).rejects.toThrow('kits.initialize without')
+    }
+    for (const name of contract.kit.required) await expect(connect({ ...answer, kits: [kit, { ...kit, [name]: undefined }] }), name).rejects.toThrow('without a valid `kits`')
+  }, 15_000)
+
+  it('has saved nothing, and keeps the state it knows, when the answer is no document', async () => {
+    const { connection, say } = wire()
+    const state = { kitId: 'kit.test', documentId: '7', path: 'page.test', title: 'Page', format: 'test', readOnly: false, dirty: true, canUndo: true, canRedo: false, conflict: false, version: 3, summary: '', details: {} }
+    let id = 1
+    const next = <T>(request: Promise<T>, result: unknown) => {
+      say({ id: id++, result })
+      return request
+    }
+    const service = await next(KitsService.connect(connection, scratchDir()), { serviceVersion: 1, protocolVersion: 1, workspace: true, kits: [] })
+    await expect(next(service.open('page.test'), {})).rejects.toThrow('documents.open without a valid `kitId`: {}')
+    const file = await next(service.open('page.test'), state)
+    const saved: unknown[] = []
+    file.onSaved((event) => saved.push(event))
+    const { required } = contract.document
+    expect(required.length).toBeGreaterThan(12)
+    const wrong = [{}, null, [], ...required.flatMap((name) => [{ ...state, dirty: false, [name]: undefined }, { ...state, dirty: false, [name]: name === 'details' ? [] : name === 'version' ? -1 : ['no'] }])]
+    for (const answer of wrong) {
+      await expect(next(file.save(), answer), JSON.stringify(answer)).rejects.toThrow('kition-kits answered documents.save without a valid')
+      expect([file.state, saved]).toEqual([state, []])
+    }
+    for (const request of [() => file.saveAs('b.test'), () => file.reload(), () => file.refresh(), () => file.execute('page.clear')]) await expect(next(request(), {})).rejects.toThrow('without a valid')
+    expect([file.state, saved]).toEqual([state, []])
+    // A command that closed the document has no state of it to give.
+    expect(await next(file.execute('file.close'), { changed: false, result: { closed: true } })).toEqual({ closed: true })
+    await next(file.save(), { ...state, dirty: false })
+    expect([file.state.dirty, saved]).toEqual([false, [{ version: null, uri: 'page.test' }]])
+  })
+
+  it('settles its requests when the stream to the service closes or ends without an error', async () => {
+    for (const end of [(output: PassThrough) => void output.destroy(), (output: PassThrough) => void output.end()]) {
+      const { connection, toService, say } = wire()
+      const waiting = [connection.request('documents.save', {}, { timeoutMs: Infinity }), connection.request('documents.get', {}, { timeoutMs: Infinity })].map((request) => request.catch((error: Error) => error.message))
+      end(toService)
+      // Not one more is sent, from this moment on.
+      await expect(connection.request('kits.ping')).rejects.toThrow('kition-kits takes no more requests')
+      // An answer that was on its way still counts.
+      setTimeout(() => say({ id: 1, result: 'saved' }), 20)
+      expect(await Promise.all(waiting)).toEqual(['saved', 'kition-kits takes no more requests'])
+      await expect(connection.request('kits.ping')).rejects.toThrow('kition-kits takes no more requests')
+    }
+    const gone = new PassThrough()
+    gone.destroy()
+    await new Promise((done) => setTimeout(done, 0))
+    await expect(new KitProtocolConnection(new PassThrough(), gone).request('kits.ping', {}, { timeoutMs: Infinity })).rejects.toThrow('kition-kits takes no more requests')
   })
 })

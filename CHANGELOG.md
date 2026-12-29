@@ -31,7 +31,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   or did not keep the document's data. The page heard nothing of it.
 - `openHeadless` and `KitsService` no longer wait for ever: a service that does not answer in a minute of its start is
   stopped (`startTimeoutMs`), a request fails with `call_timeout` after ten minutes (`requestTimeoutMs`), and a line of
-  the service that is not its protocol fails the requests that wait, with the line. Such a line was passed over.
+  the service that is not its protocol fails the requests that wait, with the line. Such a line was passed over. An
+  answer without what the service's schema requires fails its request; `{}` counted as a save. A request over 64 MiB,
+  which the service does not read, is refused and not sent.
 - The build context of the container has the schema that Kition Base's crates are compiled with. The image did not build.
 - The kit index is published only after the very version it brings of a kit opened with the released `kition` and SDK. A
   version that `kition` cannot run was passed over for an older one, which passed in its place.

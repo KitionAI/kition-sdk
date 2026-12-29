@@ -40,7 +40,10 @@ when it does not; a request has ten minutes (`requestTimeoutMs`), more than the 
 fails with the reason `call_timeout` after that. Both are options of `openHeadless` and
 `KitsService.launch`, in milliseconds, and `Infinity` is no limit. A request that failed so may still have
 changed the document or its file: look before you send it again. When the service writes something that is
-not its protocol, every request that waits fails with the line it wrote.
+not its protocol, every request that waits fails with the line it wrote. An answer without what the
+[service's schema](hosts.md) requires fails its own request, and the document here keeps the state it
+had; a save that failed so may have written the file. A request larger than the service reads, 64 MiB,
+is refused and not sent.
 
 `openKitPackage` takes a kit's editor folder as `kition kit export note --out kition`
 ([cli.md](cli.md#kits-for-a-web-server-of-your-own)) writes it, with the fonts beside it:
