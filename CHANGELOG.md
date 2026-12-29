@@ -5,6 +5,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.2026122917
+
 - What the kits and the SDK share is a repository of its own, [Kition Base](https://github.com/KitionPkg/kition-base),
   with its own version: a change made for the kits no longer needs a version of the SDK. This repository has it as the submodule
   `base/`; clone with `--recurse-submodules`. `@kition/sdk` has the same subpaths as before, and a program that takes the

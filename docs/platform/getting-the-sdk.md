@@ -73,7 +73,7 @@ cp -R kits/resources public/kits/   # → public/kits/note-ui/ and public/kits/r
 
 ## 4. The kits
 
-The kits in SDK 0.2.2026122801 (its `sdk.json`), with the file types they open
+The kits in SDK 0.2.2026122917 (its `sdk.json`), with the file types they open
 (`formats` in each kit's `kit.json`) and what their editors and agents offer.
 A bundle's `manifest.json` names the version of each kit it holds.
 

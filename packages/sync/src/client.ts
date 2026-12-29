@@ -606,7 +606,7 @@ export class SyncClient {
     if (this.transport !== transport) throw disconnected()
     const result = await this.request<HelloResult>(
       'sync/hello',
-      () => ({ protocol: SYNC_PROTOCOL, token, client: this.options.client ?? { name: '@kition/sdk/sync', version: '0.2.2026122801' }, capabilities: this.options.capabilities ?? [] }),
+      () => ({ protocol: SYNC_PROTOCOL, token, client: this.options.client ?? { name: '@kition/sdk/sync', version: '0.2.2026122917' }, capabilities: this.options.capabilities ?? [] }),
       (value) => value as HelloResult,
     )
     if (this.transport !== transport) throw disconnected()
