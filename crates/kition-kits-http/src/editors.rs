@@ -17,10 +17,11 @@
 //! cache key: a store package is `Cache-Control: public, max-age=31536000, immutable` (a version
 //! is published once and never replaced), a development build `no-cache`; both carry an `ETag`
 //! (size and modification time) and answer `If-None-Match` with `304`. `GET` and `HEAD` only,
-//! with single byte ranges as `/kit-files/` serves them, and never compressed here (a proxy in
-//! front may). A path with an empty, `.`, `..` or hidden segment, a `\` or a NUL, or one a link
-//! leads out of the package folder, is answered as missing (`404`). An HTML page may be framed by
-//! its own origin only (`frame-ancestors 'self'`).
+//! with single byte ranges as `/kit-files/` serves them. An engine is up to 34 MB, and a third of
+//! that packed: a browser that reads gzip gets the files it makes smaller that way (`gzip.rs`), with
+//! an `ETag` of their own. A path with an empty, `.`, `..` or hidden segment, a `\` or a NUL, or one a
+//! link leads out of the package folder, is answered as missing (`404`). An HTML page may be framed
+//! by its own origin only (`frame-ancestors 'self'`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -190,33 +191,57 @@ async fn serve(State(store): State<Arc<dyn EditorStore>>, request: Request) -> R
     answer(&method, &headers, file, &path, &metadata, local)
 }
 
-/// A strong validator for a package file: its size and modification time.
-fn etag(metadata: &std::fs::Metadata) -> String {
+/// A strong validator for a package file: its size and modification time, and that it is sent
+/// packed, since those are other bytes.
+fn etag(metadata: &std::fs::Metadata, packed: bool) -> String {
     let modified = metadata.modified().ok().and_then(|at| at.duration_since(UNIX_EPOCH).ok()).map_or(0, |since| since.as_nanos());
-    format!("\"{:x}-{modified:x}\"", metadata.len())
+    format!("\"{:x}-{modified:x}{}\"", metadata.len(), if packed { "-gzip" } else { "" })
 }
 
 pub(crate) fn answer(method: &Method, request: &HeaderMap, file: std::fs::File, path: &Path, metadata: &std::fs::Metadata, local: bool) -> Response {
     let size = metadata.len();
-    let tag = etag(metadata);
-    let mut headers = HeaderMap::new();
     let mime = content_type(path);
+    let helps = crate::gzip::helps(mime, size);
+    // A range is of the file's own bytes.
+    let packed = helps && *method == Method::GET && !request.contains_key(header::RANGE) && crate::gzip::reads(request);
+    let mut tag = etag(metadata, packed);
+    let mut headers = HeaderMap::new();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(if local { "no-cache" } else { "public, max-age=31536000, immutable" }));
-    if let Ok(value) = HeaderValue::from_str(&tag) {
-        headers.insert(header::ETAG, value);
+    if helps {
+        headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
     }
+    if !packed {
+        headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    }
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(if local { "no-cache" } else { "public, max-age=31536000, immutable" }));
     if mime.starts_with("text/html") {
         headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("frame-ancestors 'self'"));
     }
-    let matches = request
-        .get(header::IF_NONE_MATCH)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|wanted| wanted.split(',').any(|candidate| candidate.trim() == tag || candidate.trim() == "*"));
+    let known = request.get(header::IF_NONE_MATCH).and_then(|value| value.to_str().ok()).and_then(|wanted| {
+        let other = etag(metadata, !packed);
+        wanted.split(',').map(str::trim).find_map(|candidate| match candidate {
+            "*" => Some(tag.clone()),
+            // The browser has the same file, sent the other way.
+            _ if candidate == tag || (helps && candidate == other) => Some(candidate.to_owned()),
+            _ => None,
+        })
+    });
+    let matches = known.is_some();
+    if let Some(known) = known {
+        tag = known;
+    }
+    if let Ok(value) = HeaderValue::from_str(&tag) {
+        headers.insert(header::ETAG, value);
+    }
     if matches {
         let mut response = StatusCode::NOT_MODIFIED.into_response();
+        response.headers_mut().extend(headers);
+        return response;
+    }
+    if packed {
+        headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        let mut response = (StatusCode::OK, crate::gzip::body(file)).into_response();
         response.headers_mut().extend(headers);
         return response;
     }

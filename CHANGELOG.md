@@ -5,6 +5,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- The gateway sends an editor's engine, scripts and fonts with gzip to a browser that reads it: 6 to 13 MB for an engine of
+  14 to 34 MB, so over 20 Mbit/s the first opening takes about half as long. A proxy in front has to pass `Accept-Encoding`,
+  `Content-Encoding` and `Vary` on; one that compressed the answers itself goes on working. The page about hosting the kits on a web
+  server of your own says how to compress them there.
+
 ## 0.2.2026122901
 
 - What the kits and the SDK share is a repository of its own, [Kition Base](https://github.com/KitionPkg/kition-base),

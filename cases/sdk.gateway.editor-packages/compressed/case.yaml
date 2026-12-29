@@ -1,0 +1,23 @@
+format: 1
+id: sdk.gateway.editor-packages/compressed
+feature: sdk.gateway.editor-packages
+intent: >-
+  kition gateway sends an editor's engine with gzip to a browser whose Accept-Encoding takes it
+  (Content-Encoding, Vary: accept-encoding, no Content-Length): less than half the bytes, which unpack to the
+  file's own; with an ETag of its own, so that If-None-Match answers 304 for either form; and sends the
+  file as it is to a browser that does not take gzip, for a range, and when gzip would not make it
+  smaller (a picture, a WOFF2 font, a file of a few KB).
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-kits-http/tests/page_routes.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits-http, test: page_routes, filter: an_engine_is_compressed_for_a_browser_that_reads_gzip }
+  - cargo-test: { package: kition-kits-http, test: page_routes, filter: what_gzip_does_not_help_goes_as_it_is }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-28"
+timeout_s: 300

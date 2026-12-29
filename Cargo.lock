@@ -1095,6 +1095,7 @@ name = "kition-kits-http"
 version = "0.2.2026122901"
 dependencies = [
  "axum",
+ "flate2",
  "http",
  "http-body-util",
  "httpdate",

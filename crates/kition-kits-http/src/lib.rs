@@ -34,6 +34,7 @@
 pub mod editors;
 pub mod fonts;
 pub mod gateway;
+mod gzip;
 pub mod kit_files;
 pub mod mcp;
 pub mod page;
