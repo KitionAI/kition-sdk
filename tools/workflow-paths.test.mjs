@@ -56,6 +56,14 @@ describe('the files the workflows name', () => {
     expect(Object.entries(scripts).flatMap(([name, run]) => missing(run).map((file) => `${name}: ${file}`))).toEqual([])
   })
 
+  it('the CI runs every browser check of the packages', () => {
+    const { scripts: packageScripts } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+    const run = scripts('ci.yml').flatMap(({ run }) => [...run.matchAll(/^pnpm (test:[\w:-]+)$/gm)]).flatMap(([, script]) => filesNamed(packageScripts[script]))
+    const checks = [...tracked].filter((file) => /^packages\/[^/]+\/browser\/[^/]+\.mjs$/.test(file))
+    expect(checks).not.toEqual([])
+    expect(checks.filter((file) => !run.includes(file))).toEqual([])
+  })
+
   it('finds the tools the release and the kit index run', () => {
     const all = (name) => scripts(name).flatMap(({ run }) => filesNamed(run))
     expect(all('kits-index.yml')).toEqual(expect.arrayContaining(['base/tools/kit-npm.mjs', 'tools/kits-index.mjs', 'tools/check-released-sdk.mjs', 'base/tools/kit-npm-package.mjs']))

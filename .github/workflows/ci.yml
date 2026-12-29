@@ -67,6 +67,37 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo check -p kition-kits-http --test grant_routes
       - run: cargo test -p kition-cli --no-fail-fast
+  # The editor of a kit in a browser, as the SDK carries it: what the viewer's settings show and stop,
+  # in Chromium and WebKit, and a plan of steps in the worker that @kition/sdk builds, with the engine
+  # of @kition/slide. (The sessions and the keys of the editor itself run in Kition Base's CI.)
+  editor-browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+      # Tessera's branch of the SDK's branch name (without a leading ci/) when it has one, for a
+      # change made in both; else main.
+      - name: Check out Kition Tessera beside the SDK
+        run: |
+          ref="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          for branch in "$ref" "${ref#ci/}" main; do
+            git ls-remote --exit-code --heads https://github.com/KitionAI/kition-tessera "$branch" > /dev/null && break
+          done
+          echo "Kition Tessera at $branch"
+          git clone --depth 1 --branch "$branch" https://github.com/KitionAI/kition-tessera "$GITHUB_WORKSPACE/../kition-tessera"
+          cd "$GITHUB_WORKSPACE/../kition-tessera" && pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      - run: pnpm test:embed:display
+      - run: pnpm --filter @kition/sdk build
+      - run: pnpm test:editor:plan
   # The viewer example in Chromium (examples/viewer-chat): the Doc, Sheet, Slide, PDF and Note kit
   # packages from npm, opened read-only, with the Mock AI (no model is called).
   viewer-browser:
