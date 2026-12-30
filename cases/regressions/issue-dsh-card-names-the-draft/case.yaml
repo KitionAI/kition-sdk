@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-dsh-card-names-the-draft
+feature: sdk.agent.dsh-plugin
+intent: >-
+  A card's Merge, Merge and overwrite and Discard name the version of the draft that the card compared, and
+  an overwrite the versions of the file and of its comments then, so that a draft the agent edited since is
+  refused, and so is an overwrite of a file or of comments that changed again. They wait for the comparison:
+  nothing is merged that could not be compared. Where the comments that are kept beside the file changed since
+  the draft began, the card offers no overwrite. A draft that cannot be compared is discarded by the version
+  listed.
+layer: gate
+source:
+  kind: issue
+  from: "a review of the open problems, 2026-12-30"
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/dsh-plugin-client.test.ts, -t, Merge and Discard on a card]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-30"
+timeout_s: 60

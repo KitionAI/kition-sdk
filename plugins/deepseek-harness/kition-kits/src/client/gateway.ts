@@ -52,16 +52,24 @@ export async function gatewayJson<T>(key: string, path: string, init: RequestIni
   return (envelope?.data ?? null) as T
 }
 
+/** What a Merge and a Discard answer: a draft that was kept says why in `warnings`. */
+export type Done = { draftKept?: boolean; discarded?: boolean; warnings?: string[] } | null
+
 const post = (key: string, path: string, body: unknown) =>
-  gatewayJson(key, path, {
+  gatewayJson<Done>(key, path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
 
-export type DraftListing = { path: string; state: 'open' | 'ready'; stale: boolean; updated?: number }
+export type DraftListing = { path: string; state: 'open' | 'ready'; stale: boolean; updated?: number; version?: string | null }
 export type Comparison = {
   stale: boolean
+  /** What changed since the draft began: the file, its comments (`data`). */
+  changed?: Array<'file' | 'data'>
+  /** The draft that was compared (`null`: its content does not read), and the file and its comments then. */
+  version?: string | null
+  versions?: { file: string | null; data: string | null }
   diff: { created?: unknown[]; changed?: unknown[]; moved?: unknown[]; deleted?: unknown[]; texts?: unknown[] } | null
   diffUnavailable?: string
   summary?: { base?: string; draft?: string }
@@ -69,10 +77,25 @@ export type Comparison = {
 }
 
 export const compare = (key: string, path: string) => gatewayJson<Comparison>(key, `api/v1/kits/drafts/compare?${new URLSearchParams({ path, previews: 'true' })}`)
-/** The person's Merge (with `overwrite`, over a file that changed since the draft began). */
-export const merge = (key: string, path: string, overwrite = false) => post(key, 'api/v1/kits/drafts/merge', { path, overwrite })
-/** The person's Discard. */
-export const discard = (key: string, path: string) => post(key, 'api/v1/kits/drafts/discard', { path })
+/**
+ * The person's Merge of the draft that `seen` compared (with `overwrite`, over a file that changed since the draft
+ * began, as it was compared). Another draft, file or comments by then: refused as `stale`.
+ */
+export const merge = (key: string, path: string, seen: Comparison, overwrite = false) =>
+  post(key, 'api/v1/kits/drafts/merge', { path, overwrite, version: seen.version, ...(overwrite ? { versions: seen.versions } : {}) })
+/** The person's Discard of the draft of this `version`: another one by then is refused as `stale`. */
+export const discard = (key: string, path: string, version: string) => post(key, 'api/v1/kits/drafts/discard', { path, version })
+
+/**
+ * What a card may do with a draft now: merge what was compared, over a changed file but not over changed comments
+ * (the review shows what a merge does to them), and discard the draft of the version that was compared, or, when the
+ * comparison failed, that is listed.
+ */
+export function comparedActions(seen: Comparison | 'failed' | null, listed?: DraftListing | null) {
+  const compared = seen !== null && seen !== 'failed' && Boolean(seen.version) && Boolean(seen.versions?.file)
+  const comments = seen !== null && seen !== 'failed' && Boolean(seen.changed?.includes('data'))
+  return { merge: compared, overwrite: compared && !comments, comments, discard: (seen === 'failed' ? listed?.version : seen?.version) || null }
+}
 
 /** Whether the workspace file is still there. */
 export async function exists(key: string, path: string) {

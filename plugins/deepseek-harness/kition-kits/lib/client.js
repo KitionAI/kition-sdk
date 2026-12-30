@@ -334,13 +334,36 @@ var compare = (key, path) => gatewayJson(key, `api/v1/kits/drafts/compare?${new 
 	path,
 	previews: "true"
 })}`);
-/** The person's Merge (with `overwrite`, over a file that changed since the draft began). */
-var merge = (key, path, overwrite = false) => post(key, "api/v1/kits/drafts/merge", {
+/**
+* The person's Merge of the draft that `seen` compared (with `overwrite`, over a file that changed since the draft
+* began, as it was compared). Another draft, file or comments by then: refused as `stale`.
+*/
+var merge = (key, path, seen, overwrite = false) => post(key, "api/v1/kits/drafts/merge", {
 	path,
-	overwrite
+	overwrite,
+	version: seen.version,
+	...overwrite ? { versions: seen.versions } : {}
 });
-/** The person's Discard. */
-var discard = (key, path) => post(key, "api/v1/kits/drafts/discard", { path });
+/** The person's Discard of the draft of this `version`: another one by then is refused as `stale`. */
+var discard = (key, path, version) => post(key, "api/v1/kits/drafts/discard", {
+	path,
+	version
+});
+/**
+* What a card may do with a draft now: merge what was compared, over a changed file but not over changed comments
+* (the review shows what a merge does to them), and discard the draft of the version that was compared, or, when the
+* comparison failed, that is listed.
+*/
+function comparedActions(seen, listed) {
+	const compared = seen !== null && seen !== "failed" && Boolean(seen.version) && Boolean(seen.versions?.file);
+	const comments = seen !== null && seen !== "failed" && Boolean(seen.changed?.includes("data"));
+	return {
+		merge: compared,
+		overwrite: compared && !comments,
+		comments,
+		discard: (seen === "failed" ? listed?.version : seen?.version) || null
+	};
+}
 /** Whether the workspace file is still there. */
 async function exists(key, path) {
 	const response = await fetch(route(`kition/w/${key}/kit-files/${path.split("/").map(encodeURIComponent).join("/")}`), {
@@ -530,6 +553,12 @@ var en = {
 	confirmDiscard: "Discard the agent’s draft of {name}? The file stays as it is.",
 	changes: "{created} created, {changed} changed, {deleted} deleted",
 	failedAction: "Kition could not do that: {message}",
+	changedMeanwhile: "Nothing was done: the draft or the file changed after this card showed it. Look at the changes again.",
+	notCompared: "The draft could not be compared with the file: {message}",
+	draftUnread: "its content does not read now.",
+	fileUnread: "the file does not read now.",
+	commentsChanged: "The file’s comments changed too since the draft began, and a merge puts the draft’s in their place. Look at the file first, then decide in Review.",
+	mergedDraftKept: "The draft was merged, and it is kept: {message}",
 	liveWatching: "Live: the agent edits this file",
 	liveOpenEditor: "Open in editor",
 	settingsTitle: "Kition",
@@ -586,6 +615,12 @@ var zh = {
 	confirmDiscard: "丢弃 Agent 对 {name} 的草稿吗？文件保持不变。",
 	changes: "新增 {created}，修改 {changed}，删除 {deleted}",
 	failedAction: "Kition 没能完成：{message}",
+	changedMeanwhile: "没有执行：这张卡片显示以后，草稿或文件又变了。请再看一遍改动。",
+	notCompared: "无法把草稿和文件作比较：{message}",
+	draftUnread: "现在读不出草稿的内容。",
+	fileUnread: "现在读不出原来的文件。",
+	commentsChanged: "起草之后，文件的批注也变了，合入会换成草稿里的批注。请先看过文件里的批注，再到审阅里决定。",
+	mergedDraftKept: "草稿已合入，但草稿还留着：{message}",
 	liveWatching: "实时：Agent 正在编辑这个文件",
 	liveOpenEditor: "在编辑器中打开",
 	settingsTitle: "Kition",
@@ -1668,7 +1703,8 @@ function FileCard(props) {
 	const [busy, setBusy] = react.useState(false);
 	const [problem, setProblem] = react.useState(null);
 	const [fileThere, setFileThere] = react.useState(void 0);
-	const [comparison, setComparison] = react.useState(null);
+	const [compared, setCompared] = react.useState(null);
+	const [asked, askAgain] = react.useState(0);
 	react.useEffect(() => {
 		let current = true;
 		workspaceOf(sessionId, file.path).then((answer) => current && setWorkspace(answer));
@@ -1686,13 +1722,19 @@ function FileCard(props) {
 	react.useSyncExternalStore(subscribePages, () => pages.size);
 	const drafted = file.operations.some((operation) => operation.writes && operation.draft && operation.phase === "done");
 	if (drafted) noteDraftingTurn(sessionId, file.path, turn, draftedAt(file));
-	const listedKey = listed ? `${listed.state}:${listed.stale}:${listed.updated ?? ""}` : String(listed);
+	const listedKey = listed ? `${listed.state}:${listed.stale}:${listed.updated ?? ""}:${listed.version ?? ""}:${asked}` : String(listed);
 	react.useEffect(() => {
 		if (!key) return;
 		let current = true;
 		exists(key, file.path).then((there) => current && setFileThere(there));
-		if (listed && drafted) compare(key, file.path).then((answer) => current && setComparison(answer), () => current && setComparison(null));
-		else setComparison(null);
+		if (listed && drafted) {
+			const settle = (answer, failure) => current && setCompared({
+				of: listedKey,
+				answer,
+				failure
+			});
+			compare(key, file.path).then((answer) => settle(answer), (error) => settle(null, error.message));
+		} else setCompared(null);
 		return () => {
 			current = false;
 		};
@@ -1721,15 +1763,22 @@ function FileCard(props) {
 		setBusy(true);
 		setProblem(null);
 		try {
-			await run();
+			const done = await run();
+			if (done?.draftKept || done?.discarded === false) setProblem(env.t(done.draftKept ? "mergedDraftKept" : "failedAction", { message: (done.warnings ?? []).join(" ") }));
 		} catch (error) {
-			setProblem(env.t("failedAction", { message: error.message }));
+			const changed = error instanceof GatewayError && error.reason === "stale";
+			if (changed) askAgain((n) => n + 1);
+			setProblem(changed ? env.t("changedMeanwhile") : env.t("failedAction", { message: error.message }));
 		} finally {
 			setBusy(false);
 			watch?.refresh();
 		}
 	};
 	const actions = workspace.phase === "failed" ? [] : cardActions(state);
+	const comparison = compared?.answer ?? null;
+	const seen = compared?.of === listedKey ? compared.answer ?? "failed" : null;
+	const can = comparedActions(seen, listed);
+	const unread = compared?.failure ?? (seen && !can.merge ? env.t(can.discard ? "fileUnread" : "draftUnread") : null);
 	const counts = comparison?.diff ? {
 		created: String(comparison.diff.created?.length ?? 0),
 		changed: String(comparison.diff.changed?.length ?? 0),
@@ -1797,7 +1846,19 @@ function FileCard(props) {
 	}, env.t("changes", counts)) : comparison?.diffUnavailable ? h("div", { style: {
 		fontSize: "12px",
 		opacity: .75
-	} }, comparison.diffUnavailable) : null, problem ? h("div", {
+	} }, comparison.diffUnavailable) : null, unread ? h("div", {
+		"data-kition-card-not-compared": "",
+		style: {
+			fontSize: "12px",
+			opacity: .75
+		}
+	}, env.t("notCompared", { message: unread }), " ", button(env.t("retry"), "compare", () => askAgain((n) => n + 1), false)) : null, can.comments ? h("div", {
+		"data-kition-card-comments": "",
+		style: {
+			fontSize: "12px",
+			opacity: .75
+		}
+	}, env.t("commentsChanged")) : null, problem ? h("div", {
 		role: "alert",
 		style: {
 			fontSize: "12px",
@@ -1811,8 +1872,8 @@ function FileCard(props) {
 		switch (action) {
 			case "open": return button(env.t("actionOpen"), action, () => props.open(file.path), false);
 			case "review": return button(env.t("actionReview"), action, () => reviewInSidebar(sessionId, file.path), false);
-			case "merge": return button(env.t("actionMerge"), action, act(() => merge(key, file.path, false)), busy, true);
-			case "overwrite": return button(env.t("actionOverwrite"), action, act(() => merge(key, file.path, true)), busy, true);
+			case "merge": return button(env.t("actionMerge"), action, act(() => merge(key, file.path, comparison, false)), busy || !can.merge, true);
+			case "overwrite": return button(env.t("actionOverwrite"), action, act(() => merge(key, file.path, comparison, true)), busy || !can.overwrite, true);
 			case "discard": return button(env.t("actionDiscard"), action, () => {
 				ask(env.t("confirmDiscard", { name: baseName(file.path) }), [{
 					id: "discard",
@@ -1822,9 +1883,9 @@ function FileCard(props) {
 					id: "keep",
 					label: env.t("keepDraft")
 				}]).then((choice) => {
-					if (choice === "discard") act(() => discard(key, file.path))();
+					if (choice === "discard") act(() => discard(key, file.path, can.discard))();
 				});
-			}, busy);
+			}, busy || !can.discard);
 		}
 	})) : null));
 }

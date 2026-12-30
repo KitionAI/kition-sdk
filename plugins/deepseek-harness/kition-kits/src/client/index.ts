@@ -22,7 +22,7 @@
 import * as React from 'react'
 import { baseName, extensionOf, parseFileAddress } from './address'
 import { makeFrame, PageFrame, type Language, type PageState, type Scheme } from './frame'
-import { compare, discard, draftingTurnOf, draftingVersionNow, draftsOf, exists, merge, noteDraftingTurn, openFile, route, subscribeDraftingTurns, type Comparison, type Opened } from './gateway'
+import { compare, comparedActions, discard, draftingTurnOf, draftingVersionNow, draftsOf, exists, GatewayError, merge, noteDraftingTurn, openFile, route, subscribeDraftingTurns, type Comparison, type Done, type Opened } from './gateway'
 import { en, fill, NAMESPACE, zh, type Key } from './i18n'
 import { kitName, KIT_EXTENSIONS, KIT_FORMATS, PREVIEW_EXTENSIONS, TAB_EXTENSIONS } from './kits'
 import { cardActions, cardState, draftedAt, hasLiveContent, kitTurnDefinition, type CardState, type KitTurnData, type KitTurnFile } from './turn'
@@ -482,7 +482,9 @@ function FileCard(props: { sessionId: string; turn: number; file: KitTurnFile; o
   const [busy, setBusy] = React.useState(false)
   const [problem, setProblem] = React.useState<string | null>(null)
   const [fileThere, setFileThere] = React.useState<boolean | undefined>(undefined)
-  const [comparison, setComparison] = React.useState<Comparison | null>(null)
+  // The comparison and the listing it was asked for: the person merges and discards what it showed.
+  const [compared, setCompared] = React.useState<{ of: string; answer: Comparison | null; failure?: string } | null>(null)
+  const [asked, askAgain] = React.useState(0)
   React.useEffect(() => {
     let current = true
     void workspaceOf(sessionId, file.path).then((answer) => current && setWorkspace(answer))
@@ -498,13 +500,15 @@ function FileCard(props: { sessionId: string; turn: number; file: KitTurnFile; o
   const drafted = file.operations.some((operation) => operation.writes && operation.draft && operation.phase === 'done')
   if (drafted) noteDraftingTurn(sessionId, file.path, turn, draftedAt(file))
   // The file's existence and the draft's comparison, asked again as the draft changes.
-  const listedKey = listed ? `${listed.state}:${listed.stale}:${listed.updated ?? ''}` : String(listed)
+  const listedKey = listed ? `${listed.state}:${listed.stale}:${listed.updated ?? ''}:${listed.version ?? ''}:${asked}` : String(listed)
   React.useEffect(() => {
     if (!key) return
     let current = true
     void exists(key, file.path).then((there) => current && setFileThere(there))
-    if (listed && drafted) void compare(key, file.path).then((answer) => current && setComparison(answer), () => current && setComparison(null))
-    else setComparison(null)
+    if (listed && drafted) {
+      const settle = (answer: Comparison | null, failure?: string) => current && setCompared({ of: listedKey, answer, failure })
+      void compare(key, file.path).then((answer) => settle(answer), (error: Error) => settle(null, error.message))
+    } else setCompared(null)
     return () => {
       current = false
     }
@@ -522,20 +526,28 @@ function FileCard(props: { sessionId: string; turn: number; file: KitTurnFile; o
     shown = workspace.error === 'kition-missing' || workspace.error === 'kition-invalid' ? 'kition-missing' : 'gateway-down'
     words = env.t(shown === 'kition-missing' ? 'stateKitionMissing' : 'stateGatewayDown')
   }
-  const act = (run: () => Promise<unknown>) => async () => {
+  const act = (run: () => Promise<Done>) => async () => {
     if (!key) return
     setBusy(true)
     setProblem(null)
     try {
-      await run()
+      const done = await run()
+      // The file has the draft, or keeps its content; the draft is still there, and the answer says why.
+      if (done?.draftKept || done?.discarded === false) setProblem(env.t(done.draftKept ? 'mergedDraftKept' : 'failedAction', { message: (done.warnings ?? []).join(' ') }))
     } catch (error) {
-      setProblem(env.t('failedAction', { message: (error as Error).message }))
+      const changed = error instanceof GatewayError && error.reason === 'stale'
+      if (changed) askAgain((n) => n + 1)
+      setProblem(changed ? env.t('changedMeanwhile') : env.t('failedAction', { message: (error as Error).message }))
     } finally {
       setBusy(false)
       void watch?.refresh()
     }
   }
   const actions = workspace.phase === 'failed' ? [] : cardActions(state)
+  const comparison = compared?.answer ?? null
+  const seen = compared?.of === listedKey ? (compared.answer ?? 'failed') : null
+  const can = comparedActions(seen, listed)
+  const unread = compared?.failure ?? (seen && !can.merge ? env.t(can.discard ? 'fileUnread' : 'draftUnread') : null)
   const counts = comparison?.diff ? { created: String(comparison.diff.created?.length ?? 0), changed: String(comparison.diff.changed?.length ?? 0), deleted: String(comparison.diff.deleted?.length ?? 0) } : null
   const picture = comparison?.previews?.draft
   return h(
@@ -557,6 +569,8 @@ function FileCard(props: { sessionId: string; turn: number; file: KitTurnFile; o
         h('span', { 'data-kition-card-state': shown, style: { fontSize: '12px', opacity: 0.85 } }, words),
       ),
       counts ? h('div', { 'data-kition-card-changes': '', style: { fontSize: '12px', opacity: 0.75 } }, env.t('changes', counts)) : comparison?.diffUnavailable ? h('div', { style: { fontSize: '12px', opacity: 0.75 } }, comparison.diffUnavailable) : null,
+      unread ? h('div', { 'data-kition-card-not-compared': '', style: { fontSize: '12px', opacity: 0.75 } }, env.t('notCompared', { message: unread }), ' ', button(env.t('retry'), 'compare', () => askAgain((n) => n + 1), false)) : null,
+      can.comments ? h('div', { 'data-kition-card-comments': '', style: { fontSize: '12px', opacity: 0.75 } }, env.t('commentsChanged')) : null,
       problem ? h('div', { role: 'alert', style: { fontSize: '12px', color: '#c0392b' } }, problem) : null,
       workspace.phase === 'failed' ? h('div', null, button(env.t('retry'), 'retry', () => setAttempt((n) => n + 1), false)) : null,
       actions.length
@@ -570,18 +584,19 @@ function FileCard(props: { sessionId: string; turn: number; file: KitTurnFile; o
                 case 'review':
                   return button(env.t('actionReview'), action, () => reviewInSidebar(sessionId, file.path), false)
                 case 'merge':
-                  return button(env.t('actionMerge'), action, act(() => merge(key!, file.path, false)), busy, true)
+                  return button(env.t('actionMerge'), action, act(() => merge(key!, file.path, comparison!, false)), busy || !can.merge, true)
                 case 'overwrite':
-                  return button(env.t('actionOverwrite'), action, act(() => merge(key!, file.path, true)), busy, true)
+                  return button(env.t('actionOverwrite'), action, act(() => merge(key!, file.path, comparison!, true)), busy || !can.overwrite, true)
                 case 'discard':
+                  // The draft that was shown as the person was asked, also when it changes before the answer.
                   return button(env.t('actionDiscard'), action, () => {
                     void ask(env.t('confirmDiscard', { name: baseName(file.path) }), [
                       { id: 'discard', label: env.t('actionDiscard'), danger: true },
                       { id: 'keep', label: env.t('keepDraft') },
                     ]).then((choice) => {
-                      if (choice === 'discard') void act(() => discard(key!, file.path))()
+                      if (choice === 'discard') void act(() => discard(key!, file.path, can.discard!))()
                     })
-                  }, busy)
+                  }, busy || !can.discard)
               }
             }),
           )

@@ -317,6 +317,7 @@ features:
       - regressions/issue-dsh-session-workspace
       - regressions/issue-dsh-tools-ready
       - regressions/issue-dsh-registry-leak
+      - regressions/issue-dsh-card-names-the-draft
     since: "2026-11-19"
   - id: sdk.agent.object-model
     title: The object-model tools say how each field is written and refuse what a batch cannot set

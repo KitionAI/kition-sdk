@@ -12,6 +12,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `workspaceDrafts` (`@kition/sdk/script/node`): `merge` and `discard` take the `version` that `list` or `compare` answered,
   and are refused as `stale` when the draft has another one as it is checked. A draft whose content does not read has none
   (`null`), and naming that is refused.
+- On a card of the plugin that frames `kition gateway`'s page in another program, Merge, Merge and overwrite and Discard
+  wait for the comparison and name the version of the draft that it was of. They are refused, and the changes are shown
+  again, when the agent edited the draft since, or when the file changed again. Where the comments that are kept beside
+  the file changed too, the card says that a merge replaces them, offers no overwrite, and leaves it to the review.
+  The card says when a draft was merged and is kept, and why a draft could not be compared, and offers to try again.
 
 ## 0.2.2026123007
 

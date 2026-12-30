@@ -1,7 +1,7 @@
 // The kition-kits DeepSeek Harness plugin's browser module, its pure parts: the turn projection
 // (which kit files an agent's turn touched, and how, from the session's tool events) and the review
 // card's state and actions. The rest runs in a real DeepSeek Harness (the plugin's test/web.e2e.ts).
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { actionOf, cardActions, cardState, kitTurnDefinition, type KitTurnFile, type KitTurnState } from '../plugins/deepseek-harness/kition-kits/src/client/turn'
 
@@ -149,5 +149,49 @@ describe('a turn’s drafts and the live window', async () => {
     expect(hasLiveContent(file(op('create'), op('run', 'failed')))).toBe(false)
     expect(hasLiveContent(file(op('create'), op('run', 'pending')))).toBe(true)
     expect(hasLiveContent(file(op('batch')))).toBe(true)
+  })
+})
+
+describe('the person’s Merge and Discard on a card', async () => {
+  const { comparedActions, discard, merge } = await import('../plugins/deepseek-harness/kition-kits/src/client/gateway')
+  const seen = { stale: true, diff: null, version: 'v1', versions: { file: 'f1', data: 'none' } }
+
+  it('name the draft that the card compared, and an overwrite the file and the comments as they were then', async () => {
+    const sent: unknown[] = []
+    vi.stubGlobal('document', { baseURI: 'http://localhost:1/' })
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      sent.push([new URL(url).pathname, JSON.parse(String(init.body))])
+      return new Response(JSON.stringify({ data: {} }))
+    })
+    try {
+      await merge('k', 'a.md', seen)
+      await merge('k', 'a.md', seen, true)
+      await discard('k', 'a.md', 'v1')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(sent).toEqual([
+      ['/kition/w/k/api/v1/kits/drafts/merge', { path: 'a.md', overwrite: false, version: 'v1' }],
+      ['/kition/w/k/api/v1/kits/drafts/merge', { path: 'a.md', overwrite: true, version: 'v1', versions: { file: 'f1', data: 'none' } }],
+      ['/kition/w/k/api/v1/kits/drafts/discard', { path: 'a.md', version: 'v1' }],
+    ])
+  })
+
+  it('wait for the comparison, and touch nothing that has no version', () => {
+    const listed = { path: 'a.md', state: 'open', stale: true, version: 'v2' } as const
+    const none = { merge: false, overwrite: false, comments: false, discard: null }
+    expect(comparedActions(null, listed)).toEqual(none)
+    expect(comparedActions('failed', listed)).toEqual({ ...none, discard: 'v2' })
+    expect(comparedActions('failed', { ...listed, version: null })).toEqual(none)
+    expect(comparedActions({ ...seen, version: null }, listed)).toEqual(none)
+    expect(comparedActions({ ...seen, versions: { file: null, data: 'none' } }, listed)).toEqual({ ...none, discard: 'v1' })
+    expect(comparedActions(seen, listed)).toEqual({ merge: true, overwrite: true, comments: false, discard: 'v1' })
+  })
+
+  it('leave a merge over changed comments to the review', () => {
+    for (const changed of [['data'], ['file', 'data']] as const) {
+      expect(comparedActions({ ...seen, changed: [...changed] })).toEqual({ merge: true, overwrite: false, comments: true, discard: 'v1' })
+    }
+    expect(comparedActions({ ...seen, changed: ['file'] })).toMatchObject({ overwrite: true, comments: false })
   })
 })
