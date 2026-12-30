@@ -3,7 +3,7 @@
  * protocol (kition-sdk docs/sdk/gateway-page.md): it tells the page the theme and the language,
  * and hears its state (title, dirty mark, draft), its shortcuts and its requests to close.
  */
-import { GATEWAY_PAGE_PROTOCOL, isGatewayPageMessage, type GatewayPageCommand, type GatewayPageDraft, type GatewayPageKey, type GatewayPageMessage } from '@kition/gateway-page'
+import { GATEWAY_PAGE_PROTOCOL, isCloseKey, isGatewayPageMessage, type GatewayPageCommand, type GatewayPageDraft, type GatewayPageKey, type GatewayPageMessage } from '@kition/gateway-page'
 
 export type Scheme = 'light' | 'dark'
 export type Language = 'en' | 'zh'
@@ -94,7 +94,7 @@ export class PageFrame {
         break
       case 'shortcut':
         // Cmd+W comes as request-close as well, which asks first when there are unsaved edits.
-        if (!(message.key.code === 'KeyW' && (message.key.meta || message.key.ctrl))) this.events.shortcut?.(message.key)
+        if (!isCloseKey(message.key)) this.events.shortcut?.(message.key)
         return
       case 'request-close':
         this.events.requestClose?.(message.dirty)

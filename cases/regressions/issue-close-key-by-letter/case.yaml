@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-close-key-by-letter
+feature: sdk.gateway.page
+intent: >-
+  The key that closes a file in the gateway's page is Cmd+W (Ctrl+W) by the letter the keyboard types:
+  on a French keyboard the W sends what a US keyboard's does, the key and the request to close. Of the
+  keys that the editor leaves to its host, the Z, where a US keyboard has W, and W with a second
+  modifier key (Shift, Option, or Cmd and Ctrl together) on every keyboard send the key alone. The
+  plugin that frames the page in another program tells the key the same way.
+layer: gate
+dimension: platform
+source: { kind: probe, from: a French keyboard's events, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/gateway-page/test/editor.test.ts, tools/dsh-plugin-frame.test.ts, -t, issue-close-key-by-letter] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

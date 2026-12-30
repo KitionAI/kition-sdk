@@ -74,6 +74,50 @@ function extensionOf(path) {
 	const dot = name.lastIndexOf(".");
 	return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
+Object.freeze([
+	"#ce4054",
+	"#278457",
+	"#506ada",
+	"#b75616",
+	"#9660c6",
+	"#008395",
+	"#aa637e",
+	"#7c812b",
+	"#ba476f",
+	"#4276a8",
+	"#93703e",
+	"#6671ab",
+	"#338c34",
+	"#ba4e99",
+	"#2c8480",
+	"#ac6812",
+	"#8261b4",
+	"#d1512c",
+	"#657a67",
+	"#5c7c9b"
+]);
+// base/packages/kit-ui-protocol/src/index.ts
+/**
+* The letter `event` types, lower case, or null for a key that is no letter. The layout decides: on a
+* French keyboard Z is where a US one has W, and the comma where it has M. A key that types neither a
+* Latin letter nor, without Option, an ASCII sign (Cyrillic, an input method, Option on a Mac) is the
+* letter of its place on a US keyboard (`code`).
+*/
+function typedLetter({ key, code, altKey }) {
+	if (/^[A-Za-z]$/.test(key)) return key.toLowerCase();
+	if (!altKey && /^[!-~]$/.test(key)) return null;
+	return /^Key([A-Z])$/.exec(code ?? "")?.[1].toLowerCase() ?? null;
+}
+/**
+* Whether `key` is the one that closes the file: Cmd+W (Ctrl+W), by the letter the layout types (`typedLetter`).
+* With Shift, Option (Alt), or Cmd and Ctrl together it is another key, the host's to act on.
+*/
+function isCloseKey(key) {
+	return !!key.meta !== !!key.ctrl && !key.shift && !key.alt && typedLetter({
+		key: key.key,
+		code: key.code
+	}) === "w";
+}
 /** Whether `data` is a message of this protocol (either way). */
 function isGatewayPageMessage(data) {
 	return typeof data === "object" && data !== null && data.kitionGatewayPage === 1 && typeof data.type === "string";
@@ -165,7 +209,7 @@ var PageFrame = class {
 				this.events.reviewed?.(message.outcome);
 				break;
 			case "shortcut":
-				if (!(message.key.code === "KeyW" && (message.key.meta || message.key.ctrl))) this.events.shortcut?.(message.key);
+				if (!isCloseKey(message.key)) this.events.shortcut?.(message.key);
 				return;
 			case "request-close":
 				this.events.requestClose?.(message.dirty);

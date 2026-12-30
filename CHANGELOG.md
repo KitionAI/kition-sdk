@@ -5,6 +5,11 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- In `kition gateway`'s page, and in the plugin that frames it in another program, the key that closes a file is Cmd+W
+  (Ctrl+W) by the letter the keyboard types: on a French keyboard W closes as on a US one. Of the keys that the editor
+  leaves to its host, the Z that a French keyboard has where a US one has W, and W with a second modifier key (Cmd+Shift+W,
+  Cmd+Ctrl+W), close no file.
+
 ## 0.2.2026123007
 
 - `<prefix>_inspect` with `preview: true` draws the page its `target` names in a kit that keeps no current page, a PDF for

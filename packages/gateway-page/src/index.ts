@@ -9,6 +9,7 @@
  * framed; it takes messages only from `window.parent` and only from its own origin (a same-origin
  * proxy puts both on one origin). Standalone, it posts nothing and works alone.
  */
+import { typedLetter } from '@kition/kit-ui-protocol'
 
 /** The protocol's version, the value of every message's `kitionGatewayPage`. */
 export const GATEWAY_PAGE_PROTOCOL = 1
@@ -27,6 +28,14 @@ export type GatewayPageStatus = 'opening' | 'downloading' | 'open' | 'missing' |
 
 /** A key pressed in the kit that the kit leaves to its host (Kit UI protocol `host/shortcut`). */
 export type GatewayPageKey = { key: string; code: string; meta?: boolean; ctrl?: boolean; shift?: boolean; alt?: boolean }
+
+/**
+ * Whether `key` is the one that closes the file: Cmd+W (Ctrl+W), by the letter the layout types (`typedLetter`).
+ * With Shift, Option (Alt), or Cmd and Ctrl together it is another key, the host's to act on.
+ */
+export function isCloseKey(key: GatewayPageKey) {
+  return !!key.meta !== !!key.ctrl && !key.shift && !key.alt && typedLetter({ key: key.key, code: key.code }) === 'w'
+}
 
 /** The agent's headless draft of the open file, as the review lists it; `null`: none. */
 export type GatewayPageDraft = { state: 'open' | 'ready'; stale: boolean; updated: number | null } | null

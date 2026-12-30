@@ -10,7 +10,7 @@
  */
 import { mountKit, type KitConnection, type KitFilesManifest } from '@kition/kit-host'
 import { DATA_CONFLICT_CAPABILITY } from '@kition/kit-ui-protocol'
-import type { GatewayPageDraft, GatewayPageStatus } from '../index'
+import { isCloseKey, type GatewayPageDraft, type GatewayPageStatus } from '../index'
 import { Bridge } from './bridge'
 import { filesOption } from './files'
 import { GatewayError, type Gateway } from './gateway'
@@ -229,7 +229,7 @@ export class EditorView {
           },
           shortcut: (key) => {
             post({ type: 'shortcut', key })
-            if (key.code === 'KeyW' && (key.meta || key.ctrl)) post({ type: 'request-close', path: this.path, dirty: this.dirty })
+            if (isCloseKey(key)) post({ type: 'request-close', path: this.path, dirty: this.dirty })
           },
         },
       })
