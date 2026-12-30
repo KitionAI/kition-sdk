@@ -4,7 +4,9 @@
 // embed that were published earlier (docs/sdk/distribution.md, "The kit index"). For each kit the index
 // names, the published packages, installed in a folder of their own:
 //
-// - `kition kit install` installs its newest version for this platform from the index;
+// - `kition kit install <kit>@<version>` installs its newest version, and `kition kit export` writes that
+//   version's editor. A version that this `kition` does not take, as one of another protocol or without a
+//   build for this platform, fails the kit: without the version, `kition` would take an older one;
 // - `kition mcp` creates a document with the kit (`<kit>_create`) and reads it (`<kit>_inspect`);
 // - `@kition/sdk/embed` opens that document in the kit's editor (`kition kit export`) in Chromium, the
 //   editor gets ready, an agent reads the document through `agentPort`, and the page throws nothing.
@@ -46,8 +48,22 @@ const at = (...parts) => path.join(work, ...parts)
 for (const dir of ['home', 'workspace', 'www']) fs.mkdirSync(at(dir))
 fs.writeFileSync(at('package.json'), '{ "name": "released-sdk", "private": true }\n')
 const env = { ...process.env, KITION_HOME: at('home') }
-const run = (command, args) => execFileSync(command, args, { cwd: work, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 28 })
+const run = (command, args, errors = 'inherit') => execFileSync(command, args, { cwd: work, env, encoding: 'utf8', stdio: ['ignore', 'pipe', errors], maxBuffer: 1 << 28 })
 const kition = at('node_modules/.bin/kition')
+/** A `kition kit` command over the index; throws the last thing it said when it fails. */
+function kitCommand(...args) {
+  try {
+    return run(kition, ['kit', ...args, '--index', index], 'pipe')
+  } catch (error) {
+    throw new Error(error.stderr?.trim().split('\n').at(-1) || error.message)
+  }
+}
+/** The `kit.json` at `file`, when it is the kit's at `version`; throws what it is otherwise. */
+function manifestOf(file, name, version) {
+  const manifest = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
+  if (manifest?.id !== listed[name].id || manifest.version !== version) throw new Error(`${path.relative(work, file)} is ${manifest ? `${manifest.id} ${manifest.version}` : 'not there'}, and ${name} ${version} was to be opened`)
+  return manifest
+}
 const failures = new Map()
 const fail = (kit, what) => failures.set(kit, [...(failures.get(kit) ?? []), what])
 const within = (promise, seconds, what) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${what}: no answer in ${seconds} s`)), seconds * 1000).unref())])
@@ -102,14 +118,23 @@ try {
   run('npm', ['install', '--no-audit', '--no-fund', '--no-package-lock', `@kition/cli@${version}`, `@kition/sdk@${version}`, `playwright@${devDependencies['@playwright/test']}`])
   run(at('node_modules/.bin/playwright'), ['install', ...(process.env.CI && process.platform === 'linux' ? ['--with-deps'] : []), 'chromium'])
   console.log(`${run(kition, ['--version']).trim()}, @kition/sdk ${JSON.parse(fs.readFileSync(at('node_modules/@kition/sdk/package.json'), 'utf8')).version}`)
-  run(kition, ['kit', 'install', ...kits, '--index', index])
-  run(kition, ['kit', 'export', ...kits, '--out', at('www'), '--index', index])
-  const manifests = new Map(kits.map((kit) => [kit, JSON.parse(fs.readFileSync(at('www', `${kit}-ui`, 'kit.json'), 'utf8'))]))
+  // The kits that are there in the very version the index brings, by their editor's kit.json.
+  const manifests = new Map()
+  for (const name of kits) {
+    const version = newest(name)
+    try {
+      kitCommand('install', `${name}@${version}`)
+      manifestOf(at('home/kits', name, version, 'kit.json'), name, version)
+      kitCommand('export', `${name}@${version}`, '--out', at('www'))
+      manifests.set(name, manifestOf(at('www', `${name}-ui`, 'kit.json'), name, version))
+    } catch (error) { fail(name, error.message) }
+  }
+  const taken = [...manifests.keys()]
   const fileOf = (kit) => `New ${kit}.${manifests.get(kit).creates[0].extension}`
 
   const mcp = agent()
-  await mcp.start()
-  for (const kit of kits) {
+  if (taken.length) await mcp.start()
+  for (const kit of taken) {
     try {
       await mcp.call(`${kit}_create`, { path: fileOf(kit) })
       await mcp.call(`${kit}_inspect`, { path: fileOf(kit), preview: false })
@@ -121,7 +146,7 @@ try {
   const origin = `http://127.0.0.1:${server.address().port}`
   const { chromium } = createRequire(at('package.json'))('playwright')
   const browser = await chromium.launch()
-  for (const kit of kits.filter((kit) => fs.existsSync(at('workspace', fileOf(kit))))) {
+  for (const kit of taken.filter((kit) => fs.existsSync(at('workspace', fileOf(kit))))) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     const thrown = []
     page.on('pageerror', (error) => thrown.push(error.message))
@@ -144,7 +169,7 @@ try {
     await page.close()
   }
   await browser.close()
-  for (const kit of kits) console.log(`${failures.has(kit) ? 'FAIL' : 'PASS'} ${kit} ${manifests.get(kit).version}${failures.has(kit) ? `\n  ${failures.get(kit).join('\n  ')}` : ''}`)
+  for (const kit of kits) console.log(`${failures.has(kit) ? 'FAIL' : 'PASS'} ${kit} ${newest(kit)}${failures.has(kit) ? `\n  ${failures.get(kit).join('\n  ')}` : ''}`)
 } finally {
   server.close()
   fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 })

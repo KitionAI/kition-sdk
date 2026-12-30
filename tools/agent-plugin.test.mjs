@@ -8,11 +8,22 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+import { PUBLISHED_KITS } from '../base/tools/published-kits.mjs'
 import { KITS, TARGETS, skill } from './agent-plugin-skills.mjs'
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const plugin = path.join(root, 'plugins/claude-code/kition-kits')
 const frontmatter = (text) => Object.fromEntries([...text.matchAll(/^([a-z-]+): (.*)$/gm)].map(([, key, value]) => [key, value]))
+
+it('the SDK\'s skill for every kit offers the published kits, and only files that one of them makes', () => {
+  const [, header, body] = fs.readFileSync(path.join(root, 'docs/sdk/skill/SKILL.md'), 'utf8').split('---\n')
+  const kits = body.slice(body.indexOf('published kits and their prefixes are'), body.indexOf('`kition mcp` installs'))
+  expect([...kits.matchAll(/`([a-z]+)`/g)].map(([, prefix]) => prefix).sort()).toEqual([...PUBLISHED_KITS])
+  const formats = (text) => [...text.matchAll(/\(([a-z, \n]+)\)/g)].flatMap(([, list]) => list.split(/[,\s]+/))
+  const offered = header.slice(header.indexOf('Markdown notes'), header.indexOf(', with the'))
+  expect(formats(offered).filter((format) => !formats(kits).includes(format))).toEqual([])
+  expect(offered).toContain('music')
+})
 
 describe('kit skills', () => {
   it('are the guide under a frontmatter that says when to use the kit', () => {

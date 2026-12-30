@@ -208,6 +208,50 @@ fn the_index_is_the_npm_package_kits_index_at_its_latest() {
     assert!(ok && listed["index"]["read"] == false && listed["index"]["error"].as_str().unwrap_or_default().contains(&tampered.url("")), "{listed}");
 }
 
+/// The index's package is downloaded in the home's `tmp/`, which is no folder of another's that a link leads to.
+#[cfg(unix)]
+#[test]
+fn the_index_is_not_downloaded_into_a_linked_temporary_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (served, home, shared) = (dir.path().join("served"), dir.path().join("home"), dir.path().join("shared"));
+    for folder in [&served, &home, &shared] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let index: Value = serde_json::from_str(&std::fs::read_to_string(index_with_fake(&served)).unwrap()).unwrap();
+    publish_index(&served, &index, "0.1.7", None);
+    let server = Server::start(&served);
+    std::os::unix::fs::symlink(&shared, home.join("tmp")).unwrap();
+    let (_, out, err) = run(kition(&home).env("KITION_NPM_REGISTRY", server.url("")).args(["kit", "list", "--json"]));
+    let listed: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(listed["index"]["read"], false, "{listed}{err}");
+    assert!(listed["index"]["error"].as_str().unwrap_or_default().contains("is a link"), "{listed}{err}");
+}
+
+/// Listing the kits downloads the index into the home's `tmp/`, and deletes nothing there: not what is a
+/// person's, whatever its name, nor work that a kition left, which an install clears.
+#[cfg(unix)]
+#[test]
+fn listing_the_kits_deletes_nothing_in_the_temporary_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (served, home) = (dir.path().join("served"), dir.path().join("home"));
+    std::fs::create_dir_all(&served).unwrap();
+    let index: Value = serde_json::from_str(&std::fs::read_to_string(index_with_fake(&served)).unwrap()).unwrap();
+    publish_index(&served, &index, "0.1.7", None);
+    let server = Server::start(&served);
+    let (mine, left) = (home.join("tmp/install-kition.backup"), home.join("tmp/add-77-0123456789abcdef"));
+    for (folder, file) in [(&mine, "letters.txt"), (&left, ".kition-work")] {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join(file), "mine").unwrap();
+        let two_days = std::time::Duration::from_secs(48 * 3600);
+        std::fs::File::open(folder).unwrap().set_modified(std::time::SystemTime::now() - two_days).unwrap();
+    }
+    let (_, out, err) = run(kition(&home).env("KITION_NPM_REGISTRY", server.url("")).args(["kit", "list", "--json"]));
+    let listed: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(listed["index"]["read"], true, "{listed}{err}");
+    assert!(mine.join("letters.txt").is_file() && left.join(".kition-work").is_file());
+    assert_eq!(std::fs::read_dir(home.join("tmp")).unwrap().count(), 2, "the download is gone");
+}
+
 /// An index or a registry may be named with a password or a signature in its address: it is asked with
 /// them, and no command says them.
 #[test]

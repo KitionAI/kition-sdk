@@ -742,7 +742,9 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         const origin = runOptions?.origin ? { origin: runOptions.origin, form: 'published' as const, ...(runOptions.originLabel != null ? { originLabel: runOptions.originLabel } : {}) } : null
         const connection = await opened()
         const result = await underWay(origin ? connection.ai.run(steps, save, origin) : connection.ai.run(steps, save))
-        return result.completed[0] ?? { command: id, changed: false, result: null }
+        const ran = result.completed[0] ?? { command: id, changed: false, result: null }
+        // The command ran whether or not the save it asked for was made: the page hears both.
+        return save ? { ...ran, saved: result.saved } : ran
       },
     },
     check: async (checkOptions) => (await opened()).check(checkOptions?.draft ? { draft: true } : undefined),

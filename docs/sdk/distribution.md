@@ -212,9 +212,10 @@ it (by hand; it has no schedule), with `tools/kits-index.mjs`. Its `scope` input
 - Nothing is published when a new kit version does not work with the command line and the SDK that
   are on npm. A kit is released without the SDK, so its new version meets the ones people already
   have. For every kit whose newest version the published index lacks, `tools/check-released-sdk.mjs`
-  installs it with `kition kit install`, makes and reads a document through `kition mcp`, and opens
-  that document in the kit's editor with `@kition/sdk/embed` in Chromium, on Linux. Such a kit is
-  fixed, or waits until an SDK with what it needs is released. With the workflow's `check_only` input
+  installs that version with `kition kit install`, makes and reads a document through `kition mcp`, and
+  opens that document in the kit's editor with `@kition/sdk/embed` in Chromium, on Linux. A version the
+  published `kition` cannot run, as one of a newer protocol, fails as one that does not open. Such a kit
+  is fixed, or waits until an SDK with what it needs is released. With the workflow's `check_only` input
   it opens every kit of the index and publishes nothing.
 - The workflow publishes a new version of `@kition/kits` (`0.2.<n>`, one more than the last)
   only when the index's bytes changed, and tags it `latest`. The versions of `@kition/kits` are
@@ -423,7 +424,13 @@ npm install -g --prefix /tmp/kition-npm target/npm-pack/kition.tgz && /tmp/kitio
 
 
 `node tools/sdk-bundle.mjs` (`pnpm sdk:bundle`) assembles a bundle on a developer machine with the
-executables built there; it publishes nothing. `tools/release-archives.mjs` makes the `kition`
+executables built there; it publishes nothing. `--out` names a new or empty folder, or an earlier
+bundle, which is replaced once the new one is whole, with its archive when `--archive` is given. An
+earlier bundle with a file that was added or changed since is refused, by the sums in its
+`SHA256SUMS`, and the file is named; what the system writes in a folder that is looked at
+(`.DS_Store`, `Thumbs.db`, `desktop.ini`) is no change, and is moved into the new bundle. When the new bundle cannot take the place,
+the earlier one goes back, its archive only with its `.sha256`, and what could not go back or is not
+of this run is kept, where the error says. `tools/release-archives.mjs` makes the `kition`
 archives from a folder of `bin-<platform>/` folders, each holding `kition`; `--version` names a
 rehearsal's own version:
 

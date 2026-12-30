@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-released-sdk-older-kit
+feature: sdk.distribution.kits-index
+intent: >-
+  tools/check-released-sdk.mjs chose the kits by their newest version and then installed and exported them
+  by name alone, and kition takes the newest version that it can run: a new version of another protocol was
+  passed over for an older one, which opened, and the kit passed. It asks for the very version the index
+  brings, reads the version from the installed and the exported kit.json, and fails the kit with what
+  kition said when it is refused, while the other kits are opened.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: tools/kits-index.test.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/kits-index.test.mjs, -t, "with the released SDK"] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-28"
+timeout_s: 60

@@ -16,7 +16,10 @@ export type KitCommandInfo = {
   enabled?: boolean
 }
 
-/** The document was written to its file or storage: the storage's new version, or the file it went to. */
+/**
+ * A write of the document to its file or storage is complete: the storage's new version, or the file it went to.
+ * It does not say that the document has nothing left to save: it may have changed while it was written.
+ */
 export type SavedEvent = { version: string | null; uri?: string }
 /** A save was refused because the file changed elsewhere since it was read: nothing was overwritten. */
 export type ConflictEvent = { message: string }

@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-bundle-earlier-changed
+feature: sdk.bundle.kits
+intent: >-
+  A folder with a SHA256SUMS and a bundle's manifest passed for an earlier bundle, so a file added to it or
+  changed in it was deleted when tools/sdk-bundle.mjs took its place, also when that happened during the
+  build; and when the new bundle could not take the place, the earlier one was deleted with the work. Every
+  file must be listed with the sum it has, once more after the folder left its place and before it is
+  deleted, and an earlier bundle that cannot be put back is kept and named. The archive and its sum take
+  their places with the folder, any folder name does, and the lock and the other inputs are read before
+  anything is built.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: tools/bundle-folder.test.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/bundle-folder.test.mjs] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

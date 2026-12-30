@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-store-changes-through-a-link
+feature: sdk.cli.kit-store
+intent: >-
+  A kit's folder that is a link was refused when something had to move out of the way, and not when a version
+  that was missing was installed, one that was there was pinned, or an editor was put beside it: those wrote
+  in the folder it leads to. A kit is held before it changes, and one whose folder is a link cannot be.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/kition-cli/tests/store.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: store, filter: nothing_is_installed_or_pinned_through_a_linked_kit_folder }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-29"
+timeout_s: 60

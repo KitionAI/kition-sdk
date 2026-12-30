@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-headless-waits-for-ever
+feature: sdk.script.node
+intent: >-
+  A request of KitsService or openHeadless had no deadline and a line that is not the protocol was passed
+  over, so a service that started and never answered, or wrote something else, left the script waiting for
+  ever with the process running. A service that does not answer in its start time, or whose first answer is
+  not the protocol, is stopped, by force when it ignores being asked; a request fails with call_timeout
+  after its time while the others go on, and its late answer is dropped; a line that is not the protocol
+  fails every request that waits, with the line.
+layer: gate
+dimension: robustness
+source:
+  kind: synthetic
+  from: packages/script/test/headless.test.ts
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/script/test/headless.test.ts] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-28"
+timeout_s: 60

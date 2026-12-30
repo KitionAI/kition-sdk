@@ -165,6 +165,43 @@ describe.runIf(process.platform !== 'win32')('install.sh', { timeout: 60_000 }, 
     expect(missing.stderr).toContain('KITION_NPM_REGISTRY')
   })
 
+  it('marks the folder it works in, so that kition deletes it when the script was killed', async () => {
+    const kitionHome = path.join(fs.mkdtempSync(path.join(scratch, 'marked-')), 'home')
+    const seen = []
+    const watching = http.createServer((request, response) => {
+      for (const folder of fs.readdirSync(path.join(kitionHome, 'tmp'))) seen.push([folder.replace(/\..*/, ''), fs.readdirSync(path.join(kitionHome, 'tmp', folder)).includes('.kition-work')])
+      response.writeHead(404).end('{}')
+    })
+    await new Promise((resolve) => watching.listen(0, '127.0.0.1', resolve))
+    try {
+      await install([], { KITION_HOME: kitionHome, KITION_NPM_REGISTRY: `http://127.0.0.1:${watching.address().port}/` })
+    } finally {
+      await new Promise((resolve) => watching.close(resolve))
+    }
+    expect(seen[0]).toEqual(['install-kition', true])
+    expect(fs.readdirSync(path.join(kitionHome, 'tmp'))).toEqual([])
+    // kition looks for that file, and install.ps1, which is not run here, writes it too.
+    expect(fs.readFileSync(path.join(root, 'crates/kition-cli/src/home.rs'), 'utf8')).toContain('const WORK_MARK: &str = ".kition-work";')
+    expect(fs.readFileSync(path.join(root, 'install/install.ps1'), 'utf8')).toContain("Set-Content -Path (Join-Path $work '.kition-work')")
+  })
+
+  it('refuses a tmp that is a link before it makes anything there', async () => {
+    for (const there of [true, false]) {
+      const kitionHome = fs.mkdtempSync(path.join(scratch, 'linked-'))
+      const elsewhere = path.join(kitionHome, 'elsewhere')
+      if (there) fs.mkdirSync(elsewhere)
+      fs.symlinkSync(elsewhere, path.join(kitionHome, 'tmp'))
+      const result = await install([], { KITION_HOME: kitionHome })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain(`${kitionHome}/tmp is a link, and kition works in a folder of its own there`)
+      expect(fs.readdirSync(kitionHome).sort()).toEqual(there ? ['elsewhere', 'tmp'] : ['tmp'])
+      if (there) expect(fs.readdirSync(elsewhere)).toEqual([])
+    }
+    // install.ps1, which is not run here, looks before it makes the folder too.
+    const windows = fs.readFileSync(path.join(root, 'install/install.ps1'), 'utf8')
+    expect(windows).toMatch(/if \(\$there -and \$there\.LinkType\) \{ Fail "[^"]+" \}\nNew-Item -ItemType Directory -Force -Path \$tmp /)
+  })
+
   it("as a rehearsal launcher carries it: installs its scope's package, from the registry the scope's own npm setting names", async () => {
     const copy = path.join(fs.mkdtempSync(path.join(scratch, 'staged-')), 'install.sh')
     fs.writeFileSync(copy, installerWithScope('install.sh', fs.readFileSync(script, 'utf8'), '@kitionstage'))

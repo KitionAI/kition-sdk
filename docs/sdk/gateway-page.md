@@ -15,7 +15,8 @@ page, the gateway and the host: addresses, credentials, the `postMessage` protoc
 proxy in front must do.
 
 The page is `packages/gateway-page` (`@kition/gateway-page`), built into the `kition` binary. Its
-module exports the protocol's types and `gatewayPageAddress()` for hosts.
+module exports the protocol's types and `gatewayPageAddress()` to hosts in this repository's workspace;
+it is not on npm, and a host needs only what this page says.
 
 ## Addresses
 

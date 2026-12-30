@@ -655,7 +655,7 @@ Each of them may answer at once or with a promise.
 | Name | Type | Description | Since | Example |
 | --- | --- | --- | --- | --- |
 | `editor.mode` | `'edit' \| 'comment' \| 'view'` | The person's mode, as decided when the editor opened | 0.2.0 | `if (editor.mode === 'view') hideCommentButton()` |
-| `editor.commands.run` | `(id, params?, options?) => Promise<{ command, changed, result }>` | Runs a command, `comment.*` included, as a step of the person's agent | 0.2.0 | `editor.commands.run('comment.list', {})` |
+| `editor.commands.run` | `(id, params?, options?) => Promise<{ command, changed, result, saved? }>` | Runs a command, `comment.*` included, as a step of the person's agent | 0.2.0 | `editor.commands.run('comment.list', {})` |
 | `editor.comments.show` | `(threads: EmbedShownThread[]) => void` | L2: your threads for the kit to mark, `[{ id, anchor, resolved, count }]`, the whole list each time | 0.2.0 | `editor.comments.show(shown())` |
 | `editor.comments.locate` | `(anchors: EmbedCommentAnchor[]) => Promise<boolean[]>` | L2: whether the kit finds each anchor now; all `false` from a kit without `comment-anchors` | 0.2.0 | `await editor.comments.locate([thread.anchor])` |
 

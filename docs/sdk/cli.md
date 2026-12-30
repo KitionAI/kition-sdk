@@ -690,14 +690,15 @@ The Kition home is `~/.kition` on every system (`%USERPROFILE%\.kition` on Windo
                               named by its content (fonts/<sha256>.ttf)
   cache/kits-index-<id>.json  the kit index as last read from each address
   locks/<kit>.lock            held by the program that changes the kit; others wait
-  kept/                       what was in the place of a version that is installed; kition deletes none of it
+  kept/                       what was in the place of a version that is installed or removed; kition deletes
+                              none of it
   tmp/                        downloads and unpacking in progress; never read as kits
 ```
 
 - **Installed** is a complete folder: `kits/<kit>/<version>/` whose `kit.json` has the id
   `kit.<kit>` and the version of the folder's name, with the executable its `headless.executable`
   names beside it. Anything else is not a kit and is left alone; when the version of that folder is
-  installed, what was there moves to `kept/`, and `kition` says so.
+  installed, or the kit is removed, what was there moves to `kept/`, and `kition` says so.
 - **In use** is the version `pinned` names, when that version is installed; otherwise the newest
   installed version (semver).
 - **Installing** downloads the kit's npm package for this platform into `tmp/` from
@@ -706,12 +707,16 @@ The Kition home is `~/.kition` on every system (`%USERPROFILE%\.kition` on Windo
   `kit.json` (id, version, protocol, executable) against the index, and moves the finished
   folder to `kits/<kit>/<version>/` with one rename. An archive entry that is not a plain file or folder (a link, a device) or whose path leaves the folder (`..`, an
   absolute path) refuses the whole archive. A failed or interrupted install leaves nothing in
-  `kits/`; what it left in `tmp/` is cleared a day later. Two programs installing the same version
+  `kits/`; the folder it left in `tmp/` is deleted by an install a day later. Such a folder has a file
+  `.kition-work` in it; nothing else there is deleted for its age. A `tmp/` that is a link is refused, for
+  a kit, its editor, the index and the files the kits share alike, and by the install scripts. Two programs installing the same version
   at once both end with the one folder that was renamed into place first.
 - **Removing** moves the kit's folder (or one version's) out of `kits/` with one rename and then
-  deletes it. On Windows a version a running program uses cannot be moved: `kit remove` says to
+  deletes it. A file there that is no part of the store is somebody's: `kit remove` names it and
+  removes nothing until it is elsewhere. On Windows a version a running program uses cannot be moved: `kit remove` says to
   close it; `kit upgrade` leaves the old version and removes it next time.
-- There are no links, so the store works the same on every system.
+- There are no links, so the store works the same on every system. A kit's folder that is a link is read,
+  and nothing changes in the folder it leads to: an install, a pin, an upgrade and a removal are refused.
 
 **Kition Desktop** carries its kits' editors inside it, without the executables `kition` runs. Those it
 downloads into this store (Settings › Kits), each at the version of the app's editor. An app that says

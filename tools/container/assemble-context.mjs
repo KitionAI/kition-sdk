@@ -59,7 +59,8 @@ export function assemble({ sdkRoot = root, repos = path.dirname(sdkRoot), out, t
     return { name, manifest, binary }
   })
   fs.mkdirSync(destination, { recursive: true })
-  for (const item of ['Cargo.toml', 'Cargo.lock', 'crates', 'base/Cargo.toml', 'base/crates', 'base/examples']) {
+  // The workspace, and the file outside its crates that kition-kdm is compiled with.
+  for (const item of ['Cargo.toml', 'Cargo.lock', 'crates', 'base/Cargo.toml', 'base/crates', 'base/examples', 'base/schemas/shared-types.json']) {
     const to = path.join(destination, 'sdk', item)
     fs.mkdirSync(path.dirname(to), { recursive: true })
     copyTree(path.join(sdkRoot, item), to)

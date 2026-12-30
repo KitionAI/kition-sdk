@@ -80,10 +80,16 @@ foreach ($candidate in @((("$env:KITION_NPM_REGISTRY") -split ',') + @((Setting 
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $tmp = Join-Path $kitionHome 'tmp'
+# What a link or a junction leads to is not kition's to work in, as for kition itself. Not every reparse point is
+# one: a folder that OneDrive keeps is a reparse point too, and has no LinkType.
+$there = Get-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+if ($there -and $there.LinkType) { Fail "$tmp is a link, and kition works in a folder of its own there: remove the link, then try again" }
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-$work = Join-Path $tmp ("install." + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+$work = Join-Path $tmp ("install-kition." + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
+  # The mark by which kition knows the folder, should this script be killed: it deletes it a day later.
+  Set-Content -Path (Join-Path $work '.kition-work') -Value 'kition works in this folder, and deletes it.'
   $tried = @()
   $from = $null
   $file = Join-Path $work 'package.tgz'

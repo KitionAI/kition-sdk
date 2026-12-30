@@ -9,6 +9,35 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   14 to 34 MB, so over 20 Mbit/s the first opening takes about half as long. A proxy in front has to pass `Accept-Encoding`,
   `Content-Encoding` and `Vary` on; one that compressed the answers itself goes on working. The page about hosting the kits on a web
   server of your own says how to compress them there.
+- Of what is old in the home's `tmp/`, an install clears only what a stopped `kition` or installer left there, which it
+  knows by a file in each such folder, never by a name. A `tmp/` that is a link is refused for every download, by the
+  install scripts too. An install deleted everything in it that was older than a day, also when `KITION_HOME` named a
+  folder whose `tmp/` was a person's.
+- `kition kit remove` moves a folder that is in the place of a version, or of a version's editor, and is not one to
+  `kept/`, as an install does. It deleted such a folder with the files in it. A kit's folder that is a link is
+  refused by whatever changes a kit: an install, a pin, an upgrade and a removal.
+- `tools/sdk-bundle.mjs --out` refuses a folder with files in it that is no earlier bundle, or is one with a file that was
+  added or changed since, and replaces an earlier one, with its archive, only when the new one is whole. A `.DS_Store`,
+  `Thumbs.db` or `desktop.ini` in the earlier one is no change, and is moved into the new one. It emptied the
+  folder first, whatever was in it. When the new one cannot take the place, only files of this run are deleted, and the
+  error says where the earlier ones are if they could not go back.
+- A document opened with `openKitPackage` has `saveTo(write)`: it counts as saved, and `saved` is heard, once `write` has
+  written its bytes, and stays unsaved when `write` fails. `save()` gives a copy and leaves the document unsaved. It
+  counted as saved before a script had written anything. `dirty` tells whether it has changes its file does not hold,
+  also when it was changed back while another state of it was written; `saved` says only that the write is complete. An
+  engine that tells no `revision` cannot be saved so: `saveTo` refuses it and writes nothing.
+- `editor.commands.run` with `save: true` answers `saved` beside the command that ran: `false` when the save was refused
+  or did not keep the document's data. The page heard nothing of it.
+- `openHeadless` and `KitsService` no longer wait for ever: a service that does not answer in a minute of its start is
+  stopped (`startTimeoutMs`), a request fails with `call_timeout` after ten minutes (`requestTimeoutMs`), and a line of
+  the service that is not its protocol fails the requests that wait, with the line. Such a line was passed over. An
+  answer without what the service's schema requires fails its request; `{}` counted as a save. A request over 64 MiB,
+  which the service does not read, is refused and not sent. A connection whose stream to the service was ended still
+  waits for what it asked before.
+- The build context of the container has the schema that Kition Base's crates are compiled with. The image did not build.
+- The kit index is published only after the very version it brings of a kit opened with the released `kition` and SDK. A
+  version that `kition` cannot run was passed over for an older one, which passed in its place.
+- The skill of `kition mcp` offers music and no longer page layouts (`.idml`), which no kit opens.
 
 ## 0.2.2026122901
 
@@ -21,6 +50,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   and Vector are not among them: their packages stay on npm, and `@kition/sdk` has no typings of them
   (`@kition/sdk/script/kits/layout` and `/vector` are gone, `/mockup` and `/music` are there).
 - The runner of the kits' eval cases is in Kition Base. No kit takes anything of this repository.
+- The kit index workflow and the Linux jobs of the release run the tools that moved to Kition Base where they are now.
 - `kition-word-count` counts the words of a text for the kits, in one way: an East Asian character or its punctuation is a
   word, and so is each piece of other text between spaces (`你好，世界。` is 6, `a - b` is 3). Doc, Note, Layout and Slide
   each had a count of their own. Their numbers change when they take this SDK.

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-bundle-out-erased
+feature: sdk.bundle.kits
+intent: >-
+  tools/sdk-bundle.mjs --out deleted the folder it was given before it had read its inputs, whatever
+  was in it, so a missing lock or a failed build left nothing. A folder with anything but an earlier
+  bundle in it is refused, the inputs are looked at first, and the bundle is made beside the folder
+  and takes its place once it is whole.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: tools/bundle-folder.test.mjs
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/bundle-folder.test.mjs] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2026-12-28"
+timeout_s: 60

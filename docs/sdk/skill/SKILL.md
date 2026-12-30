@@ -1,6 +1,6 @@
 ---
 name: kition-kits
-description: Create, edit and check files with Kition's kit tools over MCP (kition mcp, from @kition/cli). Markdown notes (md, markdown), tables (ktable), Word documents (docx), spreadsheets (xlsx), presentations (pptx), PDFs, HTML pages, layered images (psd), vector drawings (svg), page layouts (idml), whiteboards, interface designs, video and motion projects, CAD drawings (dxf) and 3D scenes, with the 16 published Kition kits. Use when a task asks to create, change, or verify such a file in the workspace and the server's `kit_*` or `<prefix>_*` tools are available.
+description: Create, edit and check files with Kition's kit tools over MCP (kition mcp, from @kition/cli). Markdown notes (md, markdown), tables (ktable), Word documents (docx), spreadsheets (xlsx), presentations (pptx), PDFs, HTML pages, layered images (psd), posters and other graphics (svg), whiteboards, interface designs, video and motion projects, music, CAD drawings (dxf) and 3D scenes, with the 16 published Kition kits. Use when a task asks to create, change, or verify such a file in the workspace and the server's `kit_*` or `<prefix>_*` tools are available.
 ---
 
 # Kition kits

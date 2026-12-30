@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -609,5 +610,89 @@ describe('the kits-index workflow', () => {
       expect(JSON.stringify(jobs[name]), name).not.toContain('secrets.')
     }
     expect(jobs.publish.permissions).toEqual({ contents: 'read', 'id-token': 'write' })
+  })
+})
+
+/**
+ * What the check installs from npm, in place of npm: a `kition` that speaks kition-kit/1 and takes kits
+ * as the real one does (without a version, the newest it can run), an embed, and a browser that opens any
+ * page. `renames` gives the version of the kit.json that a kit asked for has in place of its own.
+ */
+function checkWithReleased(kits, args = [], renames = {}) {
+  const dir = tempDir()
+  const write = (name, text, mode = 0o644) => {
+    const file = path.join(dir, name)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, text, { mode })
+    return file
+  }
+  const listed = Object.fromEntries(Object.entries(kits).map(([kit, versions]) => [kit, { id: `kit.${kit}`, versions: Object.fromEntries(Object.entries(versions).map(([version, protocol]) => [version, { protocol }])) }]))
+  const index = write('index.json', JSON.stringify({ kits: listed }))
+  write('packages/@kition/sdk/package.json', '{ "version": "0.2.0" }')
+  write('packages/playwright/index.js', `
+    const page = { on() {}, goto: async () => {}, close: async () => {}, evaluate: async () => ({ result: { structuredContent: {} } }) }
+    exports.chromium = { launch: async () => ({ newPage: async () => page, close: async () => {} }) }`)
+  write('packages/.bin/playwright', '#!/bin/sh\n', 0o755)
+  write('packages/.bin/kition', `#!/usr/bin/env node
+    const fs = require('node:fs')
+    const [command, verb, ...rest] = process.argv.slice(2)
+    if (command === '--version') console.log('kition 0.2.0')
+    if (command === 'kit') {
+      const { kits } = JSON.parse(fs.readFileSync(rest[rest.indexOf('--index') + 1], 'utf8'))
+      const out = rest.indexOf('--out')
+      for (const asked of rest.slice(0, out < 0 ? rest.indexOf('--index') : Math.min(out, rest.indexOf('--index')))) {
+        const [kit, wanted] = asked.split('@')
+        const runs = (version) => kits[kit].versions[version].protocol === 'kition-kit/1'
+        const version = wanted ?? Object.keys(kits[kit].versions).reverse().find(runs)
+        if (!runs(version)) {
+          console.error('kition kit: ' + kit + ' ' + version + ' cannot be installed: it speaks ' + kits[kit].versions[version].protocol + ', and this kition 0.2.0 speaks kition-kit/1')
+          process.exit(1)
+        }
+        const folder = verb === 'install' ? process.env.KITION_HOME + '/kits/' + kit + '/' + version : rest[out + 1] + '/' + kit + '-ui'
+        fs.mkdirSync(folder, { recursive: true })
+        fs.writeFileSync(folder + '/kit.json', JSON.stringify({ id: 'kit.' + kit, version: ${JSON.stringify(renames)}[verb + ' ' + kit] ?? version, creates: [{ extension: 'k' + kit }] }))
+      }
+    }
+    if (command === 'mcp') require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+      const { id, params } = JSON.parse(line)
+      if (params?.name?.endsWith('_create')) fs.writeFileSync(process.argv[process.argv.indexOf('--workspace') + 1] + '/' + params.arguments.path, '')
+      if (id) console.log(JSON.stringify({ jsonrpc: '2.0', id, result: { structuredContent: {} } }))
+    })`, 0o755)
+  write('bin/npm', `#!/usr/bin/env node
+    require('node:fs').cpSync(${JSON.stringify(path.join(dir, 'packages'))}, 'node_modules', { recursive: true })`, 0o755)
+  const run = spawnSync(process.execPath, [fileURLToPath(new URL('./check-released-sdk.mjs', import.meta.url)), '--index', index, ...args], { encoding: 'utf8', env: { ...process.env, PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}` } })
+  return { status: run.status, lines: run.stdout.trim().split('\n').slice(1), stderr: run.stderr }
+}
+
+describe('opening the new kits with the released SDK', () => {
+  it('opens the version the index brings, and passes it', () => {
+    expect(checkWithReleased({ note: { '0.2.0': 'kition-kit/1', '0.3.0': 'kition-kit/1' } })).toEqual({
+      status: 0,
+      lines: ['PASS note 0.3.0', 'check-released-sdk: 1 of 1 kits open with the released command line and SDK'],
+      stderr: '',
+    })
+  })
+
+  it('fails a kit whose new version the released SDK cannot run, never passes an older one for it, and goes on with the others', () => {
+    const { status, lines } = checkWithReleased({ note: { '0.2.0': 'kition-kit/1', '0.3.0': 'kition-kit/2' }, table: { '0.2.0': 'kition-kit/1' } })
+    expect(lines).toEqual([
+      'FAIL note 0.3.0',
+      '  kition kit: note 0.3.0 cannot be installed: it speaks kition-kit/2, and this kition 0.2.0 speaks kition-kit/1',
+      'PASS table 0.2.0',
+      'check-released-sdk: 1 of 2 kits open with the released command line and SDK',
+    ])
+    expect(status).toBe(1)
+  })
+
+  it('fails a kit that is installed or exported in another version than the one asked of the released SDK', () => {
+    const { status, lines } = checkWithReleased({ note: { '0.3.0': 'kition-kit/1' }, table: { '0.3.0': 'kition-kit/1' } }, [], { 'install note': '0.2.0', 'export table': '0.2.0' })
+    expect(lines).toEqual([
+      'FAIL note 0.3.0',
+      '  home/kits/note/0.3.0/kit.json is kit.note 0.2.0, and note 0.3.0 was to be opened',
+      'FAIL table 0.3.0',
+      '  www/table-ui/kit.json is kit.table 0.2.0, and table 0.3.0 was to be opened',
+      'check-released-sdk: 0 of 2 kits open with the released command line and SDK',
+    ])
+    expect(status).toBe(1)
   })
 })
