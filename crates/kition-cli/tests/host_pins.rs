@@ -428,7 +428,7 @@ fn without_locks_only_a_person_removes() {
     std::fs::create_dir_all(&damaged).unwrap();
     let again = support::kit_folder(&scene.workspace, "again", &support::manifest("fake", "0.3.0", P, "kfake", "kition-fake"), b"no program");
     let refused = store.add(&again).unwrap_err();
-    assert!(refused.contains("cannot be told") && refused.contains("delete that folder"), "{refused}");
+    assert!(refused.contains("cannot be told") && refused.contains("move that folder elsewhere"), "{refused}");
     assert!(damaged.is_dir());
     let (ok, out, err) = run(kition(&scene.home).args(["kit", "remove", "fake"]));
     assert!(ok && err.contains("whether a program uses fake 0.2.0 cannot be told"), "{out}{err}");
