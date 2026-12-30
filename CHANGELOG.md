@@ -5,6 +5,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `<prefix>_inspect` with `preview: true` draws the page its `target` names in a kit that keeps no current page, a PDF for
+  one, and a sheet's `range` and `cell` are in its schema. Cells named without their sheet are drawn of the sheet they
+  were read of.
+- The summary of what a call changed (`changes`) is at most 8,000 bytes, and `truncated` counts what was left out.
+- `drawing.insert` names what an object of its `kind` does not take, and a file that is not there is refused with where its
+  path starts: the workspace folder.
 - The gateway sends an editor's engine, scripts and fonts with gzip to a browser that reads it: 6 to 13 MB for an engine of
   14 to 34 MB, so over 20 Mbit/s the first opening takes about half as long. A proxy in front has to pass `Accept-Encoding`,
   `Content-Encoding` and `Vary` on; one that compressed the answers itself goes on working. The page about hosting the kits on a web

@@ -310,8 +310,9 @@ first step, `model.changes` after the last; kits do nothing for it):
 
 A failed call answers none of them, except a run whose save happened and whose read after it
 failed (`saved: true`): `changes: null` with `changesUnavailable`. Arguments: `changes`, one of three words
-(`"summary"` by default: at most 50 objects across the lists, `truncated` counting what each list
-left out, a created object by its naming values; `"all"` lifts the cap and gives every value;
+(`"summary"` by default: at most 50 objects across the lists and 8,000 bytes in all, about 2,000 for one
+object, `truncated` counting what each list left out and, of the objects listed, the `edits`, `fields` and
+long `values` left out; a created object by its naming values; `"all"` lifts both and gives every value;
 `"none"` leaves `changes` out) and `check` (`true` by default; `false` skips both checks). On
 the mock kit a debug build's run took 1.4 ms bare, 5.4 ms with the change set and 5.8 ms with the
 checks too.
