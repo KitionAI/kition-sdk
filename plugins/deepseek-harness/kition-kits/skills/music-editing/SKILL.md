@@ -134,7 +134,7 @@ draft of the song; only the person merges or discards a draft.
 | Delete | `edit.delete {ids}`: anything with an id |
 | Copy | `edit.duplicate {ids}`: clips, notes, tracks, effects, patterns, or one section with all that plays in it |
 | An audio file for a film | `music_export {path, to: "Song.wav"}`; `"options": {"stems": true}` writes a file for each track or submix that plays into the master |
-| MIDI files | `file.import {path}`; `music_export` with a `.mid` path |
+| MIDI files | `file.import {path}`; `music_export` with a `.mid` path, which holds notes only: its `warnings` name the tracks whose recordings are not in it |
 
 An instrument has an id of its own, `instrument:…`, which only `automation.set` takes. `music_inspect` lists
 it, and `track.add` answers it as `instrument` for the next run. In the run that adds the track, choose the
