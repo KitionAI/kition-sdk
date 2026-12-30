@@ -21,8 +21,8 @@ change in it is written.
 <!-- agent-start -->
 ## Start here
 
-Lengths are **pixels** of a picture exported at its own size, counted from the top left corner of what a
-layer lies in. Colors are `{"rgb": "#RRGGBB"}`. Later layers lie in front of earlier ones. Name things by
+Lengths are **points**, a pixel of a picture exported at its own size and 1/72 inch in a PDF, counted from the
+top left corner of what a layer lies in. Colors are `{"rgb": "#RRGGBB"}`. Later layers lie in front of earlier ones. Name things by
 the id you read: `page:…`, `layer:…`, `swatch:…`, `textStyle:…`; a new design's page is `page:page`.
 
 1. `design_create` makes a design with one empty page of `size`, `design_inspect {"path"}` reads one.
@@ -30,8 +30,10 @@ the id you read: `page:…`, `layer:…`, `swatch:…`, `textStyle:…`; a new d
    the words and name an arrangement and a look; sizes, places, letters and colors come from those. First
    ask, as a step of `design_run`: `{"command": "arrangement.list", "params": {"kind": "poster"}}`.
 3. Few words: who it is for, and what must be read first, as the `title`. Never make up a date, a place or a price.
+   No emoji: the fonts have none.
 4. `design_check`, then **look**: `design_inspect` with `"preview": true`. Not right? Compose the page again
-   with another `arrangement` or `look`, without `words`: it keeps those it has. `page.recolor` changes
+   with another `arrangement` or `look`, without `words`: it keeps those it has and what you added. A page that was
+   worked on, or came with its file, stays, and the design is on a new one: the `id` in the answer. `page.recolor` changes
    colors alone. All it made are layers like any others: `text.set`, `layer.set`.
 5. What no arrangement does is built by hand, or added to a composed page: `swatch.add` and `style.add` first,
    used by name; `text.add` without a `height`, and with a `width` for lines that break; texts that belong
@@ -61,7 +63,7 @@ design_export {"path": "Market.kdesign", "to": "Market.png"}
 | words hard to read on a picture | a half-clear shape between them, or a plain part of the picture |
 | a layer in a layout does not move | it has no `x`, `y` there: change `layout`, or its place with `layer.move` |
 | a word changed on the first page stays old on another | it was set there too, and is its own since: set it there again |
-| the check says `design.missing-font` | take a name of `font.list` |
+| the check says `design.missing-font` | take a name of `font.list`; take emoji out |
 <!-- /agent-start -->
 
 ## Tools
@@ -118,9 +120,16 @@ large. Shapes and words of an SVG can be changed like any others; a page of a PD
 
 ## Words, arrangements and looks
 
-`page.compose` takes the place of all that is on the page, and pages of other sizes that follow it are made
-again. Its `words` have a `title`, and where they help a `kicker` over it, a `subtitle`, `details` (facts, or
-the points of a list), an `action`, a `figure` (a price, `50%`) and the `brand` it is from.
+`page.compose` puts a design on a page that is empty or still as it was made, `width` by `height` large when you give
+them, and makes the pages of other sizes that follow it again. A page that was worked on, also only made another size,
+is never written over: the design goes on a new page after it. Without `words` a page that was made is arranged another
+way in its place: what was added to it stays, and `kept` names it. All this is known only while the design is open: a
+page that came with its file is taken for one that was worked on, so the design goes on a new page, and `edit.delete`
+takes the old one away when nobody needs it. An `.svg` has one page: with work of its own on it, it is refused until
+`edit.delete` makes room.
+
+The `words` have a `title`, and where they help a `kicker` over it, a `subtitle`, `details` (facts, or the points of
+a list), an `action`, a `figure` (a price, `50%`) and the `brand` it is from.
 
 - `arrangement.list` with a `kind` tells how many `details` each has room for on a page of the usual size; a `figure`
   takes the room of one more. A cover has room for one or two.
