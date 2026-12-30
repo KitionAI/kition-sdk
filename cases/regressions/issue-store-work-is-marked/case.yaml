@@ -3,8 +3,9 @@ id: regressions/issue-store-work-is-marked
 feature: sdk.cli.kit-store
 intent: >-
   Listing the kits deleted a person's folder tmp/install-kition.backup: old work was told by its name, `backup`
-  has six letters as the end of an installer's name has, and every use of tmp/ cleared it. A folder is work of
-  a kition or of an installer only with the mark that they put in it, and only an install deletes one.
+  has six letters as the end of an installer's name has, and every use of tmp/ cleared it. Old work is
+  told by the mark that a kition or an installer puts in it, and only an install clears it. An installer
+  works in no tmp/ that is a link, as kition does not.
 layer: gate
 dimension: data-safety
 source:

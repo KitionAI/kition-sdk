@@ -708,8 +708,8 @@ The Kition home is `~/.kition` on every system (`%USERPROFILE%\.kition` on Windo
   folder to `kits/<kit>/<version>/` with one rename. An archive entry that is not a plain file or folder (a link, a device) or whose path leaves the folder (`..`, an
   absolute path) refuses the whole archive. A failed or interrupted install leaves nothing in
   `kits/`; the folder it left in `tmp/` is deleted by an install a day later. Such a folder has a file
-  `.kition-work` in it, and an install deletes nothing else there. A `tmp/` that is a link is refused, for
-  a kit, its editor, the index and the files the kits share alike. Two programs installing the same version
+  `.kition-work` in it; nothing else there is deleted for its age. A `tmp/` that is a link is refused, for
+  a kit, its editor, the index and the files the kits share alike, and by the install scripts. Two programs installing the same version
   at once both end with the one folder that was renamed into place first.
 - **Removing** moves the kit's folder (or one version's) out of `kits/` with one rename and then
   deletes it. A file there that is no part of the store is somebody's: `kit remove` names it and

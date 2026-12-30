@@ -111,6 +111,8 @@ registries() {
 
 target=$(platform) || exit 1
 package="$scope/cli-$target"
+# What a link leads to is not kition's to work in, as for kition itself.
+if [ -L "$home/tmp" ]; then fail "$home/tmp is a link, and kition works in a folder of its own there: remove the link, then try again"; fi
 mkdir -p "$home/tmp" || fail "cannot create $home/tmp"
 work=$(mktemp -d "$home/tmp/install-kition.XXXXXX") || fail "cannot create a folder in $home/tmp"
 trap 'rm -rf "$work"' EXIT

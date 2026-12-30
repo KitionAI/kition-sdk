@@ -252,7 +252,7 @@ impl Home {
     }
 }
 
-/// The file in each folder of `tmp/` that a kition works in, and each that `install/install.sh` and
+/// The file in each folder that [`Home::work`] makes in `tmp/`, and each that `install/install.sh` and
 /// `install/install.ps1` work in.
 const WORK_MARK: &str = ".kition-work";
 

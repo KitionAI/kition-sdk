@@ -15,9 +15,10 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   (`@kition/sdk/script/kits/layout` and `/vector` are gone, `/mockup` and `/music` are there).
 - The runner of the kits' eval cases is in Kition Base. No kit takes anything of this repository.
 - The kit index workflow and the Linux jobs of the release run the tools that moved to Kition Base where they are now.
-- An install clears only what a stopped `kition` or installer left in the home's `tmp/`, which it knows by a file in each
-  such folder, never by a name. A `tmp/` that is a link is refused for every download. An install deleted everything in it
-  that was older than a day, also when `KITION_HOME` named a folder whose `tmp/` was a person's.
+- Of what is old in the home's `tmp/`, an install clears only what a stopped `kition` or installer left there, which it
+  knows by a file in each such folder, never by a name. A `tmp/` that is a link is refused for every download, by the
+  install scripts too. An install deleted everything in it that was older than a day, also when `KITION_HOME` named a
+  folder whose `tmp/` was a person's.
 - `kition kit remove` moves a folder that is in the place of a version, or of a version's editor, and is not one to
   `kept/`, as an install does. It deleted such a folder with the files in it. A kit's folder that is a link is
   refused by whatever changes a kit: an install, a pin, an upgrade and a removal.
