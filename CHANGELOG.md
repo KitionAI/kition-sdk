@@ -22,7 +22,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   `kept/`, as an install does. It deleted such a folder with the files in it. A kit's folder that is a link is
   refused by whatever changes a kit: an install, a pin, an upgrade and a removal.
 - `tools/sdk-bundle.mjs --out` refuses a folder with files in it that is no earlier bundle, or is one with a file that was
-  added or changed since, and replaces an earlier one, with its archive, only when the new one is whole. It emptied the
+  added or changed since, and replaces an earlier one, with its archive, only when the new one is whole. A `.DS_Store`,
+  `Thumbs.db` or `desktop.ini` in the earlier one is no change, and is moved into the new one. It emptied the
   folder first, whatever was in it. When the new one cannot take the place, only files of this run are deleted, and the
   error says where the earlier ones are if they could not go back.
 - A document opened with `openKitPackage` has `saveTo(write)`: it counts as saved, and `saved` is heard, once `write` has

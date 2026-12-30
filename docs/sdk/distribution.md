@@ -428,7 +428,7 @@ executables built there; it publishes nothing. `--out` names a new or empty fold
 bundle, which is replaced once the new one is whole, with its archive when `--archive` is given. An
 earlier bundle with a file that was added or changed since is refused, by the sums in its
 `SHA256SUMS`, and the file is named; what the system writes in a folder that is looked at
-(`.DS_Store`, `Thumbs.db`, `desktop.ini`) is passed over. When the new bundle cannot take the place,
+(`.DS_Store`, `Thumbs.db`, `desktop.ini`) is no change, and is moved into the new bundle. When the new bundle cannot take the place,
 the earlier one goes back, its archive only with its `.sha256`, and what could not go back or is not
 of this run is kept, where the error says. `tools/release-archives.mjs` makes the `kition`
 archives from a folder of `bin-<platform>/` folders, each holding `kition`; `--version` names a

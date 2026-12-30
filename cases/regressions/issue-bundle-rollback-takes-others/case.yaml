@@ -7,8 +7,9 @@ intent: >-
   sum of the earlier archive beside another archive; and an error of its clean-up hid the one that says
   where the earlier bundle is. Only a file with the sum of what this run put there is deleted, an archive
   and its sum go back together or are kept together, and the error names all that is not as it was. What
-  the system writes in a folder that is looked at (.DS_Store) is no change to a bundle, and a line of
-  SHA256SUMS that is no sum is an error.
+  the system writes in a folder that is looked at (.DS_Store, desktop.ini) is no change to a bundle and is
+  kept in the new one, for a person may have written it, and a line of SHA256SUMS that is no sum, or names a
+  file in another way than the bundle does, is an error.
 layer: gate
 dimension: data-safety
 source:

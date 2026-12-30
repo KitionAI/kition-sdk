@@ -17,7 +17,7 @@ export const archiveSum = (file, archive) => `${sha256(file)}  ${path.basename(a
 /** What is at `file`: a link itself, not what it leads to; undefined for nothing. */
 const at = (file) => fs.lstatSync(file, { throwIfNoEntry: false })
 
-/** What an operating system writes into a folder that somebody looks at: nobody's work, and of no bundle. */
+/** What an operating system writes into a folder that somebody looks at, and a person may write too: no change to a bundle. */
 const OF_THE_SYSTEM = new Set(['.ds_store', 'thumbs.db', 'desktop.ini'])
 
 const ELSEWHERE = 'move it elsewhere, or give --out another name'
@@ -31,30 +31,40 @@ function ofBundle(text) {
   }
 }
 
-/** Throws unless a bundle may take the place of `target`; `folder` is where that is now, when it was moved. */
+/** Whether `file` is what a bundle's SHA256SUMS calls a file of it: one name for each, from its top. */
+const isName = (file) => !file.includes('\\') && file.split('/').every((part) => !['', '.', '..'].includes(part))
+
+/**
+ * Throws unless a bundle may take the place of `target`; `folder` is where that is now, when it was moved. Answers
+ * the files in it that are not of its bundle and do not stand in the way (`OF_THE_SYSTEM`): they are to be kept.
+ */
 function checkFolder(target, folder) {
   const there = at(folder)
-  if (!there) return
+  if (!there) return []
   if (!there.isDirectory()) throw new Error(`${target} is ${there.isSymbolicLink() ? 'a link' : 'a file'}, not a folder: give --out another name`)
   const files = fs.readdirSync(folder, { recursive: true, withFileTypes: true })
-    .filter((entry) => !entry.isDirectory() && !(entry.isFile() && OF_THE_SYSTEM.has(entry.name.toLowerCase())))
+    .filter((entry) => !entry.isDirectory())
     .map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
-  if (!files.length) return
+  if (!files.length) return []
   const read = (file) => (at(path.join(folder, file))?.isFile() ? fs.readFileSync(path.join(folder, file), 'utf8') : '')
   const lines = read(SUMS).replace(/\n$/, '').split('\n')
   const sums = new Map()
   let malformed
   for (const line of lines) {
     const [, sum, file] = /^([0-9a-f]{64})  (.+)$/.exec(line) ?? []
-    if (!file || sums.has(file)) malformed ??= line
+    if (!file || !isName(file) || sums.has(file)) malformed ??= line
     else sums.set(file, sum)
   }
   if (!sums.has('manifest.json') || !ofBundle(read('manifest.json'))) throw new Error(`${target} has files in it and is no earlier SDK bundle: give --out another folder, or empty this one`)
   if (malformed !== undefined) throw new Error(`${path.join(target, SUMS)} has a line that is no sum of a file, or of one that it has already: ${JSON.stringify(malformed.slice(0, 200))}: ${ELSEWHERE}`)
-  for (const file of files.filter((file) => file !== SUMS)) {
-    if (!sums.has(file)) throw new Error(`${path.join(target, file)} is not of the SDK bundle that is there: ${ELSEWHERE}`)
-    if (!at(path.join(folder, file)).isFile() || sha256(path.join(folder, file)) !== sums.get(file)) throw new Error(`${path.join(target, file)} was changed since the SDK bundle that is there was made: ${ELSEWHERE}`)
-  }
+  return files.filter((file) => {
+    const isFile = at(path.join(folder, file)).isFile()
+    if (file === SUMS || (isFile && sums.get(file) === sha256(path.join(folder, file)))) return false
+    if (isFile && OF_THE_SYSTEM.has(path.basename(file).toLowerCase())) return true
+    throw new Error(sums.has(file)
+      ? `${path.join(target, file)} was changed since the SDK bundle that is there was made: ${ELSEWHERE}`
+      : `${path.join(target, file)} is not of the SDK bundle that is there: ${ELSEWHERE}`)
+  })
 }
 
 /** Throws unless an archive and its sum may take the place of `target` and `<target>.sha256`; `file` is where the first is now. */
@@ -151,8 +161,9 @@ export async function inPlaceOf(target, make, { archive = false } = {}) {
   // The folder is last: once it is in its place, nothing else can fail.
   const outputs = [...files, name]
   const check = (folder) => {
-    checkFolder(target, path.join(folder, name))
+    const kept = checkFolder(target, path.join(folder, name))
     if (archive) checkArchive(`${target}.tar.gz`, path.join(folder, `${name}.tar.gz`))
+    return kept
   }
   check(parent)
   fs.mkdirSync(parent, { recursive: true })
@@ -181,7 +192,11 @@ export async function inPlaceOf(target, make, { archive = false } = {}) {
       throw said.length ? new Error([error.message, ...said].join('\n'), { cause: error }) : error
     }
     try {
-      check(earlier)
+      // Before the earlier bundle goes: what is not of it goes on being where it was.
+      for (const file of check(earlier)) {
+        fs.mkdirSync(path.dirname(path.join(target, file)), { recursive: true })
+        move(path.join(earlier, name, file), path.join(target, file))
+      }
       fs.rmSync(earlier, { recursive: true })
     } catch (error) {
       console.error(`The earlier bundle is kept in ${earlier}: ${error.message}`)

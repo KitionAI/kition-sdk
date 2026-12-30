@@ -289,25 +289,44 @@ describe('the folder an SDK bundle is put in', () => {
     expect(files(earlier)).toEqual(bundle('0.1.0'))
   })
 
-  it('takes the place of an earlier bundle that somebody looked at: what the system writes there is no change', async () => {
+  it('takes the place of an earlier bundle that somebody looked at, and keeps what the system or a person wrote there', async () => {
     const dir = temp()
     const target = path.join(dir, 'out')
-    write(target, { ...bundle('0.1.0'), '.DS_Store': 'view', 'npm/Thumbs.db': 'view', 'npm/desktop.ini': 'view' })
-    await inPlaceOf(target, (folder) => write(folder, bundle('0.2.0')))
-    expect(files(target)).toEqual(bundle('0.2.0'))
-    // A folder that has nothing else is empty.
-    write(path.join(dir, 'empty'), { '.DS_Store': 'view' })
-    await inPlaceOf(path.join(dir, 'empty'), (folder) => write(folder, bundle('0.2.0')))
-    expect(files(path.join(dir, 'empty'))).toEqual(bundle('0.2.0'))
+    const views = { '.DS_Store': 'view', 'npm/Thumbs.db': 'view', 'npm/desktop.ini': 'mine', 'old/Desktop.ini': 'mine' }
+    write(target, { ...bundle('0.1.0', { 'old/kit.json': '{}' }), ...views })
+    for (const version of ['0.2.0', '0.3.0']) {
+      await inPlaceOf(target, (folder) => write(folder, bundle(version)))
+      expect(files(target)).toEqual({ ...bundle(version), ...views })
+      expect(fs.readdirSync(dir)).toEqual(['out'])
+    }
+    // One that the bundle came with is of the bundle, and goes with it.
+    const came = path.join(dir, 'came')
+    write(came, bundle('0.1.0', { 'npm/Thumbs.db': 'made' }))
+    await inPlaceOf(came, (folder) => write(folder, bundle('0.2.0')))
+    expect(files(came)).toEqual(bundle('0.2.0'))
+    // Where the new bundle has something in its place, the earlier one stays whole, and it is said where.
+    const taken = path.join(dir, 'taken')
+    write(taken, { ...bundle('0.1.0'), 'npm/desktop.ini': 'mine' })
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await inPlaceOf(taken, (folder) => write(folder, bundle('0.2.0', { 'npm/desktop.ini': 'made' })))
+    expect(files(taken)).toEqual(bundle('0.2.0', { 'npm/desktop.ini': 'made' }))
+    const [, earlier] = /kept in (.+?): /.exec(said.mock.calls.flat().join())
+    expect(files(path.join(earlier, 'taken'))).toEqual({ ...bundle('0.1.0'), 'npm/desktop.ini': 'mine' })
+    // A folder that has only such a file is no bundle.
+    write(path.join(dir, 'mine'), { 'desktop.ini': 'mine' })
+    await expect(inPlaceOf(path.join(dir, 'mine'), vi.fn())).rejects.toThrow('has files in it and is no earlier SDK bundle')
+    expect(files(path.join(dir, 'mine'))).toEqual({ 'desktop.ini': 'mine' })
     // Somebody's folder of that name is somebody's.
-    write(target, { '.DS_Store/mine.txt': 'mine' })
-    await expect(inPlaceOf(target, vi.fn())).rejects.toThrow('.DS_Store/mine.txt is not of the SDK bundle that is there')
+    write(came, { '.DS_Store/mine.txt': 'mine' })
+    await expect(inPlaceOf(came, vi.fn())).rejects.toThrow('.DS_Store/mine.txt is not of the SDK bundle that is there')
   })
 
   it('refuses an earlier bundle whose SHA256SUMS has a line that is no sum, and names the line', async () => {
     const good = bundle('0.1.0')
     const first = good.SHA256SUMS.split('\n')[0]
-    for (const line of ['mine', first.replace('  ', ' '), first.toUpperCase(), `${first}\r`, first, '']) {
+    const [sum] = first.split(' ')
+    const spelled = ['./manifest.json', 'npm/../manifest.json', './/manifest.json', 'npm//sdk.tgz', 'npm\\sdk.tgz', '../out/manifest.json', '/manifest.json', 'npm/'].map((file) => `${sum}  ${file}`)
+    for (const line of ['mine', first.replace('  ', ' '), first.toUpperCase(), `${first}\r`, first, '', ...spelled]) {
       const dir = temp()
       const mine = { ...good, SHA256SUMS: `${good.SHA256SUMS}${line}\n` }
       write(path.join(dir, 'out'), mine)
