@@ -1,6 +1,7 @@
 //! `kition agent add/remove/list` against stand-ins for `claude` and `codex` (shell scripts that
 //! log how they were run) and a home folder of the test's own: nothing reaches the person's real
 //! agent configuration. Cursor's `mcp.json` is merged, keeping what else it holds.
+//! On Windows: `agent_windows.rs`.
 #![cfg(unix)]
 
 mod support;

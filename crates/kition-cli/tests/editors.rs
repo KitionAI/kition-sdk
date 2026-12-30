@@ -6,7 +6,6 @@
 //! out of the package, the token or a signed URL), serves a development build named with
 //! `--kit-ui` without long caching, lists the editors at `/api/v1/kits/editors`, and installs one
 //! a page asks for (`POST /api/v1/kits/editors/install`), following its download.
-#![cfg(unix)]
 
 mod support;
 
@@ -526,7 +525,7 @@ fn repository(dir: &Path) -> PathBuf {
 #[test]
 fn the_gateway_serves_installed_editors_and_development_builds_and_installs_on_first_use() {
     let dir = tempfile::tempdir().unwrap();
-    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let base = support::real(dir.path());
     let (home, workspace) = (base.join("home"), base.join("workspace"));
     std::fs::create_dir_all(&workspace).unwrap();
     let (index, registry) = index(&base);
@@ -534,7 +533,9 @@ fn the_gateway_serves_installed_editors_and_development_builds_and_installs_on_f
         run(kition(&home).env("KITION_NPM_REGISTRY", registry.url("")).args(["kit", "install", "fake@0.1.0", "bare", "--index", &index]));
     assert!(ok, "{err}");
     std::fs::write(base.join("outside.js"), "secret").unwrap();
-    std::os::unix::fs::symlink(base.join("outside.js"), home.join("kits/fake/ui/0.1.0/assets/link.js")).unwrap();
+    let link = home.join("kits/fake/ui/0.1.0/assets/link.js");
+    support::link(&base.join("outside.js"), &link);
+    assert_eq!(std::fs::read_to_string(&link).unwrap(), "secret", "the link is there and leads out of the package");
     let gateway = Gateway::start(&home, &workspace, &registry, &["--index", &index]);
     let token = gateway.token.as_str();
     let at = |path: &str| format!("{}{path}", gateway.url);
@@ -650,7 +651,7 @@ fn a_kit_ui_folder_must_be_an_editor() {
 #[test]
 fn with_nothing_installed_the_gateway_lists_the_index_kits_and_installs_an_editor_alone() {
     let dir = tempfile::tempdir().unwrap();
-    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let base = support::real(dir.path());
     let (home, workspace) = (base.join("home"), base.join("workspace"));
     std::fs::create_dir_all(&workspace).unwrap();
     let (index, registry) = index(&base);

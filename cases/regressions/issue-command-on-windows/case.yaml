@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-command-on-windows
+feature: sdk.cli.gateway
+intent: >-
+  The tests of `kition gateway` that need no signal and no kit of their own run on Windows as on every system: one
+  gateway for a workspace, a stop with its stdin or when idle, a workspace that is free again when its gateway was
+  ended from outside, and the editor packages it installs and serves, without a file that a link in a package leads
+  to. `tests/agent_windows.rs` runs `kition agent` there with a `.cmd` script in the place of an agent's command, as npm
+  installs one, that logs the words it is given, which are compared without their quotes; with a folder that the
+  agent's file names with `/`; and with an agent that has only an `mcp.json`. It has no test on another system.
+layer: gate
+dimension: platform
+source: { kind: issue, from: "one kition for the app and the terminal, problems-close-1229", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-cli, test: gateway, filter: a_gateway_holds_its_workspace_as_long_as_it_runs }
+  - cargo-test: { package: kition-cli, test: gateway, filter: a_gateway_stops_with_its_stdin_or_when_idle }
+  - cargo-test: { package: kition-cli, test: editors, filter: the_gateway_serves_installed_editors_and_development_builds_and_installs_on_first_use }
+  - cargo-test: { package: kition-cli, test: agent_windows, filter: registers_through_the_commands_that_npm_installs }
+  - cargo-test: { package: kition-cli, test: agent_windows, filter: a_registration_that_claude_code_keeps_for_the_folder_is_renewed }
+  - cargo-test: { package: kition-cli, test: agent_windows, filter: registers_with_cursor_in_its_mcp_json }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-29"

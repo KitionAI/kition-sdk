@@ -14,6 +14,23 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGua
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256, Sha512};
 
+/// `dir` as the system names it. On Windows without the `\\\\?\\` it puts first, which a person does not
+/// write and `cmd` does not start a program in.
+pub fn real(dir: &Path) -> PathBuf {
+    let real = std::fs::canonicalize(dir).unwrap();
+    real.to_str().and_then(|name| name.strip_prefix(r"\\?\")).map_or_else(|| real.clone(), PathBuf::from)
+}
+
+/// Makes `link` a symbolic link to the file `to`. Windows lets an administrator make one, or anybody when its
+/// developer mode is on.
+pub fn link(to: &Path, link: &Path) {
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(to, link);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(to, link);
+    made.unwrap_or_else(|error| panic!("{} cannot be made a link: {error}", link.display()));
+}
+
 /// A kit.json for `kit.<name>` at `version` speaking `protocol`, editing `.<extension>`.
 pub fn manifest(name: &str, version: &str, protocol: &str, extension: &str, executable: &str) -> Value {
     json!({

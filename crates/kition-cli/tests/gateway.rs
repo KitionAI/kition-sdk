@@ -4,13 +4,15 @@
 //! file open in an editor attached to the gateway reaches that editor as `kit/call`, runs headless
 //! with no editor, runs in `kition mcp`'s own process once the gateway stops, and goes to a
 //! gateway that starts later. The kit is the mock kit standing in for Kition Example; the editor
-//! is a scripted client of the gateway's bridge stream.
-#![cfg(unix)]
+//! is a scripted client of the gateway's bridge stream. On Windows the gateway starts, holds its
+//! workspace and stops; the kit is told what it stands in for by a script, which starts on Unix alone.
+#![cfg_attr(not(unix), allow(dead_code))]
 
 mod support;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -31,27 +33,35 @@ struct Setup {
     kits: PathBuf,
 }
 
-fn setup() -> Setup {
+/// The program of the Example kit: the mock kit, told that it is that one.
+#[cfg(unix)]
+fn program() -> String {
     let mock = kition_kit_mock::program().unwrap();
+    let manifest: Value = serde_json::from_str(EXAMPLE_MANIFEST).unwrap();
+    format!(
+        "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.example:example KITION_KIT_MOCK_VERSION={} exec '{}' \"$@\"\n",
+        manifest["version"].as_str().unwrap(),
+        mock.display()
+    )
+}
+/// One that is there and that no test starts.
+#[cfg(not(unix))]
+fn program() -> String {
+    String::new()
+}
+
+fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let base = support::real(dir.path());
     let (home, workspace, kits) = (base.join("home"), base.join("workspace"), base.join("kits"));
     std::fs::create_dir_all(workspace.join("notes")).unwrap();
     std::fs::write(workspace.join(FILE), "plan").unwrap();
     let example = kits.join("example-ui");
     std::fs::create_dir_all(&example).unwrap();
     std::fs::write(example.join("kit.json"), EXAMPLE_MANIFEST).unwrap();
-    let manifest: Value = serde_json::from_str(EXAMPLE_MANIFEST).unwrap();
-    let launcher = example.join("kition-example");
-    std::fs::write(
-        &launcher,
-        format!(
-            "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.example:example KITION_KIT_MOCK_VERSION={} exec '{}' \"$@\"\n",
-            manifest["version"].as_str().unwrap(),
-            mock.display()
-        ),
-    )
-    .unwrap();
+    let launcher = example.join(kition_cli::home::executable_name("kition-example"));
+    std::fs::write(&launcher, program()).unwrap();
+    #[cfg(unix)]
     std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
     Setup { _dir: dir, home, workspace, kits }
 }
@@ -163,6 +173,7 @@ fn http(method: &str, url: &str, token: Option<&str>, body: Option<&Value>) -> (
 }
 
 #[test]
+#[cfg(unix)]
 fn a_gateway_announces_itself_holds_its_workspace_and_stops_cleanly() {
     let setup = setup();
     let gateway = Gateway::start(&setup, &[]);
@@ -245,6 +256,41 @@ fn a_gateway_announces_itself_holds_its_workspace_and_stops_cleanly() {
     assert_eq!(replacing.lock()["pid"], replacing.child.id());
     let (status, _) = replacing.stop("INT");
     assert_eq!(status, Some(0));
+    assert!(!lockfile.exists());
+}
+
+/// Also where no signal stops a gateway: a second one for the workspace finds the first and leaves it alone,
+/// and one that was ended from outside does not hold the workspace.
+#[test]
+fn a_gateway_holds_its_workspace_as_long_as_it_runs() {
+    let setup = setup();
+    let mut gateway = Gateway::start(&setup, &["--stdin-lifetime"]);
+    let lockfile = PathBuf::from(gateway.ready["lockfile"].as_str().unwrap());
+    let workspace = std::fs::canonicalize(&setup.workspace).unwrap().display().to_string();
+    assert_eq!((gateway.ready["pid"].clone(), gateway.ready["workspace"].clone()), (json!(gateway.child.id()), json!(workspace)));
+    let (status, identity) = http("GET", &format!("{}/api/v1/gateway", gateway.url()), Some(&gateway.token()), None);
+    assert_eq!((status, identity["data"]["workspace"].clone()), (200, json!(workspace)));
+
+    let second = kition(&setup.home)
+        .args(["gateway", "--workspace"])
+        .arg(setup.workspace.join("notes").join(".."))
+        .args(["--kits-dir"])
+        .arg(&setup.kits)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(second.status.code(), Some(3), "{}", String::from_utf8_lossy(&second.stderr));
+    let running: Value = serde_json::from_str(String::from_utf8_lossy(&second.stdout).trim()).unwrap();
+    assert_eq!((running["kition"].clone(), running["pid"].clone()), (json!("gateway-running"), gateway.ready["pid"].clone()));
+    assert_eq!(gateway.lock()["pid"], gateway.ready["pid"], "the lockfile is still the first gateway's");
+
+    gateway.child.kill().unwrap();
+    gateway.child.wait().unwrap();
+    assert!(lockfile.is_file(), "it could not take its lockfile along");
+    let mut next = Gateway::start(&setup, &["--stdin-lifetime"]);
+    assert_eq!(next.lock()["pid"], next.child.id());
+    drop(next._stdin.take());
+    assert_eq!(wait(&mut next.child, Duration::from_secs(30)), Some(0));
     assert!(!lockfile.exists());
 }
 
@@ -384,6 +430,7 @@ impl Client {
 }
 
 #[test]
+#[cfg(unix)]
 fn kition_mcp_relays_to_the_gateway_and_serves_alone_when_it_is_gone() {
     let setup = setup();
     let read = || std::fs::read_to_string(setup.workspace.join(FILE)).unwrap();
@@ -442,6 +489,7 @@ fn kition_mcp_relays_to_the_gateway_and_serves_alone_when_it_is_gone() {
 /// A call that goes to the gateway is the app's use of `kition` as one served here is; the gateway
 /// itself, which serves every agent of the workspace, notes none.
 #[test]
+#[cfg(unix)]
 fn the_app_whose_calls_are_relayed_is_noted() {
     let setup = setup();
     let gateway = Gateway::start(&setup, &[]);
@@ -470,6 +518,7 @@ fn the_app_whose_calls_are_relayed_is_noted() {
 /// done) is not relayed to: its tools and kits may differ from the ones the client was given.
 /// `kition mcp` serves in its own process and says so, never a silent call on another server.
 #[test]
+#[cfg(unix)]
 fn kition_mcp_serves_alone_beside_a_gateway_of_another_version() {
     let setup = setup();
     let gateway = Gateway::start(&setup, &[]);
@@ -496,6 +545,7 @@ fn kition_mcp_serves_alone_beside_a_gateway_of_another_version() {
 /// A program that brings fonts names their folder once, to the gateway: its pages are lent them as its
 /// kits are, also one that comes into the folder while the gateway runs.
 #[test]
+#[cfg(unix)]
 fn a_gateway_lends_the_fonts_of_the_folder_it_is_given() {
     use kition_fontbook::testing::TestFont;
     let setup = setup();

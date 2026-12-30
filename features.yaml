@@ -781,6 +781,7 @@ features:
       - crates/kition-cli/src/app_use.rs
       - crates/kition-cli/src/commands/json_edit.rs
       - crates/kition-cli/tests/agent.rs
+      - crates/kition-cli/tests/agent_windows.rs
       - docs/sdk/cli.md
     cases:
       - sdk.cli.agents/register
@@ -851,6 +852,7 @@ features:
       - sdk.cli.gateway/lifecycle
       - regressions/issue-gateway-call-options
       - regressions/issue-damaged-lockfile
+      - regressions/issue-command-on-windows
     since: "2026-11-19"
   - id: sdk.agent.gateway-relay
     title: "kition mcp relays every message to a live gateway for the same canonical workspace, so an agent's call on a file open in an editor attached to the gateway runs in that editor; with no gateway it serves in its own process, takes over when the gateway stops and hands over when one starts; each relaying process is its own MCP connection and agent; a gateway of another kition version or gateway protocol is passed over, saying so; --no-relay turns it off"
