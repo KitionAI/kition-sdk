@@ -3,11 +3,12 @@ id: regressions/issue-headless-order-of-answers
 feature: sdk.script.node
 intent: >-
   A save and an edit sent together, whose answers arrive in one piece, left the document's state at the
-  save's, `dirty: false`, so a host could discard the edit: the state is the last answer's. A late answer
+  save's, `dirty: false`, so a host could discard the edit: the state is that of the answer that came last. A late answer
   is dropped whatever is in it, where a malformed one ended the connection for every document. A request
   made while another is written out has an id of its own. An error that names no request is given to a
   request only when the connection made no other; the request it was about has its time. What was asked
-  before the stream to the service was ended is waited for, for its own time, and not for one second.
+  before the stream to the service was ended is waited for, for its own time, and not for one second, and no longer
+  than the service's side is open, also when its stream never says that it closed.
 layer: gate
 dimension: data-safety
 source:

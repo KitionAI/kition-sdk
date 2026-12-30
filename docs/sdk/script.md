@@ -45,8 +45,7 @@ not its protocol, every request that waits fails with the line it wrote. An answ
 had; a save that failed so may have written the file. A request larger than the service reads, 64 MiB,
 is refused and not sent. When the service cannot read a request for another reason, such as parameters
 nested too deep, its error names no request: that request fails with `call_timeout` when its time is over,
-and with `Infinity` it never does. `file.state` is the state of the last answer, also when you send a save
-and an edit together.
+and with `Infinity` it never does. `file.state` is the state in the answer that came last.
 
 `openKitPackage` takes a kit's editor folder as `kition kit export note --out kition`
 ([cli.md](cli.md#kits-for-a-web-server-of-your-own)) writes it, with the fonts beside it:

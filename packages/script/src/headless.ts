@@ -148,9 +148,11 @@ export class KitProtocolConnection {
     options: RequestOptions = {},
   ) {
     this.timeoutMs = limit('timeoutMs', options.timeoutMs, REQUEST_TIMEOUT_MS)
-    createInterface({ input }).on('line', (line) => this.message(line))
+    const ended = () => this.fail(new ServiceGone('kition-kits closed the connection'))
+    // The lines end with the stream, after the last of them; one that is destroyed only closes.
+    createInterface({ input }).on('line', (line) => this.message(line)).on('close', ended)
     input.on('error', (error: Error) => this.fail(error))
-    input.on('close', () => this.fail(new ServiceGone('kition-kits closed the connection')))
+    input.on('close', ended)
     // The service is gone, or closed its input: what is written now reaches nobody. A stream that was
     // ended is not broken: the service answers what it was asked before that, however long it takes.
     output.on('error', (error: Error) => this.broken(`cannot write to kition-kits: ${error.message}`))
@@ -455,9 +457,8 @@ export class KitsService {
 }
 
 /**
- * One document open in a kit. The service answers a document's requests in their order, and several
- * answers may arrive at once: each state is taken in the very step its request resolves in, never
- * after another `await`, or an earlier answer would be written over a later one.
+ * One document open in a kit. Several answers may arrive at once: each state is taken in the very step
+ * its request resolves in, never after another `await`, so the state is that of the answer that came last.
  */
 export class HeadlessDocument {
   private readonly savedListeners = new Set<(event: SavedEvent) => void>()

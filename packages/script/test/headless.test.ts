@@ -576,4 +576,14 @@ describe('@kition/script/node headless kits (kition-kits serve)', () => {
     expect(await waiting[2]).toBe('kition-kits closed the connection')
     await expect(connection.request('kits.ping')).rejects.toThrow('kition-kits closed the connection')
   }, 10_000)
+
+  it('settles its requests when the service ends its side, after its last line, also of a stream that never says it closed', async () => {
+    const fromService = new PassThrough({ emitClose: false })
+    const connection = new KitProtocolConnection(fromService, new PassThrough())
+    const waiting = [1, 2].map(() => connection.request('documents.save', {}, { timeoutMs: Infinity }).catch((error: Error) => error.message))
+    // The last line may have no end of its own.
+    fromService.end('{"jsonrpc":"2.0","id":1,"result":"saved"}')
+    expect(await Promise.all(waiting)).toEqual(['saved', 'kition-kits closed the connection'])
+    await expect(connection.request('kits.ping')).rejects.toThrow('kition-kits closed the connection')
+  })
 })
