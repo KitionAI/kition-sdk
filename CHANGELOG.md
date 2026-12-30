@@ -5,6 +5,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.2026123007
+
 - `<prefix>_inspect` with `preview: true` draws the page its `target` names in a kit that keeps no current page, a PDF for
   one, and a sheet's `range` and `cell` are in its schema. Cells named without their sheet are drawn of the sheet they
   were read of.
