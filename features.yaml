@@ -137,6 +137,10 @@ features:
       - .github/workflows/release.yml
       - plugins/claude-code/kition-kits/scripts/kits-mcp.sh
       - tools/check-dsh-plugin-package.mjs
+      - install/npm/**
+      - tools/npm-name.mjs
+      - tools/npm-name.test.mjs
+      - .github/workflows/npm-name.yml
       - docs/sdk/cli.md
       - docs/sdk/agent.md
       - docs/sdk/distribution.md
@@ -144,6 +148,7 @@ features:
       - sdk.distribution.npm/agent-registration
       - sdk.distribution.npm/doctor-path
       - sdk.distribution.npm/launcher
+      - sdk.distribution.npm/short-name
       - regressions/issue-launcher-sigterm
     since: "2026-11-19"
   - id: sdk.distribution.release

@@ -1,0 +1,65 @@
+name: npm-name
+# Publishes the npm package `kition` (install/npm), the short name of @kition/cli, at a version of
+# @kition/cli that is on npm (docs/sdk/distribution.md). It is not part of release.yml: a release of
+# the SDK does not depend on this name. Run by hand, or by the release script after an SDK release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version of @kition/cli to publish kition at
+        required: true
+      dry_run:
+        description: Pack it, install it and run it, and publish nothing
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: npm-name
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REGISTRY: https://registry.npmjs.org
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+          registry-url: https://registry.npmjs.org
+      - name: Pack it
+        run: |
+          set -euo pipefail
+          node tools/npm-name.mjs --version "$VERSION" --out "$RUNNER_TEMP/npm-name" > "$RUNNER_TEMP/packed.json"
+          cat "$RUNNER_TEMP/packed.json"
+          echo "TARBALL=$(jq -r .tarball "$RUNNER_TEMP/packed.json")" >> "$GITHUB_ENV"
+      # As people install it: with the @kition/cli npm has at the version.
+      - name: Install it and run it
+        run: |
+          set -euo pipefail
+          npm install --global --prefix "$RUNNER_TEMP/installed" "$TARBALL" --registry "$REGISTRY"
+          said=$(KITION_HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/installed/bin/kition" --version)
+          echo "$said"
+          case "$said" in "kition $VERSION "*|"kition $VERSION") ;; *) echo "::error::kition --version says $said, not $VERSION"; exit 1 ;; esac
+      # A version npm has with the same bytes is done; with other bytes, this stops. latest is set
+      # explicitly, as in release.yml.
+      - name: Publish it
+        if: inputs.dry_run != true
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "$(node base/tools/kit-npm-package.mjs state --tarball "$TARBALL" --registry "$REGISTRY")" = published ]; then
+            echo "kition@$VERSION is on npm with these bytes already"
+            exit 0
+          fi
+          npm publish "$TARBALL" --access public --tag latest --provenance --ignore-scripts
+      - name: Wait until npm serves it
+        if: inputs.dry_run != true
+        run: node base/tools/kit-npm-package.mjs visible --name kition --version "$VERSION" --registry "$REGISTRY" --tag latest --minutes 40

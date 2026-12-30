@@ -1,0 +1,24 @@
+format: 1
+id: sdk.distribution.npm/short-name
+feature: sdk.distribution.npm
+intent: >-
+  The npm package kition is packed at a released version of @kition/cli and depends on exactly that
+  version and on nothing else; its kition command starts @kition/cli's launcher with the arguments
+  and standard input it was given, writes nothing of its own, and ends with the launcher's exit
+  status. A prerelease is refused.
+layer: gate
+dimension: platform
+source:
+  kind: synthetic
+  from: tools/npm-name.test.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, tools/npm-name.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-30"
+timeout_s: 60

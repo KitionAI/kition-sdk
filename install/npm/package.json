@@ -1,0 +1,32 @@
+{
+  "name": "kition",
+  "version": "0.0.0",
+  "description": "The kition command line: the short name of @kition/cli, for people and agents that make and edit documents, spreadsheets, slides, PDF and more.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "kition": "cli.mjs"
+  },
+  "engines": {
+    "node": ">=20.6"
+  },
+  "files": [
+    "cli.mjs"
+  ],
+  "dependencies": {
+    "@kition/cli": "0.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KitionAI/kition-sdk.git",
+    "directory": "install/npm"
+  },
+  "homepage": "https://kition.ai",
+  "bugs": {
+    "url": "https://github.com/KitionAI/kition-sdk/issues"
+  },
+  "keywords": ["kition", "cli", "mcp", "model-context-protocol", "khp", "agent"],
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -89,6 +89,10 @@ package `@kition/cli`, which depends on every one of them as an optional depende
 the release publishes it with them, after `@kition/cli` ([below](#releasing-and-rehearsing)). The executables a release ships, `kition` among them,
 are built with the workspace's `dist` profile (LTO, one code unit, symbols stripped).
 
+The npm package `kition` (`install/npm`) is the short name of `@kition/cli`: it depends on exactly
+the `@kition/cli` of its own version and gives the same command, so one of the two is installed, not
+both. `.github/workflows/npm-name.yml` publishes it after a release ([below](#after-a-release)).
+
 Without Node.js, `install.sh` and `install.ps1` install the same `kition`: they read the metadata of
 `@kition/cli-<platform>` (its latest version, or a version given) from the first registry of the
 list `kition` itself uses that answers, download its tarball from that registry, check it against
@@ -402,6 +406,11 @@ registry on macOS (arm64, x64), Linux (x64, arm64) and Windows, installs a kit, 
 command that `kition agent add` registers (from the global install, and through `npx`) as an agent
 does, asking it for its tools over MCP. On Alpine it checks that the command names musl as the
 reason it does not run. It publishes nothing.
+
+`.github/workflows/npm-name.yml`, run with a released version of `@kition/cli`, publishes the npm
+package `kition` at it: it packs the package (`tools/npm-name.mjs`), installs it with the
+`@kition/cli` npm has, checks `kition --version`, publishes it and waits until npm serves it. With
+`dry_run` it publishes nothing.
 
 `.github/workflows/npm-deprecate.yml`, run by hand with package names and a message, marks
 `@kition` packages that a release replaced as deprecated on npm.
