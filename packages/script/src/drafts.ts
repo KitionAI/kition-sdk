@@ -16,7 +16,7 @@ export type WorkspaceDraft = {
   /** In `file` mode: the kit's error that kept the draft from forking the file's KDM state. */
   kdmStateError?: string
   state: 'open' | 'ready'
-  /** The version of the draft's content, as the agent's tools answer it (KHP A12): opaque, another one after every change of the content (`null`: it does not read). */
+  /** The version of the draft's content, as the agent's tools answer it (KHP A12): a SHA-256 over its content but for the `,"version":{…}` of a KDM header, and the comments beside it (`null`: it does not read). */
   version: string | null
   /** The file's SHA-256 when the draft forked. */
   baseSha256: string
@@ -109,7 +109,7 @@ export type DraftComparison = {
   previews?: { base?: string; draft?: string }
 }
 
-/** A refused command: `not-found`, `stale`, or a kit tool error code. */
+/** A refused command: `not-found`, `stale`, `no-version` (the `version` given is `null`), or a kit tool error code. */
 export class DraftCommandError extends Error {
   constructor(
     readonly code: string,
@@ -134,16 +134,27 @@ export type WorkspaceDraftsOptions = {
   env?: NodeJS.ProcessEnv
 }
 
+type DiscardOptions = { version?: string | null }
+
+type MergeOptions = DiscardOptions & { overwrite?: boolean; reviewed?: DraftVersions }
+
 export type WorkspaceDrafts = {
   list: () => Promise<WorkspaceDraft[]>
   compare: (path: string, options?: { previews?: boolean }) => Promise<DraftComparison>
-  /** Writes the draft as the file. Refused (`stale`) when the file changed since the draft forked, unless `overwrite`; comments changed since are written over only with `reviewed`, the `versions` of the comparison the person saw, and it is refused again when either moved since. */
-  merge: (path: string, options?: { overwrite?: boolean; reviewed?: DraftVersions }) => Promise<DraftMerge>
-  discard: (path: string) => Promise<DraftDiscard>
+  /** Writes the draft as the file; refused (`stale`) when the draft, as the merge checks it, has another version than `version`, the one `list` or `compare` answered (`null`: `no-version`). Refused (`stale`) when the file changed since the draft forked, unless `overwrite`; comments changed since are written over only with `reviewed`, the `versions` of the comparison the person saw, and it is refused again when either moved since. */
+  merge: { (path: string): Promise<DraftMerge>; (path: string, options?: MergeOptions): Promise<DraftMerge> }
+  /** Drops the draft; `version` as for a merge. By its path alone it also takes the paths of a list: `paths.map(drafts.discard)`. */
+  discard: { (path: string): Promise<DraftDiscard>; (path: string, options?: DiscardOptions): Promise<DraftDiscard> }
 }
 
 /** The options naming what was reviewed; `null` is a version of its own (data that did not read). */
 const reviewedArgs = (reviewed?: DraftVersions) => (reviewed ? [...(reviewed.file === null ? [] : ['--file-version', reviewed.file]), '--data-version', reviewed.data ?? 'null'] : [])
+
+/** The option naming the version that was seen. `null`, of a draft that did not read, names none: refused, and nothing is run. */
+const versionArgs = (path: string, version?: string | null) => {
+  if (version === null) throw new DraftCommandError('no-version', `the version given for the draft of ${path} is null, as of one that did not read: list the drafts again`)
+  return version === undefined ? [] : ['--draft-version', version]
+}
 
 /** The drafts of `options.workspace`, through `kition-kits-mcp drafts`. */
 export function workspaceDrafts(options: WorkspaceDraftsOptions): WorkspaceDrafts {
@@ -168,7 +179,7 @@ export function workspaceDrafts(options: WorkspaceDraftsOptions): WorkspaceDraft
   return {
     list: async () => ((await run(['list'])) as { drafts: WorkspaceDraft[] }).drafts,
     compare: async (path, compareOptions) => (await run(['compare', path, ...(compareOptions?.previews ? ['--previews'] : [])])) as DraftComparison,
-    merge: async (path, mergeOptions) => (await run(['merge', path, ...(mergeOptions?.overwrite ? ['--overwrite'] : []), ...reviewedArgs(mergeOptions?.reviewed)])) as DraftMerge,
-    discard: async (path) => (await run(['discard', path])) as DraftDiscard,
+    merge: async (path: string, mergeOptions?: MergeOptions) => (await run(['merge', path, ...versionArgs(path, mergeOptions?.version), ...(mergeOptions?.overwrite ? ['--overwrite'] : []), ...reviewedArgs(mergeOptions?.reviewed)])) as DraftMerge,
+    discard: async (path: string, discardOptions?: DiscardOptions) => (await run(['discard', path, ...versionArgs(path, discardOptions?.version)])) as DraftDiscard,
   }
 }

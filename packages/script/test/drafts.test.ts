@@ -46,6 +46,35 @@ describe('workspaceDrafts', () => {
     expect(await args({ file: 'f1', data: null })).toEqual(['--overwrite', '--file-version', 'f1', '--data-version', 'null'])
   })
 
+  it('names the draft the person saw in a merge and a discard, and does nothing to one listed without a version', async () => {
+    const args = (answer: unknown) => (answer as { args: string[] }).args.slice(1, -6)
+    expect(args(await drafts.merge('a.xlsx', { version: 'v1', overwrite: true }))).toEqual(['merge', 'a.xlsx', '--draft-version', 'v1', '--overwrite'])
+    expect(args(await drafts.discard('a.xlsx', { version: 'v1' }))).toEqual(['discard', 'a.xlsx', '--draft-version', 'v1'])
+    expect(args(await drafts.discard('a.xlsx'))).toEqual(['discard', 'a.xlsx'])
+    const none = workspaceDrafts({ server: '/no/such/program', workspace: '/work' })
+    for (const refused of [none.merge('a.xlsx', { version: null }), none.discard('a.xlsx', { version: null })]) {
+      await expect(refused).rejects.toMatchObject({ name: 'DraftCommandError', code: 'no-version' })
+    }
+  })
+
+  it('names the draft in a merge without overwrite too', async () => {
+    const echo = join(mkdtempSync(join(tmpdir(), 'kition-drafts-')), 'echo.mjs')
+    writeFileSync(echo, 'console.log(JSON.stringify({ args: process.argv.slice(2) }))')
+    const plain = workspaceDrafts({ server: process.execPath, serverArgs: [echo], workspace: '/work' })
+    const args = async (options?: { version: string }) => ((await plain.merge('a.xlsx', options)) as unknown as { args: string[] }).args
+    expect(await args({ version: 'v1' })).toEqual(['drafts', 'merge', 'a.xlsx', '--draft-version', 'v1', '--workspace', '/work'])
+    expect(await args()).toEqual(['drafts', 'merge', 'a.xlsx', '--workspace', '/work'])
+  })
+
+  it('merges and discards by the path alone, as the function of a list of paths', async () => {
+    const args = (answer: unknown) => (answer as { args: string[] }).args.slice(1, -6)
+    // The place in the list, which `map` hands on too, is no option.
+    const discarded = await Promise.all(['a.xlsx', 'b.xlsx'].map(drafts.discard))
+    expect(discarded.map(args)).toEqual([['discard', 'a.xlsx'], ['discard', 'b.xlsx']])
+    const merged = ['a.xlsx', 'b.xlsx'].map(drafts.merge).map((merge) => merge.catch((error: unknown) => (error as DraftCommandError).code))
+    expect(await Promise.all(merged)).toEqual(['stale', 'stale'])
+  })
+
   it('throws the refusal with its code', async () => {
     const refused = await drafts.merge('a.xlsx').catch((error: unknown) => error)
     expect(refused).toBeInstanceOf(DraftCommandError)

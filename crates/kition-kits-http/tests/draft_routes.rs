@@ -187,3 +187,35 @@ async fn a_merge_and_a_discard_take_only_the_draft_they_name() {
     assert_eq!(std::fs::read(workspace.join(FILE)).unwrap_or_default(), b"hello again");
     kits.shutdown().await;
 }
+
+/// The version is of the draft's content: while `draft.json` stays as it is, only the text changes, and
+/// a merge and a discard that name the version before are refused.
+#[tokio::test]
+async fn a_draft_whose_content_alone_changed_has_another_version() {
+    let binary = kition_kit_mock::program().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = &std::fs::canonicalize(dir.path()).unwrap();
+    write(&workspace.join(FILE), b"hello");
+    make_draft(workspace, FILE, b"hello", b"hello world");
+    let kits = kits(workspace, binary);
+    let app = app(&kits);
+    let folder = drafts::folder(workspace, FILE).unwrap();
+    let listed = async || call(&app, "GET", &api("/kits/drafts"), None).await.data()["drafts"][0]["version"].clone();
+
+    let version = listed().await;
+    assert!(version.is_string(), "{version}");
+    let meta = std::fs::read(folder.join("draft.json")).unwrap();
+    assert_eq!(listed().await, version, "nothing changed");
+    write(&folder.join("draft.mocktext"), b"hello again");
+    let edited = listed().await;
+    assert!(edited.is_string() && edited != version, "{edited}");
+    assert_eq!(std::fs::read(folder.join("draft.json")).unwrap(), meta, "it is the same draft");
+    for route in ["/kits/drafts/merge", "/kits/drafts/discard"] {
+        let refused = call(&app, "POST", &api(route), Some(json!({ "path": FILE, "version": version }))).await;
+        assert_eq!((refused.status, refused.reason()), (StatusCode::CONFLICT, &json!("stale")), "{route}: {}", refused.json);
+        assert_eq!(refused.data()["changed"], json!(["draft"]), "{route}: {}", refused.json);
+    }
+    assert_eq!(std::fs::read(folder.join("draft.mocktext")).unwrap(), b"hello again", "the draft stays");
+    assert_eq!(std::fs::read(workspace.join(FILE)).unwrap(), b"hello", "and so does the file");
+    kits.shutdown().await;
+}

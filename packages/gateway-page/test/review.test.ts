@@ -44,6 +44,7 @@ describe('the gateway page: merging a draft (document-data D18)', () => {
    */
   const reviewing = (compared: Array<boolean | Partial<Comparison> | Error>, merging: (body: unknown) => unknown, discarding: () => unknown = () => null) => {
     const merges: unknown[] = []
+    const discards: unknown[] = []
     const gateway = {
       json: async () => {
         const next = compared.shift() ?? false
@@ -51,7 +52,10 @@ describe('the gateway page: merging a draft (document-data D18)', () => {
         return typeof next === 'boolean' ? { ...base, stale: next } : { ...base, ...next }
       },
       send: async (path: string, body: unknown) => {
-        if (path === 'api/v1/kits/drafts/discard') return discarding()
+        if (path === 'api/v1/kits/drafts/discard') {
+          discards.push(body)
+          return discarding()
+        }
         if (path !== 'api/v1/kits/drafts/merge') throw new Error(path)
         merges.push(body)
         return merging(body)
@@ -66,7 +70,7 @@ describe('the gateway page: merging a draft (document-data D18)', () => {
     })
     const review = mountReview(gateway, 'a.ktable', container, { onDone, onKept })
     const button = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!
-    return { container, onDone, onKept, button, merges }
+    return { container, onDone, onKept, button, merges, discards }
   }
 
   it('says the file was merged and the draft kept, with the warnings, when the comments were not kept', async () => {
@@ -104,7 +108,7 @@ describe('the gateway page: merging a draft (document-data D18)', () => {
       throw new GatewayError('the draft of `a.ktable` changed since it was compared', 409, 'stale', { reason: 'stale', changed: ['draft'] })
     }
     let answer: () => unknown = refused
-    const { container, onDone, button, merges } = reviewing([{ version: 'v1' }, { version: 'v2' }, { version: 'v3' }], () => answer(), refused)
+    const { container, onDone, button, merges, discards } = reviewing([{ version: 'v1' }, { version: 'v2' }, { version: 'v3' }], () => answer(), refused)
     await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
     button('draft-merge').click()
     await vi.waitFor(() => expect(container.querySelector('[data-testid="draft-changed"]')?.textContent).toContain(t('draftChanged')))
@@ -116,6 +120,7 @@ describe('the gateway page: merging a draft (document-data D18)', () => {
     button('draft-merge').click()
     await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith('merged'))
     expect(merges).toMatchObject([{ version: 'v1' }, { version: 'v3' }])
+    expect(discards).toEqual([{ path: 'a.ktable', version: 'v2' }])
   })
 
   it('still says the file changed when a merge is refused as stale because it did', async () => {

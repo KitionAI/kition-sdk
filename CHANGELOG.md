@@ -9,6 +9,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   (Ctrl+W) by the letter the keyboard types: on a French keyboard W closes as on a US one. Of the keys that the editor
   leaves to its host, the Z that a French keyboard has where a US one has W, and W with a second modifier key (Cmd+Shift+W,
   Cmd+Ctrl+W), close no file.
+- `workspaceDrafts` (`@kition/sdk/script/node`): `merge` and `discard` take the `version` that `list` or `compare` answered,
+  and are refused as `stale` when the draft has another one as it is checked. A draft whose content does not read has none
+  (`null`), and naming that is refused.
 
 ## 0.2.2026123007
 

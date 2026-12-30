@@ -35,7 +35,7 @@ export type Comparison = {
   changed?: Array<'file' | 'data'>
   /** The versions this comparison was made against (`{ file, data }`): an overwrite names them. */
   versions?: { file: string | null; data: string | null }
-  /** The draft's own version: a merge and a discard name it, so they take only the draft that was compared. */
+  /** The draft's own version: a merge and a discard name it, and are refused when the draft, as they check it, has another one. */
   version?: string | null
   diff: { created?: Entry[]; changed?: Entry[]; moved?: Entry[]; deleted?: Entry[]; texts?: Text[]; truncated?: Record<string, number> } | null
   diffUnavailable?: string
