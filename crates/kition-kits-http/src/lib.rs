@@ -354,6 +354,7 @@ async fn write_file(
         Some(document) => FileWrite::Save {
             document: workspace_path(document)?,
             expected: expected.map(|stamp| ExpectedVersion { stamp, of: kit_files::stamp }),
+            sha256: None,
             protects: query.protects,
         },
         None => FileWrite::New,
@@ -630,7 +631,7 @@ async fn write_kdm_state(
         let save = |comments: Option<&[u8]>, expected: Option<kition_document_store::Generation>| {
             *last_named.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = expected;
             let write = kition_document_store::Write { meta: &meta, snapshot: &snapshot, version: &version, blobs: Some(&blobs), comments };
-            store.write_entry(access, &file_id, kition_document_store::Save { write, checkpoint: None, expected })
+            store.write_entry(access, &file_id, kition_document_store::Save { write, checkpoint: None, expected, file: None })
         };
         let expected = match expected {
             None => None,

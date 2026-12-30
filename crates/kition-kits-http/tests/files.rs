@@ -207,7 +207,7 @@ async fn a_change_while_the_save_is_written_is_not_replaced() {
     let stamp = kition_document_store::file_stamp(&std::fs::metadata(note).unwrap());
     let save = |of| {
         let expected = Some(ExpectedVersion { stamp: &stamp, of });
-        kits.write_file("note.mocktext", b"mine", FileWrite::Save { document: "note.mocktext", expected, protects: false })
+        kits.write_file("note.mocktext", b"mine", FileWrite::Save { document: "note.mocktext", expected, sha256: None, protects: false })
     };
     let refused = save(stamp_then_change).unwrap_err();
     assert!(refused.to_string().contains("changed since the editor read it"), "{refused}");
@@ -229,7 +229,7 @@ fn a_save_of_a_document_that_went_with_its_folder_is_refused_as_changed() {
     std::fs::rename(dir.path().join("notes"), dir.path().join("archive")).unwrap();
     let expected = Some(ExpectedVersion { stamp: &stamp, of: kition_document_store::file_stamp });
     let save = |write| kits.write_file("notes/plan.mocktext", b"mine", write);
-    let refused = save(FileWrite::Save { document: "notes/plan.mocktext", expected, protects: false }).unwrap_err();
+    let refused = save(FileWrite::Save { document: "notes/plan.mocktext", expected, sha256: None, protects: false }).unwrap_err();
     assert!(refused.to_string().contains("changed since the editor read it"), "{refused}");
     assert!(!dir.path().join("notes").exists());
     // The person kept the edits: a new file, its folder made again.

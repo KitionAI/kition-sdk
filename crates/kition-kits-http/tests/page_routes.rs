@@ -508,7 +508,11 @@ async fn the_comments_part_is_kept_with_the_kdm_state() {
         comments: entry.comments.as_deref(),
     };
     store
-        .write_entry(kition_document_store::Access::Writer, &file_id, kition_document_store::Save { write, checkpoint: None, expected: None })
+        .write_entry(
+            kition_document_store::Access::Writer,
+            &file_id,
+            kition_document_store::Save { write, checkpoint: None, expected: None, file: None },
+        )
         .unwrap();
     let alone = call(&f.app, "GET", &uri, None).await;
     assert_eq!((alone.status, alone.header("kition-kdm-state")), (StatusCode::OK, Some("none")));
@@ -590,7 +594,7 @@ async fn the_later_of_two_editors_is_refused_over_data_it_did_not_read() {
         blobs: entry.blobs.as_deref(),
         comments: Some(&comments),
     };
-    let save = kition_document_store::Save { write, checkpoint: None, expected: Some(entry.generation) };
+    let save = kition_document_store::Save { write, checkpoint: None, expected: Some(entry.generation), file: None };
     store.write_entry(kition_document_store::Access::Writer, &file_id, save).unwrap();
     let stale = put("Ag==", Some(version_b.clone()), part("over headless")).await;
     assert_eq!((stale.status, stale.reason()), (StatusCode::CONFLICT, &json!("conflict")), "{}", stale.json);
@@ -747,7 +751,7 @@ async fn concurrent_writers_over_one_data_version_commit_once() {
                 .write_entry(
                     kition_document_store::Access::Writer,
                     &file_id,
-                    kition_document_store::Save { write, checkpoint: None, expected: Some(generation) },
+                    kition_document_store::Save { write, checkpoint: None, expected: Some(generation), file: None },
                 )
                 .map(|saved| saved.written.generation)
         })
