@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-review-merges-what-read
+feature: sdk.gateway.draft-review
+intent: >-
+  The review merges only a draft whose content read as it was compared: one without a version (`version: null`)
+  is not merged, with or without overwrite, and the review says so until a comparison reads it. The gateway
+  could not tell such a draft from one that the agent stored later. Where a comparison names no version
+  and the list does, the draft is compared once more, and Discard names the version that was listed before
+  that comparison, so that one stored since is refused and shown. Where the list has none either, it names none.
+layer: gate
+source:
+  kind: issue
+  from: "a review of the open problems, 2026-12-30"
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, packages/gateway-page/test/review.test.ts, -t, "merges no draft whose content did not read|discards only the draft that was listed|shows the draft that reads by now|names the version that was listed before|still says that the comments are in the draft|discards a draft that neither"]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-30"
+timeout_s: 60

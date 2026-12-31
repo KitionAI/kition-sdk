@@ -70,7 +70,7 @@ describe('the gateway page: merging a draft (document-data D18)', () => {
     })
     const review = mountReview(gateway, 'a.ktable', container, { onDone, onKept })
     const button = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!
-    return { container, onDone, onKept, button, merges, discards }
+    return { container, onDone, onKept, button, merges, discards, review }
   }
 
   it('says the file was merged and the draft kept, with the warnings, when the comments were not kept', async () => {
@@ -121,6 +121,71 @@ describe('the gateway page: merging a draft (document-data D18)', () => {
     await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith('merged'))
     expect(merges).toMatchObject([{ version: 'v1' }, { version: 'v3' }])
     expect(discards).toEqual([{ path: 'a.ktable', version: 'v2' }])
+  })
+
+  /** The answer of the list, with the draft in `version`. */
+  const listing = (version: string | null) => ({ drafts: [{ path: 'b.ktable', version: 'other' }, { path: 'a.ktable', version }] }) as unknown as Partial<Comparison>
+  const changedSince = () => {
+    throw new GatewayError('the draft of `a.ktable` changed since it was compared', 409, 'stale', { reason: 'stale', changed: ['draft'] })
+  }
+
+  it('discards only the draft that was listed where the comparison names none', async () => {
+    const { button, discards } = reviewing([new GatewayError('the draft does not open', 500, 'failed', null), listing('v4'), { version: 'v5' }], () => null, changedSince)
+    await vi.waitFor(() => expect(button('draft-discard').disabled).toBe(false))
+    expect(button('draft-merge').disabled).toBe(true)
+    button('draft-discard').click()
+    // The agent stored another draft meanwhile: that one is shown.
+    await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
+    expect(discards).toEqual([{ path: 'a.ktable', version: 'v4' }])
+  })
+
+  it('shows the draft that reads by now, instead of discarding one that nobody saw', async () => {
+    const { container, button, onDone, discards } = reviewing([{ version: null }, listing('v2'), { version: 'v2' }], () => null)
+    await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
+    expect(container.querySelector<HTMLElement>('[data-testid="draft-unread"]')?.hidden ?? true).toBe(true)
+    button('draft-discard').click()
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith('discarded'))
+    expect(discards).toEqual([{ path: 'a.ktable', version: 'v2' }])
+  })
+
+  it('names the version that was listed before the comparison on the screen, so that a draft stored since is not discarded', async () => {
+    // Compared once more, the draft names no version again; the agent then stores v3.
+    const { button, onDone, discards } = reviewing([{ version: null }, listing('v2'), { version: null }, { version: 'v3' }, listing('v3')], () => null, changedSince)
+    await vi.waitFor(() => expect(button('draft-discard').disabled).toBe(false))
+    expect(button('draft-merge').disabled).toBe(true)
+    button('draft-discard').click()
+    await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
+    expect(discards).toEqual([{ path: 'a.ktable', version: 'v2' }])
+    expect(onDone).not.toHaveBeenCalled()
+  })
+
+  it('merges no draft whose content did not read as it was compared, and says so until it reads', async () => {
+    const { container, button, merges, discards, review } = reviewing([{ version: null, stale: true, changed: ['file'], versions: { file: 'f', data: 'none' } }, {}, { version: 'v1' }], () => null)
+    const unread = container.querySelector<HTMLElement>('[data-testid="draft-unread"]')!
+    expect(unread.textContent).toBe(t('draftUnread'))
+    await vi.waitFor(() => expect(unread.hidden).toBe(false))
+    expect([button('draft-merge').disabled, button('draft-overwrite').disabled]).toEqual([true, true])
+    review.reload()
+    await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
+    expect(unread.hidden).toBe(true)
+    expect([merges, discards]).toEqual([[], []])
+  })
+
+  it('still says that the comments are in the draft alone when a merged and kept draft does not read afterwards', async () => {
+    const { container, button } = reviewing([{ version: 'v1' }, { version: null }, listing(null)], () => ({ path: 'a.ktable', merged: true, sha256: 'b'.repeat(64), draftKept: true, warnings: ['the comments were not kept'] }))
+    await vi.waitFor(() => expect(button('draft-merge').disabled).toBe(false))
+    button('draft-merge').click()
+    await vi.waitFor(() => expect(container.querySelector<HTMLElement>('[data-testid="draft-unread"]')!.hidden).toBe(false))
+    const kept = container.querySelector<HTMLElement>('[data-testid="draft-kept"]')!
+    expect([kept.hidden, kept.textContent]).toEqual([false, expect.stringContaining('the comments were not kept')])
+  })
+
+  it('discards a draft that neither the comparison nor the list names a version for, at once', async () => {
+    const { button, onDone, discards } = reviewing([{ version: null }, listing(null), listing('v3')], () => null)
+    await vi.waitFor(() => expect(button('draft-discard').disabled).toBe(false))
+    button('draft-discard').click()
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith('discarded'))
+    expect(discards).toEqual([{ path: 'a.ktable', version: undefined }])
   })
 
   it('still says the file changed when a merge is refused as stale because it did', async () => {

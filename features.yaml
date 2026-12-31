@@ -955,6 +955,7 @@ features:
       - regressions/issue-agent-draft-in-editor
       - sdk.gateway.draft-review/e2e
       - regressions/issue-draft-reviewed
+      - regressions/issue-review-merges-what-read
     since: "2026-11-19"
   - id: sdk.cli.usage
     title: "kition's usage is grouped and short, each command and kit command prints its own --help, a mistyped command names the closest known one instead of the whole usage, and kition mcp without --workspace serves the folder it starts in and says so"
