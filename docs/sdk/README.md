@@ -68,6 +68,9 @@ Platform documents, by capability: [embed](https://github.com/KitionPkg/kition-b
 [agent tools](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/agent.md); [co-editing](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/collab.md) and the
 [sync protocol](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/sync-protocol.md).
 
+Why Kition is built as it is: [one-way.md](one-way.md) (one engine, one set of commands, one name per
+concept, one list of errors). What to do when a call fails: [errors.md](errors.md).
+
 Also: [env.md](env.md) (any kit as a training and evaluation environment: generated editing
 tasks, rewards, verified traces; `kit-env`); [process-control.md](process-control.md) (time and
 memory limits for kit processes); [distribution.md](distribution.md) (what a release and the kit

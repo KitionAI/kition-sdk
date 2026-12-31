@@ -107,6 +107,13 @@
    "why": "The kition command line."
   },
   {
+   "match": "packages/embed/src/errors.ts",
+   "read": [
+    "sdk/errors.md"
+   ],
+   "why": "The error codes a page meets, and what to do on each."
+  },
+  {
    "match": "packages/script/**",
    "read": [
     "sdk/script.md"

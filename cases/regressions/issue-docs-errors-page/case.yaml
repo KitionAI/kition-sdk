@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-docs-errors-page
+feature: sdk.docs.errors-page
+intent: >-
+  The page about errors lists every code that an agent's call, an editor's agent port, an embedded
+  editor and a host's services answer, those and no others. A program is written from these lists, so
+  a code that is added, removed or renamed in the code and not on the page fails.
+layer: gate
+source: { kind: synthetic, from: tools/errors-page.test.mjs, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, tools/errors-page.test.mjs] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-31"
+timeout_s: 60

@@ -495,6 +495,17 @@ features:
     cases:
       - regressions/issue-docs-embed-options
     since: "2026-12-26"
+  - id: sdk.docs.errors-page
+    title: The page about errors lists the codes of an agent's call, the agent port, the embed and the host's services, those and no others
+    dimension: [platform]
+    priority: P2
+    status: has
+    paths:
+      - tools/errors-page.test.mjs
+      - docs/sdk/errors.md
+    cases:
+      - regressions/issue-docs-errors-page
+    since: "2026-12-31"
   - id: sdk.docs.cli-commands
     title: The command line's page lists every command of kition, and the pages that say how to host a kit say how to get its fonts too
     dimension: [platform]

@@ -117,7 +117,7 @@ model to guess the fix.
 
 **What Kition does.** Every command an agent may run has a JSON schema, and `<prefix>_run` checks
 every step against it before anything runs. A failed call answers a structured error,
-`{ code, message, index?, retryable? }`: `code` from a fixed list (`invalid-params`, `not-found`,
+`{ code, message, index?, retryable? }`: `code` from [one list for all kits](errors.md) (`invalid-params`, `not-found`,
 `read-only`, `unknown-command`, `conflict`, ...), `index` the failing step, and a message that names
 the right form.
 

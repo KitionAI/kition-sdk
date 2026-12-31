@@ -181,7 +181,7 @@ Every tool names its file by `path` (workspace-relative); `<prefix>_query` follo
 `follow` (`slides.0.shapes`), never `path`. `draft` is an argument of `_inspect`, `_query`, `_run`,
 `_batch`, and `_check`. A tool refuses an argument its `inputSchema` does not list (`invalid-params`,
 naming the ones it takes) before anything runs. Failed calls answer `isError` with `structuredContent.error.code`
-(`not-found`, `read-only`, `unknown-command`, …) and `error.index` for the failing step. Objects are also `kit://`
+(`not-found`, `read-only`, `unknown-command`, …; [errors.md](errors.md) lists every code with what to do next) and `error.index` for the failing step. Objects are also `kit://`
 resources. Tell the model to call `<prefix>_check` after editing and to fix what it reports.
 
 **Where an inspection's document is.** `<prefix>_inspect` answers a file no editor has open with the

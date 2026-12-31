@@ -22,7 +22,7 @@ kits `kition` installs (`kition kit install`, or `kition mcp` on first use).
 
 Inside every kit are three layers, each with a page of its own: [KHP](khp.md), how an agent talks
 to a kit; [KCA](kca.md), what an agent can read and change; and [KDM](kdm.md), how a document is
-stored.
+stored. The ideas that run through all of them are in [one way for each thing](one-way.md).
 
 ## The pieces
 

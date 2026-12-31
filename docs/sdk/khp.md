@@ -81,10 +81,11 @@ or resolved ([agent.md](agent.md#what-a-write-changed)), so the agent need not r
 again to see its own edit.
 
 A failed call answers `isError`, with the error in `structuredContent.error`:
-`{ code, message, index?, retryable? }`. `code` is one of a fixed list (`invalid-params`,
-`not-found`, `read-only`, `unknown-command`, `not-allowed`, `unavailable`, ...), `index` is the
-step that failed, and the message says what was wrong and what to call next. A run whose second
-step fails leaves the file as it was: the first step is rolled back.
+`{ code, message, index?, retryable? }`. `code` is one of a fixed list (`invalid-params`, `not-found`, `read-only`,
+`unknown-command`, `not-allowed`, `unavailable`, ...; [errors.md](errors.md) has them all, with what
+to do on each), `index` is the step that failed, and the message says what was wrong and what to
+call next. When a step of a run fails, the steps before it are rolled back; when that does not work,
+the answer says so, and the agent inspects the document before it goes on.
 
 ## What KHP guarantees
 
