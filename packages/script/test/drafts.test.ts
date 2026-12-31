@@ -1,6 +1,6 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DraftCommandError, workspaceDrafts, type DraftVersions } from '../src/drafts'
 
@@ -33,7 +33,7 @@ describe('workspaceDrafts', () => {
     const listed = await drafts.list()
     expect(listed[0]).toMatchObject({ path: 'a.xlsx', state: 'ready', mode: 'kdmState' })
     const compared = (await drafts.compare('a.xlsx', { previews: true })) as unknown as { args: string[] }
-    expect(compared.args).toEqual(['drafts', 'compare', 'a.xlsx', '--previews', '--workspace', '/work', '--kit', 'sheet=/bin/kition-sheet', '--kits-dir', '/kits'])
+    expect(compared.args).toEqual(['drafts', 'compare', 'a.xlsx', '--previews', '--workspace', '/work', '--kit', resolve('/bin/kition-sheet'), '--kits-dir', resolve('/kits')])
     expect(await drafts.merge('a.xlsx', { overwrite: true })).toMatchObject({ merged: true })
     expect(await drafts.discard('a.xlsx')).toMatchObject({ discarded: true })
   })
