@@ -105,7 +105,13 @@ export interface CommandResult<T = unknown> {
   readonly value: T
 }
 
-type ObjectState = { target: string; type: string; id: string | null; fields: Map<string, unknown> }
+type FieldValue = { batch: number; value: unknown }
+type ObjectState = { target: string; type: string; id: string | null; fields: Map<string, FieldValue> }
+
+/** A late reply must not displace a later batch's successful write or load. */
+function confirmField(state: ObjectState, name: string, field: FieldValue) {
+  if ((state.fields.get(name)?.batch ?? -1) <= field.batch) state.fields.set(name, field)
+}
 
 const STATE = Symbol('kition.object')
 
@@ -127,6 +133,8 @@ export class RequestContext<Root extends ModelObject = ModelObject, C extends Co
   private loads: Array<{ state: ObjectState; fields?: string[] }> = []
   private created: ObjectState[] = []
   private pending: Array<{ index: number; set: (value: unknown) => void }> = []
+  private batch = 0
+  private writes: Array<(accepted: boolean) => void> = []
   private proxies = new Map<string, ModelObject>()
   private refs = 0
   /** The document's root object. */
@@ -185,16 +193,26 @@ export class RequestContext<Root extends ModelObject = ModelObject, C extends Co
     const loads = this.loads
     const created = this.created
     const pending = this.pending
+    const writes = this.writes
+    this.writes = []
     this.ops = []
     this.loads = []
     this.created = []
     this.pending = []
     if (ops.length === 0 && loads.length === 0) return
-    const result = await this.send({
-      ...(this.origin ? { origin: this.origin } : {}),
-      ops,
-      load: loads.map(({ state, fields }) => ({ target: state.target, ...(fields ? { fields } : {}) })),
-    })
+    const batch = this.batch++
+    let result: BatchResult
+    try {
+      result = await this.send({
+        ...(this.origin ? { origin: this.origin } : {}),
+        ops,
+        load: loads.map(({ state, fields }) => ({ target: state.target, ...(fields ? { fields } : {}) })),
+      })
+    } catch (error) {
+      for (const settle of writes) settle(false)
+      throw error
+    }
+    for (const settle of writes) settle(true)
     for (const state of created) {
       const id = result.refs[state.target]
       if (id === undefined) continue
@@ -203,15 +221,15 @@ export class RequestContext<Root extends ModelObject = ModelObject, C extends Co
       this.proxies.set(id, this.proxyOf(state))
     }
     for (const { index, set } of pending) set(result.results[index])
-    loads.forEach(({ state }, index) => this.fill(state, result.loaded[index]))
+    loads.forEach(({ state }, index) => this.fill(state, result.loaded[index], batch))
   }
 
-  private fill(state: ObjectState, loaded: LoadedObject | undefined) {
+  private fill(state: ObjectState, loaded: LoadedObject | undefined, batch: number) {
     if (!loaded) return
     state.id = loaded.id
     state.type = loaded.type
     if (state.target === 'root') this.proxies.set(loaded.id, this.proxyOf(state))
-    for (const [field, value] of Object.entries(loaded.fields)) state.fields.set(field, value)
+    for (const [field, value] of Object.entries(loaded.fields)) confirmField(state, field, { batch, value })
   }
 
   private byState = new WeakMap<ObjectState, ModelObject>()
@@ -231,6 +249,13 @@ export class RequestContext<Root extends ModelObject = ModelObject, C extends Co
   private proxy(state: ObjectState): ModelObject {
     const context = this
     const children = new Map<string, unknown>()
+    // A queued assignment is visible immediately, but is not a confirmed field value.
+    const staged = new Map<string, FieldValue>()
+    const visible = (name: string) => {
+      const pending = staged.get(name)
+      const loaded = state.fields.get(name)
+      return pending && (!loaded || pending.batch > loaded.batch) ? pending : loaded
+    }
     const base = {
       [STATE]: state,
       get id() {
@@ -248,10 +273,11 @@ export class RequestContext<Root extends ModelObject = ModelObject, C extends Co
         context.push({ op: 'delete', target: state.target })
       },
       isLoaded(field: string) {
-        return state.fields.has(field)
+        return staged.has(field) || state.fields.has(field)
       },
       toJSON() {
-        return { id: state.id, type: state.type, ...Object.fromEntries(state.fields) }
+        const names = new Set([...state.fields.keys(), ...staged.keys()])
+        return { id: state.id, type: state.type, ...Object.fromEntries([...names].map((name) => [name, visible(name)?.value])) }
       },
     }
     const proxy: ModelObject = new Proxy(base, {
@@ -264,8 +290,9 @@ export class RequestContext<Root extends ModelObject = ModelObject, C extends Co
           if (!child) children.set(prop, (child = context.container(state, prop, def, proxy)))
           return child
         }
-        if (!state.fields.has(prop)) throw new PropertyNotLoadedError(state.type, prop)
-        return state.fields.get(prop)
+        const field = visible(prop)
+        if (!field) throw new PropertyNotLoadedError(state.type, prop)
+        return field.value
       },
       set(_target, prop, value) {
         if (typeof prop === 'symbol') return false
@@ -276,9 +303,14 @@ export class RequestContext<Root extends ModelObject = ModelObject, C extends Co
           return true
         }
         if (def.kind === 'list' || def.kind === 'map' || def.kind === 'tree') throw new Error(`${state.type}.${prop} is a ${def.kind}; use its methods`)
-        const sent = wire(value)
-        context.push({ op: 'set', target: state.target, field: prop, value: sent ?? null })
-        state.fields.set(prop, sent ?? null)
+        const write = { batch: context.batch, value: wire(value) ?? null }
+        context.push({ op: 'set', target: state.target, field: prop, value: write.value })
+        staged.set(prop, write)
+        context.writes.push((accepted) => {
+          if (accepted) confirmField(state, prop, write)
+          // A later batch may already have queued another write to the same field.
+          if (staged.get(prop) === write) staged.delete(prop)
+        })
         return true
       },
       has(target, prop) {
@@ -293,7 +325,7 @@ export class RequestContext<Root extends ModelObject = ModelObject, C extends Co
     const context = this
     const loaded = () => {
       if (!state.fields.has(field)) throw new PropertyNotLoadedError(state.type, field)
-      return state.fields.get(field)
+      return state.fields.get(field)?.value
     }
     const target = () => state.target
     if (def.kind === 'list') {

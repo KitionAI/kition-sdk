@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-80
+feature: sdk.agent.object-model
+intent: >-
+  A refused scalar write no longer appears in the script context as confirmed. A newer
+  queued assignment remains visible, and an unloaded field stays unloaded after refusal.
+layer: gate
+dimension: function
+source: { kind: issue, from: "KitionAI/kition-sdk#80", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/script/test/sdk.test.ts] }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2027-01-01"

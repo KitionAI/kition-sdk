@@ -326,7 +326,10 @@ features:
     status: has
     paths:
       - packages/embed/src/agent.ts
+      - packages/script/src/proxy.ts
+      - packages/script/test/sdk.test.ts
     cases:
+      - regressions/issue-80
       - regressions/issue-batch-command-atomic
     since: "2026-11-16"
   - id: sdk.agent.live-editor
