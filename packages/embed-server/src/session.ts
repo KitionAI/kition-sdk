@@ -13,6 +13,8 @@ export type Session = {
   sub: string
   name: string
   file: string
+  /** The file's name as the page was opened: by it the kit, and where the file's comments are, are known. */
+  fileName?: string
   version: string
   docKey: string
   perms: OpenPerms

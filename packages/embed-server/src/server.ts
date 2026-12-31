@@ -28,7 +28,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { decodeOpenToken, OpenTokenError, verifyOpenToken, type OpenTokenKey } from '@kition/sync/openToken'
+import { COMMENTS_PART_LIMIT, parseKitionComments } from '@kition/kit-ui-protocol'
 import { callbackHeaders, NAME_HEADER, VERSION_HEADER } from './callbacks'
+import { commentsBy, CommentsRefusal } from './comments'
 import { editorPage } from './page'
 import { makeSession, readSession, type Session } from './session'
 
@@ -57,6 +59,8 @@ export type EmbedServerConfig = {
   kits: KitRoute[]
   /** Where kit packages are served: another origin than the service's (EM4). */
   kitsUrl: string
+  /** Reads a kit package's `kit.json` (`path`: under `kitsUrl`); default: asks `kitsUrl` for it. */
+  kitManifest?: (path: string) => Promise<unknown>
   /** `@kition/embed`'s built module directory (its `dist`); default: the installed `@kition/embed`'s. */
   embedDir?: string
   /** A session's life, seconds (default 8 hours). */
@@ -84,6 +88,18 @@ class Refusal extends Error {
   }
 }
 
+/** What is kept is of another version than the one the page named: answered `409`, with the kept one in `header`. */
+class Conflict extends Error {
+  constructor(readonly header: string, readonly version: string | null) {
+    super('changed elsewhere')
+  }
+}
+
+const isTexts = (value: unknown): value is string[] => Array.isArray(value) && value.every((entry) => typeof entry === 'string')
+
+/** How long a kit's `kit.json` is taken as read, seconds. */
+const MANIFEST_SECS = 300
+
 async function body(request: IncomingMessage, max: number) {
   const chunks: Buffer[] = []
   let size = 0
@@ -103,6 +119,72 @@ export function createEmbedServer(config: EmbedServerConfig) {
   const maxBytes = config.maxBytes ?? 256 * 1024 * 1024
   const embedDir = config.embedDir ?? installedEmbedDir()
   const integrator = (iss: string) => config.integrators.find((candidate) => candidate.iss === iss)
+
+  /** Each kit's formats whose comments are in the comments part alone (`collaboration.comments.home`), and when that was read. */
+  const homes = new Map<string, { at: number; extensions: string[] }>()
+
+  /**
+   * Whether the comments of `session`'s file are in the comments part alone, by the name the file was
+   * opened with and its kit's `kit.json`. Refuses where they do not say: what a commenter may write is
+   * not known then.
+   */
+  async function commentsAtHome(session: Session) {
+    const extension = extname(session.fileName ?? '').toLowerCase()
+    const kit = config.kits.find((route) => route.id === session.kit)
+    if (!kit?.extensions.includes(extension)) throw new Refusal(403, 'this comment is not kept: open the file again')
+    let home = homes.get(kit.id)
+    if (!home || now() - home.at >= MANIFEST_SECS) {
+      const path = `${kit.path.replace(/[?#].*$/, '').replace(/\/$/, '')}/kit.json`
+      const fetched = async () => {
+        const answer = await call(new URL(path, config.kitsUrl), { signal: AbortSignal.timeout(10_000) })
+        return answer.ok ? ((await answer.json()) as unknown) : null
+      }
+      const read = config.kitManifest ?? fetched
+      const manifest = (await read(path).catch(() => null)) as { id?: unknown; collaboration?: { comments?: { home?: unknown } } } | null
+      const declared = manifest?.collaboration?.comments?.home
+      const listed = declared === undefined ? [] : declared
+      if (manifest?.id !== kit.id || !isTexts(listed)) throw new Refusal(502, `the kit.json of ${kit.id} does not read, so this comment is not kept`)
+      home = { at: now(), extensions: listed.map((entry) => `.${entry.replace(/^\./, '').toLowerCase()}`) }
+      homes.set(kit.id, home)
+    }
+    return home.extensions.includes(extension)
+  }
+
+  /**
+   * What is written for a person who may only comment and sent `parts`, in a file whose comments are in the
+   * comments part alone: the document data as it is kept, its KDM state and that state's file version too,
+   * with this person's comments in the part (`commentsBy`). It goes over the version that was read here,
+   * which is the one the page named (`409` otherwise). A part whose last comment is deleted stays, without
+   * threads: the KDM state or the file may hold the comment still. Without a kept part that says `home`,
+   * comments may be where only an engine reads them: what the page sent is written, beside the kept KDM state
+   * when it sent none.
+   */
+  async function commentsWrite(session: Session, parts: DocumentParts, request: IncomingMessage) {
+    const read = await callback(session, 'GET', '/data', null)
+    if (read.status === 501) throw new Refusal(501, 'the integrator keeps no document data')
+    if (!read.ok && read.status !== 404) throw new Refusal(502, `the integrator answered ${read.status}`)
+    const version = read.ok ? read.headers.get(DATA_VERSION_HEADER) : null
+    if (read.ok && !version) throw new Refusal(502, 'the integrator answered document data without a version')
+    if (version ? request.headers['if-match'] !== version : request.headers['if-none-match'] !== '*') throw new Conflict(DATA_VERSION_HEADER, version)
+    const kept: DocumentParts | null = read.ok ? splitDocumentData(new Uint8Array(await read.arrayBuffer())) : { kdmState: null }
+    const stored = kept?.comments ? parseKitionComments(JSON.parse(new TextDecoder().decode(kept.comments))) : null
+    if (!kept || (kept.comments && !stored)) throw new Refusal(502, 'the integrator answered document data that does not read, and nothing is written over it')
+    const part = stored?.role === 'home' ? stored : null
+    let next = parts.comments
+    if (part) {
+      if (next === undefined) throw new Refusal(400, 'this session writes comments, and the body has none')
+      next = new TextEncoder().encode(JSON.stringify(commentsBy({ id: session.sub, name: session.name || session.sub }, next, part, now())))
+      if (next.length > COMMENTS_PART_LIMIT) throw new Refusal(413, `the comments are more than ${COMMENTS_PART_LIMIT} bytes with those that are kept`)
+    }
+    const state = part || !parts.kdmState ? kept.kdmState : null
+    const stamp = state ? read.headers.get(FILE_STAMP_HEADER) : request.headers[FILE_STAMP_HEADER]
+    // Said to be of the file as it is now, an older KDM state would open over the file's own text.
+    if (state && !stamp) throw new Refusal(502, 'the integrator answered a KDM state without the version of the file that it is of, and nothing is written beside it')
+    return {
+      payload: documentDataBody(state ?? (part ? null : parts.kdmState), next),
+      headers: { ...(version ? { 'if-match': version } : { 'if-none-match': '*' }), ...(typeof stamp === 'string' ? { [FILE_STAMP_HEADER]: stamp } : {}) },
+    }
+  }
 
   /** One signed callback for `session`'s file (`suffix`: '' or '/data'). */
   async function callback(session: Session, method: string, suffix: string, payload: Uint8Array | null, headers: Record<string, string> = {}) {
@@ -133,7 +215,7 @@ export function createEmbedServer(config: EmbedServerConfig) {
     const ext = extname(name).toLowerCase()
     const kit = config.kits.find((route) => route.extensions.includes(ext))
     if (!kit) throw new Refusal(415, `no kit opens ${ext || 'this file'}`)
-    const session: Session = { ...probe, version: head.headers.get(VERSION_HEADER) ?? claims.version, kit: kit.id, exp: now() + (config.sessionTtl ?? 8 * 3600) }
+    const session: Session = { ...probe, fileName: name, version: head.headers.get(VERSION_HEADER) ?? claims.version, kit: kit.id, exp: now() + (config.sessionTtl ?? 8 * 3600) }
     const nonce = randomBytes(16).toString('base64')
     const html = editorPage({ session: makeSession(config.secret, session), claims: session, kitUrl: new URL(kit.path, config.kitsUrl).href, toolbar: toolbar === 'none' ? 'none' : 'full', embedModule: '/assets/embed/index.js', nonce, title: name })
     response.writeHead(200, {
@@ -177,19 +259,21 @@ export function createEmbedServer(config: EmbedServerConfig) {
       const data = path === DATA_PATH
       // A person who may only comment saves the document data, where their comments are, never the file.
       if (!session.perms.edit && !(data && session.perms.comment)) throw new Refusal(403, session.perms.comment ? 'this session may only comment' : 'this session is read-only')
-      const payload = await body(request, maxBytes)
-      if (data && !splitDocumentData(payload)) throw new Refusal(400, 'the document data is the KDM state\'s length, the KDM state, then the comments part (JSON, `null`, or nothing)')
-      const headers: Record<string, string> = {}
+      let payload = await body(request, maxBytes)
+      const parts = data ? splitDocumentData(payload) : null
+      if (data && !parts) throw new Refusal(400, 'the document data is the KDM state\'s length, the KDM state, then the comments part (JSON, `null`, or nothing)')
+      let headers: Record<string, string> = {}
       for (const name of data ? ['if-match', 'if-none-match', FILE_STAMP_HEADER] : ['if-match']) {
         const value = request.headers[name]
         if (typeof value === 'string') headers[name] = value
       }
+      if (parts && !session.perms.edit && (await commentsAtHome(session))) {
+        ;({ payload, headers } = await commentsWrite(session, parts, request))
+      }
       const written = await callback(session, 'PUT', data ? '/data' : '', payload, headers)
       if (written.status === 409) {
         const kept = data ? DATA_VERSION_HEADER : VERSION_HEADER
-        response.writeHead(409, { [kept]: written.headers.get(kept) ?? '' })
-        response.end()
-        return
+        throw new Conflict(kept, written.headers.get(kept))
       }
       if (data && written.status === 501) throw new Refusal(501, 'the integrator keeps no document data')
       if (!written.ok) throw new Refusal(502, `the integrator answered ${written.status}`)
@@ -232,9 +316,15 @@ export function createEmbedServer(config: EmbedServerConfig) {
       if (request.method === 'GET' && url.pathname.startsWith('/assets/embed/')) return await asset(url.pathname, response)
       throw new Refusal(404, 'not found')
     } catch (error) {
-      const status = error instanceof Refusal ? error.status : 500
-      if (!(error instanceof Refusal)) console.error('[kition-embed-server]', error)
-      if (!response.headersSent) json(response, status, { error: error instanceof Refusal ? error.message : 'failed' })
+      if (error instanceof Conflict) {
+        response.writeHead(409, { [error.header]: error.version ?? '' })
+        response.end()
+        return
+      }
+      const refusal = error instanceof Refusal || error instanceof CommentsRefusal ? error : null
+      const status = refusal?.status ?? 500
+      if (!refusal) console.error('[kition-embed-server]', error)
+      if (!response.headersSent) json(response, status, { error: refusal?.message ?? 'failed' })
       else response.end()
     }
   }
@@ -263,12 +353,15 @@ export function documentDataBody(kdmState: Uint8Array | null, comments: Uint8Arr
   return out
 }
 
+/** The parts of a document data body (`splitDocumentData`). */
+type DocumentParts = { kdmState: Uint8Array | null; comments?: Uint8Array | null }
+
 /**
  * A document data body's KDM state (`null` when absent) and comments part: its JSON, `null` for the
  * JSON `null` (none), `undefined` when the body leaves it out. `null` when the body does not read
  * (a comments section that is not JSON).
  */
-export function splitDocumentData(body: Uint8Array): { kdmState: Uint8Array | null; comments?: Uint8Array | null } | null {
+export function splitDocumentData(body: Uint8Array): DocumentParts | null {
   if (body.length < 4) return null
   const length = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0)
   if (4 + length > body.length) return null

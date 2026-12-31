@@ -8,7 +8,7 @@
 import { isOpenableUrl, KitRpcError, sanitizeFileName, type KitHostHandlers, type StoredKdmState } from '@kition/kit-host'
 import { EmbedConflictError } from './errors'
 import { lacksBlobs } from './blobs'
-import { checkStoredDocumentData, unreadableDocumentData, type KitionComments } from '@kition/kit-ui-protocol'
+import { checkStoredDocumentData, KITION_COMMENTS_FORMAT, sha256Hex, unreadableDocumentData, type KitionComments } from '@kition/kit-ui-protocol'
 import type { DocumentChange, DocumentDataStore, EmbedNotice, StorageProvider } from './types'
 
 /**
@@ -23,6 +23,11 @@ export type DocumentFiles = {
   /** Where the document's data is kept; `null`: the editor serves no `kdm-state` capability. */
   documentData: DocumentDataStore | null
   readOnly: boolean
+  /**
+   * Whether this person may only comment, on a file whose comments are in the comments part alone:
+   * then the part is all that is committed, and the kept KDM state stays as it is. Absent: no.
+   */
+  commentsAlone?: () => Promise<boolean>
   /** Whether the person's right to change the document went while it was open: nothing of it is written from then on. */
   withdrawn?: () => boolean
   /** The file's version as the editor last read or wrote it, shared by every mount of the editor. */
@@ -77,6 +82,8 @@ export type DocumentVersion = {
    * `expected` of its next commit; absent until the editor read it.
    */
   data?: string | null
+  /** What is kept of that data: the file version of its KDM state (`null`: none is kept), and the file its comments part says it is of. */
+  kept?: { state: string | null; file: KitionComments['file'] | null }
   /**
    * Why the kit's last read of the document data failed: until a read succeeds, no commit goes
    * over the data it did not read (document-data D5).
@@ -326,6 +333,7 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
           throw unreadableDocumentData(`the stored KDM state of ${file.name} lacks blobs the blob store does not have`, part)
         }
         version.data = stored.version ?? null
+        version.kept = { state: kdmState !== null ? (kdmState as StoredKdmState).fileStamp : null, file: checked.answer?.comments?.file ?? null }
         // The comments part alone (no KDM state kept yet): the kit opens the file and brings the part
         // in, so its next commit keeps these comments rather than deleting them.
         return checked.answer
@@ -351,6 +359,15 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       version.committing = commit.then(() => handedOver(true), () => handedOver(false))
       await commit
     }
+    /** The comments part of a person who may only comment, which is all that is committed for them. */
+    const commentsOnly = async (comments: KitionComments | null | undefined): Promise<KitionComments | null> => {
+      // Nothing would be kept of what they wrote, and the kit is not to say that it was.
+      if (comments === undefined) throw new Error(`the editor gave no comments of ${file.name} to keep`)
+      if (comments) return comments
+      // The last comment is gone. The KDM state that stays, or the file, may hold it still: a part without threads says that none is left.
+      const of = version.kept?.file ?? { sha256: await sha256Hex(new Uint8Array(toArrayBuffer((await storage.read(file.id)).bytes))) }
+      return { format: KITION_COMMENTS_FORMAT, role: 'home', file: of, threads: [] }
+    }
     const commitData = async (comments: KitionComments | null | undefined, kdmState: StoredKdmState) => {
       // Over the data's version the editor last read (KitEmbed R3). A commit over another editor's
       // (two people commenting at once) is refused (`conflict`) and the page hears it: the editor
@@ -361,10 +378,16 @@ export function createHandlers(files: DocumentFiles): KitHostHandlers {
       // again by the next commit when the store did not say.
       if (version.unread !== undefined) throw unreadableDocumentData(`the stored document data of ${file.name} was not read (${version.unread}): nothing is committed over it`)
       const expected = version.data !== undefined ? version.data : await absentVersion()
+      const alone = (await files.commentsAlone?.()) === true
+      // A part the kit did not make (`comments` absent) is left out of the commit: the kept one stays.
+      const parts = alone ? { comments: await commentsOnly(comments) } : { kdmState: storedKdmState(kdmState), ...(comments !== undefined ? { comments } : {}) }
+      // A KDM state that is kept stays of the file it was made of: said to be of a newer one, its
+      // older text would open over the file's.
+      const state = alone ? (version.kept?.state ?? null) : kdmState.fileStamp
       mayWrite()
       try {
-        // A part the kit did not make (`comments` absent) is left out of the commit: the kept one stays.
-        version.data = (await documentData.commit(file.id, { kdmState: storedKdmState(kdmState), ...(comments !== undefined ? { comments } : {}) }, { fileVersion: kdmState.fileStamp, expected })).version
+        version.data = (await documentData.commit(file.id, parts, { fileVersion: state ?? kdmState.fileStamp, expected })).version
+        version.kept = { state, file: parts.comments === undefined ? (version.kept?.file ?? null) : (parts.comments?.file ?? null) }
       } catch (error) {
         if (error instanceof EmbedConflictError) {
           files.onConflict?.(error)

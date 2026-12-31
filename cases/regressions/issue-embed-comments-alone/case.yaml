@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-embed-comments-alone
+feature: sdk.embed.url
+intent: >-
+  A person who may only comment, on a file whose format holds no comments (a note, a page, a DXF
+  drawing), writes the comments part of the document data and nothing else of it. The editor commits
+  the part alone. Where a comments part is kept, the embed server, whatever a page sends, writes back the KDM
+  state it finds with
+  the version of the file that it is of, takes from the page only that person's own comments (by their
+  account, not by a name), whether a thread is resolved and where a thread of theirs is, puts a comment whose
+  deletion was undone back in its place, and refuses a comment in another name, a change of one that has their
+  name and no account, and an agent's. Once the last comment is deleted it writes a part without threads, as the
+  KDM state or the file may hold the comment still. Where no part is kept, comments may be where only an engine
+  reads them: what the page sends is written, beside the kept KDM state when it sent none.
+  It writes over the version the page read, and nothing where the stored data or the kit's kit.json does not
+  read, or where the file version of a kept KDM state is not known. An editor's commit, and one of a file that holds its comments itself, are as they are sent.
+layer: gate
+dimension: security
+source: { kind: issue, from: "a review of the embed server's permissions, 2026-12-26", license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed-server/test/service.test.ts, -t, issue-embed-comments-alone] }
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/handlers.test.ts, packages/embed/test/mount.test.ts, -t, issue-embed-comments-alone] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+tags: [security]
+since: "2026-12-30"
+timeout_s: 60

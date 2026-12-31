@@ -34,7 +34,8 @@ const config = JSON.parse(document.getElementById('kition-config').textContent)
 history.replaceState(null, '', location.pathname)
 const auth = { authorization: 'Bearer ' + config.session }
 async function failed(response) {
-  throw new Error('the embed server answered ' + response.status)
+  const { error } = await response.json().catch(() => ({}))
+  throw new Error(error ? 'the embed server answered ' + response.status + ': ' + error : 'the embed server answered ' + response.status)
 }
 // The document's data (the KDM state and the comments part) in one body: the KDM state's length
 // (4 bytes, big-endian; 0: none), the KDM state (the snapshot's length, the snapshot, the blobs),

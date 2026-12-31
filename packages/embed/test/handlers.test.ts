@@ -268,6 +268,41 @@ describe('capabilities', () => {
     expect(decode((await documentData.read('f1', ['kdmState'])).kdmState!.snapshot)).toBe('again')
   })
 
+  it('commits the comments alone of a person who may only comment, where they are in no file (issue-embed-comments-alone)', async () => {
+    const documentData = memoryDocumentData()
+    const commits: Array<{ parts: string[]; fileVersion: string }> = []
+    const store = { ...documentData, commit: async (...[fileId, parts, options]: Parameters<typeof documentData.commit>) => (commits.push({ parts: Object.keys(parts), fileVersion: options.fileVersion }), documentData.commit(fileId, parts, options)) }
+    const comments = { format: 'kition-comments/1' as const, role: 'home' as const, file: { sha256: 'a'.repeat(64) }, threads: [{ id: 'thread:t1', anchor: { page: 'p1' }, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: 'Why?' }] }] }
+    const path = 'Launch.pptx'
+    const written = (rest: object) => ({ path, snapshot: encode('theirs'), blobs: new ArrayBuffer(0), fileStamp: 'v2', version: new ArrayBuffer(1), ...rest })
+    const { handlers } = setUp({ documentData: store, readOnly: true, commentsAlone: async () => true })
+    // Nothing is kept yet: the part alone, of the file the commenter read.
+    expect(await handlers.kdmStateRead!({ path })).toBeNull()
+    await handlers.kdmStateWrite!(written({ comments }))
+    expect(await documentData.read('f1', ['kdmState', 'comments'])).toMatchObject({ kdmState: null, comments })
+    expect(commits).toEqual([{ parts: ['comments'], fileVersion: 'v2' }])
+    // The last one deleted: a part without threads says that none is left, also where the file may have it.
+    await handlers.kdmStateWrite!(written({ comments: null }))
+    expect((await documentData.read('f1', ['comments'])).comments).toEqual({ ...comments, threads: [] })
+    // An editor's KDM state of an older file stays as it is, and of that file.
+    const { version } = await documentData.read('f1', [])
+    await documentData.commit('f1', { kdmState: { snapshot: encode('kept'), blobs: new ArrayBuffer(0), fileStamp: 'v1' }, comments }, { fileVersion: 'v1', expected: version })
+    await handlers.kdmStateRead!({ path })
+    await handlers.kdmStateWrite!(written({ comments: { ...comments, threads: [{ ...comments.threads[0]!, resolved: true }] } }))
+    const stored = await documentData.read('f1', ['kdmState', 'comments'])
+    expect(decode(stored.kdmState!.snapshot)).toBe('kept')
+    expect(stored.kdmState!.fileStamp).toBe('v1')
+    expect(stored.comments!.threads[0]!.resolved).toBe(true)
+    expect(commits.at(-1)).toEqual({ parts: ['comments'], fileVersion: 'v1' })
+    // So may the KDM state.
+    await handlers.kdmStateWrite!(written({ comments: null }))
+    expect((await documentData.read('f1', ['comments'])).comments).toEqual({ ...comments, threads: [] })
+    // Without a part nothing would be kept, and the kit hears so.
+    const before = commits.length
+    await expect(handlers.kdmStateWrite!(written({}))).rejects.toThrow(/gave no comments/)
+    expect(commits).toHaveLength(before)
+  })
+
   it('gives the comments part kept alone to the kit, and keeps it when a commit leaves it out (document-data-1218 review fix #7)', async () => {
     const documentData = memoryDocumentData()
     const comments = { format: 'kition-comments/1' as const, role: 'home' as const, file: { sha256: 'a'.repeat(64) }, threads: [{ id: 'thread:t1', anchor: { page: 'p1' }, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: 'Why?' }] }] }

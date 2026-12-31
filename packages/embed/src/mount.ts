@@ -50,16 +50,18 @@ const DEFAULT_DEPENDENCIES: EmbedDependencies = { mountKit, packageSchema: fetch
 /**
  * Whether a file named `name` keeps its comments only in the document's comments part (`home`),
  * by the kit's `kit.json` `collaboration.comments.home`, or in the file itself (`mirror`: `.docx`,
- * `.xlsx`, `.pptx`, `.pdf`, `.psd`, a `.k*` file). A manifest that is not this kit's, or none,
- * answers `home`, the role whose comments a page without document data would lose.
+ * `.xlsx`, `.pptx`, `.pdf`, `.psd`, a `.k*` file). `null`: the manifest is not this kit's, or none.
  */
-export function commentRoleOf(name: string, kitId: string, manifest: object | undefined): 'home' | 'mirror' {
+export function readCommentRole(name: string, kitId: string, manifest: object | undefined): 'home' | 'mirror' | null {
   const read = manifest as { id?: unknown; collaboration?: { comments?: { home?: unknown } } } | undefined
-  if (!read || read.id !== kitId) return 'home'
+  if (!read || read.id !== kitId) return null
   const home = read.collaboration?.comments?.home
   const extension = extensionOf(name)
   return Array.isArray(home) && home.some((entry) => typeof entry === 'string' && entry.replace(/^\./, '').toLowerCase() === extension) ? 'home' : 'mirror'
 }
+
+/** The same, and `home` where the manifest does not say: the role whose comments a page without document data would lose. */
+export const commentRoleOf = (name: string, kitId: string, manifest: object | undefined): 'home' | 'mirror' => readCommentRole(name, kitId, manifest) ?? 'home'
 
 /**
  * How long, after a new document's first save, the editor waits for the kit to hand its document
@@ -271,11 +273,10 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     return call
   }
   let manifest: Promise<object | undefined> | null = null
-  /** The comment role of a new document's format (`commentRoleOf`), from the kit package's `kit.json`, read once. */
-  async function commentRole(name: string) {
+  /** The kit package's `kit.json`, read once. */
+  function kitManifest() {
     const read = dependencies.packageManifest
-    manifest ??= read ? read(new URL('kit.json', base).href).catch(() => undefined) : Promise.resolve(undefined)
-    return commentRoleOf(name, kit.id, await manifest)
+    return (manifest ??= read ? read(new URL('kit.json', base).href).catch(() => undefined) : Promise.resolve(undefined))
   }
 
   function dropFrame() {
@@ -309,7 +310,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
     // the saved file opens again, so commenting is off until then, and the person is told why
     // (document data D8, D18). A format that holds its comments (`mirror`) keeps them in the bytes
     // the first save writes, so commenting stays on.
-    const commentsOff = template !== null && !documentData && (await commentRole(template.name)) === 'home'
+    const commentsOff = template !== null && !documentData && commentRoleOf(template.name, kit.id, await kitManifest()) === 'home'
     const comments = options.identity || openMode === 'comment' || commentsOff ? { me: user?.id ?? null, ...(user?.name ? { name: user.name } : {}), canComment: openMode !== 'view' && !commentsOff } : undefined
     if (commentsOff) setTimeout(() => !destroyed && emit('notify', { level: 'info', message: 'Comments are off for this new document: this page keeps no comments for it.' }))
     const mounted = await dependencies.mountKit(next, {
@@ -345,6 +346,9 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
           // `host/kdmStateWrite` commits it for the new file (`onHandedOver`).
           documentData,
           readOnly,
+          // Where the manifest does not say, the KDM state goes with the comments: a file that has them itself
+          // gives them back from there.
+          ...(openMode === 'comment' ? { commentsAlone: async () => readCommentRole(file.name, kit.id, await kitManifest()) === 'home' } : {}),
           withdrawn: () => !own.document,
           version,
           onCreated: () => void firstSaved(),

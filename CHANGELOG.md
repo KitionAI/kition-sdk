@@ -20,6 +20,12 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
   again, when the agent edited the draft since, or when the file changed again. Where the comments that are kept beside
   the file changed too, the card says that a merge replaces them, offers no overwrite, and leaves it to the review.
   The card says when a draft was merged and is kept, and why a draft could not be compared, and offers to try again.
+- On a file whose format holds no comments, by its kit's `kit.json`, the server for URL embedding writes for a person who
+  may only comment the comments part and nothing else of the document's data, once such a part is kept. The stored KDM
+  state stays as it is, only that person's own comments are taken from the page, by their account, and one in another
+  name, a change of one that has their name and no account, and those of an agent are refused. The server reads `kit.json`
+  under `kitsUrl`, in `kitsDir`, or as `kitManifest` answers it. In a page of yours (`@kition/sdk/embed`), the editor in
+  `comment` mode commits the comments part of such a file alone; check it on your server.
 
 ## 0.2.2026123007
 

@@ -109,6 +109,9 @@ importers:
       '@kition/embed':
         specifier: workspace:*
         version: link:../embed
+      '@kition/kit-ui-protocol':
+        specifier: workspace:*
+        version: link:../../base/packages/kit-ui-protocol
       '@kition/sync':
         specifier: workspace:*
         version: link:../sync

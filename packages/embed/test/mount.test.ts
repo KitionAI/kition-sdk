@@ -190,6 +190,29 @@ describe('mount', () => {
     expect(changed).toHaveBeenCalledWith({ dirty: true, revision: 4, title: 'Notes.note', by: 'system', originLabel: 'emailsync' })
   })
 
+  it('commits only the comments of a person who may only comment, in a format that holds none by the kit’s kit.json (issue-embed-comments-alone)', async () => {
+    const manifest = { id: 'kit.note', collaboration: { comments: { home: ['.md'] } } }
+    const comments = { format: 'kition-comments/1' as const, role: 'home' as const, file: { sha256: 'a'.repeat(64) }, threads: [{ id: 'thread:t1', anchor: { ids: ['note'] }, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: 'Why?' }] }] }
+    const committed = async (name: string, mode: 'comment' | 'edit', read: object | undefined = manifest) => {
+      const documentData = memoryDocumentData()
+      const kit = fakeKit()
+      const mountKit = vi.fn(kit.mountKit)
+      const editor = await mountEmbed(document.body.appendChild(document.createElement('div')), { kit: KIT, file: { id: 'f1', name }, storage: { ...memoryStorage({ f1: 'x' }).storage, documentData }, permissions: { mode } }, { mountKit, packageManifest: async () => read })
+      await editor.ready()
+      const { handlers } = mountKit.mock.calls[0]![1] as MountOptions
+      await handlers.kdmStateRead!({ path: name })
+      await handlers.kdmStateWrite!({ path: name, snapshot: new ArrayBuffer(1), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(1), comments })
+      const kept = await documentData.read('f1', ['kdmState', 'comments'])
+      expect(kept.comments).toEqual(comments)
+      return kept.kdmState !== null
+    }
+    expect(await committed('Notes.MD', 'comment')).toBe(false)
+    expect(await committed('Notes.MD', 'edit')).toBe(true)
+    expect(await committed('Notes.note', 'comment')).toBe(true)
+    // Where the manifest does not say, the KDM state goes along: a file that holds its comments keeps them there.
+    expect(await committed('Notes.md', 'comment', { id: 'kit.other' })).toBe(true)
+  })
+
   it('refuses storage.replica, naming storage.documentData, so a page on the old store does not lose its documents’ data unseen (document-data-1218 phase 5A)', async () => {
     const legacy = { ...memoryStorage({ f1: 'x' }).storage, replica: { read: async () => null, write: async () => undefined } } as unknown as EmbedOptions['storage']
     await expect(setUp({ storage: legacy }).editor).rejects.toThrow(/storage\.documentData/)

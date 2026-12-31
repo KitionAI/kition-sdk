@@ -18,6 +18,16 @@ const listen = (server: Server, port: number, host: string) =>
     server.listen(port, host, () => resolve((server.address() as { port: number }).port))
   })
 
+/** The path in the directory of kit packages that `url` names. */
+const pathIn = (url: string) => normalize(decodeURIComponent(new URL(url, 'http://kits').pathname)).replace(/^[/\\]+/, '')
+
+/** What the directory `dir` of kit packages serves at `url`; `null`: nothing, or a path that leads out of it. */
+async function served(dir: string, url: string) {
+  const relative = pathIn(url)
+  if (relative.startsWith('..') || relative.includes(`${sep}..`)) return null
+  return readFile(join(dir, relative.endsWith(sep) || !relative ? join(relative, 'index.html') : relative)).catch(() => null)
+}
+
 /**
  * Listens on `port` (0: any free one). With `kitsDir`, also serves the kit packages there on
  * `kitsPort`, another origin, and `kitsUrl` defaults to it.
@@ -26,11 +36,13 @@ export async function startEmbedServer(config: Omit<EmbedServerConfig, 'kitsUrl'
   const host = config.host ?? '127.0.0.1'
   let kits: Server | null = null
   let kitsUrl = config.kitsUrl
+  let kitManifest = config.kitManifest
   if (config.kitsDir) {
     const dir = config.kitsDir
+    kitManifest ??= async (path) => JSON.parse((await served(dir, path))?.toString('utf8') ?? 'null') as unknown
     kits = createServer(async (request, response) => {
-      const relative = normalize(decodeURIComponent(new URL(request.url ?? '/', 'http://kits').pathname)).replace(/^[/\\]+/, '')
-      const bytes = relative.startsWith('..') || relative.includes(`${sep}..`) ? null : await readFile(join(dir, relative.endsWith(sep) || !relative ? join(relative, 'index.html') : relative)).catch(() => null)
+      const relative = pathIn(request.url ?? '/')
+      const bytes = await served(dir, request.url ?? '/')
       if (!bytes) {
         response.writeHead(404).end()
         return
@@ -43,7 +55,7 @@ export async function startEmbedServer(config: Omit<EmbedServerConfig, 'kitsUrl'
     kitsUrl ??= `http://${host}:${port}/`
   }
   if (!kitsUrl) throw new Error('kitsUrl or kitsDir is needed')
-  const server = createServer(createEmbedServer({ ...config, kitsUrl }))
+  const server = createServer(createEmbedServer({ ...config, kitsUrl, ...(kitManifest ? { kitManifest } : {}) }))
   const port = await listen(server, config.port ?? 0, host)
   return {
     url: `http://${host}:${port}`,

@@ -3,7 +3,7 @@
  * checking every callback's signature): open tokens, sessions, permissions, and signed callbacks.
  */
 import { createServer, type IncomingMessage, type Server } from 'node:http'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -93,7 +93,13 @@ const EDIT: OpenPerms = { edit: true, comment: true, download: true, share: fals
 const VIEW: OpenPerms = { edit: false, comment: false, download: false, share: false, export: false }
 const COMMENT: OpenPerms = { ...VIEW, comment: true }
 
-async function setUp() {
+/** The note kit's `kit.json`, of what the service reads of it: a Markdown file holds no comments. */
+const MANIFEST: unknown = { id: 'kit.note', collaboration: { comments: { home: ['.md'] } } }
+
+const manifestAnswer = (manifest: unknown) => (manifest instanceof Response ? manifest : Response.json(manifest))
+
+/** The service for the fake integrator; with `kitsDir`, it serves that directory, where the note kit is at `path`. */
+async function setUp(manifest: () => unknown = () => MANIFEST, { path = 'note-ui/', kitsDir }: { path?: string; kitsDir?: string } = {}) {
   const fake = await integrator()
   const key = await keyPair()
   const embedDir = await mkdtemp(join(tmpdir(), 'kition-embed-'))
@@ -102,9 +108,10 @@ async function setUp() {
     id: 'docs-test',
     secret: 'a'.repeat(32),
     integrators: [{ iss: 'acme.app', keys: [{ kid: 'k1', publicKey: key.publicKey, tenant: 'acme', iss: 'acme.app' }], callbackUrl: fake.url, secret: SECRET, origins: ['https://app.acme.test'] }],
-    kits: [{ id: 'kit.note', path: 'note-ui/', extensions: ['.md'] }],
-    kitsUrl: 'http://127.0.0.1:1/',
+    kits: [{ id: 'kit.note', path, extensions: ['.md'] }],
+    ...(kitsDir ? { kitsDir } : { kitsUrl: 'http://127.0.0.1:1/' }),
     embedDir,
+    fetch: async (input, init) => (String(input) === 'http://127.0.0.1:1/note-ui/kit.json' ? manifestAnswer(manifest()) : fetch(input, init)),
   })
   closers.push(service.close)
   const token = (overrides: Record<string, unknown> = {}) => {
@@ -245,6 +252,253 @@ describe('the embed server (URL embedding, L8)', () => {
     expect(module.headers.get('content-type')).toContain('javascript')
     expect(await module.text()).toContain('KitionEmbed')
     expect((await fetch(`${service.url}/assets/embed/%2e%2e/%2e%2e/package.json`)).status).toBe(404)
+  })
+})
+
+type Sent = { id: string; author?: string; name?: string; body?: string; created?: string; mentions?: unknown[] }
+const comment = ({ id, ...rest }: Sent) => ({ id: `comment:${id}`, author: 'u-ann', name: 'Ann', body: id, created: '2026-01-02T03:04:05Z', ...rest })
+const thread = (id: string, comments: Sent[], rest: Record<string, unknown> = {}) => ({ id: `thread:${id}`, anchor: { ids: ['note'] }, resolved: false, ...rest, comments: comments.map(comment) })
+const part = (...threads: unknown[]) => ({ format: 'kition-comments/1', role: 'home', file: { sha256: 'a'.repeat(64) }, threads })
+const BOB = { author: 'u-bob', name: 'Bob' }
+
+describe('a person who may only comment, in a file whose comments are in the comments part alone (issue-embed-comments-alone)', () => {
+  /** An editor's KDM state (made of file version v7), with `threads` as the comments part. */
+  const STATE = new Uint8Array([0, 0, 0, 1, 9, 8])
+  /** The KDM state that a page sends of its own. */
+  const SENT = new Uint8Array([0, 0, 0, 1, 6, 6, 6])
+  /** `threads`: the comments part that is kept; `null`: the word that there are no comments; absent: no word on them. */
+  async function commenting({ threads, state = STATE, manifest, claims = {} }: { threads?: unknown[] | null; state?: Uint8Array | null; manifest?: () => unknown; claims?: Record<string, unknown> } = {}) {
+    const up = await setUp(manifest)
+    if (threads || state) up.fake.kdmStates.set('res-1', { body: documentDataBody(state, threads ? new TextEncoder().encode(JSON.stringify(part(...threads))) : threads), stamp: 'v7', version: 'd0' })
+    const { config } = await up.open(await up.token({ perms: COMMENT, ...claims }))
+    /** What the page of this session sends: `sent`, with a KDM state of its own unless `own` is `null`. */
+    const write = async (sent: unknown, headers: Record<string, string> = up.fake.kdmStates.has('res-1') ? { 'if-match': up.fake.kdmStates.get('res-1')!.version } : { 'if-none-match': '*' }, own: Uint8Array | null = SENT) => {
+      const comments = sent === undefined ? undefined : sent === null ? null : new TextEncoder().encode(JSON.stringify(sent))
+      const response = await fetch(`${up.service.url}/v1/document-data`, { method: 'PUT', headers: { authorization: `Bearer ${config!.session}`, 'x-kition-file-stamp': 'v1', ...headers }, body: documentDataBody(own, comments) })
+      const body = (await response.json().catch(() => null)) as { version?: string; error?: string } | null
+      return { status: response.status, version: response.headers.get('x-kition-data-version'), ...body }
+    }
+    const kept = () => {
+      const data = up.fake.kdmStates.get('res-1')
+      const parts = data && splitDocumentData(data.body)!
+      return parts && { stamp: data.stamp, state: parts.kdmState, comments: parts.comments ? (JSON.parse(new TextDecoder().decode(parts.comments)) as ReturnType<typeof part>) : null }
+    }
+    return { ...up, write, kept }
+  }
+  const TEAM = [thread('t1', [{ id: 'c1', ...BOB, body: 'Is this right?' }, { id: 'c2', body: 'Mine' }], { anchor: { ids: ['note'], quote: 'this' } })]
+
+  it('writes the comments and leaves the kept KDM state and its file version as they are', async () => {
+    const { write, kept } = await commenting({ threads: TEAM })
+    const sent = part(thread('t1', [{ id: 'c1', ...BOB, body: 'Is this right?' }, { id: 'c2', body: 'Mine, and more' }, { id: 'c3', body: 'A reply to @Bob', mentions: [{ person: 'u-bob', name: 'Bob', start: 11, length: 4 }] }], { anchor: { ids: ['note'], quote: 'this' }, resolved: true }), thread('t2', [{ id: 'c4' }]))
+    expect((await write(sent)).status).toBe(200)
+    expect(kept()).toEqual({ stamp: 'v7', state: STATE, comments: sent })
+  })
+
+  it('keeps what others wrote whatever the page sends of it, and refuses a comment in another name', async () => {
+    const { write, kept } = await commenting({ threads: TEAM })
+    // Another's text, place and comment: as kept. Theirs left out: still there.
+    expect((await write(part(thread('t1', [{ id: 'c1', ...BOB, body: 'All is right.' }, { id: 'c2', author: 'u-bob', name: 'Bob', body: 'Mine' }], { anchor: { ids: ['elsewhere'] } })))).status).toBe(200)
+    expect(kept()!.comments).toEqual(part(...TEAM))
+    expect((await write(null)).status).toBe(200)
+    expect(kept()!.comments).toEqual(part(thread('t1', [{ id: 'c1', ...BOB, body: 'Is this right?' }], { anchor: { ids: ['note'], quote: 'this' } })))
+    const before = kept()
+    const forged = await write(part(thread('t1', [{ id: 'c1', ...BOB, body: 'Is this right?' }, { id: 'c9', ...BOB, body: 'Approved' }])))
+    expect(forged).toMatchObject({ status: 403, error: expect.stringMatching(/in the name of the person/) })
+    expect((await write(part(thread('t9', [{ id: 'c9', author: '', name: 'Ann' }])))).status).toBe(403)
+    expect(kept()).toEqual(before)
+  })
+
+  it('gives a new comment the name of the session and a time that has been', async () => {
+    const { write, kept } = await commenting({ threads: [] })
+    await write(part(thread('t1', [{ id: 'c1', name: 'The boss' }, { id: 'c2', created: '2999-01-01T00:00:00Z' }, { id: 'c3', created: 'long ago' }])))
+    const [first, second, third] = kept()!.comments!.threads.flatMap((one) => (one as { comments: Array<{ name: string; created: string }> }).comments)
+    expect(first).toMatchObject({ name: 'Ann', created: '2026-01-02T03:04:05Z' })
+    for (const { created } of [second!, third!]) expect(Math.abs(Date.now() - Date.parse(created))).toBeLessThan(60_000)
+  })
+
+  it('moves a thread of this person alone, and leaves the KDM state and its file version as they are', async () => {
+    const { write, kept } = await commenting({ threads: [thread('t1', [{ id: 'c1' }])] })
+    const moved = part(thread('t1', [{ id: 'c1' }], { anchor: { ids: ['elsewhere'] } }))
+    await write(moved)
+    expect(kept()).toEqual({ stamp: 'v7', state: STATE, comments: moved })
+  })
+
+  it('knows a person by the account, not by a name that somebody else may have too', async () => {
+    const named = [thread('t1', [{ id: 'c1', author: 'alex', name: 'Alex', body: 'Theirs' }, { id: 'c2', author: 'Ann', name: 'Ann', body: 'Theirs too' }])]
+    const { write, kept } = await commenting({ threads: named, claims: { sub: 'u-other', name: 'alex' } })
+    expect((await write(null)).status).toBe(200)
+    expect(kept()!.comments).toEqual(part(...named))
+    // One that has the name alone, as they have it: not theirs to change, and they hear so.
+    const same = [thread('t1', [{ id: 'c1', author: 'alex', name: 'alex', body: 'Theirs' }])]
+    const other = await commenting({ threads: same, claims: { sub: 'u-other', name: 'alex' } })
+    for (const sent of [null, part(thread('t1', [{ id: 'c1', author: 'alex', name: 'alex', body: 'Mine now' }]))]) {
+      expect(await other.write(sent)).toMatchObject({ status: 403, error: expect.stringMatching(/has a name and no account/) })
+    }
+    expect(other.kept()!.comments).toEqual(part(...same))
+    const reply = part(thread('t1', [{ id: 'c1', author: 'alex', name: 'alex', body: 'Theirs' }, { id: 'c5', author: 'u-other', name: 'alex' }]))
+    expect((await other.write(reply)).status).toBe(200)
+    expect(other.kept()!.comments).toEqual(reply)
+    // One that names their account as its name, and none of its own, is as little theirs to change.
+    const account = await commenting({ threads: [thread('t1', [{ id: 'c1', author: '', name: 'alex', body: 'Whose?' }])], claims: { sub: 'alex', name: 'Alex Chen' } })
+    expect((await account.write(part(thread('t1', [{ id: 'c1', author: '', name: 'alex', body: 'Mine now' }])))).status).toBe(403)
+    // Its thread moves, as in an editor.
+    const placed = part(thread('t1', [{ id: 'c1', author: '', name: 'alex', body: 'Whose?' }], { anchor: { ids: ['elsewhere'] } }))
+    expect((await account.write(placed)).status).toBe(200)
+    expect(account.kept()!.comments).toEqual(placed)
+    // An agent's session writes none, not even one that names itself.
+    const agent = await commenting({ threads: named, claims: { sub: 'agent:alex', name: 'Alex' } })
+    expect(await agent.write(part(...named, thread('t2', [{ id: 'c4', author: 'agent:alex' }])))).toMatchObject({ status: 403, error: expect.stringMatching(/by a person/) })
+    expect(agent.kept()!.comments).toEqual(part(...named))
+  })
+
+  it('gives a comment whose deletion was undone the name that the person has now', async () => {
+    const { write, kept } = await commenting({ threads: [thread('t1', [{ id: 'c1' }])], claims: { name: 'Alice' } })
+    expect((await write(null)).status).toBe(200)
+    // What the page has from before says `Ann`, and nothing that is kept says that it was so.
+    expect((await write(part(thread('t1', [{ id: 'c1' }])))).status).toBe(200)
+    expect(kept()!.comments).toEqual(part(thread('t1', [{ id: 'c1', name: 'Alice' }])))
+  })
+
+  it('puts a comment whose deletion was undone back in its place, and changes the order of no other', async () => {
+    const asked = [thread('t1', [{ id: 'c1' }, { id: 'c2', ...BOB }, { id: 'c3', ...BOB }])]
+    const { write, kept } = await commenting({ threads: asked })
+    await write(part(thread('t1', [{ id: 'c2', ...BOB }, { id: 'c3', ...BOB }])))
+    expect(kept()!.comments).toEqual(part(thread('t1', [{ id: 'c2', ...BOB }, { id: 'c3', ...BOB }])))
+    await write(part(...asked))
+    expect(kept()!.comments).toEqual(part(...asked))
+    await write(part(thread('t1', [{ id: 'c3', ...BOB }, { id: 'c4' }, { id: 'c2', ...BOB }, { id: 'c1' }])))
+    expect(kept()!.comments).toEqual(part(thread('t1', [{ id: 'c1' }, { id: 'c2', ...BOB }, { id: 'c3', ...BOB }, { id: 'c4' }])))
+  })
+
+  it('says that no comment is left once the last one is deleted, whether a KDM state is kept or the file alone', async () => {
+    for (const state of [STATE, null]) {
+      const { write, kept } = await commenting({ threads: [thread('t1', [{ id: 'c1' }])], state })
+      expect((await write(null)).status).toBe(200)
+      expect(kept()).toMatchObject({ state, comments: part() })
+      // Another person's first comment comes beside it.
+      const again = part(thread('t2', [{ id: 'c4' }]))
+      expect((await write(again)).status).toBe(200)
+      expect(kept()).toMatchObject({ state, comments: again })
+    }
+  })
+
+  it('writes what the page sends where no comments part is kept, and keeps a KDM state that the page did not send', async () => {
+    // Bob's is where only an engine reads it: the page has it from there.
+    const read = part(thread('t1', [{ id: 'c1', ...BOB }, { id: 'c2' }]))
+    for (const threads of [undefined, null]) {
+      const beside = await commenting({ threads })
+      expect((await beside.write(read, undefined, null)).status).toBe(200)
+      expect(beside.kept()).toEqual({ stamp: 'v7', state: STATE, comments: read })
+      // From now on the part is what is kept: Bob's stays.
+      expect((await beside.write(part(), undefined, null)).status).toBe(200)
+      expect(beside.kept()!.comments).toEqual(part(thread('t1', [{ id: 'c1', ...BOB }])))
+      const whole = await commenting({ threads })
+      expect((await whole.write(read)).status).toBe(200)
+      expect(whole.kept()).toEqual({ stamp: 'v1', state: SENT, comments: read })
+      // The last one was deleted from a file or a KDM state that holds it: the state without it is written.
+      const last = await commenting({ threads })
+      expect((await last.write(null)).status).toBe(200)
+      expect(last.kept()).toEqual({ stamp: 'v1', state: SENT, comments: null })
+    }
+    // Nothing is kept yet, and the file may hold comments that the page took out.
+    const none = await commenting({ state: null })
+    expect((await none.write(part(), undefined, null)).status).toBe(200)
+    expect(none.kept()).toEqual({ stamp: 'v1', state: null, comments: part() })
+  })
+
+  it('writes what the page sends over a kept part that is not said to be where the comments are', async () => {
+    const { write, kept, fake } = await commenting()
+    // A part of a file that held its comments: Bob's was deleted since, in the KDM state that the page has.
+    fake.kdmStates.get('res-1')!.body = documentDataBody(STATE, new TextEncoder().encode(JSON.stringify({ ...part(...TEAM), role: 'mirror' })))
+    const sent = part(thread('t2', [{ id: 'c4' }]))
+    expect((await write(sent)).status).toBe(200)
+    expect(kept()).toEqual({ stamp: 'v1', state: SENT, comments: sent })
+  })
+
+  it('writes nothing beside a KDM state whose file version the integrator does not say', async () => {
+    const { write, kept, fake } = await commenting({ threads: TEAM })
+    fake.kdmStates.get('res-1')!.stamp = ''
+    expect(await write(part(...TEAM, thread('t2', [{ id: 'c4' }])))).toMatchObject({ status: 502, error: expect.stringMatching(/without the version of the file/) })
+    expect(kept()!.comments).toEqual(part(...TEAM))
+  })
+
+  it('goes over the version the page read, so of two who comment at once the second reads the first', async () => {
+    const { write, kept, fake } = await commenting({ threads: TEAM })
+    expect((await write(part(thread('t2', [{ id: 'c4' }])), { 'if-match': 'd-1' }))).toMatchObject({ status: 409, version: 'd0' })
+    expect((await write(part(thread('t2', [{ id: 'c4' }])), { 'if-none-match': '*' }))).toMatchObject({ status: 409, version: 'd0' })
+    expect((await write(part(thread('t2', [{ id: 'c4' }])), {})).status).toBe(409)
+    expect(kept()!.comments).toEqual(part(...TEAM))
+    expect(fake.seen.some((call) => call.method === 'PUT')).toBe(false)
+  })
+
+  it('writes nothing for a body without comments, a part that does not check, or over data that does not read', async () => {
+    const { write, kept, fake } = await commenting({ threads: TEAM })
+    const [threadId, commentId] = [{ ...thread('t2', [{ id: 'c4' }]), id: 't2' }, { ...thread('t2', []), comments: [{ ...comment({ id: 'c4' }), id: 'comment:' }] }]
+    for (const sent of [undefined, { format: 'kition-comments/1' }, { ...part(), role: 'mirror' }, part(...TEAM, threadId), part(...TEAM, commentId)]) expect((await write(sent)).status).toBe(400)
+    expect(kept()!.comments).toEqual(part(...TEAM))
+    fake.kdmStates.set('res-1', { body: documentDataBody(STATE, new TextEncoder().encode('{"format":"kition-comments/2"}')), stamp: 'v7', version: 'd0' })
+    expect(await write(part(thread('t2', [{ id: 'c4' }])))).toMatchObject({ status: 502, error: expect.stringMatching(/nothing is written over it/) })
+    expect(fake.seen.some((call) => call.method === 'PUT')).toBe(false)
+  })
+
+  it('refuses where the kit does not say where the comments are, and asks again next time', async () => {
+    let manifest: unknown
+    const { write, kept } = await commenting({ threads: TEAM, manifest: () => manifest })
+    const sent = part(...TEAM, thread('t2', [{ id: 'c4' }]))
+    for (const other of [{ id: 'kit.doc' }, null, { id: 'kit.note', collaboration: { comments: { home: '.md' } } }, { id: 'kit.note', collaboration: { comments: { home: [1] } } }, { id: 'kit.note', collaboration: { comments: { home: null } } }]) {
+      manifest = other
+      expect(await write(sent)).toMatchObject({ status: 502, error: expect.stringMatching(/kit\.json of kit\.note/) })
+    }
+    manifest = new Response(JSON.stringify(MANIFEST), { status: 500 })
+    expect((await write(sent)).status).toBe(502)
+    expect(kept()!.comments).toEqual(part(...TEAM))
+    manifest = MANIFEST
+    expect((await write(sent)).status).toBe(200)
+    expect(kept()!.comments).toEqual(sent)
+  })
+
+  it('goes by the name the file was opened with, and keeps nothing for a page that was opened without one', async () => {
+    const { write, kept, fake, service } = await commenting({ threads: TEAM })
+    fake.files.set('res-1', { ...fake.files.get('res-1')!, name: 'res-1' })
+    const sent = part(...TEAM, thread('t2', [{ id: 'c4' }]))
+    expect((await write(sent)).status).toBe(200)
+    expect(kept()).toEqual({ stamp: 'v7', state: STATE, comments: sent })
+    const older = makeSession('a'.repeat(32), { iss: 'acme.app', tenant: 'acme', sub: 'u-ann', name: 'Ann', file: 'res-1', version: 'v1', docKey: 'g1', perms: COMMENT, watermark: null, kit: 'kit.note', exp: Math.floor(Date.now() / 1000) + 60 })
+    const refused = await fetch(`${service.url}/v1/document-data`, { method: 'PUT', headers: { authorization: `Bearer ${older}`, 'if-match': fake.kdmStates.get('res-1')!.version }, body: documentDataBody(null, null) })
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toMatchObject({ error: expect.stringMatching(/open the file again/) })
+    expect(kept()!.comments).toEqual(sent)
+  })
+
+  it('leaves the document data of an editor, and of a file that holds its comments, as it is sent', async () => {
+    const editor = await commenting({ threads: TEAM, claims: { perms: EDIT } })
+    expect((await editor.write(null)).status).toBe(200)
+    expect(editor.kept()).toEqual({ stamp: 'v1', state: SENT, comments: null })
+    const mirror = await commenting({ threads: TEAM, manifest: () => ({ id: 'kit.note', collaboration: { comments: {} } }) })
+    expect((await mirror.write(null)).status).toBe(200)
+    expect(mirror.kept()).toMatchObject({ stamp: 'v1', comments: null })
+  })
+
+  it('reads the kit.json that it serves itself, at the address the page takes the kit from', async () => {
+    const kitsDir = await mkdtemp(join(tmpdir(), 'kition-kits-'))
+    await mkdir(join(kitsDir, 'note ui'))
+    await writeFile(join(kitsDir, 'note ui', 'kit.json'), JSON.stringify(MANIFEST))
+    const { open, token, service, fake } = await setUp(undefined, { path: 'note%20ui/', kitsDir })
+    const { config } = await open(await token({ perms: COMMENT }))
+    expect(await (await fetch(new URL('kit.json', config!.kit.url))).json()).toEqual(MANIFEST)
+    fake.kdmStates.set('res-1', { body: documentDataBody(STATE, new TextEncoder().encode(JSON.stringify(part()))), stamp: 'v7', version: 'd0' })
+    const comments = new TextEncoder().encode(JSON.stringify(part(thread('t2', [{ id: 'c4' }]))))
+    const saved = await fetch(`${service.url}/v1/document-data`, { method: 'PUT', headers: { authorization: `Bearer ${config!.session}`, 'if-match': 'd0', 'x-kition-file-stamp': 'v1' }, body: documentDataBody(SENT, comments) })
+    expect(saved.status).toBe(200)
+    expect(splitDocumentData(fake.kdmStates.get('res-1')!.body)).toEqual({ kdmState: STATE, comments })
+  })
+
+  it('tells the page why a write was refused', async () => {
+    const { open, token } = await commenting()
+    const source = /async function failed\(response\) \{.*?\n\}/s.exec((await open(await token({ perms: COMMENT }))).html)![0]
+    const failed = new Function(`return ${source}`)() as (response: Response) => Promise<never>
+    await expect(failed(Response.json({ error: 'in the name of the person' }, { status: 403 }))).rejects.toThrow('the embed server answered 403: in the name of the person')
+    await expect(failed(new Response('', { status: 502 }))).rejects.toThrow(/^the embed server answered 502$/)
   })
 })
 

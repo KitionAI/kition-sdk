@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@kition/embed": "workspace:*",
+    "@kition/kit-ui-protocol": "workspace:*",
     "@kition/sync": "workspace:*"
   },
   "repository": {
