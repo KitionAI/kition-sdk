@@ -5,6 +5,7 @@
  * `kition-kits-mcp drafts`. Never offer these to an agent: merging is the person's alone (A14).
  */
 import { execFile } from 'node:child_process'
+import { resolve } from 'node:path'
 
 /** A draft as `drafts list` answers it. */
 export type WorkspaceDraft = {
@@ -127,7 +128,7 @@ export type WorkspaceDraftsOptions = {
   serverArgs?: string[]
   /** The workspace folder the agent's server works in. */
   workspace: string
-  /** Kit executables by kit (`{ note: 'bin/kition-note' }`), passed as `--kit`. */
+  /** Kit executables by kit (`{ note: 'bin/kition-note' }`), each path passed as `--kit`. */
   kits?: Record<string, string>
   /** A folder of `kition-<kit>` executables (`--kits-dir`). */
   kitsDir?: string
@@ -156,11 +157,14 @@ const versionArgs = (path: string, version?: string | null) => {
   return version === undefined ? [] : ['--draft-version', version]
 }
 
+/** `path` from the root. Outside Windows `..` stays in it: after a link it is the folder above the link's target. */
+const fullPath = (path: string) => (process.platform === 'win32' ? resolve(path) : path.startsWith('/') ? path : `${process.cwd()}/${path}`)
+
 /** The drafts of `options.workspace`, through `kition-kits-mcp drafts`. */
 export function workspaceDrafts(options: WorkspaceDraftsOptions): WorkspaceDrafts {
   const shared = ['--workspace', options.workspace]
-  for (const [kit, binary] of Object.entries(options.kits ?? {})) shared.push('--kit', `${kit}=${binary}`)
-  if (options.kitsDir) shared.push('--kits-dir', options.kitsDir)
+  for (const binary of Object.values(options.kits ?? {})) shared.push('--kit', fullPath(binary))
+  if (options.kitsDir) shared.push('--kits-dir', fullPath(options.kitsDir))
   const run = (args: string[]) =>
     new Promise<unknown>((resolve, reject) => {
       execFile(options.server, [...(options.serverArgs ?? []), 'drafts', ...args, ...shared], { env: options.env ?? process.env, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {

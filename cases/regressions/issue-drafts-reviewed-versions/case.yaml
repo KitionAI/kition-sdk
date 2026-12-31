@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-drafts-reviewed-versions
 feature: sdk.agent.draft-objects
 intent: >-
-  A script merges a draft over changed comments by naming the versions the person reviewed, and hears the warnings and whether the draft was kept.
+  A script merges a draft over changed comments by naming the versions the person reviewed, and hears the warnings and whether the draft was kept. The kits it names are started by the paths of their programs.
 layer: gate
 source: { kind: issue, from: Audit of the stored data and the agent protocol, license: owned }
 input: []

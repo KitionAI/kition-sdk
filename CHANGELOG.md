@@ -12,6 +12,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 - `workspaceDrafts` (`@kition/sdk/script/node`): `merge` and `discard` take the `version` that `list` or `compare` answered,
   and are refused as `stale` when the draft has another one as it is checked. A draft whose content does not read has none
   (`null`), and naming that is refused.
+- `workspaceDrafts` with `kits` or `kitsDir` starts the programs it names, by a relative path too.
 - The review of a draft in `kition gateway`'s page merges only a draft whose content read as it was compared, and says so
   until it reads. Where the comparison names no version and the list does, the draft is compared again, and Discard is of
   the version that was listed before that, so a draft that the agent stored since is shown first.

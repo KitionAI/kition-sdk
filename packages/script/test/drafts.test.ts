@@ -38,6 +38,21 @@ describe('workspaceDrafts', () => {
     expect(await drafts.discard('a.xlsx')).toMatchObject({ discarded: true })
   })
 
+  // A kit starts in a folder of its own, where a relative path of the script names nothing.
+  it('names the kits it starts by their full paths', async () => {
+    const near = workspaceDrafts({ server: process.execPath, serverArgs: [fakeServer()], workspace: '/work', kits: { note: 'bin/kition-note', sheet: 'bin/kition-sheet' }, kitsDir: 'kits' })
+    const { args } = (await near.compare('a.xlsx')) as unknown as { args: string[] }
+    expect(args.slice(5)).toEqual(['--kit', resolve('bin/kition-note'), '--kit', resolve('bin/kition-sheet'), '--kits-dir', resolve('kits')])
+  })
+
+  // Windows takes `..` as the folder above the name before it, link or not.
+  it('leaves it to the system what is above a link in the path of a kit', async () => {
+    const linked = workspaceDrafts({ server: process.execPath, serverArgs: [fakeServer()], workspace: '/work', kits: { note: 'current/../kition-note' }, kitsDir: '/srv/current/../kits' })
+    const { args } = (await linked.compare('a.xlsx')) as unknown as { args: string[] }
+    const [kit, kits] = process.platform === 'win32' ? [resolve('kition-note'), resolve('/srv/kits')] : [`${process.cwd()}/current/../kition-note`, '/srv/current/../kits']
+    expect(args.slice(5)).toEqual(['--kit', kit, '--kits-dir', kits])
+  })
+
   // regressions/issue-drafts-reviewed-versions
   it('names the versions the person reviewed in a merge', async () => {
     const args = async (reviewed: DraftVersions) => ((await drafts.merge('a.xlsx', { overwrite: true, reviewed })) as unknown as { args: string[] }).args.slice(3, -6)
