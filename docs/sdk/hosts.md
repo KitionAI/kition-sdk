@@ -98,7 +98,8 @@ neither the person's undo nor an agent's takes it back. `originLabel` names the 
 
 ## Errors
 
-An error has a `code` and a stable `data.reason`; `data.detail` is a message for logs.
+An error has a `code` and a stable `data.reason`; `data.detail` is a message for logs. Match on the
+reason: [errors.md](errors.md) says why, and how a kit's reasons read in an agent's call.
 
 | Reason | Code | Meaning |
 | --- | --- | --- |
