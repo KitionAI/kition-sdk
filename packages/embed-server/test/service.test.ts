@@ -222,7 +222,9 @@ describe('the embed server (URL embedding, L8)', () => {
     expect(fake.files.get('res-1')!.version).toBe(1)
     expect(new TextDecoder().decode(fake.files.get('res-1')!.bytes)).toBe('hello')
     expect(fake.seen.some((call) => call.method === 'PUT')).toBe(false)
-    const comments = new TextEncoder().encode('{"format":"kition-comments/1"}')
+    const comments = new TextEncoder().encode(
+      JSON.stringify({ format: 'kition-comments/1', role: 'home', file: { sha256: 'a'.repeat(64) }, threads: [{ id: 'thread:t1', anchor: { ids: ['note'] }, resolved: false, comments: [{ id: 'comment:c1', author: 'u-ann', name: 'Ann', body: 'Why?', created: '2026-01-02T03:04:05Z' }] }] }),
+    )
     const saved = await fetch(`${service.url}/v1/document-data`, { method: 'PUT', headers: { ...auth, 'if-none-match': '*', 'x-kition-file-stamp': 'v1' }, body: documentDataBody(null, comments) })
     expect(saved.status).toBe(200)
     expect(splitDocumentData(fake.kdmStates.get('res-1')!.body)!.comments).toEqual(comments)
