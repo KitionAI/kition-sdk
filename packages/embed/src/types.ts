@@ -5,14 +5,14 @@
  */
 import type { CommentAnchor, CommentMention, Origin } from '@kition/kdm'
 import type { AgentPort, AgentPortOptions } from './agent'
-import type { AiRunResult, DraftComparison, DraftInfo, DraftSummary, KitCommentAnchor, KitDiagnostic, KitDocumentPermissions, KitHostService, KitHostServices, KitLinkRef, KitNotifications, KitSchemaReport, KitShownThread, KitTheme, KitUiConfig, KitUiHostButton, KitView, KitViewState, KitionComments, StoredKdmState } from '@kition/kit-ui-protocol'
+import type { AiRunResult, DraftComparison, DraftInfo, DraftSummary, KitCommentAnchor, KitDiagnostic, KitDocumentPermissions, KitHostService, KitHostServices, KitLinkRef, KitNotifications, KitSchemaReport, KitShownThread, KitTheme, KitUiConfig, KitUiHostButton, KitUiPersonal, KitUiPlaces, KitView, KitViewState, KitionComments, StoredKdmState } from '@kition/kit-ui-protocol'
 // The object model, bundled with the editor and loaded only by `editor.document()`.
 import type { ModelDocument } from '../../script/src/document'
 import type { CommandMap, ModelObject } from '../../script/src/proxy'
 import type { EmbedConflictError } from './errors'
 
 export type { AgentPort, AgentPortOptions, AgentRelayTransport, AgentTool, AgentErrorCode, JsonRpcMessage } from './agent'
-export type { CommandMap, CommentAnchor, CommentMention, DraftComparison, DraftInfo, DraftSummary, KitLinkRef, KitUiHostButton, KitView, KitionComments, ModelDocument, ModelObject, Origin, StoredKdmState }
+export type { CommandMap, CommentAnchor, CommentMention, DraftComparison, DraftInfo, DraftSummary, KitLinkRef, KitUiHostButton, KitUiPersonal, KitUiPlaces, KitView, KitionComments, ModelDocument, ModelObject, Origin, StoredKdmState }
 export type { KitionComment, KitionCommentThread } from '@kition/kit-ui-protocol'
 
 /** The kit package to show: its id (`kit.json` `id`) and the base URL it is served from. */
@@ -201,7 +201,8 @@ export type EmbedPermissions = { mode: PermissionMode }
 
 /**
  * The editor's interface as the page wants it (`KitEmbed 1.1`): the Kit UI protocol's UI
- * configuration (`hide`, `disable`, `add`, `personal`, section 9), and two shorthands over it.
+ * configuration (`hide`, `disable`, `add`, `menuLabels`, `modes`, `layout`, `personal`, sections 9
+ * and 9a), and two shorthands over it.
  */
 export type EmbedUi = KitUiConfig & {
   /** `none` hides the kit's ribbon tabs (`tab:*`); `full`, the default, hides nothing. */
@@ -212,10 +213,11 @@ export type EmbedUi = KitUiConfig & {
    */
   panels?: string[]
   /**
-   * Keeps what the person hid themselves (Kit UI protocol `host/customize`): with it, the kit offers
-   * "Customize interface…", and the page passes the hides back as `personal` on later mounts.
+   * Keeps what the person chose for themselves (Kit UI protocol `host/customize`): with it, the kit
+   * offers "Customize interface…" and its right-click menu. The page stores `personal` whole, per
+   * person and kit, without reading it (UI-C17), and passes it back as `personal` on later mounts.
    */
-  customize?: (personal: { hide: string[] }) => void | Promise<void>
+  customize?: (personal: KitUiPersonal) => void | Promise<void>
 }
 
 export type EmbedOptions = {
@@ -423,8 +425,8 @@ export type EmbedEvents = {
   draft: DraftInfo
   /** One of the page's own buttons (`ui.add`) was pressed (`KitEmbed 1.1`). */
   action: EmbedAction
-  /** The person changed what they hide (`KitEmbed 1.1`, with `ui.customize`). */
-  customize: { hide: string[] }
+  /** The person changed what they chose for themselves (`KitEmbed 1.1`, with `ui.customize`). */
+  customize: KitUiPersonal
   /** One of the page's shortcuts (`EmbedOptions.shortcuts`) was pressed in the kit (`KitEmbed 1.6`). */
   shortcut: EmbedShortcut
 }
@@ -505,6 +507,12 @@ export type EmbedEditor = {
   document: <Root extends ModelObject = ModelObject, C extends CommandMap = CommandMap>(kit: EmbedKitTypings, options?: { origin?: Origin }) => Promise<ModelDocument<Root, C>>
   /** Replaces the `ui` option: what the kit's editor shows and allows (`KitEmbed 1.1`). */
   configure: (ui: EmbedUi) => void
+  /**
+   * The places `ui.add` and `ui.layout` name (menus, pop-up menus, the quick access bar), with the
+   * kit's own list and what is drawn now, and the display modes the kit draws. Rejects from a kit
+   * that does not list `ui-layout`.
+   */
+  places: () => Promise<KitUiPlaces>
   /** What the person may do now: the stricter of the options and the identity (`KitEmbed 1.1`). */
   readonly mode: PermissionMode
   /**

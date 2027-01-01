@@ -161,6 +161,7 @@ export class FakeEditor {
       locateComments: async (anchors) => anchors.map(() => capabilities.includes('comment-anchors')),
       onPresence: () => () => undefined,
       elements: async () => [],
+      places: async () => ({ modes: ['menus' as const, 'classic' as const], places: [] }),
       check: async (check) => (check?.draft ? editor.draftText : editor.text())?.includes('#REF!') ? [{ code: 'note.broken', severity: 'error', target: {}, message: 'broken text' }] : [],
       ai: {
         inspect: async (inspect) => ({ path: options.document.path, kit: kitId, dirty: editor.dirty, revision: 0, summary: inspect?.draft ? (editor.draftText ?? '') : editor.text(), details: {} }),

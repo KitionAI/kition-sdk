@@ -1,6 +1,6 @@
 format: 1
 kit: sdk
-updated: "2026-12-27"
+updated: "2026-12-31"
 gate_budget_s: 600
 features:
   - id: sdk.media.pipeline
@@ -617,6 +617,20 @@ features:
       - regressions/issue-script-writes-next-document
       - regressions/issue-embed-run-save-refused
     since: "2026-11-16"
+  - id: sdk.embed.menus
+    title: A page arranges the menus of an embedded editor, reads their places, and keeps each person's own choice whole and unread (KitEmbed EM10, EM11, Kit UI protocol section 9a)
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - packages/embed/src/ui.ts
+      - packages/embed/src/mount.ts
+      - packages/embed/src/types.ts
+      - packages/embed/test/embed11.test.ts
+      - docs/sdk/embed.md
+    cases:
+      - sdk.embed.menus/ui-configuration
+    since: "2026-12-31"
   - id: sdk.embed.viewer
     title: One call previews many kinds of file read-only and without a toolbar, the kit picked by the file's name, and the page's assistant reads the document but cannot change it; the same kits list lets one mount open an editor or a viewer by the person's permissions (KitEmbed EM32)
     dimension: [function, ai, security]

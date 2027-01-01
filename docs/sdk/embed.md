@@ -141,6 +141,42 @@ Use `ui: { panels: [] }` on an embed to reclaim the space of both panel columns.
 Example: [examples/viewer-chat](../../examples/viewer-chat) is a page with attachments, a viewer
 and a chat panel; its server relays the assistant to the open viewer.
 
+## Your own menus
+
+`ui` decides what the editor shows and in which order. A person needs no configuration: with
+`customize` they right-click a button to add it to the quick access bar or hide it.
+
+```ts
+const editor = await KitionEmbed.mount(element, {
+  kit, file, storage, identity,
+  ui: {
+    modes: { default: 'menus' }, // one row of menus; 'classic' is the ribbon
+    hide: ['command:file.export'], // refused on every path
+    add: [
+      { id: 'ticket', place: 'menu:Tickets', label: { 'en-US': 'Link a ticket…' } },
+      { id: 'warning', place: 'popup:slash', label: { 'en-US': 'Warning box' }, command: 'callout.insert', params: { kind: 'warning' } },
+    ],
+    layout: {
+      'menu:Insert': ['command:table.insert', '---', '*'], // the table first, then the rest
+      quick: ['command:format.bold'],
+    },
+    personal: await loadChoices(person.id, 'kit.note'),
+    customize: (personal) => saveChoices(person.id, 'kit.note', personal),
+  },
+})
+editor.on('action', ({ id }) => id === 'ticket' && openTicketPicker())
+```
+
+- To forbid a command, use `hide` or `disable`. `layout` only tidies: the command still runs from its
+  key, and a person may put it back.
+- Store `personal` as it comes and give it back unread. Without `customize` a person can change nothing.
+- `await editor.places()` lists the ids of the menus, pop-up menus and commands to name in `layout`.
+- `layout`, `personal.layout` and buttons in pop-up menus need a kit whose menus follow lists (it lists
+  `ui-layout`; `places()` rejects from one that does not).
+
+The entries of a list, and the rules, are in the
+[UI protocol, section 9a](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/ui-protocol.md).
+
 ## Links, web addresses, and your shortcuts
 
 A kit opens no window itself. Give the storage provider the callbacks and the kit offers what they

@@ -5,6 +5,14 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- A page arranges the menus of an embedded editor: `ui.layout` lists what a menu, a pop-up menu or the quick access bar
+  holds, `ui.menuLabels` names the menus the page adds, a button in `ui.add` may run a command of the kit (`command`,
+  `params`) or stand in a pop-up menu, and `editor.places()` answers the places and what they hold. The kit has to list
+  `ui-layout`. A person right-clicks a button to add it to the quick access bar or to hide it.
+- `ui.customize` and the `customize` event hand the page all that the person chose, `{ hide?, layout?, mode? }`, instead of
+  `{ hide }`: store it whole and pass it back as `ui.personal`. **Breaking** for a page that stores `hide` alone: it loses
+  the rest.
+
 ## 0.2.2027010100
 
 - In a script, a property assignment refused by `sync()` no longer stays on the object as a loaded value.

@@ -5,7 +5,7 @@
  * editors (`ui`). The kit package comes from another origin (serve.mjs); nothing here reaches into
  * its frame. Another kit's package goes into `KITS` the same way.
  */
-import { KitionEmbed, relayAgentPort, type EmbedEditor, type EmbedKit, type EmbedUser, type IdentityProvider, type PermissionMode } from '@kition/sdk/embed'
+import { KitionEmbed, relayAgentPort, type EmbedEditor, type EmbedKit, type EmbedUser, type IdentityProvider, type KitUiPersonal, type PermissionMode } from '@kition/sdk/embed'
 import { noteKit, type Note, type NoteCommands } from '@kition/sdk/script/kits/note'
 import { quarterlyReview } from '../../sdk-scripts/review.mjs'
 import { DocumentDataMemory } from './document-data'
@@ -34,7 +34,7 @@ const DIRECTORY: Record<string, EmbedUser> = {
 }
 
 const SETTINGS = 'embed-app.settings.v1'
-const HIDES = 'embed-app.hides.v1'
+const PERSONAL = 'embed-app.personal'
 type Settings = { user: UserKey; mode: PermissionMode }
 const MODES: PermissionMode[] = ['edit', 'comment', 'view']
 
@@ -72,8 +72,8 @@ const identity: IdentityProvider = {
 }
 const usersAsked: string[] = []
 
-/** The interface hides each person chose in the editors ("Customize interface…"), by kit. */
-const hides = (): Record<string, string[]> => JSON.parse(localStorage.getItem(HIDES) || '{}') as Record<string, string[]>
+/** What a person chose for themselves in the editors ("Customize interface…"), by kit: kept as it came. */
+const chosen = (): Record<string, KitUiPersonal> => JSON.parse(localStorage.getItem(PERSONAL) || '{}') as Record<string, KitUiPersonal>
 
 const errors: string[] = []
 function report(error: unknown) {
@@ -119,11 +119,11 @@ async function openFile(file: ExampleFile) {
     identity,
     locale: 'en-US',
     theme: { colorScheme: 'light', tokens: { '--kit-primary': '#5645d4' } },
-    // The page's own button in the editor, and the person's own hides kept with the page.
+    // The page's own button in the editor, and what the person chose kept with the page.
     ui: {
       add: [{ id: 'example.submit', place: 'action', label: { 'en-US': 'Submit for review' }, icon: 'send' }],
-      personal: { hide: hides()[found.kit.id] ?? [] },
-      customize: ({ hide }) => localStorage.setItem(HIDES, JSON.stringify({ ...hides(), [found.kit.id]: hide })),
+      personal: chosen()[found.kit.id],
+      customize: (personal) => localStorage.setItem(PERSONAL, JSON.stringify({ ...chosen(), [found.kit.id]: personal })),
     },
   })
   const pane: Pane = { file, editor, element, comments: [], agent: new AbortController() }

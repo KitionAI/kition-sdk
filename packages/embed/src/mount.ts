@@ -7,7 +7,7 @@
  * bound to exactly that origin. The storage stays in this page; the kit sees only its document's
  * bytes and its KDM state (E5).
  */
-import { fileError, KitRpcError, mountKit, type KitConnection, type KitDocumentInit, type KitUiElement, type MountOptions } from '@kition/kit-host'
+import { fileError, KitRpcError, mountKit, type KitConnection, type KitDocumentInit, type KitUiElement, type KitUiPersonal, type MountOptions } from '@kition/kit-host'
 import { isTemplateName, KDM_STATE_CAPABILITY, SERVICE_ERROR_REASONS, TEMPLATE_ERROR_REASONS } from '@kition/kit-ui-protocol'
 import { createAgentPort, type AgentPort } from './agent'
 import { blobBackedDocumentData } from './blobs'
@@ -206,8 +206,8 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
   // Until a new document's first save there is no file to ask about: the person edits it (EM35).
   let mode: PermissionMode = handed ? 'edit' : strictestMode(options.permissions?.mode)
   let ui: EmbedUi | undefined = options.ui
-  // What the person last hid themselves (`host/customize`).
-  let personal: { hide: string[] } | null = null
+  // What the person last chose for themselves (`host/customize`).
+  let personal: KitUiPersonal | null = null
   // The kit's elements, when `ui.panels` needs them to tell which panels to hide.
   let elements: KitUiElement[] | null = null
   let lend: KitDocumentInit['lend'] | undefined
@@ -378,13 +378,13 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         draftChanged: (info) => emit('draft', info),
         action: (action) => emit('action', action),
         shortcut: (key) => emit('shortcut', key),
-        // The person's own hides go to the page (`ui.customize`), which passes them back later.
+        // What the person chose goes to the page whole (`ui.customize`), which passes it back later.
         ...(sentUi?.customize
           ? {
               customize: async ({ personal: chosen }) => {
-                personal = { hide: [...(chosen?.hide ?? [])] }
-                emit('customize', personal)
-                await ui?.customize?.(personal)
+                personal = chosen
+                emit('customize', chosen)
+                await ui?.customize?.(chosen)
               },
             }
           : {}),
@@ -751,6 +751,7 @@ export async function mountEmbed(element: HTMLElement, options: EmbedOptions, de
         return save ? { ...ran, saved: result.saved } : ran
       },
     },
+    places: async () => (await opened()).places(),
     check: async (checkOptions) => (await opened()).check(checkOptions?.draft ? { draft: true } : undefined),
     draft: {
       state: async () => {

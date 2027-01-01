@@ -1,0 +1,19 @@
+format: 1
+id: sdk.embed.menus/ui-configuration
+feature: sdk.embed.menus
+intent: >-
+  The page's `ui` option reaches the kit member by member: what it hides, disables and adds, the names
+  of its own menus, the display modes and the lists of `layout`. What the person chose is handed to the
+  page whole, with members this embed does not know, goes back to the kit with the next configuration,
+  and `places()` answers the kit's places. A member left out would silently do nothing, and a choice
+  read and written again would lose what a newer kit put in it.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: packages/embed/test/embed11.test.ts, license: owned }
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/embed/test/embed11.test.ts] }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-31"
+timeout_s: 60

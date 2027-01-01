@@ -166,6 +166,25 @@ describe('KitEmbed 1.1', () => {
     expect(kitUiConfig({ customize, personal: { hide: ['menu:Old'] } }, null, { hide: ['menu:Filter/Video'] })).toEqual({ personal: { hide: ['menu:Filter/Video'] } })
   })
 
+  it('passes the layout, the menu names and a person’s whole choice through unread, and answers the places', async () => {
+    const chosen = { hide: ['menu:Old'], layout: { quick: ['command:x', 'later:thing'] }, mode: 'menus' as const }
+    const ui = { layout: { 'menu:Insert': ['command:table.insert', '*'] }, menuLabels: { 'menu:Tickets': { 'en-US': 'Tickets' } }, personal: chosen }
+    expect(kitUiConfig(ui, null, null)).toEqual(ui)
+    const customize = vi.fn()
+    const kit = fakeKit()
+    const { editor: pending, mounted } = setUp({ ui: { customize } }, kit)
+    const editor = await pending
+    await editor.ready()
+    await mounted().handlers.customize!({ personal: chosen })
+    expect(customize).toHaveBeenCalledWith(chosen)
+    const configure = vi.spyOn(kit.last().connection, 'configure')
+    editor.configure({ customize, layout: ui.layout })
+    await vi.waitFor(() => expect(configure).toHaveBeenLastCalledWith({ layout: ui.layout, personal: chosen }))
+    const places = { modes: ['menus' as const], places: [{ id: 'quick', label: 'Quick access', arrangeable: true, defaults: [], shown: ['command:x'] }] }
+    kit.last().connection.places = async () => places
+    expect(await editor.places()).toEqual(places)
+  })
+
   it('reports the kit’s drafts and the page’s buttons as events', async () => {
     const { editor: pending, mounted } = setUp()
     const editor = await pending

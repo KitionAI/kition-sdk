@@ -2,7 +2,7 @@
  * The page's `ui` option as the Kit UI protocol's UI configuration (section 9), what a person may
  * do as one mode, and the people the page names (`KitEmbed 1.1`).
  */
-import type { KitUiConfig, KitUiElement } from '@kition/kit-ui-protocol'
+import type { KitUiConfig, KitUiElement, KitUiPersonal } from '@kition/kit-ui-protocol'
 import type { EmbedComment, EmbedCommentThread, EmbedUi, EmbedUser, IdentityProvider, PermissionMode } from './types'
 
 const RANK: Record<PermissionMode, number> = { view: 0, comment: 1, edit: 2 }
@@ -20,9 +20,9 @@ const panelId = (panel: string) => (panel.startsWith('panel:') ? panel : `panel:
 /**
  * The configuration the kit is sent: the protocol's members of `ui` as they are, `toolbar: 'none'`
  * as hidden ribbon tabs, the panels `panels` leaves out (once the kit has listed its elements),
- * and the person's own hides (`personal`, the latest `host/customize`).
+ * and what the person chose (`personal`, the latest `host/customize`), whole and unread (UI-C17).
  */
-export function kitUiConfig(ui: EmbedUi | undefined, elements: KitUiElement[] | null, personal: { hide?: string[] } | null): KitUiConfig | undefined {
+export function kitUiConfig(ui: EmbedUi | undefined, elements: KitUiElement[] | null, personal: KitUiPersonal | null): KitUiConfig | undefined {
   if (!ui && !personal) return undefined
   const hide = [...(ui?.hide ?? [])]
   if (ui?.toolbar === 'none') hide.push('tab:*')
@@ -35,9 +35,11 @@ export function kitUiConfig(ui: EmbedUi | undefined, elements: KitUiElement[] | 
   if (hide.length) config.hide = [...new Set(hide)]
   if (ui?.disable?.length) config.disable = [...ui.disable]
   if (ui?.add?.length) config.add = ui.add
+  if (ui?.menuLabels) config.menuLabels = ui.menuLabels
   if (ui?.modes) config.modes = { ...ui.modes }
+  if (ui?.layout) config.layout = ui.layout
   const own = personal ?? ui?.personal
-  if (own?.hide) config.personal = { hide: [...own.hide] }
+  if (own) config.personal = own
   return config
 }
 

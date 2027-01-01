@@ -160,12 +160,16 @@ the kit shows the document. `mount` itself rejects when the kit URL is not
   for its content too, while the person still writes comment threads (UI
   protocol `document.comments.canComment`, [`KitModel 1.0`](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/sets/model.md) rule M23); the kit
   runs only its comment commands, and nothing is saved.
-- **`EmbedUi`** (1.1) is the UI protocol's configuration (section 9) and
+- **`EmbedUi`** (1.1) is the UI protocol's configuration ([sections 9 and
+  9a](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/ui-protocol.md)) and
   two shorthands, sent with `ui/initialize` and, after
   `editor.configure(ui)`, with `ui/configure`:
-  - `hide`, `disable`, `add`, `personal`: as the protocol defines them.
-    `hide` and `disable` refuse a command on every path; `add` places the
-    page's own buttons (pressed: the `action` event).
+  - `hide`, `disable`, `add`, `menuLabels`, `modes`, `layout`, `personal`: as the
+    protocol defines them. `hide` and `disable` refuse a command on every path;
+    `add` places the page's own buttons (pressed: the `action` event, or the
+    kit's command that the button names); `modes` presets the menus or the
+    ribbon; `layout` orders what a menu, a pop-up menu or the quick access bar
+    holds, in a kit that lists `ui-layout`.
   - `toolbar: 'none'` hides the ribbon tabs (`tab:*`), and the menu tabs
     (File, View) a kit draws in their place; their commands still run (keys,
     the agent). `'full'`, the default, hides nothing.
@@ -173,10 +177,11 @@ the kit shows the document. `mount` itself rejects when the kit URL is not
     (`comments`); once the kit has opened, the embed lists its elements
     (`ui/elements`) and hides its other panels.
   - `customize(personal)`: with it, the kit offers "Customize interface…"
-    (capability `customize`) and the person's own hides reach the page as
-    `{ hide }` (also the `customize` event). The page keeps them and passes
-    them back as `personal` on later mounts; the editor passes the latest
-    ones to a kit it opens again.
+    (capability `customize`) and what the person chose reaches the page whole,
+    as `{ hide?, layout?, mode? }` (also the `customize` event). The page stores
+    it per person and kit as it came, without reading it, and passes it back as
+    `personal` on later mounts; the editor passes the latest to a kit it opens
+    again.
 
 ### `StorageProvider`
 
@@ -317,7 +322,8 @@ from the mode by one rule ([`KitCommon`](https://github.com/KitionPkg/kition-bas
 | `setLocale(locale: string): void` | Changes the language, likewise |
 | `modelPort(): EmbedModelPort` | The document for the object model: `openDocument(editor)` of `@kition/sdk/script` calls it ([object-model.md](https://github.com/KitionPkg/kition-base/blob/main/docs/platform/reference/object-model.md)). Needs a kit that answers the object model (capability `model`), as the Kition kits do; no option turns it on |
 | `document<Root>(kit, { origin? }?): Promise<ModelDocument<Root>>` | (1.1) `@kition/sdk/script`'s `openDocument` over `modelPort()` in one call, the object model bundled in this package (loaded on the first call). `kit` is the kit's typings (`noteKit` from `@kition/sdk/script/kits/note`, whose types give `Root`); typings of another kit are refused. Needs a kit that answers the object model, as `modelPort` does |
-| `configure(ui: EmbedUi): void` | (1.1) Replaces the `ui` option |
+| `configure(ui: EmbedUi): void` | (1.1) Replaces the `ui` option; without `personal`, what the person chose stays |
+| `places(): Promise<{ modes, places }>` | The places `ui.add` and `ui.layout` name, each `{ id, label, arrangeable, defaults, shown }`, and the display modes the kit draws (UI protocol `ui/places`). Rejects from a kit that does not list `ui-layout` |
 | `mode: 'edit' \| 'comment' \| 'view'` | (1.1) What the person may do now: the stricter of the `permissions` option and `identity.permissions` |
 | `commands.list(query?): Promise<EmbedCommand[]>` | The kit's commands, through its Kit AI bridge (`ai/commands`): `{ id, title, description?, enabled, schema? }` |
 | `commands.run(id, params?, { save?, origin?, originLabel? }?)` | Runs one command (`ai/run`); resolves to `{ command, changed, result }`. With `save: true` the kit saves afterwards, and the answer has `saved`: `false` when the command ran but the save was refused (the editor's Save is denied, or the document is read-only) or did not keep all of the document (`storage.documentData` refused its data). The change is then in the open document: save again, never run the command again. Without `origin` the command is the agent's step. (1.8, EM31) With `origin: 'system'` it is the page's own change on the person's behalf (a sync feature writing into the open document), as Kit Process Protocol's `command.execute` with origin `system` on a closed one: no undo step in any history (neither the person's Undo nor the agent's takes it back), recorded under the KDM `system` origin with `originLabel`, the page's feature (`emailsync`: 1 to 64 letters, digits, `.`, `_`, `-`; `host` when absent). The editor's status line says the app edited the document, and `changed` says `by: 'system'`. Rejects with the kit's error: `-32602` for a malformed `originLabel`, reason `unsupported` from a kit whose engine cannot keep a change out of its undo history (nothing changes), and reason `invalid-params` with `data.errors` (`[{ path, message, expected? }]`) when the kit's engine refused the parameters, the message its text alone |
@@ -345,8 +351,8 @@ from the mode by one rule ([`KitCommon`](https://github.com/KitionPkg/kition-bas
 | `comments` | `EmbedCommentThread[]` (1.1) | The document's comment threads, oldest first, whenever they change, and first when a listener is added: `{ id, anchor, resolved, comments: [{ id, author, name?, body, created?, mentions?, user? }] }` (`created` left out when the time is not known), `user` as `identity.users` names the author. (1.10) `mentions`, `[{ person, name, start, length }]`, are the people the comment's text mentions and where, in UTF-16 code units of `body` (`kdm.CommentMentions`), left out when it mentions nobody or the kit keeps none. Read from the kit's KDM state (the reserved `CommentThread` and `Comment` objects, `KitModel 1.0` M23), so heard only from an editor that keeps one (`storage.documentData`) of a kit that lists the `kdm-state` capability. Ids are in the command form: a thread is `thread:<id>` and a comment `comment:<id>`, the same strings as `comment.list`, the comments part and the comment commands' parameters, so the page replies with the ids it heard (PDF and Design, whose comment commands are their own, name their comments their own way in their commands) |
 | `commentChanged` | `EmbedCommentChange` (1.10) | One change to the comment threads (EM34), `{ kind, threadId, commentId?, by?, mentions? }` (ids as `comments` gives them, `thread:…` and `comment:…`): `kind` is `created` (a new thread, with its first comment), `replied`, `edited` (a comment's text or mentions), `deleted` (a comment; without `commentId`, the whole thread), `resolved` or `reopened`; `by` is the comment's author for `created`, `replied` and `edited`; `mentions` the comment's, when it has any. Found by comparing the threads `comments` reads before and after, so heard from the same editors; a listener alone makes the embed read them. None for the threads as they are when a listener is added, nor for changes made while nobody listened |
 | `draft` | `{ state: 'none' \| 'open' \| 'ready'; revision; version }` (1.1) | The agent's draft opened, changed, became ready, or closed (UI protocol `draft/changed`) |
-| `action` | `{ id, document: { path, dirty, revision } }` (1.1) | One of the page's own buttons (`ui.add`) was pressed (UI protocol `ui/action`) |
-| `customize` | `{ hide: string[] }` (1.1) | The person changed what they hide (with `ui.customize`) |
+| `action` | `{ id, place?, document: { path, dirty, revision } }` (1.1) | One of the page's own buttons (`ui.add`) was pressed, at `place` (UI protocol `ui/action`); not one that runs a command of the kit |
+| `customize` | `{ hide?, layout?, mode? }` (1.1) | The person changed what they chose for themselves (with `ui.customize`) |
 | `shortcut` | `{ key, code, meta, ctrl, shift, alt }` (1.6) | One of the page's `shortcuts` was pressed in the kit (UI protocol `host/shortcut`) |
 
 A listener that throws is logged and does not stop the others.
