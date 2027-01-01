@@ -29,8 +29,8 @@ The required source layout is:
 <repos>/kition-<kit>/target/<rust-target>/release/kition-<kit>
 ```
 
-`<kit>` is board, cad, design, doc, film, html, layout, motion, note, pdf,
-photo, scene, sheet, slide, table or vector. Use the manifest from the same revision
+`<kit>` is board, cad, design, doc, film, html, mockup, motion, music, note,
+pdf, photo, scene, sheet, slide or table. Use the manifest from the same revision
 as its executable. For kits needing external runtime files, stage them under
 `<assets>/<kit>/` and add `--assets <assets>` to the assembly command. Paths
 are preserved beside the executable; assets cannot replace `kit.json` or
