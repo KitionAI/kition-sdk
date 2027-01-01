@@ -577,6 +577,14 @@ describe('release.yml: the one path of a rehearsal and of the real release', () 
     const named = (name) => executables.steps.find((step) => step.name === name)
     for (const name of ["Restore the kits' fonts", "The kits' fonts", "Build each published kit's headless executable"]) expect(named(name).if, name).toBe("needs.target.outputs.bundle == 'true' && inputs.kit_executables != 'published'")
     expect(named("Save the kits' fonts").if).toBe("needs.target.outputs.bundle == 'true' && inputs.kit_executables != 'published' && steps.fonts-cache.outputs.cache-hit != 'true'")
+    // Kits released at different times pin different commits of kition-resources: each is fetched, and
+    // each kit is built with its own checked out.
+    expect(named("Check out each published kit at its package's commit").run).toContain('for commit in $fonts_commits; do git -C ../kition-resources fetch --quiet --depth 1 https://github.com/KitionAI/kition-resources "$commit"; done')
+    ordered(named("Build each published kit's headless executable").run, [
+      `resources=$(node -p "require('./target/lock/kits.lock.json')['$kit'].fontsCommit || ''")`,
+      'if [ -n "$resources" ]; then git -C ../kition-resources checkout --quiet "$resources"; fi',
+      'cd "../kition-$kit" && cargo "$CARGO_BUILD"',
+    ])
     const taken = named("Take each published kit's headless executable from its package")
     expect(taken.if).toBe("needs.target.outputs.bundle == 'true' && inputs.kit_executables == 'published'")
     expect(taken.run).toContain('node tools/kit-executables.mjs --lock target/lock/kits.lock.json --scope "$SCOPE" --platform "$PLATFORM"')
