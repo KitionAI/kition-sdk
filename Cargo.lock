@@ -1061,7 +1061,7 @@ dependencies = [
 
 [[package]]
 name = "kition-cli"
-version = "0.2.2026123007"
+version = "0.2.2027010100"
 dependencies = [
  "axum",
  "flate2",
@@ -1114,7 +1114,7 @@ dependencies = [
 
 [[package]]
 name = "kition-http-guard"
-version = "0.2.2026123007"
+version = "0.2.2027010100"
 dependencies = [
  "axum",
  "hex",
@@ -1224,7 +1224,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kits-http"
-version = "0.2.2026123007"
+version = "0.2.2027010100"
 dependencies = [
  "axum",
  "flate2",
@@ -1251,7 +1251,7 @@ dependencies = [
 
 [[package]]
 name = "kition-license"
-version = "0.2.2026123007"
+version = "0.2.2027010100"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1527,7 +1527,7 @@ dependencies = [
 
 [[package]]
 name = "kition-open-token"
-version = "0.2.2026123007"
+version = "0.2.2027010100"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1564,7 +1564,7 @@ dependencies = [
 
 [[package]]
 name = "kition-sync-protocol"
-version = "0.2.2026123007"
+version = "0.2.2027010100"
 dependencies = [
  "serde",
  "serde_json",

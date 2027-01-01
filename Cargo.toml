@@ -5,7 +5,7 @@ members = ["crates/kition-*"]
 exclude = ["base"]
 
 [workspace.package]
-version = "0.2.2026123007"
+version = "0.2.2027010100"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.95"

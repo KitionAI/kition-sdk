@@ -5,6 +5,8 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+## 0.2.2027010100
+
 - In a script, a property assignment refused by `sync()` no longer stays on the object as a loaded value.
   A new assignment queued in the meantime stays visible (#80).
 
