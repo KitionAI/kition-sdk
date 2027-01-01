@@ -5,6 +5,9 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- In a script, a property assignment refused by `sync()` no longer stays on the object as a loaded value.
+  A new assignment queued in the meantime stays visible (#80).
+
 - In `kition gateway`'s page, and in the plugin that frames it in another program, the key that closes a file is Cmd+W
   (Ctrl+W) by the letter the keyboard types: on a French keyboard W closes as on a US one. Of the keys that the editor
   leaves to its host, the Z that a French keyboard has where a US one has W, and W with a second modifier key (Cmd+Shift+W,

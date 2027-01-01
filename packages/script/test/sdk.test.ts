@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { parseSchema, type BatchRequest, type Origin } from '@kition/kdm'
 import { describe, expect, it } from 'vitest'
 import { FakeKitModel } from './fakeKitModel'
-import { NotSyncedError, openDocument, PropertyNotLoadedError, portFromConnection, registerKit, type ModelList, type ModelObject, type ModelPort, type ModelText, type ModelTree } from '../src/index'
+import { RequestContext, NotSyncedError, openDocument, PropertyNotLoadedError, portFromConnection, registerKit, type ModelList, type ModelObject, type ModelPort, type ModelText, type ModelTree } from '../src/index'
 
 const schemaText = readFileSync(fileURLToPath(new URL('./fixtures/test-schema.json', import.meta.url)), 'utf8')
 const schema = parseSchema(schemaText)
@@ -177,6 +177,91 @@ describe('@kition/script', () => {
     context.root.load(['title'])
     await context.sync()
     expect(context.root.title).toBe('Edited')
+  })
+
+  it('does not keep a refused title in a reusable context', async () => {
+    const engine = fakeEngine(true)
+    const doc = await openDocument<Page>(engine.port, { schema })
+    const context = doc.context()
+    context.root.load(['title'])
+    await context.sync()
+    expect(context.root.title).toBe('One')
+    context.root.title = 'Two'
+    await expect(context.sync()).rejects.toMatchObject({ code: 'read-only' })
+    expect(context.queued).toBe(false)
+    expect.soft(context.root.toJSON().title).toBe('One')
+    expect(engine.kdmState.get('page', 'title')).toBe('One')
+    expect(context.root.title).toBe('One')
+  })
+
+  it('leaves a never-loaded property unloaded after a refused write', async () => {
+    const doc = await openDocument<Page>(fakeEngine(true).port, { schema })
+    const context = doc.context()
+    context.root.title = 'Two'
+    expect(context.root.title).toBe('Two')
+    await expect(context.sync()).rejects.toMatchObject({ code: 'read-only' })
+    expect(context.root.isLoaded('title')).toBe(false)
+    expect(() => context.root.title).toThrow(PropertyNotLoadedError)
+    expect(context.root.toJSON()).not.toHaveProperty('title')
+    context.root.load(['title'])
+    await context.sync()
+    expect(context.root.title).toBe('One')
+  })
+
+  it('keeps a newer assignment visible while a refused batch finishes', async () => {
+    const doc = await openDocument<Page>(fakeEngine(true).port, { schema })
+    const context = doc.context()
+    context.root.load(['title'])
+    await context.sync()
+    context.root.title = 'Two'
+    const refused = context.sync()
+    context.root.title = 'Three'
+    await expect(refused).rejects.toMatchObject({ code: 'read-only' })
+    expect(context.root.title).toBe('Three')
+    expect(context.root.toJSON().title).toBe('Three')
+    expect(context.queued).toBe(true)
+    await expect(context.sync()).rejects.toMatchObject({ code: 'read-only' })
+    expect(context.root.title).toBe('One')
+  })
+
+  it('keeps the last successful write without requiring another load', async () => {
+    const engine = fakeEngine()
+    const doc = await openDocument<Page>(engine.port, { schema })
+    const context = doc.context()
+    context.root.title = 'Two'
+    context.root.title = 'Three'
+    expect(context.root.title).toBe('Three')
+    await context.sync()
+    expect(context.root.title).toBe('Three')
+    expect(engine.kdmState.get('page', 'title')).toBe('Three')
+  })
+
+  it('does not let a late reply overwrite a newer write or load', async () => {
+    for (const next of ['write', 'load', 'refuse']) {
+      let release!: () => void
+      const waiting = new Promise<void>((resolve) => { release = resolve })
+      let first = true
+      const context = new RequestContext<Page>(schema, async (request) => {
+        if (first) {
+          first = false
+          await waiting
+        } else if (next === 'refuse') {
+          throw new Error('refused')
+        }
+        const loaded = request.load?.length ? [{ id: 'page', type: 'Page', fields: { title: 'Three' } }] : []
+        return { refs: {}, results: [], loaded }
+      })
+      context.root.title = 'Two'
+      const early = context.sync()
+      if (next === 'load') context.root.load(['title'])
+      else context.root.title = 'Three'
+      if (next === 'refuse') await expect(context.sync()).rejects.toThrow('refused')
+      else await context.sync()
+      release()
+      await early
+      expect(context.root.title).toBe(next === 'refuse' ? 'Two' : 'Three')
+      expect(context.root.toJSON().title).toBe(context.root.title)
+    }
   })
 
   it('runs raw batches, describes the kit, and refuses writes to a read-only document', async () => {
