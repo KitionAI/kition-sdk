@@ -377,6 +377,7 @@ when it is what the person asked for.
 | `motion.outside-comp` | warning | Move it into the composition (`layer.set {ids, start}`), or lengthen the composition (`comp.settings {id, duration}`) |
 | `motion.clipped-light` | warning | `fix` composites the project at 32 bits a channel, which keeps an EXR's light above white |
 | `motion.empty-comp` | info | A new project starts empty; add layers |
+| `motion.same-name` | info | An expression that names one of them (`comp("…")`, `footage("…")`) gets the first: give a composition another name (`comp.settings {id, name}`), or have the person rename the footage |
 | `motion.flat-background`, `motion.no-depth` | info | The frame looks flat: a radial ramp of the background's colour, or a glow on the key elements |
 | `motion.small-title`, `motion.weak-hierarchy`, `motion.thin-type`, `motion.small-text`, `motion.low-contrast` | info | Type that reads small, close in size, faint or low in contrast: `fix` sets the size, weight or colour |
 | `motion.static-text` | info | Text that never moves: `fix` gives it a `blurSlide` entrance |

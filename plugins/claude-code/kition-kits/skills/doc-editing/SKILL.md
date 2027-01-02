@@ -96,7 +96,7 @@ The kit's prefix is `doc`. Its tools are:
 | `doc_commands` | Finds commands by keywords, each with its parameter schema |
 | `doc_run` | Runs a list of command steps |
 | `doc_check` | What is wrong with the document, as diagnostics |
-| `doc_create` | Makes a new `.docx` document (a `.kdoc`, Kition Doc's own format, only when the person asks for it) |
+| `doc_create` | Makes a new `.docx` document (a `.kdoc`, Kition Doc's own format, only when the person asks for it), its page Letter or the `size` you give, in points, each side 72 to 1584 |
 | `doc_export` | Writes the document to a new PDF or PNG file, or a `.kdoc` to a `.docx` |
 | `doc_draft_ready`, `doc_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 
@@ -379,13 +379,13 @@ whose handlers read the same things; it is not always one namespace):
 | `format.set` | the selected paragraphs' styles and their runs' character styles, the styles they are based on, the document defaults, each paragraph's style |
 | `paragraph` (`paragraph.set`, the lists) | as `format.set`, and the paragraphs' whole properties; numbering commands: the list definitions, selected paragraphs and their neighbors |
 | `table` | the table the selection is in (its columns, properties) and each row's and cell's properties; a table style without a name: the styles |
-| the commands that insert at the caret (`page.break`, `table.insert`, `drawing.insert`, `link.insert`, `header.insert`, `field.insert`, …) | tracked changes; cross-references, captions, tables of contents, indexes, Quick Parts, fields: every paragraph's text and properties and the document |
+| the commands that insert at the caret (`page.break`, `table.insert`, `drawing.insert`, `link.insert`, `header.insert`, `field.insert`, …) | tracked changes; cross-references, captions, tables of contents, indexes, fields: every paragraph's text and properties and the document; Quick Parts: the parts saved with the document |
 | the reference commands (`toc`, `footnote`, `endnote`, `caption`, `citation`, `bibliography`, `tableOfFigures`, `index`, `tableOfAuthorities`, `field.updateAll`) and `mailMerge` | every paragraph's text and properties and the document |
 | `form` (`form.fill`, `form.reset`, `form.addField`, `form.setProps`, `form.deleteField`, `form.removeField`) | every paragraph's text and properties and the parts: a field is found by its name in every story |
 | `change`, `spelling`, `file.restrictEditing` | the tracked-change commands: the document's revisions and comments; Track Changes and Restrict Editing: the settings |
 | the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`, `comment.accept`, `comment.reject`; without `id`, Accept and Reject act on the thread the selection is in) | the comments; Accept: also the thread's text and the document's tracked changes |
 | the section commands of `page` (`page.pageSetup`, `page.columns`, `page.break`, …), and the commands that find the selection's section (`page.borders`, `arrange.align`, `table.autofit`, `table.fromText`, `header.insert`, `footer.insert`, `header.remove`, `headerFooter.position`) | the last section's properties, the selected paragraphs' properties, and the section breaks from the selection to the end of its section |
-| `arrange.align`, `arrange.wrap`, `shape.effects`, `image` on the objects their `ids` name | the object (`arrange`: where it is and how it wraps; `shape.effects`: its geometry, fill, stroke, effects and text); `image`: the media; and the drawing objects and pictures of the selected paragraphs as a whole, so another program's rotation, resize or crop of one refuses |
+| `arrange.align`, `arrange.wrap`, `image` on the objects their `ids` name | the object (`arrange`: where it is and how it wraps); `image`: the media; and the drawing objects and pictures of the selected paragraphs as a whole, so another program's rotation, resize or crop of one refuses |
 | `theme`, `page.color`, `page.watermark`, `page.borders` | the page colour and the watermark: the settings; the paragraph spacing: the styles; the others: the whole document's content |
 | `style` | the style it names, else all styles |
 | `edit` | replace: every paragraph's text and properties |
@@ -447,8 +447,9 @@ only when it is what the person asked for. Every code the kit reports is on the
 - `doc.font-substituted` (info): a font, often the theme's Aptos, isn't installed here. The file
   keeps the font; only the preview and line breaks use a substitute. Don't change fonts to silence
   it unless asked.
-- `doc.missing-glyph` (warning): the watermark has a character no font here has, and shows an empty
-  box for it. Write it without that character with `page.watermark`.
+- `doc.missing-glyph` (warning): the text or the watermark has characters no font here has, and shows an
+  empty box for each; the message says how many of the text and which. Write a watermark without them with
+  `page.watermark`.
 - `doc.text-overflow` (warning): text past the bottom of its text box, or of a table row of exact
   height. Make the box or the row taller, or the text shorter.
 - `doc.off-page` (warning): a drawing object, or a table's column, lies wholly outside its page.

@@ -54,10 +54,15 @@ The host returns the actual output path. Use that path for delivery.
 
 - Without `pages` the whole visible deck plays once. Set `includeHidden` to include hidden
   slides. An explicit range plays the named slides in order.
-- Stored advance times take precedence when slide timings are enabled. Otherwise a slide
-  holds for the requested seconds or until its main animations and finite clips finish,
-  whichever takes longer. Main click steps run in sequence. Object triggers need interaction.
-- Embedded clips start on slide entry. Trims, looping, fades, volume and audio across slides
+- With slide timings enabled a slide with a stored advance time holds, after its transition, that
+  long or until its main animations finish, whichever takes longer, as in the slide show. Its main
+  click steps are spread over that time: what the steps leave of it is parted evenly, before each
+  click's step and after the last. Another slide holds for the requested seconds or until its main
+  animations and finite clips finish, whichever takes longer, and its main click steps run in
+  sequence. Object triggers need interaction.
+- Embedded clips start once the slide is in, one that does not play by itself with its Play
+  animation; Pause and Stop animations pause and stop them, and Play plays them again.
+  The sounds of transitions and animations are in the movie. Trims, looping, fades, volume and audio across slides
   apply. Set `audio` to false for a silent movie. Embed linked media before exporting.
 - The defaults are 24 fps and two pixels per point (1920 by 1080 for the standard deck).
   Use a smaller `scale` for a quick preview.
@@ -211,9 +216,10 @@ the slide; about 60 words a slide at most; alt text on pictures.
   its id is that slide wherever it is; where slides go (`slide.new`'s `at`, `slide.move`'s `to`)
   has as premise the gap it names: after others inserted, deleted or moved slides before it, the
   step is refused as `relocated`, the conflict giving `place` (the place as you named it, with
-  `under`, what it names now). A comment's `anchor.page` is the slide's id. Animation timing, options and removal by
-  `index` hold that animation; reordering holds the animation list. Another animation's timing
-  can change independently, but moving an animation into the addressed index is refused.
+  `under`, what it names now). A comment's `anchor.page` is the slide's id. Animation effects,
+  timing, options, sounds and removal by `index` or `indices` hold those animations; reordering
+  holds the animation list. Another animation's timing can change independently, but moving an
+  animation into an addressed index is refused.
   Animation operations selecting shapes by id hold the whole animation list, including newly
   added animations. This can also refuse an edit after another shape's animation changed.
   Retry with the refusal's `revision` after inspecting.
@@ -417,6 +423,7 @@ the slide. Every code the kit reports is on the
 | `slide.text-overlap` | warning | The message names both shapes: move one ([`drawing.transform`](/kits/slide/commands/drawing.transform/) `{ids, dx, dy}`), give a box room ([`drawing.transform`](/kits/slide/commands/drawing.transform/) `{ids: [one id], frame}`), or shorten its text |
 | `slide.effects-dropped` | warning | Reduce the shadow, glow, soft edge or reflection size |
 | `slide.font-substituted` | warning or info | Embed the font file from the workspace with [`font.embed`](/kits/slide/commands/font.embed/) `{path}`, or choose a family the kit has in [`drawing.text`](/kits/slide/commands/drawing.text/) (a run's `fontFamily`) (info: a stand-in with the same metrics) |
+| `slide.missing-glyph` | warning | The message names the characters: write the text without them, or embed a font file that has them with [`font.embed`](/kits/slide/commands/font.embed/) `{path}` |
 | `slide.off-slide` | warning | `fix`: [`drawing.transform`](/kits/slide/commands/drawing.transform/) `{ids, dx, dy}` puts it back on the slide; or delete it |
 | `slide.text-off-slide` | warning | `fix`: [`drawing.transform`](/kits/slide/commands/drawing.transform/) `{ids: [one id], frame}` moves the box so its text is inside the slide, or, for a box on the slide whose text runs out of it, [`drawing.text`](/kits/slide/commands/drawing.text/) `{ids, text}` wraps the text or shrinks it to the box |
 | `slide.empty-placeholder` | info | Fill it with [`drawing.text`](/kits/slide/commands/drawing.text/), or `fix`: [`drawing.delete`](/kits/slide/commands/drawing.delete/) `{ids}` |

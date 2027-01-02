@@ -177,7 +177,8 @@ changes. What a text says itself wins over its style; `null` gives it back to th
 `page.adapt` makes a page of another size from one that is finished. What is on it follows its original:
 a word or a color changed there changes on every size. What you set on the new page is its own and does
 not follow any more, so there set places and sizes (`frame`, `sourceScale`), not words or colors.
-`needsReview` in the answer says the shape is so different that the arrangement should be looked at.
+When `needsReview` is true, check the arrangement closely. Even when it is false, look at each size.
+Check both ends of a pattern, the last words on every line and any gaps where the page used to be full.
 A word that is on several pages is changed on all of them with `edit.replace {"text", "replacement", "all": true}`;
 the rest of the design stays as it is.
 A size with room for less gets only some layers: `ids` names those that go along, the others are hidden there.
