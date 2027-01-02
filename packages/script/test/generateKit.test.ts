@@ -26,6 +26,24 @@ function typeOf(node: object): string {
   return /value\??: (.*) }$/.exec(line ?? '')?.[1] ?? `no parameter in: ${line}`
 }
 
+describe('the engine the commands are read from', () => {
+  it('is the module named as its WebAssembly, whatever else is in the folder', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kition-sdk-generate-'))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    mkdirSync(join(dir, 'engine'))
+    writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+    const catalogue = JSON.stringify([{ id: 'thing.set', title: 'Set', mutates: true, schema: { value: { type: 'string' } } }])
+    // What a page runs before an engine in packs, and the packs.
+    writeFileSync(join(dir, 'engine', 'early.js'), `throw new Error('early.js was loaded in Node')`)
+    writeFileSync(join(dir, 'engine', 'edit-968cafd079bf72c0.wasm'), 'edit')
+    writeFileSync(join(dir, 'engine', 'sample_kit_bg.wasm'), 'core')
+    writeFileSync(join(dir, 'engine', 'sample_kit.js'), `let started = ''\nexport const initSync = ({ module }) => { started = String(module) }\nexport class Doc { static create() { return new Doc() } commands() { return started === 'core' ? ${JSON.stringify(catalogue)} : '[]' } }\n`)
+    writeFileSync(join(dir, 'schema.json'), JSON.stringify({ kdm: 1, kit: 'kit.sample', schemaVersion: 1, root: 'Sample', types: { Sample: { fields: {} } } }))
+    const module = execFileSync(process.execPath, [GENERATOR, '--schema', join(dir, 'schema.json'), '--package', dir, '--name', 'Sample'], { encoding: 'utf8' })
+    expect(module).toContain('"thing.set"')
+  })
+})
+
 describe('the command parameter types a kit module declares', () => {
   it('keep every form of a oneOf, null included', () => {
     expect(typeOf({ oneOf: [{ type: 'string' }, { type: 'integer' }, { type: 'null' }] })).toBe('string | number | null')

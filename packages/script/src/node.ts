@@ -83,8 +83,9 @@ export async function openKitPackage(dir: string, options: { resources?: string 
   if (schema && schema.kit !== manifest.kitId) throw new Error(`${schemaFile} is the schema of ${String(schema.kit)}, not of ${manifest.kitId}`)
   const engineDir = join(dir, 'engine')
   const files = readdirSync(engineDir)
-  const script = files.find((name) => name.endsWith('.js') && !name.endsWith('.worker.js'))
   const wasm = files.find((name) => name.endsWith('_bg.wasm'))
+  // The module named as its WebAssembly: scripts of a page may stand beside it (`early.js`, which reads an engine in packs ahead).
+  const script = files.find((name) => name === wasm?.replace(/_bg\.wasm$/, '.js'))
   if (!script || !wasm) throw new Error(`${engineDir} holds no engine (a wasm-bindgen module and its .wasm)`)
   const module = (await import(pathToFileURL(join(engineDir, script)).href)) as Record<string, unknown> & { initSync: (options: { module: Uint8Array }) => unknown }
   module.initSync({ module: readFileSync(join(engineDir, wasm)) })

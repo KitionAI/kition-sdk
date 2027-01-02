@@ -5,6 +5,7 @@ The Kition SDK's versions (`sdk.json`), newest first. The version is that of `ki
 
 ## Unreleased
 
+- `openKitPackage` (`@kition/sdk/script/node`) opens a kit package whose engine comes in packs, as `@kition/doc` does.
 - A page arranges the menus of an embedded editor: `ui.layout` lists what a menu, a pop-up menu or the quick access bar
   holds, `ui.menuLabels` names the menus the page adds, a button in `ui.add` may run a command of the kit (`command`,
   `params`) or stand in a pop-up menu, and `editor.places()` answers the places and what they hold. The kit has to list

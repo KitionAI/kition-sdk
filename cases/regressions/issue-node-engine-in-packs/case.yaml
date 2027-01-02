@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-node-engine-in-packs
+feature: sdk.script.node
+intent: >-
+  openKitPackage took the first .js file of a package's engine/ for the engine. An engine cut in packs
+  (Kition Base, tools/engine-packs.mjs) has early.js there, which a page runs first, so a script in Node
+  could not open a document with such a package. The engine is the module named as its WebAssembly
+  (<module>.js of <module>_bg.wasm); the generator of the kits' modules reads the commands from the same one.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: packages/script/test/node-engine.test.ts
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [pnpm, exec, vitest, run, packages/script/test/node-engine.test.ts, packages/script/test/generateKit.test.ts] }
+expected:
+  - { actual: "out:exit", compare: exit, value: 0 }
+since: "2027-01-01"
+timeout_s: 60

@@ -31,8 +31,9 @@ const commands = args.package ? await capture(args.package) : []
 async function capture(dir) {
   const engineDir = join(dir, 'engine')
   const files = readdirSync(engineDir)
-  const script = files.find((name) => name.endsWith('.js'))
   const wasm = files.find((name) => name.endsWith('_bg.wasm'))
+  // The module named as its WebAssembly: scripts of a page may stand beside it (`early.js`, which reads an engine in packs ahead).
+  const script = files.find((name) => (wasm ? name === wasm.replace(/_bg\.wasm$/, '.js') : name.endsWith('.js')))
   const module = await import(pathToFileURL(join(engineDir, script)).href)
   // A wasm-pack module takes its WebAssembly; a TypeScript engine (ts-worker) prepares itself.
   if (typeof module.initSync === 'function') module.initSync({ module: readFileSync(join(engineDir, wasm)) })
